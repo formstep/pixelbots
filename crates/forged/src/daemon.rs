@@ -1,6 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
+use crate::platform::login_env::{self, Env};
 use anyhow::Context;
 use forge_core::{Clock, IdGen, SystemClock, UuidV7};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,9 @@ pub struct DaemonConfig {
     /// A scripted fake provider to use for `provider = "fake"` instead of
     /// the echoing one. Tests script model turns with it.
     pub fake: Option<Arc<forge_llm::FakeProvider>>,
+    /// The login environment commands take their variables from. `None`
+    /// captures it from your login shell the first time a command runs.
+    pub login_env: Option<Env>,
 }
 
 impl DaemonConfig {
@@ -34,6 +38,7 @@ impl DaemonConfig {
             data_dir,
             fake_delay: Duration::ZERO,
             fake: None,
+            login_env: None,
         }
     }
 }
@@ -63,6 +68,7 @@ pub struct Daemon {
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
     draining: AtomicBool,
     stop: CancellationToken,
+    login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
 }
 
 impl Daemon {
@@ -76,6 +82,7 @@ impl Daemon {
             factories: RwLock::new(BTreeMap::new()),
             draining: AtomicBool::new(false),
             stop: CancellationToken::new(),
+            login_env: tokio::sync::Mutex::new(None),
             cfg,
         });
         for reg in daemon.read_registry()?.factories {
@@ -90,6 +97,36 @@ impl Daemon {
             host.resume_after_start(&daemon).await;
         }
         Ok(daemon)
+    }
+
+    /// Your login environment, captured the first time it's needed
+    /// (spec §8.2).
+    pub async fn login_env(&self) -> Arc<Env> {
+        let mut held = self.login_env.lock().await;
+        if let Some(env) = held.as_ref() {
+            return Arc::clone(env);
+        }
+        let env = self.capture_login_env().await;
+        *held = Some(Arc::clone(&env));
+        env
+    }
+
+    /// Capture the login environment again (`forge doctor`).
+    pub async fn refresh_login_env(&self) -> Arc<Env> {
+        let env = self.capture_login_env().await;
+        *self.login_env.lock().await = Some(Arc::clone(&env));
+        env
+    }
+
+    async fn capture_login_env(&self) -> Arc<Env> {
+        if let Some(env) = &self.cfg.login_env {
+            return Arc::new(env.clone());
+        }
+        let shell = login_env::default_shell();
+        let captured = tokio::task::spawn_blocking(move || login_env::capture(&shell))
+            .await
+            .unwrap_or_else(|_| std::env::vars().collect());
+        Arc::new(captured)
     }
 
     pub fn now_ms(&self) -> i64 {

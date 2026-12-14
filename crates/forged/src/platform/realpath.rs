@@ -54,6 +54,14 @@ pub fn open_rw(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// Make every write to `file` go to its end (`O_APPEND`), as `>>` does.
+pub fn set_append(file: &File) -> io::Result<()> {
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    let flags = OFlag::from_bits_truncate(fcntl(file, FcntlArg::F_GETFL)?);
+    fcntl(file, FcntlArg::F_SETFL(flags | OFlag::O_APPEND))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

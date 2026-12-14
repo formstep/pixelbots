@@ -89,7 +89,13 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
     let offered: Vec<&str> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(
         offered,
-        ["read_file", "list_files", "write_file", "delete_file"]
+        [
+            "read_file",
+            "list_files",
+            "write_file",
+            "delete_file",
+            "run_command"
+        ]
     );
     assert!(requests[0].messages[0].content.contains("project `app`"));
     assert_eq!(tool_results(&requests[1].messages), ["fn broken() {}\n"]);

@@ -13,7 +13,8 @@ use super::{RunControl, StopKind, journal};
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
-use crate::tools::{self, Call, FileMemory, Outcome, Tool};
+use crate::runner;
+use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::config::Bot;
 use forge_core::permissions::Mode;
@@ -187,22 +188,50 @@ impl Agent {
                 "This run has no project folder to work in; link one with `forge project link`.",
             );
         };
-        let perms = match self.bot() {
-            Ok(bot) => bot.config.permissions.files.clone(),
+        let bot = match self.bot() {
+            Ok(bot) => bot,
             Err(e) => return Outcome::refused(e.to_string()),
         };
-        let access = call.tool().file_access();
-        if let Some(why) = refusal(call.tool(), access, perms.mode(access)) {
+        if let Call::RunCommand(args) = &call {
+            let rules = self.loaded.factory.command_rules(&bot.config.bot.id);
+            let cx = tools::command::Context {
+                workspace: &ws,
+                rules: &rules,
+                env: self.command_env(bot).await,
+                timeout: runner::DEFAULT_TIMEOUT,
+                stop: self.control.token.clone(),
+            };
+            return tools::command::run(args, cx).await;
+        }
+        let Access::Files(access) = call.tool().access() else {
+            return Outcome::refused("This tool isn't available.");
+        };
+        let mode = bot.config.permissions.files.mode(access);
+        if let Some(why) = refusal(call.tool(), access, mode) {
             return Outcome::refused(why);
         }
         let memory = self.memory.clone();
-        match tokio::task::spawn_blocking(move || tools::run(&call, &ws, &memory)).await {
+        match tokio::task::spawn_blocking(move || tools::run_file_tool(&call, &ws, &memory)).await {
             Ok(outcome) => outcome,
             Err(e) => {
                 tracing::error!(run = self.run.number, error = %e, "a tool panicked");
                 Outcome::refused("The tool failed unexpectedly; Forge logged it.")
             }
         }
+    }
+
+    /// The environment a command gets: the base variables and the ones its
+    /// bot lists, taken from your login environment. Nothing else.
+    async fn command_env(&self, bot: &Bot) -> Vec<(String, String)> {
+        let login = self.daemon.login_env().await;
+        let listed = &bot.config.permissions.env;
+        login
+            .iter()
+            .filter(|(name, _)| {
+                tools::command::BASE_ENV.contains(&name.as_str()) || listed.contains(name)
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
     }
 
     /// Store a call's result: finish its step, record the file it touched,
@@ -264,7 +293,10 @@ impl Agent {
         let files = &bot.config.permissions.files;
         Tool::ALL
             .into_iter()
-            .filter(|t| files.mode(t.file_access()) != Mode::Never)
+            .filter(|t| match t.access() {
+                Access::Files(op) => files.mode(op) != Mode::Never,
+                Access::Command => true,
+            })
             .map(Tool::spec)
             .collect()
     }

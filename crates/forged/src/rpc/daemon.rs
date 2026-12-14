@@ -35,11 +35,12 @@ pub fn restart(daemon: &Arc<Daemon>, _params: RestartParams) -> Reply {
     ok(serde_json::json!({ "restarting": true }))
 }
 
-pub fn doctor(daemon: &Daemon) -> Vec<Check> {
+pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
     let mut checks = vec![
         private("data folder", &daemon.cfg.data_dir, 0o700),
         private("socket", &daemon.cfg.socket, 0o600),
         launchd(),
+        login_env(&*daemon.refresh_login_env().await),
     ];
     for host in daemon.hosts() {
         let summary = host.summary();
@@ -69,6 +70,26 @@ pub fn doctor(daemon: &Daemon) -> Vec<Check> {
         }
     }
     checks
+}
+
+/// The login environment was just captured again; say what commands get.
+fn login_env(env: &crate::platform::login_env::Env) -> Check {
+    match env.get("PATH") {
+        Some(path) => check(
+            "login environment",
+            CheckStatus::Ok,
+            format!(
+                "{} variables captured; commands get PATH with {} folders",
+                env.len(),
+                path.split(':').filter(|p| !p.is_empty()).count()
+            ),
+        ),
+        None => check(
+            "login environment",
+            CheckStatus::Warn,
+            "no PATH in your login environment; commands may not find programs",
+        ),
+    }
 }
 
 fn check(name: &str, status: CheckStatus, detail: impl Into<String>) -> Check {

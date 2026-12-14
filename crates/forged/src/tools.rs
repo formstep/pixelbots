@@ -1,9 +1,10 @@
 //! The tools a bot can call (spec §7.1, §8): their names, what the model is
 //! told about them, and running them.
 //!
-//! The agent loop journals every call as a step and checks permissions
-//! first; this module parses a call and does the work.
+//! The agent loop journals every call as a step and checks file
+//! permissions first; this module parses a call and does the work.
 
+pub mod command;
 mod files;
 
 pub use files::{FileChange, FileMemory};
@@ -21,14 +22,25 @@ pub enum Tool {
     ListFiles,
     WriteFile,
     DeleteFile,
+    RunCommand,
+}
+
+/// The permission a call needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// `[permissions.files]` in `bot.toml`.
+    Files(FileOp),
+    /// The command rules, for each command in the line.
+    Command,
 }
 
 impl Tool {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
         Self::DeleteFile,
+        Self::RunCommand,
     ];
 
     pub fn name(self) -> &'static str {
@@ -37,6 +49,7 @@ impl Tool {
             Self::ListFiles => "list_files",
             Self::WriteFile => "write_file",
             Self::DeleteFile => "delete_file",
+            Self::RunCommand => "run_command",
         }
     }
 
@@ -47,15 +60,15 @@ impl Tool {
     /// Whether a call changes something. A side-effecting call whose outcome
     /// is unknown after a crash is never run again by itself (spec §7.4).
     pub fn side_effect(self) -> bool {
-        matches!(self, Self::WriteFile | Self::DeleteFile)
+        matches!(self, Self::WriteFile | Self::DeleteFile | Self::RunCommand)
     }
 
-    /// The file permission a call needs (`[permissions.files]` in `bot.toml`).
-    pub fn file_access(self) -> FileOp {
+    pub fn access(self) -> Access {
         match self {
-            Self::ReadFile | Self::ListFiles => FileOp::Read,
-            Self::WriteFile => FileOp::Write,
-            Self::DeleteFile => FileOp::Delete,
+            Self::ReadFile | Self::ListFiles => Access::Files(FileOp::Read),
+            Self::WriteFile => Access::Files(FileOp::Write),
+            Self::DeleteFile => Access::Files(FileOp::Delete),
+            Self::RunCommand => Access::Command,
         }
     }
 
@@ -112,6 +125,23 @@ impl Tool {
                     "additionalProperties": false
                 }),
             ),
+            Self::RunCommand => (
+                "Run a command in the project folder, without a shell: words, quotes, `|`, \
+                 `&&`, `||`, `;` and redirects (`<`, `>`, `>>`, `2>`, `2>&1`) work; variables, \
+                 globs, `~` and subshells don't. Every command in the line must be allowed for \
+                 you. stdin is closed and CI=1 is set. You see the start and end of the output \
+                 and the exit code.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "command": { "type": "string", "description": "The command line, e.g. `cargo test --test orders`" },
+                        "reason": { "type": "string", "description": "Why you need it, shown to the person if it needs permission" },
+                        "cwd": { "type": "string", "description": "Folder to run in, relative to the project folder; default `.`" }
+                    },
+                    "required": ["command"],
+                    "additionalProperties": false
+                }),
+            ),
         };
         ToolSpec {
             name: self.name().to_string(),
@@ -128,6 +158,7 @@ pub enum Call {
     ListFiles(ListArgs),
     WriteFile(WriteArgs),
     DeleteFile(PathArgs),
+    RunCommand(CommandArgs),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -166,6 +197,16 @@ pub struct PathArgs {
     pub path: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandArgs {
+    pub command: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+}
+
 impl Call {
     /// Check a call the model made. The error is what the model is told.
     pub fn parse(name: &str, arguments: &str) -> Result<Self, String> {
@@ -188,6 +229,7 @@ impl Call {
             Tool::ListFiles => Self::ListFiles(serde_json::from_str(arguments).map_err(bad)?),
             Tool::WriteFile => Self::WriteFile(serde_json::from_str(arguments).map_err(bad)?),
             Tool::DeleteFile => Self::DeleteFile(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::RunCommand => Self::RunCommand(serde_json::from_str(arguments).map_err(bad)?),
         })
     }
 
@@ -197,6 +239,7 @@ impl Call {
             Self::ListFiles(_) => Tool::ListFiles,
             Self::WriteFile(_) => Tool::WriteFile,
             Self::DeleteFile(_) => Tool::DeleteFile,
+            Self::RunCommand(_) => Tool::RunCommand,
         }
     }
 
@@ -207,7 +250,9 @@ impl Call {
             Self::ListFiles(a) => a.path.as_str(),
             Self::WriteFile(a) => a.path.as_str(),
             Self::DeleteFile(a) => a.path.as_str(),
+            Self::RunCommand(a) => a.command.as_str(),
         };
+        let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
     }
 }
@@ -241,13 +286,15 @@ impl Outcome {
     }
 }
 
-/// Run a call in a workspace. Blocking: file system work.
-pub fn run(call: &Call, ws: &Workspace, memory: &FileMemory) -> Outcome {
+/// Run a file tool call in a workspace. Blocking: file system work.
+/// Commands go through [`command::run`] instead.
+pub fn run_file_tool(call: &Call, ws: &Workspace, memory: &FileMemory) -> Outcome {
     match call {
         Call::ReadFile(a) => files::read(ws, a),
         Call::ListFiles(a) => files::list(ws, a),
         Call::WriteFile(a) => files::write(ws, memory, a),
         Call::DeleteFile(a) => files::delete(ws, memory, &a.path),
+        Call::RunCommand(_) => Outcome::refused("run_command isn't a file tool."),
     }
 }
 
@@ -265,6 +312,8 @@ mod tests {
         }
         assert_eq!(Tool::from_name("Read_File"), None);
         assert!(Tool::WriteFile.side_effect() && !Tool::ListFiles.side_effect());
+        assert!(Tool::RunCommand.side_effect());
+        assert_eq!(Tool::RunCommand.access(), Access::Command);
     }
 
     #[test]

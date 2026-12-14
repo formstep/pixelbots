@@ -67,7 +67,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         }),
         method::DAEMON_STATUS => ok(daemon::status(daemon)),
         method::DAEMON_RESTART => daemon::restart(daemon, params(p)?),
-        method::DAEMON_DOCTOR => ok(daemon::doctor(daemon)),
+        method::DAEMON_DOCTOR => ok(daemon::doctor(daemon).await),
 
         method::FACTORY_LIST => ok(daemon
             .hosts()

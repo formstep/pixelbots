@@ -1,0 +1,665 @@
+//! Running a bot's command (spec §8.2).
+//!
+//! Forge never hands a command to a shell. The parsed command line is run
+//! here: each command's argv directly, in the run's workspace, in its own
+//! process group, with stdin closed, no terminal, only the environment it is
+//! given plus `CI=1`, a time limit and a cap on the output kept. Pipes and
+//! redirects are set up by Forge; `&&`, `||` and `;` follow the shell's
+//! rules. Stopping a command (time out, cancel) is SIGTERM to its groups,
+//! then SIGKILL five seconds later.
+//!
+//! Permission checks happen before this; redirect targets are checked here
+//! against the workspace like any other path.
+
+use crate::platform::process::signal_group;
+use crate::workspace::{PathError, Workspace};
+use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
+use nix::sys::signal::Signal;
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{PipeReader, PipeWriter, Read};
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::process::{Child, Command};
+use tokio::time::{Instant, timeout, timeout_at};
+use tokio_util::sync::CancellationToken;
+
+/// The default time limit for one command line.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// How long a stopped command gets between SIGTERM and SIGKILL.
+pub const KILL_GRACE: Duration = Duration::from_secs(5);
+/// The most output kept: the first 4 MB and the last 1 MB.
+const KEEP_HEAD: usize = 4 * 1024 * 1024;
+const KEEP_TAIL: usize = 1024 * 1024;
+/// How long output may keep coming after the commands exited, from
+/// something they left running, before that is stopped too.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
+
+/// A command line to run.
+#[derive(Debug)]
+pub struct Job<'a> {
+    pub line: &'a CommandLine,
+    pub workspace: &'a Workspace,
+    /// The real path of the folder to run in, inside the workspace.
+    pub cwd: PathBuf,
+    /// The whole environment the commands get; `CI=1` is added.
+    pub env: Vec<(String, String)>,
+    pub timeout: Duration,
+    /// Cancelled when the run is stopped.
+    pub stop: CancellationToken,
+}
+
+/// How a command line ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ending {
+    /// The last command that ran exited with this code.
+    Exited(i32),
+    /// The last command that ran was killed by this signal.
+    Signalled(i32),
+    TimedOut(Duration),
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub ending: Ending,
+    /// stdout and stderr together, as written; at most 5 MB of it.
+    pub output: String,
+}
+
+/// Why a command line didn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    #[error("redirect: {0}")]
+    Path(#[from] PathError),
+    #[error("the output pipe can't be made: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Run a command line to its end.
+pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
+    let pipelines = pipelines(job.line);
+    // Check every redirect before anything runs.
+    for seg in &job.line.segments {
+        check_redirects(job.workspace, seg)?;
+    }
+    let (reader, writer) = std::io::pipe()?;
+    let captured = Arc::new(Mutex::new(Captured::default()));
+    let reading = {
+        let captured = Arc::clone(&captured);
+        tokio::task::spawn_blocking(move || capture(reader, &captured))
+    };
+
+    let deadline = Instant::now() + job.timeout;
+    let mut groups = Vec::new();
+    let mut status = 0;
+    let mut ending = None;
+    for (op, segments) in pipelines {
+        let runs = match op {
+            None | Some(Op::Seq | Op::Pipe) => true,
+            Some(Op::And) => status == 0,
+            Some(Op::Or) => status != 0,
+        };
+        if !runs {
+            continue;
+        }
+        match run_pipeline(&job, segments, &writer, deadline, &mut groups).await {
+            Ok(Exit::Code(code)) => status = code,
+            Ok(Exit::Signal(signal)) => {
+                status = 128 + signal;
+                ending = Some(Ending::Signalled(signal));
+                continue;
+            }
+            Err(stopped) => {
+                ending = Some(stopped);
+                break;
+            }
+        }
+        ending = None;
+    }
+    drop(writer);
+
+    // Output ends when every process holding the pipe has exited.
+    let mut reading = reading;
+    if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
+        for pgid in &groups {
+            let _ = signal_group(*pgid, Signal::SIGKILL);
+        }
+        let _ = timeout(DRAIN_GRACE, &mut reading).await;
+    }
+    let output = captured.lock().expect("captured output lock").text();
+    Ok(Finished {
+        ending: ending.unwrap_or(Ending::Exited(status)),
+        output,
+    })
+}
+
+/// How one pipeline ended.
+enum Exit {
+    Code(i32),
+    Signal(i32),
+}
+
+/// Split a command line into pipelines, each with the operator before it.
+fn pipelines(line: &CommandLine) -> Vec<(Option<Op>, Vec<&Segment>)> {
+    let mut out: Vec<(Option<Op>, Vec<&Segment>)> = Vec::new();
+    let mut before = None;
+    let mut current = Vec::new();
+    for seg in &line.segments {
+        current.push(seg);
+        if seg.then != Some(Op::Pipe) {
+            out.push((before, std::mem::take(&mut current)));
+            before = seg.then;
+        }
+    }
+    out
+}
+
+fn check_redirects(ws: &Workspace, seg: &Segment) -> Result<(), PathError> {
+    for r in &seg.redirects {
+        match r.kind {
+            RedirectKind::In => {
+                ws.open_read(&r.target)?;
+            }
+            RedirectKind::Out
+            | RedirectKind::Append
+            | RedirectKind::Err
+            | RedirectKind::ErrAppend => {
+                ws.resolve_new(&r.target)?;
+            }
+            RedirectKind::ErrToOut => {}
+        }
+    }
+    Ok(())
+}
+
+/// Where a command's output goes.
+enum Target {
+    Pipe(PipeWriter),
+    File(File),
+}
+
+impl Target {
+    fn try_clone(&self) -> std::io::Result<Self> {
+        Ok(match self {
+            Self::Pipe(p) => Self::Pipe(p.try_clone()?),
+            Self::File(f) => Self::File(f.try_clone()?),
+        })
+    }
+}
+
+impl From<Target> for Stdio {
+    fn from(t: Target) -> Self {
+        match t {
+            Target::Pipe(p) => p.into(),
+            Target::File(f) => f.into(),
+        }
+    }
+}
+
+/// Start every command of a pipeline and wait for them. A command that
+/// can't start says so in the output and counts as exit code 127, as in a
+/// shell.
+async fn run_pipeline(
+    job: &Job<'_>,
+    segments: Vec<&Segment>,
+    capture: &PipeWriter,
+    deadline: Instant,
+    groups: &mut Vec<u32>,
+) -> Result<Exit, Ending> {
+    let mut children: Vec<Child> = Vec::new();
+    let mut next_stdin: Option<PipeReader> = None;
+    let mut last_failed = false;
+    let count = segments.len();
+    for (i, seg) in segments.into_iter().enumerate() {
+        let last = i + 1 == count;
+        let spawned = spawn(job, seg, capture, next_stdin.take(), last);
+        match spawned {
+            Ok((child, stdin_for_next)) => {
+                if let Some(pgid) = child.id() {
+                    groups.push(pgid);
+                }
+                children.push(child);
+                next_stdin = stdin_for_next;
+                last_failed = false;
+            }
+            Err(why) => {
+                note(capture, &format!("forge: {why}\n"));
+                last_failed = true;
+            }
+        }
+    }
+    drop(next_stdin);
+
+    let pgids: Vec<u32> = children.iter().filter_map(Child::id).collect();
+    let waited = {
+        let all = async {
+            let mut statuses = Vec::with_capacity(children.len());
+            for c in &mut children {
+                statuses.push(c.wait().await);
+            }
+            statuses
+        };
+        tokio::select! {
+            statuses = timeout_at(deadline, all) => statuses.ok(),
+            () = job.stop.cancelled() => None,
+        }
+    };
+    let Some(statuses) = waited else {
+        stop(&pgids, &mut children).await;
+        return Err(if job.stop.is_cancelled() {
+            Ending::Stopped
+        } else {
+            Ending::TimedOut(job.timeout)
+        });
+    };
+    if last_failed {
+        return Ok(Exit::Code(127));
+    }
+    match statuses.last() {
+        Some(Ok(status)) => Ok(exit(*status)),
+        Some(Err(_)) | None => Ok(Exit::Code(127)),
+    }
+}
+
+fn exit(status: ExitStatus) -> Exit {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => Exit::Code(code),
+        (None, Some(signal)) => Exit::Signal(signal),
+        (None, None) => Exit::Code(1),
+    }
+}
+
+/// SIGTERM the groups, wait up to the grace period, then SIGKILL them.
+async fn stop(pgids: &[u32], children: &mut [Child]) {
+    for pgid in pgids {
+        let _ = signal_group(*pgid, Signal::SIGTERM);
+    }
+    let all = async {
+        for c in children.iter_mut() {
+            let _ = c.wait().await;
+        }
+    };
+    if timeout(KILL_GRACE, all).await.is_err() {
+        for pgid in pgids {
+            let _ = signal_group(*pgid, Signal::SIGKILL);
+        }
+        for c in children.iter_mut() {
+            let _ = c.wait().await;
+        }
+    }
+}
+
+/// Start one command. Returns it and, if its output goes down a pipe to the
+/// next command, that pipe's reading end.
+fn spawn(
+    job: &Job<'_>,
+    seg: &Segment,
+    capture: &PipeWriter,
+    stdin: Option<PipeReader>,
+    last: bool,
+) -> Result<(Child, Option<PipeReader>), String> {
+    let program = seg.argv.first().ok_or("an empty command")?;
+    let io = |e: std::io::Error| format!("{program}: {e}");
+    let mut next = None;
+    let mut out = if last {
+        Target::Pipe(capture.try_clone().map_err(io)?)
+    } else {
+        let (r, w) = std::io::pipe().map_err(io)?;
+        next = Some(r);
+        Target::Pipe(w)
+    };
+    let mut err = Target::Pipe(capture.try_clone().map_err(io)?);
+    let mut input: Stdio = stdin.map_or_else(Stdio::null, Stdio::from);
+    for r in &seg.redirects {
+        match r.kind {
+            RedirectKind::In => {
+                let (file, _) = job
+                    .workspace
+                    .open_read(&r.target)
+                    .map_err(|e| e.to_string())?;
+                input = file.into();
+            }
+            RedirectKind::Out | RedirectKind::Append => {
+                out = Target::File(open_output(job.workspace, &r.target, r.kind)?);
+            }
+            RedirectKind::Err | RedirectKind::ErrAppend => {
+                err = Target::File(open_output(job.workspace, &r.target, r.kind)?);
+            }
+            RedirectKind::ErrToOut => err = out.try_clone().map_err(io)?,
+        }
+    }
+
+    let mut cmd = Command::new(program);
+    cmd.args(&seg.argv[1..])
+        .current_dir(&job.cwd)
+        .env_clear()
+        .envs(job.env.iter().map(|(k, v)| (k, v)))
+        .env("CI", "1")
+        .stdin(input)
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .process_group(0)
+        .kill_on_drop(true);
+    let child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("command not found: {program}")
+        } else {
+            io(e)
+        }
+    })?;
+    Ok((child, next))
+}
+
+/// Open a redirect's file: truncated for `>`, appended to for `>>`.
+fn open_output(ws: &Workspace, target: &str, kind: RedirectKind) -> Result<File, String> {
+    let opened = ws.open_write(target).map_err(|e| e.to_string())?;
+    let file = opened.file;
+    let appending = matches!(kind, RedirectKind::Append | RedirectKind::ErrAppend);
+    let prepared = if appending {
+        crate::platform::realpath::set_append(&file)
+    } else {
+        file.set_len(0)
+    };
+    prepared.map_err(|e| format!("{target}: {e}"))?;
+    Ok(file)
+}
+
+/// Write a line of Forge's own into the output.
+fn note(capture: &PipeWriter, text: &str) {
+    use std::io::Write;
+    let mut w = capture;
+    let _ = w.write_all(text.as_bytes());
+}
+
+/// The output kept: its start, and a rolling window of its end.
+#[derive(Debug, Default)]
+struct Captured {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    dropped: u64,
+}
+
+impl Captured {
+    fn push(&mut self, mut bytes: &[u8]) {
+        let room = KEEP_HEAD.saturating_sub(self.head.len());
+        let into_head = room.min(bytes.len());
+        self.head.extend_from_slice(&bytes[..into_head]);
+        bytes = &bytes[into_head..];
+        self.tail.extend(bytes);
+        let over = self.tail.len().saturating_sub(KEEP_TAIL);
+        if over > 0 {
+            self.tail.drain(..over);
+            self.dropped += over as u64;
+        }
+    }
+
+    fn text(&self) -> String {
+        let mut bytes = self.head.clone();
+        if self.dropped > 0 {
+            bytes.extend_from_slice(
+                format!("\n[… {} bytes of output not kept …]\n", self.dropped).as_bytes(),
+            );
+        }
+        bytes.extend(self.tail.iter());
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+fn capture(mut reader: PipeReader, captured: &Mutex<Captured>) {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => captured
+                .lock()
+                .expect("captured output lock")
+                .push(&buf[..n]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_core::command::parse;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        ws: Workspace,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("project");
+        for d in ["project/.git", "project/factory", "outside"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(root.join("in.txt"), "b\na\nc\n").unwrap();
+        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        Fixture {
+            _dir: dir,
+            root,
+            ws,
+        }
+    }
+
+    fn env() -> Vec<(String, String)> {
+        vec![("PATH".into(), "/usr/bin:/bin".into())]
+    }
+
+    async fn run_in(f: &Fixture, line: &str, limit: Duration) -> Finished {
+        let line = parse(line).unwrap();
+        run(Job {
+            line: &line,
+            workspace: &f.ws,
+            cwd: f.root.clone(),
+            env: env(),
+            timeout: limit,
+            stop: CancellationToken::new(),
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn sh(f: &Fixture, line: &str) -> Finished {
+        run_in(f, line, Duration::from_secs(20)).await
+    }
+
+    #[tokio::test]
+    async fn runs_argv_directly_with_only_the_given_environment() {
+        let f = fixture();
+        let done = sh(&f, "env").await;
+        assert_eq!(done.ending, Ending::Exited(0));
+        let mut lines: Vec<&str> = done.output.lines().collect();
+        lines.sort_unstable();
+        assert_eq!(lines, ["CI=1", "PATH=/usr/bin:/bin"]);
+
+        // No shell: `$HOME` and `*` would be refused by the parser, and
+        // quoting reaches the program as one word.
+        let done = sh(&f, "printf '%s|' 'a b' c").await;
+        assert_eq!(done.output, "a b|c|");
+        assert_eq!(
+            sh(&f, "pwd").await.output.trim(),
+            f.root.display().to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn stdin_is_closed_and_exit_codes_come_back() {
+        let f = fixture();
+        let done = sh(&f, "cat").await;
+        assert_eq!((done.ending, done.output.as_str()), (Ending::Exited(0), ""));
+        assert_eq!(sh(&f, "false").await.ending, Ending::Exited(1));
+        let missing = sh(&f, "no-such-program-xyz").await;
+        assert_eq!(missing.ending, Ending::Exited(127));
+        assert!(
+            missing
+                .output
+                .contains("command not found: no-such-program-xyz")
+        );
+    }
+
+    #[tokio::test]
+    async fn operators_follow_the_shells_rules() {
+        let f = fixture();
+        assert_eq!(sh(&f, "true && echo yes").await.output, "yes\n");
+        assert_eq!(sh(&f, "false && echo yes").await.output, "");
+        assert_eq!(sh(&f, "false || echo fallback").await.output, "fallback\n");
+        assert_eq!(sh(&f, "false && echo no || echo yes").await.output, "yes\n");
+        let both = sh(&f, "false ; echo after").await;
+        assert_eq!(
+            (both.ending, both.output.as_str()),
+            (Ending::Exited(0), "after\n")
+        );
+        assert_eq!(sh(&f, "echo x | false").await.ending, Ending::Exited(1));
+    }
+
+    #[tokio::test]
+    async fn pipes_and_redirects_inside_the_workspace() {
+        let f = fixture();
+        assert_eq!(sh(&f, "sort < in.txt | head -n 2").await.output, "a\nb\n");
+        sh(&f, "echo one > out/log.txt").await;
+        sh(&f, "echo two >> out/log.txt").await;
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("out/log.txt")).unwrap(),
+            "one\ntwo\n"
+        );
+        let done = sh(&f, "ls no-such-file 2>&1 > err.txt").await;
+        assert!(
+            done.output.contains("no-such-file"),
+            "stderr went to the old stdout"
+        );
+        let done = sh(&f, "ls no-such-file > both.txt 2>&1").await;
+        assert_eq!(done.output, "");
+        assert!(
+            std::fs::read_to_string(f.root.join("both.txt"))
+                .unwrap()
+                .contains("no-such-file")
+        );
+    }
+
+    #[tokio::test]
+    async fn redirects_outside_the_workspace_are_refused_before_anything_runs() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        for line in [
+            "echo x > .git/config",
+            "echo x > .GIT/hooks/pre-commit",
+            "echo x > factory/forge.toml",
+            "echo x > ../outside/x",
+            "touch made.txt ; echo x > /tmp/forge-outside.txt",
+            "cat < ../outside/secret",
+        ] {
+            let parsed = parse(line).unwrap();
+            let refused = run(Job {
+                line: &parsed,
+                workspace: &f.ws,
+                cwd: f.root.clone(),
+                env: env(),
+                timeout: Duration::from_secs(5),
+                stop: CancellationToken::new(),
+            })
+            .await;
+            assert!(matches!(refused, Err(RunError::Path(_))), "{line}");
+        }
+        assert!(!f.root.join("made.txt").exists(), "nothing ran");
+        assert!(!f.root.join(".git/config").exists());
+        assert!(!f.root.join("factory/forge.toml").exists());
+        assert!(!outside.join("x").exists());
+    }
+
+    #[tokio::test]
+    async fn a_command_that_runs_too_long_is_stopped_with_its_children() {
+        let f = fixture();
+        let started = std::time::Instant::now();
+        // `sh` here is a program a bot was allowed to run, not Forge's shell.
+        let done = run_in(
+            &f,
+            "sh -c 'sleep 30 & sleep 30'",
+            Duration::from_millis(300),
+        )
+        .await;
+        assert_eq!(done.ending, Ending::TimedOut(Duration::from_millis(300)));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn what_a_stopped_command_left_running_is_stopped_too() {
+        let f = fixture();
+        let done = run_in(
+            &f,
+            "sh -c 'sleep 30 & echo $! > bg.pid; wait'",
+            Duration::from_millis(500),
+        )
+        .await;
+        assert_eq!(done.ending, Ending::TimedOut(Duration::from_millis(500)));
+        let pid: i32 = std::fs::read_to_string(f.root.join("bg.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let gone = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
+        assert_eq!(
+            gone,
+            Err(nix::errno::Errno::ESRCH),
+            "the background sleep is gone"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_that_ignores_sigterm_gets_sigkill() {
+        let f = fixture();
+        let started = std::time::Instant::now();
+        let done = run_in(
+            &f,
+            "sh -c 'trap \"\" TERM; sleep 30'",
+            Duration::from_millis(200),
+        )
+        .await;
+        assert_eq!(done.ending, Ending::TimedOut(Duration::from_millis(200)));
+        let took = started.elapsed();
+        assert!(took >= KILL_GRACE, "it got the grace period: {took:?}");
+        assert!(took < KILL_GRACE * 3, "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_run_stops_its_command() {
+        let f = fixture();
+        let line = parse("sleep 30").unwrap();
+        let stop = CancellationToken::new();
+        let stopper = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stopper.cancel();
+        });
+        let done = run(Job {
+            line: &line,
+            workspace: &f.ws,
+            cwd: f.root.clone(),
+            env: env(),
+            timeout: Duration::from_secs(60),
+            stop,
+        })
+        .await
+        .unwrap();
+        assert_eq!(done.ending, Ending::Stopped);
+    }
+
+    #[test]
+    fn output_keeps_its_start_and_end() {
+        let mut c = Captured::default();
+        c.push(&vec![b'a'; KEEP_HEAD]);
+        c.push(&vec![b'b'; KEEP_TAIL + 10]);
+        c.push(b"end");
+        let text = c.text();
+        assert!(text.starts_with('a') && text.ends_with("bend"));
+        assert!(text.contains("[… 13 bytes of output not kept …]"));
+        assert!(text.len() < KEEP_HEAD + KEEP_TAIL + 100);
+    }
+}

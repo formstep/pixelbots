@@ -7,6 +7,7 @@ use forge_proto::{
     EventQueryParams, EventRecord, Notification, PathParams, PostParams, PostResult, ProjectInfo,
     ProjectLinkParams, RunDetail, RunParams, SubscribeParams, SubscribeResult, method, notify,
 };
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,6 +66,7 @@ impl Daemon {
     async fn boot(&mut self) {
         let cfg = forged::DaemonConfig {
             fake: Some(Arc::clone(&self.fake)),
+            login_env: Some(login_env(self.home.path())),
             ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
         };
         self.stop = CancellationToken::new();
@@ -182,6 +184,27 @@ pub async fn run_detail(client: &Client, run: u64) -> RunDetail {
         .call(method::RUN_GET, RunParams { factory: None, run })
         .await
         .expect("run.get")
+}
+
+/// The login environment commands see in tests: a known `PATH`, a home,
+/// a variable a bot may list, and a key no command may see.
+pub fn login_env(home: &Path) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("PATH".into(), "/usr/bin:/bin".into()),
+        ("HOME".into(), home.display().to_string()),
+        ("EXTRA".into(), "listed".into()),
+        ("XAI_API_KEY".into(), "xai-not-for-commands".into()),
+    ])
+}
+
+/// Append TOML to a testkit bot's `bot.toml`.
+pub fn bot_toml(factory: &Path, bot: &str, toml: &str) {
+    let path = factory.join(format!("bots/{bot}/bot.toml"));
+    let mut text = std::fs::read_to_string(&path).expect("bot.toml");
+    text.push('\n');
+    text.push_str(toml);
+    text.push('\n');
+    std::fs::write(path, text).expect("write bot.toml");
 }
 
 /// Give a testkit bot these `[permissions.files]` modes, e.g. `read = "always"`.

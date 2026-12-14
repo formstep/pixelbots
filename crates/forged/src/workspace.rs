@@ -63,6 +63,11 @@ impl Workspace {
         })
     }
 
+    /// The real path of the workspace folder.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Open an existing file or folder for reading.
     pub fn open_read(&self, given: &str) -> Result<(File, PathBuf), PathError> {
         let path = self.join(given)?;

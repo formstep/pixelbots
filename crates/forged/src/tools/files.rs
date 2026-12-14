@@ -127,7 +127,7 @@ fn excerpt(text: &str, args: &ReadArgs) -> String {
 }
 
 /// The first and last 16 KB of a long text, cut at line ends where possible.
-fn shorten(text: &str) -> String {
+pub(super) fn shorten(text: &str) -> String {
     if text.len() <= SHOWN_HEAD + SHOWN_TAIL {
         return text.to_string();
     }

@@ -11,6 +11,7 @@ mod local;
 mod platform;
 mod providers;
 mod rpc;
+mod runner;
 mod runs;
 mod server;
 mod starter;
