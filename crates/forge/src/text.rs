@@ -7,13 +7,54 @@
 /// Remove ANSI/OSC escape sequences and control characters, keeping
 /// newlines and tabs.
 pub fn clean(s: &str) -> String {
+    strip(s, |c| matches!(c, '\n' | '\t'))
+}
+
+/// Terminal tab stops are this many columns apart.
+const TAB: usize = 8;
+
+/// What a terminal showed, as plain text.
+///
+/// Escape sequences go, a carriage return starts its line again (progress
+/// bars keep their last state), a backspace takes back the character before
+/// it and tabs become spaces.
+pub fn screen_text(s: &str) -> String {
+    let kept = strip(s, |c| matches!(c, '\n' | '\t' | '\r' | '\u{8}'));
+    let mut out = String::with_capacity(kept.len());
+    for (i, line) in kept.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let start = out.len();
+        for c in line.trim_end_matches('\r').chars() {
+            match c {
+                '\r' => out.truncate(start),
+                '\u{8}' => {
+                    if out.len() > start {
+                        out.pop();
+                    }
+                }
+                // To the next tab stop, as the terminal showed it.
+                '\t' => {
+                    let column = out[start..].chars().count();
+                    out.extend(std::iter::repeat_n(' ', TAB - column % TAB));
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    out
+}
+
+/// Remove escape sequences and the control characters `keep` doesn't name.
+fn strip(s: &str, keep: impl Fn(char) -> bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '\u{1b}' => skip_escape(&mut chars),
             '\u{9b}' => skip_csi(&mut chars),
-            '\n' | '\t' => out.push(c),
+            c if keep(c) => out.push(c),
             c if c.is_control() => {}
             c => out.push(c),
         }
@@ -69,5 +110,25 @@ mod tests {
             "line 1\n\tline 2 · ünïcode"
         );
         assert_eq!(clean("bell\u{7} and \r carriage"), "bell and  carriage");
+    }
+
+    #[test]
+    fn a_terminal_transcript_reads_as_it_looked() {
+        assert_eq!(screen_text("hi\r\nthere\r\n"), "hi\nthere\n");
+        assert_eq!(screen_text("10%\r50%\r100%\ndone"), "100%\ndone");
+        assert_eq!(
+            screen_text("^D\u{8}\u{8}hi"),
+            "hi",
+            "an echoed ^D taken back"
+        );
+        assert_eq!(
+            screen_text("\u{8}\u{8}a\nb\u{8}c"),
+            "a\nc",
+            "never past the line"
+        );
+        assert_eq!(
+            screen_text("\u{1b}[32mok\u{1b}[0m \u{1b}]0;t\u{7}x"),
+            "ok x"
+        );
     }
 }

@@ -84,6 +84,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),
         method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),
         method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
+        method::SHELL_RECORD => ok(chat::shell_record(daemon, params(p)?).await?),
+        method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?)?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
 
@@ -170,6 +172,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
         text: m.text,
         ts_ms: m.ts_ms,
         run_id: m.run_id,
+        visibility: m.visibility,
     }
 }
 

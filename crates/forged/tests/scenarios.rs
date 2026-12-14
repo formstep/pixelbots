@@ -16,3 +16,5 @@ mod harness;
 mod projects;
 #[path = "scenarios/redaction.rs"]
 mod redaction;
+#[path = "scenarios/shell.rs"]
+mod shell;

@@ -36,6 +36,8 @@ pub fn seed(
             .map(|m| {
                 if m.author == id {
                     ChatMessage::assistant(&m.text)
+                } else if m.author_kind == "shell" {
+                    ChatMessage::user(format!("{} (shell):\n{}", m.author, m.text))
                 } else {
                     ChatMessage::user(format!("{}: {}", m.author, m.text))
                 }
@@ -107,6 +109,7 @@ mod tests {
             text: text.into(),
             run_id: None,
             ts_ms: 0,
+            visibility: "all".into(),
         }
     }
 

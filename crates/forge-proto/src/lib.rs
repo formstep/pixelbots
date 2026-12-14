@@ -12,10 +12,11 @@ pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BotInfo, ChannelInfo,
     Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary,
     GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
-    Issue, MessageInfo, PathParams, PermissionAsk, PingResult, PlannedRun, PostParams, PostPreview,
-    PostResult, ProjectInfo, ProjectLinkParams, RestartParams, RestoreResult, RunDelta, RunDetail,
-    RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams, SecretSetParams,
-    SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+    Issue, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult, PlannedRun,
+    PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, RestartParams,
+    RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo,
+    SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams,
+    SubscribeResult, ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{

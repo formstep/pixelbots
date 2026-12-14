@@ -249,7 +249,8 @@ async fn prepare(
         let channel = run.channel.clone();
         let history = host
             .store
-            .read(move |c| messages::history(c, &channel, None, context::HISTORY_LIMIT))
+            // Your shell output stays out until you share it (spec §6.5).
+            .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
             .await?;
         let seed = context::seed(&loaded.factory, bot, &history, run.project.as_deref());
         let (run_id, saved) = (run.id.clone(), seed.clone());

@@ -340,6 +340,7 @@ pub fn post_notice_as(
             trust,
             text,
             run_id,
+            visibility: messages::VISIBLE,
         },
     )?;
     Ok(())

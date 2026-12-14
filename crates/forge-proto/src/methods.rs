@@ -31,6 +31,9 @@ pub mod method {
 
     pub const BOT_LIST: &str = "bot.list";
 
+    pub const SHELL_RECORD: &str = "shell.record";
+    pub const MESSAGE_SHARE: &str = "message.share";
+
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_LINK: &str = "project.link";
 
@@ -241,6 +244,47 @@ pub struct MessageInfo {
     /// The run that wrote it, for bot replies and run notices.
     #[serde(default)]
     pub run_id: Option<String>,
+    /// `all`, or `humans` for your shell output that bots don't see until
+    /// you share it (spec §6.2, §6.5).
+    #[serde(default = "everyone")]
+    pub visibility: String,
+}
+
+fn everyone() -> String {
+    "all".into()
+}
+
+impl MessageInfo {
+    /// Hidden from bots until you share it.
+    pub fn hidden(&self) -> bool {
+        self.visibility == "humans"
+    }
+}
+
+/// A command you ran with `!` and what it printed (spec §6.5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellRecordParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub channel: String,
+    pub command: String,
+    /// The folder it ran in.
+    pub cwd: String,
+    /// What it printed, as plain text.
+    pub output: String,
+    /// `None` if it was killed by a signal.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+}
+
+/// Share your shell output with the channel's bots.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageShareParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub id: String,
 }
 
 /// What posting a message would start, without posting it (the confirm line

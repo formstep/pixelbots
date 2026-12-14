@@ -740,6 +740,7 @@ impl Agent {
                             trust: "bot",
                             text: &said,
                             run_id: Some(&run_id),
+                            visibility: messages::VISIBLE,
                         },
                     )?;
                 }

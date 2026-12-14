@@ -5,6 +5,7 @@
 
 mod app;
 mod keys;
+mod shell;
 mod theme;
 mod view;
 
@@ -13,14 +14,16 @@ use app::{App, Effect, Msg};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, FactoryParams,
-    GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo, PostParams, PostPreview,
-    PostResult, RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, SubscribeParams,
-    SubscribeResult, method, notify,
+    GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo, MessageShareParams,
+    PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult, RunListParams, RunParams,
+    RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enable_raw_mode};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -31,6 +34,26 @@ enum Input {
     Key(KeyEvent),
     Redraw,
     App(Msg),
+}
+
+/// Lets your `!` shell take the keyboard from the TUI while it runs.
+#[derive(Default)]
+struct KeyGate {
+    paused: AtomicBool,
+    /// Held by the key reader while it waits for a key.
+    reading: Mutex<()>,
+}
+
+impl KeyGate {
+    /// Stop reading keys until the guard is dropped and `resume` is called.
+    fn pause(&self) -> MutexGuard<'_, ()> {
+        self.paused.store(true, Ordering::SeqCst);
+        self.reading.lock().expect("key gate poisoned")
+    }
+
+    fn resume(&self) {
+        self.paused.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The live connection, shared by the connection task and effects.
@@ -68,13 +91,17 @@ async fn event_loop(
     first: Client,
     factory: Option<String>,
 ) -> anyhow::Result<()> {
+    // Raw mode keeps ^c from reaching the TUI as a signal, except while your
+    // `!` shell has the terminal; then it's for your command, not for forge.
+    let _sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let (tx, mut rx) = mpsc::unbounded_channel::<Input>();
     let session = Arc::new(Session::default());
     *session.factory.lock().expect("session lock poisoned") = factory;
 
-    // Blocks on the keyboard; it ends with the process, after the TUI quits.
-    let keys = tx.clone();
-    std::thread::spawn(move || read_keys(&keys));
+    // Waits on the keyboard; it ends with the process, after the TUI quits.
+    let (keys, gate) = (tx.clone(), Arc::new(KeyGate::default()));
+    let reader_gate = Arc::clone(&gate);
+    std::thread::spawn(move || read_keys(&keys, &reader_gate));
     // Owned by the loop below: it stops when `tx`'s receiver is dropped.
     tokio::spawn(stay_connected(
         Some(first),
@@ -102,20 +129,51 @@ async fn event_loop(
             };
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
             for effect in effects {
-                if effect == Effect::Quit {
-                    return Ok(());
+                match effect {
+                    Effect::Quit => return Ok(()),
+                    Effect::Shell { channel, command } => {
+                        let folder = shell_folder(&session).await;
+                        let ran = set_aside(terminal, &gate, || {
+                            shell::on_your_terminal(&command, &folder)
+                        })?;
+                        let shot = Shot {
+                            channel,
+                            command,
+                            folder,
+                            ran,
+                        };
+                        tokio::spawn(record(shot, Arc::clone(&session), tx.clone()));
+                    }
+                    // One short call each; the answer comes back through `tx`.
+                    // Calls still running when the TUI quits are dropped with it.
+                    effect => {
+                        tokio::spawn(perform(effect, Arc::clone(&session), tx.clone()));
+                    }
                 }
-                // One short call each; the answer comes back through `tx`.
-                // Calls still running when the TUI quits are dropped with it.
-                tokio::spawn(perform(effect, Arc::clone(&session), tx.clone()));
             }
         }
     }
 }
 
-fn read_keys(tx: &mpsc::UnboundedSender<Input>) {
+fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
     loop {
-        let input = match event::read() {
+        if gate.paused.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+        let event = {
+            let _reading = gate.reading.lock().expect("key gate poisoned");
+            if gate.paused.load(Ordering::SeqCst) {
+                continue;
+            }
+            // Never wait long holding the gate: the shell may want it.
+            match event::poll(Duration::from_millis(50)) {
+                Ok(false) => continue,
+                Ok(true) => event::read(),
+                Err(e) => Err(e),
+            }
+        };
+        let input = match event {
             Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => Input::Key(key),
             Ok(Event::Resize(..)) => Input::Redraw,
             Ok(_) => continue,
@@ -124,6 +182,85 @@ fn read_keys(tx: &mpsc::UnboundedSender<Input>) {
         if tx.send(input).is_err() {
             return;
         }
+    }
+}
+
+/// Give the terminal to `job`, with no key read and nothing drawn, then
+/// take it back.
+fn set_aside<T>(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    job: impl FnOnce() -> T,
+) -> anyhow::Result<T> {
+    let held = gate.pause();
+    ratatui::restore();
+    // It blocks this thread until you're back; the connection runs on others.
+    let out = tokio::task::block_in_place(job);
+    enable_raw_mode()?;
+    ratatui::crossterm::execute!(
+        std::io::stdout(),
+        EnterAlternateScreen,
+        Clear(ClearType::All)
+    )?;
+    // A new terminal draws everything again, without asking the terminal
+    // where its cursor is (some never answer).
+    *terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
+    drop(held);
+    gate.resume();
+    Ok(out)
+}
+
+/// Where your `!` commands run: the project you started the TUI in, else
+/// the factory's default project, else where you started it.
+async fn shell_folder(session: &Session) -> PathBuf {
+    let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let Some(client) = session.client() else {
+        return here;
+    };
+    let factory = session.factory();
+    let projects: Vec<ProjectInfo> = client
+        .call(method::PROJECT_LIST, FactoryParams { factory })
+        .await
+        .unwrap_or_default();
+    let path = |p: &ProjectInfo| PathBuf::from(&p.path);
+    projects
+        .iter()
+        .find(|p| here.starts_with(Path::new(&p.path)))
+        .or_else(|| projects.iter().find(|p| p.default))
+        .map_or(here, path)
+}
+
+/// A command you ran with `!` and what came of it.
+struct Shot {
+    channel: String,
+    command: String,
+    folder: PathBuf,
+    ran: std::io::Result<shell::Ran>,
+}
+
+/// Put a `!` command and its output in the channel (spec §6.5).
+async fn record(shot: Shot, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
+    let note = |text: String| {
+        let _ = tx.send(Input::App(Msg::Note(text)));
+    };
+    let ran = match shot.ran {
+        Ok(ran) => ran,
+        Err(e) => return note(format!("`{}` couldn't run: {e}", shot.command)),
+    };
+    let Some(client) = session.client() else {
+        return note("forged isn't connected; the command wasn't recorded".into());
+    };
+    let params = ShellRecordParams {
+        factory: session.factory(),
+        channel: shot.channel,
+        command: shot.command,
+        cwd: shot.folder.display().to_string(),
+        output: ran.output,
+        exit_code: ran.exit_code,
+    };
+    let recorded: Result<PostResult, _> = client.call(method::SHELL_RECORD, params).await;
+    if let Err(e) = recorded {
+        note(format!("forge: {e}"));
     }
 }
 
@@ -299,7 +436,14 @@ async fn call(
             let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
             Msg::Doctor(checks)
         }
-        Effect::Quit => return Ok(None),
+        Effect::Share(id) => {
+            let _: MessageInfo = client
+                .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
+                .await?;
+            Msg::Note("shared with the channel's bots".into())
+        }
+        // The event loop runs these itself.
+        Effect::Quit | Effect::Shell { .. } => return Ok(None),
     }))
 }
 

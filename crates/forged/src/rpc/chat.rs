@@ -6,16 +6,19 @@
 
 use super::{Failure, admitting, host, message_info, run_summary};
 use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use crate::redaction;
 use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
 use forge_core::chat::{bot_chat, bot_of_chat, mentions};
 use forge_core::config::Factory;
 use forge_core::run::RunStatus;
 use forge_proto::{
-    BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, PlannedRun,
-    PostParams, PostPreview, PostResult, code,
+    BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
+    PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams, code,
 };
 use forge_store::messages::{self, NewMessage};
+use std::path::Path;
 use std::sync::Arc;
 
 /// The longest message you can post, in characters.
@@ -66,8 +69,44 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     check_channel(&loaded.factory, &p.channel)?;
     let (targets, unknown_mentions) = targets(&loaded.factory, &p.channel, &text);
 
+    let new = Posted {
+        channel: &p.channel,
+        text: &text,
+        author_kind: "you",
+        trust: "you",
+        visibility: messages::VISIBLE,
+    };
+    let (message, runs) = publish(daemon, &host, new, &targets).await?;
+    Ok(PostResult {
+        message: message_info(message),
+        runs,
+        unknown_mentions,
+    })
+}
+
+/// A message of yours to store.
+struct Posted<'a> {
+    channel: &'a str,
+    text: &'a str,
+    /// `you`, or `shell` for a command you ran.
+    author_kind: &'a str,
+    /// `you`, or `external` for what a command printed (spec §16.1).
+    trust: &'a str,
+    visibility: &'a str,
+}
+
+/// Store a message of yours and start a run for each of `targets`, with
+/// your authorization (spec §7.5).
+async fn publish(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    new: Posted<'_>,
+    targets: &[String],
+) -> Result<(messages::Message, Vec<forge_proto::RunSummary>), Failure> {
     let id = daemon.ids.new_uuid().to_string();
-    let channel = p.channel.clone();
+    let (channel, text) = (new.channel.to_string(), new.text.to_string());
+    let (author_kind, trust) = (new.author_kind.to_string(), new.trust.to_string());
+    let visibility = new.visibility.to_string();
     let message = host
         .write(daemon.now_ms(), move |tx| {
             messages::insert(
@@ -76,30 +115,111 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
                     id: &id,
                     channel: &channel,
                     author: "you",
-                    author_kind: "you",
-                    trust: "you",
+                    author_kind: &author_kind,
+                    trust: &trust,
                     text: &text,
                     run_id: None,
+                    visibility: &visibility,
                 },
             )
         })
         .await?;
-
     let mut started = Vec::with_capacity(targets.len());
-    for bot in &targets {
+    for bot in targets {
         let start = Start {
             bot,
-            channel: &p.channel,
+            channel: new.channel,
             trigger_message: Some(&message.id),
             authorization: Authorization::YouConfirmed,
         };
-        started.push(run_summary(&runs::start(daemon, &host, start).await?));
+        started.push(run_summary(&runs::start(daemon, host, start).await?));
     }
+    Ok((message, started))
+}
+
+/// The most of a shell command's output kept: its start and its end.
+const SHELL_HEAD: usize = 48 * 1024;
+const SHELL_TAIL: usize = 16 * 1024;
+
+/// Record a command you ran with `!` (spec §6.5). In a bot's chat the bot
+/// sees it and starts a run to react; anywhere else it's hidden from bots
+/// until you share it. Secrets are removed from it first (spec §16.2).
+pub async fn shell_record(
+    daemon: &Arc<Daemon>,
+    p: ShellRecordParams,
+) -> Result<PostResult, Failure> {
+    admitting(daemon)?;
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = host
+        .loaded()
+        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let command = p.command.trim();
+    if command.is_empty() {
+        return Err(Failure::new(code::INVALID_PARAMS, "the command is empty"));
+    }
+    check_channel(&loaded.factory, &p.channel)?;
+    let ending = p
+        .exit_code
+        .map_or_else(|| "[killed]".to_string(), |c| format!("[exit code {c}]"));
+    let output = keep_ends(p.output.trim_end());
+    let text = if output.is_empty() {
+        format!("$ {command}\n{ending}")
+    } else {
+        format!("$ {command}\n{output}\n{ending}")
+    };
+    let secrets = redaction::redactor(daemon, Some(Path::new(&p.cwd))).await;
+    let text = secrets.redact(&text).into_owned();
+    let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
+    let (visibility, targets) = match bot {
+        Some(bot) => (messages::VISIBLE, vec![bot.to_string()]),
+        None => (messages::HUMANS_ONLY, Vec::new()),
+    };
+    let new = Posted {
+        channel: &p.channel,
+        text: &text,
+        author_kind: "shell",
+        // What a program printed is a log, whoever ran it (spec §16.1).
+        trust: "external",
+        visibility,
+    };
+    let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
         message: message_info(message),
-        runs: started,
-        unknown_mentions,
+        runs,
+        unknown_mentions: Vec::new(),
     })
+}
+
+/// Share shell output with the channel's bots. It starts nothing: they see
+/// it the next time they run there.
+pub async fn share(daemon: &Daemon, p: MessageShareParams) -> Result<MessageInfo, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let id = p.id.clone();
+    let shared = host
+        .write(daemon.now_ms(), move |tx| messages::share(tx, &id))
+        .await?;
+    Ok(message_info(shared))
+}
+
+/// The start and end of a long text, with how much was left out between.
+fn keep_ends(text: &str) -> String {
+    if text.len() <= SHELL_HEAD + SHELL_TAIL {
+        return text.to_string();
+    }
+    let mut head = SHELL_HEAD;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len() - SHELL_TAIL;
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!(
+        "{}\n[… {} bytes not kept …]\n{}",
+        &text[..head],
+        tail - head,
+        &text[tail..]
+    )
 }
 
 /// Which runs `post` would start, so you can confirm them (spec §6.2).

@@ -352,14 +352,19 @@ fn message_lines(app: &App, t: &Theme, width: u16) -> Vec<Line<'static>> {
 fn entry_header(e: &Entry, app: &App, t: &Theme) -> Line<'static> {
     let (avatar, name_style) = match e.kind {
         Author::You => ("›".to_string(), t.accent),
+        Author::Shell => ("$".to_string(), t.accent),
         Author::Forge | Author::Local => ("f".to_string(), t.muted),
         Author::Bot => (avatar_of(app, &e.author), t.strong),
     };
-    Line::from(vec![
+    let mut spans = vec![
         Span::styled(format!("{avatar:<4}"), t.muted),
         Span::styled(e.author.clone(), name_style),
         Span::styled(format!("  {}", clock(e.ts_ms)), t.muted),
-    ])
+    ];
+    if e.hidden {
+        spans.push(Span::styled("  hidden from bots · s shares", t.muted));
+    }
+    Line::from(spans)
 }
 
 fn stream_header(s: &Stream, app: &App, t: &Theme) -> Line<'static> {

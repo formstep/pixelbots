@@ -68,6 +68,13 @@ pub enum Effect {
     Cancel(u64),
     Discard(u64),
     Doctor,
+    /// Run a command on your terminal and record it in `channel` (spec §6.5).
+    Shell {
+        channel: String,
+        command: String,
+    },
+    /// Share a message hidden from bots with them.
+    Share(String),
     Quit,
 }
 
@@ -101,6 +108,8 @@ pub enum Msg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
     You,
+    /// A command you ran with `!`, and what it printed.
+    Shell,
     Bot,
     Forge,
     /// Written by this TUI, not stored anywhere.
@@ -114,6 +123,8 @@ pub struct Entry {
     pub kind: Author,
     pub text: String,
     pub ts_ms: i64,
+    /// Hidden from bots until you share it (spec §6.5).
+    pub hidden: bool,
 }
 
 /// A reply being written right now.
@@ -325,6 +336,18 @@ impl App {
                 }
                 Vec::new()
             }
+            "message.shared" => {
+                if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data)
+                    && let Some(log) = self.logs.get_mut(&m.channel)
+                {
+                    for entry in &mut log.entries {
+                        if entry.id.as_deref() == Some(m.id.as_str()) {
+                            entry.hidden = m.hidden();
+                        }
+                    }
+                }
+                Vec::new()
+            }
             "channel.created" | "factory.loaded" => vec![Effect::LoadChannels, Effect::LoadBots],
             kind if kind.starts_with("approval.") => vec![Effect::LoadAsks],
             kind if kind.starts_with("run.") => {
@@ -366,6 +389,7 @@ impl App {
                 kind: Author::Local,
                 text: text.to_string(),
                 ts_ms: jiff::Timestamp::now().as_millisecond(),
+                hidden: false,
             });
     }
 
@@ -431,8 +455,10 @@ impl App {
 }
 
 fn entry(m: MessageInfo) -> Entry {
+    let hidden = m.hidden();
     let kind = match m.author_kind.as_str() {
         "you" => Author::You,
+        "shell" => Author::Shell,
         "forge" => Author::Forge,
         _ => Author::Bot,
     };
@@ -442,6 +468,7 @@ fn entry(m: MessageInfo) -> Entry {
         kind,
         text: clean(&m.text),
         ts_ms: m.ts_ms,
+        hidden,
     }
 }
 
@@ -460,6 +487,7 @@ pub(crate) mod tests {
             text: text.into(),
             ts_ms: seq,
             run_id: (kind == "bot").then(|| "run-1".to_string()),
+            visibility: "all".into(),
         }
     }
 

@@ -151,7 +151,12 @@ stored as approvals (new tables per spec Appendix A).
 
 - The database schema is a subset of spec Appendix A; tables are added with each milestone
   through new migrations (never edit an existing migration).
-- Messages have no visibility field yet (needed for `!` shell output, M1).
+- Messages have a visibility (`all` or `humans`), used so far only by `!` shell output. Your
+  shell output is stored with trust `external` (spec §16.1 counts logs as external), so once
+  taint lands a run reacting to it is tainted.
+- The `!` shell sets the TUI aside and runs your command on your own terminal under
+  `script(1)` (a PTY that keeps a copy), like `:!` in vim, rather than in a pane inside the TUI.
+  Interactive programs work; ⏎ brings the TUI back.
 - Avatars beside messages are one line; the spec asks for three-line avatars (§17.4).
 - A permission ask answered "always for the team" leaves a pending proposal and a run grant;
   the proposal reaches `bot.toml` only once M2 builds the proposals screen. Until then other

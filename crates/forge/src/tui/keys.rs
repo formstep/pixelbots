@@ -54,6 +54,7 @@ impl App {
                 self.confirm = None;
                 self.composer.clear();
             }
+            KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.confirm = None;
                 self.composer.push(c);
@@ -88,8 +89,38 @@ impl App {
                 self.composer.push('/');
             }
             KeyCode::Char('r') => return self.resume_here(),
+            KeyCode::Char('!') => return self.shell_here(),
+            KeyCode::Char('s') => return self.share_here(),
             _ => {}
         }
+        Vec::new()
+    }
+
+    /// Open the shell prompt (spec §6.5). In a bot's chat the bot sees what
+    /// you run; anywhere else it goes to `#all`, hidden from bots.
+    fn shell_here(&mut self) -> Vec<Effect> {
+        self.screen = Screen::Chat;
+        self.focus = Focus::Typing;
+        if !self.composer.is_empty() && !self.composer.starts_with('!') {
+            self.note("the composer holds a draft; ^u clears it");
+            return Vec::new();
+        }
+        let effects = if self.current.starts_with('@') {
+            Vec::new()
+        } else {
+            self.open("all")
+        };
+        self.composer = "!".into();
+        effects
+    }
+
+    /// Share the newest output here that bots can't see yet.
+    fn share_here(&mut self) -> Vec<Effect> {
+        let hidden = self.entries().iter().rev().find(|e| e.hidden);
+        if let Some(id) = hidden.and_then(|e| e.id.clone()) {
+            return vec![Effect::Share(id)];
+        }
+        self.note("nothing here is hidden from bots");
         Vec::new()
     }
 
@@ -105,6 +136,7 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.run_cursor = self.run_cursor.saturating_sub(1),
             KeyCode::Char('r') => return selected.map(Effect::Resume).into_iter().collect(),
             KeyCode::Char('d') => return selected.map(Effect::Discard).into_iter().collect(),
+            KeyCode::Char('!') => return self.shell_here(),
             _ => {}
         }
         Vec::new()
@@ -204,6 +236,17 @@ impl App {
         let text = self.composer.trim().to_string();
         if text.is_empty() {
             return Vec::new();
+        }
+        if let Some(command) = text.strip_prefix('!') {
+            let command = command.trim().to_string();
+            if command.is_empty() {
+                return Vec::new();
+            }
+            self.composer.clear();
+            return vec![Effect::Shell {
+                channel: self.current.clone(),
+                command,
+            }];
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
@@ -314,15 +357,19 @@ pub fn hints(app: &App) -> &'static str {
     if app.card().is_some() {
         return "1–4 allow · y this run · n deny · e edit · esc later";
     }
+    let shell = app.composer.starts_with('!');
     match (app.screen, app.focus, app.confirm.is_some()) {
+        (Screen::Chat, Focus::Typing, _) if shell => "⏎ run in your shell · esc browse · ^u clear",
         (Screen::Chat, Focus::Typing, true) => "⏎ start · esc edit",
         (Screen::Chat, Focus::Typing, false) => {
             "⏎ send · esc browse · ^j/^k channel · ^c stop run · / commands"
         }
         (Screen::Chat, Focus::Browsing, _) => {
-            "j/k move · ⏎ open · i write · @ ask · r resume · g r runs · q quit"
+            "j/k move · ⏎ open · i write · @ ask · ! shell · s share · r resume · g r runs · q quit"
         }
-        (Screen::Runs, _, _) => "j/k move · r resume · d discard · ^c stop · esc chat · q quit",
+        (Screen::Runs, _, _) => {
+            "j/k move · r resume · d discard · ^c stop · ! shell · esc chat · q quit"
+        }
     }
 }
 
@@ -680,5 +727,77 @@ pub(crate) mod tests {
         type_text(&mut app, "y");
         assert_eq!(app.composer, "y");
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
+    }
+
+    #[test]
+    fn bang_opens_the_shell_in_all_unless_in_a_bot_chat() {
+        let mut app = with_bots();
+        app.open("general");
+        app.focus = Focus::Browsing;
+        press(&mut app, KeyCode::Char('!'));
+        assert_eq!((app.current.as_str(), app.composer.as_str()), ("all", "!"));
+        assert_eq!(app.focus, Focus::Typing);
+        type_text(&mut app, "cargo test");
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Shell {
+                channel: "all".into(),
+                command: "cargo test".into()
+            }]
+        );
+        assert!(app.composer.is_empty());
+
+        app.open("@developer");
+        type_text(&mut app, "!ls");
+        assert_eq!(app.current, "@developer", "a bot's chat keeps it");
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Shell {
+                channel: "@developer".into(),
+                command: "ls".into()
+            }]
+        );
+        type_text(&mut app, "!  ");
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "nothing to run");
+    }
+
+    #[test]
+    fn bang_never_drops_a_draft() {
+        let mut app = with_bots();
+        type_text(&mut app, "half a thought");
+        app.focus = Focus::Browsing;
+        press(&mut app, KeyCode::Char('!'));
+        assert_eq!(app.composer, "half a thought");
+        type_text(&mut app, "!");
+        assert_eq!(app.composer, "half a thought!", "typed mid-draft it's text");
+    }
+
+    #[test]
+    fn s_shares_the_newest_hidden_output() {
+        let mut app = with_bots();
+        app.focus = Focus::Browsing;
+        press(&mut app, KeyCode::Char('s'));
+        assert_eq!(
+            app.entries().last().unwrap().text,
+            "nothing here is hidden from bots"
+        );
+
+        let mut shot = crate::tui::app::tests::message(1, "all", "you", "shell", "$ ls");
+        shot.visibility = "humans".into();
+        app.update(crate::tui::app::tests::posted(1, &shot));
+        assert!(app.entries().last().unwrap().hidden);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('s')),
+            [Effect::Share("m1".into())]
+        );
+        shot.visibility = "all".into();
+        app.update(Msg::Event(forge_proto::EventRecord {
+            kind: "message.shared".into(),
+            ..match crate::tui::app::tests::posted(2, &shot) {
+                Msg::Event(e) => e,
+                _ => unreachable!(),
+            }
+        }));
+        assert!(!app.entries().last().unwrap().hidden, "shared");
     }
 }
