@@ -56,8 +56,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   shows the exact parsed command and the bot's reason, answers: once · this run · always on
   this Mac · always for the team (a proposal to `bot.toml`) · deny, with an editable command;
   answered in place in the TUI (§8.4, §17.3) (88dd36d, 834b224)
-- [ ] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
-  snapshot refs before destructive commands, restore (§8.6)
+- [x] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
+  snapshot refs before destructive commands, restore (§8.6) (f8abd0f, c2d444f)
 - [ ] Redaction of command output and tool results (§16.2). Besides `Agent::answer`, it must
   cover what an ask stores and shows: the `PermissionAsk` payload, the ask and answer notices,
   `permission_decisions.target`, and the `run.granted` and `permission.decided` events
@@ -166,6 +166,12 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   nothing is written to `bots/<bot>/bot.toml` until M2's proposals screen accepts it (spec §8.4,
   §10.1).
 - A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
+- Git arguments that name paths outside the workspace (`git worktree add /x`, `clone … /x`,
+  `diff --output=/x`) aren't checked; in automated runs the sandbox covers them (spec §8.6).
+  Git run through a wrapper (`env git …`, `xargs git …`) gets the forced settings but not the
+  refused-form check.
+- A snapshot's ref is saved before the command runs but its row only when the step finishes;
+  after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 
 ## Needs you
 
