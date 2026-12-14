@@ -437,11 +437,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("project");
-        for d in ["project/.git", "project/factory", "outside"] {
+        for d in ["project/.git", "project/factory", "forge-data", "outside"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
         std::fs::write(root.join("in.txt"), "b\na\nc\n").unwrap();
-        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        let ws = Workspace::new(&root, &root.join("factory"), &base.join("forge-data")).unwrap();
         Fixture {
             _dir: dir,
             root,

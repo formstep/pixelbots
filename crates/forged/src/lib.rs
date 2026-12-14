@@ -8,6 +8,7 @@ mod context;
 mod daemon;
 mod host;
 mod local;
+mod permits;
 mod platform;
 mod providers;
 mod rpc;

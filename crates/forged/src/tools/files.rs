@@ -381,7 +381,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("project");
-        for d in ["project/.git", "project/src", "project/factory", "outside"] {
+        for d in [
+            "project/.git",
+            "project/src",
+            "project/factory",
+            "forge-data",
+            "outside",
+        ] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
         std::fs::write(root.join("src/lib.rs"), "fn a() {}\n").unwrap();
@@ -389,7 +395,7 @@ mod tests {
         std::fs::write(root.join(".git/config"), "[core]").unwrap();
         std::fs::write(root.join("factory/forge.toml"), "[factory]").unwrap();
         std::fs::write(base.join("outside/secret.txt"), "s").unwrap();
-        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        let ws = Workspace::new(&root, &root.join("factory"), &base.join("forge-data")).unwrap();
         Fixture {
             _dir: dir,
             root,

@@ -1,10 +1,12 @@
 //! Permission rules and how they combine (spec §8).
 //!
-//! Allows add up across team rules, personal grants and run grants; a `never`
-//! from anywhere (factory policy, the bot, a grant) always wins; anything not
-//! covered is `ask`. Approving a run never adds a permission.
+//! Allows add up across team rules, personal grants and run grants; then
+//! ceilings apply: a factory policy's `ask` caps an allow at asking; a
+//! `never` from anywhere (factory policy, the bot, a grant) always wins;
+//! anything not covered is `ask`. Approving a run never adds a permission.
 
 use crate::command::{CommandLine, ParseError, parse};
+use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -29,6 +31,18 @@ pub enum RuleSource {
     PersonalGrant,
     /// A grant for one run.
     RunGrant,
+}
+
+impl RuleSource {
+    /// Where a rule comes from, for messages.
+    pub fn place(self) -> &'static str {
+        match self {
+            Self::FactoryPolicy => "a factory policy",
+            Self::Bot => "the bot's bot.toml",
+            Self::PersonalGrant => "your grants on this Mac",
+            Self::RunGrant => "this run's grants",
+        }
+    }
 }
 
 /// A command rule: exact words, or a prefix ending in `…` (or `...`).
@@ -120,6 +134,8 @@ pub struct SegmentDecision {
     pub verdict: Verdict,
     /// The rule that decided it, if any.
     pub rule: Option<String>,
+    /// Where that rule came from.
+    pub source: Option<RuleSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,18 +145,24 @@ pub struct CommandDecision {
     pub segments: Vec<SegmentDecision>,
 }
 
-/// Combine modes from every applicable rule: `never` wins, then `always`,
-/// otherwise `ask`.
-pub fn combine(modes: impl IntoIterator<Item = Mode>) -> Verdict {
-    let mut verdict = Verdict::Ask;
-    for mode in modes {
-        match mode {
-            Mode::Never => return Verdict::Deny,
-            Mode::Always => verdict = Verdict::Allow,
-            Mode::Ask => {}
-        }
+/// Combine the rules that apply to one thing.
+///
+/// A `never` from anywhere wins; otherwise an `always` from a team rule or a
+/// grant allows it, unless a factory policy caps it at `ask`; otherwise ask.
+/// Returns the verdict and the index of the rule that decided it.
+pub fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
+    let find =
+        |pred: &dyn Fn(Mode, RuleSource) -> bool| rules.iter().position(|&(m, s)| pred(m, s));
+    if let Some(i) = find(&|m, _| m == Mode::Never) {
+        return (Verdict::Deny, Some(i));
     }
-    verdict
+    let allowed = find(&|m, s| m == Mode::Always && s != RuleSource::FactoryPolicy);
+    let capped = find(&|m, s| m == Mode::Ask && s == RuleSource::FactoryPolicy);
+    match (allowed, capped) {
+        (Some(_), Some(cap)) => (Verdict::Ask, Some(cap)),
+        (Some(allow), None) => (Verdict::Allow, Some(allow)),
+        (None, _) => (Verdict::Ask, find(&|_, _| true)),
+    }
 }
 
 /// Decide a parsed command line against the rules in force for a run (team
@@ -152,17 +174,14 @@ pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecis
         .map(|seg| {
             let matching: Vec<&CommandRule> =
                 rules.iter().filter(|r| r.matches(&seg.argv)).collect();
-            let verdict = combine(matching.iter().map(|r| r.mode));
-            let rule = match verdict {
-                Verdict::Deny => matching.iter().find(|r| r.mode == Mode::Never),
-                Verdict::Allow => matching.iter().find(|r| r.mode == Mode::Always),
-                Verdict::Ask => matching.first(),
-            }
-            .map(|r| r.text.clone());
+            let modes: Vec<(Mode, RuleSource)> =
+                matching.iter().map(|r| (r.mode, r.source)).collect();
+            let (verdict, by) = combine(&modes);
             SegmentDecision {
                 argv: seg.argv.clone(),
                 verdict,
-                rule,
+                rule: by.map(|i| matching[i].text.clone()),
+                source: by.map(|i| matching[i].source),
             }
         })
         .collect();
@@ -175,6 +194,100 @@ pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecis
         Verdict::Allow
     };
     CommandDecision { verdict, segments }
+}
+
+/// A permission given beyond the team rules: on this Mac (a personal
+/// grant, in `local.toml`) or for one run (a run grant).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Grant {
+    Command { rule: String, mode: Mode },
+    Files { op: FileOp, mode: Mode },
+}
+
+impl Grant {
+    /// The grant as a rule from `source`; a command grant must be a valid rule.
+    pub fn to_rules(&self, source: RuleSource) -> Result<RuleSet, RuleError> {
+        Ok(match self {
+            Self::Command { rule, mode } => RuleSet {
+                commands: vec![CommandRule::parse(rule, *mode, source)?],
+                files: Vec::new(),
+            },
+            Self::Files { op, mode } => RuleSet {
+                commands: Vec::new(),
+                files: vec![FileRule {
+                    op: *op,
+                    mode: *mode,
+                    source,
+                }],
+            },
+        })
+    }
+}
+
+/// A rule for one kind of file access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileRule {
+    pub op: FileOp,
+    pub mode: Mode,
+    pub source: RuleSource,
+}
+
+/// The decision for a file access, and where it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileDecision {
+    pub verdict: Verdict,
+    pub source: Option<RuleSource>,
+}
+
+/// Every rule in force for one bot in one run (spec §8.3, §8.5): its team
+/// rules, your personal grants for it, the run's grants and the factory's
+/// policies.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuleSet {
+    pub commands: Vec<CommandRule>,
+    pub files: Vec<FileRule>,
+}
+
+impl RuleSet {
+    pub fn decide_command(&self, line: &CommandLine) -> CommandDecision {
+        decide_command(line, &self.commands)
+    }
+
+    pub fn decide_file(&self, op: FileOp) -> FileDecision {
+        let matching: Vec<&FileRule> = self.files.iter().filter(|r| r.op == op).collect();
+        let modes: Vec<(Mode, RuleSource)> = matching.iter().map(|r| (r.mode, r.source)).collect();
+        let (verdict, by) = combine(&modes);
+        FileDecision {
+            verdict,
+            source: by.map(|i| matching[i].source),
+        }
+    }
+
+    /// Whether a file access is never allowed, so its tool isn't offered.
+    pub fn never_files(&self, op: FileOp) -> bool {
+        self.decide_file(op).verdict == Verdict::Deny
+    }
+
+    pub fn extend(&mut self, other: Self) {
+        self.commands.extend(other.commands);
+        self.files.extend(other.files);
+    }
+
+    /// Rules from grants. Grants are checked when they're given; one that
+    /// doesn't parse anymore is left out.
+    pub fn from_grants<'g>(
+        grants: impl IntoIterator<Item = &'g Grant>,
+        source: RuleSource,
+    ) -> Self {
+        let mut set = Self::default();
+        for g in grants {
+            if let Ok(rules) = g.to_rules(source) {
+                set.extend(rules);
+            }
+        }
+        set
+    }
 }
 
 #[cfg(test)]
@@ -230,6 +343,7 @@ mod tests {
         let d = decide_command(&parse("git push --force origin main").unwrap(), &rules);
         assert_eq!(d.verdict, Verdict::Deny);
         assert_eq!(d.segments[0].rule.as_deref(), Some("git push --force …"));
+        assert_eq!(d.segments[0].source, Some(RuleSource::FactoryPolicy));
     }
 
     #[test]
@@ -276,10 +390,155 @@ mod tests {
         ));
     }
 
+    fn sourced(text: &str, mode: Mode, source: RuleSource) -> CommandRule {
+        CommandRule::parse(text, mode, source).unwrap()
+    }
+
     #[test]
     fn combine_modes() {
-        assert_eq!(combine([]), Verdict::Ask);
-        assert_eq!(combine([Mode::Ask, Mode::Always]), Verdict::Allow);
-        assert_eq!(combine([Mode::Always, Mode::Never]), Verdict::Deny);
+        use RuleSource::{Bot, FactoryPolicy, PersonalGrant, RunGrant};
+        assert_eq!(combine(&[]), (Verdict::Ask, None));
+        assert_eq!(
+            combine(&[(Mode::Ask, Bot), (Mode::Always, RunGrant)]),
+            (Verdict::Allow, Some(1))
+        );
+        assert_eq!(
+            combine(&[(Mode::Always, PersonalGrant), (Mode::Never, Bot)]),
+            (Verdict::Deny, Some(1))
+        );
+        // A policy's `always` allows nothing: policies only cap.
+        assert_eq!(
+            combine(&[(Mode::Always, FactoryPolicy)]),
+            (Verdict::Ask, Some(0))
+        );
+    }
+
+    #[test]
+    fn a_policy_ask_caps_every_allow() {
+        for allow in [
+            RuleSource::Bot,
+            RuleSource::PersonalGrant,
+            RuleSource::RunGrant,
+        ] {
+            let rules = [
+                sourced("curl …", Mode::Always, allow),
+                sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
+            ];
+            let d = decide_command(&parse("curl https://example.com").unwrap(), &rules);
+            assert_eq!(d.verdict, Verdict::Ask, "{allow:?}");
+            assert_eq!(d.segments[0].rule.as_deref(), Some("curl …"));
+        }
+    }
+
+    #[test]
+    fn a_never_from_any_source_beats_every_allow() {
+        let sources = [
+            RuleSource::FactoryPolicy,
+            RuleSource::Bot,
+            RuleSource::PersonalGrant,
+            RuleSource::RunGrant,
+        ];
+        for never in sources {
+            for allow in [
+                RuleSource::Bot,
+                RuleSource::PersonalGrant,
+                RuleSource::RunGrant,
+            ] {
+                let rules = [
+                    sourced("rm …", Mode::Always, allow),
+                    sourced("rm -rf …", Mode::Never, never),
+                ];
+                assert_eq!(
+                    decide("rm -rf target", &rules),
+                    Verdict::Deny,
+                    "{never:?} {allow:?}"
+                );
+                assert_eq!(decide("rm target", &rules), Verdict::Allow);
+            }
+        }
+    }
+
+    #[test]
+    fn grants_are_stored_as_tagged_json_and_checked() {
+        let g = Grant::Command {
+            rule: "cargo test …".into(),
+            mode: Mode::Always,
+        };
+        let json = serde_json::to_string(&g).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"command","rule":"cargo test …","mode":"always"}"#
+        );
+        assert_eq!(serde_json::from_str::<Grant>(&json).unwrap(), g);
+        let f: Grant =
+            serde_json::from_str(r#"{"kind":"files","op":"write","mode":"always"}"#).unwrap();
+        assert_eq!(f.to_rules(RuleSource::RunGrant).unwrap().files.len(), 1);
+        serde_json::from_str::<Grant>(r#"{"kind":"files","op":"write","mode":"always","x":1}"#)
+            .unwrap_err();
+        serde_json::from_str::<Grant>(r#"{"kind":"network","mode":"always"}"#).unwrap_err();
+        let bad = Grant::Command {
+            rule: "a && b".into(),
+            mode: Mode::Always,
+        };
+        bad.to_rules(RuleSource::PersonalGrant).unwrap_err();
+        assert_eq!(
+            RuleSet::from_grants([&g, &bad], RuleSource::PersonalGrant)
+                .commands
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn file_rules_combine_the_same_way() {
+        let rules = RuleSet {
+            commands: Vec::new(),
+            files: vec![
+                FileRule {
+                    op: FileOp::Write,
+                    mode: Mode::Ask,
+                    source: RuleSource::Bot,
+                },
+                FileRule {
+                    op: FileOp::Write,
+                    mode: Mode::Always,
+                    source: RuleSource::PersonalGrant,
+                },
+                FileRule {
+                    op: FileOp::Delete,
+                    mode: Mode::Always,
+                    source: RuleSource::Bot,
+                },
+                FileRule {
+                    op: FileOp::Delete,
+                    mode: Mode::Ask,
+                    source: RuleSource::FactoryPolicy,
+                },
+                FileRule {
+                    op: FileOp::Read,
+                    mode: Mode::Always,
+                    source: RuleSource::Bot,
+                },
+                FileRule {
+                    op: FileOp::Read,
+                    mode: Mode::Never,
+                    source: RuleSource::RunGrant,
+                },
+            ],
+        };
+        assert_eq!(
+            rules.decide_file(FileOp::Write),
+            FileDecision {
+                verdict: Verdict::Allow,
+                source: Some(RuleSource::PersonalGrant)
+            }
+        );
+        assert_eq!(rules.decide_file(FileOp::Delete).verdict, Verdict::Ask);
+        assert_eq!(rules.decide_file(FileOp::Read).verdict, Verdict::Deny);
+        assert!(rules.never_files(FileOp::Read) && !rules.never_files(FileOp::Write));
+        assert_eq!(
+            RuleSet::default().decide_file(FileOp::Read).verdict,
+            Verdict::Ask
+        );
     }
 }

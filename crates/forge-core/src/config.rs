@@ -13,13 +13,15 @@ pub use duration::parse_duration;
 pub use load::load_factory;
 pub use schema::{
     AutoMerge, AutomationsSection, BotSection, BotToml, Budgets, ChannelToml, ChannelsToml,
-    ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection, FilePerms, ForgeToml,
-    GitPerms, McpRuleToml, ModelSection, PermissionsSection, Sandbox, SetupSection,
+    ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection, FileModes, FilePerms,
+    ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection, PolicyToml, Sandbox,
+    SetupSection,
 };
 
 use crate::chat::bot_of_chat;
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, RuleSource};
+use crate::permissions::{CommandRule, FileRule, RuleSet, RuleSource};
+use crate::run::FileOp;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -40,6 +42,8 @@ pub struct Factory {
     pub bots: BTreeMap<Slug, Bot>,
     /// `#all` first, then the channels from `channels.toml` in file order.
     pub channels: Vec<ChannelToml>,
+    /// `policies/<name>.toml`, by name.
+    pub policies: BTreeMap<String, PolicyToml>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -72,17 +76,45 @@ impl Factory {
         }
     }
 
-    /// Team command rules for a bot, ready for the permission engine.
-    pub fn command_rules(&self, bot: &Slug) -> Vec<CommandRule> {
+    /// The factory's rules for a bot: its team rules from `bot.toml` and
+    /// every policy that applies to it. Personal and run grants are added by
+    /// the daemon.
+    pub fn rules_for(&self, bot: &Slug) -> RuleSet {
         let Some(b) = self.bots.get(bot) else {
-            return Vec::new();
+            return RuleSet::default();
         };
-        b.config
-            .permissions
-            .commands
+        let perms = &b.config.permissions;
+        let files = FileModes {
+            read: Some(perms.files.read),
+            write: Some(perms.files.write),
+            delete: Some(perms.files.delete),
+        };
+        let mut set = rule_set(&perms.commands, &files, RuleSource::Bot);
+        for policy in self.policies.values() {
+            if policy.bots.is_empty() || policy.bots.contains(bot) {
+                set.extend(rule_set(
+                    &policy.commands,
+                    &policy.files,
+                    RuleSource::FactoryPolicy,
+                ));
+            }
+        }
+        set
+    }
+}
+
+/// Rules from one source, as written in TOML. Rules that don't parse were
+/// reported when the file was loaded and are left out.
+pub fn rule_set(commands: &[CommandRuleToml], files: &FileModes, source: RuleSource) -> RuleSet {
+    RuleSet {
+        commands: commands
             .iter()
-            .filter_map(|r| CommandRule::parse(&r.rule, r.mode, RuleSource::Bot).ok())
-            .collect()
+            .filter_map(|r| CommandRule::parse(&r.rule, r.mode, source).ok())
+            .collect(),
+        files: FileOp::ALL
+            .iter()
+            .filter_map(|&op| files.get(op).map(|mode| FileRule { op, mode, source }))
+            .collect(),
     }
 }
 

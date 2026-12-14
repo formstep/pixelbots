@@ -130,10 +130,20 @@ const MIGRATIONS: &[&str] = &[
     UPDATE run_steps SET kind = 'model_call' WHERE kind = 'model_turn';
     ALTER TABLE runs ADD COLUMN tokens_cached INTEGER NOT NULL DEFAULT 0;
     ",
+    // 5: M1 — permissions given for one run.
+    r"
+    CREATE TABLE run_grants (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id     TEXT NOT NULL REFERENCES runs(id),
+        rule_json  TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX run_grants_by_run ON run_grants(run_id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

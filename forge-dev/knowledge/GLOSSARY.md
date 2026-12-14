@@ -15,6 +15,12 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Workspace | The folder a run's tools work in: your checkout for interactive runs. Paths are checked where the kernel says the open file is. | `forged::workspace::Workspace` |
 | Stale-write check | A write or delete is refused if the file changed since the bot last read or wrote it; the bot reads it again and redoes its change. | `file_changes` table, `tools::FileMemory` |
 | Outcome unknown | A step that had started when forged died. A tool call left this way is never run again by itself; the model is told to check. | `StepStatus::Unknown`, `runs::agent` |
+| Rule | One permission: a command (exact words or a prefix ending in `…`) or a file action, with a mode `always`, `ask` or `never`. | `forge_core::permissions::{CommandRule, FileRule}` |
+| Team rule | A rule in a bot's `bot.toml`, shared through Git. | `RuleSource::Bot` |
+| Personal grant | A rule you gave a bot on this Mac only, kept in `local.toml`, never shared. | `local.toml` `[grants]`, `permissions::Grant` |
+| Run grant | A rule given for one run only. | `run_grants` table |
+| Policy | A factory-wide ceiling in `policies/<name>.toml`: it can only cap (`ask` or `never`), never allow. | `config::PolicyToml` |
+| Rules in force | Everything that decides a bot's call in a run: team rules, personal grants, run grants and policies. A `never` anywhere wins; a policy's `ask` caps an allow; otherwise any `always` allows; the rest asks. | `permissions::RuleSet`, `forged::permits` |
 | Authorization | The one recorded reason a run was allowed to start. | `authz::Authorization` |
 | Interrupted | A run that was running when forged died; waits for you to resume or discard it. | `RunStatus::Interrupted` |
 | Suspended | A run stopped at a step boundary by a clean shutdown; resumes by itself. | `RunStatus::Suspended` |

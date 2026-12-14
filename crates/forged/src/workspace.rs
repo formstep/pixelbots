@@ -8,7 +8,10 @@
 //! - nothing outside the workspace,
 //! - nothing inside `.git` at any depth,
 //! - nothing inside the factory repository (it's a privilege boundary; bots
-//!   change factory files only through proposals).
+//!   change factory files only through proposals),
+//! - nothing inside Forge's own data folder, where your personal grants,
+//!   databases and logs live (a project linked at your home folder must not
+//!   let a bot grant itself permissions).
 //!
 //! This module decides which paths are allowed. Reading, writing and the
 //! stale-write check are the file tools' job.
@@ -26,6 +29,8 @@ pub enum PathError {
     Git(String),
     #[error("`{0}` is in the factory repository; change factory files with a proposal")]
     Factory(String),
+    #[error("`{0}` is in Forge's own data folder; bots never touch it")]
+    ForgeData(String),
     #[error("`{0}` isn't a usable path: use a path relative to the workspace, without `..`")]
     Invalid(String),
     #[error("`{0}` is a symlink; name the file it points to")]
@@ -52,14 +57,18 @@ pub struct Workspace {
     root: PathBuf,
     /// Real path of the factory checkout, which bots may never touch.
     factory: PathBuf,
+    /// Real path of the daemon's data folder, which bots may never touch.
+    forge_data: PathBuf,
 }
 
 impl Workspace {
-    /// A workspace at `root`, guarding the factory checkout at `factory`.
-    pub fn new(root: &Path, factory: &Path) -> io::Result<Self> {
+    /// A workspace at `root`, guarding the factory checkout at `factory` and
+    /// the daemon's data folder at `forge_data`.
+    pub fn new(root: &Path, factory: &Path, forge_data: &Path) -> io::Result<Self> {
         Ok(Self {
             root: real_dir(root)?,
             factory: real_dir(factory)?,
+            forge_data: real_dir(forge_data)?,
         })
     }
 
@@ -157,6 +166,9 @@ impl Workspace {
         if real.starts_with(&self.factory) {
             return Err(PathError::Factory(shown.into()));
         }
+        if real.starts_with(&self.forge_data) {
+            return Err(PathError::ForgeData(shown.into()));
+        }
         let inside = real.strip_prefix(&self.root).unwrap_or(real);
         if inside.components().any(|c| is_git(c.as_os_str())) {
             return Err(PathError::Git(shown.into()));
@@ -237,19 +249,28 @@ mod tests {
     }
 
     /// A project with a `.git`, the factory inside it at `factory/` (as
-    /// forge-dev is inside the Forge repo), and a folder outside it.
+    /// forge-dev is inside the Forge repo), Forge's data inside it at
+    /// `forge-data/` (as when your home folder is linked), and a folder
+    /// outside it.
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("project");
-        for d in ["project/.git", "project/src", "project/factory", "outside"] {
+        for d in [
+            "project/.git",
+            "project/src",
+            "project/factory",
+            "project/forge-data/factories/acme",
+            "outside",
+        ] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
         std::fs::write(root.join("src/lib.rs"), "fn a() {}").unwrap();
         std::fs::write(root.join(".git/config"), "[core]").unwrap();
         std::fs::write(root.join("factory/forge.toml"), "[factory]").unwrap();
+        std::fs::write(root.join("forge-data/factories/acme/local.toml"), "").unwrap();
         std::fs::write(base.join("outside/secret.txt"), "s").unwrap();
-        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        let ws = Workspace::new(&root, &root.join("factory"), &root.join("forge-data")).unwrap();
         Fixture {
             _dir: dir,
             root,
@@ -470,6 +491,33 @@ mod tests {
             !f.root.join("src/new").exists(),
             "resolving creates nothing"
         );
+    }
+
+    #[test]
+    fn refuses_forges_own_data() {
+        let f = fixture();
+        let local = "forge-data/factories/acme/local.toml";
+        assert!(matches!(
+            f.ws.open_read(local),
+            Err(PathError::ForgeData(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write(local),
+            Err(PathError::ForgeData(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new("forge-data/factories/acme/new.toml"),
+            Err(PathError::ForgeData(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable(local),
+            Err(PathError::ForgeData(_))
+        ));
+        assert!(matches!(
+            f.ws.open_read("FORGE-DATA/factories/acme/local.toml"),
+            Err(PathError::ForgeData(_))
+        ));
+        assert!(!f.root.join("forge-data/factories/acme/new.toml").exists());
     }
 
     /// macOS file systems ignore case: `FACTORY` is the factory.

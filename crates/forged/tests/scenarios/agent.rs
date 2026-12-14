@@ -155,9 +155,9 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     );
     assert!(results[1].contains("aren't valid"), "{results:?}");
     assert!(results[2].contains("inside .git"), "{results:?}");
-    assert!(
-        results[3].contains("files.delete is \"ask\""),
-        "{results:?}"
+    assert_eq!(
+        results[3],
+        "`delete_file` needs permission to delete files, which this bot hasn't been given."
     );
     let failed = run
         .steps

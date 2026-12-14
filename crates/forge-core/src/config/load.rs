@@ -3,10 +3,10 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
-use super::schema::{BotToml, ChannelToml, ChannelsToml, ForgeToml};
+use super::schema::{BotToml, ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
 use super::{Bot, Factory, Issue, KNOWLEDGE_KINDS, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, RuleSource};
+use crate::permissions::{CommandRule, Mode, RuleSource};
 use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
@@ -28,6 +28,7 @@ pub fn load_factory(root: &Path) -> Result<Factory, Vec<Issue>> {
     let channels_file: ChannelsToml =
         read_toml(root, "channels.toml", &mut issues).unwrap_or_default();
     let channels = check_channels(channels_file, &bots, &mut issues);
+    let policies = load_policies(root, &bots, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -45,6 +46,7 @@ pub fn load_factory(root: &Path) -> Result<Factory, Vec<Issue>> {
             forge,
             bots,
             channels,
+            policies,
         }),
         _ => Err(issues.0),
     }
@@ -93,6 +95,70 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
     }
     if !(0.0..=2.0).contains(&f.defaults.temperature) {
         issues.push("forge.toml", "defaults.temperature must be between 0 and 2");
+    }
+}
+
+/// `policies/*.toml`, by file name without `.toml`.
+fn load_policies(
+    root: &Path,
+    bots: &BTreeMap<Slug, Bot>,
+    issues: &mut Issues,
+) -> BTreeMap<String, PolicyToml> {
+    let Ok(entries) = std::fs::read_dir(root.join("policies")) else {
+        return BTreeMap::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.') && is_toml(n))
+        .collect();
+    names.sort();
+    let mut policies = BTreeMap::new();
+    for name in names {
+        let rel = format!("policies/{name}");
+        let Some(policy) = read_toml::<PolicyToml>(root, &rel, issues) else {
+            continue;
+        };
+        let before = issues.0.len();
+        check_policy(&rel, &policy, bots, issues);
+        if issues.0.len() == before {
+            let stem = Path::new(&name).file_stem().unwrap_or_default();
+            policies.insert(stem.to_string_lossy().into_owned(), policy);
+        }
+    }
+    policies
+}
+
+/// A `.toml` file name in any case: macOS file systems ignore case, so a
+/// policy named `caps.TOML` must not be skipped.
+fn is_toml(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+}
+
+fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issues: &mut Issues) {
+    const ONLY_CAPS: &str = "a policy can only cap: use `ask` or `never`";
+    for (n, r) in policy.commands.iter().enumerate() {
+        if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::FactoryPolicy) {
+            issues.push(rel, format!("commands[{n}]: {e}"));
+        } else if r.mode == Mode::Always {
+            issues.push(rel, format!("commands[{n}]: {ONLY_CAPS}"));
+        }
+    }
+    for (op, mode) in [
+        ("read", policy.files.read),
+        ("write", policy.files.write),
+        ("delete", policy.files.delete),
+    ] {
+        if mode == Some(Mode::Always) {
+            issues.push(rel, format!("files.{op}: {ONLY_CAPS}"));
+        }
+    }
+    for bot in &policy.bots {
+        if !bots.contains_key(bot) {
+            issues.push(rel, format!("bots: `{bot}` isn't a bot in bots/"));
+        }
     }
 }
 
@@ -387,7 +453,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
         assert_eq!(f.default_bot_for("incidents"), None);
-        assert_eq!(f.command_rules(&po).len(), 1);
+        assert_eq!(f.rules_for(&po).commands.len(), 1);
         assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
     }
 
@@ -482,5 +548,82 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             messages(&dir),
             vec!["bots/qa/system.md: points outside the bot's folder"]
         );
+    }
+
+    #[test]
+    fn policies_cap_the_bots_they_name() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            ("bots/product-owner/system.md", "Cards."),
+            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
+            ("bots/qa/system.md", "Test."),
+            (
+                "policies/safety.toml",
+                r#"description = "No force pushes"
+commands = [{ rule = "git push --force …", mode = "never" }]
+files = { delete = "ask" }
+"#,
+            ),
+            (
+                "policies/qa-only.TOML",
+                "bots = [\"qa\"]\ncommands = [{ rule = \"curl …\", mode = \"ask\" }]\n",
+            ),
+        ]);
+        let f = load_factory(dir.path()).unwrap();
+        assert_eq!(f.policies.len(), 2);
+        let qa = f.rules_for(&Slug::new("qa").unwrap());
+        let po = f.rules_for(&Slug::new("product-owner").unwrap());
+        assert!(f.policies.contains_key("qa-only"));
+        let from_policy = |set: &crate::permissions::RuleSet| {
+            set.commands
+                .iter()
+                .filter(|r| r.source == RuleSource::FactoryPolicy)
+                .map(|r| r.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(from_policy(&qa), ["curl …", "git push --force …"]);
+        assert_eq!(from_policy(&po), ["git push --force …"]);
+        assert_eq!(
+            po.decide_file(crate::run::FileOp::Delete).verdict,
+            crate::permissions::Verdict::Ask
+        );
+    }
+
+    #[test]
+    fn policies_can_only_cap() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            ("bots/product-owner/system.md", "Cards."),
+            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "policies/loose.toml",
+                r#"bots = ["ghost"]
+commands = [
+  { rule = "cargo …", mode = "always" },
+  { rule = "a && b", mode = "never" },
+]
+files = { write = "always" }
+"#,
+            ),
+            ("policies/typo.toml", "comands = []\n"),
+        ]);
+        let found = messages(&dir);
+        assert_eq!(
+            found[..4],
+            [
+                "policies/loose.toml: commands[0]: a policy can only cap: use `ask` or `never`",
+                "policies/loose.toml: commands[1]: rule `a && b` must be one command, without operators or redirects",
+                "policies/loose.toml: files.write: a policy can only cap: use `ask` or `never`",
+                "policies/loose.toml: bots: `ghost` isn't a bot in bots/",
+            ]
+        );
+        assert!(
+            found[4].starts_with("policies/typo.toml: unknown field `comands`"),
+            "{found:?}"
+        );
+        assert_eq!(found.len(), 5);
     }
 }

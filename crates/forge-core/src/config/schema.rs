@@ -252,6 +252,46 @@ impl Default for GitPerms {
     }
 }
 
+/// File modes that may each be left out (policies and grants).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FileModes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delete: Option<Mode>,
+}
+
+impl FileModes {
+    pub fn get(&self, op: crate::run::FileOp) -> Option<Mode> {
+        match op {
+            crate::run::FileOp::Read => self.read,
+            crate::run::FileOp::Write => self.write,
+            crate::run::FileOp::Delete => self.delete,
+        }
+    }
+}
+
+// ---------------------------------------------------------- policies/*.toml
+
+/// `policies/<name>.toml`: factory-wide ceilings (spec §4, §8.3). A policy
+/// only caps: its rules are `ask` or `never`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyToml {
+    #[serde(default)]
+    pub description: String,
+    /// The bots it applies to; empty means every bot.
+    #[serde(default)]
+    pub bots: Vec<Slug>,
+    #[serde(default)]
+    pub commands: Vec<CommandRuleToml>,
+    #[serde(default)]
+    pub files: FileModes,
+}
+
 // ------------------------------------------------------------- channels.toml
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

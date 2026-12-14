@@ -212,7 +212,7 @@ async fn prepare(
     };
     let workspace = match run.workspace_path.as_deref() {
         None => None,
-        Some(path) => match Workspace::new(Path::new(path), &host.path) {
+        Some(path) => match Workspace::new(Path::new(path), &host.path, &daemon.cfg.data_dir) {
             Ok(ws) => Some(ws),
             Err(e) => {
                 return Ok(Err(format!(

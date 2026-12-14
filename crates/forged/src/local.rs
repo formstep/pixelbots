@@ -1,11 +1,13 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
-//! (spec §4, §14.4). Project paths live here, because they differ per person;
-//! later also personal grants, local automation switches and trust records.
+//! (spec §4, §8.5, §14.4): project paths, because they differ per person,
+//! and personal grants, which are never shared. Later also local automation
+//! switches and trust records.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it
 //! (atomically) whenever something here changes.
 
 use forge_core::Slug;
+use forge_core::permissions::{Grant, RuleError, RuleSource};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,9 @@ pub struct LocalToml {
     pub default_project: Option<Slug>,
     #[serde(default)]
     pub projects: BTreeMap<Slug, ProjectEntry>,
+    /// Personal grants per bot: "always for this bot on this Mac".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub grants: BTreeMap<Slug, Vec<Grant>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +109,24 @@ impl Local {
         Ok(Project { id, path })
     }
 
+    /// Your personal grants for a bot.
+    pub fn grants(&self, bot: &Slug) -> Vec<Grant> {
+        self.lock().grants.get(bot).cloned().unwrap_or_default()
+    }
+
+    /// Add a personal grant for a bot; giving the same one twice keeps one.
+    pub fn grant(&self, bot: &Slug, grant: Grant) -> anyhow::Result<()> {
+        grant
+            .to_rules(RuleSource::PersonalGrant)
+            .map_err(|e: RuleError| anyhow::anyhow!("{e}"))?;
+        self.update(|state| {
+            let list = state.grants.entry(bot.clone()).or_default();
+            if !list.contains(&grant) {
+                list.push(grant);
+            }
+        })
+    }
+
     /// Change the state and write the file; nothing changes if writing fails.
     fn update(&self, change: impl FnOnce(&mut LocalToml)) -> anyhow::Result<()> {
         let mut state = self.lock();
@@ -156,5 +179,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(FILE), "surprise = 1\n").unwrap();
         Local::open(dir.path()).unwrap_err();
+    }
+
+    #[test]
+    fn grants_are_kept_per_bot_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Local::open(dir.path()).unwrap();
+        let dev = slug("developer");
+        let cargo = Grant::Command {
+            rule: "cargo test …".into(),
+            mode: forge_core::permissions::Mode::Always,
+        };
+        local.grant(&dev, cargo.clone()).unwrap();
+        local.grant(&dev, cargo.clone()).unwrap();
+        local
+            .grant(
+                &dev,
+                Grant::Command {
+                    rule: "a && b".into(),
+                    mode: forge_core::permissions::Mode::Always,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(local.grants(&dev), std::slice::from_ref(&cargo));
+        assert!(local.grants(&slug("qa")).is_empty());
+
+        let again = Local::open(dir.path()).unwrap();
+        assert_eq!(again.grants(&dev), [cargo]);
+        let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(text.contains("[[grants.developer]]"), "{text}");
     }
 }

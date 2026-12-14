@@ -5,7 +5,7 @@ use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{CommandRule, Verdict, decide_command};
+use forge_core::permissions::{CommandRule, RuleSource, Verdict, decide_command};
 use std::fmt::Write as _;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -88,9 +88,10 @@ fn refusal(line: &CommandLine, rules: &[CommandRule]) -> Option<String> {
                 .iter()
                 .find(|s| s.verdict == Verdict::Deny)?;
             Some(format!(
-                "`{}` is never allowed for this bot (rule `{}`); nothing was run.",
+                "`{}` is never allowed for this bot (rule `{}` in {}); nothing was run.",
                 seg.argv.join(" "),
-                seg.rule.as_deref().unwrap_or("never")
+                seg.rule.as_deref().unwrap_or("never"),
+                seg.source.map_or("its rules", RuleSource::place)
             ))
         }
         Verdict::Ask => {
@@ -122,7 +123,7 @@ fn humanize(d: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_core::permissions::{Mode, RuleSource};
+    use forge_core::permissions::Mode;
 
     fn rules() -> Vec<CommandRule> {
         [
@@ -140,7 +141,13 @@ mod tests {
         let root = dir.path().join("p");
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::create_dir_all(dir.path().join("factory")).unwrap();
-        let ws = Workspace::new(&root, &dir.path().join("factory")).unwrap();
+        std::fs::create_dir_all(dir.path().join("forge-data")).unwrap();
+        let ws = Workspace::new(
+            &root,
+            &dir.path().join("factory"),
+            &dir.path().join("forge-data"),
+        )
+        .unwrap();
         (dir, ws)
     }
 
@@ -174,7 +181,8 @@ mod tests {
         assert!(!out.ok);
         assert_eq!(
             out.text,
-            "`rm -rf sub` is never allowed for this bot (rule `rm …`); nothing was run."
+            "`rm -rf sub` is never allowed for this bot (rule `rm …` in the bot's bot.toml); \
+             nothing was run."
         );
         let out = go(&ws, "echo hi > x.txt ; ls", None).await;
         assert_eq!(

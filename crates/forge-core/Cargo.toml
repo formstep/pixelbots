@@ -13,6 +13,7 @@ toml.workspace = true
 uuid = { workspace = true, features = ["std", "v7", "serde"] }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

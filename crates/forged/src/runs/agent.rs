@@ -13,11 +13,12 @@ use super::{RunControl, StopKind, journal};
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::permits;
 use crate::runner;
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::config::Bot;
-use forge_core::permissions::Mode;
+use forge_core::permissions::{FileDecision, RuleSource, Verdict};
 use forge_core::run::{FileOp, RunStatus, StepKind, StepStatus};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
 use forge_proto::RunDelta;
@@ -192,11 +193,14 @@ impl Agent {
             Ok(bot) => bot,
             Err(e) => return Outcome::refused(e.to_string()),
         };
+        let rules = match permits::for_run(&self.host, &self.loaded.factory, &self.run).await {
+            Ok(rules) => rules,
+            Err(e) => return Outcome::refused(format!("The permission rules can't be read: {e}.")),
+        };
         if let Call::RunCommand(args) = &call {
-            let rules = self.loaded.factory.command_rules(&bot.config.bot.id);
             let cx = tools::command::Context {
                 workspace: &ws,
-                rules: &rules,
+                rules: &rules.commands,
                 env: self.command_env(bot).await,
                 timeout: runner::DEFAULT_TIMEOUT,
                 stop: self.control.token.clone(),
@@ -206,8 +210,7 @@ impl Agent {
         let Access::Files(access) = call.tool().access() else {
             return Outcome::refused("This tool isn't available.");
         };
-        let mode = bot.config.permissions.files.mode(access);
-        if let Some(why) = refusal(call.tool(), access, mode) {
+        if let Some(why) = file_refusal(call.tool(), access, rules.decide_file(access)) {
             return Outcome::refused(why);
         }
         let memory = self.memory.clone();
@@ -286,30 +289,26 @@ impl Agent {
 
     /// The tools offered: none without a workspace, and none the bot may
     /// never use.
-    fn tool_specs(&self, bot: &Bot) -> Vec<ToolSpec> {
+    async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
         if self.workspace.is_none() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let files = &bot.config.permissions.files;
-        Tool::ALL
+        let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        Ok(Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
-                Access::Files(op) => files.mode(op) != Mode::Never,
+                Access::Files(op) => !rules.never_files(op),
                 Access::Command => true,
             })
             .map(Tool::spec)
-            .collect()
+            .collect())
     }
 
     /// Ask the model for its next turn and store it.
     async fn model_turn(&mut self) -> Result<Option<End>, StoreError> {
+        let tools = self.tool_specs().await?;
         let bot = self.bot()?;
-        let request = context::request(
-            &self.loaded.factory,
-            bot,
-            self.conversation.clone(),
-            self.tool_specs(bot),
-        );
+        let request = context::request(&self.loaded.factory, bot, self.conversation.clone(), tools);
         let (run_id, model) = (self.run.id.clone(), request.model.clone());
         let step = self
             .host
@@ -445,23 +444,23 @@ enum Turn {
     Stopped(StopKind),
 }
 
-/// Why a call needing `access` is refused under `mode`, if it is. Asking
-/// arrives with permission asks; until then `ask` refuses too.
-fn refusal(tool: Tool, access: FileOp, mode: Mode) -> Option<String> {
+/// Why a call needing `access` is refused, if it is. Asking arrives with
+/// permission asks; until then `ask` refuses too.
+fn file_refusal(tool: Tool, access: FileOp, decision: FileDecision) -> Option<String> {
     let verb = match access {
         FileOp::Read => "read",
         FileOp::Write => "write",
         FileOp::Delete => "delete",
     };
-    match mode {
-        Mode::Always => None,
-        Mode::Ask => Some(format!(
-            "`{}` needs permission to {verb} files, which this bot hasn't been given \
-             (files.{access} is \"ask\").",
+    match decision.verdict {
+        Verdict::Allow => None,
+        Verdict::Ask => Some(format!(
+            "`{}` needs permission to {verb} files, which this bot hasn't been given.",
             tool.name()
         )),
-        Mode::Never => Some(format!(
-            "This bot may never {verb} files (files.{access} is \"never\")."
+        Verdict::Deny => Some(format!(
+            "This bot may never {verb} files (set in {}).",
+            decision.source.map_or("its rules", RuleSource::place)
         )),
     }
 }
@@ -479,15 +478,24 @@ fn shorten(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
+    fn decided(verdict: Verdict, source: Option<RuleSource>) -> FileDecision {
+        FileDecision { verdict, source }
+    }
+
     #[test]
-    fn only_always_lets_a_call_through() {
-        assert_eq!(refusal(Tool::ReadFile, FileOp::Read, Mode::Always), None);
-        let ask = refusal(Tool::WriteFile, FileOp::Write, Mode::Ask).unwrap();
-        assert!(ask.contains("files.write is \"ask\""), "{ask}");
-        let never = refusal(Tool::DeleteFile, FileOp::Delete, Mode::Never).unwrap();
+    fn only_an_allow_lets_a_file_call_through() {
+        let allow = decided(Verdict::Allow, Some(RuleSource::Bot));
+        assert_eq!(file_refusal(Tool::ReadFile, FileOp::Read, allow), None);
+        let ask =
+            file_refusal(Tool::WriteFile, FileOp::Write, decided(Verdict::Ask, None)).unwrap();
         assert_eq!(
-            never,
-            "This bot may never delete files (files.delete is \"never\")."
+            ask,
+            "`write_file` needs permission to write files, which this bot hasn't been given."
+        );
+        let never = decided(Verdict::Deny, Some(RuleSource::FactoryPolicy));
+        assert_eq!(
+            file_refusal(Tool::DeleteFile, FileOp::Delete, never).unwrap(),
+            "This bot may never delete files (set in a factory policy)."
         );
     }
 }

@@ -6,8 +6,8 @@
 //! transaction, so the event log is both the outbox and the audit log.
 //!
 //! The modules are the tables they own: [`events`], [`channels`],
-//! [`messages`], [`runs`], [`run_messages`], [`steps`], [`file_changes`],
-//! [`counters`] and [`snapshots`]. Their
+//! [`messages`], [`runs`], [`run_messages`], [`run_grants`], [`steps`],
+//! [`file_changes`], [`counters`] and [`snapshots`]. Their
 //! write functions take a [`Tx`]; read functions take a `&Connection`.
 
 pub mod channels;
@@ -16,6 +16,7 @@ pub mod events;
 pub mod file_changes;
 pub mod messages;
 mod migrations;
+pub mod run_grants;
 pub mod run_messages;
 pub mod runs;
 pub mod snapshots;
