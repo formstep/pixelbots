@@ -50,8 +50,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - [x] Command runner: parse, check every segment, run argv directly in its own process group,
   env allowlist from captured login environment, `CI=1`, stdin closed, 10 min timeout, 5 MB
   output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1) (8afe4b7)
-- [ ] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
-  factory `policies/` ceilings, `never` wins (§8.3, §8.5)
+- [x] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
+  factory `policies/` ceilings, `never` wins (§8.3, §8.5) (5682c5d)
 - [ ] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
   shows the exact parsed command and the bot's reason, answers: once · this run · always on
   this Mac · always for the team (a proposal to `bot.toml`) · deny, with an editable command;
