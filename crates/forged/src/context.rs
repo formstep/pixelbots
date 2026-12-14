@@ -41,6 +41,7 @@ pub fn request(factory: &Factory, bot: &Bot, history: &[Message]) -> ChatRequest
             .clone()
             .unwrap_or_else(|| defaults.model.clone()),
         messages,
+        tools: Vec::new(),
         temperature: Some(model.temperature.unwrap_or(defaults.temperature)),
         max_output_tokens: None,
     }

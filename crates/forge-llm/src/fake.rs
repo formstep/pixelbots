@@ -1,6 +1,7 @@
 //! A provider for tests and for trying Forge without an API key.
 
-use crate::{ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, Usage};
+use crate::{ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage};
+use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -8,16 +9,52 @@ use std::time::Duration;
 /// One scripted model turn.
 #[derive(Debug, Clone)]
 pub enum FakeTurn {
-    /// Stream these chunks, in order, as the reply.
-    Chunks(Vec<String>),
+    /// Stream these chunks, in order, then ask for these tool calls (none
+    /// means the turn is the final answer).
+    Reply {
+        chunks: Vec<String>,
+        tool_calls: Vec<ToolCall>,
+    },
     /// Fail with this error before streaming anything.
     Fail(LlmError),
 }
 
 impl FakeTurn {
+    /// A final answer, streamed word by word.
     pub fn text(s: &str) -> Self {
-        Self::Chunks(split_words(s))
+        Self::Reply {
+            chunks: split_words(s),
+            tool_calls: Vec::new(),
+        }
     }
+
+    /// A turn that says `s` and calls one tool with JSON `arguments`.
+    pub fn call(s: &str, tool: &str, arguments: &Value) -> Self {
+        Self::calls(s, &[(tool, arguments)])
+    }
+
+    /// A turn that says `s` and calls several tools.
+    pub fn calls(s: &str, tools: &[(&str, &Value)]) -> Self {
+        Self::Reply {
+            chunks: split_words(s),
+            tool_calls: tools
+                .iter()
+                .enumerate()
+                .map(|(n, (name, args))| ToolCall {
+                    id: format!("call_{}_{n}", next_call_id()),
+                    name: (*name).to_string(),
+                    arguments: args.to_string(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A short id unique within the process, so scripted calls never collide.
+fn next_call_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Without a script it echoes: a short reply that names the bot and quotes
@@ -58,6 +95,16 @@ impl FakeProvider {
         }
     }
 
+    /// Add turns to the end of the script.
+    pub fn push(&self, turns: impl IntoIterator<Item = FakeTurn>) {
+        self.script.lock().expect("fake script lock").extend(turns);
+    }
+
+    /// Scripted turns not played yet.
+    pub fn remaining(&self) -> usize {
+        self.script.lock().expect("fake script lock").len()
+    }
+
     fn echo_reply(req: &ChatRequest) -> String {
         let who = req
             .messages
@@ -89,10 +136,10 @@ impl Provider for FakeProvider {
 
     async fn stream(&self, req: ChatRequest, deltas: DeltaSender) -> Result<Completion, LlmError> {
         let turn = self.script.lock().expect("fake script lock").pop_front();
-        let chunks = match turn {
+        let (chunks, tool_calls) = match turn {
             Some(FakeTurn::Fail(e)) => return Err(e),
-            Some(FakeTurn::Chunks(c)) => c,
-            None => split_words(&Self::echo_reply(&req)),
+            Some(FakeTurn::Reply { chunks, tool_calls }) => (chunks, tool_calls),
+            None => (split_words(&Self::echo_reply(&req)), Vec::new()),
         };
         let mut text = String::new();
         for chunk in chunks {
@@ -110,10 +157,19 @@ impl Provider for FakeProvider {
         Ok(Completion {
             usage: Usage {
                 input_tokens,
+                cached_tokens: 0,
                 output_tokens: text.len() as u64 / 4 + 1,
             },
             text,
-            finish_reason: Some("stop".into()),
+            finish_reason: Some(
+                if tool_calls.is_empty() {
+                    "stop"
+                } else {
+                    "tool_calls"
+                }
+                .into(),
+            ),
+            tool_calls,
         })
     }
 }
@@ -130,6 +186,7 @@ mod tests {
                 ChatMessage::system("You are QA, a bot in the factory \"acme\".\nBe brief."),
                 ChatMessage::user("you: run the tests"),
             ],
+            tools: Vec::new(),
             temperature: None,
             max_output_tokens: None,
         }
@@ -168,6 +225,15 @@ mod tests {
             Err(LlmError::Network(_))
         ));
         assert_eq!(p.stream(req(), tx.clone()).await.unwrap().text, "ok then");
+        p.push([FakeTurn::call(
+            "running",
+            "run_command",
+            &serde_json::json!({"command": "cargo test"}),
+        )]);
+        let c = p.stream(req(), tx.clone()).await.unwrap();
+        assert_eq!(c.tool_calls[0].name, "run_command");
+        assert_eq!(c.tool_calls[0].arguments, "{\"command\":\"cargo test\"}");
+        assert_eq!(c.finish_reason.as_deref(), Some("tool_calls"));
         assert!(
             p.stream(req(), tx)
                 .await
