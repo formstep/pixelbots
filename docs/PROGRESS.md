@@ -52,13 +52,15 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1) (8afe4b7)
 - [x] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
   factory `policies/` ceilings, `never` wins (§8.3, §8.5) (5682c5d)
-- [ ] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
+- [x] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
   shows the exact parsed command and the bot's reason, answers: once · this run · always on
   this Mac · always for the team (a proposal to `bot.toml`) · deny, with an editable command;
-  answered in place in the TUI (§8.4, §17.3)
+  answered in place in the TUI (§8.4, §17.3) (88dd36d, 834b224)
 - [ ] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
   snapshot refs before destructive commands, restore (§8.6)
-- [ ] Redaction of command output and tool results (§16.2)
+- [ ] Redaction of command output and tool results (§16.2). Besides `Agent::answer`, it must
+  cover what an ask stores and shows: the `PermissionAsk` payload, the ask and answer notices,
+  `permission_decisions.target`, and the `run.granted` and `permission.decided` events
 - [ ] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
   bots unless shared; in a bot chat the bot reacts (§6.5)
 - [ ] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4)
@@ -160,6 +162,10 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - Blob store for large outputs, with a tool to page through them; today the model sees the
   first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
 - Share one provider per name across runs so the rate-limit gate is shared (spec §12).
+- "Always for the team" only stores a pending proposal (kind `proposal`) and grants the run;
+  nothing is written to `bots/<bot>/bot.toml` until M2's proposals screen accepts it (spec §8.4,
+  §10.1).
+- A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
 
 ## Needs you
 
