@@ -13,6 +13,7 @@ pub mod config;
 pub mod git;
 pub mod ids;
 pub mod permissions;
+pub mod redact;
 pub mod run;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

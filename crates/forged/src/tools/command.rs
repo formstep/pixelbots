@@ -8,6 +8,7 @@ use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{CommandDecision, RuleSet, RuleSource, Verdict};
+use forge_core::redact::Redactor;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -98,10 +99,13 @@ pub struct Context<'a> {
     pub hooks: bool,
     /// Names of snapshots saved before destructive git commands start so.
     pub snapshot_prefix: String,
+    /// Removed from the whole output before it's shortened (spec §16.2).
+    pub secrets: Redactor,
 }
 
 /// Run a prepared line the rules allowed, and say how it went.
 pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
+    let cx_secrets = cx.secrets;
     // Git's settings are forced for every command: any of them may run git.
     let env = crate::git::safe_env(&prepared.cwd, &cx.env, cx.hooks).await;
     let finished = runner::run(Job {
@@ -124,7 +128,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     let mut text = format!(
         "$ {}\n{}",
         prepared.line,
-        super::files::shorten(&finished.output)
+        super::files::shorten(&cx_secrets.redact(&finished.output))
     );
     if !text.ends_with('\n') {
         text.push('\n');
@@ -216,6 +220,7 @@ mod tests {
             stop: CancellationToken::new(),
             hooks: false,
             snapshot_prefix: "t".into(),
+            secrets: Redactor::default(),
         };
         run(&prepared, cx).await
     }

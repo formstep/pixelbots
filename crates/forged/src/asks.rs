@@ -5,6 +5,7 @@
 
 use forge_core::command::CommandLine;
 use forge_core::permissions::{RuleSet, suggest_rule};
+use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_proto::{GrantScope, PermissionAsk};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ pub fn keepable(
     file_op: Option<FileOp>,
     asking: &[String],
     rules: &RuleSet,
+    secrets: &Redactor,
 ) -> Result<Vec<String>, String> {
     if let Some(op) = file_op {
         if rules.capped_file(op) {
@@ -49,6 +51,13 @@ pub fn keepable(
             return Err(format!("a factory policy asks each time for `{shown}`"));
         }
         match suggest_rule(&seg.argv) {
+            // A rule is kept in files and shown: never with a secret in it.
+            Some(rule) if secrets.redact(&rule) != rule => {
+                return Err(format!(
+                    "`{}` holds what looks like a secret; it can't be kept as a rule",
+                    secrets.redact(&shown)
+                ));
+            }
             Some(rule) if !kept.contains(&rule) => kept.push(rule),
             Some(_) => {}
             None => return Err(format!("`{shown}` can't be kept as a rule")),
@@ -132,25 +141,53 @@ mod tests {
         ];
         let none = RuleSet::default();
         assert_eq!(
-            keepable(Some(&line), None, &asking, &none).unwrap(),
+            keepable(Some(&line), None, &asking, &none, &Redactor::default()).unwrap(),
             ["cargo build", "npx playwright test …"]
         );
-        assert!(keepable(Some(&line), None, &[], &none).unwrap().is_empty());
+        assert!(
+            keepable(Some(&line), None, &[], &none, &Redactor::default())
+                .unwrap()
+                .is_empty()
+        );
         let capped = RuleSet {
             commands: vec![
                 CommandRule::parse("npx …", Mode::Ask, RuleSource::FactoryPolicy).unwrap(),
             ],
             ..RuleSet::default()
         };
-        let why = keepable(Some(&line), None, &asking, &capped).unwrap_err();
+        let why = keepable(Some(&line), None, &asking, &capped, &Redactor::default()).unwrap_err();
         assert_eq!(
             why,
             "a factory policy asks each time for `npx playwright test a.spec.ts`"
         );
         assert_eq!(
-            keepable(None, Some(FileOp::Delete), &[], &none).unwrap(),
+            keepable(None, Some(FileOp::Delete), &[], &none, &Redactor::default()).unwrap(),
             ["files.delete"]
         );
+    }
+
+    #[test]
+    fn a_rule_with_a_secret_in_it_is_never_kept() {
+        let line = forge_core::command::parse("curl -H ghp_abcdefghijklmnopqrstuvwxyz0123456789 x")
+            .unwrap();
+        let asking = vec![line.segments[0].argv.join(" ")];
+        let why = keepable(
+            Some(&line),
+            None,
+            &asking,
+            &RuleSet::default(),
+            &Redactor::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            why,
+            "`curl -H [redacted] x` holds what looks like a secret; it can't be kept as a rule"
+        );
+        let known = Redactor::new(["hunter2hunter2".to_string()]);
+        let line = forge_core::command::parse("login hunter2hunter2").unwrap();
+        let asking = vec!["login hunter2hunter2".to_string()];
+        keepable(Some(&line), None, &asking, &RuleSet::default(), &known)
+            .expect_err("a known secret is never kept");
     }
 
     #[test]

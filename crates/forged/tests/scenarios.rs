@@ -14,3 +14,5 @@ mod git;
 mod harness;
 #[path = "scenarios/projects.rs"]
 mod projects;
+#[path = "scenarios/redaction.rs"]
+mod redaction;

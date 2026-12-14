@@ -8,6 +8,7 @@
 use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
 use crate::host::sha256_hex;
 use crate::workspace::{PathError, Workspace};
+use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
@@ -59,7 +60,10 @@ fn key(real: &Path) -> String {
     real.to_string_lossy().into_owned()
 }
 
-pub fn read(ws: &Workspace, args: &ReadArgs) -> Outcome {
+/// Read a file. Secrets are removed from the whole text before the part
+/// asked for is cut from it, so a key split across lines can't slip out
+/// (spec §16.2).
+pub fn read(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
     let (file, real) = match ws.open_read(&args.path) {
         Ok(opened) => opened,
         Err(e) => return refused(&e),
@@ -82,7 +86,7 @@ pub fn read(ws: &Workspace, args: &ReadArgs) -> Outcome {
         );
         return Outcome::done(why, Some(change));
     };
-    Outcome::done(excerpt(text, args), Some(change))
+    Outcome::done(excerpt(&secrets.redact(text), args), Some(change))
 }
 
 fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
@@ -362,6 +366,7 @@ mod tests {
                     offset: None,
                     limit: None,
                 },
+                &Redactor::default(),
             );
             self.remember(&out);
             out
@@ -434,6 +439,30 @@ mod tests {
             ws,
             memory: FileMemory::default(),
         }
+    }
+
+    #[test]
+    fn a_key_read_in_part_is_still_removed() {
+        let mut f = fixture();
+        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n\
+                   QyNTUxOQAAACD0000000000\n-----END OPENSSH PRIVATE KEY-----\nafter\n";
+        std::fs::write(f.root.join("id_ed25519"), key).unwrap();
+        let part = read(
+            &f.ws,
+            &ReadArgs {
+                path: "id_ed25519".into(),
+                offset: Some(2),
+                limit: Some(2),
+            },
+            &Redactor::default(),
+        );
+        assert_eq!(part.text, "[lines 2–3 of 5]\n[redacted]\n[redacted]\n");
+        let whole = f.read("id_ed25519");
+        assert!(
+            whole.text.ends_with("[redacted]\nafter\n"),
+            "{}",
+            whole.text
+        );
     }
 
     #[test]
@@ -610,6 +639,7 @@ mod tests {
                 offset: Some(10),
                 limit: Some(2),
             },
+            &Redactor::default(),
         );
         assert_eq!(part.text, "[lines 10–11 of 5000]\nline 10\nline 11\n");
         let beyond = read(
@@ -619,6 +649,7 @@ mod tests {
                 offset: Some(9000),
                 limit: None,
             },
+            &Redactor::default(),
         );
         assert_eq!(beyond.text, "[the file has 5000 lines]");
     }

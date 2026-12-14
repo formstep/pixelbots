@@ -15,6 +15,7 @@ use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
+use crate::redaction;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
@@ -22,6 +23,7 @@ use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalKind, ApprovalStatus};
 use forge_core::config::Bot;
 use forge_core::permissions::{RuleSet, RuleSource, Verdict};
+use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
 use forge_proto::{PermissionAsk, RunDelta};
@@ -284,11 +286,13 @@ impl Agent {
                 });
             }
         };
+        // The decision is shown in the log: no secrets in its target.
+        let target = self.secrets().await.redact(&decided.target).into_owned();
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
             capability: decided.capability.clone(),
-            target: decided.target.clone(),
+            target,
             outcome: String::new(),
             matched_rule: decided.rule.clone(),
             source: decided.source.map(|s| s.as_str().to_string()),
@@ -429,7 +433,8 @@ impl Agent {
             Access::Command => None,
         };
         let line = decided.prepared.as_ref().map(|p| &p.line);
-        let (kept, only_once) = match asks::keepable(line, file_op, asking, rules) {
+        let secrets = self.secrets().await;
+        let (kept, only_once) = match asks::keepable(line, file_op, asking, rules, &secrets) {
             Ok(kept) => (kept, None),
             Err(why) => (Vec::new(), Some(why)),
         };
@@ -490,7 +495,9 @@ impl Agent {
                     None,
                 )?;
                 // It quotes the bot's command and reason: bot trust.
-                let text = asks::asked(&bot, approval.id, &ask);
+                let text = secrets
+                    .redact(&asks::asked(&bot, approval.id, &ask))
+                    .into_owned();
                 post_notice_as(tx, &notice_id, &channel, &text, Some(&run_id), "bot")?;
                 Ok(approval)
             })
@@ -521,14 +528,18 @@ impl Agent {
                     stop: self.control.token.clone(),
                     hooks: go.hooks,
                     snapshot_prefix: format!("{}-{step}", self.run.id),
+                    secrets: self.secrets().await,
                 };
                 tools::command::run(prepared, cx).await
             }
             (Call::RunCommand(_), None) => Outcome::refused("The command wasn't checked."),
             (call, _) => {
                 let (call, memory) = (call.clone(), self.memory.clone());
-                match tokio::task::spawn_blocking(move || tools::run_file_tool(&call, &ws, &memory))
-                    .await
+                let secrets = self.secrets().await;
+                match tokio::task::spawn_blocking(move || {
+                    tools::run_file_tool(&call, &ws, &memory, &secrets)
+                })
+                .await
                 {
                     Ok(outcome) => outcome,
                     Err(e) => {
@@ -570,7 +581,11 @@ impl Agent {
         call: &ToolCall,
         outcome: Outcome,
     ) -> Result<(), StoreError> {
-        let result = ChatMessage::tool_result(call.id.clone(), outcome.text.clone());
+        // Nothing a tool returns reaches the model, the journal or the log
+        // before secrets are removed from it (spec §16.2).
+        let secrets = self.secrets().await;
+        let result =
+            ChatMessage::tool_result(call.id.clone(), secrets.redact(&outcome.text).into_owned());
         let (run_id, subject, project) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
@@ -617,6 +632,13 @@ impl Agent {
         }
         self.conversation.push(result);
         Ok(())
+    }
+
+    /// What to remove from text this run shows: secrets forged knows and
+    /// the project's `.env` values. Built again each time, since a command
+    /// may have changed a `.env` file.
+    async fn secrets(&self) -> Redactor {
+        redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
     }
 
     /// The tools offered: none without a workspace, and none the bot may

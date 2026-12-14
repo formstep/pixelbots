@@ -6,7 +6,27 @@
 //!
 //! Values never leave forged: not into model context, chat, logs or replies.
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Mutex;
+
+/// Every secret value forged has read or stored since it started. Secrets
+/// belong to the process, not to one factory, so this is too; redaction
+/// reads it (spec §16.2).
+static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn remember(value: &str) {
+    if let Ok(mut seen) = SEEN.lock() {
+        seen.insert(value.trim().to_string());
+    }
+}
+
+/// The secret values forged has read or stored, for redaction.
+pub fn seen() -> Vec<String> {
+    SEEN.lock()
+        .map(|seen| seen.iter().cloned().collect())
+        .unwrap_or_default()
+}
 
 #[cfg_attr(
     not(target_os = "macos"),
@@ -58,13 +78,16 @@ pub fn get(data_dir: &Path, name: &str) -> Option<(String, Source)> {
     if !valid_name(name) {
         return None;
     }
-    if let Some(v) = store_get(data_dir, name) {
-        return Some(v);
+    let found = store_get(data_dir, name).or_else(|| {
+        std::env::var(env_var(name))
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| (v, Source::Env))
+    });
+    if let Some((value, _)) = &found {
+        remember(value);
     }
-    std::env::var(env_var(name))
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .map(|v| (v, Source::Env))
+    found
 }
 
 pub fn set(data_dir: &Path, name: &str, value: &str) -> anyhow::Result<Source> {
@@ -73,6 +96,7 @@ pub fn set(data_dir: &Path, name: &str, value: &str) -> anyhow::Result<Source> {
         "secret names use lowercase letters, digits and '-'"
     );
     anyhow::ensure!(!value.trim().is_empty(), "the value is empty");
+    remember(value);
     store_set(data_dir, name, value.trim())
 }
 

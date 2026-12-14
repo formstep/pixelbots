@@ -11,6 +11,7 @@ pub use files::{FileChange, FileMemory};
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
+use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
 use serde::Deserialize;
@@ -305,9 +306,14 @@ pub fn check_file_call(call: &Call, ws: &Workspace, memory: &FileMemory) -> Resu
 
 /// Run a file tool call in a workspace. Blocking: file system work.
 /// Commands go through [`command::run`] instead.
-pub fn run_file_tool(call: &Call, ws: &Workspace, memory: &FileMemory) -> Outcome {
+pub fn run_file_tool(
+    call: &Call,
+    ws: &Workspace,
+    memory: &FileMemory,
+    secrets: &Redactor,
+) -> Outcome {
     match call {
-        Call::ReadFile(a) => files::read(ws, a),
+        Call::ReadFile(a) => files::read(ws, a, secrets),
         Call::ListFiles(a) => files::list(ws, a),
         Call::WriteFile(a) => files::write(ws, memory, a),
         Call::DeleteFile(a) => files::delete(ws, memory, &a.path),

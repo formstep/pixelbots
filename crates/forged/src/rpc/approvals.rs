@@ -8,13 +8,15 @@
 use super::{Failure, admitting, host};
 use crate::asks::{self, Resolution};
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, post_notice_as};
 use crate::permits;
+use crate::redaction;
 use crate::tools::command::{self, Check};
 use forge_core::Slug;
 use forge_core::approval::{ApprovalKind, ApprovalStatus};
 use forge_core::command::parse;
 use forge_core::permissions::{Grant, Mode};
+use forge_core::redact::Redactor;
 use forge_core::run::{FileOp, RunStatus};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, GrantScope,
@@ -45,13 +47,15 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
                 .collect::<forge_store::Result<Vec<_>>>()
         })
         .await?;
-    Ok(found.iter().map(|(a, n)| info(a, *n)).collect())
+    let secrets = redaction::redactor(daemon, None).await;
+    Ok(found.iter().map(|(a, n)| info(a, *n, &secrets)).collect())
 }
 
 pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let (a, run) = find(&host, p.id).await?;
-    Ok(info(&a, run.map(|r| r.number)))
+    let secrets = redaction::redactor(daemon, None).await;
+    Ok(info(&a, run.map(|r| r.number), &secrets))
 }
 
 /// Answer an ask. The run that waits for it goes on by itself.
@@ -88,7 +92,7 @@ pub async fn resolve(
     let bot = Slug::new(&run.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the run's bot: {e}")))?;
 
-    let resolution = check_answer(&host, &run, &ask, &p).await?;
+    let resolution = check_answer(daemon, &host, &run, &ask, &p).await?;
     let grants = grants(&ask, &resolution)?;
 
     // Your grants on this Mac go to local.toml first: if storing the answer
@@ -126,7 +130,12 @@ pub async fn resolve(
         })
         .to_string()
     });
-    let notice = asks::answered(&run.bot, &ask, &resolution);
+    // It quotes the bot's command: shown without secrets, with bot trust.
+    let root = run.workspace_path.as_deref().map(std::path::Path::new);
+    let secrets = redaction::redactor(daemon, root).await;
+    let notice = secrets
+        .redact(&asks::answered(&run.bot, &ask, &resolution))
+        .into_owned();
     let answer = Answer {
         status,
         stored,
@@ -138,7 +147,8 @@ pub async fn resolve(
     // Always a new task: the one that asked may still be ending, and its
     // untrack won't remove this one.
     crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), waiting.clone());
-    Ok(info(&answered, Some(waiting.number)))
+    let secrets = redaction::redactor(daemon, None).await;
+    Ok(info(&answered, Some(waiting.number), &secrets))
 }
 
 /// An answer ready to store.
@@ -206,7 +216,7 @@ async fn store_answer(
                     },
                 )?;
             }
-            post_notice(tx, &notice_id, &channel, &notice, Some(&run_id))?;
+            post_notice_as(tx, &notice_id, &channel, &notice, Some(&run_id), "bot")?;
             Ok((answered, waiting))
         })
         .await?)
@@ -214,6 +224,7 @@ async fn store_answer(
 
 /// Check an answer against what was asked and the rules in force now.
 async fn check_answer(
+    daemon: &Daemon,
     host: &Arc<FactoryHost>,
     run: &runs::Run,
     ask: &PermissionAsk,
@@ -271,7 +282,9 @@ async fn check_answer(
         GrantScope::Run | GrantScope::Mac | GrantScope::Team
     );
     let rules = if keeps {
-        asks::keepable(line.as_ref(), file_op, &asking, &in_force).map_err(|why| {
+        let root = run.workspace_path.as_deref().map(std::path::Path::new);
+        let secrets = redaction::redactor(daemon, root).await;
+        asks::keepable(line.as_ref(), file_op, &asking, &in_force, &secrets).map_err(|why| {
             Failure::new(code::CONFLICT, format!("{why}; allow it once or deny it"))
         })?
     } else {
@@ -327,7 +340,9 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
         .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no approval {id}")))
 }
 
-fn info(a: &Approval, run: Option<i64>) -> ApprovalInfo {
+/// An approval as clients see it: what a bot wrote is shown with secrets
+/// removed (spec §16.2).
+fn info(a: &Approval, run: Option<i64>, secrets: &Redactor) -> ApprovalInfo {
     let answer = a
         .resolution
         .as_deref()
@@ -341,9 +356,22 @@ fn info(a: &Approval, run: Option<i64>) -> ApprovalInfo {
         requested_by: a.requested_by.clone(),
         channel: a.channel.clone(),
         permission: (a.kind == ApprovalKind::Permission)
-            .then(|| serde_json::from_str(&a.payload).ok())
-            .flatten(),
+            .then(|| serde_json::from_str::<PermissionAsk>(&a.payload).ok())
+            .flatten()
+            .map(|p| redacted(p, secrets)),
         answer,
         created_at_ms: a.created_at_ms,
+    }
+}
+
+/// An ask with what a bot wrote cleared of secrets.
+fn redacted(p: PermissionAsk, secrets: &Redactor) -> PermissionAsk {
+    let clear = |t: &str| secrets.redact(t).into_owned();
+    PermissionAsk {
+        command: p.command.as_deref().map(clear),
+        asking: p.asking.iter().map(|a| clear(a)).collect(),
+        path: p.path.as_deref().map(clear),
+        reason: p.reason.as_deref().map(clear),
+        ..p
     }
 }

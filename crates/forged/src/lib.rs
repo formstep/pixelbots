@@ -13,6 +13,7 @@ mod local;
 mod permits;
 mod platform;
 mod providers;
+mod redaction;
 mod rpc;
 mod runner;
 mod runs;
