@@ -351,7 +351,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme) -> Line<'static> {
             format!(" #{:<5}", r.number),
             if selected { t.selected } else { row },
         ),
-        Span::styled(format!("{glyph} {:<13}", r.status.as_str()), style),
+        Span::styled(format!("{glyph} {:<13}", r.status), style),
         Span::styled(format!("{:<17}", r.bot), row),
         Span::styled(format!("{place:<15}"), row),
         Span::styled(format!("{}/{}", r.tokens_in, r.tokens_out), t.muted),

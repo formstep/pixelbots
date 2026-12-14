@@ -149,13 +149,10 @@ stored as approvals (new tables per spec Appendix A).
 
 ## 5. Known gaps and debt
 
-- The `deny` (cargo-deny) and `msrv` CI jobs have never run; run them once and fix.
 - The database schema is a subset of spec Appendix A; tables are added with each milestone
   through new migrations (never edit an existing migration).
 - Messages have no visibility field yet (needed for `!` shell output, M1).
 - Avatars beside messages are one line; the spec asks for three-line avatars (§17.4).
-- Leftovers from the first copy: an empty `examples/` folder and `target/forge-import.tar.gz`
-  (deleting needs Onur's OK in some setups; remove them if you can).
 
 ## 6. Decisions that belong to Onur
 

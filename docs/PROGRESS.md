@@ -25,10 +25,11 @@ Each milestone ends with its *usable when* scenario, written as a test.
   repeatable with `scripts/two_windows.sh` (3818752)
 - [x] Typed run and bot statuses in `forge-proto` (enums instead of strings); also step,
   wait-reason, check and factory states (d5f5346)
-- [x] `cargo deny check` and the MSRV check (`cargo +1.88 check --workspace --locked`) pass,
+- [x] `cargo deny check` and the MSRV check (`cargo +1.89 check --workspace --locked`) pass,
   or `deny.toml` / `rust-version` are corrected: rusqlite 0.41 for a SQLite advisory raised the
   MSRV to 1.89, jiff replaced the unmaintained chrono (ADR 3); both checks pass (ddf61df)
-- [ ] Remove the empty `examples/` folder and `target/forge-import.tar.gz`
+- [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (both untracked; the
+  archive held only older copies of files committed in deb2a6e)
 
 ## M1: Bots that change code safely (spec §7.1, §7.3, §8, §6.5, §10.4, §16.2)
 
@@ -142,7 +143,13 @@ Each milestone ends with its *usable when* scenario, written as a test.
 
 ## Follow-ups found along the way
 
-- (add items here as you find them)
+- Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
+  tones to styles, the bot-row glyphs move there too (M0-verify review).
+- `FactorySummary` carries `state` and `problem`, one fact twice; fold the problem into the
+  degraded state (M0-verify review).
+- `forge doctor` checks: small `ok`/`warn`/`fail` constructors instead of `check(.., status, ..)`
+  (M0-verify review).
+- Reap stale command process groups at startup, matching pid and start time (spec §14.1).
 
 ## Needs you
 

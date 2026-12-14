@@ -169,13 +169,22 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
 }
 
 /// What a bot shows, from the status of its newest open run.
+/// Ended, suspended and not-yet-confirmed runs leave the bot idle.
 fn bot_status(run: Option<RunStatus>) -> BotStatus {
     match run {
         Some(RunStatus::Queued) => BotStatus::Queued,
         Some(RunStatus::Running) => BotStatus::Running,
         Some(RunStatus::Waiting) => BotStatus::Waiting,
         Some(RunStatus::Interrupted) => BotStatus::Interrupted,
-        _ => BotStatus::Idle,
+        None
+        | Some(
+            RunStatus::Proposed
+            | RunStatus::Completed
+            | RunStatus::Failed
+            | RunStatus::Cancelled
+            | RunStatus::Rejected
+            | RunStatus::Suspended,
+        ) => BotStatus::Idle,
     }
 }
 

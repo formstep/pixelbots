@@ -14,8 +14,8 @@ among the main dependencies.
 - `rusqlite` 0.41, which bundles SQLite 3.54. It declares Rust 1.89, so the workspace's
   `rust-version` and the CI MSRV job move from 1.88 to 1.89.
 - `jiff` replaces `chrono` for the little time handling Forge does (local clock times in the
-  TUI). Core logic still takes time from the injected `Clock`. Scheduling (M4) uses `jiff` too,
-  so no crate pulls `chrono` back in.
+  TUI). Core logic still takes time from the injected `Clock`. The spec's `croner` depends on
+  `chrono`, so schedules (M4) are parsed by Forge itself on top of `jiff` instead.
 
 ## Consequences
 

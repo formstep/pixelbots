@@ -163,7 +163,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
 
 /// The wire form of a run's status. Exhaustive, so a new domain state can't
 /// reach the wire unmapped.
-pub fn run_status(s: forge_core::run::RunStatus) -> forge_proto::RunStatus {
+fn run_status(s: forge_core::run::RunStatus) -> forge_proto::RunStatus {
     use forge_core::run::RunStatus as D;
     use forge_proto::RunStatus as W;
     match s {
@@ -191,7 +191,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
     }
 }
 
-pub fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
+fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
     use forge_core::run::StepStatus as D;
     use forge_proto::StepStatus as W;
     match s {

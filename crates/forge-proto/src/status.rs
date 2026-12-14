@@ -11,8 +11,7 @@ macro_rules! wire_enum {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        pub enum $name { $($(#[$vmeta])* $variant),+ }
+        pub enum $name { $($(#[$vmeta])* #[serde(rename = $text)] $variant),+ }
 
         impl $name {
             /// Every value, in declaration order.
@@ -25,7 +24,8 @@ macro_rules! wire_enum {
 
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(self.as_str())
+                // `pad`, so widths like `{:<8}` line up columns.
+                f.pad(self.as_str())
             }
         }
     };
@@ -110,13 +110,12 @@ wire_enum!(
 mod tests {
     use super::*;
 
-    /// Serde and `as_str` agree, so the wire and the display never drift.
-    fn wire_strings<T: Serialize + Copy>(all: &[T], as_str: fn(T) -> &'static str) -> Vec<String> {
+    /// The strings each value has on the wire.
+    fn wire_strings<T: Serialize>(all: &[T]) -> Vec<String> {
         all.iter()
-            .map(|v| {
-                let json = serde_json::to_value(v).expect("serializes");
-                assert_eq!(json, as_str(*v));
-                as_str(*v).to_string()
+            .map(|v| match serde_json::to_value(v).expect("serializes") {
+                serde_json::Value::String(s) => s,
+                other => panic!("not a string: {other}"),
             })
             .collect()
     }
@@ -124,7 +123,7 @@ mod tests {
     #[test]
     fn wire_strings_are_pinned() {
         assert_eq!(
-            wire_strings(RunStatus::ALL, RunStatus::as_str),
+            wire_strings(RunStatus::ALL),
             [
                 "proposed",
                 "queued",
@@ -139,33 +138,44 @@ mod tests {
             ]
         );
         assert_eq!(
-            wire_strings(WaitReason::ALL, WaitReason::as_str),
+            wire_strings(WaitReason::ALL),
             ["permission", "gate", "budget", "provider"]
         );
         assert_eq!(
-            wire_strings(StepStatus::ALL, StepStatus::as_str),
+            wire_strings(StepStatus::ALL),
             ["started", "finished", "unknown", "failed"]
         );
         assert_eq!(
-            wire_strings(BotStatus::ALL, BotStatus::as_str),
+            wire_strings(BotStatus::ALL),
             ["idle", "queued", "running", "waiting", "interrupted"]
         );
-        assert_eq!(
-            wire_strings(CheckStatus::ALL, CheckStatus::as_str),
-            ["ok", "warn", "fail"]
-        );
-        assert_eq!(
-            wire_strings(FactoryState::ALL, FactoryState::as_str),
-            ["ok", "degraded"]
-        );
+        assert_eq!(wire_strings(CheckStatus::ALL), ["ok", "warn", "fail"]);
+        assert_eq!(wire_strings(FactoryState::ALL), ["ok", "degraded"]);
+    }
+
+    /// Every wire type refuses unknown words and the wrong case.
+    fn refuses<T: serde::de::DeserializeOwned + fmt::Debug>(known: &str) {
+        for bad in ["exploded", "", &known.to_uppercase(), &format!("{known} ")] {
+            let json = serde_json::to_string(bad).expect("a JSON string");
+            serde_json::from_str::<T>(&json).unwrap_err();
+        }
+        let json = serde_json::to_string(known).expect("a JSON string");
+        serde_json::from_str::<T>(&json).expect("the known word parses");
     }
 
     #[test]
     fn unknown_strings_are_refused() {
-        serde_json::from_str::<RunStatus>("\"exploded\"").unwrap_err();
-        assert_eq!(
-            serde_json::from_str::<RunStatus>("\"interrupted\"").expect("parses"),
-            RunStatus::Interrupted
-        );
+        refuses::<RunStatus>("interrupted");
+        refuses::<WaitReason>("permission");
+        refuses::<StepStatus>("unknown");
+        refuses::<BotStatus>("running");
+        refuses::<CheckStatus>("warn");
+        refuses::<FactoryState>("degraded");
+    }
+
+    #[test]
+    fn display_honors_widths() {
+        assert_eq!(format!("{:<8}|", StepStatus::Failed), "failed  |");
+        assert_eq!(format!("{:>9}", RunStatus::Queued), "   queued");
     }
 }

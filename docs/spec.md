@@ -582,7 +582,7 @@ Eight crates, not sixteen:
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
 | `forge-testkit` | fake provider scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
-Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `bot.toml`), rusqlite (bundled, with FTS5) and rusqlite_migration, reqwest with rustls, rmcp, ratatui, crossterm, clap, portable-pty, tracing, thiserror, uuid (v7), chrono, croner, notify, security-framework, nix, globset, sha2, schemars, insta, proptest, wiremock. Git is driven through the `git` command, not a library.
+Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `bot.toml`), rusqlite (bundled, with FTS5) and rusqlite_migration, reqwest with rustls, rmcp, ratatui, crossterm, clap, portable-pty, tracing, thiserror, uuid (v7), jiff (ADR 3; it also parses schedules, in place of chrono and croner), notify, security-framework, nix, globset, sha2, schemars, insta, proptest, wiremock. Git is driven through the `git` command, not a library.
 
 ### 14.4 Files on your Mac
 
