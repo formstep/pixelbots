@@ -29,9 +29,14 @@ Each milestone ends with its *usable when* scenario, written as a test.
   or `deny.toml` / `rust-version` are corrected: rusqlite 0.41 for a SQLite advisory raised the
   MSRV to 1.89, jiff replaced the unmaintained chrono (ADR 3); both checks pass (ddf61df)
 - [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (both untracked; the
-  archive held only older copies of files committed in deb2a6e)
+  archive held only older copies of files committed in deb2a6e) (e0c60e9)
+- Closed: `survives_kill.rs` passes on macOS; thermo-nuclear review of deb2a6e..e0c60e9 found
+  two blockers, both fixed in e0c60e9.
 
 ## M1: Bots that change code safely (spec §7.1, §7.3, §8, §6.5, §10.4, §16.2)
+
+Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
+
 
 - [ ] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
   provider scripts tool calls (§12, §18)
