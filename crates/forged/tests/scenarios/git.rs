@@ -246,3 +246,56 @@ async fn hooks_and_drivers_dont_run_unless_the_bot_may_run_hooks() {
         assert!(!marker(&root, "fsmonitor").exists(), "fsmonitor never runs");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checkout_that_could_discard_edits_saves_them_first() {
+    let d = Daemon::start_with(
+        [
+            command("git checkout -b topic"),
+            FakeTurn::text("Branched."),
+            command("git checkout a.txt"),
+            FakeTurn::text("Reverted."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    // On a clean tree there's nothing to save.
+    run_to_end(&client, &mut notes, "@developer branch", "completed").await;
+    let first = &last_results(&d)[0];
+    assert!(!first.contains("saved your work"), "{first}");
+    // `git checkout a.txt` names a file: it would discard the edit.
+    forge_testkit::write(&root, "a.txt", "an edit\n");
+    run_to_end(&client, &mut notes, "@developer revert", "completed").await;
+    let second = &last_results(&d)[0];
+    assert!(second.contains("saved your work"), "{second}");
+    assert_eq!(read(&root.join("a.txt")), "one\n");
+
+    let snaps: Vec<SnapshotInfo> = client
+        .call(
+            method::GIT_SNAPSHOTS,
+            GitSnapshotsParams {
+                factory: None,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(snaps.len(), 1);
+    assert_eq!(snaps[0].branch.as_deref(), Some("topic"));
+    let _: RestoreResult = client
+        .call(
+            method::GIT_RESTORE,
+            GitRestoreParams {
+                factory: None,
+                id: snaps[0].id,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(read(&root.join("a.txt")), "an edit\n");
+}

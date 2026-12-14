@@ -162,6 +162,15 @@ impl Snapshot {
     }
 }
 
+/// Whether a repo has nothing uncommitted, untracked files included. A
+/// folder that isn't a repo counts as not clean, so the snapshot is tried
+/// and its failure said.
+pub async fn is_clean(cwd: &Path, env: &[(String, String)]) -> bool {
+    git(cwd, env, &["status", "--porcelain"])
+        .await
+        .is_ok_and(|out| out.is_empty())
+}
+
 /// Save the worktree and every ref `argv` could lose, as `name`.
 pub async fn snapshot(
     cwd: &Path,

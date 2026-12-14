@@ -41,6 +41,8 @@ pub enum Destructive {
     DeleteBranch,
     /// `stash drop` or `stash clear`.
     DropStash,
+    /// `reflog expire` or `reflog delete`: drops the history of refs.
+    DropReflog,
 }
 
 impl Destructive {
@@ -52,6 +54,7 @@ impl Destructive {
             Self::ForcePush => "force_push",
             Self::DeleteBranch => "delete_branch",
             Self::DropStash => "drop_stash",
+            Self::DropReflog => "drop_reflog",
         }
     }
 }
@@ -129,7 +132,6 @@ const READS: &[&str] = &[
     "diff-index",
     "diff-files",
     "whatchanged",
-    "reflog",
     "check-ignore",
     "check-attr",
     "version",
@@ -179,6 +181,7 @@ const WRITES: &[&str] = &[
     "pack-refs",
     "maintenance",
     "archive",
+    "reflog",
 ];
 
 /// Classify `argv`, a command whose first word is `git`.
@@ -280,6 +283,9 @@ fn lists_only(sub: &str, args: &[&str]) -> bool {
         "stash" => args.first().is_some_and(|a| matches!(*a, "list" | "show")),
         "worktree" => args.first() == Some(&"list"),
         "notes" => args.first().is_some_and(|a| matches!(*a, "list" | "show")),
+        "reflog" => args
+            .first()
+            .is_none_or(|a| a.starts_with('-') || matches!(*a, "show" | "exists")),
         _ => false,
     }
 }
@@ -295,8 +301,28 @@ fn destructive(sub: &str, args: &[&str]) -> Option<Destructive> {
         {
             Some(Destructive::Clean)
         }
-        "checkout" if has("--") || has(".") || has("-f") || has("--force") => {
+        // `git checkout x` discards your edits to `x` when it names a
+        // file, which can't be told from a branch here: any checkout with
+        // a target may discard, and the snapshot is skipped when nothing
+        // is uncommitted.
+        "checkout" if args.iter().any(|a| !a.starts_with('-')) || has("-f") || has("--force") => {
             Some(Destructive::DiscardChanges)
+        }
+        "switch" if has("-f") || has("--force") || has("--discard-changes") => {
+            Some(Destructive::DiscardChanges)
+        }
+        "rm" if args
+            .iter()
+            .any(|a| is_short_flag(a, 'f') || *a == "--force") =>
+        {
+            Some(Destructive::DiscardChanges)
+        }
+        "reflog"
+            if args
+                .first()
+                .is_some_and(|a| matches!(*a, "expire" | "delete")) =>
+        {
+            Some(Destructive::DropReflog)
         }
         "restore" if !has("--staged") || has("--worktree") || has("-W") => {
             Some(Destructive::DiscardChanges)
@@ -440,8 +466,16 @@ mod tests {
             "git tag",
             "git stash list",
             "git remote -v",
+            "git reflog",
+            "git reflog show main",
         ] {
             assert_eq!(action(cmd), GitAction::Read, "{cmd}");
+        }
+        for cmd in [
+            "git reflog expire --expire=now --all",
+            "git reflog delete HEAD@{1}",
+        ] {
+            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
         }
         for cmd in [
             "git commit -m fix",
@@ -474,7 +508,25 @@ mod tests {
             destroys("git checkout ."),
             Some(Destructive::DiscardChanges)
         );
-        assert_eq!(destroys("git checkout main"), None);
+        assert_eq!(
+            destroys("git checkout src/a.rs"),
+            Some(Destructive::DiscardChanges),
+            "a path without `--` discards edits too"
+        );
+        assert_eq!(destroys("git switch main"), None);
+        assert_eq!(
+            destroys("git switch --discard-changes main"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(
+            destroys("git rm -f a.rs"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git rm --cached a.rs"), None);
+        assert_eq!(
+            destroys("git reflog expire --expire=now --all"),
+            Some(Destructive::DropReflog)
+        );
         assert_eq!(
             destroys("git restore src/a.rs"),
             Some(Destructive::DiscardChanges)

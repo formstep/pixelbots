@@ -15,7 +15,7 @@ use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
-use forge_core::git::{classify, is_git};
+use forge_core::git::{Destructive, classify, is_git};
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -173,6 +173,10 @@ async fn save_snapshots(
         let Some(kind) = classify(&seg.argv).ok().and_then(|c| c.destructive) else {
             continue;
         };
+        if kind == Destructive::DiscardChanges && git::is_clean(&job.cwd, &job.env).await {
+            // Nothing uncommitted: nothing for it to discard.
+            continue;
+        }
         let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
         let shown = seg.argv.join(" ");
         let snap = git::snapshot(&job.cwd, &seg.argv, kind.as_str(), &name, &job.env)
