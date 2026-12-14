@@ -129,7 +129,12 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
     tokio::spawn(async move {
         let id = run.id.clone();
         let number = run.number;
-        let driving = tokio::spawn(drive(Arc::clone(&daemon), Arc::clone(&host), run, control));
+        let driving = tokio::spawn(drive(
+            Arc::clone(&daemon),
+            Arc::clone(&host),
+            run,
+            Arc::clone(&control),
+        ));
         let failure = match driving.await {
             Ok(Ok(())) => None,
             Ok(Err(e)) => Some(e.to_string()),
@@ -147,7 +152,7 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
                 })
                 .await;
         }
-        host.untrack(&id);
+        host.untrack(&id, &control);
     });
 }
 
@@ -171,6 +176,10 @@ async fn drive(
             Ok(())
         }
         End::Failed { step, why } => fail(&daemon, &host, &run, step, &why).await,
+        End::Waiting => {
+            tracing::info!(run = run.number, "run waits for your answer");
+            Ok(())
+        }
         End::Stopped { kind, step } => {
             let run_id = run.id.clone();
             host.write(daemon.now_ms(), move |tx| {

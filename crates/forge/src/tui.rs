@@ -12,8 +12,9 @@ use crate::launch;
 use app::{App, Effect, Msg};
 use forge::Client;
 use forge_proto::{
-    Check, FactoryParams, HistoryParams, MessageInfo, PostParams, PostPreview, PostResult,
-    RunListParams, RunParams, RunSummary, SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, FactoryParams, HistoryParams,
+    MessageInfo, PostParams, PostPreview, PostResult, RunListParams, RunParams, RunSummary,
+    SubscribeParams, SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -288,6 +289,7 @@ async fn call(
                 )
                 .await?,
         ),
+        e @ (Effect::LoadAsks | Effect::Resolve { .. }) => asks(client, factory, e).await?,
         Effect::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Effect::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
         Effect::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
@@ -297,6 +299,47 @@ async fn call(
         }
         Effect::Quit => return Ok(None),
     }))
+}
+
+/// The effects about permission asks.
+async fn asks(
+    client: &Client,
+    factory: Option<String>,
+    effect: Effect,
+) -> Result<Msg, forge::ClientError> {
+    Ok(match effect {
+        Effect::LoadAsks => Msg::Asks(
+            client
+                .call(
+                    method::APPROVAL_LIST,
+                    ApprovalListParams {
+                        factory,
+                        all: false,
+                        limit: 100,
+                    },
+                )
+                .await?,
+        ),
+        Effect::Resolve {
+            id,
+            answer,
+            command,
+        } => {
+            let answered: ApprovalInfo = client
+                .call(
+                    method::APPROVAL_RESOLVE,
+                    ApprovalResolveParams {
+                        factory,
+                        id,
+                        answer,
+                        command,
+                    },
+                )
+                .await?;
+            Msg::Note(format!("ask {} is {}", answered.id, answered.status))
+        }
+        other => Msg::Note(format!("forge: {other:?} isn't about asks")),
+    })
 }
 
 fn changed(run: &RunSummary) -> Msg {

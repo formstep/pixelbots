@@ -52,12 +52,20 @@ impl Local {
     /// Read `local.toml` in `dir`; a missing file is an empty one.
     pub fn open(dir: &Path) -> anyhow::Result<Self> {
         let path = dir.join(FILE);
-        let state = match std::fs::read_to_string(&path) {
+        let state: LocalToml = match std::fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text)
                 .map_err(|e| anyhow::anyhow!("{} is invalid: {e}", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => LocalToml::default(),
             Err(e) => return Err(e.into()),
         };
+        // A grant that doesn't parse is refused here, not dropped later.
+        for (bot, grants) in &state.grants {
+            for g in grants {
+                g.to_rules(RuleSource::PersonalGrant).map_err(|e| {
+                    anyhow::anyhow!("{}: a grant for {bot} is invalid: {e}", path.display())
+                })?;
+            }
+        }
         Ok(Self {
             path,
             state: Mutex::new(state),
@@ -208,5 +216,13 @@ mod tests {
         assert_eq!(again.grants(&dev), [cargo]);
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
         assert!(text.contains("[[grants.developer]]"), "{text}");
+
+        let bad = text.replace("cargo test …", "cargo test && rm -rf x");
+        std::fs::write(dir.path().join(FILE), bad).unwrap();
+        let refused = Local::open(dir.path()).unwrap_err().to_string();
+        assert!(
+            refused.contains("a grant for developer is invalid"),
+            "{refused}"
+        );
     }
 }

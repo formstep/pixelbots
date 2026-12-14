@@ -233,6 +233,9 @@ pub fn set_status(
     )?;
     let run = must_get(tx.conn(), id)?;
     tx.event(&format!("run.{to}"), &subject(&run), event_data(&run))?;
+    if to.is_terminal() {
+        crate::approvals::expire_for_run(tx, id)?;
+    }
     Ok(run)
 }
 
@@ -254,10 +257,17 @@ pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
     Ok(())
 }
 
-/// After an unclean stop: every run that was running or waiting becomes
-/// `interrupted`, and its unfinished steps `unknown`. Nothing is retried.
+/// After an unclean stop: runs that were going become `interrupted`.
+///
+/// That is every run that was running, or waiting on something only a live
+/// run can wait for (a provider); their unfinished steps become `unknown`.
+/// Nothing is retried. A run waiting for your answer keeps waiting: the
+/// answer starts it again.
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
-    let stuck = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?;
+    let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
+        .into_iter()
+        .filter(|r| r.status == RunStatus::Running || !waits_for_you(r.wait_reason))
+        .collect();
     let mut recovered = Vec::with_capacity(stuck.len());
     for run in stuck {
         let unknown_steps = steps::mark_unknown(tx, &run.id)?;
@@ -272,6 +282,15 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         recovered.push(run);
     }
     Ok(recovered)
+}
+
+/// Whether a run waiting for this reason waits for your answer, which
+/// outlives forged, rather than for something a live run waits on.
+pub fn waits_for_you(reason: Option<WaitReason>) -> bool {
+    matches!(
+        reason,
+        Some(WaitReason::Permission | WaitReason::Budget | WaitReason::Gate)
+    )
 }
 
 #[cfg(test)]
@@ -382,5 +401,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resumed.status, RunStatus::Queued);
+    }
+
+    #[tokio::test]
+    async fn runs_waiting_for_you_survive_a_crash() {
+        let (_dir, store) = store().await;
+        store
+            .write(5, |tx| {
+                for (id, reason) in [
+                    ("asks", WaitReason::Permission),
+                    ("rate", WaitReason::Provider),
+                ] {
+                    insert(tx, new_run(id))?;
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    set_status(tx, id, RunStatus::Waiting, Some(reason), None)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let (runs, _) = store.write(10, recover_after_crash).await.unwrap();
+        let ids: Vec<&str> = runs.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["rate"], "only a live wait is cut off");
+        let asks = store.read(|c| get(c, "asks")).await.unwrap().unwrap();
+        assert_eq!(
+            (asks.status, asks.wait_reason),
+            (RunStatus::Waiting, Some(WaitReason::Permission))
+        );
     }
 }

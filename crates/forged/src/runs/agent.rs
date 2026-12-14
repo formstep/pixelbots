@@ -10,23 +10,26 @@
 //! it again.
 
 use super::{RunControl, StopKind, journal};
+use crate::asks;
 use crate::context;
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, Loaded};
+use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::permits;
 use crate::runner;
+use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
+use forge_core::approval::{ApprovalKind, ApprovalStatus};
 use forge_core::config::Bot;
-use forge_core::permissions::{FileDecision, RuleSource, Verdict};
-use forge_core::run::{FileOp, RunStatus, StepKind, StepStatus};
+use forge_core::permissions::{RuleSet, RuleSource, Verdict};
+use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
-use forge_proto::RunDelta;
-use forge_store::StoreError;
+use forge_proto::{PermissionAsk, RunDelta};
 use forge_store::file_changes::{self, NewFileChange};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
+use forge_store::{StoreError, approvals, permission_decisions};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -49,6 +52,44 @@ pub enum End {
         step: Option<i64>,
         why: String,
     },
+    /// The run asked you something and waits; its status is set. Your
+    /// answer starts it again.
+    Waiting,
+}
+
+/// What the gate decided for a call.
+enum Gate {
+    Go(Box<Go>),
+    /// Refused; the text is what the model is told.
+    Refuse {
+        text: String,
+        decision: Option<permission_decisions::Decision>,
+    },
+    /// Asked you; the run waits.
+    Wait,
+}
+
+/// A call allowed to run.
+struct Go {
+    call: Call,
+    /// Its arguments as stored with its step: what actually runs.
+    args: String,
+    /// A command, parsed and checked where it runs.
+    prepared: Option<Prepared>,
+    /// Whether you changed the command before allowing it.
+    edited: bool,
+    decision: permission_decisions::Decision,
+}
+
+/// A call checked where it would act and decided by the rules.
+struct Decided {
+    check: Check,
+    /// `command` or `files.<op>`, and the line or path.
+    capability: String,
+    target: String,
+    rule: Option<String>,
+    source: Option<RuleSource>,
+    prepared: Option<Prepared>,
 }
 
 /// A run being driven.
@@ -117,8 +158,8 @@ impl Agent {
         Some((key, call.clone()))
     }
 
-    /// Give one tool call its result: run it, or after a crash, say what
-    /// happened to it.
+    /// Give one tool call its result: run it, refuse it, ask you about it,
+    /// or after a crash, say what happened to it.
     async fn settle(&mut self, key: String, call: ToolCall) -> Result<Option<End>, StoreError> {
         let (run_id, k) = (self.run.id.clone(), key.clone());
         let journaled = self
@@ -144,20 +185,39 @@ impl Agent {
             }));
         }
 
-        let parsed = Call::parse(&call.name, &call.arguments);
-        let summary = match &parsed {
-            Ok(c) => c.summary(),
-            Err(_) => format!("{} (refused)", shorten(&call.name, 60)),
+        let gate = match Call::parse(&call.name, &call.arguments) {
+            Ok(parsed) => self.gate(&key, &call, parsed).await?,
+            Err(why) => Gate::Refuse {
+                text: why,
+                decision: None,
+            },
         };
-        let side_effect = parsed.as_ref().is_ok_and(|c| c.tool().side_effect());
-        let (run_id, tool, args) = (
+        let (args, summary, side_effect, decision) = match &gate {
+            Gate::Wait => return Ok(Some(End::Waiting)),
+            Gate::Go(go) => (
+                go.args.clone(),
+                go.call.summary(),
+                go.call.tool().side_effect(),
+                Some(go.decision.clone()),
+            ),
+            Gate::Refuse { decision, .. } => (
+                call.arguments.clone(),
+                format!("{} (refused)", shorten(&call.name, 60)),
+                false,
+                decision.clone(),
+            ),
+        };
+        let (run_id, subject, tool) = (
             self.run.id.clone(),
+            format!("run:{}", self.run.number),
             shorten(&call.name, 60),
-            call.arguments.clone(),
         );
         let step = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
+                if let Some(d) = &decision {
+                    permission_decisions::record(tx, &subject, d)?;
+                }
                 steps::start(
                     tx,
                     NewStep {
@@ -174,53 +234,291 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
-        let outcome = match parsed {
-            Ok(c) => self.execute(c).await,
-            Err(why) => Outcome::refused(why),
+        let outcome = match gate {
+            Gate::Go(go) => self.execute(*go).await,
+            Gate::Refuse { text, .. } => Outcome::refused(text),
+            Gate::Wait => unreachable!("returned above"),
         };
         self.answer(Some(step), &call, outcome).await?;
         Ok(None)
     }
 
-    /// Run a checked call, if the bot may.
-    async fn execute(&self, call: Call) -> Outcome {
+    /// Decide a checked call: by the rules in force, or by your answer to
+    /// this very call. An answer covers only the call it was asked for; a
+    /// `never` refuses without asking, even after an answer.
+    async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
         let Some(ws) = self.workspace.clone() else {
-            return Outcome::refused(
-                "This run has no project folder to work in; link one with `forge project link`.",
-            );
+            return Ok(Gate::Refuse {
+                text: "This run has no project folder to work in; link one with \
+                       `forge project link`."
+                    .into(),
+                decision: None,
+            });
         };
-        let bot = match self.bot() {
-            Ok(bot) => bot,
-            Err(e) => return Outcome::refused(e.to_string()),
-        };
-        let rules = match permits::for_run(&self.host, &self.loaded.factory, &self.run).await {
-            Ok(rules) => rules,
-            Err(e) => return Outcome::refused(format!("The permission rules can't be read: {e}.")),
-        };
-        if let Call::RunCommand(args) = &call {
-            let cx = tools::command::Context {
-                workspace: &ws,
-                rules: &rules.commands,
-                env: self.command_env(bot).await,
-                timeout: runner::DEFAULT_TIMEOUT,
-                stop: self.control.token.clone(),
-            };
-            return tools::command::run(args, cx).await;
-        }
-        let Access::Files(access) = call.tool().access() else {
-            return Outcome::refused("This tool isn't available.");
-        };
-        if let Some(why) = file_refusal(call.tool(), access, rules.decide_file(access)) {
-            return Outcome::refused(why);
-        }
-        let memory = self.memory.clone();
-        match tokio::task::spawn_blocking(move || tools::run_file_tool(&call, &ws, &memory)).await {
-            Ok(outcome) => outcome,
-            Err(e) => {
-                tracing::error!(run = self.run.number, error = %e, "a tool panicked");
-                Outcome::refused("The tool failed unexpectedly; Forge logged it.")
+        let (approval, call, args, edited) = self.answered(key, raw, call).await?;
+        let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let decided = match self.decide(&call, &ws, &rules).await {
+            Ok(d) => d,
+            Err(text) => {
+                return Ok(Gate::Refuse {
+                    text: if edited {
+                        format!("You changed the command, and it can't run: {text}")
+                    } else {
+                        text
+                    },
+                    decision: None,
+                });
             }
+        };
+        let mut decision = permission_decisions::Decision {
+            run_id: self.run.id.clone(),
+            call_key: key.to_string(),
+            capability: decided.capability.clone(),
+            target: decided.target.clone(),
+            outcome: String::new(),
+            matched_rule: decided.rule.clone(),
+            source: decided.source.map(|s| s.as_str().to_string()),
+            approval_id: approval.as_ref().map(|a| a.id),
+        };
+        let go = |decision: permission_decisions::Decision| {
+            Ok(Gate::Go(Box::new(Go {
+                call: call.clone(),
+                args: args.clone(),
+                prepared: decided.prepared.clone(),
+                edited,
+                decision,
+            })))
+        };
+        match &decided.check {
+            Check::Allow => {
+                decision.outcome = "allow".into();
+                go(decision)
+            }
+            Check::Deny(text) => {
+                decision.outcome = "deny".into();
+                Ok(Gate::Refuse {
+                    text: text.clone(),
+                    decision: Some(decision),
+                })
+            }
+            Check::Ask(asking) => match approval.map(|a| a.status) {
+                None => {
+                    self.ask(key, &call, &decided, asking.clone(), decision)
+                        .await?;
+                    Ok(Gate::Wait)
+                }
+                Some(ApprovalStatus::Pending) => Ok(Gate::Wait),
+                Some(ApprovalStatus::Approved) => {
+                    decision.outcome = "allow".into();
+                    decision.source = Some("you".into());
+                    decision.matched_rule = None;
+                    go(decision)
+                }
+                Some(ApprovalStatus::Rejected) => {
+                    decision.outcome = "deny".into();
+                    decision.source = Some("you".into());
+                    decision.matched_rule = None;
+                    Ok(Gate::Refuse {
+                        text: "You denied this; nothing was run. Don't try it another way; \
+                               ask in the chat if you need it."
+                            .into(),
+                        decision: Some(decision),
+                    })
+                }
+                Some(ApprovalStatus::Expired | ApprovalStatus::Superseded) => Ok(Gate::Refuse {
+                    text: "This ask was closed without an answer; nothing was run.".into(),
+                    decision: None,
+                }),
+            },
         }
+    }
+
+    /// Your answer to this call, if you gave one, and the call as it then
+    /// runs: with your edited command in place of the bot's, checked like
+    /// any other.
+    async fn answered(
+        &self,
+        key: &str,
+        raw: &ToolCall,
+        call: Call,
+    ) -> Result<(Option<approvals::Approval>, Call, String, bool), StoreError> {
+        let k = key.to_string();
+        let approval = self
+            .host
+            .store
+            .read(move |c| approvals::by_call(c, &k))
+            .await?;
+        let approved = approval
+            .as_ref()
+            .filter(|a| a.status == ApprovalStatus::Approved);
+        let edit = match approved.and_then(|a| a.resolution.as_deref()) {
+            Some(json) => {
+                serde_json::from_str::<asks::Resolution>(json)
+                    .map_err(|e| StoreError::Conflict(format!("a stored answer is bad: {e}")))?
+                    .command
+            }
+            None => None,
+        };
+        Ok(match (call, edit) {
+            (Call::RunCommand(mut a), Some(edited)) => {
+                a.command = edited;
+                let args = edited_args(&raw.arguments, &a.command);
+                (approval, Call::RunCommand(a), args, true)
+            }
+            (call, _) => (approval, call, raw.arguments.clone(), false),
+        })
+    }
+
+    /// Check a call where it would act (paths, redirects, the stale-write
+    /// check) and decide it by the rules. The error refuses it outright,
+    /// before any ask.
+    async fn decide(
+        &self,
+        call: &Call,
+        ws: &Workspace,
+        rules: &RuleSet,
+    ) -> Result<Decided, String> {
+        let (call, ws, memory) = (call.clone(), ws.clone(), self.memory.clone());
+        let rules = rules.clone();
+        let checked =
+            tokio::task::spawn_blocking(move || decide_call(&call, &ws, &memory, &rules)).await;
+        checked.unwrap_or_else(|e| {
+            tracing::error!(run = self.run.number, error = %e, "a check panicked");
+            Err("The call can't be checked; Forge logged why.".into())
+        })
+    }
+
+    /// Ask you about a call: store the ask, set the run waiting and say so
+    /// in its channel, in one transaction. The run's task then ends; your
+    /// answer starts it again.
+    async fn ask(
+        &self,
+        key: &str,
+        call: &Call,
+        decided: &Decided,
+        asking: Vec<String>,
+        mut decision: permission_decisions::Decision,
+    ) -> Result<(), StoreError> {
+        let rules = match call {
+            Call::RunCommand(_) => decided
+                .prepared
+                .as_ref()
+                .map(|p| asks::suggested_rules(&p.line, &asking))
+                .unwrap_or_default(),
+            _ => vec![decided.capability.clone()],
+        };
+        let (file_op, path) = match call.tool().access() {
+            Access::Files(op) => (Some(op.as_str().to_string()), Some(decided.target.clone())),
+            Access::Command => (None, None),
+        };
+        let ask = PermissionAsk {
+            tool: call.tool().name().to_string(),
+            command: decided.prepared.as_ref().map(|p| p.line.to_string()),
+            asking,
+            file_op,
+            path,
+            cwd: decided.prepared.as_ref().map_or_else(
+                || {
+                    self.workspace
+                        .as_ref()
+                        .map(|w| w.root().display().to_string())
+                        .unwrap_or_default()
+                },
+                |p| p.cwd.display().to_string(),
+            ),
+            reason: match call {
+                Call::RunCommand(a) => a.reason.clone(),
+                _ => None,
+            },
+            rules,
+        };
+        let payload = serde_json::to_string(&ask)
+            .map_err(|e| StoreError::Conflict(format!("the ask can't be stored: {e}")))?;
+        decision.outcome = "ask".into();
+        let (run_id, bot, channel, key) = (
+            self.run.id.clone(),
+            self.run.bot.clone(),
+            self.run.channel.clone(),
+            key.to_string(),
+        );
+        let subject = format!("run:{}", self.run.number);
+        let notice_id = self.daemon.ids.new_uuid().to_string();
+        let approval = self
+            .host
+            .write(self.daemon.now_ms(), move |tx| {
+                let approval = approvals::ask(
+                    tx,
+                    approvals::NewApproval {
+                        kind: ApprovalKind::Permission,
+                        run_id: Some(&run_id),
+                        call_key: Some(&key),
+                        requested_by: &bot,
+                        channel: Some(&channel),
+                        payload: &payload,
+                    },
+                )?;
+                decision.approval_id = Some(approval.id);
+                permission_decisions::record(tx, &subject, &decision)?;
+                runs::set_status(
+                    tx,
+                    &run_id,
+                    RunStatus::Waiting,
+                    Some(WaitReason::Permission),
+                    None,
+                )?;
+                let text = asks::asked(&bot, approval.id, &ask);
+                post_notice(tx, &notice_id, &channel, &text, Some(&run_id))?;
+                Ok(approval)
+            })
+            .await?;
+        tracing::info!(
+            run = self.run.number,
+            approval = approval.id,
+            "run asks for permission"
+        );
+        Ok(())
+    }
+
+    /// Run a call the gate let through.
+    async fn execute(&self, go: Go) -> Outcome {
+        let Some(ws) = self.workspace.clone() else {
+            return Outcome::refused("This run has no project folder to work in.");
+        };
+        let mut outcome = match (&go.call, &go.prepared) {
+            (Call::RunCommand(_), Some(prepared)) => {
+                let env = match self.bot() {
+                    Ok(bot) => self.command_env(bot).await,
+                    Err(e) => return Outcome::refused(e.to_string()),
+                };
+                let cx = tools::command::Context {
+                    workspace: &ws,
+                    env,
+                    timeout: runner::DEFAULT_TIMEOUT,
+                    stop: self.control.token.clone(),
+                };
+                tools::command::run(prepared, cx).await
+            }
+            (Call::RunCommand(_), None) => Outcome::refused("The command wasn't checked."),
+            (call, _) => {
+                let (call, memory) = (call.clone(), self.memory.clone());
+                match tokio::task::spawn_blocking(move || tools::run_file_tool(&call, &ws, &memory))
+                    .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(e) => {
+                        tracing::error!(run = self.run.number, error = %e, "a tool panicked");
+                        Outcome::refused("The tool failed unexpectedly; Forge logged it.")
+                    }
+                }
+            }
+        };
+        if go.edited {
+            outcome.text = format!(
+                "You changed the command before allowing it.\n{}",
+                outcome.text
+            );
+        }
+        outcome
     }
 
     /// The environment a command gets: the base variables and the ones its
@@ -444,25 +742,79 @@ enum Turn {
     Stopped(StopKind),
 }
 
-/// Why a call needing `access` is refused, if it is. Asking arrives with
-/// permission asks; until then `ask` refuses too.
-fn file_refusal(tool: Tool, access: FileOp, decision: FileDecision) -> Option<String> {
-    let verb = match access {
-        FileOp::Read => "read",
-        FileOp::Write => "write",
-        FileOp::Delete => "delete",
-    };
-    match decision.verdict {
-        Verdict::Allow => None,
-        Verdict::Ask => Some(format!(
-            "`{}` needs permission to {verb} files, which this bot hasn't been given.",
-            tool.name()
-        )),
-        Verdict::Deny => Some(format!(
-            "This bot may never {verb} files (set in {}).",
-            decision.source.map_or("its rules", RuleSource::place)
-        )),
+/// Check and decide one call. Blocking: file system work.
+fn decide_call(
+    call: &Call,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+) -> Result<Decided, String> {
+    match (call, call.tool().access()) {
+        (Call::RunCommand(args), _) => {
+            let prepared = tools::command::prepare(args, ws)?;
+            let (check, decision) = tools::command::check(&prepared.line, &rules.commands);
+            // The rule that decided: the refusing one, else the first.
+            let deciding = decision
+                .segments
+                .iter()
+                .find(|s| s.verdict == Verdict::Deny)
+                .or_else(|| decision.segments.first());
+            Ok(Decided {
+                check,
+                capability: "command".into(),
+                target: prepared.line.to_string(),
+                rule: deciding.and_then(|s| s.rule.clone()),
+                source: deciding.and_then(|s| s.source),
+                prepared: Some(prepared),
+            })
+        }
+        (_, Access::Files(op)) => {
+            let decision = rules.decide_file(op);
+            let check = match decision.verdict {
+                Verdict::Deny => Check::Deny(format!(
+                    "This bot may never {op} files (set in {}).",
+                    decision.source.map_or("its rules", RuleSource::place)
+                )),
+                verdict => {
+                    tools::check_file_call(call, ws, memory)?;
+                    if verdict == Verdict::Allow {
+                        Check::Allow
+                    } else {
+                        Check::Ask(vec![format!("{op} {}", file_path(call))])
+                    }
+                }
+            };
+            Ok(Decided {
+                check,
+                capability: format!("files.{op}"),
+                target: file_path(call).to_string(),
+                rule: None,
+                source: decision.source,
+                prepared: None,
+            })
+        }
+        (_, Access::Command) => Err("This tool isn't available.".into()),
     }
+}
+
+fn file_path(call: &Call) -> &str {
+    match call {
+        Call::ReadFile(a) => &a.path,
+        Call::ListFiles(a) => &a.path,
+        Call::WriteFile(a) => &a.path,
+        Call::DeleteFile(a) => &a.path,
+        Call::RunCommand(a) => &a.command,
+    }
+}
+
+/// The call's arguments with your edited command in place, as stored with
+/// its step.
+fn edited_args(original: &str, command: &str) -> String {
+    let mut args: serde_json::Value =
+        serde_json::from_str(original).unwrap_or_else(|_| serde_json::json!({}));
+    args["command"] = serde_json::Value::String(command.to_string());
+    args["edited_by_you"] = serde_json::Value::Bool(true);
+    args.to_string()
 }
 
 fn count(tokens: u64) -> i64 {
@@ -478,24 +830,15 @@ fn shorten(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
-    fn decided(verdict: Verdict, source: Option<RuleSource>) -> FileDecision {
-        FileDecision { verdict, source }
-    }
-
     #[test]
-    fn only_an_allow_lets_a_file_call_through() {
-        let allow = decided(Verdict::Allow, Some(RuleSource::Bot));
-        assert_eq!(file_refusal(Tool::ReadFile, FileOp::Read, allow), None);
-        let ask =
-            file_refusal(Tool::WriteFile, FileOp::Write, decided(Verdict::Ask, None)).unwrap();
-        assert_eq!(
-            ask,
-            "`write_file` needs permission to write files, which this bot hasn't been given."
+    fn an_edit_is_stored_as_what_ran() {
+        let args = edited_args(
+            r#"{"command":"cargo test","reason":"r"}"#,
+            "cargo test -p a",
         );
-        let never = decided(Verdict::Deny, Some(RuleSource::FactoryPolicy));
-        assert_eq!(
-            file_refusal(Tool::DeleteFile, FileOp::Delete, never).unwrap(),
-            "This bot may never delete files (set in a factory policy)."
-        );
+        let v: serde_json::Value = serde_json::from_str(&args).unwrap();
+        assert_eq!(v["command"], "cargo test -p a");
+        assert_eq!(v["reason"], "r");
+        assert_eq!(v["edited_by_you"], true);
     }
 }

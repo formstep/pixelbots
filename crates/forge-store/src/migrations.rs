@@ -140,10 +140,43 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX run_grants_by_run ON run_grants(run_id);
     ",
+    // 6: M1 — things waiting on you, and every permission decision.
+    r"
+    CREATE TABLE approvals (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind         TEXT NOT NULL,
+        status       TEXT NOT NULL,
+        run_id       TEXT REFERENCES runs(id),
+        call_key     TEXT UNIQUE,              -- the tool call it answers, if any
+        requested_by TEXT NOT NULL,            -- a bot id, or 'forge'
+        channel      TEXT,
+        payload      TEXT NOT NULL,
+        resolution   TEXT,
+        resolved_by  TEXT,
+        resolved_at  INTEGER,
+        created_at   INTEGER NOT NULL
+    );
+    CREATE INDEX approvals_by_status ON approvals(status, id);
+    CREATE INDEX approvals_by_run ON approvals(run_id);
+
+    CREATE TABLE permission_decisions (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id       TEXT NOT NULL REFERENCES runs(id),
+        call_key     TEXT NOT NULL,
+        capability   TEXT NOT NULL,            -- command | files.read | files.write | files.delete
+        target       TEXT NOT NULL,
+        outcome      TEXT NOT NULL,            -- allow | deny | ask
+        matched_rule TEXT,
+        source       TEXT,
+        approval_id  INTEGER REFERENCES approvals(id),
+        at           INTEGER NOT NULL
+    );
+    CREATE INDEX permission_decisions_by_run ON permission_decisions(run_id, id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

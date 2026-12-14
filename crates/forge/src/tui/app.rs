@@ -4,8 +4,8 @@
 
 use forge::text::clean;
 use forge_proto::{
-    BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PlannedRun, PostPreview, RunDelta,
-    RunStatus, RunSummary,
+    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PlannedRun,
+    PostPreview, RunDelta, RunStatus, RunSummary,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -52,6 +52,14 @@ pub enum Effect {
     LoadChannels,
     LoadBots,
     LoadRuns,
+    /// Load the permission asks waiting on you.
+    LoadAsks,
+    /// Answer an ask, with the command as you edited it.
+    Resolve {
+        id: u64,
+        answer: GrantScope,
+        command: Option<String>,
+    },
     Resume(u64),
     Cancel(u64),
     Discard(u64),
@@ -76,6 +84,7 @@ pub enum Msg {
     Channels(Vec<ChannelInfo>),
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
+    Asks(Vec<ApprovalInfo>),
     Doctor(Vec<Check>),
     Preview {
         text: String,
@@ -156,6 +165,14 @@ pub struct App {
     pub pending_g: bool,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
+    /// Permission asks waiting on you, oldest first.
+    pub asks: Vec<ApprovalInfo>,
+    /// Asks you put off with esc; they stay under waiting.
+    pub later: HashSet<u64>,
+    /// The ask whose command you are editing in the composer.
+    pub editing: Option<u64>,
+    /// Your edited command for an ask, used by the answer you pick next.
+    pub edited: Option<(u64, String)>,
 }
 
 impl Default for App {
@@ -177,6 +194,10 @@ impl Default for App {
             scroll: 0,
             pending_g: false,
             last_seq: 0,
+            asks: Vec::new(),
+            later: HashSet::new(),
+            editing: None,
+            edited: None,
         }
     }
 }
@@ -192,6 +213,7 @@ impl App {
                     Effect::LoadChannels,
                     Effect::LoadBots,
                     Effect::LoadRuns,
+                    Effect::LoadAsks,
                     Effect::LoadHistory(self.current.clone()),
                 ]
             }
@@ -228,6 +250,20 @@ impl App {
             Msg::Runs(runs) => {
                 self.runs = runs;
                 self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
+                Vec::new()
+            }
+            Msg::Asks(asks) => {
+                self.asks = asks
+                    .into_iter()
+                    .filter(|a| a.permission.is_some())
+                    .collect();
+                let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
+                self.later.retain(|id| open.contains(id));
+                if self.editing.is_some_and(|id| !open.contains(&id)) {
+                    self.editing = None;
+                    self.composer.clear();
+                }
+                self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
                 Vec::new()
             }
             Msg::Doctor(checks) => {
@@ -286,6 +322,7 @@ impl App {
                 Vec::new()
             }
             "channel.created" | "factory.loaded" => vec![Effect::LoadChannels, Effect::LoadBots],
+            kind if kind.starts_with("approval.") => vec![Effect::LoadAsks],
             kind if kind.starts_with("run.") => {
                 if kind != "run.queued"
                     && kind != "run.running"
@@ -358,12 +395,33 @@ impl App {
         self.streams.iter().filter(|s| s.channel == self.current)
     }
 
-    /// Runs that need you: interrupted ones (spec §17.2, Waiting).
+    /// What needs you: interrupted runs and permission asks (spec §17.2,
+    /// Waiting).
     pub fn waiting(&self) -> usize {
         self.runs
             .iter()
             .filter(|r| r.status == RunStatus::Interrupted)
             .count()
+            + self.asks.len()
+    }
+
+    /// The ask that takes the keys: the oldest one in the open channel you
+    /// haven't put off (spec §17.3, focused card).
+    pub fn card(&self) -> Option<&ApprovalInfo> {
+        if self.screen != Screen::Chat {
+            return None;
+        }
+        self.asks.iter().find(|a| {
+            a.channel.as_deref() == Some(self.current.as_str()) && !self.later.contains(&a.id)
+        })
+    }
+
+    /// Your edit of the card's command, if you made one.
+    pub fn edit_for(&self, id: u64) -> Option<&str> {
+        self.edited
+            .as_ref()
+            .filter(|(edited, _)| *edited == id)
+            .map(|(_, command)| command.as_str())
     }
 }
 
@@ -437,6 +495,7 @@ pub(crate) mod tests {
                 Effect::LoadChannels,
                 Effect::LoadBots,
                 Effect::LoadRuns,
+                Effect::LoadAsks,
                 Effect::LoadHistory("all".into())
             ]
         );

@@ -10,6 +10,8 @@ use forge_core::permissions::{Grant, RuleSet, RuleSource};
 use forge_store::runs::Run;
 use forge_store::{StoreError, run_grants};
 
+/// The rules in force for `run` now. A grant that can't be read is an
+/// error: leaving it out could drop a `never`.
 pub async fn for_run(
     host: &FactoryHost,
     factory: &Factory,
@@ -19,19 +21,23 @@ pub async fn for_run(
         return Ok(RuleSet::default());
     };
     let mut rules = factory.rules_for(&bot);
-    rules.extend(RuleSet::from_grants(
-        &host.local.grants(&bot),
-        RuleSource::PersonalGrant,
-    ));
+    rules.extend(
+        RuleSet::from_grants(&host.local.grants(&bot), RuleSource::PersonalGrant)
+            .map_err(|e| StoreError::Conflict(format!("a personal grant is bad: {e}")))?,
+    );
     let run_id = run.id.clone();
     let stored = host
         .store
         .read(move |c| run_grants::list(c, &run_id))
         .await?;
-    let granted: Vec<Grant> = stored
+    let granted = stored
         .iter()
-        .filter_map(|json| serde_json::from_str(json).ok())
-        .collect();
-    rules.extend(RuleSet::from_grants(&granted, RuleSource::RunGrant));
+        .map(|json| serde_json::from_str::<Grant>(json))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| StoreError::Conflict(format!("a run grant can't be read: {e}")))?;
+    rules.extend(
+        RuleSet::from_grants(&granted, RuleSource::RunGrant)
+            .map_err(|e| StoreError::Conflict(format!("a run grant is bad: {e}")))?,
+    );
     Ok(rules)
 }

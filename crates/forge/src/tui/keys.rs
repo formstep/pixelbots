@@ -3,7 +3,7 @@
 //! The footer shows exactly the keys handled here, from [`hints`].
 
 use super::app::{App, Effect, Focus, Screen};
-use forge_proto::RunStatus;
+use forge_proto::{GrantScope, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -27,6 +27,12 @@ impl App {
         if self.pending_g {
             self.pending_g = false;
             return self.go(key.code);
+        }
+        if self.editing.is_some() {
+            return self.editing_key(key);
+        }
+        if let Some(id) = self.card().map(|a| a.id) {
+            return self.card_key(key, id);
         }
         match (self.screen, self.focus) {
             (Screen::Chat, Focus::Typing) => self.typing(key),
@@ -104,6 +110,82 @@ impl App {
         Vec::new()
     }
 
+    /// A permission ask has the keys: answer it, edit its command, or put
+    /// it off (spec §8.4, mockup `QaChat`).
+    fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
+        let answer = match key.code {
+            KeyCode::Char('1') => GrantScope::Once,
+            KeyCode::Char('2' | 'y') => GrantScope::Run,
+            KeyCode::Char('3') => GrantScope::Mac,
+            KeyCode::Char('4') => GrantScope::Team,
+            KeyCode::Char('n') => GrantScope::Deny,
+            KeyCode::Char('e') => {
+                let command = self.edit_for(id).map(String::from).or_else(|| {
+                    self.card()
+                        .and_then(|a| a.permission.as_ref())
+                        .and_then(|p| p.command.clone())
+                });
+                if let Some(command) = command {
+                    self.editing = Some(id);
+                    self.composer = command;
+                    self.focus = Focus::Typing;
+                }
+                return Vec::new();
+            }
+            KeyCode::Esc => {
+                self.later.insert(id);
+                return Vec::new();
+            }
+            _ => return Vec::new(),
+        };
+        let keeps = self
+            .card()
+            .and_then(|a| a.permission.as_ref())
+            .is_some_and(|p| !p.rules.is_empty());
+        if matches!(answer, GrantScope::Run | GrantScope::Mac | GrantScope::Team) && !keeps {
+            self.note("no rule can keep this; allow it once (1) or deny it (n)");
+            return Vec::new();
+        }
+        let command = self.edit_for(id).map(String::from);
+        self.edited = None;
+        vec![Effect::Resolve {
+            id,
+            answer,
+            command,
+        }]
+    }
+
+    /// Editing an ask's command in the composer: Enter keeps the edit for
+    /// the answer you pick next; esc drops it.
+    fn editing_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let Some(id) = self.editing else {
+            return Vec::new();
+        };
+        match key.code {
+            KeyCode::Enter => {
+                let command = self.composer.trim().to_string();
+                self.edited = (!command.is_empty()).then_some((id, command));
+                self.editing = None;
+                self.composer.clear();
+            }
+            KeyCode::Esc => {
+                self.editing = None;
+                self.composer.clear();
+            }
+            KeyCode::Backspace => {
+                self.composer.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.composer.clear();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.composer.push(c);
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
     /// `g` then a letter: c chat, r runs.
     fn go(&mut self, code: KeyCode) -> Vec<Effect> {
         match code {
@@ -148,6 +230,14 @@ impl App {
                 self.screen = Screen::Runs;
                 vec![Effect::LoadRuns]
             }
+            Some("asks") => {
+                // Bring back the asks you put off.
+                self.later.clear();
+                if self.asks.is_empty() {
+                    self.note("nothing waits on you");
+                }
+                vec![Effect::LoadAsks]
+            }
             Some(verb @ ("resume" | "cancel" | "discard")) => {
                 let Some(n) = number(words.next()) else {
                     self.note(&format!("usage: /{verb} <run number>"));
@@ -161,7 +251,8 @@ impl App {
             }
             _ => {
                 self.note(
-                    "/doctor · /runs · /resume <n> · /cancel <n> · /discard <n> · /quit · @bot asks a bot",
+                    "/doctor · /runs · /asks · /resume <n> · /cancel <n> · /discard <n> · /quit · \
+                     @bot asks a bot",
                 );
                 Vec::new()
             }
@@ -209,6 +300,12 @@ impl App {
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> &'static str {
+    if app.editing.is_some() {
+        return "⏎ keep edit · esc drop edit";
+    }
+    if app.card().is_some() {
+        return "1–4 allow · y this run · n deny · e edit · esc later";
+    }
     match (app.screen, app.focus, app.confirm.is_some()) {
         (Screen::Chat, Focus::Typing, true) => "⏎ start · esc edit",
         (Screen::Chat, Focus::Typing, false) => {
@@ -222,10 +319,10 @@ pub fn hints(app: &App) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
-    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{ApprovalInfo, BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
 
     fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
         app.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -420,5 +517,124 @@ mod tests {
         assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::LoadRuns]);
         assert_eq!(app.screen, Screen::Runs);
         assert_eq!(press(&mut app, KeyCode::Char('q')), [Effect::Quit]);
+    }
+
+    pub(crate) fn ask(id: u64, channel: &str, command: &str, rules: &[&str]) -> ApprovalInfo {
+        ApprovalInfo {
+            id,
+            kind: forge_proto::ApprovalKind::Permission,
+            status: forge_proto::ApprovalStatus::Pending,
+            run: Some(1),
+            requested_by: "developer".into(),
+            channel: Some(channel.into()),
+            permission: Some(forge_proto::PermissionAsk {
+                tool: "run_command".into(),
+                command: Some(command.into()),
+                asking: vec![command.into()],
+                file_op: None,
+                path: None,
+                cwd: "/code/shop".into(),
+                reason: Some("check the fix".into()),
+                rules: rules.iter().map(ToString::to_string).collect(),
+            }),
+            answer: None,
+            created_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn an_ask_takes_the_keys_until_answered_or_put_off() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "all",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        type_text(&mut app, "hi");
+        assert!(
+            app.composer.is_empty(),
+            "the card has the keys, not the composer"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [Effect::Resolve {
+                id: 7,
+                answer: GrantScope::Run,
+                command: None
+            }]
+        );
+        for (key, answer) in [
+            ('1', GrantScope::Once),
+            ('3', GrantScope::Mac),
+            ('4', GrantScope::Team),
+            ('n', GrantScope::Deny),
+        ] {
+            let effects = press(&mut app, KeyCode::Char(key));
+            assert_eq!(
+                effects,
+                [Effect::Resolve {
+                    id: 7,
+                    answer,
+                    command: None
+                }]
+            );
+        }
+        press(&mut app, KeyCode::Esc);
+        assert!(app.card().is_none(), "put off");
+        type_text(&mut app, "hi");
+        assert_eq!(app.composer, "hi");
+        app.composer.clear();
+        type_text(&mut app, "/asks");
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::LoadAsks]);
+        assert!(app.card().is_some(), "/asks brings it back");
+    }
+
+    #[test]
+    fn an_edited_command_goes_with_the_answer() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "all",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        press(&mut app, KeyCode::Char('e'));
+        assert_eq!(app.composer, "cargo test");
+        type_text(&mut app, " -p shop");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.composer.is_empty());
+        assert_eq!(
+            press(&mut app, KeyCode::Char('1')),
+            [Effect::Resolve {
+                id: 7,
+                answer: GrantScope::Once,
+                command: Some("cargo test -p shop".into())
+            }]
+        );
+        assert_eq!(app.edited, None, "an edit is used once");
+    }
+
+    #[test]
+    fn an_ask_no_rule_can_keep_is_allowed_once_or_denied() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(7, "all", "weird", &[])]));
+        assert!(press(&mut app, KeyCode::Char('3')).is_empty());
+        assert!(press(&mut app, KeyCode::Char('y')).is_empty());
+        assert_eq!(press(&mut app, KeyCode::Char('1')).len(), 1);
+    }
+
+    #[test]
+    fn asks_elsewhere_dont_take_the_keys() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "@developer",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        type_text(&mut app, "y");
+        assert_eq!(app.composer, "y");
+        assert_eq!(app.waiting(), 1, "it still counts as waiting");
     }
 }

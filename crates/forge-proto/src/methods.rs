@@ -1,7 +1,8 @@
 //! Method names, their params and results, and notifications.
 
 use crate::status::{
-    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, WaitReason,
+    ApprovalKind, ApprovalStatus, BotStatus, CheckStatus, FactoryState, GrantScope, RunStatus,
+    StepKind, StepStatus, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +41,10 @@ pub mod method {
     pub const RUN_DISCARD: &str = "run.discard";
 
     pub const EVENT_QUERY: &str = "event.query";
+
+    pub const APPROVAL_LIST: &str = "approval.list";
+    pub const APPROVAL_GET: &str = "approval.get";
+    pub const APPROVAL_RESOLVE: &str = "approval.resolve";
 
     pub const SECRET_SET: &str = "secret.set";
     pub const SECRET_LIST: &str = "secret.list";
@@ -385,6 +390,91 @@ pub struct RunDelta {
     pub text: String,
 }
 
+// ---------------------------------------------------------------- approvals
+
+/// Something waiting on you (spec §3, §8.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalInfo {
+    pub id: u64,
+    pub kind: ApprovalKind,
+    pub status: ApprovalStatus,
+    /// The run that waits for it, as in `run #152`.
+    #[serde(default)]
+    pub run: Option<u64>,
+    /// The bot that asked, or `forge`.
+    pub requested_by: String,
+    /// Where it was asked.
+    #[serde(default)]
+    pub channel: Option<String>,
+    /// What a permission ask is for.
+    #[serde(default)]
+    pub permission: Option<PermissionAsk>,
+    /// The answer given, once answered.
+    #[serde(default)]
+    pub answer: Option<GrantScope>,
+    pub created_at_ms: i64,
+}
+
+/// A bot asking for something its rules don't allow (spec §8.4): the exact
+/// command Forge parsed, or the file action, and the bot's reason.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionAsk {
+    /// The tool called, e.g. `run_command` or `delete_file`.
+    pub tool: String,
+    /// The command line as Forge parsed it and would run it.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// The commands in it that aren't allowed yet.
+    #[serde(default)]
+    pub asking: Vec<String>,
+    /// For a file tool: the action (`read`, `write`, `delete`) and the path.
+    #[serde(default)]
+    pub file_op: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The folder it would run in.
+    pub cwd: String,
+    /// Why the bot says it needs it.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The rules an `always` answer would add, e.g. `npx playwright test …`;
+    /// empty if none can be offered.
+    #[serde(default)]
+    pub rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalListParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// Only pending ones unless set.
+    #[serde(default)]
+    pub all: bool,
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub id: u64,
+}
+
+/// Your answer to an ask (spec §8.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalResolveParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub id: u64,
+    pub answer: GrantScope,
+    /// The command as you edited it; it runs instead, checked again.
+    #[serde(default)]
+    pub command: Option<String>,
+}
+
 // ------------------------------------------------------------------ secrets
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -406,4 +496,36 @@ pub struct SecretInfo {
     pub present: bool,
     /// `keychain`, `file` or `env`.
     pub source: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_answer_is_one_of_the_five_and_nothing_else() {
+        let ok: ApprovalResolveParams =
+            serde_json::from_value(json!({ "id": 3, "answer": "run", "command": "cargo test" }))
+                .unwrap();
+        assert_eq!(ok.answer, GrantScope::Run);
+        for bad in [
+            json!({ "id": 3, "answer": "always" }),
+            json!({ "id": 3, "answer": "Run" }),
+            json!({ "id": 3 }),
+            json!({ "id": 3, "answer": "once", "rule": "rm …" }),
+            json!({ "id": -1, "answer": "once" }),
+        ] {
+            serde_json::from_value::<ApprovalResolveParams>(bad.clone())
+                .expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn an_ask_refuses_fields_it_doesnt_know() {
+        let ask = json!({ "tool": "run_command", "cwd": "/p", "command": "cargo test" });
+        serde_json::from_value::<PermissionAsk>(ask).unwrap();
+        let extra = json!({ "tool": "run_command", "cwd": "/p", "granted": true });
+        serde_json::from_value::<PermissionAsk>(extra).unwrap_err();
+    }
 }

@@ -21,6 +21,9 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Run grant | A rule given for one run only. | `run_grants` table |
 | Policy | A factory-wide ceiling in `policies/<name>.toml`: it can only cap (`ask` or `never`), never allow. | `config::PolicyToml` |
 | Rules in force | Everything that decides a bot's call in a run: team rules, personal grants, run grants and policies. A `never` anywhere wins; a policy's `ask` caps an allow; otherwise any `always` allows; the rest asks. | `permissions::RuleSet`, `forged::permits` |
+| Permission ask | A run asking you for a call its rules don't allow: the exact parsed command or file action, the bot's reason, and the rule `always` would keep. The run waits (`waiting: permission`) until you answer; it survives a restart. | `approvals` (kind `permission`), `forged::asks` |
+| Answer | Your reply to a permission ask: once (this call only) · this run (a run grant) · always on this Mac (a personal grant) · share with the team (a proposal to `bot.toml`, and this run meanwhile) · deny. You may edit the command first; the edit is checked again and a `never` still refuses it. | `GrantScope`, `asks::Resolution` |
+| Permission decision | The record of how one call was decided (allow, deny or ask) and by which rule or answer. | `permission_decisions`, event `permission.decided` |
 | Authorization | The one recorded reason a run was allowed to start. | `authz::Authorization` |
 | Interrupted | A run that was running when forged died; waits for you to resume or discard it. | `RunStatus::Interrupted` |
 | Suspended | A run stopped at a step boundary by a clean shutdown; resumes by itself. | `RunStatus::Suspended` |

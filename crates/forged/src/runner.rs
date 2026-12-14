@@ -80,12 +80,18 @@ pub enum RunError {
 }
 
 /// Run a command line to its end.
+/// Check every redirect in a line against the workspace.
+pub fn check_line(ws: &Workspace, line: &CommandLine) -> Result<(), PathError> {
+    line.segments
+        .iter()
+        .try_for_each(|seg| check_redirects(ws, seg))
+}
+
 pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let pipelines = pipelines(job.line);
-    // Check every redirect before anything runs.
-    for seg in &job.line.segments {
-        check_redirects(job.workspace, seg)?;
-    }
+    // Check every redirect before anything runs: again, in case the
+    // workspace changed since the line was prepared.
+    check_line(job.workspace, job.line)?;
     let (reader, writer) = std::io::pipe()?;
     let captured = Arc::new(Mutex::new(Captured::default()));
     let reading = {

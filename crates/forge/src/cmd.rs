@@ -1,6 +1,7 @@
 //! The CLI's commands, grouped by what they act on.
 
 pub mod admin;
+pub mod approvals;
 pub mod chat;
 pub mod projects;
 pub mod runs;

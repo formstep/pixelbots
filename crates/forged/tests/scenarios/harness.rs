@@ -4,8 +4,9 @@
 use forge::Client;
 use forge_llm::{FakeProvider, FakeTurn};
 use forge_proto::{
-    EventQueryParams, EventRecord, Notification, PathParams, PostParams, PostResult, ProjectInfo,
-    ProjectLinkParams, RunDetail, RunParams, SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalResolveParams, EventQueryParams, EventRecord, GrantScope, Notification,
+    PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RunDetail, RunParams,
+    SubscribeParams, SubscribeResult, method, notify,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -228,6 +229,68 @@ pub async fn run_to_end(
     let number = posted.runs[0].number;
     event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
     run_detail(client, number).await
+}
+
+/// Post `text` in `#all`, answer each permission ask it raises in turn,
+/// and wait for its run to end as `status`.
+pub async fn run_answering(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    text: &str,
+    answers: &[(GrantScope, Option<&str>)],
+    status: &str,
+) -> RunDetail {
+    let posted = post(client, "all", text).await;
+    let number = posted.runs[0].number;
+    for (answer, command) in answers {
+        let asked = next_ask(notes).await;
+        resolve(client, asked, *answer, *command)
+            .await
+            .expect("the answer is taken");
+    }
+    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
+    run_detail(client, number).await
+}
+
+/// Wait for the next permission ask; returns its approval id.
+pub async fn next_ask(notes: &mut UnboundedReceiver<Notification>) -> u64 {
+    timeout(WAIT, async {
+        loop {
+            let n = notes.recv().await.expect("notification");
+            if n.method == notify::EVENT {
+                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+                if e.kind == "approval.requested" && e.data["kind"] == "permission" {
+                    return e.data["id"].as_u64().expect("an approval id");
+                }
+            }
+        }
+    })
+    .await
+    .expect("a permission ask")
+}
+
+/// Answer an approval.
+pub async fn resolve(
+    client: &Client,
+    id: u64,
+    answer: GrantScope,
+    command: Option<&str>,
+) -> Result<ApprovalInfo, forge_proto::RpcError> {
+    client
+        .call(
+            method::APPROVAL_RESOLVE,
+            ApprovalResolveParams {
+                factory: None,
+                id,
+                answer,
+                command: command.map(String::from),
+            },
+        )
+        .await
+        .map_err(|e| match e {
+            forge::ClientError::Rpc(rpc) => rpc,
+            other => panic!("the call failed: {other}"),
+        })
 }
 
 /// Every event in the log so far, oldest first.

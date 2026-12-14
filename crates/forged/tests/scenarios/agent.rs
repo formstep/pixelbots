@@ -1,9 +1,11 @@
 //! The agent loop (spec §7.4): model turns, tool calls as journaled steps,
 //! results back to the model, and what happens to a call cut off by a crash.
 
-use crate::harness::{Daemon, event, events, file_permissions, run_detail, run_to_end};
+use crate::harness::{
+    Daemon, event, events, file_permissions, run_answering, run_detail, run_to_end,
+};
 use forge_llm::{ChatMessage, FakeTurn, Role};
-use forge_proto::{RunParams, RunSummary, StepKind, StepStatus, method};
+use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
 use serde_json::json;
 use std::path::Path;
 
@@ -131,6 +133,8 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
                         &json!({ "path": ".GIT/config", "content": "x" }),
                     ),
                     ("delete_file", &json!({ "path": "src/lib.rs" })),
+                    ("read_file", &json!({ "path": "src/lib.rs" })),
+                    ("delete_file", &json!({ "path": "src/lib.rs" })),
                 ],
             ),
             FakeTurn::text("I can't do that."),
@@ -143,7 +147,16 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
 
-    let run = run_to_end(&client, &mut notes, "@developer clean up", "completed").await;
+    // A delete of a file it hasn't read is refused without asking; after
+    // reading it, the delete asks, and you deny it.
+    let run = run_answering(
+        &client,
+        &mut notes,
+        "@developer clean up",
+        &[(GrantScope::Deny, None)],
+        "completed",
+    )
+    .await;
 
     let results = tool_results(&d.fake.requests()[1].messages)
         .into_iter()
@@ -157,14 +170,19 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     assert!(results[2].contains("inside .git"), "{results:?}");
     assert_eq!(
         results[3],
-        "`delete_file` needs permission to delete files, which this bot hasn't been given."
+        "`src/lib.rs` exists and you haven't read it; read it first."
+    );
+    assert_eq!(
+        results[5],
+        "You denied this; nothing was run. Don't try it another way; ask in the chat if you \
+         need it."
     );
     let failed = run
         .steps
         .iter()
         .filter(|s| s.kind == StepKind::ToolCall && s.status == StepStatus::Failed)
         .count();
-    assert_eq!(failed, 4);
+    assert_eq!(failed, 5);
     assert_eq!(
         std::fs::read_to_string(dir.path().join(".git/config")).unwrap(),
         "[core]\n"

@@ -295,7 +295,8 @@ fn read_double_quoted(chars: &[char], open: usize, word: &mut String) -> Result<
     }
 }
 
-fn quote(word: &str) -> String {
+/// A word as the parser reads it back: bare if it can be, else quoted.
+pub(crate) fn quote(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()

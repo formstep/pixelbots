@@ -3,6 +3,7 @@
 //!
 //! `session.*` lives in `server`, because it's about the connection.
 
+mod approvals;
 mod chat;
 mod daemon;
 mod factory;
@@ -94,6 +95,10 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::RUN_RESUME => ok(runs::resume(daemon, params(p)?).await?),
         method::RUN_DISCARD => ok(runs::discard(daemon, params(p)?).await?),
         method::EVENT_QUERY => ok(runs::events(daemon, params(p)?).await?),
+
+        method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
+        method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
+        method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
 
         method::SECRET_SET => ok(secrets::set(daemon, params(p)?)?),
         method::SECRET_LIST => ok(secrets::list(daemon)),
@@ -192,6 +197,34 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::Gate => W::Gate,
         D::Budget => W::Budget,
         D::Provider => W::Provider,
+    }
+}
+
+fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::ApprovalKind {
+    use forge_core::approval::ApprovalKind as D;
+    use forge_proto::ApprovalKind as W;
+    match k {
+        D::RunStart => W::RunStart,
+        D::Permission => W::Permission,
+        D::Gate => W::Gate,
+        D::Interrupted => W::Interrupted,
+        D::Proposal => W::Proposal,
+        D::Trust => W::Trust,
+        D::Reconnect => W::Reconnect,
+        D::Escalation => W::Escalation,
+        D::Budget => W::Budget,
+    }
+}
+
+fn approval_status(s: forge_core::approval::ApprovalStatus) -> forge_proto::ApprovalStatus {
+    use forge_core::approval::ApprovalStatus as D;
+    use forge_proto::ApprovalStatus as W;
+    match s {
+        D::Pending => W::Pending,
+        D::Approved => W::Approved,
+        D::Rejected => W::Rejected,
+        D::Expired => W::Expired,
+        D::Superseded => W::Superseded,
     }
 }
 

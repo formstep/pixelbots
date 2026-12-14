@@ -1,12 +1,15 @@
-//! `run_command` (spec §8.2): a command line checked against the bot's
-//! rules, segment by segment, then run by the command runner.
+//! `run_command` (spec §8.2): a command line parsed and checked where it
+//! would run, decided against the bot's rules segment by segment, then run
+//! by the command runner. Deciding and running are separate, so a line the
+//! rules ask about can wait for your answer before it starts.
 
 use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{CommandRule, RuleSource, Verdict, decide_command};
+use forge_core::permissions::{CommandDecision, CommandRule, RuleSource, Verdict, decide_command};
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -14,36 +17,90 @@ use tokio_util::sync::CancellationToken;
 /// ones its bot lists: enough for tools to find themselves and a home.
 pub const BASE_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"];
 
-/// What a command needs besides its arguments.
+/// A command line that can run: parsed, its folder found inside the
+/// workspace and every redirect target allowed.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub line: CommandLine,
+    pub cwd: PathBuf,
+}
+
+/// Parse a command and check where it would run and write. The error is
+/// what the model is told; nothing ran.
+pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
+    let line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
+    let cwd = match args.cwd.as_deref() {
+        None | Some("" | ".") => ws.root().to_path_buf(),
+        Some(dir) => match ws.open_read(dir) {
+            Ok((file, real)) if file.metadata().is_ok_and(|m| m.is_dir()) => real,
+            Ok(_) => return Err(format!("`{dir}` isn't a folder.")),
+            Err(e) => return Err(format!("{e}.")),
+        },
+    };
+    runner::check_line(ws, &line).map_err(|e| format!("{e}; nothing was run."))?;
+    Ok(Prepared { line, cwd })
+}
+
+/// What the rules say about a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    Allow,
+    /// Never allowed; the text says which rule.
+    Deny(String),
+    /// Some commands in it need your answer; each as Forge shows it.
+    Ask(Vec<String>),
+}
+
+/// Decide a line: every command in it must be allowed, and one `never`
+/// refuses the whole line without asking.
+pub fn check(line: &CommandLine, rules: &[CommandRule]) -> (Check, CommandDecision) {
+    let decision = decide_command(line, rules);
+    let check = match decision.verdict {
+        Verdict::Allow => Check::Allow,
+        Verdict::Deny => {
+            let seg = decision
+                .segments
+                .iter()
+                .find(|s| s.verdict == Verdict::Deny);
+            Check::Deny(seg.map_or_else(
+                || "This command is never allowed for this bot; nothing was run.".into(),
+                |seg| {
+                    format!(
+                        "`{}` is never allowed for this bot (rule `{}` in {}); nothing was run.",
+                        seg.argv.join(" "),
+                        seg.rule.as_deref().unwrap_or("never"),
+                        seg.source.map_or("its rules", RuleSource::place)
+                    )
+                },
+            ))
+        }
+        Verdict::Ask => Check::Ask(
+            decision
+                .segments
+                .iter()
+                .filter(|s| s.verdict == Verdict::Ask)
+                .map(|s| s.argv.join(" "))
+                .collect(),
+        ),
+    };
+    (check, decision)
+}
+
+/// What a command needs besides its line.
 #[derive(Debug)]
 pub struct Context<'a> {
     pub workspace: &'a Workspace,
-    pub rules: &'a [CommandRule],
     pub env: Vec<(String, String)>,
     pub timeout: Duration,
     pub stop: CancellationToken,
 }
 
-pub async fn run(args: &CommandArgs, cx: Context<'_>) -> Outcome {
-    let line = match parse(&args.command) {
-        Ok(line) => line,
-        Err(e) => return Outcome::refused(format!("The command can't be run: {e}.")),
-    };
-    if let Some(why) = refusal(&line, cx.rules) {
-        return Outcome::refused(why);
-    }
-    let cwd = match args.cwd.as_deref() {
-        None | Some("" | ".") => cx.workspace.root().to_path_buf(),
-        Some(dir) => match cx.workspace.open_read(dir) {
-            Ok((file, real)) if file.metadata().is_ok_and(|m| m.is_dir()) => real,
-            Ok(_) => return Outcome::refused(format!("`{dir}` isn't a folder.")),
-            Err(e) => return Outcome::refused(format!("{e}.")),
-        },
-    };
+/// Run a prepared line the rules allowed, and say how it went.
+pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     let finished = runner::run(Job {
-        line: &line,
+        line: &prepared.line,
         workspace: cx.workspace,
-        cwd,
+        cwd: prepared.cwd.clone(),
         env: cx.env,
         timeout: cx.timeout,
         stop: cx.stop,
@@ -56,7 +113,11 @@ pub async fn run(args: &CommandArgs, cx: Context<'_>) -> Outcome {
             return Outcome::refused(format!("The command can't be started: {e}."));
         }
     };
-    let mut text = format!("$ {line}\n{}", super::files::shorten(&finished.output));
+    let mut text = format!(
+        "$ {}\n{}",
+        prepared.line,
+        super::files::shorten(&finished.output)
+    );
     if !text.ends_with('\n') {
         text.push('\n');
     }
@@ -73,39 +134,6 @@ pub async fn run(args: &CommandArgs, cx: Context<'_>) -> Outcome {
         ok,
         text,
         change: None,
-    }
-}
-
-/// Why the rules don't let the line run, if they don't. Every command in it
-/// must be allowed; until asking arrives, `ask` refuses too.
-fn refusal(line: &CommandLine, rules: &[CommandRule]) -> Option<String> {
-    let decision = decide_command(line, rules);
-    match decision.verdict {
-        Verdict::Allow => None,
-        Verdict::Deny => {
-            let seg = decision
-                .segments
-                .iter()
-                .find(|s| s.verdict == Verdict::Deny)?;
-            Some(format!(
-                "`{}` is never allowed for this bot (rule `{}` in {}); nothing was run.",
-                seg.argv.join(" "),
-                seg.rule.as_deref().unwrap_or("never"),
-                seg.source.map_or("its rules", RuleSource::place)
-            ))
-        }
-        Verdict::Ask => {
-            let asked: Vec<String> = decision
-                .segments
-                .iter()
-                .filter(|s| s.verdict == Verdict::Ask)
-                .map(|s| format!("`{}`", s.argv.join(" ")))
-                .collect();
-            Some(format!(
-                "This bot isn't allowed to run {} without permission; nothing was run.",
-                asked.join(", ")
-            ))
-        }
     }
 }
 
@@ -151,23 +179,30 @@ mod tests {
         (dir, ws)
     }
 
+    /// Prepare, check and run a line the way the agent does, refusing what
+    /// the rules don't allow.
     async fn go(ws: &Workspace, command: &str, cwd: Option<&str>) -> Outcome {
-        let rules = rules();
-        run(
-            &CommandArgs {
-                command: command.into(),
-                reason: None,
-                cwd: cwd.map(String::from),
-            },
-            Context {
-                workspace: ws,
-                rules: &rules,
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-                timeout: Duration::from_secs(20),
-                stop: CancellationToken::new(),
-            },
-        )
-        .await
+        let args = CommandArgs {
+            command: command.into(),
+            reason: None,
+            cwd: cwd.map(String::from),
+        };
+        let prepared = match prepare(&args, ws) {
+            Ok(p) => p,
+            Err(why) => return Outcome::refused(why),
+        };
+        match check(&prepared.line, &rules()).0 {
+            Check::Allow => {}
+            Check::Deny(why) => return Outcome::refused(why),
+            Check::Ask(asking) => return Outcome::refused(format!("ask: {}", asking.join(", "))),
+        }
+        let cx = Context {
+            workspace: ws,
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            timeout: Duration::from_secs(20),
+            stop: CancellationToken::new(),
+        };
+        run(&prepared, cx).await
     }
 
     #[tokio::test]
@@ -184,10 +219,16 @@ mod tests {
             "`rm -rf sub` is never allowed for this bot (rule `rm …` in the bot's bot.toml); \
              nothing was run."
         );
-        let out = go(&ws, "echo hi > x.txt ; ls", None).await;
+        let out = go(&ws, "echo hi > x.txt ; ls ; cat a ; ls -l", None).await;
         assert_eq!(
-            out.text,
-            "This bot isn't allowed to run `ls` without permission; nothing was run."
+            out.text, "ask: ls, ls -l",
+            "only the commands not allowed are asked"
+        );
+        let out = go(&ws, "ls && rm -rf sub", None).await;
+        assert!(
+            out.text.starts_with("`rm -rf sub` is never allowed"),
+            "a `never` refuses the line without asking: {}",
+            out.text
         );
         assert!(!ws.root().join("x.txt").exists());
         assert!(ws.root().join("sub").exists());
@@ -204,6 +245,12 @@ mod tests {
         );
         let out = go(&ws, "echo x > ../x", None).await;
         assert!(out.text.ends_with("nothing was run."), "{}", out.text);
+        let out = go(&ws, "ls > ../x", None).await;
+        assert!(
+            out.text.ends_with("nothing was run."),
+            "a redirect outside is refused before any ask: {}",
+            out.text
+        );
         assert!(!go(&ws, "echo x", Some("../")).await.ok);
         assert!(!go(&ws, "echo x", Some("missing")).await.ok);
         let out = go(&ws, "cat missing.txt", Some("sub")).await;

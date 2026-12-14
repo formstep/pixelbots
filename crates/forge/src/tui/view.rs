@@ -4,11 +4,13 @@
 use super::app::{App, Author, Connection, Entry, Focus, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
-use forge_proto::{BotInfo, BotStatus, RunStatus, RunSummary};
+use forge::text::clean;
+use forge_proto::{ApprovalInfo, BotInfo, BotStatus, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use std::fmt::Write as _;
 use unicode_width::UnicodeWidthStr;
 
 const SIDEBAR_WIDTH: u16 = 30;
@@ -108,13 +110,22 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     .areas(area);
     frame.render_widget(Paragraph::new(sidebar(app, t)), side);
 
+    let card = app
+        .card()
+        .map(|a| card_lines(app, a, t))
+        .unwrap_or_default();
+    let card_height = u16::try_from(card.len()).unwrap_or(0);
     let confirm_height = u16::from(app.confirm.is_some());
-    let [messages, confirm, composer] = Layout::vertical([
+    let [messages, card_area, confirm, composer] = Layout::vertical([
         Constraint::Min(1),
+        Constraint::Length(card_height),
         Constraint::Length(confirm_height),
         Constraint::Length(1),
     ])
     .areas(main);
+    if !card.is_empty() {
+        frame.render_widget(Paragraph::new(card), card_area);
+    }
     let lines = message_lines(app, t, messages.width);
     let height = usize::from(messages.height);
     let end = lines
@@ -163,6 +174,69 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let x = composer.x + 2 + u16::try_from(typed).unwrap_or(u16::MAX);
         frame.set_cursor_position((x.min(composer.right().saturating_sub(1)), composer.y));
     }
+}
+
+/// A permission ask in place (spec §8.4, mockup `QaChat`): what the bot
+/// wants, the exact command, where and why, and the five answers.
+fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme) -> Vec<Line<'static>> {
+    let Some(p) = &a.permission else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    let (title, what) = match (&p.command, &p.file_op, &p.path) {
+        (Some(c), _, _) => (
+            format!(
+                "{} wants to run a command it isn't allowed yet",
+                a.requested_by
+            ),
+            format!("$ {}", app.edit_for(a.id).unwrap_or(c)),
+        ),
+        (None, Some(op), Some(path)) => (
+            format!(
+                "{} wants to {op} a file it isn't allowed to yet",
+                a.requested_by
+            ),
+            format!("{op} {path}"),
+        ),
+        _ => (
+            format!("{} asks to use {}", a.requested_by, p.tool),
+            String::new(),
+        ),
+    };
+    // Everything here came from a bot or its command: shown cleaned of
+    // terminal escapes (spec §16.8).
+    lines.push(Line::styled(format!(" {}", clean(&title)), t.strong));
+    if !what.is_empty() {
+        lines.push(Line::styled(format!("   {}", clean(&what)), t.text));
+    }
+    let mut context = format!(" in {}", clean(&p.cwd));
+    if app.edit_for(a.id).is_some() {
+        context.push_str(" · edited by you");
+    }
+    if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        let _ = write!(context, " · reason: {}", clean(reason.trim()));
+    }
+    lines.push(Line::styled(context, t.muted));
+    let keep = if p.rules.is_empty() {
+        "(no rule can keep it)".to_string()
+    } else {
+        clean(&p.rules.join(", "))
+    };
+    lines.push(Line::from(vec![
+        Span::styled(" 1", t.accent),
+        Span::styled(" once  ", t.text),
+        Span::styled("2", t.accent),
+        Span::styled(" this run  ", t.text),
+        Span::styled("3", t.accent),
+        Span::styled(format!(" always {keep} here  "), t.text),
+        Span::styled("4", t.accent),
+        Span::styled(" share with team  ", t.text),
+        Span::styled("n", t.accent),
+        Span::styled(" deny  ", t.text),
+        Span::styled("e", t.accent),
+        Span::styled(" edit", t.text),
+    ]));
+    lines
 }
 
 fn sidebar(app: &App, t: &Theme) -> Vec<Line<'static>> {
@@ -449,6 +523,41 @@ mod tests {
             run: Some(3),
         }]));
         app
+    }
+
+    #[test]
+    fn an_ask_shows_in_place_with_its_five_answers() {
+        let mut app = app();
+        app.update(Msg::Asks(vec![crate::tui::keys::tests::ask(
+            7,
+            "all",
+            "npx playwright test web/a.spec.ts\u{1b}[2J",
+            &["npx playwright test …"],
+        )]));
+        let text = screen(&app, 120, 24);
+        assert!(
+            text.contains("developer wants to run a command it isn't allowed yet"),
+            "{text}"
+        );
+        assert!(
+            text.contains("$ npx playwright test web/a.spec.ts"),
+            "{text}"
+        );
+        assert!(
+            !text.contains('\u{1b}'),
+            "escapes from a bot never reach the terminal"
+        );
+        assert!(
+            text.contains("in /code/shop · reason: check the fix"),
+            "{text}"
+        );
+        assert!(text.contains("always npx playwright test … here"), "{text}");
+        assert!(
+            text.contains("1–4 allow · y this run · n deny · e edit · esc later"),
+            "{text}"
+        );
+        let small = screen(&app, 80, 24);
+        assert!(small.contains("1 once"), "{small}");
     }
 
     #[test]

@@ -286,6 +286,18 @@ impl Outcome {
     }
 }
 
+/// Whether a file call could go ahead, changing nothing; the error is what
+/// the model is told. Blocking: file system work.
+pub fn check_file_call(call: &Call, ws: &Workspace, memory: &FileMemory) -> Result<(), String> {
+    match call {
+        Call::ReadFile(a) => files::check_read(ws, &a.path),
+        Call::ListFiles(a) => files::check_read(ws, &a.path),
+        Call::WriteFile(a) => files::check_write(ws, memory, &a.path),
+        Call::DeleteFile(a) => files::check_delete(ws, memory, &a.path),
+        Call::RunCommand(_) => Err("run_command isn't a file tool.".into()),
+    }
+}
+
 /// Run a file tool call in a workspace. Blocking: file system work.
 /// Commands go through [`command::run`] instead.
 pub fn run_file_tool(call: &Call, ws: &Workspace, memory: &FileMemory) -> Outcome {

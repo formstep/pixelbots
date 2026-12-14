@@ -9,16 +9,17 @@ mod status;
 mod wire;
 
 pub use methods::{
-    BotInfo, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams,
-    FactorySummary, HelloParams, HelloResult, HistoryParams, InitParams, Issue, MessageInfo,
-    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo,
-    ProjectLinkParams, RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    SecretInfo, SecretNameParams, SecretSetParams, StepInfo, SubscribeParams, SubscribeResult,
-    ValidateResult,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BotInfo, ChannelInfo,
+    Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary, HelloParams,
+    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, PathParams, PermissionAsk,
+    PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams,
+    RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo,
+    SecretNameParams, SecretSetParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{
-    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, WaitReason,
+    ApprovalKind, ApprovalStatus, BotStatus, CheckStatus, FactoryState, GrantScope, RunStatus,
+    StepKind, StepStatus, WaitReason,
 };
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 

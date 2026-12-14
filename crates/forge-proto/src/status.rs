@@ -114,6 +114,49 @@ wire_enum!(
     }
 );
 
+wire_enum!(
+    /// What an approval asks (spec §3 *Waiting item*).
+    ApprovalKind {
+        RunStart => "run_start",
+        Permission => "permission",
+        Gate => "gate",
+        Interrupted => "interrupted",
+        Proposal => "proposal",
+        Trust => "trust",
+        Reconnect => "reconnect",
+        Escalation => "escalation",
+        Budget => "budget",
+    }
+);
+
+wire_enum!(
+    /// Where an approval is.
+    ApprovalStatus {
+        Pending => "pending",
+        Approved => "approved",
+        Rejected => "rejected",
+        /// Nobody answered before its run ended.
+        Expired => "expired",
+        /// A newer approval took its place.
+        Superseded => "superseded",
+    }
+);
+
+wire_enum!(
+    /// Your answer to a permission ask (spec §8.4).
+    GrantScope {
+        /// This one call.
+        Once => "once",
+        /// Every matching call in this run.
+        Run => "run",
+        /// Always, for this bot, on this Mac.
+        Mac => "mac",
+        /// Always, shared with the team: a proposal to the bot's `bot.toml`.
+        Team => "team",
+        Deny => "deny",
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +203,28 @@ mod tests {
         );
         assert_eq!(wire_strings(CheckStatus::ALL), ["ok", "warn", "fail"]);
         assert_eq!(wire_strings(FactoryState::ALL), ["ok", "degraded"]);
+        assert_eq!(
+            wire_strings(ApprovalKind::ALL),
+            [
+                "run_start",
+                "permission",
+                "gate",
+                "interrupted",
+                "proposal",
+                "trust",
+                "reconnect",
+                "escalation",
+                "budget"
+            ]
+        );
+        assert_eq!(
+            wire_strings(ApprovalStatus::ALL),
+            ["pending", "approved", "rejected", "expired", "superseded"]
+        );
+        assert_eq!(
+            wire_strings(GrantScope::ALL),
+            ["once", "run", "mac", "team", "deny"]
+        );
     }
 
     /// Every wire type refuses unknown words and the wrong case.
@@ -181,6 +246,9 @@ mod tests {
         refuses::<BotStatus>("running");
         refuses::<CheckStatus>("warn");
         refuses::<FactoryState>("degraded");
+        refuses::<ApprovalKind>("permission");
+        refuses::<ApprovalStatus>("pending");
+        refuses::<GrantScope>("once");
     }
 
     #[test]

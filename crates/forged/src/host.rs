@@ -266,8 +266,18 @@ impl FactoryHost {
         self.active_runs().insert(run_id.to_string(), control);
     }
 
-    pub fn untrack(&self, run_id: &str) {
-        self.active_runs().remove(run_id);
+    /// Forget a run's task, unless a newer task for the same run (started
+    /// by your answer while this one was ending) has taken its place.
+    pub fn untrack(&self, run_id: &str, control: &Arc<RunControl>) {
+        let mut active = self.active_runs();
+        if active.get(run_id).is_some_and(|c| Arc::ptr_eq(c, control)) {
+            active.remove(run_id);
+        }
+    }
+
+    /// Whether a task is driving this run in this daemon.
+    pub fn is_live(&self, run_id: &str) -> bool {
+        self.active_runs().contains_key(run_id)
     }
 
     pub fn active_count(&self) -> usize {

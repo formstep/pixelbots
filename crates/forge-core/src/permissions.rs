@@ -5,7 +5,7 @@
 //! `never` from anywhere (factory policy, the bot, a grant) always wins;
 //! anything not covered is `ask`. Approving a run never adds a permission.
 
-use crate::command::{CommandLine, ParseError, parse};
+use crate::command::{CommandLine, ParseError, parse, quote};
 use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,15 @@ pub enum RuleSource {
 }
 
 impl RuleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FactoryPolicy => "factory_policy",
+            Self::Bot => "bot",
+            Self::PersonalGrant => "personal_grant",
+            Self::RunGrant => "run_grant",
+        }
+    }
+
     /// Where a rule comes from, for messages.
     pub fn place(self) -> &'static str {
         match self {
@@ -196,6 +205,35 @@ pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecis
     CommandDecision { verdict, segments }
 }
 
+/// The rule an `always` answer to an ask suggests (spec §8.4).
+///
+/// The program and up to two subcommand words, then `…` if more follows.
+/// `cargo test` stays exact; `npx playwright test web/a.spec.ts` becomes
+/// `npx playwright test …`. `None` if no rule can say it.
+pub fn suggest_rule(argv: &[String]) -> Option<String> {
+    let (program, rest) = argv.split_first()?;
+    let subcommands = rest.iter().take(2).take_while(|w| is_subcommand(w)).count();
+    let mut words: Vec<String> = std::iter::once(program)
+        .chain(&rest[..subcommands])
+        .map(|w| quote(w))
+        .collect();
+    if subcommands < rest.len() {
+        words.push("…".into());
+    }
+    let text = words.join(" ");
+    let rule = CommandRule::parse(&text, Mode::Always, RuleSource::RunGrant).ok()?;
+    rule.matches(argv).then_some(text)
+}
+
+/// A word that names a subcommand, like `test` or `run-script`, not an
+/// option, a path or a value.
+fn is_subcommand(word: &str) -> bool {
+    word.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// A permission given beyond the team rules: on this Mac (a personal
 /// grant, in `local.toml`) or for one run (a run grant).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,19 +312,17 @@ impl RuleSet {
         self.files.extend(other.files);
     }
 
-    /// Rules from grants. Grants are checked when they're given; one that
-    /// doesn't parse anymore is left out.
+    /// Rules from grants. One that doesn't parse is an error, never left
+    /// out: a dropped `never` would allow what it forbids.
     pub fn from_grants<'g>(
         grants: impl IntoIterator<Item = &'g Grant>,
         source: RuleSource,
-    ) -> Self {
+    ) -> Result<Self, RuleError> {
         let mut set = Self::default();
         for g in grants {
-            if let Ok(rules) = g.to_rules(source) {
-                set.extend(rules);
-            }
+            set.extend(g.to_rules(source)?);
         }
-        set
+        Ok(set)
     }
 }
 
@@ -458,6 +494,50 @@ mod tests {
         }
     }
 
+    fn argv(line: &str) -> Vec<String> {
+        parse(line).unwrap().segments.remove(0).argv
+    }
+
+    #[test]
+    fn suggested_rules_cover_the_command_and_no_more_than_its_subcommand() {
+        let cases = [
+            ("cargo test", Some("cargo test")),
+            (
+                "npx playwright test web/tests/orders.spec.ts",
+                Some("npx playwright test …"),
+            ),
+            ("cargo test --test orders", Some("cargo test …")),
+            ("rm -rf target", Some("rm …")),
+            ("git push origin main --force", Some("git push origin …")),
+            ("./gradlew build", Some("./gradlew build")),
+            ("'my tool' run", Some("'my tool' run")),
+            ("ls", Some("ls")),
+        ];
+        for (line, want) in cases {
+            let args = argv(line);
+            let got = suggest_rule(&args);
+            assert_eq!(got.as_deref(), want, "{line}");
+            let rule =
+                CommandRule::parse(&got.unwrap(), Mode::Always, RuleSource::RunGrant).unwrap();
+            assert!(rule.matches(&args), "{line}");
+        }
+        // A rule never reaches a different program.
+        let rule = CommandRule::parse(
+            &suggest_rule(&argv("cargo test")).unwrap(),
+            Mode::Always,
+            RuleSource::RunGrant,
+        )
+        .unwrap();
+        assert!(!rule.matches(&argv("cargo test --release")));
+        assert!(!rule.matches(&argv("cargo build")));
+        assert_eq!(suggest_rule(&[]), None);
+        assert_eq!(
+            suggest_rule(&["…".to_string()]),
+            None,
+            "an ellipsis can't be a program"
+        );
+    }
+
     #[test]
     fn grants_are_stored_as_tagged_json_and_checked() {
         let g = Grant::Command {
@@ -482,11 +562,14 @@ mod tests {
         };
         bad.to_rules(RuleSource::PersonalGrant).unwrap_err();
         assert_eq!(
-            RuleSet::from_grants([&g, &bad], RuleSource::PersonalGrant)
+            RuleSet::from_grants([&g], RuleSource::PersonalGrant)
+                .unwrap()
                 .commands
                 .len(),
             1
         );
+        RuleSet::from_grants([&g, &bad], RuleSource::PersonalGrant)
+            .expect_err("a bad grant fails the whole set, never drops out");
     }
 
     #[test]

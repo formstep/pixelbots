@@ -273,6 +273,38 @@ pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
     )
 }
 
+/// Whether a read could go ahead, changing nothing.
+pub fn check_read(ws: &Workspace, path: &str) -> Result<(), String> {
+    ws.open_read(path).map(drop).map_err(|e| format!("{e}."))
+}
+
+/// Whether a write could go ahead, changing nothing: the path checks and
+/// the stale-write check, so a write refused anyway is never asked about.
+pub fn check_write(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
+    match ws.open_read(path) {
+        Ok((file, real)) => {
+            let shown = ws.relative(&real);
+            if file.metadata().is_ok_and(|m| m.is_dir()) {
+                return Err(format!("{}.", PathError::Folder(shown)));
+            }
+            let hash = sha256_hex(&read_all(&file, &shown)?);
+            unchanged(memory.get(&real), Some(&hash), &shown)
+        }
+        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            ws.resolve_new(path).map(drop).map_err(|e| format!("{e}."))
+        }
+        Err(e) => Err(format!("{e}.")),
+    }
+}
+
+/// Whether a delete could go ahead, changing nothing.
+pub fn check_delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
+    let (file, real) = ws.open_deletable(path).map_err(|e| format!("{e}."))?;
+    let shown = ws.relative(&real);
+    let hash = sha256_hex(&read_all(&file, &shown)?);
+    unchanged(memory.get(&real), Some(&hash), &shown)
+}
+
 /// The stale-write check: an existing file may be changed only if it is as
 /// the bot last saw it. A missing file may always be created.
 fn unchanged(seen: Option<&Option<String>>, now: Option<&str>, shown: &str) -> Result<(), String> {

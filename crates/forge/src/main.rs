@@ -50,6 +50,9 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
+    /// What waits on you: permission asks and other approvals.
+    #[command(subcommand)]
+    Approval(cmd::approvals::ApprovalCommand),
     /// Link the codebases bots work on to folders on this Mac.
     #[command(subcommand)]
     Project(cmd::projects::ProjectCommand),
@@ -101,6 +104,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
+                Command::Approval(c) => cmd::approvals::approval(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, c).await,

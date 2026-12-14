@@ -5,7 +5,8 @@ use forge::Client;
 use forge_proto::{PostParams, PostResult, SubscribeParams, SubscribeResult, method};
 use std::collections::HashSet;
 
-/// Post one message, print the replies, return when every run it started ends.
+/// Post one message, print the replies, return when every run it started
+/// ends or waits for your answer (the notice says how to give it).
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
@@ -29,7 +30,7 @@ pub async fn say(
             anyhow::bail!("forged went away");
         };
         if let Seen::Event(e) = printer.notification(note)
-            && ends_a_run(&e.kind)
+            && (ends_a_run(&e.kind) || waits_for_you(&e))
             && let Some(n) = e.data["run"].as_u64()
         {
             open.remove(&n);
@@ -88,6 +89,15 @@ fn ends_a_run(kind: &str) -> bool {
     )
 }
 
+/// A run that waits for your answer, which a script can't give here.
+fn waits_for_you(e: &forge_proto::EventRecord) -> bool {
+    e.kind == "run.waiting"
+        && matches!(
+            e.data["wait_reason"].as_str(),
+            Some("permission" | "budget")
+        )
+}
+
 fn subscribe(factory: Option<String>, since_seq: Option<i64>) -> SubscribeParams {
     SubscribeParams {
         factory,
@@ -101,5 +111,31 @@ fn post(factory: Option<String>, channel: &str, text: &str) -> PostParams {
         factory,
         channel: channel.to_string(),
         text: text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::EventRecord;
+    use serde_json::json;
+
+    fn event(kind: &str, reason: Option<&str>) -> EventRecord {
+        EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "run:1".into(),
+            data: json!({ "run": 1, "wait_reason": reason }),
+        }
+    }
+
+    #[test]
+    fn say_stops_at_an_ask_but_not_at_a_provider_wait() {
+        assert!(waits_for_you(&event("run.waiting", Some("permission"))));
+        assert!(!waits_for_you(&event("run.waiting", Some("provider"))));
+        assert!(!waits_for_you(&event("run.running", None)));
+        assert!(ends_a_run("run.completed") && !ends_a_run("run.waiting"));
     }
 }

@@ -1,9 +1,9 @@
 //! `run_command` (spec §8.2): every command in a line checked, argv run
 //! directly in your checkout, and only listed variables passed on.
 
-use crate::harness::{Daemon, bot_toml, event, run_to_end};
+use crate::harness::{Daemon, bot_toml, events, run_answering};
 use forge_llm::{FakeTurn, Role};
-use forge_proto::{RunParams, StepKind, StepStatus, method};
+use forge_proto::{GrantScope, StepKind, StepStatus};
 use serde_json::json;
 use std::fmt::Write as _;
 
@@ -41,7 +41,15 @@ commands = [
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
 
-    let run = run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    // `cat` asks; you deny it.
+    let run = run_answering(
+        &client,
+        &mut notes,
+        "@developer look",
+        &[(GrantScope::Deny, None)],
+        "completed",
+    )
+    .await;
 
     let last = d.fake.requests().pop().unwrap();
     let results: Vec<&str> = last
@@ -69,7 +77,8 @@ commands = [
     );
     assert_eq!(
         results[3],
-        "This bot isn't allowed to run `cat src/lib.rs` without permission; nothing was run."
+        "You denied this; nothing was run. Don't try it another way; ask in the chat if you \
+         need it."
     );
     assert!(dir.path().join("src/lib.rs").exists());
     assert!(!dir.path().join("copy.rs").exists());
@@ -111,7 +120,6 @@ async fn grants_add_up_and_policies_cap_them() {
             command("wc -l src/lib.rs"),
             command("cat src/lib.rs"),
             FakeTurn::text("Done."),
-            FakeTurn::text("Done again."),
         ],
         |f| {
             bot_toml(
@@ -153,7 +161,16 @@ files = { delete = "never" }
     d.restart().await;
 
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    // `head` asks even though the team allows it (a policy caps it): you
+    // deny it. `cat` asks: you allow it for this run.
+    run_answering(
+        &client,
+        &mut notes,
+        "@developer look",
+        &[(GrantScope::Deny, None), (GrantScope::Run, None)],
+        "completed",
+    )
+    .await;
     let tools: Vec<String> = d.fake.requests()[0]
         .tools
         .iter()
@@ -165,10 +182,9 @@ files = { delete = "never" }
     );
     let results = last_results(&d);
     assert_eq!(results[0], "$ echo granted\ngranted\n[exit code 0]");
-    assert_eq!(
-        results[1],
-        "This bot isn't allowed to run `head -n 1 src/lib.rs` without permission; nothing was run.",
-        "the policy caps the team rule at asking"
+    assert!(
+        results[1].starts_with("You denied this; nothing was run."),
+        "the policy caps the team rule at asking: {results:?}"
     );
     assert_eq!(
         results[2],
@@ -176,68 +192,16 @@ files = { delete = "never" }
          nothing was run.",
         "the policy's `never` beats your grant"
     );
-    assert!(results[3].starts_with("This bot isn't allowed to run `cat src/lib.rs`"));
-    drop((client, notes));
-
-    // A run grant: rewind the run to its `cat` call, allow `cat` for this
-    // run, and let it resume.
-    d.stop().await;
-    let after = allow_for_the_run(&d.store(), "cat …").await;
-    d.restart().await;
-    let (client, mut notes) = d.watcher_after(after).await;
-    let _: serde_json::Value = client
-        .call(
-            method::RUN_RESUME,
-            RunParams {
-                factory: None,
-                run: 1,
-            },
-        )
-        .await
-        .unwrap();
-    event(&mut notes, "run.completed", "run:1").await;
-    let results = last_results(&d);
     assert_eq!(results[3], "$ cat src/lib.rs\nfn a() {}\n[exit code 0]");
-}
-
-/// Take back run 1's last call and its answer, as if forged stopped before
-/// running it, and give the run a grant. Returns the last event's seq.
-async fn allow_for_the_run(store: &forge_store::Store, rule: &str) -> i64 {
-    let grant = json!({ "kind": "command", "rule": rule, "mode": "always" }).to_string();
-    store
-        .write(0, move |tx| {
-            let c = tx.conn();
-            let run_id: String =
-                c.query_row("SELECT id FROM runs WHERE number = 1", [], |r| r.get(0))?;
-            let calls_at: i64 = c.query_row(
-                "SELECT MAX(seq) FROM run_messages WHERE run_id = ?1 AND tool_calls IS NOT NULL",
-                [&run_id],
-                |r| r.get(0),
-            )?;
-            let last_call: i64 = c.query_row(
-                "SELECT MAX(n) FROM run_steps WHERE run_id = ?1 AND kind = 'tool_call'",
-                [&run_id],
-                |r| r.get(0),
-            )?;
-            c.execute(
-                "DELETE FROM run_messages WHERE run_id = ?1 AND seq > ?2",
-                (run_id.as_str(), calls_at),
-            )?;
-            c.execute(
-                "DELETE FROM run_steps WHERE run_id = ?1 AND n >= ?2",
-                (run_id.as_str(), last_call),
-            )?;
-            c.execute(
-                "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ?1",
-                [&run_id],
-            )?;
-            forge_store::run_grants::add(tx, &run_id, "run:1", &grant)?;
-            let last: i64 = tx
-                .conn()
-                .query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))?;
-            Ok(last)
-        })
+    let granted: Vec<String> = events(&client)
         .await
-        .expect("rewind the run")
-        .0
+        .into_iter()
+        .filter(|e| e.kind == "run.granted")
+        .map(|e| e.data["grant"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(
+        granted,
+        [r#"{"kind":"command","rule":"cat …","mode":"always"}"#],
+        "allow for this run keeps a run grant"
+    );
 }

@@ -4,6 +4,8 @@
 
 #[path = "scenarios/agent.rs"]
 mod agent;
+#[path = "scenarios/asks.rs"]
+mod asks;
 #[path = "scenarios/commands.rs"]
 mod commands;
 #[path = "scenarios/harness.rs"]

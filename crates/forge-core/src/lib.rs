@@ -5,6 +5,7 @@
 //! its validation, the command parser, permission rules, run states and the
 //! authorization model.
 
+pub mod approval;
 pub mod authz;
 pub mod chat;
 pub mod command;
