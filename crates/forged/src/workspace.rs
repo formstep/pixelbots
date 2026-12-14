@@ -1,0 +1,500 @@
+//! Where a run may touch files, checked on disk (spec §7.1, §8.6).
+//!
+//! A run works in one folder: your checkout for interactive runs, a worktree
+//! for workflow runs. Every path a bot names is opened first and then checked
+//! by where the kernel says the open file really is, so case tricks, symlinks
+//! and ignorable Unicode can't get past the rules:
+//!
+//! - nothing outside the workspace,
+//! - nothing inside `.git` at any depth,
+//! - nothing inside the factory repository (it's a privilege boundary; bots
+//!   change factory files only through proposals).
+//!
+//! This module decides which paths are allowed. Reading, writing and the
+//! stale-write check are the file tools' job.
+
+use crate::platform::realpath;
+use std::fs::File;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum PathError {
+    #[error("`{0}` is outside the workspace")]
+    Outside(String),
+    #[error("`{0}` is inside .git; bots never touch git's own files")]
+    Git(String),
+    #[error("`{0}` is in the factory repository; change factory files with a proposal")]
+    Factory(String),
+    #[error("`{0}` isn't a usable path: use a path relative to the workspace, without `..`")]
+    Invalid(String),
+    #[error("`{0}` is a symlink; name the file it points to")]
+    Symlink(String),
+    #[error("`{0}` is a folder")]
+    Folder(String),
+    #[error("`{0}`: {1}")]
+    Io(String, io::Error),
+}
+
+/// A file opened for writing, not yet changed.
+#[derive(Debug)]
+pub struct Opened {
+    pub file: File,
+    /// Where the file really is.
+    pub real: PathBuf,
+    /// Whether opening it created it.
+    pub created: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    /// Real path of the workspace folder.
+    root: PathBuf,
+    /// Real path of the factory checkout, which bots may never touch.
+    factory: PathBuf,
+}
+
+impl Workspace {
+    /// A workspace at `root`, guarding the factory checkout at `factory`.
+    pub fn new(root: &Path, factory: &Path) -> io::Result<Self> {
+        Ok(Self {
+            root: real_dir(root)?,
+            factory: real_dir(factory)?,
+        })
+    }
+
+    /// Open an existing file or folder for reading.
+    pub fn open_read(&self, given: &str) -> Result<(File, PathBuf), PathError> {
+        let path = self.join(given)?;
+        let file = realpath::open_read(&path).map_err(|e| open_error(given, e))?;
+        let real = realpath::of(&file).map_err(|e| PathError::Io(given.into(), e))?;
+        self.check(&real, given)?;
+        Ok((file, real))
+    }
+
+    /// Open a file for reading and writing, creating it and its folders if
+    /// needed. Nothing is truncated: the caller checks what the file holds
+    /// before changing it. A file this call created is removed again if its
+    /// real path is refused.
+    pub fn open_write(&self, given: &str) -> Result<Opened, PathError> {
+        let path = self.join(given)?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| PathError::Invalid(given.into()))?;
+        self.create_parents(parent, given)?;
+        let created = path.symlink_metadata().is_err();
+        let file = realpath::open_rw(&path).map_err(|e| open_error(given, e))?;
+        let real = realpath::of(&file).map_err(|e| PathError::Io(given.into(), e))?;
+        if let Err(refused) = self.check(&real, given) {
+            if created {
+                // We made it a moment ago; leave nothing behind.
+                let _ = std::fs::remove_file(&real);
+            }
+            return Err(refused);
+        }
+        Ok(Opened {
+            file,
+            real,
+            created,
+        })
+    }
+
+    /// Open an existing file to delete it: checked like a read, and it must
+    /// be a file, not a folder.
+    pub fn open_deletable(&self, given: &str) -> Result<(File, PathBuf), PathError> {
+        let (file, real) = self.open_read(given)?;
+        let meta = file
+            .metadata()
+            .map_err(|e| PathError::Io(given.into(), e))?;
+        if meta.is_dir() {
+            return Err(PathError::Folder(given.into()));
+        }
+        Ok((file, real))
+    }
+
+    /// A path for a redirect or a command argument that may not exist yet:
+    /// the nearest existing ancestor is resolved and checked, and the rest
+    /// must be plain names.
+    pub fn resolve_new(&self, given: &str) -> Result<PathBuf, PathError> {
+        let path = self.join(given)?;
+        let mut existing = path.as_path();
+        let mut rest = Vec::new();
+        while existing.symlink_metadata().is_err() {
+            let name = existing
+                .file_name()
+                .ok_or_else(|| PathError::Invalid(given.into()))?;
+            rest.push(name.to_os_string());
+            existing = existing
+                .parent()
+                .ok_or_else(|| PathError::Invalid(given.into()))?;
+        }
+        let mut real = real_dir(existing).map_err(|e| PathError::Io(given.into(), e))?;
+        for name in rest.into_iter().rev() {
+            real.push(name);
+        }
+        self.check(&real, given)?;
+        Ok(real)
+    }
+
+    /// The path relative to the workspace, for showing to the bot.
+    pub fn relative(&self, real: &Path) -> String {
+        real.strip_prefix(&self.root)
+            .unwrap_or(real)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Whether a real path is one a bot may touch.
+    pub fn check(&self, real: &Path, shown: &str) -> Result<(), PathError> {
+        if !real.starts_with(&self.root) {
+            return Err(PathError::Outside(shown.into()));
+        }
+        if real.starts_with(&self.factory) {
+            return Err(PathError::Factory(shown.into()));
+        }
+        let inside = real.strip_prefix(&self.root).unwrap_or(real);
+        if inside.components().any(|c| is_git(c.as_os_str())) {
+            return Err(PathError::Git(shown.into()));
+        }
+        Ok(())
+    }
+
+    /// `given` joined to the root. Absolute paths are taken as they are (and
+    /// then must turn out to be inside); `..` is refused outright.
+    fn join(&self, given: &str) -> Result<PathBuf, PathError> {
+        let path = Path::new(given);
+        if given.is_empty() || given.contains('\0') {
+            return Err(PathError::Invalid(given.into()));
+        }
+        if path.components().any(|c| matches!(c, Component::ParentDir)) {
+            return Err(PathError::Invalid(given.into()));
+        }
+        if path.components().any(|c| is_git(c.as_os_str())) {
+            return Err(PathError::Git(given.into()));
+        }
+        Ok(if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        })
+    }
+
+    /// Create missing folders, checking the nearest existing one first.
+    fn create_parents(&self, parent: &Path, given: &str) -> Result<(), PathError> {
+        if !parent.is_dir() {
+            self.resolve_new(&self.relative(parent))?;
+            std::fs::create_dir_all(parent).map_err(|e| PathError::Io(given.into(), e))?;
+        }
+        let real = real_dir(parent).map_err(|e| PathError::Io(given.into(), e))?;
+        self.check(&real, given)
+    }
+}
+
+/// Where an existing path really is, as the kernel names it (with the case
+/// stored on disk, which a path string may not have).
+fn real_dir(path: &Path) -> io::Result<PathBuf> {
+    realpath::of(&realpath::open_read(&path.canonicalize()?)?)
+}
+
+fn open_error(given: &str, e: io::Error) -> PathError {
+    // O_NOFOLLOW on a symlink fails with ELOOP.
+    if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32) {
+        PathError::Symlink(given.into())
+    } else {
+        PathError::Io(given.into(), e)
+    }
+}
+
+/// `.git` in any case, ignoring characters some file systems ignore in names.
+fn is_git(name: &std::ffi::OsStr) -> bool {
+    let name: String = name
+        .to_string_lossy()
+        .chars()
+        .filter(|c| !is_ignorable(*c))
+        .collect();
+    name.eq_ignore_ascii_case(".git")
+}
+
+/// Zero-width and direction marks: invisible, and dropped by some file systems.
+fn is_ignorable(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        ws: Workspace,
+    }
+
+    /// A project with a `.git`, the factory inside it at `factory/` (as
+    /// forge-dev is inside the Forge repo), and a folder outside it.
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("project");
+        for d in ["project/.git", "project/src", "project/factory", "outside"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(root.join("src/lib.rs"), "fn a() {}").unwrap();
+        std::fs::write(root.join(".git/config"), "[core]").unwrap();
+        std::fs::write(root.join("factory/forge.toml"), "[factory]").unwrap();
+        std::fs::write(base.join("outside/secret.txt"), "s").unwrap();
+        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        Fixture {
+            _dir: dir,
+            root,
+            ws,
+        }
+    }
+
+    #[test]
+    fn reads_and_writes_inside_the_workspace() {
+        let f = fixture();
+        let (_, real) = f.ws.open_read("src/lib.rs").unwrap();
+        assert_eq!(real, f.root.join("src/lib.rs"));
+        let mut opened = f.ws.open_write("src/new/deep.rs").unwrap();
+        assert!(opened.created);
+        opened.file.write_all(b"x").unwrap();
+        assert_eq!(opened.real, f.root.join("src/new/deep.rs"));
+        assert_eq!(f.ws.relative(&opened.real), "src/new/deep.rs");
+        assert!(!f.ws.open_write("src/lib.rs").unwrap().created);
+    }
+
+    #[test]
+    fn refuses_git_in_any_case_at_any_depth() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("vendor/lib/.git")).unwrap();
+        for rel in [
+            ".git/config",
+            ".GIT/config",
+            ".Git/HEAD",
+            "vendor/lib/.git/x",
+            ".git",
+        ] {
+            assert!(
+                matches!(f.ws.open_read(rel), Err(PathError::Git(_))),
+                "{rel}"
+            );
+            assert!(
+                matches!(f.ws.open_write(rel), Err(PathError::Git(_))),
+                "{rel}"
+            );
+        }
+        assert!(matches!(
+            f.ws.open_write(".g\u{200B}it/config"),
+            Err(PathError::Git(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(f.root.join(".git/config")).unwrap(),
+            "[core]"
+        );
+    }
+
+    #[test]
+    fn refuses_paths_outside_and_parent_components() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside/secret.txt");
+        assert!(matches!(
+            f.ws.open_read(&outside.to_string_lossy()),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.open_read("../outside/secret.txt"),
+            Err(PathError::Invalid(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("/etc/passwd"),
+            Err(PathError::Outside(_))
+        ));
+        f.ws.open_read("").unwrap_err();
+    }
+
+    #[test]
+    fn refuses_symlinks_that_leave_the_workspace() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), f.root.join("s.txt")).unwrap();
+        assert!(matches!(
+            f.ws.open_read("escape/secret.txt"),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("escape/new.txt"),
+            Err(PathError::Outside(_))
+        ));
+        assert!(!outside.join("new.txt").exists(), "nothing is left behind");
+        assert!(matches!(
+            f.ws.open_read("s.txt"),
+            Err(PathError::Symlink(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("s.txt"),
+            Err(PathError::Symlink(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
+            "s"
+        );
+    }
+
+    #[test]
+    fn refuses_the_factory_checkout() {
+        let f = fixture();
+        assert!(matches!(
+            f.ws.open_read("factory/forge.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("factory/bots/x/bot.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new("factory/new.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(!f.root.join("factory/bots").exists());
+    }
+
+    #[test]
+    fn opening_for_writing_changes_nothing() {
+        let f = fixture();
+        std::fs::write(f.root.join("src/keep.txt"), "old").unwrap();
+        let opened = f.ws.open_write("src/keep.txt").unwrap();
+        drop(opened);
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("src/keep.txt")).unwrap(),
+            "old"
+        );
+    }
+
+    #[test]
+    fn refuses_nul_bytes_and_empty_paths() {
+        let f = fixture();
+        for rel in ["src/a\0b.rs", ""] {
+            assert!(
+                matches!(f.ws.open_read(rel), Err(PathError::Invalid(_))),
+                "{rel:?}"
+            );
+            assert!(
+                matches!(f.ws.open_write(rel), Err(PathError::Invalid(_))),
+                "{rel:?}"
+            );
+            assert!(
+                matches!(f.ws.open_deletable(rel), Err(PathError::Invalid(_))),
+                "{rel:?}"
+            );
+            assert!(
+                matches!(f.ws.resolve_new(rel), Err(PathError::Invalid(_))),
+                "{rel:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn deleting_is_refused_where_writing_is() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), f.root.join("s.txt")).unwrap();
+        assert!(matches!(
+            f.ws.open_deletable(".git/config"),
+            Err(PathError::Git(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable(".GIT/config"),
+            Err(PathError::Git(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable("factory/forge.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable("escape/secret.txt"),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable("s.txt"),
+            Err(PathError::Symlink(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable(&outside.join("secret.txt").to_string_lossy()),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.open_deletable("src"),
+            Err(PathError::Folder(_))
+        ));
+        assert_eq!(
+            f.ws.open_deletable("src/lib.rs").unwrap().1,
+            f.root.join("src/lib.rs")
+        );
+    }
+
+    #[test]
+    fn new_paths_are_checked_through_their_nearest_folder() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        assert!(matches!(
+            f.ws.resolve_new("escape/new/x.txt"),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new("/tmp/x"),
+            Err(PathError::Outside(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new(".git/hooks/x"),
+            Err(PathError::Git(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new("a/.Git/x"),
+            Err(PathError::Git(_))
+        ));
+        assert_eq!(
+            f.ws.resolve_new("src/new/x.txt").unwrap(),
+            f.root.join("src/new/x.txt")
+        );
+        assert!(
+            !f.root.join("src/new").exists(),
+            "resolving creates nothing"
+        );
+    }
+
+    /// macOS file systems ignore case: `FACTORY` is the factory.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn refuses_the_factory_in_another_case() {
+        let f = fixture();
+        assert!(matches!(
+            f.ws.open_read("FACTORY/forge.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("Factory/forge.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("FACTORY/bots/x/bot.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(matches!(
+            f.ws.resolve_new("FACTORY/new.toml"),
+            Err(PathError::Factory(_))
+        ));
+        assert!(
+            !f.root.join("factory/bots").exists(),
+            "no folders were made"
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.root.join("factory/forge.toml")).unwrap(),
+            "[factory]"
+        );
+    }
+}

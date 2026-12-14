@@ -155,7 +155,7 @@ impl FactoryHost {
         };
 
         let body = serde_json::to_string(&factory).unwrap_or_default();
-        let snapshot = sha256_hex(&body);
+        let snapshot = sha256_hex(body.as_bytes());
         let mut names: Vec<(String, &'static str)> = factory
             .channels
             .iter()
@@ -323,8 +323,9 @@ fn issue(file: &str, message: impl Into<String>) -> Issue {
     }
 }
 
-fn sha256_hex(body: &str) -> String {
-    Sha256::digest(body.as_bytes())
+/// The SHA-256 of some bytes, as lowercase hex.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .fold(String::with_capacity(64), |mut hex, b| {
             let _ = write!(hex, "{b:02x}");

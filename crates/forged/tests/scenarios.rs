@@ -2,6 +2,8 @@
 //! scripted model turns (spec §18). One test binary for all of them, so the
 //! daemon links once.
 
+#[path = "scenarios/agent.rs"]
+mod agent;
 #[path = "scenarios/harness.rs"]
 mod harness;
 #[path = "scenarios/projects.rs"]

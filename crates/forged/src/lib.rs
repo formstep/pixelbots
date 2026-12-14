@@ -14,6 +14,8 @@ mod rpc;
 mod runs;
 mod server;
 mod starter;
+mod tools;
+mod workspace;
 
 pub use daemon::{Daemon, DaemonConfig};
 

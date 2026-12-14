@@ -6,12 +6,15 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Term | Meaning | In code |
 |---|---|---|
 | Factory | A Git folder with bot definitions, skills, knowledge, channels, automations and workflows. One daemon serves many. | `forge_core::config::Factory` |
-| Project | A codebase a factory works on, mapped to a local path on each Mac. | (M1) |
+| Project | A codebase a factory works on, mapped to a local path on each Mac. | `local.toml` `[projects]`, `forged::local` |
 | Bot | A configured AI worker: id, name, avatar, model, instructions, skills, knowledge, permissions. | `bots/<id>/bot.toml`, `config::Bot` |
 | Channel | A shared conversation. `#all` always exists. | `channels` table |
 | Bot chat | A one-to-one conversation with a bot, the channel `@<bot-id>`. | `chat::bot_chat` |
 | Run | One execution of one bot for one request. | `runs` table, `RunStatus` |
-| Step | One saved unit inside a run: a model reply, a tool call, a question. | `run_steps` table |
+| Step | One saved unit inside a run: a model call or a tool call. | `run_steps` table, `StepKind` |
+| Workspace | The folder a run's tools work in: your checkout for interactive runs. Paths are checked where the kernel says the open file is. | `forged::workspace::Workspace` |
+| Stale-write check | A write or delete is refused if the file changed since the bot last read or wrote it; the bot reads it again and redoes its change. | `file_changes` table, `tools::FileMemory` |
+| Outcome unknown | A step that had started when forged died. A tool call left this way is never run again by itself; the model is told to check. | `StepStatus::Unknown`, `runs::agent` |
 | Authorization | The one recorded reason a run was allowed to start. | `authz::Authorization` |
 | Interrupted | A run that was running when forged died; waits for you to resume or discard it. | `RunStatus::Interrupted` |
 | Suspended | A run stopped at a step boundary by a clean shutdown; resumes by itself. | `RunStatus::Suspended` |

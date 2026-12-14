@@ -195,6 +195,15 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
     }
 }
 
+fn step_kind(k: forge_core::run::StepKind) -> forge_proto::StepKind {
+    use forge_core::run::StepKind as D;
+    use forge_proto::StepKind as W;
+    match k {
+        D::ModelCall => W::ModelCall,
+        D::ToolCall => W::ToolCall,
+    }
+}
+
 fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
     use forge_core::run::StepStatus as D;
     use forge_proto::StepStatus as W;

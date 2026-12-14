@@ -1,0 +1,97 @@
+//! Opening files without following a final symlink, and asking the kernel
+//! where an open file really is (spec §8.6: paths are checked on disk).
+//!
+//! Checking a path string before opening it can be raced or fooled (case,
+//! symlinks, Unicode the file system ignores). Asking after opening can't:
+//! the answer is the file the descriptor refers to.
+
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+/// The real, absolute path of an open file or directory.
+#[cfg(target_os = "macos")]
+pub fn of(file: &File) -> io::Result<PathBuf> {
+    let mut path = PathBuf::new();
+    nix::fcntl::fcntl(file, nix::fcntl::FcntlArg::F_GETPATH(&mut path)).map_err(io::Error::from)?;
+    Ok(path)
+}
+
+/// The real, absolute path of an open file or directory.
+#[cfg(not(target_os = "macos"))]
+pub fn of(file: &File) -> io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+fn no_follow() -> i32 {
+    nix::fcntl::OFlag::O_NOFOLLOW.bits()
+}
+
+/// Open an existing file or directory for reading. A symlink as the last
+/// component is refused (the error kind is `FilesystemLoop` or similar);
+/// symlinks earlier in the path are resolved and show in [`of`].
+pub fn open_read(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(no_follow())
+        .open(path)
+}
+
+/// Open a file for reading and writing, creating it if needed (mode 0644
+/// before umask). Nothing is truncated: the caller checks where the file
+/// really is, and what it holds, before changing it. A symlink as the last
+/// component is refused.
+pub fn open_rw(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o644)
+        .custom_flags(no_follow())
+        .open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_where_a_file_really_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(real.join("sub")).unwrap();
+        std::fs::write(real.join("sub/a.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(real.join("sub"), real.join("link")).unwrap();
+
+        let file = open_read(&real.join("link/a.txt")).unwrap();
+        assert_eq!(of(&file).unwrap(), real.join("sub/a.txt"));
+        let dir_handle = open_read(&real.join("sub")).unwrap();
+        assert_eq!(of(&dir_handle).unwrap(), real.join("sub"));
+    }
+
+    #[test]
+    fn refuses_a_symlink_as_the_last_component() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap();
+        std::fs::write(real.join("target.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(real.join("target.txt"), real.join("alias.txt")).unwrap();
+        open_read(&real.join("alias.txt")).unwrap_err();
+        open_rw(&real.join("alias.txt")).unwrap_err();
+        assert_eq!(
+            std::fs::read_to_string(real.join("target.txt")).unwrap(),
+            "x"
+        );
+    }
+
+    #[test]
+    fn opening_for_writing_keeps_the_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "keep").unwrap();
+        drop(open_rw(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
+    }
+}

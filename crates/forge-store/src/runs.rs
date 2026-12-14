@@ -28,6 +28,7 @@ pub struct Run {
     pub budget_tokens: i64,
     pub tokens_in: i64,
     pub tokens_out: i64,
+    pub tokens_cached: i64,
     pub error: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -57,7 +58,7 @@ pub struct NewRun<'a> {
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path";
+    project, workspace_path, tokens_cached";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -96,6 +97,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         finished_at_ms: r.get(21)?,
         project: r.get(22)?,
         workspace_path: r.get(23)?,
+        tokens_cached: r.get(24)?,
     })
 }
 
@@ -131,7 +133,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0)"
         ),
         params![
             new.id,
@@ -234,10 +236,20 @@ pub fn set_status(
     Ok(run)
 }
 
-pub fn add_usage(tx: &mut Tx<'_>, id: &str, tokens_in: i64, tokens_out: i64) -> Result<()> {
+/// Tokens a model call used, added to the run's totals.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Usage {
+    pub tokens_in: i64,
+    pub tokens_cached: i64,
+    pub tokens_out: i64,
+}
+
+pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
     tx.conn().execute(
-        "UPDATE runs SET tokens_in = tokens_in + ?2, tokens_out = tokens_out + ?3 WHERE id = ?1",
-        params![id, tokens_in, tokens_out],
+        "UPDATE runs SET tokens_in = tokens_in + ?2, tokens_cached = tokens_cached + ?3,
+             tokens_out = tokens_out + ?4
+         WHERE id = ?1",
+        params![id, usage.tokens_in, usage.tokens_cached, usage.tokens_out],
     )?;
     Ok(())
 }
@@ -267,7 +279,7 @@ mod tests {
     use super::*;
     use crate::steps::NewStep;
     use crate::testing::store;
-    use forge_core::run::StepStatus;
+    use forge_core::run::{StepKind, StepStatus};
 
     fn new_run(id: &str) -> NewRun<'_> {
         NewRun {
@@ -289,7 +301,9 @@ mod tests {
     fn model_turn(run_id: &str) -> NewStep<'_> {
         NewStep {
             run_id,
-            kind: "model_turn",
+            kind: StepKind::ModelCall,
+            tool: None,
+            args: None,
             side_effect: false,
             idempotency_key: None,
             summary: None,

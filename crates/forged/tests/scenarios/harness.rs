@@ -4,8 +4,8 @@
 use forge::Client;
 use forge_llm::{FakeProvider, FakeTurn};
 use forge_proto::{
-    EventRecord, Notification, PathParams, PostParams, PostResult, RunDetail, RunParams,
-    SubscribeParams, SubscribeResult, method, notify,
+    EventQueryParams, EventRecord, Notification, PathParams, PostParams, PostResult, ProjectInfo,
+    ProjectLinkParams, RunDetail, RunParams, SubscribeParams, SubscribeResult, method, notify,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,8 +28,17 @@ pub struct Daemon {
 impl Daemon {
     /// A daemon serving the testkit factory, with `turns` scripted.
     pub async fn start(turns: impl IntoIterator<Item = FakeTurn>) -> Self {
+        Self::start_with(turns, |_| {}).await
+    }
+
+    /// Like [`Daemon::start`], with the factory changed by `setup` first.
+    pub async fn start_with(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        setup: impl FnOnce(&Path),
+    ) -> Self {
         let home = tempfile::tempdir().expect("temp home");
         let factory = forge_testkit::temp_factory();
+        setup(factory.path());
         let fake = Arc::new(FakeProvider::scripted(turns, Duration::ZERO));
         let mut d = Self {
             socket: home.path().join("forged.sock"),
@@ -77,12 +86,60 @@ impl Daemon {
         self.factory.path()
     }
 
+    /// Stop the daemon cleanly and wait until it has.
+    pub async fn stop(&mut self) {
+        self.stop.cancel();
+        if let Some(task) = self.task.take() {
+            timeout(WAIT, task)
+                .await
+                .expect("forged stops")
+                .expect("forged's task")
+                .expect("forged ran");
+        }
+    }
+
+    /// Start the daemon again on the same home, with the same fake provider.
+    pub async fn restart(&mut self) {
+        self.stop().await;
+        self.boot().await;
+    }
+
+    /// The factory's database, for setting up what a crash leaves behind.
+    /// Only while the daemon is stopped.
+    pub fn store(&self) -> forge_store::Store {
+        let db = self.home.path().join("factories/test-factory/forge.db");
+        forge_store::Store::open(&db).expect("open the store")
+    }
+
+    /// Link `dir` as the project `app`; returns its real path.
+    pub async fn link(&self, dir: &Path) -> PathBuf {
+        let linked: ProjectInfo = self
+            .client()
+            .await
+            .call(
+                method::PROJECT_LINK,
+                ProjectLinkParams {
+                    factory: None,
+                    project: "app".into(),
+                    path: dir.display().to_string(),
+                },
+            )
+            .await
+            .expect("link the project");
+        PathBuf::from(linked.path)
+    }
+
     pub async fn client(&self) -> Client {
         Client::connect(&self.socket).await.expect("connect")
     }
 
     /// A client subscribed to every event from the start of the log.
     pub async fn watcher(&self) -> (Client, UnboundedReceiver<Notification>) {
+        self.watcher_after(0).await
+    }
+
+    /// A client subscribed to the events after `seq`.
+    pub async fn watcher_after(&self, seq: i64) -> (Client, UnboundedReceiver<Notification>) {
         let mut client = self.client().await;
         let notes = client.notifications();
         let _: SubscribeResult = client
@@ -90,7 +147,7 @@ impl Daemon {
                 method::SUBSCRIBE,
                 SubscribeParams {
                     factory: None,
-                    since_seq: Some(0),
+                    since_seq: Some(seq),
                     deltas: false,
                 },
             )
@@ -125,6 +182,44 @@ pub async fn run_detail(client: &Client, run: u64) -> RunDetail {
         .call(method::RUN_GET, RunParams { factory: None, run })
         .await
         .expect("run.get")
+}
+
+/// Give a testkit bot these `[permissions.files]` modes, e.g. `read = "always"`.
+pub fn file_permissions(factory: &Path, bot: &str, modes: &str) {
+    let path = factory.join(format!("bots/{bot}/bot.toml"));
+    let mut text = std::fs::read_to_string(&path).expect("bot.toml");
+    text.push_str("\n[permissions.files]\n");
+    text.push_str(modes);
+    text.push('\n');
+    std::fs::write(path, text).expect("write bot.toml");
+}
+
+/// Post `text` in `#all` and wait for the run it starts to end as `status`.
+pub async fn run_to_end(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    text: &str,
+    status: &str,
+) -> RunDetail {
+    let posted = post(client, "all", text).await;
+    let number = posted.runs[0].number;
+    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
+    run_detail(client, number).await
+}
+
+/// Every event in the log so far, oldest first.
+pub async fn events(client: &Client) -> Vec<EventRecord> {
+    client
+        .call(
+            method::EVENT_QUERY,
+            EventQueryParams {
+                factory: None,
+                after_seq: None,
+                limit: 1000,
+            },
+        )
+        .await
+        .expect("event.query")
 }
 
 /// Wait for the next event of `kind` whose subject is `subject`.

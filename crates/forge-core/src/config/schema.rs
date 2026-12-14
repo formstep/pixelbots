@@ -220,6 +220,17 @@ pub struct FilePerms {
     pub delete: Mode,
 }
 
+impl FilePerms {
+    /// The mode for one kind of file access.
+    pub fn mode(&self, op: crate::run::FileOp) -> Mode {
+        match op {
+            crate::run::FileOp::Read => self.read,
+            crate::run::FileOp::Write => self.write,
+            crate::run::FileOp::Delete => self.delete,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct GitPerms {

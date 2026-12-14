@@ -78,6 +78,14 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// What one journaled step did (spec §7.4).
+    StepKind {
+        ModelCall => "model_call",
+        ToolCall => "tool_call",
+    }
+);
+
+wire_enum!(
     /// What a bot is doing, from its newest open run (spec §17.2).
     BotStatus {
         Idle => "idle",
@@ -145,6 +153,7 @@ mod tests {
             wire_strings(StepStatus::ALL),
             ["started", "finished", "unknown", "failed"]
         );
+        assert_eq!(wire_strings(StepKind::ALL), ["model_call", "tool_call"]);
         assert_eq!(
             wire_strings(BotStatus::ALL),
             ["idle", "queued", "running", "waiting", "interrupted"]
@@ -168,6 +177,7 @@ mod tests {
         refuses::<RunStatus>("interrupted");
         refuses::<WaitReason>("permission");
         refuses::<StepStatus>("unknown");
+        refuses::<StepKind>("tool_call");
         refuses::<BotStatus>("running");
         refuses::<CheckStatus>("warn");
         refuses::<FactoryState>("degraded");

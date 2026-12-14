@@ -1,6 +1,8 @@
 //! Method names, their params and results, and notifications.
 
-use crate::status::{BotStatus, CheckStatus, FactoryState, RunStatus, StepStatus, WaitReason};
+use crate::status::{
+    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, WaitReason,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -325,7 +327,10 @@ pub struct RunListParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepInfo {
     pub n: u32,
-    pub kind: String,
+    pub kind: StepKind,
+    /// The tool a `tool_call` step ran.
+    #[serde(default)]
+    pub tool: Option<String>,
     pub status: StepStatus,
     pub started_at_ms: i64,
     #[serde(default)]

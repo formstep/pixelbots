@@ -17,7 +17,9 @@ pub use methods::{
     ValidateResult,
 };
 pub use methods::{method, notify};
-pub use status::{BotStatus, CheckStatus, FactoryState, RunStatus, StepStatus, WaitReason};
+pub use status::{
+    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, WaitReason,
+};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.

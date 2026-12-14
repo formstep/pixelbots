@@ -1,0 +1,614 @@
+//! `read_file`, `list_files`, `write_file` and `delete_file` (spec §7.1).
+//!
+//! Interactive runs work in your checkout without a lock, so a write is
+//! refused if the file changed since the bot last saw it: the bot reads it
+//! again and redoes its change. What it saw is the SHA-256 of the whole file
+//! as it read or wrote it, even when only a part was shown.
+
+use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
+use crate::host::sha256_hex;
+use crate::workspace::{PathError, Workspace};
+use forge_core::run::FileOp;
+use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+/// The most of a file shown at once: its first and last 16 KB (spec §7.4).
+const SHOWN_HEAD: usize = 16 * 1024;
+const SHOWN_TAIL: usize = 16 * 1024;
+/// Files larger than this aren't read at all.
+const MAX_READ: u64 = 8 * 1024 * 1024;
+/// The most entries `list_files` returns.
+const MAX_ENTRIES: usize = 1000;
+
+/// A file a call read, wrote or deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    /// The real path.
+    pub path: String,
+    pub op: FileOp,
+    /// SHA-256 of the bytes before a write or delete.
+    pub before: Option<String>,
+    /// SHA-256 of the bytes read or written; `None` after a delete.
+    pub after: Option<String>,
+}
+
+/// What a run last saw of each file, by real path: the hash of the bytes it
+/// read or wrote, or `None` for a file it deleted.
+#[derive(Debug, Clone, Default)]
+pub struct FileMemory(HashMap<String, Option<String>>);
+
+impl FileMemory {
+    /// From the run's recorded file changes (after a resume).
+    pub fn from_seen(seen: HashMap<String, Option<String>>) -> Self {
+        Self(seen)
+    }
+
+    pub fn remember(&mut self, change: &FileChange) {
+        self.0.insert(change.path.clone(), change.after.clone());
+    }
+
+    fn get(&self, real: &Path) -> Option<&Option<String>> {
+        self.0.get(&key(real))
+    }
+}
+
+fn key(real: &Path) -> String {
+    real.to_string_lossy().into_owned()
+}
+
+pub fn read(ws: &Workspace, args: &ReadArgs) -> Outcome {
+    let (file, real) = match ws.open_read(&args.path) {
+        Ok(opened) => opened,
+        Err(e) => return refused(&e),
+    };
+    let shown = ws.relative(&real);
+    let bytes = match read_all(&file, &shown) {
+        Ok(bytes) => bytes,
+        Err(why) => return Outcome::refused(why),
+    };
+    let change = FileChange {
+        path: key(&real),
+        op: FileOp::Read,
+        before: None,
+        after: Some(sha256_hex(&bytes)),
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        let why = format!(
+            "`{shown}` isn't text ({} bytes); it can't be shown.",
+            bytes.len()
+        );
+        return Outcome::done(why, Some(change));
+    };
+    Outcome::done(excerpt(text, args), Some(change))
+}
+
+fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("`{shown}` can't be read: {e}"))?;
+    if meta.is_dir() {
+        return Err(format!("`{shown}` is a folder; list it with list_files."));
+    }
+    if meta.len() > MAX_READ {
+        return Err(format!(
+            "`{shown}` is {} bytes; files over {MAX_READ} bytes aren't read.",
+            meta.len()
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_READ + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("`{shown}` can't be read: {e}"))?;
+    Ok(bytes)
+}
+
+/// The lines asked for, shortened in the middle if they're long.
+fn excerpt(text: &str, args: &ReadArgs) -> String {
+    if args.offset.is_none() && args.limit.is_none() {
+        return shorten(text);
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let first = args.offset.unwrap_or(1).max(1);
+    if first > lines.len() {
+        return format!("[the file has {} lines]", lines.len());
+    }
+    let last = args
+        .limit
+        .map_or(lines.len(), |n| (first + n.max(1) - 1).min(lines.len()));
+    let part: String = lines[first - 1..last].concat();
+    format!(
+        "[lines {first}–{last} of {}]\n{}",
+        lines.len(),
+        shorten(&part)
+    )
+}
+
+/// The first and last 16 KB of a long text, cut at line ends where possible.
+fn shorten(text: &str) -> String {
+    if text.len() <= SHOWN_HEAD + SHOWN_TAIL {
+        return text.to_string();
+    }
+    let mut head_end = floor_boundary(text, SHOWN_HEAD);
+    if let Some(nl) = text[..head_end].rfind('\n') {
+        head_end = nl + 1;
+    }
+    let mut tail_start = ceil_boundary(text, text.len() - SHOWN_TAIL);
+    if let Some(nl) = text[tail_start..].find('\n') {
+        tail_start += nl + 1;
+    }
+    let hidden = text[head_end..tail_start].matches('\n').count();
+    format!(
+        "{}[… {hidden} lines not shown; read them with offset and limit …]\n{}",
+        &text[..head_end],
+        &text[tail_start..]
+    )
+}
+
+pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
+    let (file, real) = match ws.open_read(&args.path) {
+        Ok(opened) => opened,
+        Err(e) => return refused(&e),
+    };
+    if !file.metadata().is_ok_and(|m| m.is_dir()) {
+        return Outcome::refused(format!(
+            "`{}` is a file; read it with read_file.",
+            args.path
+        ));
+    }
+    let mut entries = Vec::new();
+    let mut more = false;
+    let mut folders = VecDeque::from([real]);
+    while let Some(dir) = folders.pop_front() {
+        let Ok(listing) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut names: Vec<PathBuf> = listing.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        names.sort();
+        for path in names {
+            // `.git` and the factory checkout aren't shown, as they can't be used.
+            if ws.check(&path, "").is_err() {
+                continue;
+            }
+            if entries.len() == MAX_ENTRIES {
+                more = true;
+                break;
+            }
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            let shown = ws.relative(&path);
+            if meta.is_symlink() {
+                entries.push(format!("{shown}@"));
+            } else if meta.is_dir() {
+                entries.push(format!("{shown}/"));
+                if args.recursive {
+                    folders.push_back(path);
+                }
+            } else {
+                entries.push(shown);
+            }
+        }
+        if more {
+            break;
+        }
+    }
+    if entries.is_empty() {
+        return Outcome::done("(empty folder)", None);
+    }
+    let mut text = entries.join("\n");
+    if more {
+        let _ = write!(
+            text,
+            "\n[… more entries not shown; list a smaller folder (at most {MAX_ENTRIES} entries)]"
+        );
+    }
+    Outcome::done(text, None)
+}
+
+pub fn write(ws: &Workspace, memory: &FileMemory, args: &WriteArgs) -> Outcome {
+    let opened = match ws.open_write(&args.path) {
+        Ok(opened) => opened,
+        Err(e) => return refused(&e),
+    };
+    let shown = ws.relative(&opened.real);
+    let mut file = opened.file;
+    let before = if opened.created {
+        None
+    } else {
+        match read_all(&file, &shown) {
+            Ok(bytes) => Some(sha256_hex(&bytes)),
+            Err(why) => return Outcome::refused(why),
+        }
+    };
+    if let Err(why) = unchanged(memory.get(&opened.real), before.as_deref(), &shown) {
+        return Outcome::refused(why);
+    }
+    let written = file
+        .set_len(0)
+        .and_then(|()| file.seek(SeekFrom::Start(0)))
+        .and_then(|_| file.write_all(args.content.as_bytes()));
+    if let Err(e) = written {
+        return Outcome::refused(format!("`{shown}` can't be written: {e}"));
+    }
+    let lines = args.content.lines().count();
+    let verb = if opened.created { "Created" } else { "Wrote" };
+    Outcome::done(
+        format!("{verb} `{shown}` ({lines} lines)."),
+        Some(FileChange {
+            path: key(&opened.real),
+            op: FileOp::Write,
+            before,
+            after: Some(sha256_hex(args.content.as_bytes())),
+        }),
+    )
+}
+
+pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
+    let (file, real) = match ws.open_deletable(path) {
+        Ok(opened) => opened,
+        Err(e) => return refused(&e),
+    };
+    let shown = ws.relative(&real);
+    let hash = match read_all(&file, &shown) {
+        Ok(bytes) => sha256_hex(&bytes),
+        Err(why) => return Outcome::refused(why),
+    };
+    if let Err(why) = unchanged(memory.get(&real), Some(&hash), &shown) {
+        return Outcome::refused(why);
+    }
+    if let Err(e) = std::fs::remove_file(&real) {
+        return Outcome::refused(format!("`{shown}` can't be deleted: {e}"));
+    }
+    Outcome::done(
+        format!("Deleted `{shown}`."),
+        Some(FileChange {
+            path: key(&real),
+            op: FileOp::Delete,
+            before: Some(hash),
+            after: None,
+        }),
+    )
+}
+
+/// The stale-write check: an existing file may be changed only if it is as
+/// the bot last saw it. A missing file may always be created.
+fn unchanged(seen: Option<&Option<String>>, now: Option<&str>, shown: &str) -> Result<(), String> {
+    let Some(now) = now else {
+        return Ok(());
+    };
+    match seen {
+        Some(Some(hash)) if hash == now => Ok(()),
+        None => Err(format!(
+            "`{shown}` exists and you haven't read it; read it first."
+        )),
+        Some(_) => Err(format!(
+            "`{shown}` changed since you last read it; read it again and redo your change."
+        )),
+    }
+}
+
+fn refused(e: &PathError) -> Outcome {
+    Outcome::refused(format!("{e}."))
+}
+
+/// The largest char boundary at or before `i`.
+fn floor_boundary(text: &str, mut i: usize) -> usize {
+    while !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// The smallest char boundary at or after `i`.
+fn ceil_boundary(text: &str, mut i: usize) -> usize {
+    while !text.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        ws: Workspace,
+        memory: FileMemory,
+    }
+
+    impl Fixture {
+        fn read(&mut self, path: &str) -> Outcome {
+            let out = read(
+                &self.ws,
+                &ReadArgs {
+                    path: path.into(),
+                    offset: None,
+                    limit: None,
+                },
+            );
+            self.remember(&out);
+            out
+        }
+
+        fn write(&mut self, path: &str, content: &str) -> Outcome {
+            let out = write(
+                &self.ws,
+                &self.memory,
+                &WriteArgs {
+                    path: path.into(),
+                    content: content.into(),
+                },
+            );
+            self.remember(&out);
+            out
+        }
+
+        fn delete(&mut self, path: &str) -> Outcome {
+            let out = delete(&self.ws, &self.memory, path);
+            self.remember(&out);
+            out
+        }
+
+        fn list(&self, path: &str, recursive: bool) -> Outcome {
+            list(
+                &self.ws,
+                &ListArgs {
+                    path: path.into(),
+                    recursive,
+                },
+            )
+        }
+
+        fn remember(&mut self, out: &Outcome) {
+            if let Some(change) = &out.change {
+                self.memory.remember(change);
+            }
+        }
+
+        fn on_disk(&self, rel: &str) -> String {
+            std::fs::read_to_string(self.root.join(rel)).unwrap()
+        }
+    }
+
+    /// A project with a `.git`, the factory inside it at `factory/`, and a
+    /// folder next to it.
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("project");
+        for d in ["project/.git", "project/src", "project/factory", "outside"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(root.join("src/lib.rs"), "fn a() {}\n").unwrap();
+        std::fs::write(root.join("README.md"), "# shop\n").unwrap();
+        std::fs::write(root.join(".git/config"), "[core]").unwrap();
+        std::fs::write(root.join("factory/forge.toml"), "[factory]").unwrap();
+        std::fs::write(base.join("outside/secret.txt"), "s").unwrap();
+        let ws = Workspace::new(&root, &root.join("factory")).unwrap();
+        Fixture {
+            _dir: dir,
+            root,
+            ws,
+            memory: FileMemory::default(),
+        }
+    }
+
+    #[test]
+    fn read_then_write_then_write_again() {
+        let mut f = fixture();
+        let out = f.read("src/lib.rs");
+        assert!(out.ok);
+        assert_eq!(out.text, "fn a() {}\n");
+        let change = out.change.unwrap();
+        assert_eq!(change.op, FileOp::Read);
+        assert_eq!(
+            change.after.as_deref(),
+            Some(sha256_hex(b"fn a() {}\n").as_str())
+        );
+
+        let out = f.write("src/lib.rs", "fn b() {}\n");
+        assert!(out.ok, "{}", out.text);
+        assert_eq!(out.text, "Wrote `src/lib.rs` (1 lines).");
+        let change = out.change.unwrap();
+        assert_eq!(change.before, Some(sha256_hex(b"fn a() {}\n")));
+        assert_eq!(change.after, Some(sha256_hex(b"fn b() {}\n")));
+        // Its own write is what it last saw, so it may write again.
+        assert!(f.write("src/lib.rs", "x").ok);
+        assert_eq!(f.on_disk("src/lib.rs"), "x");
+    }
+
+    #[test]
+    fn an_existing_file_must_be_read_first() {
+        let mut f = fixture();
+        let out = f.write("src/lib.rs", "clobbered");
+        assert!(!out.ok);
+        assert_eq!(
+            out.text,
+            "`src/lib.rs` exists and you haven't read it; read it first."
+        );
+        assert!(out.change.is_none());
+        assert_eq!(f.on_disk("src/lib.rs"), "fn a() {}\n");
+        assert!(!f.delete("README.md").ok);
+        assert!(f.root.join("README.md").exists());
+    }
+
+    #[test]
+    fn a_write_is_refused_if_the_file_changed_since_it_was_read() {
+        let mut f = fixture();
+        f.read("src/lib.rs");
+        std::fs::write(f.root.join("src/lib.rs"), "fn yours() {}\n").unwrap();
+        let out = f.write("src/lib.rs", "fn mine() {}\n");
+        assert!(!out.ok);
+        assert!(
+            out.text.contains("changed since you last read it"),
+            "{}",
+            out.text
+        );
+        assert_eq!(
+            f.on_disk("src/lib.rs"),
+            "fn yours() {}\n",
+            "your edit is kept"
+        );
+        let out = f.delete("src/lib.rs");
+        assert!(
+            !out.ok && out.text.contains("changed since"),
+            "{}",
+            out.text
+        );
+
+        // Read again, and the change goes through.
+        f.read("src/lib.rs");
+        assert!(f.write("src/lib.rs", "fn mine() {}\n").ok);
+    }
+
+    #[test]
+    fn new_files_are_created_with_their_folders() {
+        let mut f = fixture();
+        let out = f.write("src/orders/new.rs", "a\nb\n");
+        assert!(out.ok);
+        assert_eq!(out.text, "Created `src/orders/new.rs` (2 lines).");
+        assert_eq!(out.change.unwrap().before, None);
+        assert_eq!(f.on_disk("src/orders/new.rs"), "a\nb\n");
+    }
+
+    #[test]
+    fn a_deleted_file_can_be_recreated_but_one_that_reappeared_must_be_read() {
+        let mut f = fixture();
+        f.read("README.md");
+        let out = f.delete("README.md");
+        assert!(out.ok, "{}", out.text);
+        assert_eq!(out.change.as_ref().unwrap().after, None);
+        assert!(!f.root.join("README.md").exists());
+        assert!(f.write("README.md", "# new\n").ok);
+
+        f.delete("README.md");
+        std::fs::write(f.root.join("README.md"), "# someone else's\n").unwrap();
+        assert!(!f.write("README.md", "# mine\n").ok);
+        assert_eq!(f.on_disk("README.md"), "# someone else's\n");
+    }
+
+    #[test]
+    fn refused_paths_change_nothing() {
+        let mut f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), f.root.join("s.txt")).unwrap();
+        for path in [
+            ".git/config",
+            ".GIT/config",
+            "factory/forge.toml",
+            "factory/bots/x/bot.toml",
+            "escape/secret.txt",
+            "escape/new.txt",
+            "s.txt",
+            "../outside/secret.txt",
+            "/etc/hosts",
+        ] {
+            for out in [f.read(path), f.write(path, "x"), f.delete(path)] {
+                assert!(!out.ok, "{path}: {}", out.text);
+                assert!(out.change.is_none(), "{path}");
+            }
+        }
+        assert_eq!(f.on_disk(".git/config"), "[core]");
+        assert_eq!(f.on_disk("factory/forge.toml"), "[factory]");
+        assert!(!f.root.join("factory/bots").exists());
+        assert!(!outside.join("new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
+            "s"
+        );
+    }
+
+    #[test]
+    fn folders_are_neither_read_nor_deleted() {
+        let mut f = fixture();
+        let out = f.read("src");
+        assert!(!out.ok && out.text.contains("is a folder"), "{}", out.text);
+        let out = f.delete("src");
+        assert!(!out.ok && out.text.contains("is a folder"), "{}", out.text);
+        assert!(f.root.join("src/lib.rs").exists());
+    }
+
+    #[test]
+    fn binary_files_are_described_not_shown() {
+        let mut f = fixture();
+        std::fs::write(f.root.join("logo.png"), [0x89, b'P', 0xff, 0xfe]).unwrap();
+        let out = f.read("logo.png");
+        assert!(out.ok);
+        assert_eq!(
+            out.text,
+            "`logo.png` isn't text (4 bytes); it can't be shown."
+        );
+        assert!(out.change.is_some(), "a read binary file may be replaced");
+    }
+
+    #[test]
+    fn long_files_show_their_ends_and_parts_on_request() {
+        let mut f = fixture();
+        let text = (1..=5000).fold(String::new(), |mut text, n| {
+            let _ = writeln!(text, "line {n}");
+            text
+        });
+        std::fs::write(f.root.join("big.txt"), &text).unwrap();
+        let out = f.read("big.txt");
+        assert!(out.text.starts_with("line 1\nline 2\n"));
+        assert!(out.text.ends_with("line 5000\n"));
+        assert!(
+            out.text
+                .contains("lines not shown; read them with offset and limit")
+        );
+        assert!(out.text.len() < 33 * 1024);
+        assert_eq!(out.change.unwrap().after, Some(sha256_hex(text.as_bytes())));
+
+        let part = read(
+            &f.ws,
+            &ReadArgs {
+                path: "big.txt".into(),
+                offset: Some(10),
+                limit: Some(2),
+            },
+        );
+        assert_eq!(part.text, "[lines 10–11 of 5000]\nline 10\nline 11\n");
+        let beyond = read(
+            &f.ws,
+            &ReadArgs {
+                path: "big.txt".into(),
+                offset: Some(9000),
+                limit: None,
+            },
+        );
+        assert_eq!(beyond.text, "[the file has 5000 lines]");
+    }
+
+    #[test]
+    fn shortening_respects_characters() {
+        let text = "é".repeat(20_000);
+        let short = shorten(&text);
+        assert!(short.starts_with('é') && short.ends_with('é'));
+        assert!(short.contains("not shown"));
+    }
+
+    #[test]
+    fn listing_hides_git_and_the_factory() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("src/deep")).unwrap();
+        std::fs::write(f.root.join("src/deep/x.rs"), "").unwrap();
+        std::os::unix::fs::symlink(f.root.join("README.md"), f.root.join("link.md")).unwrap();
+        assert_eq!(f.list(".", false).text, "README.md\nlink.md@\nsrc/");
+        assert_eq!(
+            f.list(".", true).text,
+            "README.md\nlink.md@\nsrc/\nsrc/deep/\nsrc/lib.rs\nsrc/deep/x.rs"
+        );
+        assert_eq!(f.list("src/deep", false).text, "src/deep/x.rs");
+        assert!(!f.list(".git", false).ok);
+        assert!(!f.list("factory", false).ok);
+        assert!(!f.list("README.md", false).ok);
+        std::fs::create_dir(f.root.join("empty")).unwrap();
+        assert_eq!(f.list("empty", false).text, "(empty folder)");
+    }
+}

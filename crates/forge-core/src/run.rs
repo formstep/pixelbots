@@ -65,6 +65,24 @@ str_enum!(
 );
 
 str_enum!(
+    /// What a step did (spec §7.4).
+    StepKind {
+        ModelCall => "model_call",
+        ToolCall => "tool_call",
+    }
+);
+
+str_enum!(
+    /// Who said a message in a run's own conversation with the model.
+    MessageRole {
+        System => "system",
+        User => "user",
+        Assistant => "assistant",
+        Tool => "tool",
+    }
+);
+
+str_enum!(
     /// How a run was started.
     RunMode {
         Interactive => "interactive",
@@ -83,6 +101,16 @@ str_enum!(
         Snapshot => "snapshot",
         Branch => "branch",
         None => "none",
+    }
+);
+
+str_enum!(
+    /// What a run did to a file (spec §7.1). Reads are recorded too: the
+    /// stale-write check compares against what the bot last saw.
+    FileOp {
+        Read => "read",
+        Write => "write",
+        Delete => "delete",
     }
 );
 
@@ -134,6 +162,10 @@ mod tests {
         }
         assert_eq!(RunMode::parse("workflow_step"), Some(RunMode::WorkflowStep));
         assert_eq!(StepStatus::parse("nope"), None);
+        assert_eq!(FileOp::parse("delete"), Some(FileOp::Delete));
+        assert_eq!(FileOp::parse("Read"), None);
+        assert_eq!(StepKind::parse("tool_call"), Some(StepKind::ToolCall));
+        assert_eq!(StepKind::parse("model_turn"), None);
     }
 
     #[test]

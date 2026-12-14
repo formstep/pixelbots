@@ -1,9 +1,11 @@
-//! What a bot sees in a model turn (spec §5.2): its instructions, then the
-//! channel's recent conversation. Skills, knowledge and memories join in M1–M2.
+//! What a bot sees (spec §5.2): its instructions, then the channel's recent
+//! conversation. A run starts from these seed messages and adds its own
+//! turns and tool results. Skills, knowledge and memories join in M2.
 
 use forge_core::config::{Bot, Factory};
-use forge_llm::{ChatMessage, ChatRequest};
+use forge_llm::{ChatMessage, ChatRequest, ToolSpec};
 use forge_store::messages::Message;
+use std::fmt::Write as _;
 
 /// How many recent messages of the channel a turn includes.
 pub const HISTORY_LIMIT: u32 = 30;
@@ -17,10 +19,16 @@ pub fn provider_name<'f>(factory: &'f Factory, bot: &'f Bot) -> &'f str {
         .unwrap_or(&factory.forge.defaults.provider)
 }
 
-/// Build the request for one model turn of `bot` replying in a channel.
-pub fn request(factory: &Factory, bot: &Bot, history: &[Message]) -> ChatRequest {
+/// The messages a run of `bot` in a channel starts from. `project` is the
+/// project the run works in, if any.
+pub fn seed(
+    factory: &Factory,
+    bot: &Bot,
+    history: &[Message],
+    project: Option<&str>,
+) -> Vec<ChatMessage> {
     let id = bot.config.bot.id.as_str();
-    let mut messages = vec![ChatMessage::system(system_prompt(factory, bot))];
+    let mut messages = vec![ChatMessage::system(system_prompt(factory, bot, project))];
     messages.extend(
         history
             .iter()
@@ -33,6 +41,16 @@ pub fn request(factory: &Factory, bot: &Bot, history: &[Message]) -> ChatRequest
                 }
             }),
     );
+    messages
+}
+
+/// The request for the next model turn of a run.
+pub fn request(
+    factory: &Factory,
+    bot: &Bot,
+    messages: Vec<ChatMessage>,
+    tools: Vec<ToolSpec>,
+) -> ChatRequest {
     let model = &bot.config.model;
     let defaults = &factory.forge.defaults;
     ChatRequest {
@@ -41,13 +59,13 @@ pub fn request(factory: &Factory, bot: &Bot, history: &[Message]) -> ChatRequest
             .clone()
             .unwrap_or_else(|| defaults.model.clone()),
         messages,
-        tools: Vec::new(),
+        tools,
         temperature: Some(model.temperature.unwrap_or(defaults.temperature)),
         max_output_tokens: None,
     }
 }
 
-fn system_prompt(factory: &Factory, bot: &Bot) -> String {
+fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String {
     let b = &bot.config.bot;
     let mut prompt = format!(
         "You are {}, a bot in the Forge factory \"{}\".",
@@ -60,8 +78,15 @@ fn system_prompt(factory: &Factory, bot: &Bot) -> String {
             prompt.push('.');
         }
     }
-    prompt
-        .push_str("\nMessages from other participants start with their name, e.g. `you: ...`.\n\n");
+    prompt.push_str("\nMessages from other participants start with their name, e.g. `you: ...`.\n");
+    if let Some(project) = project {
+        let _ = writeln!(
+            prompt,
+            "You work in the folder of the project `{project}`. Use the tools to look at and \
+             change its files; paths are relative to that folder."
+        );
+    }
+    prompt.push('\n');
     prompt.push_str(&bot.system_prompt);
     prompt
 }
@@ -95,7 +120,12 @@ mod tests {
             message("developer", "bot", "on it"),
             message("forge", "forge", "run #1 was interrupted"),
         ];
-        let req = request(&factory, bot, &history);
+        let req = request(
+            &factory,
+            bot,
+            seed(&factory, bot, &history, None),
+            Vec::new(),
+        );
         let roles: Vec<Role> = req.messages.iter().map(|m| m.role).collect();
         assert_eq!(roles, [Role::System, Role::User, Role::Assistant]);
         assert_eq!(req.messages[1].content, "you: fix the build");
@@ -107,5 +137,13 @@ mod tests {
         assert!(req.messages[0].content.ends_with("Write and fix code."));
         assert_eq!(req.model, "fake");
         assert_eq!(provider_name(&factory, bot), "fake");
+        assert!(!req.messages[0].content.contains("project"));
+
+        let seeded = seed(&factory, bot, &history, Some("shop"));
+        assert!(
+            seeded[0]
+                .content
+                .contains("You work in the folder of the project `shop`.")
+        );
     }
 }

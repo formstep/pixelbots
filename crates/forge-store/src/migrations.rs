@@ -99,10 +99,41 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN project TEXT;
     ALTER TABLE runs ADD COLUMN workspace_path TEXT;
     ",
+    // 3: M1 — files a run read, wrote or deleted.
+    r"
+    CREATE TABLE file_changes (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id      TEXT NOT NULL REFERENCES runs(id),
+        project     TEXT,
+        path        TEXT NOT NULL,            -- real path
+        op          TEXT NOT NULL,            -- read | write | delete
+        before_hash TEXT,                     -- sha256 of the bytes before
+        after_hash  TEXT,                     -- sha256 of the bytes after (or read)
+        at          INTEGER NOT NULL
+    );
+    CREATE INDEX file_changes_by_run ON file_changes(run_id, path);
+    ",
+    // 4: M1 — the agent loop: the run's own conversation, and tool steps.
+    r"
+    CREATE TABLE run_messages (
+        run_id       TEXT NOT NULL REFERENCES runs(id),
+        seq          INTEGER NOT NULL,
+        role         TEXT NOT NULL,           -- system | user | assistant | tool
+        content      TEXT NOT NULL,
+        tool_calls   TEXT,                    -- JSON, on assistant turns that call tools
+        tool_call_id TEXT,                    -- on tool results
+        created_at   INTEGER NOT NULL,
+        PRIMARY KEY (run_id, seq)
+    );
+    ALTER TABLE run_steps ADD COLUMN tool TEXT;
+    ALTER TABLE run_steps ADD COLUMN args TEXT;
+    UPDATE run_steps SET kind = 'model_call' WHERE kind = 'model_turn';
+    ALTER TABLE runs ADD COLUMN tokens_cached INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 4;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -150,6 +181,30 @@ mod tests {
             !dir.path().join("backups").exists(),
             "no backup for a new database"
         );
+    }
+
+    #[test]
+    fn old_model_turn_steps_become_model_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..3] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        // A bare step row, without the run it belongs to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute(
+            "INSERT INTO run_steps (run_id, n, kind, status, started_at)
+             VALUES ('r', 1, 'model_turn', 'finished', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kind: String = conn
+            .query_row("SELECT kind FROM run_steps", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kind, "model_call");
+        assert!(dir.path().join("backups/before-schema-4.db").exists());
     }
 
     #[test]

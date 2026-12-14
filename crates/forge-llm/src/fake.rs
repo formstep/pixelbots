@@ -1,6 +1,8 @@
 //! A provider for tests and for trying Forge without an API key.
 
-use crate::{ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage};
+use crate::{
+    ChatMessage, ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage,
+};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -59,9 +61,13 @@ fn next_call_id() -> u64 {
 
 /// Without a script it echoes: a short reply that names the bot and quotes
 /// the last message, streamed word by word with `delay` between words.
+///
+/// Like a real API it refuses a conversation in which a tool call has no
+/// result, and it keeps every request it was sent for tests to look at.
 #[derive(Debug)]
 pub struct FakeProvider {
     script: Mutex<VecDeque<FakeTurn>>,
+    requests: Mutex<Vec<ChatRequest>>,
     delay: Duration,
 }
 
@@ -82,17 +88,20 @@ fn split_words(s: &str) -> Vec<String> {
 
 impl FakeProvider {
     pub fn echo(delay: Duration) -> Self {
-        Self {
-            script: Mutex::new(VecDeque::new()),
-            delay,
-        }
+        Self::scripted([], delay)
     }
 
     pub fn scripted(turns: impl IntoIterator<Item = FakeTurn>, delay: Duration) -> Self {
         Self {
             script: Mutex::new(turns.into_iter().collect()),
+            requests: Mutex::new(Vec::new()),
             delay,
         }
+    }
+
+    /// Every request sent so far, oldest first.
+    pub fn requests(&self) -> Vec<ChatRequest> {
+        self.requests.lock().expect("fake requests lock").clone()
     }
 
     /// Add turns to the end of the script.
@@ -128,6 +137,33 @@ impl FakeProvider {
     }
 }
 
+/// What OpenAI-style APIs require: every tool call is answered by a tool
+/// message with its id, right after the turn that made it, and tool messages
+/// answer nothing else.
+fn check_tool_results(messages: &[ChatMessage]) -> Result<(), String> {
+    let mut open: Vec<&str> = Vec::new();
+    for m in messages {
+        if m.role == Role::Tool {
+            let id = m.tool_call_id.as_deref().unwrap_or_default();
+            let Some(i) = open.iter().position(|o| *o == id) else {
+                return Err(format!(
+                    "invalid request: tool result `{id}` answers no call"
+                ));
+            };
+            open.remove(i);
+            continue;
+        }
+        if let Some(id) = open.first() {
+            return Err(format!("invalid request: tool call `{id}` has no result"));
+        }
+        open = m.tool_calls.iter().map(|c| c.id.as_str()).collect();
+    }
+    match open.first() {
+        Some(id) => Err(format!("invalid request: tool call `{id}` has no result")),
+        None => Ok(()),
+    }
+}
+
 #[async_trait::async_trait]
 impl Provider for FakeProvider {
     fn name(&self) -> &'static str {
@@ -135,6 +171,11 @@ impl Provider for FakeProvider {
     }
 
     async fn stream(&self, req: ChatRequest, deltas: DeltaSender) -> Result<Completion, LlmError> {
+        self.requests
+            .lock()
+            .expect("fake requests lock")
+            .push(req.clone());
+        check_tool_results(&req.messages).map_err(LlmError::Provider)?;
         let turn = self.script.lock().expect("fake script lock").pop_front();
         let (chunks, tool_calls) = match turn {
             Some(FakeTurn::Fail(e)) => return Err(e),
@@ -177,7 +218,6 @@ impl Provider for FakeProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ChatMessage;
 
     fn req() -> ChatRequest {
         ChatRequest {
@@ -241,5 +281,39 @@ mod tests {
                 .text
                 .starts_with("Hi, I'm QA")
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_tool_calls_without_results_and_keeps_requests() {
+        let p = FakeProvider::scripted([FakeTurn::text("a"), FakeTurn::text("b")], Duration::ZERO);
+        let call = ToolCall {
+            id: "c1".into(),
+            name: "read_file".into(),
+            arguments: "{}".into(),
+        };
+        let mut unanswered = req();
+        unanswered
+            .messages
+            .push(ChatMessage::assistant_calling("", vec![call.clone()]));
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let err = p.stream(unanswered.clone(), tx.clone()).await.unwrap_err();
+        assert!(
+            err.to_string().contains("tool call `c1` has no result"),
+            "{err}"
+        );
+
+        let mut stray = req();
+        stray.messages.push(ChatMessage::tool_result("c9", "x"));
+        let err = p.stream(stray, tx.clone()).await.unwrap_err();
+        assert!(err.to_string().contains("`c9` answers no call"), "{err}");
+
+        let mut answered = unanswered;
+        answered
+            .messages
+            .push(ChatMessage::tool_result("c1", "fn a() {}"));
+        answered.messages.push(ChatMessage::user("you: thanks"));
+        assert_eq!(p.stream(answered, tx).await.unwrap().text, "a");
+        assert_eq!(p.requests().len(), 3);
+        assert_eq!(p.remaining(), 1, "refused requests use no turn");
     }
 }

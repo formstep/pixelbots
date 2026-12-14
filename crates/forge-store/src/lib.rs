@@ -6,14 +6,17 @@
 //! transaction, so the event log is both the outbox and the audit log.
 //!
 //! The modules are the tables they own: [`events`], [`channels`],
-//! [`messages`], [`runs`], [`steps`], [`counters`] and [`snapshots`]. Their
+//! [`messages`], [`runs`], [`run_messages`], [`steps`], [`file_changes`],
+//! [`counters`] and [`snapshots`]. Their
 //! write functions take a [`Tx`]; read functions take a `&Connection`.
 
 pub mod channels;
 pub mod counters;
 pub mod events;
+pub mod file_changes;
 pub mod messages;
 mod migrations;
+pub mod run_messages;
 pub mod runs;
 pub mod snapshots;
 pub mod steps;
@@ -189,6 +192,29 @@ pub(crate) mod testing {
             .await
             .unwrap();
         (dir, store)
+    }
+
+    /// Insert a queued interactive run `id` working in `/p`.
+    pub fn insert_run(tx: &mut Tx<'_>, id: &str) -> Result<runs::Run> {
+        use forge_core::authz::Authorization;
+        use forge_core::run::{RunMode, WorkspaceKind};
+        runs::insert(
+            tx,
+            runs::NewRun {
+                id,
+                bot: "developer",
+                channel: "all",
+                authorization: Authorization::YouConfirmed,
+                mode: RunMode::Interactive,
+                workspace: WorkspaceKind::Checkout,
+                parent: None,
+                trigger_message: None,
+                config_snapshot: "snap",
+                budget_tokens: 1000,
+                project: Some("shop"),
+                workspace_path: Some("/p"),
+            },
+        )
     }
 }
 

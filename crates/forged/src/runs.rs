@@ -1,23 +1,27 @@
-//! Driving runs (spec §7): wait for a slot, take a model turn, post the reply.
+//! Runs (spec §7): create one, wait for a slot, set it up, drive it with the
+//! agent loop, and end it.
 //!
 //! Every step is journaled before and after it happens, so a daemon that dies
-//! mid-turn leaves a step marked `unknown` and the run `interrupted`. A clean
-//! shutdown stops runs at the step boundary as `suspended`.
+//! mid-step leaves the step `unknown` and the run `interrupted`. A clean
+//! shutdown stops runs at a step boundary as `suspended`.
+
+mod agent;
+mod journal;
 
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::providers;
+use crate::tools::FileMemory;
+use crate::workspace::Workspace;
+use agent::{Agent, End};
 use forge_core::authz::Authorization;
-use forge_core::run::{RunMode, RunStatus, StepStatus, WorkspaceKind};
-use forge_llm::{Completion, LlmError};
-use forge_proto::RunDelta;
-use forge_store::messages::NewMessage;
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_store::runs::{NewRun, Run};
-use forge_store::steps::NewStep;
-use forge_store::{StoreError, messages, runs, steps};
+use forge_store::{StoreError, file_changes, messages, run_messages, runs, steps};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tokio::sync::{OwnedSemaphorePermit, mpsc};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio_util::sync::CancellationToken;
 
 /// Why a live run was told to stop.
@@ -51,6 +55,14 @@ impl RunControl {
             .lock()
             .expect("run control lock poisoned")
             .unwrap_or(StopKind::Cancel)
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.token.is_cancelled()
+    }
+
+    async fn cancelled(&self) {
+        self.token.cancelled().await;
     }
 }
 
@@ -139,13 +151,6 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
     });
 }
 
-/// How a model turn ended.
-enum Turn {
-    Done(Completion),
-    Failed(LlmError),
-    Stopped(StopKind),
-}
-
 async fn drive(
     daemon: Arc<Daemon>,
     host: Arc<FactoryHost>,
@@ -155,65 +160,23 @@ async fn drive(
     let Some(_permits) = acquire_slots(&daemon, &host, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
-
-    let loaded = match host.loaded() {
-        Ok(l) => l,
-        Err(why) => {
-            return fail(
-                &daemon,
-                &host,
-                &run,
-                None,
-                &format!("the factory can't be used: {why}"),
-            )
-            .await;
+    let agent = match prepare(&daemon, &host, &run, &control).await? {
+        Ok(agent) => agent,
+        Err(why) => return fail(&daemon, &host, &run, None, &why).await,
+    };
+    tracing::info!(run = run.number, bot = %run.bot, "run started");
+    match agent.run().await? {
+        End::Completed => {
+            tracing::info!(run = run.number, "run completed");
+            Ok(())
         }
-    };
-    let Some(bot) = loaded.factory.bots.get(run.bot.as_str()) else {
-        let why = format!("the bot `{}` no longer exists in this factory", run.bot);
-        return fail(&daemon, &host, &run, None, &why).await;
-    };
-
-    let channel = run.channel.clone();
-    let history = host
-        .store
-        .read(move |c| messages::history(c, &channel, None, context::HISTORY_LIMIT))
-        .await?;
-    let request = context::request(&loaded.factory, bot, &history);
-    let provider_name = context::provider_name(&loaded.factory, bot).to_string();
-
-    let run_id = run.id.clone();
-    let model = request.model.clone();
-    let step = host
-        .write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
-            steps::start(
-                tx,
-                NewStep {
-                    run_id: &run_id,
-                    kind: "model_turn",
-                    side_effect: false,
-                    idempotency_key: None,
-                    summary: Some(&model),
-                },
-            )
-        })
-        .await?;
-    tracing::info!(run = run.number, bot = %run.bot, provider = %provider_name, "run started");
-
-    let provider = match providers::build(&provider_name, &daemon.cfg) {
-        Ok(p) => p,
-        Err(e) => return fail(&daemon, &host, &run, Some(step), &e.to_string()).await,
-    };
-    let turn = stream_turn(&host, &run, provider.as_ref(), request, &control).await;
-
-    match turn {
-        Turn::Done(completion) => finish(&daemon, &host, &run, step, completion).await,
-        Turn::Failed(e) => fail(&daemon, &host, &run, Some(step), &e.to_string()).await,
-        Turn::Stopped(kind) => {
+        End::Failed { step, why } => fail(&daemon, &host, &run, step, &why).await,
+        End::Stopped { kind, step } => {
             let run_id = run.id.clone();
             host.write(daemon.now_ms(), move |tx| {
-                steps::finish(tx, &run_id, step, StepStatus::Failed, Some("stopped"))?;
+                if let Some(n) = step {
+                    steps::finish(tx, &run_id, n, StepStatus::Failed, Some("stopped"))?;
+                }
                 runs::set_status(tx, &run_id, stopped_status(kind), None, None)
             })
             .await?;
@@ -221,6 +184,98 @@ async fn drive(
             Ok(())
         }
     }
+}
+
+/// Set a queued run up to be driven: its bot, provider and workspace, and
+/// its conversation, seeded from the channel on its first start and read
+/// back from the journal on a resume. The inner error says why it can't run.
+async fn prepare(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    run: &Run,
+    control: &Arc<RunControl>,
+) -> Result<Result<Agent, String>, StoreError> {
+    let loaded = match host.loaded() {
+        Ok(l) => l,
+        Err(why) => return Ok(Err(format!("the factory can't be used: {why}"))),
+    };
+    let Some(bot) = loaded.factory.bots.get(run.bot.as_str()) else {
+        return Ok(Err(format!(
+            "the bot `{}` no longer exists in this factory",
+            run.bot
+        )));
+    };
+    let provider = match providers::build(context::provider_name(&loaded.factory, bot), &daemon.cfg)
+    {
+        Ok(p) => p,
+        Err(e) => return Ok(Err(e.to_string())),
+    };
+    let workspace = match run.workspace_path.as_deref() {
+        None => None,
+        Some(path) => match Workspace::new(Path::new(path), &host.path) {
+            Ok(ws) => Some(ws),
+            Err(e) => {
+                return Ok(Err(format!(
+                    "the project folder `{path}` can't be used: {e}"
+                )));
+            }
+        },
+    };
+
+    let run_id = run.id.clone();
+    let stored = host
+        .store
+        .read(move |c| run_messages::list(c, &run_id))
+        .await?;
+    let conversation = if stored.is_empty() {
+        let channel = run.channel.clone();
+        let history = host
+            .store
+            .read(move |c| messages::history(c, &channel, None, context::HISTORY_LIMIT))
+            .await?;
+        let seed = context::seed(&loaded.factory, bot, &history, run.project.as_deref());
+        let (run_id, saved) = (run.id.clone(), seed.clone());
+        host.write(daemon.now_ms(), move |tx| {
+            for m in &saved {
+                journal::append(tx, &run_id, m)?;
+            }
+            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
+        })
+        .await?;
+        seed
+    } else {
+        let run_id = run.id.clone();
+        host.write(daemon.now_ms(), move |tx| {
+            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
+        })
+        .await?;
+        stored
+            .iter()
+            .map(journal::to_chat)
+            .collect::<Result<_, _>>()?
+    };
+    let run_id = run.id.clone();
+    let (seen, tool_calls) = host
+        .store
+        .read(move |c| {
+            Ok((
+                file_changes::last_seen(c, &run_id)?,
+                steps::count(c, &run_id, StepKind::ToolCall)?,
+            ))
+        })
+        .await?;
+    Ok(Ok(Agent {
+        daemon: Arc::clone(daemon),
+        host: Arc::clone(host),
+        run: run.clone(),
+        control: Arc::clone(control),
+        loaded,
+        provider,
+        workspace,
+        conversation,
+        memory: FileMemory::from_seen(seen),
+        tool_calls,
+    }))
 }
 
 /// Wait for a global and a factory slot, unless the run is stopped first.
@@ -238,81 +293,6 @@ async fn acquire_slots(
         () = control.token.cancelled() => None,
         permits = both => permits,
     }
-}
-
-/// Stream one model turn, forwarding deltas to subscribers as they arrive.
-async fn stream_turn(
-    host: &FactoryHost,
-    run: &Run,
-    provider: &dyn forge_llm::Provider,
-    request: forge_llm::ChatRequest,
-    control: &RunControl,
-) -> Turn {
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let forward = |text: String| {
-        // No subscriber is fine: deltas are ephemeral; the reply is stored.
-        let _ = host.deltas.send(RunDelta {
-            factory: host.id.clone(),
-            run: u64::try_from(run.number).unwrap_or_default(),
-            run_id: run.id.clone(),
-            bot: run.bot.clone(),
-            channel: run.channel.clone(),
-            text,
-        });
-    };
-    let turn = provider.stream(request, tx);
-    tokio::pin!(turn);
-    loop {
-        tokio::select! {
-            biased;
-            () = control.token.cancelled() => return Turn::Stopped(control.stop_kind()),
-            Some(delta) = rx.recv() => forward(delta),
-            result = &mut turn => {
-                while let Ok(delta) = rx.try_recv() {
-                    forward(delta);
-                }
-                return match result {
-                    Ok(c) => Turn::Done(c),
-                    Err(e) => Turn::Failed(e),
-                };
-            }
-        }
-    }
-}
-
-/// Post the reply and complete the run, all in one transaction.
-async fn finish(
-    daemon: &Daemon,
-    host: &FactoryHost,
-    run: &Run,
-    step: i64,
-    completion: Completion,
-) -> Result<(), StoreError> {
-    let (run_id, bot, channel) = (run.id.clone(), run.bot.clone(), run.channel.clone());
-    let message_id = daemon.ids.new_uuid().to_string();
-    let tokens_in = i64::try_from(completion.usage.input_tokens).unwrap_or(i64::MAX);
-    let tokens_out = i64::try_from(completion.usage.output_tokens).unwrap_or(i64::MAX);
-    host.write(daemon.now_ms(), move |tx| {
-        let summary = format!("{} characters", completion.text.chars().count());
-        steps::finish(tx, &run_id, step, StepStatus::Finished, Some(&summary))?;
-        messages::insert(
-            tx,
-            NewMessage {
-                id: &message_id,
-                channel: &channel,
-                author: &bot,
-                author_kind: "bot",
-                trust: "bot",
-                text: completion.text.trim(),
-                run_id: Some(&run_id),
-            },
-        )?;
-        runs::add_usage(tx, &run_id, tokens_in, tokens_out)?;
-        runs::set_status(tx, &run_id, RunStatus::Completed, None, None)
-    })
-    .await?;
-    tracing::info!(run = run.number, tokens_in, tokens_out, "run completed");
-    Ok(())
 }
 
 /// Fail the run (and its step, if one started), and say so in its channel.

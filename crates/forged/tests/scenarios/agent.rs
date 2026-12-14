@@ -1,0 +1,334 @@
+//! The agent loop (spec §7.4): model turns, tool calls as journaled steps,
+//! results back to the model, and what happens to a call cut off by a crash.
+
+use crate::harness::{Daemon, event, events, file_permissions, run_detail, run_to_end};
+use forge_llm::{ChatMessage, FakeTurn, Role};
+use forge_proto::{RunParams, RunSummary, StepKind, StepStatus, method};
+use serde_json::json;
+use std::path::Path;
+
+const UNKNOWN_OUTCOME: &str =
+    "Forge stopped while this was running; check the state before retrying.";
+
+/// A project folder with one source file and a `.git`.
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("temp project");
+    forge_testkit::write(dir.path(), "src/lib.rs", "fn broken() {}\n");
+    forge_testkit::write(dir.path(), ".git/config", "[core]\n");
+    dir
+}
+
+fn developer_may_change_files(factory: &Path) {
+    file_permissions(
+        factory,
+        "developer",
+        "read = \"always\"\nwrite = \"always\"\ndelete = \"always\"",
+    );
+}
+
+/// The tool results in a request, in order.
+fn tool_results(messages: &[ChatMessage]) -> Vec<&str> {
+    messages
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .map(|m| m.content.as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_reads_and_changes_files_in_your_checkout() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "Let me look.",
+                "read_file",
+                &json!({ "path": "src/lib.rs" }),
+            ),
+            FakeTurn::call(
+                "",
+                "write_file",
+                &json!({ "path": "src/lib.rs", "content": "fn fixed() {}\n" }),
+            ),
+            FakeTurn::text("Fixed it."),
+        ],
+        developer_may_change_files,
+    )
+    .await;
+    let dir = project();
+    let real = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let run = run_to_end(&client, &mut notes, "@developer fix lib.rs", "completed").await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        "fn fixed() {}\n"
+    );
+    let journal: Vec<(StepKind, Option<&str>, StepStatus)> = run
+        .steps
+        .iter()
+        .map(|s| (s.kind, s.tool.as_deref(), s.status))
+        .collect();
+    assert_eq!(
+        journal,
+        [
+            (StepKind::ModelCall, None, StepStatus::Finished),
+            (StepKind::ToolCall, Some("read_file"), StepStatus::Finished),
+            (StepKind::ModelCall, None, StepStatus::Finished),
+            (StepKind::ToolCall, Some("write_file"), StepStatus::Finished),
+            (StepKind::ModelCall, None, StepStatus::Finished),
+        ]
+    );
+    assert_eq!(
+        run.steps[3].summary.as_deref(),
+        Some("write_file src/lib.rs")
+    );
+
+    let requests = d.fake.requests();
+    assert_eq!(requests.len(), 3);
+    let offered: Vec<&str> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        offered,
+        ["read_file", "list_files", "write_file", "delete_file"]
+    );
+    assert!(requests[0].messages[0].content.contains("project `app`"));
+    assert_eq!(tool_results(&requests[1].messages), ["fn broken() {}\n"]);
+    assert_eq!(
+        tool_results(&requests[2].messages),
+        ["fn broken() {}\n", "Wrote `src/lib.rs` (1 lines)."]
+    );
+
+    // The write is in the log.
+    let log = events(&client).await;
+    let written = log
+        .iter()
+        .find(|e| e.kind == "file.written")
+        .expect("a file.written event");
+    assert_eq!(written.subject, format!("run:{}", run.run.number));
+    assert_eq!(
+        written.data["path"],
+        real.join("src/lib.rs").display().to_string()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_calls_are_answered_and_the_run_goes_on() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::calls(
+                "",
+                &[
+                    ("rm_rf", &json!({})),
+                    ("read_file", &json!({ "file": "src/lib.rs" })),
+                    (
+                        "write_file",
+                        &json!({ "path": ".GIT/config", "content": "x" }),
+                    ),
+                    ("delete_file", &json!({ "path": "src/lib.rs" })),
+                ],
+            ),
+            FakeTurn::text("I can't do that."),
+        ],
+        // Reads and writes allowed, deletes still `ask` (the default).
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\""),
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let run = run_to_end(&client, &mut notes, "@developer clean up", "completed").await;
+
+    let results = tool_results(&d.fake.requests()[1].messages)
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>();
+    assert!(
+        results[0].starts_with("There's no tool `rm_rf`"),
+        "{results:?}"
+    );
+    assert!(results[1].contains("aren't valid"), "{results:?}");
+    assert!(results[2].contains("inside .git"), "{results:?}");
+    assert!(
+        results[3].contains("files.delete is \"ask\""),
+        "{results:?}"
+    );
+    let failed = run
+        .steps
+        .iter()
+        .filter(|s| s.kind == StepKind::ToolCall && s.status == StepStatus::Failed)
+        .count();
+    assert_eq!(failed, 4);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".git/config")).unwrap(),
+        "[core]\n"
+    );
+    assert!(dir.path().join("src/lib.rs").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_project_no_tools_are_offered_or_run() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "list_files", &json!({})),
+            FakeTurn::text("No project here."),
+        ],
+        developer_may_change_files,
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+
+    run_to_end(&client, &mut notes, "@developer look around", "completed").await;
+
+    let requests = d.fake.requests();
+    assert!(requests[0].tools.is_empty());
+    assert_eq!(
+        tool_results(&requests[1].messages),
+        ["This run has no project folder to work in; link one with `forge project link`."]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tool_call_budget_stops_a_runaway_run() {
+    let d = Daemon::start_with(
+        (0..3).map(|_| FakeTurn::call("", "list_files", &json!({}))),
+        |f| {
+            developer_may_change_files(f);
+            let toml = f.join("forge.toml");
+            let mut text = std::fs::read_to_string(&toml).unwrap();
+            text.push_str("\n[budgets]\nrun_tool_calls = 2\n");
+            std::fs::write(toml, text).unwrap();
+        },
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let run = run_to_end(&client, &mut notes, "@developer loop", "failed").await;
+
+    assert_eq!(
+        run.run.error.as_deref(),
+        Some("it reached its budget of 2 tool calls")
+    );
+    let calls = run
+        .steps
+        .iter()
+        .filter(|s| s.kind == StepKind::ToolCall)
+        .count();
+    assert_eq!(calls, 2);
+}
+
+/// After a crash, a call that was running isn't run again: the model is told
+/// to check. A call that never started runs on resume.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
+    let mut d = Daemon::start_with(
+        [
+            FakeTurn::calls(
+                "Writing both.",
+                &[
+                    ("write_file", &json!({ "path": "a.txt", "content": "a" })),
+                    ("write_file", &json!({ "path": "b.txt", "content": "b" })),
+                ],
+            ),
+            FakeTurn::text("Done."),
+        ],
+        developer_may_change_files,
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer write", "completed").await;
+    drop((client, notes));
+    d.stop().await;
+
+    // Put back what a crash leaves when it hits during the first write: that
+    // call's step started and never finished, the second never started, and
+    // neither file was written.
+    let (run_id, last_seq) = crash_during_first_call(&d.store()).await;
+    std::fs::remove_file(dir.path().join("a.txt")).unwrap();
+    std::fs::remove_file(dir.path().join("b.txt")).unwrap();
+
+    d.fake.push([FakeTurn::text("I checked a.txt; all done.")]);
+    d.restart().await;
+    let (client, mut notes) = d.watcher_after(last_seq).await;
+    let interrupted = run_detail(&client, 1).await;
+    assert_eq!(interrupted.run.status, forge_proto::RunStatus::Interrupted);
+    assert_eq!(interrupted.steps[1].status, StepStatus::Unknown);
+
+    let _: RunSummary = client
+        .call(
+            method::RUN_RESUME,
+            RunParams {
+                factory: None,
+                run: 1,
+            },
+        )
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+
+    assert!(
+        !dir.path().join("a.txt").exists(),
+        "the cut-off call isn't repeated"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
+        "b"
+    );
+    let last = d.fake.requests().pop().unwrap();
+    assert_eq!(
+        tool_results(&last.messages),
+        [UNKNOWN_OUTCOME, "Created `b.txt` (1 lines)."]
+    );
+    let resumed = run_detail(&client, 1).await;
+    assert_eq!(resumed.run.status, forge_proto::RunStatus::Completed);
+    assert_eq!(resumed.run.id, run_id);
+}
+
+/// Rewind run #1 to the moment its first `write_file` step had started:
+/// drop everything journaled after it. Returns the run's id and the last
+/// event's number.
+async fn crash_during_first_call(store: &forge_store::Store) -> (String, i64) {
+    store
+        .write(0, |tx| {
+            let c = tx.conn();
+            let run_id: String =
+                c.query_row("SELECT id FROM runs WHERE number = 1", [], |r| r.get(0))?;
+            let calls_at: i64 = c.query_row(
+                "SELECT seq FROM run_messages WHERE run_id = ?1 AND tool_calls IS NOT NULL",
+                [&run_id],
+                |r| r.get(0),
+            )?;
+            let first_call: i64 = c.query_row(
+                "SELECT MIN(n) FROM run_steps WHERE run_id = ?1 AND kind = 'tool_call'",
+                [&run_id],
+                |r| r.get(0),
+            )?;
+            c.execute(
+                "DELETE FROM run_messages WHERE run_id = ?1 AND seq > ?2",
+                (run_id.as_str(), calls_at),
+            )?;
+            c.execute(
+                "DELETE FROM run_steps WHERE run_id = ?1 AND n > ?2",
+                (run_id.as_str(), first_call),
+            )?;
+            c.execute(
+                "UPDATE run_steps SET status = 'started', output = NULL, finished_at = NULL
+                 WHERE run_id = ?1 AND n = ?2",
+                (run_id.as_str(), first_call),
+            )?;
+            c.execute("DELETE FROM file_changes WHERE run_id = ?1", [&run_id])?;
+            c.execute(
+                "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ?1",
+                [&run_id],
+            )?;
+            let last: i64 = c.query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))?;
+            Ok((run_id, last))
+        })
+        .await
+        .expect("rewind the run")
+        .0
+}
