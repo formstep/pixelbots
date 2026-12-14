@@ -47,9 +47,9 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   your checkout (§7.1, §14.4) (c2e242c)
 - [x] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
   any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6) (8c77637)
-- [ ] Command runner: parse, check every segment, run argv directly in its own process group,
+- [x] Command runner: parse, check every segment, run argv directly in its own process group,
   env allowlist from captured login environment, `CI=1`, stdin closed, 10 min timeout, 5 MB
-  output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1)
+  output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1) (8afe4b7)
 - [ ] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
   factory `policies/` ceilings, `never` wins (§8.3, §8.5)
 - [ ] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
@@ -157,6 +157,9 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - Reap stale command process groups at startup, matching pid and start time (spec §14.1).
 - Cost per run: a price table per provider and model to fill `cost_micros` (spec §7.6, §12).
 - Replay provider and `forge run replay <run>` (spec §12, §18).
+- Blob store for large outputs, with a tool to page through them; today the model sees the
+  first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
+- Share one provider per name across runs so the rate-limit gate is shared (spec §12).
 
 ## Needs you
 
