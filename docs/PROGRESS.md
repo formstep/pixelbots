@@ -40,13 +40,13 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 
 - [x] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
   provider scripts tool calls (§12, §18) (855b61d)
-- [ ] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
+- [x] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
   step with side-effect flag and idempotency key; unknown steps reported to the model on resume
-  (§7.4, §16.4)
+  (§7.4, §16.4) (8c77637)
 - [x] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
   your checkout (§7.1, §14.4) (c2e242c)
-- [ ] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
-  any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6)
+- [x] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
+  any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6) (8c77637)
 - [ ] Command runner: parse, check every segment, run argv directly in its own process group,
   env allowlist from captured login environment, `CI=1`, stdin closed, 10 min timeout, 5 MB
   output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1)
