@@ -43,8 +43,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - [ ] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
   step with side-effect flag and idempotency key; unknown steps reported to the model on resume
   (§7.4, §16.4)
-- [ ] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
-  your checkout (§7.1, §14.4)
+- [x] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
+  your checkout (§7.1, §14.4) (c2e242c)
 - [ ] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
   any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6)
 - [ ] Command runner: parse, check every segment, run argv directly in its own process group,
