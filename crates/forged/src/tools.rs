@@ -9,6 +9,7 @@ mod files;
 
 pub use files::{FileChange, FileMemory};
 
+use crate::git::Snapshot;
 use crate::workspace::Workspace;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
@@ -266,6 +267,8 @@ pub struct Outcome {
     pub text: String,
     /// The file it read, wrote or deleted, to record.
     pub change: Option<FileChange>,
+    /// Snapshots saved before destructive git commands, to record.
+    pub snapshots: Vec<Snapshot>,
 }
 
 impl Outcome {
@@ -274,6 +277,7 @@ impl Outcome {
             ok: true,
             text: text.into(),
             change,
+            snapshots: Vec::new(),
         }
     }
 
@@ -282,6 +286,7 @@ impl Outcome {
             ok: false,
             text: text.into(),
             change: None,
+            snapshots: Vec::new(),
         }
     }
 }

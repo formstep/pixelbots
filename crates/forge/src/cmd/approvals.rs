@@ -3,6 +3,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
+use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, GrantScope, method,
 };
@@ -105,7 +106,8 @@ pub async fn approval(
     Ok(())
 }
 
-/// One line per approval: id, status, who asks, what.
+/// One line per approval: id, status, who asks, what. Bot-written text is
+/// cleaned of terminal escapes (spec §16.8).
 pub fn line(a: &ApprovalInfo) -> String {
     let what = a.permission.as_ref().map_or_else(
         || a.kind.to_string(),
@@ -116,27 +118,29 @@ pub fn line(a: &ApprovalInfo) -> String {
         },
     );
     let run = a.run.map(|n| format!(" (run #{n})")).unwrap_or_default();
-    format!(
+    clean(&format!(
         "{:>4}  {:<8}  {}{run}: {what}",
         a.id, a.status, a.requested_by
-    )
+    ))
 }
 
 fn show(a: &ApprovalInfo) {
     println!("{}", line(a));
     if let Some(p) = &a.permission {
         if let Some(reason) = &p.reason {
-            println!("  reason:  {reason}");
+            println!("  reason:  {}", clean(reason));
         }
-        println!("  in:      {}", p.cwd);
+        println!("  in:      {}", clean(&p.cwd));
         if !p.asking.is_empty() {
-            println!("  asking:  {}", p.asking.join(" · "));
+            println!("  asking:  {}", clean(&p.asking.join(" · ")));
         }
-        if p.rules.is_empty() {
-            println!("  answers: once · deny (no rule can keep it)");
-        } else {
-            println!("  keeps:   {}", p.rules.join(", "));
-            println!("  answers: once · run · mac · team · deny");
+        match (&p.only_once, p.rules.is_empty()) {
+            (Some(why), _) => println!("  answers: once · deny ({})", clean(why)),
+            (None, true) => println!("  answers: once · deny (no rule can keep it)"),
+            (None, false) => {
+                println!("  keeps:   {}", clean(&p.rules.join(", ")));
+                println!("  answers: once · run · mac · team · deny");
+            }
         }
     }
     if let Some(answer) = a.answer {

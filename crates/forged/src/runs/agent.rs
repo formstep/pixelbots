@@ -29,7 +29,7 @@ use forge_store::file_changes::{self, NewFileChange};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
-use forge_store::{StoreError, approvals, permission_decisions};
+use forge_store::{StoreError, approvals, git_snapshots, permission_decisions};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -91,6 +91,8 @@ struct Go {
     /// Whether you changed the command before allowing it.
     edited: bool,
     decision: permission_decisions::Decision,
+    /// Whether git hooks may run for it.
+    hooks: bool,
 }
 
 /// A call checked where it would act and decided by the rules.
@@ -247,7 +249,7 @@ impl Agent {
         self.tool_calls += 1;
 
         let outcome = match gate {
-            Gate::Go(go) => self.execute(*go).await,
+            Gate::Go(go) => self.execute(*go, step).await,
             Gate::Refuse { text, .. } => Outcome::refused(text),
             Gate::Wait => unreachable!("returned above"),
         };
@@ -299,6 +301,7 @@ impl Agent {
                 prepared: decided.prepared.clone(),
                 edited,
                 decision,
+                hooks: rules.hooks_on(),
             })))
         };
         match &decided.check {
@@ -501,7 +504,7 @@ impl Agent {
     }
 
     /// Run a call the gate let through.
-    async fn execute(&self, go: Go) -> Outcome {
+    async fn execute(&self, go: Go, step: i64) -> Outcome {
         let Some(ws) = self.workspace.clone() else {
             return Outcome::refused("This run has no project folder to work in.");
         };
@@ -516,6 +519,8 @@ impl Agent {
                     env,
                     timeout: runner::DEFAULT_TIMEOUT,
                     stop: self.control.token.clone(),
+                    hooks: go.hooks,
+                    snapshot_prefix: format!("{}-{step}", self.run.id),
                 };
                 tools::command::run(prepared, cx).await
             }
@@ -572,6 +577,7 @@ impl Agent {
             self.run.project.clone(),
         );
         let (message, change) = (result.clone(), outcome.change.clone());
+        let snapshots = outcome.snapshots.clone();
         let status = if outcome.ok {
             StepStatus::Finished
         } else {
@@ -594,6 +600,13 @@ impl Agent {
                             before_hash: c.before.as_deref(),
                             after_hash: c.after.as_deref(),
                         },
+                    )?;
+                }
+                for snap in &snapshots {
+                    let repo = snap.repo.display().to_string();
+                    git_snapshots::record(
+                        tx,
+                        &snap.to_store(&repo, Some(&run_id), project.as_deref()),
                     )?;
                 }
                 journal::append(tx, &run_id, &message)
@@ -773,7 +786,7 @@ fn decide_call(
     match (call, call.tool().access()) {
         (Call::RunCommand(args), _) => {
             let prepared = tools::command::prepare(args, ws)?;
-            let (check, decision) = tools::command::check(&prepared.line, &rules.commands);
+            let (check, decision) = tools::command::check(&prepared.line, rules);
             // The rule that decided: the refusing one, else the first.
             let deciding = decision
                 .segments

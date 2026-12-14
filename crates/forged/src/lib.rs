@@ -7,6 +7,7 @@
 mod asks;
 mod context;
 mod daemon;
+mod git;
 mod host;
 mod local;
 mod permits;

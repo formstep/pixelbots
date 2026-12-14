@@ -255,7 +255,7 @@ async fn check_answer(
     let file_op = ask.file_op.as_deref().and_then(FileOp::parse);
     let asking = match &line {
         None => Vec::new(),
-        Some(line) => match command::check(line, &in_force.commands).0 {
+        Some(line) => match command::check(line, &in_force).0 {
             Check::Deny(why) if p.answer != GrantScope::Deny => {
                 return Err(Failure::new(
                     code::CONFLICT,

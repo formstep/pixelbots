@@ -10,6 +10,7 @@ pub mod authz;
 pub mod chat;
 pub mod command;
 pub mod config;
+pub mod git;
 pub mod ids;
 pub mod permissions;
 pub mod run;

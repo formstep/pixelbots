@@ -46,6 +46,9 @@ pub mod method {
     pub const APPROVAL_GET: &str = "approval.get";
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
 
+    pub const GIT_SNAPSHOTS: &str = "git.snapshots";
+    pub const GIT_RESTORE: &str = "git.restore";
+
     pub const SECRET_SET: &str = "secret.set";
     pub const SECRET_LIST: &str = "secret.list";
     pub const SECRET_DELETE: &str = "secret.delete";
@@ -478,6 +481,50 @@ pub struct ApprovalResolveParams {
     pub command: Option<String>,
 }
 
+// ------------------------------------------------------------------ git
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GitSnapshotsParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+/// Restore a snapshot (spec §8.6, `/git restore`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitRestoreParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub id: u64,
+}
+
+/// A snapshot saved before a destructive git command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotInfo {
+    pub id: u64,
+    /// `reset_hard`, `clean`, `discard_changes`, `force_push`,
+    /// `delete_branch`, `drop_stash`, or `restore` (saved before one).
+    pub kind: String,
+    /// The command it was saved before.
+    pub command: String,
+    pub repo: String,
+    pub branch: Option<String>,
+    pub git_ref: String,
+    /// The run whose command it was saved before.
+    pub run: Option<u64>,
+    pub created_at_ms: i64,
+    pub restored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestoreResult {
+    pub restored: SnapshotInfo,
+    /// What was there before the restore, saved so it can be undone.
+    pub before: SnapshotInfo,
+}
+
 // ------------------------------------------------------------------ secrets
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -521,6 +568,22 @@ mod tests {
         ] {
             serde_json::from_value::<ApprovalResolveParams>(bad.clone())
                 .expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_restore_names_one_snapshot_and_nothing_else() {
+        let ok: GitRestoreParams = serde_json::from_value(json!({ "id": 3 })).unwrap();
+        assert_eq!(ok.id, 3);
+        for bad in [
+            json!({}),
+            json!({ "id": -1 }),
+            json!({ "id": 3, "force": true }),
+        ] {
+            assert!(
+                serde_json::from_value::<GitRestoreParams>(bad.clone()).is_err(),
+                "{bad}"
+            );
         }
     }
 

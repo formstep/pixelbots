@@ -7,7 +7,7 @@ use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{CommandDecision, CommandRule, RuleSource, Verdict, decide_command};
+use forge_core::permissions::{CommandDecision, RuleSet, RuleSource, Verdict};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -53,8 +53,8 @@ pub enum Check {
 
 /// Decide a line: every command in it must be allowed, and one `never`
 /// refuses the whole line without asking.
-pub fn check(line: &CommandLine, rules: &[CommandRule]) -> (Check, CommandDecision) {
-    let decision = decide_command(line, rules);
+pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
+    let decision = rules.decide_command(line);
     let check = match decision.verdict {
         Verdict::Allow => Check::Allow,
         Verdict::Deny => {
@@ -64,13 +64,14 @@ pub fn check(line: &CommandLine, rules: &[CommandRule]) -> (Check, CommandDecisi
                 .find(|s| s.verdict == Verdict::Deny);
             Check::Deny(seg.map_or_else(
                 || "This command is never allowed for this bot; nothing was run.".into(),
-                |seg| {
-                    format!(
+                |seg| match &seg.refused {
+                    Some(why) => format!("{why}; nothing was run."),
+                    None => format!(
                         "`{}` is never allowed for this bot (rule `{}` in {}); nothing was run.",
                         seg.argv.join(" "),
                         seg.rule.as_deref().unwrap_or("never"),
                         seg.source.map_or("its rules", RuleSource::place)
-                    )
+                    ),
                 },
             ))
         }
@@ -93,17 +94,24 @@ pub struct Context<'a> {
     pub env: Vec<(String, String)>,
     pub timeout: Duration,
     pub stop: CancellationToken,
+    /// Whether git hooks may run (`git.hooks = "always"`).
+    pub hooks: bool,
+    /// Names of snapshots saved before destructive git commands start so.
+    pub snapshot_prefix: String,
 }
 
 /// Run a prepared line the rules allowed, and say how it went.
 pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
+    // Git's settings are forced for every command: any of them may run git.
+    let env = crate::git::safe_env(&prepared.cwd, &cx.env, cx.hooks).await;
     let finished = runner::run(Job {
         line: &prepared.line,
         workspace: cx.workspace,
         cwd: prepared.cwd.clone(),
-        env: cx.env,
+        env,
         timeout: cx.timeout,
         stop: cx.stop,
+        snapshot_prefix: cx.snapshot_prefix,
     })
     .await;
     let finished = match finished {
@@ -134,6 +142,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         ok,
         text,
         change: None,
+        snapshots: finished.snapshots,
     }
 }
 
@@ -151,17 +160,21 @@ fn humanize(d: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_core::permissions::Mode;
+    use forge_core::permissions::{CommandRule, Mode};
 
-    fn rules() -> Vec<CommandRule> {
-        [
-            ("echo …", Mode::Always),
-            ("cat …", Mode::Always),
-            ("rm …", Mode::Never),
-        ]
-        .iter()
-        .map(|(r, m)| CommandRule::parse(r, *m, RuleSource::Bot).unwrap())
-        .collect()
+    fn rules() -> RuleSet {
+        RuleSet {
+            commands: [
+                ("echo …", Mode::Always),
+                ("cat …", Mode::Always),
+                ("rm …", Mode::Never),
+                ("git …", Mode::Always),
+            ]
+            .iter()
+            .map(|(r, m)| CommandRule::parse(r, *m, RuleSource::Bot).unwrap())
+            .collect(),
+            ..RuleSet::default()
+        }
     }
 
     fn fixture() -> (tempfile::TempDir, Workspace) {
@@ -201,6 +214,8 @@ mod tests {
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
             timeout: Duration::from_secs(20),
             stop: CancellationToken::new(),
+            hooks: false,
+            snapshot_prefix: "t".into(),
         };
         run(&prepared, cx).await
     }

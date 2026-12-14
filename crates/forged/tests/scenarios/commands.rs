@@ -63,6 +63,10 @@ commands = [
     let mut env: Vec<&str> = results[1].lines().skip(1).collect();
     env.pop();
     env.sort_unstable();
+    // Forge's own git settings (spec §8.6) come on top; they're checked in
+    // the git scenarios.
+    let (git, env): (Vec<&str>, Vec<&str>) = env.into_iter().partition(|v| v.starts_with("GIT_"));
+    assert!(git.contains(&"GIT_CONFIG_KEY_0=core.fsmonitor"), "{git:?}");
     let home = format!("HOME={}", d.home.path().display());
     assert_eq!(
         env,

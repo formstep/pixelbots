@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod approvals;
 pub mod chat;
+pub mod git;
 pub mod projects;
 pub mod runs;
 

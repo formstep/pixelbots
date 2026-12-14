@@ -12,9 +12,10 @@ use crate::launch;
 use app::{App, Effect, Msg};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, FactoryParams, HistoryParams,
-    MessageInfo, PostParams, PostPreview, PostResult, RunListParams, RunParams, RunSummary,
-    SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, FactoryParams,
+    GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo, PostParams, PostPreview,
+    PostResult, RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, SubscribeParams,
+    SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -290,6 +291,7 @@ async fn call(
                 .await?,
         ),
         e @ (Effect::LoadAsks | Effect::Resolve { .. }) => asks(client, factory, e).await?,
+        e @ (Effect::GitSnapshots | Effect::GitRestore(_)) => git(client, factory, e).await?,
         Effect::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Effect::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
         Effect::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
@@ -339,6 +341,40 @@ async fn asks(
             Msg::Note(format!("ask {} is {}", answered.id, answered.status))
         }
         other => Msg::Note(format!("forge: {other:?} isn't about asks")),
+    })
+}
+
+/// The effects about git snapshots.
+async fn git(
+    client: &Client,
+    factory: Option<String>,
+    effect: Effect,
+) -> Result<Msg, forge::ClientError> {
+    Ok(match effect {
+        Effect::GitSnapshots => {
+            let found: Vec<SnapshotInfo> = client
+                .call(
+                    method::GIT_SNAPSHOTS,
+                    GitSnapshotsParams { factory, limit: 5 },
+                )
+                .await?;
+            Msg::Note(if found.is_empty() {
+                "no snapshots yet".into()
+            } else {
+                found
+                    .iter()
+                    .map(|s| crate::cmd::git::line(s).trim().to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+        }
+        Effect::GitRestore(id) => {
+            let done: RestoreResult = client
+                .call(method::GIT_RESTORE, GitRestoreParams { factory, id })
+                .await?;
+            Msg::Note(crate::cmd::git::restored(&done))
+        }
+        other => Msg::Note(format!("forge: {other:?} isn't about git")),
     })
 }
 

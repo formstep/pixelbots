@@ -11,9 +11,11 @@
 //! Permission checks happen before this; redirect targets are checked here
 //! against the workspace like any other path.
 
+use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
+use forge_core::git::{classify, is_git};
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -50,6 +52,9 @@ pub struct Job<'a> {
     pub timeout: Duration,
     /// Cancelled when the run is stopped.
     pub stop: CancellationToken,
+    /// Snapshot names start with this; one is saved before every
+    /// destructive git command (spec §8.6).
+    pub snapshot_prefix: String,
 }
 
 /// How a command line ended.
@@ -68,6 +73,8 @@ pub struct Finished {
     pub ending: Ending,
     /// stdout and stderr together, as written; at most 5 MB of it.
     pub output: String,
+    /// The snapshots saved before destructive git commands.
+    pub snapshots: Vec<Snapshot>,
 }
 
 /// Why a command line didn't start.
@@ -103,6 +110,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut groups = Vec::new();
     let mut status = 0;
     let mut ending = None;
+    let mut snapshots = Vec::new();
     for (op, segments) in pipelines {
         let runs = match op {
             None | Some(Op::Seq | Op::Pipe) => true,
@@ -110,6 +118,12 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             Some(Op::Or) => status != 0,
         };
         if !runs {
+            continue;
+        }
+        if let Err(why) = save_snapshots(&job, &segments, &writer, &mut snapshots).await {
+            note(&writer, &format!("forge: {why}, so it wasn't run\n"));
+            status = 1;
+            ending = None;
             continue;
         }
         match run_pipeline(&job, segments, &writer, deadline, &mut groups).await {
@@ -140,7 +154,40 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     Ok(Finished {
         ending: ending.unwrap_or(Ending::Exited(status)),
         output,
+        snapshots,
     })
+}
+
+/// Save a snapshot before each destructive git command in a pipeline. If
+/// one can't be saved, the pipeline doesn't run.
+async fn save_snapshots(
+    job: &Job<'_>,
+    segments: &[&Segment],
+    capture: &PipeWriter,
+    saved: &mut Vec<Snapshot>,
+) -> Result<(), String> {
+    for seg in segments {
+        if !is_git(&seg.argv) {
+            continue;
+        }
+        let Some(kind) = classify(&seg.argv).ok().and_then(|c| c.destructive) else {
+            continue;
+        };
+        let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
+        let shown = seg.argv.join(" ");
+        let snap = git::snapshot(&job.cwd, &seg.argv, kind.as_str(), &name, &job.env)
+            .await
+            .map_err(|e| format!("no snapshot could be saved before `{shown}` ({e})"))?;
+        note(
+            capture,
+            &format!(
+                "forge: saved your work as {} before `{shown}`\n",
+                snap.git_ref
+            ),
+        );
+        saved.push(snap);
+    }
+    Ok(())
 }
 
 /// How one pipeline ended.
@@ -468,6 +515,7 @@ mod tests {
             env: env(),
             timeout: limit,
             stop: CancellationToken::new(),
+            snapshot_prefix: "t".into(),
         })
         .await
         .unwrap()
@@ -570,6 +618,7 @@ mod tests {
                 env: env(),
                 timeout: Duration::from_secs(5),
                 stop: CancellationToken::new(),
+                snapshot_prefix: "t".into(),
             })
             .await;
             assert!(matches!(refused, Err(RunError::Path(_))), "{line}");
@@ -651,6 +700,7 @@ mod tests {
             env: env(),
             timeout: Duration::from_secs(60),
             stop,
+            snapshot_prefix: "t".into(),
         })
         .await
         .unwrap();

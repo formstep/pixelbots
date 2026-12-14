@@ -10,11 +10,12 @@ mod wire;
 
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BotInfo, ChannelInfo,
-    Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary, HelloParams,
-    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, PathParams, PermissionAsk,
-    PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams,
-    RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo,
-    SecretNameParams, SecretSetParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+    Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary,
+    GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
+    Issue, MessageInfo, PathParams, PermissionAsk, PingResult, PlannedRun, PostParams, PostPreview,
+    PostResult, ProjectInfo, ProjectLinkParams, RestartParams, RestoreResult, RunDelta, RunDetail,
+    RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams, SecretSetParams,
+    SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{

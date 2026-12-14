@@ -7,6 +7,7 @@ mod approvals;
 mod chat;
 mod daemon;
 mod factory;
+mod git;
 mod projects;
 mod runs;
 mod secrets;
@@ -99,6 +100,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
+        method::GIT_SNAPSHOTS => ok(git::snapshots(daemon, params(p)?).await?),
+        method::GIT_RESTORE => ok(git::restore(daemon, params(p)?).await?),
 
         method::SECRET_SET => ok(secrets::set(daemon, params(p)?)?),
         method::SECRET_LIST => ok(secrets::list(daemon)),

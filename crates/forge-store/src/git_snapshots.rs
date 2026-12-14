@@ -1,0 +1,178 @@
+//! Snapshots saved before destructive git commands (spec §8.6): where the
+//! ref is, what it saved and whether you restored it. Each one is announced
+//! as `git.snapshot`, each restore as `git.restored`.
+
+use crate::{Result, StoreError, Tx};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::json;
+
+/// A snapshot as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSnapshot {
+    pub id: i64,
+    pub git_ref: String,
+    pub repo: String,
+    pub commit: String,
+    pub head: Option<String>,
+    pub branch: Option<String>,
+    pub kind: String,
+    pub command: String,
+    /// Other refs it saved: `[ref, sha]` pairs.
+    pub saved: Vec<(String, String)>,
+    pub run_id: Option<String>,
+    pub project: Option<String>,
+    pub restored_at: Option<i64>,
+    pub created_at: i64,
+}
+
+/// A snapshot to record.
+#[derive(Debug, Clone, Copy)]
+pub struct NewGitSnapshot<'a> {
+    pub git_ref: &'a str,
+    pub repo: &'a str,
+    pub commit: &'a str,
+    pub head: Option<&'a str>,
+    pub branch: Option<&'a str>,
+    pub kind: &'a str,
+    pub command: &'a str,
+    pub saved: &'a [(String, String)],
+    pub run_id: Option<&'a str>,
+    pub project: Option<&'a str>,
+}
+
+pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
+    let saved = serde_json::to_string(s.saved).unwrap_or_else(|_| "[]".into());
+    tx.conn().execute(
+        "INSERT INTO git_snapshots
+             (git_ref, repo, commit_sha, head_sha, branch, kind, command, saved_refs,
+              run_id, project, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            s.git_ref,
+            s.repo,
+            s.commit,
+            s.head,
+            s.branch,
+            s.kind,
+            s.command,
+            saved,
+            s.run_id,
+            s.project,
+            tx.now_ms()
+        ],
+    )?;
+    let id = tx.conn().last_insert_rowid();
+    tx.event(
+        "git.snapshot",
+        &format!("git_snapshot:{id}"),
+        json!({
+            "id": id,
+            "kind": s.kind,
+            "command": s.command,
+            "git_ref": s.git_ref,
+            "run_id": s.run_id,
+            "project": s.project,
+        }),
+    )?;
+    Ok(id)
+}
+
+const COLUMNS: &str = "id, git_ref, repo, commit_sha, head_sha, branch, kind, command, saved_refs,
+                       run_id, project, restored_at, created_at";
+
+fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
+    let saved: String = r.get(8)?;
+    Ok(GitSnapshot {
+        id: r.get(0)?,
+        git_ref: r.get(1)?,
+        repo: r.get(2)?,
+        commit: r.get(3)?,
+        head: r.get(4)?,
+        branch: r.get(5)?,
+        kind: r.get(6)?,
+        command: r.get(7)?,
+        saved: serde_json::from_str(&saved).unwrap_or_default(),
+        run_id: r.get(9)?,
+        project: r.get(10)?,
+        restored_at: r.get(11)?,
+        created_at: r.get(12)?,
+    })
+}
+
+pub fn get(conn: &Connection, id: i64) -> Result<Option<GitSnapshot>> {
+    let sql = format!("SELECT {COLUMNS} FROM git_snapshots WHERE id = ?1");
+    Ok(conn.query_row(&sql, [id], row).optional()?)
+}
+
+/// The newest snapshots first.
+pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<GitSnapshot>> {
+    let sql = format!("SELECT {COLUMNS} FROM git_snapshots ORDER BY id DESC LIMIT ?1");
+    let mut st = conn.prepare(&sql)?;
+    let rows = st.query_map([limit], row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Mark a snapshot restored; `before` is the snapshot of what was there.
+pub fn restored(tx: &mut Tx<'_>, id: i64, before: i64) -> Result<()> {
+    let now = tx.now_ms();
+    let changed = tx.conn().execute(
+        "UPDATE git_snapshots SET restored_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::NotFound(format!("snapshot {id}")));
+    }
+    tx.event(
+        "git.restored",
+        &format!("git_snapshot:{id}"),
+        json!({ "id": id, "before": before }),
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::store;
+
+    #[tokio::test]
+    async fn snapshots_are_kept_announced_and_marked_restored() {
+        let (_dir, store) = store().await;
+        let saved = vec![("refs/heads/topic".to_string(), "abc".to_string())];
+        let (id, events) = store
+            .write(5, move |tx| {
+                record(
+                    tx,
+                    &NewGitSnapshot {
+                        git_ref: "refs/forge/snapshots/r-3-1",
+                        repo: "/code/shop",
+                        commit: "c0ffee",
+                        head: Some("abc"),
+                        branch: Some("main"),
+                        kind: "reset_hard",
+                        command: "git reset --hard HEAD~1",
+                        saved: &saved,
+                        run_id: None,
+                        project: Some("shop"),
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(events.last().unwrap().kind, "git.snapshot");
+        let snap = store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        assert_eq!(snap.saved, [("refs/heads/topic".into(), "abc".into())]);
+        assert_eq!(snap.restored_at, None);
+        let ((), events) = store
+            .write(9, move |tx| restored(tx, id, id))
+            .await
+            .unwrap();
+        assert_eq!(events.last().unwrap().kind, "git.restored");
+        let snap = store.read(|c| recent(c, 10)).await.unwrap();
+        assert_eq!(snap[0].restored_at, Some(9));
+        store
+            .write(9, |tx| restored(tx, 99, 1))
+            .await
+            .expect_err("no such snapshot");
+    }
+}

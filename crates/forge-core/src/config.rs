@@ -19,8 +19,9 @@ pub use schema::{
 };
 
 use crate::chat::bot_of_chat;
+use crate::git::GitAction;
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, FileRule, RuleSet, RuleSource};
+use crate::permissions::{CommandRule, FileRule, GitRule, RuleSet, RuleSource};
 use crate::run::FileOp;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -90,6 +91,19 @@ impl Factory {
             delete: Some(perms.files.delete),
         };
         let mut set = rule_set(&perms.commands, &files, RuleSource::Bot);
+        let git = &perms.git;
+        for (action, mode) in [
+            (GitAction::Read, git.read),
+            (GitAction::Write, git.write),
+            (GitAction::Push, git.push),
+        ] {
+            set.git.push(GitRule {
+                action,
+                mode,
+                source: RuleSource::Bot,
+            });
+        }
+        set.hooks.push((git.hooks, RuleSource::Bot));
         for policy in self.policies.values() {
             if policy.bots.is_empty() || policy.bots.contains(bot) {
                 set.extend(rule_set(
@@ -115,6 +129,7 @@ pub fn rule_set(commands: &[CommandRuleToml], files: &FileModes, source: RuleSou
             .iter()
             .filter_map(|&op| files.get(op).map(|mode| FileRule { op, mode, source }))
             .collect(),
+        ..RuleSet::default()
     }
 }
 

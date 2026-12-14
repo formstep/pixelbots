@@ -1,0 +1,412 @@
+//! Forge's own use of git (spec §8.6): the settings forced on every command
+//! a bot runs, and the snapshot refs saved before destructive git commands
+//! so you can restore them.
+//!
+//! The settings go through git's environment (`GIT_CONFIG_COUNT`), which
+//! beats every config file: no fsmonitor, no hooks unless the bot has
+//! `hooks = "always"`, no credential helpers, no external diff, and the
+//! diff, filter and merge drivers the repo's config names made harmless.
+//! A snapshot is a commit of the whole worktree, untracked files included,
+//! whose parents are `HEAD` and any ref the command could lose; it lives
+//! under `refs/forge/snapshots/`, which bots can't change.
+
+use forge_core::git::subcommand;
+use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+/// Where snapshots live in a repo.
+pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
+/// The longest one of Forge's own git commands may take.
+const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Settings forced on every command a bot runs.
+const FORCED: &[(&str, &str)] = &[
+    ("core.fsmonitor", "false"),
+    ("credential.helper", ""),
+    ("core.askPass", ""),
+    ("diff.external", ""),
+    ("protocol.ext.allow", "never"),
+    ("core.pager", "cat"),
+];
+
+/// The config keys that name a program for a diff, filter or merge driver.
+const DRIVERS: &str = r"^(diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)$";
+
+/// The environment for a bot's command: `env` without any `GIT_` variable
+/// it had, plus the forced settings (spec §8.6).
+pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: bool) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = env
+        .iter()
+        .filter(|(name, _)| !name.starts_with("GIT_"))
+        .cloned()
+        .collect();
+    let mut config: Vec<(String, String)> = FORCED
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    if !hooks {
+        config.push(("core.hooksPath".into(), "/dev/null".into()));
+    }
+    for key in drivers(cwd, &out).await {
+        config.extend(disarm(&key));
+    }
+    out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
+    for (i, (key, value)) in config.into_iter().enumerate() {
+        out.push((format!("GIT_CONFIG_KEY_{i}"), key));
+        out.push((format!("GIT_CONFIG_VALUE_{i}"), value));
+    }
+    for (name, value) in [
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("GIT_PAGER", "cat"),
+        ("GIT_EDITOR", ":"),
+        ("GIT_SEQUENCE_EDITOR", ":"),
+    ] {
+        out.push((name.into(), value.into()));
+    }
+    out
+}
+
+/// The driver keys set in the config git would read in `cwd`.
+async fn drivers(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
+    let listed = git(
+        cwd,
+        env,
+        &["config", "--null", "--name-only", "--get-regexp", DRIVERS],
+    )
+    .await
+    .unwrap_or_default();
+    listed
+        .split('\0')
+        .filter(|k| !k.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// What makes one driver harmless: filters and external diffs do nothing,
+/// a textconv shows the file as it is, a merge driver always conflicts.
+fn disarm(key: &str) -> Vec<(String, String)> {
+    let Some((driver, setting)) = key.rsplit_once('.') else {
+        return Vec::new();
+    };
+    match setting {
+        "clean" | "smudge" | "process" => vec![
+            (key.to_string(), String::new()),
+            (format!("{driver}.required"), "false".into()),
+        ],
+        "textconv" => vec![(key.to_string(), "cat".into())],
+        "driver" => vec![(key.to_string(), "false".into())],
+        _ => vec![(key.to_string(), String::new())],
+    }
+}
+
+/// A snapshot saved before a destructive git command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    /// The ref, under `refs/forge/snapshots/`.
+    pub git_ref: String,
+    /// The repo's top folder.
+    pub repo: PathBuf,
+    /// The snapshot commit: the worktree, untracked files included.
+    pub commit: String,
+    /// `HEAD` then, if the repo had a commit.
+    pub head: Option<String>,
+    /// The branch checked out then, if any.
+    pub branch: Option<String>,
+    /// Why it was saved: the kind of destructive command, or `restore`.
+    pub kind: String,
+    /// The command it was saved before, as Forge shows it.
+    pub command: String,
+    /// Other refs the command could lose, with what they pointed at.
+    pub saved: Vec<(String, String)>,
+}
+
+impl Snapshot {
+    /// The snapshot as the store keeps it; `repo` is its folder as text.
+    pub fn to_store<'a>(
+        &'a self,
+        repo: &'a str,
+        run_id: Option<&'a str>,
+        project: Option<&'a str>,
+    ) -> NewGitSnapshot<'a> {
+        NewGitSnapshot {
+            git_ref: &self.git_ref,
+            repo,
+            commit: &self.commit,
+            head: self.head.as_deref(),
+            branch: self.branch.as_deref(),
+            kind: &self.kind,
+            command: &self.command,
+            saved: &self.saved,
+            run_id,
+            project,
+        }
+    }
+
+    /// A snapshot as the store kept it.
+    pub fn from_store(s: &GitSnapshot) -> Self {
+        Self {
+            git_ref: s.git_ref.clone(),
+            repo: PathBuf::from(&s.repo),
+            commit: s.commit.clone(),
+            head: s.head.clone(),
+            branch: s.branch.clone(),
+            kind: s.kind.clone(),
+            command: s.command.clone(),
+            saved: s.saved.clone(),
+        }
+    }
+}
+
+/// Save the worktree and every ref `argv` could lose, as `name`.
+pub async fn snapshot(
+    cwd: &Path,
+    argv: &[String],
+    kind: &str,
+    name: &str,
+    env: &[(String, String)],
+) -> Result<Snapshot, String> {
+    let repo = PathBuf::from(git(cwd, env, &["rev-parse", "--show-toplevel"]).await?);
+    let head = git(&repo, env, &["rev-parse", "--verify", "-q", "HEAD"])
+        .await
+        .ok();
+    let branch = git(&repo, env, &["symbolic-ref", "-q", "--short", "HEAD"])
+        .await
+        .ok();
+    let git_dir = git(&repo, env, &["rev-parse", "--absolute-git-dir"]).await?;
+    let index = Path::new(&git_dir).join(format!("forge-snapshot-{name}.index"));
+    let tree = worktree_tree(&repo, env, head.as_deref(), &index).await;
+    let _ = std::fs::remove_file(&index);
+    let tree = tree?;
+    let saved = at_risk(&repo, env, argv).await;
+    let mut commit_tree: Vec<String> = vec!["commit-tree".into(), tree];
+    for parent in head.iter().chain(saved.iter().map(|(_, sha)| sha)) {
+        commit_tree.extend(["-p".into(), parent.clone()]);
+    }
+    let command = argv.join(" ");
+    commit_tree.extend(["-m".into(), format!("Forge snapshot before `{command}`")]);
+    let mut env = env.to_vec();
+    for (name, value) in [
+        ("GIT_AUTHOR_NAME", "Forge"),
+        ("GIT_AUTHOR_EMAIL", "forge@localhost"),
+        ("GIT_COMMITTER_NAME", "Forge"),
+        ("GIT_COMMITTER_EMAIL", "forge@localhost"),
+    ] {
+        env.push((name.into(), value.into()));
+    }
+    let commit_tree: Vec<&str> = commit_tree.iter().map(String::as_str).collect();
+    let commit = git(&repo, &env, &commit_tree).await?;
+    let git_ref = format!("{SNAPSHOT_REFS}{name}");
+    git(&repo, &env, &["update-ref", &git_ref, &commit, ""]).await?;
+    Ok(Snapshot {
+        git_ref,
+        repo,
+        commit,
+        head,
+        branch,
+        kind: kind.to_string(),
+        command,
+        saved,
+    })
+}
+
+/// The worktree as a tree, untracked files included, built in a scratch
+/// index so yours isn't touched.
+async fn worktree_tree(
+    repo: &Path,
+    env: &[(String, String)],
+    head: Option<&str>,
+    index: &Path,
+) -> Result<String, String> {
+    let mut env = env.to_vec();
+    env.push(("GIT_INDEX_FILE".into(), index.display().to_string()));
+    if let Some(head) = head {
+        git(repo, &env, &["read-tree", head]).await?;
+    }
+    git(repo, &env, &["add", "-A"]).await?;
+    git(repo, &env, &["write-tree"]).await
+}
+
+/// Refs a destructive command could lose besides `HEAD`: the branches it
+/// deletes, the stash entries it drops, the remote branch it overwrites.
+async fn at_risk(repo: &Path, env: &[(String, String)], argv: &[String]) -> Vec<(String, String)> {
+    let Some((sub, rest)) = subcommand(argv) else {
+        return Vec::new();
+    };
+    let plain: Vec<&str> = rest
+        .iter()
+        .copied()
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let names: Vec<String> = match sub {
+        "branch" => plain.iter().map(|b| format!("refs/heads/{b}")).collect(),
+        "stash" if plain.first() == Some(&"clear") => {
+            let list = git(repo, env, &["log", "-g", "--format=%H", "refs/stash"])
+                .await
+                .unwrap_or_default();
+            return list
+                .lines()
+                .enumerate()
+                .map(|(i, sha)| (format!("stash@{{{i}}}"), sha.to_string()))
+                .collect();
+        }
+        "stash" => vec![plain.get(1).map_or("stash@{0}", |s| *s).to_string()],
+        "push" => {
+            let remote = plain.first().copied().unwrap_or("origin");
+            let branch = git(repo, env, &["symbolic-ref", "-q", "--short", "HEAD"])
+                .await
+                .unwrap_or_default();
+            let specs: Vec<&str> = if plain.len() > 1 {
+                plain[1..].to_vec()
+            } else {
+                vec![branch.as_str()]
+            };
+            specs
+                .iter()
+                .map(|spec| {
+                    let spec = spec.trim_start_matches('+');
+                    let dst = spec.rsplit(':').next().unwrap_or(spec);
+                    let dst = dst.strip_prefix("refs/heads/").unwrap_or(dst);
+                    format!("refs/remotes/{remote}/{dst}")
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut saved = Vec::new();
+    for name in names {
+        if let Ok(sha) = git(repo, env, &["rev-parse", "--verify", "-q", &name]).await {
+            saved.push((name, sha));
+        }
+    }
+    saved
+}
+
+/// Put a repo back as `snap` saved it: the branch and its commit, the
+/// files (as unstaged changes), and the refs it kept. What was there is
+/// saved first as `before`, so a restore can be undone too. Files made
+/// since the snapshot are left alone.
+pub async fn restore(
+    snap: &Snapshot,
+    before: &str,
+    env: &[(String, String)],
+) -> Result<Snapshot, String> {
+    let repo = &snap.repo;
+    let argv = ["git".to_string(), "restore".to_string()];
+    let saved = snapshot(repo, &argv, "restore", before, env).await?;
+    match (&snap.branch, &snap.head) {
+        (Some(branch), Some(head)) => {
+            git(repo, env, &["checkout", "-q", "-f", "-B", branch, head]).await?;
+        }
+        (None, Some(head)) => {
+            git(repo, env, &["checkout", "-q", "-f", "--detach", head]).await?;
+        }
+        _ => {}
+    }
+    git(repo, env, &["checkout", "-q", &snap.commit, "--", "."]).await?;
+    if snap.head.is_some() {
+        git(repo, env, &["reset", "-q"]).await?;
+    }
+    for (name, sha) in &snap.saved {
+        if name.starts_with("refs/heads/") {
+            if git(repo, env, &["rev-parse", "--verify", "-q", name])
+                .await
+                .is_err()
+            {
+                git(repo, env, &["update-ref", name, sha, ""]).await?;
+            }
+        } else if name.starts_with("stash@") {
+            let message = format!("restored by Forge from {}", snap.git_ref);
+            git(repo, env, &["stash", "store", "-m", &message, sha]).await?;
+        }
+    }
+    Ok(saved)
+}
+
+/// Run one of Forge's own git commands; its trimmed stdout, or why it
+/// failed.
+async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.args(args)
+        .current_dir(cwd)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let out = timeout(GIT_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
+        .map_err(|e| format!("git can't be started: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let first = err.lines().next().unwrap_or("").trim();
+        Err(format!("`git {}` failed: {first}", args.join(" ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn value<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        let i = env
+            .iter()
+            .find(|(k, v)| k.starts_with("GIT_CONFIG_KEY_") && v == key)
+            .map(|(k, _)| k.trim_start_matches("GIT_CONFIG_KEY_").to_string())?;
+        env.iter()
+            .find(|(k, _)| *k == format!("GIT_CONFIG_VALUE_{i}"))
+            .map(|(_, v)| v.as_str())
+    }
+
+    #[tokio::test]
+    async fn git_settings_are_forced_and_a_bots_git_variables_dropped() {
+        let dir = std::env::temp_dir();
+        let env = vec![
+            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("GIT_DIR".to_string(), "/elsewhere".to_string()),
+            (
+                "GIT_CONFIG_PARAMETERS".to_string(),
+                "'core.fsmonitor'='x'".to_string(),
+            ),
+        ];
+        let safe = safe_env(&dir, &env, false).await;
+        assert!(
+            safe.iter()
+                .all(|(k, _)| k != "GIT_DIR" && k != "GIT_CONFIG_PARAMETERS")
+        );
+        assert_eq!(value(&safe, "core.fsmonitor"), Some("false"));
+        assert_eq!(value(&safe, "core.hooksPath"), Some("/dev/null"));
+        assert_eq!(value(&safe, "credential.helper"), Some(""));
+        let hooks_on = safe_env(&dir, &env, true).await;
+        assert_eq!(value(&hooks_on, "core.hooksPath"), None);
+    }
+
+    #[test]
+    fn drivers_are_made_harmless() {
+        assert_eq!(
+            disarm("filter.lfs.process"),
+            [
+                ("filter.lfs.process".to_string(), String::new()),
+                ("filter.lfs.required".to_string(), "false".to_string())
+            ]
+        );
+        assert_eq!(
+            disarm("diff.word.textconv"),
+            [("diff.word.textconv".to_string(), "cat".to_string())]
+        );
+        assert_eq!(
+            disarm("merge.ours.driver"),
+            [("merge.ours.driver".to_string(), "false".to_string())]
+        );
+        assert_eq!(
+            disarm("diff.x.command"),
+            [("diff.x.command".to_string(), String::new())]
+        );
+    }
+}

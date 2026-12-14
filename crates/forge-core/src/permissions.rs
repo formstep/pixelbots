@@ -6,6 +6,7 @@
 //! anything not covered is `ask`. Approving a run never adds a permission.
 
 use crate::command::{CommandLine, ParseError, parse, quote};
+use crate::git::{self, GitAction};
 use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
 
@@ -145,6 +146,8 @@ pub struct SegmentDecision {
     pub rule: Option<String>,
     /// Where that rule came from.
     pub source: Option<RuleSource>,
+    /// Why it can never run, whatever the rules (a refused git form).
+    pub refused: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,10 +194,16 @@ pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecis
                 verdict,
                 rule: by.map(|i| matching[i].text.clone()),
                 source: by.map(|i| matching[i].source),
+                refused: None,
             }
         })
         .collect();
+    overall(segments)
+}
 
+/// A command line is denied if any command is, asked about if any needs
+/// asking, and allowed otherwise.
+fn overall(segments: Vec<SegmentDecision>) -> CommandDecision {
     let verdict = if segments.iter().any(|s| s.verdict == Verdict::Deny) {
         Verdict::Deny
     } else if segments.iter().any(|s| s.verdict == Verdict::Ask) {
@@ -256,15 +265,15 @@ impl Grant {
         Ok(match self {
             Self::Command { rule, mode } => RuleSet {
                 commands: vec![CommandRule::parse(rule, *mode, source)?],
-                files: Vec::new(),
+                ..RuleSet::default()
             },
             Self::Files { op, mode } => RuleSet {
-                commands: Vec::new(),
                 files: vec![FileRule {
                     op: *op,
                     mode: *mode,
                     source,
                 }],
+                ..RuleSet::default()
             },
         })
     }
@@ -285,6 +294,14 @@ pub struct FileDecision {
     pub source: Option<RuleSource>,
 }
 
+/// A rule for one kind of git action (`git = { read, write, push }`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GitRule {
+    pub action: GitAction,
+    pub mode: Mode,
+    pub source: RuleSource,
+}
+
 /// Every rule in force for one bot in one run (spec §8.3, §8.5): its team
 /// rules, your personal grants for it, the run's grants and the factory's
 /// policies.
@@ -292,11 +309,64 @@ pub struct FileDecision {
 pub struct RuleSet {
     pub commands: Vec<CommandRule>,
     pub files: Vec<FileRule>,
+    pub git: Vec<GitRule>,
+    /// Whether git hooks may run (`git.hooks`); off unless `always`.
+    pub hooks: Vec<(Mode, RuleSource)>,
 }
 
 impl RuleSet {
+    /// Decide a command line. A git command is checked for the forms Forge
+    /// refuses (spec §8.6), then decided by its command rules and the
+    /// bot's rule for its git action together: allows add up and a `never`
+    /// wins, as everywhere.
     pub fn decide_command(&self, line: &CommandLine) -> CommandDecision {
-        decide_command(line, &self.commands)
+        let segments = line
+            .segments
+            .iter()
+            .map(|seg| {
+                let argv = seg.argv.clone();
+                let mut modes: Vec<(Mode, RuleSource, String)> = self
+                    .commands
+                    .iter()
+                    .filter(|r| r.matches(&seg.argv))
+                    .map(|r| (r.mode, r.source, r.text.clone()))
+                    .collect();
+                if git::is_git(&seg.argv) {
+                    match git::classify(&seg.argv) {
+                        Err(why) => {
+                            return SegmentDecision {
+                                argv,
+                                verdict: Verdict::Deny,
+                                rule: None,
+                                source: None,
+                                refused: Some(why.to_string()),
+                            };
+                        }
+                        Ok(cmd) => modes.extend(
+                            self.git
+                                .iter()
+                                .filter(|r| r.action == cmd.action)
+                                .map(|r| (r.mode, r.source, format!("git.{}", r.action))),
+                        ),
+                    }
+                }
+                let pairs: Vec<(Mode, RuleSource)> = modes.iter().map(|m| (m.0, m.1)).collect();
+                let (verdict, by) = combine(&pairs);
+                SegmentDecision {
+                    argv,
+                    verdict,
+                    rule: by.map(|i| modes[i].2.clone()),
+                    source: by.map(|i| modes[i].1),
+                    refused: None,
+                }
+            })
+            .collect();
+        overall(segments)
+    }
+
+    /// Whether git hooks may run for this bot: only when `always`.
+    pub fn hooks_on(&self) -> bool {
+        combine(&self.hooks).0 == Verdict::Allow
     }
 
     pub fn decide_file(&self, op: FileOp) -> FileDecision {
@@ -332,6 +402,8 @@ impl RuleSet {
     pub fn extend(&mut self, other: Self) {
         self.commands.extend(other.commands);
         self.files.extend(other.files);
+        self.git.extend(other.git);
+        self.hooks.extend(other.hooks);
     }
 
     /// Rules from grants. One that doesn't parse is an error, never left
@@ -488,6 +560,98 @@ mod tests {
         }
     }
 
+    fn git_rules(read: Mode, write: Mode, push: Mode) -> RuleSet {
+        RuleSet {
+            git: [
+                (GitAction::Read, read),
+                (GitAction::Write, write),
+                (GitAction::Push, push),
+            ]
+            .into_iter()
+            .map(|(action, mode)| GitRule {
+                action,
+                mode,
+                source: RuleSource::Bot,
+            })
+            .collect(),
+            ..RuleSet::default()
+        }
+    }
+
+    #[test]
+    fn git_is_decided_by_its_action_and_its_refused_forms_never_run() {
+        let rules = git_rules(Mode::Always, Mode::Always, Mode::Ask);
+        let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap());
+        assert_eq!(verdict("git status").verdict, Verdict::Allow);
+        assert_eq!(verdict("git commit -m fix").verdict, Verdict::Allow);
+        let push = verdict("git push origin main");
+        assert_eq!(
+            (push.verdict, push.segments[0].rule.as_deref()),
+            (Verdict::Ask, Some("git.push"))
+        );
+        for refused in [
+            "git config user.name x",
+            "git -c core.hooksPath=x commit",
+            "git co main",
+            "git rebase --exec make main",
+            "git filter-branch --tree-filter x",
+            "git status && git config a b",
+        ] {
+            let d = verdict(refused);
+            assert_eq!(d.verdict, Verdict::Deny, "{refused}");
+            assert!(d.segments.iter().any(|s| s.refused.is_some()), "{refused}");
+        }
+        // Even an `always` for every command can't let a refused form run.
+        let mut open = rules.clone();
+        open.commands
+            .push(sourced("git …", Mode::Always, RuleSource::PersonalGrant));
+        assert_eq!(
+            open.decide_command(&parse("git config a b").unwrap())
+                .verdict,
+            Verdict::Deny
+        );
+        assert_eq!(
+            open.decide_command(&parse("git push origin main").unwrap())
+                .verdict,
+            Verdict::Allow,
+            "allows add up"
+        );
+        // A `never` from either side wins.
+        let mut closed = git_rules(Mode::Always, Mode::Never, Mode::Always);
+        assert_eq!(
+            closed
+                .decide_command(&parse("git reset --hard").unwrap())
+                .verdict,
+            Verdict::Deny
+        );
+        closed.git = git_rules(Mode::Always, Mode::Always, Mode::Always).git;
+        closed
+            .commands
+            .push(sourced("git push …", Mode::Never, RuleSource::Bot));
+        assert_eq!(
+            closed
+                .decide_command(&parse("git push origin main").unwrap())
+                .verdict,
+            Verdict::Deny
+        );
+    }
+
+    #[test]
+    fn hooks_run_only_when_always() {
+        for (mode, on) in [
+            (Mode::Always, true),
+            (Mode::Ask, false),
+            (Mode::Never, false),
+        ] {
+            let rules = RuleSet {
+                hooks: vec![(mode, RuleSource::Bot)],
+                ..RuleSet::default()
+            };
+            assert_eq!(rules.hooks_on(), on, "{mode:?}");
+        }
+        assert!(!RuleSet::default().hooks_on(), "off when not set");
+    }
+
     #[test]
     fn a_policy_ask_is_a_cap_no_grant_lifts() {
         let rules = RuleSet {
@@ -500,6 +664,7 @@ mod tests {
                 mode: Mode::Ask,
                 source: RuleSource::FactoryPolicy,
             }],
+            ..RuleSet::default()
         };
         assert!(rules.capped_command(&argv("curl https://x")));
         assert!(
@@ -669,6 +834,7 @@ mod tests {
                     source: RuleSource::RunGrant,
                 },
             ],
+            ..RuleSet::default()
         };
         assert_eq!(
             rules.decide_file(FileOp::Write),

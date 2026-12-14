@@ -53,6 +53,9 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
+    /// Snapshots saved before bots' destructive git commands, and restoring them.
+    #[command(subcommand)]
+    Git(cmd::git::GitCommand),
     /// Link the codebases bots work on to folders on this Mac.
     #[command(subcommand)]
     Project(cmd::projects::ProjectCommand),
@@ -105,6 +108,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Approval(c) => cmd::approvals::approval(&client, factory, c).await,
+                Command::Git(c) => cmd::git::git(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, c).await,

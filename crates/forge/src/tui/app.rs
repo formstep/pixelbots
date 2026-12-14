@@ -60,6 +60,10 @@ pub enum Effect {
         answer: GrantScope,
         command: Option<String>,
     },
+    /// List the git snapshots, as a note.
+    GitSnapshots,
+    /// Put a git snapshot back.
+    GitRestore(u64),
     Resume(u64),
     Cancel(u64),
     Discard(u64),

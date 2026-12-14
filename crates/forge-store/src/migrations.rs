@@ -173,10 +173,29 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX permission_decisions_by_run ON permission_decisions(run_id, id);
     ",
+    // 7: M1 — snapshots saved before destructive git commands.
+    r"
+    CREATE TABLE git_snapshots (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        git_ref      TEXT NOT NULL,
+        repo         TEXT NOT NULL,            -- the repo's top folder on this Mac
+        commit_sha   TEXT NOT NULL,
+        head_sha     TEXT,
+        branch       TEXT,
+        kind         TEXT NOT NULL,            -- reset_hard | clean | … | restore
+        command      TEXT NOT NULL,
+        saved_refs   TEXT NOT NULL,            -- JSON [[ref, sha], …]
+        run_id       TEXT REFERENCES runs(id),
+        project      TEXT,
+        restored_at  INTEGER,
+        created_at   INTEGER NOT NULL,
+        UNIQUE (repo, git_ref)
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

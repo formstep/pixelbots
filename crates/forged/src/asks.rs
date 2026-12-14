@@ -140,7 +140,7 @@ mod tests {
             commands: vec![
                 CommandRule::parse("npx …", Mode::Ask, RuleSource::FactoryPolicy).unwrap(),
             ],
-            files: Vec::new(),
+            ..RuleSet::default()
         };
         let why = keepable(Some(&line), None, &asking, &capped).unwrap_err();
         assert_eq!(

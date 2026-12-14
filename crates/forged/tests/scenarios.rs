@@ -8,6 +8,8 @@ mod agent;
 mod asks;
 #[path = "scenarios/commands.rs"]
 mod commands;
+#[path = "scenarios/git.rs"]
+mod git;
 #[path = "scenarios/harness.rs"]
 mod harness;
 #[path = "scenarios/projects.rs"]

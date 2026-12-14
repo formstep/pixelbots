@@ -238,6 +238,14 @@ impl App {
                 }
                 vec![Effect::LoadAsks]
             }
+            Some("git") => match (words.next(), number(words.next())) {
+                (Some("restore"), Some(n)) => vec![Effect::GitRestore(n)],
+                (Some("restore") | None, None) => vec![Effect::GitSnapshots],
+                _ => {
+                    self.note("usage: /git restore <snapshot number> · /git lists them");
+                    Vec::new()
+                }
+            },
             Some(verb @ ("resume" | "cancel" | "discard")) => {
                 let Some(n) = number(words.next()) else {
                     self.note(&format!("usage: /{verb} <run number>"));
@@ -251,8 +259,8 @@ impl App {
             }
             _ => {
                 self.note(
-                    "/doctor · /runs · /asks · /resume <n> · /cancel <n> · /discard <n> · /quit · \
-                     @bot asks a bot",
+                    "/doctor · /runs · /asks · /git restore <n> · /resume <n> · /cancel <n> · \
+                     /discard <n> · /quit · @bot asks a bot",
                 );
                 Vec::new()
             }
@@ -471,6 +479,10 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Doctor]);
         type_text(&mut app, "/resume #7");
         assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Resume(7)]);
+        type_text(&mut app, "/git restore 4");
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::GitRestore(4)]);
+        type_text(&mut app, "/git");
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::GitSnapshots]);
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.screen, Screen::Runs);
