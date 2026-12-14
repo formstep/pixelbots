@@ -59,8 +59,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - [x] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
   snapshot refs before destructive commands, restore (§8.6) (f8abd0f, c2d444f)
 - [x] Redaction of command output and tool results (§16.2) (b743c1d)
-- [ ] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
-  bots unless shared; in a bot chat the bot reacts (§6.5)
+- [x] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
+  bots unless shared; in a bot chat the bot reacts (§6.5) (db571c4)
 - [ ] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4)
 - [ ] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
   continue (§7.3)
