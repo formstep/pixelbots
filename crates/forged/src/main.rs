@@ -30,9 +30,8 @@ fn main() -> anyhow::Result<()> {
 
     let data_dir = args.data_dir.unwrap_or_else(forge_proto::paths::data_dir);
     let cfg = forged::DaemonConfig {
-        socket: data_dir.join(forge_proto::paths::SOCKET_FILE),
-        data_dir,
         fake_delay: Duration::from_millis(args.fake_delay_ms),
+        ..forged::DaemonConfig::in_dir(data_dir)
     };
 
     tokio::runtime::Builder::new_multi_thread()

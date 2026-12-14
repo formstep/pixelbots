@@ -50,6 +50,9 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
+    /// Link the codebases bots work on to folders on this Mac.
+    #[command(subcommand)]
+    Project(cmd::projects::ProjectCommand),
     /// Create, register and check factories.
     #[command(subcommand)]
     Factory(cmd::admin::FactoryCommand),
@@ -99,6 +102,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
+                Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }

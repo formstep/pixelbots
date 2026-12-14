@@ -11,9 +11,10 @@ mod wire;
 pub use methods::{
     BotInfo, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams,
     FactorySummary, HelloParams, HelloResult, HistoryParams, InitParams, Issue, MessageInfo,
-    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams,
-    RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams,
-    SecretSetParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo,
+    ProjectLinkParams, RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
+    SecretInfo, SecretNameParams, SecretSetParams, StepInfo, SubscribeParams, SubscribeResult,
+    ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{BotStatus, CheckStatus, FactoryState, RunStatus, StepStatus, WaitReason};

@@ -501,6 +501,7 @@ mod tests {
             error: None,
             tokens_in: 10,
             tokens_out: 2,
+            project: None,
         }]));
         let text = screen(&app, 80, 24);
         assert!(text.contains("#7    ■ interrupted  developer"), "{text}");

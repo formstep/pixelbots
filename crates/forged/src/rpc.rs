@@ -6,6 +6,7 @@
 mod chat;
 mod daemon;
 mod factory;
+mod projects;
 mod runs;
 mod secrets;
 
@@ -83,6 +84,9 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?)?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
+
+        method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
+        method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),
@@ -218,5 +222,6 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         error: r.error.clone(),
         tokens_in: positive(r.tokens_in),
         tokens_out: positive(r.tokens_out),
+        project: r.project.clone(),
     }
 }

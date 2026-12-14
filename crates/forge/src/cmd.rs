@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod chat;
+pub mod projects;
 pub mod runs;
 
 /// `--factory`, as the protocol's params expect it.

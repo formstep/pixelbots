@@ -273,6 +273,7 @@ mod tests {
             error: None,
             tokens_in: 0,
             tokens_out: 0,
+            project: None,
         }
     }
 

@@ -5,6 +5,7 @@
 //! `rpc`); it owns the state they share.
 
 use crate::daemon::Daemon;
+use crate::local::Local;
 use crate::platform::lock::create_private_dir;
 use crate::runs::{self, RunControl, StopKind};
 use forge_core::chat::bot_chat;
@@ -40,6 +41,8 @@ pub struct FactoryHost {
     pub id: String,
     pub path: PathBuf,
     pub store: Store,
+    /// This Mac's settings for the factory (`local.toml`).
+    pub local: Local,
     config: RwLock<Config>,
     /// The newest stored event. Subscribers wake on a change and read the log,
     /// so they never miss or reorder events.
@@ -58,11 +61,13 @@ impl FactoryHost {
         let dir = daemon.factory_dir(id);
         create_private_dir(&dir)?;
         let store = Store::open(&dir.join("forge.db"))?;
+        let local = Local::open(&dir)?;
         let last = store.read(events::last_seq).await?;
         let host = Arc::new(Self {
             id: id.to_string(),
             path: path.to_path_buf(),
             store,
+            local,
             config: RwLock::new(Config::Degraded("loading".into())),
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,

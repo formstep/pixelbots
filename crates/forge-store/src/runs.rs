@@ -32,6 +32,9 @@ pub struct Run {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub finished_at_ms: Option<i64>,
+    pub project: Option<String>,
+    /// The folder the run works in, fixed when it is created.
+    pub workspace_path: Option<String>,
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -47,11 +50,14 @@ pub struct NewRun<'a> {
     pub trigger_message: Option<&'a str>,
     pub config_snapshot: &'a str,
     pub budget_tokens: i64,
+    pub project: Option<&'a str>,
+    pub workspace_path: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
-    budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at";
+    budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
+    project, workspace_path";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -88,6 +94,8 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         created_at_ms: r.get(19)?,
         updated_at_ms: r.get(20)?,
         finished_at_ms: r.get(21)?,
+        project: r.get(22)?,
+        workspace_path: r.get(23)?,
     })
 }
 
@@ -123,7 +131,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17)"
         ),
         params![
             new.id,
@@ -140,7 +148,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.trigger_message,
             new.config_snapshot,
             new.budget_tokens,
-            tx.now_ms()
+            tx.now_ms(),
+            new.project,
+            new.workspace_path
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -271,6 +281,8 @@ mod tests {
             trigger_message: None,
             config_snapshot: "snap",
             budget_tokens: 1000,
+            project: None,
+            workspace_path: None,
         }
     }
 

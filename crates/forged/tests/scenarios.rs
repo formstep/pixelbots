@@ -1,0 +1,8 @@
+//! Scenario tests: an in-process daemon driven through the real client, with
+//! scripted model turns (spec §18). One test binary for all of them, so the
+//! daemon links once.
+
+#[path = "scenarios/harness.rs"]
+mod harness;
+#[path = "scenarios/projects.rs"]
+mod projects;

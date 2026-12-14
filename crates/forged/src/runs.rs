@@ -76,6 +76,13 @@ pub async fn start(
     let trigger = req.trigger_message.map(ToString::to_string);
     let authorization = req.authorization;
     let snapshot = loaded.snapshot.clone();
+    // Interactive runs work in your checkout of the default project (spec §7.1).
+    let project = host.local.default_project();
+    let workspace = if project.is_some() {
+        WorkspaceKind::Checkout
+    } else {
+        WorkspaceKind::None
+    };
     let run = host
         .write(daemon.now_ms(), move |tx| {
             runs::insert(
@@ -86,11 +93,13 @@ pub async fn start(
                     channel: &channel,
                     authorization,
                     mode: RunMode::Interactive,
-                    workspace: WorkspaceKind::None,
+                    workspace,
                     parent: None,
                     trigger_message: trigger.as_deref(),
                     config_snapshot: &snapshot,
                     budget_tokens: budget,
+                    project: project.as_ref().map(|p| p.id.as_str()),
+                    workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 },
             )
         })
@@ -192,11 +201,10 @@ async fn drive(
         .await?;
     tracing::info!(run = run.number, bot = %run.bot, provider = %provider_name, "run started");
 
-    let provider =
-        match providers::build(&provider_name, &daemon.cfg.data_dir, daemon.cfg.fake_delay) {
-            Ok(p) => p,
-            Err(e) => return fail(&daemon, &host, &run, Some(step), &e.to_string()).await,
-        };
+    let provider = match providers::build(&provider_name, &daemon.cfg) {
+        Ok(p) => p,
+        Err(e) => return fail(&daemon, &host, &run, Some(step), &e.to_string()).await,
+    };
     let turn = stream_turn(&host, &run, provider.as_ref(), request, &control).await;
 
     match turn {

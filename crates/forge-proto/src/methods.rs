@@ -28,6 +28,9 @@ pub mod method {
 
     pub const BOT_LIST: &str = "bot.list";
 
+    pub const PROJECT_LIST: &str = "project.list";
+    pub const PROJECT_LINK: &str = "project.link";
+
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
     pub const RUN_CANCEL: &str = "run.cancel";
@@ -258,6 +261,27 @@ pub struct PostResult {
     pub unknown_mentions: Vec<String>,
 }
 
+// ----------------------------------------------------------------- projects
+
+/// A project and its checkout on this Mac (spec §3, §14.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub id: String,
+    pub path: String,
+    /// Interactive runs work here unless told otherwise.
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectLinkParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// e.g. `app`
+    pub project: String,
+    /// The checkout's folder on this Mac.
+    pub path: String,
+}
+
 // --------------------------------------------------------------------- runs
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -277,6 +301,9 @@ pub struct RunSummary {
     pub error: Option<String>,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// The project the run works on, if any.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,6 +339,9 @@ pub struct RunDetail {
     pub run: RunSummary,
     pub steps: Vec<StepInfo>,
     pub config_snapshot: String,
+    /// The folder the run works in (your checkout for interactive runs).
+    #[serde(default)]
+    pub workspace: Option<String>,
 }
 
 // ------------------------------------------------------------------- events

@@ -7,6 +7,7 @@
 mod context;
 mod daemon;
 mod host;
+mod local;
 mod platform;
 mod providers;
 mod rpc;
@@ -27,6 +28,22 @@ const DRAIN_GRACE: Duration = Duration::from_secs(20);
 /// `daemon.restart`). Running runs are suspended at their next step boundary
 /// and resume by themselves on the next start.
 pub async fn run(cfg: DaemonConfig) -> anyhow::Result<()> {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let signalled = async move {
+        tokio::select! {
+            _ = term.recv() => tracing::info!("SIGTERM: shutting down"),
+            _ = tokio::signal::ctrl_c() => tracing::info!("SIGINT: shutting down"),
+        }
+    };
+    serve_until(cfg, signalled).await
+}
+
+/// Run the daemon until `stop` completes or a client asks it to restart.
+/// Tests use this to run a daemon inside the test process.
+pub async fn serve_until(
+    cfg: DaemonConfig,
+    stop: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
     platform::lock::create_private_dir(&cfg.data_dir)
         .with_context(|| format!("can't create {}", cfg.data_dir.display()))?;
     let _lock = platform::lock::DaemonLock::acquire(&cfg.data_dir.join("forged.lock"))?;
@@ -36,10 +53,8 @@ pub async fn run(cfg: DaemonConfig) -> anyhow::Result<()> {
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
 
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
-        _ = term.recv() => tracing::info!("SIGTERM: shutting down"),
-        _ = tokio::signal::ctrl_c() => tracing::info!("SIGINT: shutting down"),
+        () = stop => {}
         () = daemon.stopped() => tracing::info!("restart requested: shutting down"),
     }
 

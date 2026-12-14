@@ -21,6 +21,21 @@ pub struct DaemonConfig {
     pub socket: PathBuf,
     /// Delay between words from the fake provider.
     pub fake_delay: Duration,
+    /// A scripted fake provider to use for `provider = "fake"` instead of
+    /// the echoing one. Tests script model turns with it.
+    pub fake: Option<Arc<forge_llm::FakeProvider>>,
+}
+
+impl DaemonConfig {
+    /// A daemon keeping its files in `data_dir`, with its socket there.
+    pub fn in_dir(data_dir: PathBuf) -> Self {
+        Self {
+            socket: data_dir.join(forge_proto::paths::SOCKET_FILE),
+            data_dir,
+            fake_delay: Duration::ZERO,
+            fake: None,
+        }
+    }
 }
 
 /// `daemon.toml`: the factories this daemon serves.

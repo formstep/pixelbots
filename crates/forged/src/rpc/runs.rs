@@ -38,6 +38,7 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
             })
             .collect(),
         config_snapshot: run.config_snapshot,
+        workspace: run.workspace_path,
     })
 }
 
