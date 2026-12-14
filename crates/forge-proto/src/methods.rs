@@ -442,6 +442,9 @@ pub struct PermissionAsk {
     /// empty if none can be offered.
     #[serde(default)]
     pub rules: Vec<String>,
+    /// Why only once or deny can be answered, when that's so.
+    #[serde(default)]
+    pub only_once: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

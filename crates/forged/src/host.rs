@@ -111,9 +111,20 @@ impl FactoryHost {
             Err(e) => tracing::error!(factory = %self.id, error = %e, "crash recovery failed"),
         }
 
+        // Queued and suspended runs go on, and so do waiting runs whose
+        // question you answered before forged stopped.
         let pending = self
             .store
-            .read(|c| forge_store::runs::with_status(c, &[RunStatus::Suspended, RunStatus::Queued]))
+            .read(|c| {
+                let mut runs =
+                    forge_store::runs::with_status(c, &[RunStatus::Suspended, RunStatus::Queued])?;
+                for run in forge_store::runs::with_status(c, &[RunStatus::Waiting])? {
+                    if !forge_store::approvals::has_pending(c, &run.id)? {
+                        runs.push(run);
+                    }
+                }
+                Ok(runs)
+            })
             .await
             .unwrap_or_default();
         for run in pending {
@@ -275,11 +286,6 @@ impl FactoryHost {
         }
     }
 
-    /// Whether a task is driving this run in this daemon.
-    pub fn is_live(&self, run_id: &str) -> bool {
-        self.active_runs().contains_key(run_id)
-    }
-
     pub fn active_count(&self) -> usize {
         self.active_runs().len()
     }
@@ -311,6 +317,19 @@ pub fn post_notice(
     text: &str,
     run_id: Option<&str>,
 ) -> Result<(), StoreError> {
+    post_notice_as(tx, id, channel, text, run_id, "factory")
+}
+
+/// A notice from Forge that quotes untrusted text (a bot's command or
+/// reason), labelled with that text's trust.
+pub fn post_notice_as(
+    tx: &mut Tx<'_>,
+    id: &str,
+    channel: &str,
+    text: &str,
+    run_id: Option<&str>,
+    trust: &str,
+) -> Result<(), StoreError> {
     messages::insert(
         tx,
         NewMessage {
@@ -318,7 +337,7 @@ pub fn post_notice(
             channel,
             author: "forge",
             author_kind: "forge",
-            trust: "factory",
+            trust,
             text,
             run_id,
         },

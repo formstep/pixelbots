@@ -406,9 +406,10 @@ impl App {
     }
 
     /// The ask that takes the keys: the oldest one in the open channel you
-    /// haven't put off (spec §17.3, focused card).
+    /// haven't put off (spec §17.3, focused card). Not while you're writing
+    /// a message, so a `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
-        if self.screen != Screen::Chat {
+        if self.screen != Screen::Chat || (self.editing.is_none() && !self.composer.is_empty()) {
             return None;
         }
         self.asks.iter().find(|a| {

@@ -153,6 +153,12 @@ stored as approvals (new tables per spec Appendix A).
   through new migrations (never edit an existing migration).
 - Messages have no visibility field yet (needed for `!` shell output, M1).
 - Avatars beside messages are one line; the spec asks for three-line avatars (§17.4).
+- A permission ask answered "always for the team" leaves a pending proposal and a run grant;
+  the proposal reaches `bot.toml` only once M2 builds the proposals screen. Until then other
+  runs keep asking.
+- An `always` answer keeps the program plus up to two subcommand words (`npx playwright test
+  …`), or the exact command when there's no subcommand word (`rm -rf target`). A factory policy
+  `ask` can't be lifted by any grant, so those asks offer only once or deny.
 
 ## 6. Decisions that belong to Onur
 

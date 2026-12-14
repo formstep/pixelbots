@@ -125,6 +125,16 @@ pub fn by_call(conn: &Connection, call_key: &str) -> Result<Option<Approval>> {
         .optional()?)
 }
 
+/// Whether a run has an ask still waiting for an answer.
+pub fn has_pending(conn: &Connection, run_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM approvals
+                        WHERE run_id = ?1 AND status = 'pending' AND kind != 'proposal')",
+        [run_id],
+        |r| r.get(0),
+    )?)
+}
+
 /// Approvals with this status, oldest first.
 pub fn with_status(conn: &Connection, status: ApprovalStatus, limit: u32) -> Result<Vec<Approval>> {
     let mut st = conn.prepare_cached(&format!(

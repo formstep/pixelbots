@@ -165,6 +165,15 @@ async fn drive(
     let Some(_permits) = acquire_slots(&daemon, &host, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
+    // Read again: a run handed over by your answer may have been cancelled
+    // since.
+    let id = run.id.clone();
+    let Some(run) = host.store.read(move |c| runs::get(c, &id)).await? else {
+        return Ok(());
+    };
+    if run.status.is_terminal() {
+        return Ok(());
+    }
     let agent = match prepare(&daemon, &host, &run, &control).await? {
         Ok(agent) => agent,
         Err(why) => return fail(&daemon, &host, &run, None, &why).await,
@@ -336,12 +345,19 @@ async fn stop_before_start(
     kind: StopKind,
 ) -> Result<(), StoreError> {
     if kind == StopKind::Suspend {
-        // Still queued: it starts again by itself on the next daemon start.
+        // Still queued, or waiting with your answer given: it goes on by
+        // itself on the next daemon start.
         return Ok(());
     }
     let run_id = run.id.clone();
     host.write(daemon.now_ms(), move |tx| {
-        runs::set_status(tx, &run_id, RunStatus::Cancelled, None, None)
+        // Already ended (a cancel can reach the store first): nothing to do.
+        match runs::get(tx.conn(), &run_id)? {
+            Some(r) if !r.status.is_terminal() => {
+                runs::set_status(tx, &run_id, RunStatus::Cancelled, None, None).map(drop)
+            }
+            _ => Ok(()),
+        }
     })
     .await?;
     Ok(())

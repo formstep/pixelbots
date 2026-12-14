@@ -135,9 +135,9 @@ pub async fn resolve(
         notice,
     };
     let (answered, waiting) = store_answer(daemon, &host, &approval, &run, answer).await?;
-    if !host.is_live(&waiting.id) {
-        crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), waiting.clone());
-    }
+    // Always a new task: the one that asked may still be ending, and its
+    // untrack won't remove this one.
+    crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), waiting.clone());
     Ok(info(&answered, Some(waiting.number)))
 }
 
@@ -245,48 +245,42 @@ async fn check_answer(
         })?),
         (None, None) => None,
     };
-    // The rules an `always` answer keeps, and whether the command asked
-    // about can't be said as one.
-    let (rules, unsayable) = match &line {
-        None => (
-            vec![format!("files.{}", ask.file_op.as_deref().unwrap_or("?"))],
-            false,
-        ),
-        Some(line) => {
-            let loaded = host.loaded().map_err(|e| {
-                Failure::new(code::CONFLICT, format!("the factory can't be used: {e}"))
-            })?;
-            let in_force = permits::for_run(host, &loaded.factory, run).await?;
-            match command::check(line, &in_force.commands).0 {
-                Check::Deny(why) if p.answer != GrantScope::Deny => {
-                    return Err(Failure::new(
-                        code::CONFLICT,
-                        why.replace("; nothing was run.", "; it can't be allowed."),
-                    ));
-                }
-                Check::Ask(asking) => {
-                    let rules = asks::suggested_rules(line, &asking);
-                    let unsayable = rules.is_empty();
-                    (rules, unsayable)
-                }
-                Check::Allow | Check::Deny(_) => (Vec::new(), false),
+    // What an `always` answer keeps, checked against the rules in force
+    // now: a factory policy that asks each time, or a command no rule can
+    // say, leaves only once or deny.
+    let loaded = host
+        .loaded()
+        .map_err(|e| Failure::new(code::CONFLICT, format!("the factory can't be used: {e}")))?;
+    let in_force = permits::for_run(host, &loaded.factory, run).await?;
+    let file_op = ask.file_op.as_deref().and_then(FileOp::parse);
+    let asking = match &line {
+        None => Vec::new(),
+        Some(line) => match command::check(line, &in_force.commands).0 {
+            Check::Deny(why) if p.answer != GrantScope::Deny => {
+                return Err(Failure::new(
+                    code::CONFLICT,
+                    why.replace("; nothing was run.", "; it can't be allowed."),
+                ));
             }
-        }
+            Check::Ask(asking) => asking,
+            Check::Allow | Check::Deny(_) => Vec::new(),
+        },
     };
     let keeps = matches!(
         p.answer,
         GrantScope::Run | GrantScope::Mac | GrantScope::Team
     );
-    if keeps && unsayable {
-        return Err(Failure::new(
-            code::CONFLICT,
-            "this command can't be said as a rule to keep; allow it once instead",
-        ));
-    }
+    let rules = if keeps {
+        asks::keepable(line.as_ref(), file_op, &asking, &in_force).map_err(|why| {
+            Failure::new(code::CONFLICT, format!("{why}; allow it once or deny it"))
+        })?
+    } else {
+        Vec::new()
+    };
     Ok(Resolution {
         answer: p.answer,
         command: edited.map(String::from),
-        rules: if keeps { rules } else { Vec::new() },
+        rules,
     })
 }
 

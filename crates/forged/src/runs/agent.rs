@@ -13,7 +13,7 @@ use super::{RunControl, StopKind, journal};
 use crate::asks;
 use crate::context;
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, Loaded, post_notice};
+use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
@@ -67,6 +67,18 @@ enum Gate {
     },
     /// Asked you; the run waits.
     Wait,
+}
+
+/// The most of a bot's reason shown with an ask.
+const MAX_REASON: usize = 300;
+
+/// A call to ask you about, with what decided it.
+struct Asked<'a> {
+    key: &'a str,
+    call: &'a Call,
+    decided: &'a Decided,
+    asking: &'a [String],
+    rules: &'a RuleSet,
 }
 
 /// A call allowed to run.
@@ -303,8 +315,14 @@ impl Agent {
             }
             Check::Ask(asking) => match approval.map(|a| a.status) {
                 None => {
-                    self.ask(key, &call, &decided, asking.clone(), decision)
-                        .await?;
+                    let asked = Asked {
+                        key,
+                        call: &call,
+                        decided: &decided,
+                        asking,
+                        rules: &rules,
+                    };
+                    self.ask(asked, decision).await?;
                     Ok(Gate::Wait)
                 }
                 Some(ApprovalStatus::Pending) => Ok(Gate::Wait),
@@ -393,30 +411,31 @@ impl Agent {
     /// answer starts it again.
     async fn ask(
         &self,
-        key: &str,
-        call: &Call,
-        decided: &Decided,
-        asking: Vec<String>,
+        asked: Asked<'_>,
         mut decision: permission_decisions::Decision,
     ) -> Result<(), StoreError> {
-        let rules = match call {
-            Call::RunCommand(_) => decided
-                .prepared
-                .as_ref()
-                .map(|p| asks::suggested_rules(&p.line, &asking))
-                .unwrap_or_default(),
-            _ => vec![decided.capability.clone()],
+        let Asked {
+            key,
+            call,
+            decided,
+            asking,
+            rules,
+        } = asked;
+        let file_op = match call.tool().access() {
+            Access::Files(op) => Some(op),
+            Access::Command => None,
         };
-        let (file_op, path) = match call.tool().access() {
-            Access::Files(op) => (Some(op.as_str().to_string()), Some(decided.target.clone())),
-            Access::Command => (None, None),
+        let line = decided.prepared.as_ref().map(|p| &p.line);
+        let (kept, only_once) = match asks::keepable(line, file_op, asking, rules) {
+            Ok(kept) => (kept, None),
+            Err(why) => (Vec::new(), Some(why)),
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
-            command: decided.prepared.as_ref().map(|p| p.line.to_string()),
-            asking,
-            file_op,
-            path,
+            command: line.map(ToString::to_string),
+            asking: asking.to_vec(),
+            file_op: file_op.map(|op| op.as_str().to_string()),
+            path: file_op.map(|_| decided.target.clone()),
             cwd: decided.prepared.as_ref().map_or_else(
                 || {
                     self.workspace
@@ -427,10 +446,11 @@ impl Agent {
                 |p| p.cwd.display().to_string(),
             ),
             reason: match call {
-                Call::RunCommand(a) => a.reason.clone(),
+                Call::RunCommand(a) => a.reason.as_deref().map(|r| shorten(r.trim(), MAX_REASON)),
                 _ => None,
             },
-            rules,
+            rules: kept,
+            only_once,
         };
         let payload = serde_json::to_string(&ask)
             .map_err(|e| StoreError::Conflict(format!("the ask can't be stored: {e}")))?;
@@ -466,8 +486,9 @@ impl Agent {
                     Some(WaitReason::Permission),
                     None,
                 )?;
+                // It quotes the bot's command and reason: bot trust.
                 let text = asks::asked(&bot, approval.id, &ask);
-                post_notice(tx, &notice_id, &channel, &text, Some(&run_id))?;
+                post_notice_as(tx, &notice_id, &channel, &text, Some(&run_id), "bot")?;
                 Ok(approval)
             })
             .await?;

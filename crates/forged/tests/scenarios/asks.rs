@@ -161,19 +161,19 @@ async fn decisions(client: &forge::Client) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn grants_reach_only_where_they_were_given() {
     let d = Daemon::start([
-        // Run 1, developer: `cat …` allowed for the run, so `cat b.txt`
-        // doesn't ask.
-        command("cat a.txt"),
-        command("cat b.txt"),
+        // Run 1, developer: `echo hello there …` allowed for the run, so
+        // the second call doesn't ask.
+        command("echo hello there a"),
+        command("echo hello there b"),
         FakeTurn::text("1"),
         // Run 2, developer: the run grant is gone; allowed on this Mac.
-        command("cat c.txt"),
+        command("echo hello there c"),
         FakeTurn::text("2"),
         // Run 3, developer: your grant on this Mac applies.
-        command("cat d.txt"),
+        command("echo hello there d"),
         FakeTurn::text("3"),
         // Run 4, product-owner: your grant was for developer only.
-        command("cat e.txt"),
+        command("echo hello there e"),
         FakeTurn::text("4"),
         // Run 5, product-owner: shared with the team, as a proposal.
         command("ls"),
@@ -181,9 +181,6 @@ async fn grants_reach_only_where_they_were_given() {
     ])
     .await;
     let dir = tempfile::tempdir().unwrap();
-    for x in ["a", "b", "c", "d", "e"] {
-        forge_testkit::write(dir.path(), &format!("{x}.txt"), &format!("{x}\n"));
-    }
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     let run = GrantScope::Run;
@@ -199,8 +196,8 @@ async fn grants_reach_only_where_they_were_given() {
     assert_eq!(
         last_results(&d),
         [
-            "$ cat a.txt\na\n[exit code 0]",
-            "$ cat b.txt\nb\n[exit code 0]"
+            "$ echo hello there a\nhello there a\n[exit code 0]",
+            "$ echo hello there b\nhello there b\n[exit code 0]"
         ]
     );
     run_answering(
@@ -212,11 +209,14 @@ async fn grants_reach_only_where_they_were_given() {
     )
     .await;
     run_answering(&client, &mut notes, "@developer d", &[], "completed").await;
-    assert_eq!(last_results(&d), ["$ cat d.txt\nd\n[exit code 0]"]);
+    assert_eq!(
+        last_results(&d),
+        ["$ echo hello there d\nhello there d\n[exit code 0]"]
+    );
     let local = d.home.path().join("factories/test-factory/local.toml");
     let text = std::fs::read_to_string(local).unwrap();
     assert!(
-        text.contains("[[grants.developer]]") && text.contains("cat …"),
+        text.contains("[[grants.developer]]") && text.contains("echo hello there …"),
         "{text}"
     );
 
@@ -288,17 +288,33 @@ async fn a_policy_cap_asks_again_after_a_grant() {
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
 
-    run_answering(
-        &client,
-        &mut notes,
-        "@developer look",
-        &[(GrantScope::Run, None), (GrantScope::Deny, None)],
-        "completed",
-    )
-    .await;
+    // A grant could never lift the cap, so only once or deny is taken.
+    post(&client, "all", "@developer look").await;
+    let first = next_ask(&mut notes).await;
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, first, keep, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert_eq!(
+            refused.message,
+            "a factory policy asks each time for `head -n 1 a.txt`; allow it once or deny it"
+        );
+    }
+    resolve(&client, first, GrantScope::Once, None)
+        .await
+        .unwrap();
+    let second = next_ask(&mut notes).await;
+    resolve(&client, second, GrantScope::Deny, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
     assert_eq!(
         last_results(&d),
         ["$ head -n 1 a.txt\nfirst\n[exit code 0]", DENIED]
+    );
+    let local = d.home.path().join("factories/test-factory/local.toml");
+    assert!(
+        std::fs::read_to_string(local).map_or(true, |t| !t.contains("head")),
+        "nothing was kept"
     );
 }
 
@@ -362,4 +378,166 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
         run_detail(&client, 2).await.run.status,
         RunStatus::Cancelled
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
+    let mut d = Daemon::start([command("echo later"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer one").await;
+    let asked = next_ask(&mut notes).await;
+    drop((client, notes));
+    d.stop().await;
+
+    // As if forged stopped right after storing your answer.
+    let id = i64::try_from(asked).unwrap();
+    d.store()
+        .write(0, move |tx| {
+            forge_store::approvals::resolve(
+                tx,
+                id,
+                forge_core::approval::ApprovalStatus::Approved,
+                r#"{"answer":"once"}"#,
+                "you",
+            )
+        })
+        .await
+        .unwrap();
+    d.restart().await;
+    let (client, mut notes) = d.watcher_after(0).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(last_results(&d), ["$ echo later\nlater\n[exit code 0]"]);
+    let ran = events(&client)
+        .await
+        .into_iter()
+        .filter(|e| e.kind == "permission.decided" && e.data["outcome"] == "allow")
+        .count();
+    assert_eq!(ran, 1, "the command ran once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_that_cant_be_taken_are_refused() {
+    let d = Daemon::start_with(
+        [
+            // Run 1: a delete the bot may only do when you say so.
+            FakeTurn::call("", "read_file", &json!({ "path": "a.txt" })),
+            FakeTurn::call("", "read_file", &json!({ "path": "b.txt" })),
+            FakeTurn::call("", "delete_file", &json!({ "path": "a.txt" })),
+            FakeTurn::call("", "delete_file", &json!({ "path": "b.txt" })),
+            FakeTurn::text("1"),
+            // Run 2: a command written as `…`, which no rule can keep.
+            command("echo …"),
+            FakeTurn::text("2"),
+            // Run 3: your edit writes outside the project.
+            command("echo inside"),
+            FakeTurn::text("3"),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\nfiles = { read = \"always\", write = \"always\" }",
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("app");
+    forge_testkit::write(&project, "a.txt", "a\n");
+    forge_testkit::write(&project, "b.txt", "b\n");
+    d.link(&project).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let none = resolve(&client, 999, GrantScope::Once, None)
+        .await
+        .unwrap_err();
+    assert_eq!(none.code, code::NOT_FOUND);
+
+    // A file ask: no edit; allowed once, the next delete asks again.
+    post(&client, "all", "@developer tidy").await;
+    let delete = next_ask(&mut notes).await;
+    let edit = resolve(&client, delete, GrantScope::Once, Some("rm a.txt"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (edit.code, edit.message.as_str()),
+        (code::INVALID_PARAMS, "only a command can be edited")
+    );
+    resolve(&client, delete, GrantScope::Once, None)
+        .await
+        .unwrap();
+    let again = next_ask(&mut notes).await;
+    assert_ne!(again, delete, "once covers one call");
+    resolve(&client, again, GrantScope::Deny, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    assert!(!project.join("a.txt").exists() && project.join("b.txt").exists());
+
+    // No rule can keep `echo …`: only once or deny.
+    post(&client, "all", "@developer dots").await;
+    let dots = next_ask(&mut notes).await;
+    for keep in [GrantScope::Run, GrantScope::Mac] {
+        let refused = resolve(&client, dots, keep, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert_eq!(
+            refused.message,
+            "`echo …` can't be kept as a rule; allow it once or deny it"
+        );
+    }
+    resolve(&client, dots, GrantScope::Deny, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:2").await;
+
+    // An edit is checked where it would act: it can't write outside.
+    post(&client, "all", "@developer out").await;
+    let out = next_ask(&mut notes).await;
+    resolve(&client, out, GrantScope::Once, Some("echo x > ../out"))
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:3").await;
+    let result = last_results(&d).pop().unwrap();
+    assert!(
+        result.starts_with("You changed the command, and it can't run:"),
+        "{result}"
+    );
+    assert!(!dir.path().join("out").exists(), "nothing was written");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_team_proposal_isnt_answered_as_an_ask() {
+    let d = Daemon::start([command("ls"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_answering(
+        &client,
+        &mut notes,
+        "@developer ls",
+        &[(GrantScope::Team, None)],
+        "completed",
+    )
+    .await;
+    let open: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: false,
+                limit: 50,
+            },
+        )
+        .await
+        .unwrap();
+    let proposal = open
+        .iter()
+        .find(|a| a.kind == ApprovalKind::Proposal)
+        .unwrap();
+    let refused = resolve(&client, proposal.id, GrantScope::Once, None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, code::CONFLICT);
 }

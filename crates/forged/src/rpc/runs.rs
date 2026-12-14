@@ -47,6 +47,13 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
 pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
+    if run.status == RunStatus::Waiting {
+        // No step is running: cancel it in the store, then stop any task
+        // just handed the run by an answer (it sees the run has ended).
+        let cancelled = set(daemon, &host, &run, RunStatus::Cancelled).await?;
+        host.stop(&run.id, StopKind::Cancel);
+        return Ok(cancelled);
+    }
     if host.stop(&run.id, StopKind::Cancel) {
         return Ok(run_summary(&run));
     }

@@ -141,7 +141,7 @@ impl App {
         let keeps = self
             .card()
             .and_then(|a| a.permission.as_ref())
-            .is_some_and(|p| !p.rules.is_empty());
+            .is_some_and(|p| !p.rules.is_empty() && p.only_once.is_none());
         if matches!(answer, GrantScope::Run | GrantScope::Mac | GrantScope::Team) && !keeps {
             self.note("no rule can keep this; allow it once (1) or deny it (n)");
             return Vec::new();
@@ -536,6 +536,7 @@ pub(crate) mod tests {
                 cwd: "/code/shop".into(),
                 reason: Some("check the fix".into()),
                 rules: rules.iter().map(ToString::to_string).collect(),
+                only_once: None,
             }),
             answer: None,
             created_at_ms: 0,
@@ -622,6 +623,37 @@ pub(crate) mod tests {
         assert!(press(&mut app, KeyCode::Char('3')).is_empty());
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
         assert_eq!(press(&mut app, KeyCode::Char('1')).len(), 1);
+    }
+
+    #[test]
+    fn an_ask_waits_while_you_write_a_message() {
+        let mut app = App::default();
+        type_text(&mut app, "ok");
+        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        type_text(&mut app, "y");
+        assert_eq!(app.composer, "oky", "a typed y answers nothing");
+        assert!(
+            press(&mut app, KeyCode::Enter)
+                .iter()
+                .all(|e| !matches!(e, Effect::Resolve { .. }))
+        );
+    }
+
+    #[test]
+    fn a_policy_capped_ask_is_allowed_once_or_denied() {
+        let mut app = App::default();
+        let mut capped = ask(7, "all", "curl x", &["curl …"]);
+        if let Some(p) = capped.permission.as_mut() {
+            p.only_once = Some("a factory policy asks each time for `curl x`".into());
+        }
+        app.update(Msg::Asks(vec![capped]));
+        for key in ['2', 'y', '3', '4'] {
+            assert!(
+                press(&mut app, KeyCode::Char(key)).is_empty(),
+                "{key} keeps nothing"
+            );
+        }
+        assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);
     }
 
     #[test]

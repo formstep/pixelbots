@@ -201,7 +201,7 @@ files = { delete = "never" }
         .collect();
     assert_eq!(
         granted,
-        [r#"{"kind":"command","rule":"cat …","mode":"always"}"#],
+        [r#"{"kind":"command","rule":"cat src/lib.rs","mode":"always"}"#],
         "allow for this run keeps a run grant"
     );
 }

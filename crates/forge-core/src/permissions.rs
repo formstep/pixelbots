@@ -207,20 +207,27 @@ pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecis
 
 /// The rule an `always` answer to an ask suggests (spec §8.4).
 ///
-/// The program and up to two subcommand words, then `…` if more follows.
-/// `cargo test` stays exact; `npx playwright test web/a.spec.ts` becomes
-/// `npx playwright test …`. `None` if no rule can say it.
+/// The program and up to two subcommand words, then `…` if more follows:
+/// `npx playwright test web/a.spec.ts` becomes `npx playwright test …`.
+/// Without a subcommand word the rule is the exact command, so `rm -rf
+/// target` never covers `rm -rf other`. `None` if no rule can say it: a
+/// word holding `…` would read as "anything" in a rule.
 pub fn suggest_rule(argv: &[String]) -> Option<String> {
+    if argv.iter().any(|w| w.contains('…')) {
+        return None;
+    }
     let (program, rest) = argv.split_first()?;
     let subcommands = rest.iter().take(2).take_while(|w| is_subcommand(w)).count();
-    let mut words: Vec<String> = std::iter::once(program)
-        .chain(&rest[..subcommands])
-        .map(|w| quote(w))
-        .collect();
-    if subcommands < rest.len() {
+    let text = if subcommands == 0 || subcommands == rest.len() {
+        argv.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
+    } else {
+        let mut words: Vec<String> = std::iter::once(program)
+            .chain(&rest[..subcommands])
+            .map(|w| quote(w))
+            .collect();
         words.push("…".into());
-    }
-    let text = words.join(" ");
+        words.join(" ")
+    };
     let rule = CommandRule::parse(&text, Mode::Always, RuleSource::RunGrant).ok()?;
     rule.matches(argv).then_some(text)
 }
@@ -300,6 +307,21 @@ impl RuleSet {
             verdict,
             source: by.map(|i| matching[i].source),
         }
+    }
+
+    /// Whether a factory policy asks each time for this command, so no
+    /// grant can let it through.
+    pub fn capped_command(&self, argv: &[String]) -> bool {
+        self.commands.iter().any(|r| {
+            r.source == RuleSource::FactoryPolicy && r.mode == Mode::Ask && r.matches(argv)
+        })
+    }
+
+    /// Whether a factory policy asks each time for this file action.
+    pub fn capped_file(&self, op: FileOp) -> bool {
+        self.files
+            .iter()
+            .any(|r| r.source == RuleSource::FactoryPolicy && r.mode == Mode::Ask && r.op == op)
     }
 
     /// Whether a file access is never allowed, so its tool isn't offered.
@@ -467,6 +489,28 @@ mod tests {
     }
 
     #[test]
+    fn a_policy_ask_is_a_cap_no_grant_lifts() {
+        let rules = RuleSet {
+            commands: vec![
+                sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
+                sourced("wget …", Mode::Ask, RuleSource::Bot),
+            ],
+            files: vec![FileRule {
+                op: FileOp::Delete,
+                mode: Mode::Ask,
+                source: RuleSource::FactoryPolicy,
+            }],
+        };
+        assert!(rules.capped_command(&argv("curl https://x")));
+        assert!(
+            !rules.capped_command(&argv("wget https://x")),
+            "a team ask isn't a cap"
+        );
+        assert!(rules.capped_file(FileOp::Delete));
+        assert!(!rules.capped_file(FileOp::Write));
+    }
+
+    #[test]
     fn a_never_from_any_source_beats_every_allow() {
         let sources = [
             RuleSource::FactoryPolicy,
@@ -507,7 +551,8 @@ mod tests {
                 Some("npx playwright test …"),
             ),
             ("cargo test --test orders", Some("cargo test …")),
-            ("rm -rf target", Some("rm …")),
+            ("rm -rf target", Some("rm -rf target")),
+            ("cat src/lib.rs", Some("cat src/lib.rs")),
             ("git push origin main --force", Some("git push origin …")),
             ("./gradlew build", Some("./gradlew build")),
             ("'my tool' run", Some("'my tool' run")),
@@ -530,7 +575,23 @@ mod tests {
         .unwrap();
         assert!(!rule.matches(&argv("cargo test --release")));
         assert!(!rule.matches(&argv("cargo build")));
+        // Without a subcommand, only the exact command is kept.
+        let rule = CommandRule::parse(
+            &suggest_rule(&argv("rm -rf target")).unwrap(),
+            Mode::Always,
+            RuleSource::RunGrant,
+        )
+        .unwrap();
+        assert!(!rule.matches(&argv("rm -rf other")));
+        assert!(!rule.matches(&argv("rm -rf target /")));
         assert_eq!(suggest_rule(&[]), None);
+        for literal in ["echo …", "echo a…b", "cat 'x …'"] {
+            assert_eq!(
+                suggest_rule(&argv(literal)),
+                None,
+                "`{literal}` would become a wildcard"
+            );
+        }
         assert_eq!(
             suggest_rule(&["…".to_string()]),
             None,

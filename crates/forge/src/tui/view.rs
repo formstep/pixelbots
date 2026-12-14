@@ -112,7 +112,7 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 
     let card = app
         .card()
-        .map(|a| card_lines(app, a, t))
+        .map(|a| card_lines(app, a, t, main.width))
         .unwrap_or_default();
     let card_height = u16::try_from(card.len()).unwrap_or(0);
     let confirm_height = u16::from(app.confirm.is_some());
@@ -177,65 +177,73 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 }
 
 /// A permission ask in place (spec §8.4, mockup `QaChat`): what the bot
-/// wants, the exact command, where and why, and the five answers.
-fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme) -> Vec<Line<'static>> {
+/// wants, the exact command, where and why, and the answers with what each
+/// keeps. Every part wraps, so nothing of the command is ever hidden.
+fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'static>> {
     let Some(p) = &a.permission else {
         return Vec::new();
     };
-    let mut lines = Vec::new();
+    let width = usize::from(width).max(10);
+    let bot = &a.requested_by;
     let (title, what) = match (&p.command, &p.file_op, &p.path) {
         (Some(c), _, _) => (
-            format!(
-                "{} wants to run a command it isn't allowed yet",
-                a.requested_by
-            ),
+            format!("{bot} wants to run a command it isn't allowed yet"),
             format!("$ {}", app.edit_for(a.id).unwrap_or(c)),
         ),
         (None, Some(op), Some(path)) => (
-            format!(
-                "{} wants to {op} a file it isn't allowed to yet",
-                a.requested_by
-            ),
+            format!("{bot} wants to {op} a file it isn't allowed to yet"),
             format!("{op} {path}"),
         ),
-        _ => (
-            format!("{} asks to use {}", a.requested_by, p.tool),
-            String::new(),
-        ),
+        _ => (format!("{bot} asks to use {}", p.tool), String::new()),
     };
-    // Everything here came from a bot or its command: shown cleaned of
-    // terminal escapes (spec §16.8).
-    lines.push(Line::styled(format!(" {}", clean(&title)), t.strong));
-    if !what.is_empty() {
-        lines.push(Line::styled(format!("   {}", clean(&what)), t.text));
-    }
-    let mut context = format!(" in {}", clean(&p.cwd));
+    let mut context = format!("in {}", p.cwd);
     if app.edit_for(a.id).is_some() {
         context.push_str(" · edited by you");
     }
     if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
-        let _ = write!(context, " · reason: {}", clean(reason.trim()));
+        let _ = write!(context, " · reason: {}", reason.trim());
     }
-    lines.push(Line::styled(context, t.muted));
-    let keep = if p.rules.is_empty() {
-        "(no rule can keep it)".to_string()
-    } else {
-        clean(&p.rules.join(", "))
+    // Everything here came from a bot or its command: shown cleaned of
+    // terminal escapes (spec §16.8).
+    let mut lines = Vec::new();
+    let mut put = |text: &str, key: &str, style| {
+        let pad = " ".repeat(key.width() + 2);
+        for (i, part) in wrap(&clean(text), width.saturating_sub(pad.width()))
+            .into_iter()
+            .enumerate()
+        {
+            let lead = if i == 0 && !key.is_empty() {
+                Span::styled(format!(" {key} "), t.accent)
+            } else {
+                Span::raw(pad.clone())
+            };
+            lines.push(Line::from(vec![lead, Span::styled(part, style)]));
+        }
     };
-    lines.push(Line::from(vec![
-        Span::styled(" 1", t.accent),
-        Span::styled(" once  ", t.text),
-        Span::styled("2", t.accent),
-        Span::styled(" this run  ", t.text),
-        Span::styled("3", t.accent),
-        Span::styled(format!(" always {keep} here  "), t.text),
-        Span::styled("4", t.accent),
-        Span::styled(" share with team  ", t.text),
-        Span::styled("n", t.accent),
-        Span::styled(" deny  ", t.text),
-        Span::styled("e", t.accent),
-        Span::styled(" edit", t.text),
-    ]));
+    put(&title, "", t.strong);
+    if !what.is_empty() {
+        put(&what, "", t.text);
+    }
+    put(&context, "", t.muted);
+    let keep = p.rules.join(", ");
+    put("once", "1", t.text);
+    match &p.only_once {
+        None if !keep.is_empty() => {
+            put(&format!("this run: {keep}"), "2", t.text);
+            put(&format!("always on this Mac: {keep}"), "3", t.text);
+            put(
+                &format!("share with the team: {keep} · proposes bots/{bot}/bot.toml"),
+                "4",
+                t.text,
+            );
+        }
+        why => {
+            let why = why.as_deref().unwrap_or("no rule can keep this");
+            put(&format!("only once or deny: {why}"), "", t.muted);
+        }
+    }
+    put("deny", "n", t.text);
+    put("edit the command first", "e", t.text);
     lines
 }
 
@@ -531,16 +539,13 @@ mod tests {
         app.update(Msg::Asks(vec![crate::tui::keys::tests::ask(
             7,
             "all",
-            "npx playwright test web/a.spec.ts\u{1b}[2J",
+            "npx playwright test web/tests/orders.spec.ts \u{1b}[2J; rm -rf build/cache",
             &["npx playwright test …"],
         )]));
-        let text = screen(&app, 120, 24);
+        let text = screen(&app, 80, 24);
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(
-            text.contains("developer wants to run a command it isn't allowed yet"),
-            "{text}"
-        );
-        assert!(
-            text.contains("$ npx playwright test web/a.spec.ts"),
+            flat.contains("developer wants to run a command it isn't allowed yet"),
             "{text}"
         );
         assert!(
@@ -548,16 +553,40 @@ mod tests {
             "escapes from a bot never reach the terminal"
         );
         assert!(
-            text.contains("in /code/shop · reason: check the fix"),
-            "{text}"
+            flat.contains("rm -rf build/cache"),
+            "the whole command shows:\n{text}"
         );
-        assert!(text.contains("always npx playwright test … here"), "{text}");
+        assert!(flat.contains("reason: check the fix"), "{text}");
+        for answer in [
+            "1 once",
+            "2 this run: npx playwright test …",
+            "3 always on this Mac: npx playwright test …",
+            "4 share with the team",
+            "n deny",
+            "e edit the command first",
+        ] {
+            assert!(flat.contains(answer), "{answer} missing:\n{text}");
+        }
+        assert!(flat.contains("1–4 allow"), "{text}");
+    }
+
+    #[test]
+    fn a_capped_ask_offers_only_once_and_deny() {
+        let mut app = app();
+        let mut capped = crate::tui::keys::tests::ask(7, "all", "curl x", &["curl …"]);
+        if let Some(p) = capped.permission.as_mut() {
+            p.only_once = Some("a factory policy asks each time for `curl x`".into());
+        }
+        app.update(Msg::Asks(vec![capped]));
+        let flat = screen(&app, 80, 24)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
-            text.contains("1–4 allow · y this run · n deny · e edit · esc later"),
-            "{text}"
+            flat.contains("only once or deny: a factory policy asks each time"),
+            "{flat}"
         );
-        let small = screen(&app, 80, 24);
-        assert!(small.contains("1 once"), "{small}");
+        assert!(!flat.contains("this run:"), "{flat}");
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! goes on.
 
 use forge_core::command::CommandLine;
-use forge_core::permissions::suggest_rule;
+use forge_core::permissions::{RuleSet, suggest_rule};
+use forge_core::run::FileOp;
 use forge_proto::{GrantScope, PermissionAsk};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -22,21 +23,38 @@ pub struct Resolution {
     pub rules: Vec<String>,
 }
 
-/// The rules an `always` answer would add: one per command asked about.
-/// Empty if any of them can't be said as a rule, so only `once` is offered.
-pub fn suggested_rules(line: &CommandLine, asking: &[String]) -> Vec<String> {
-    let mut rules = Vec::new();
-    for seg in &line.segments {
-        if !asking.contains(&seg.argv.join(" ")) {
+/// What an `always` answer to an ask would keep: one rule per command
+/// asked about, or the file action. The error says why only once or deny
+/// can be answered: a factory policy asks each time (no grant could lift
+/// it), or a command can't be said as a rule.
+pub fn keepable(
+    line: Option<&CommandLine>,
+    file_op: Option<FileOp>,
+    asking: &[String],
+    rules: &RuleSet,
+) -> Result<Vec<String>, String> {
+    if let Some(op) = file_op {
+        if rules.capped_file(op) {
+            return Err(format!("a factory policy asks each time for files.{op}"));
+        }
+        return Ok(vec![format!("files.{op}")]);
+    }
+    let mut kept = Vec::new();
+    for seg in line.map_or(&[][..], |l| l.segments.as_slice()) {
+        let shown = seg.argv.join(" ");
+        if !asking.contains(&shown) {
             continue;
         }
+        if rules.capped_command(&seg.argv) {
+            return Err(format!("a factory policy asks each time for `{shown}`"));
+        }
         match suggest_rule(&seg.argv) {
-            Some(rule) if !rules.contains(&rule) => rules.push(rule),
+            Some(rule) if !kept.contains(&rule) => kept.push(rule),
             Some(_) => {}
-            None => return Vec::new(),
+            None => return Err(format!("`{shown}` can't be kept as a rule")),
         }
     }
-    rules
+    Ok(kept)
 }
 
 /// The notice posted where the run asks.
@@ -99,22 +117,40 @@ mod tests {
             cwd: "/p".into(),
             reason: Some("check my fix".into()),
             rules: vec!["cargo test".into()],
+            only_once: None,
         }
     }
 
     #[test]
-    fn grants_are_suggested_for_the_commands_asked_about_only() {
+    fn only_the_commands_asked_about_are_kept_and_a_policy_cap_keeps_none() {
+        use forge_core::permissions::{CommandRule, Mode, RuleSource};
         let line = forge_core::command::parse("cargo build && npx playwright test a.spec.ts ; ls")
             .unwrap();
         let asking = vec![
             "cargo build".to_string(),
             "npx playwright test a.spec.ts".to_string(),
         ];
+        let none = RuleSet::default();
         assert_eq!(
-            suggested_rules(&line, &asking),
+            keepable(Some(&line), None, &asking, &none).unwrap(),
             ["cargo build", "npx playwright test …"]
         );
-        assert!(suggested_rules(&line, &[]).is_empty());
+        assert!(keepable(Some(&line), None, &[], &none).unwrap().is_empty());
+        let capped = RuleSet {
+            commands: vec![
+                CommandRule::parse("npx …", Mode::Ask, RuleSource::FactoryPolicy).unwrap(),
+            ],
+            files: Vec::new(),
+        };
+        let why = keepable(Some(&line), None, &asking, &capped).unwrap_err();
+        assert_eq!(
+            why,
+            "a factory policy asks each time for `npx playwright test a.spec.ts`"
+        );
+        assert_eq!(
+            keepable(None, Some(FileOp::Delete), &[], &none).unwrap(),
+            ["files.delete"]
+        );
     }
 
     #[test]
