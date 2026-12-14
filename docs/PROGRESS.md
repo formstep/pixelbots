@@ -58,9 +58,7 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   answered in place in the TUI (§8.4, §17.3) (88dd36d, 834b224)
 - [x] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
   snapshot refs before destructive commands, restore (§8.6) (f8abd0f, c2d444f)
-- [ ] Redaction of command output and tool results (§16.2). Besides `Agent::answer`, it must
-  cover what an ask stores and shows: the `PermissionAsk` payload, the ask and answer notices,
-  `permission_decisions.target`, and the `run.granted` and `permission.decided` events
+- [x] Redaction of command output and tool results (§16.2) (b743c1d)
 - [ ] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
   bots unless shared; in a bot chat the bot reacts (§6.5)
 - [ ] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4)
@@ -170,6 +168,9 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   `diff --output=/x`) aren't checked; in automated runs the sandbox covers them (spec §8.6).
   Git run through a wrapper (`env git …`, `xargs git …`) gets the forced settings but not the
   refused-form check.
+- Redaction covers tool results, asks, notices and decision records. The model's own words
+  (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
+  redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 
