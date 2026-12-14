@@ -17,8 +17,9 @@ Each milestone ends with its *usable when* scenario, written as a test.
 
 ## M0-verify: close the gaps
 
-- [ ] First commit of the M0 tree as it was handed over (`chore: Forge at M0`)
-- [ ] `cargo test --workspace --locked` passes on macOS
+- [x] First commit of the M0 tree as it was handed over (`chore: Forge at M0`) (deb2a6e)
+- [x] `cargo test --workspace --locked` passes on macOS: 81 tests, clippy clean after marking
+  the off-macOS file secret store (6843302)
 - [ ] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
   one daemon)
 - [ ] Typed run and bot statuses in `forge-proto` (enums instead of strings)
