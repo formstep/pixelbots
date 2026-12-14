@@ -20,8 +20,9 @@ Each milestone ends with its *usable when* scenario, written as a test.
 - [x] First commit of the M0 tree as it was handed over (`chore: Forge at M0`) (deb2a6e)
 - [x] `cargo test --workspace --locked` passes on macOS: 81 tests, clippy clean after marking
   the off-macOS file secret store (6843302)
-- [ ] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
-  one daemon)
+- [x] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
+  one daemon): seen on macOS, both windows showed the same partial and final text;
+  repeatable with `scripts/two_windows.sh` (3818752)
 - [ ] Typed run and bot statuses in `forge-proto` (enums instead of strings)
 - [ ] `cargo deny check` and the MSRV check (`cargo +1.88 check --workspace --locked`) pass,
   or `deny.toml` / `rust-version` are corrected
