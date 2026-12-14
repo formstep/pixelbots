@@ -149,8 +149,6 @@ stored as approvals (new tables per spec Appendix A).
 
 ## 5. Known gaps and debt
 
-- Run and bot statuses are strings on the wire (`RunSummary.status`, `BotInfo.status`); make
-  them enums in `forge-proto` (found by the thermo-nuclear review of the TUI).
 - The `deny` (cargo-deny) and `msrv` CI jobs have never run; run them once and fix.
 - The database schema is a subset of spec Appendix A; tables are added with each milestone
   through new migrations (never edit an existing migration).

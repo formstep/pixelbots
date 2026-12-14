@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge_proto::{RunDetail, RunListParams, RunParams, RunSummary, method};
+use forge_proto::{RunDetail, RunListParams, RunParams, RunStatus, RunSummary, method};
 
 #[derive(Subcommand)]
 pub enum RunCommand {
@@ -84,15 +84,7 @@ pub fn line(r: &RunSummary) -> String {
 
 fn status(r: &RunSummary) -> String {
     // A glyph and a word, never color alone (spec §17.1).
-    let glyph = match r.status.as_str() {
-        "running" | "queued" => "●",
-        "waiting" => "◆",
-        "completed" => "✓",
-        "interrupted" | "suspended" => "■",
-        "failed" => "×",
-        _ => "·",
-    };
-    format!("{glyph} {}", r.status)
+    format!("{} {}", forge::glyphs::run(r.status), r.status)
 }
 
 fn show(d: &RunDetail) {
@@ -107,7 +99,7 @@ fn show(d: &RunDetail) {
         let summary = s.summary.as_deref().unwrap_or_default();
         println!("  step {} {:<11} {:<8} {summary}", s.n, s.kind, s.status);
     }
-    if d.run.status == "interrupted" {
+    if d.run.status == RunStatus::Interrupted {
         println!("  resume with `forge run resume {}`", d.run.number);
     }
 }

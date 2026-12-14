@@ -4,7 +4,7 @@ use super::{Reply, ok};
 use crate::daemon::Daemon;
 use crate::platform::secrets;
 use crate::providers;
-use forge_proto::{Check, DaemonStatus, PROTOCOL_VERSION, RestartParams};
+use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -46,13 +46,13 @@ pub fn doctor(daemon: &Daemon) -> Vec<Check> {
         checks.push(match summary.problem {
             None => check(
                 &format!("factory {}", summary.id),
-                "ok",
+                CheckStatus::Ok,
                 format!(
                     "{} bots, {} channels at {}",
                     summary.bots, summary.channels, summary.path
                 ),
             ),
-            Some(why) => check(&format!("factory {}", summary.id), "fail", why),
+            Some(why) => check(&format!("factory {}", summary.id), CheckStatus::Fail, why),
         });
         if let Ok(loaded) = host.loaded() {
             let mut used: Vec<&str> = loaded
@@ -71,29 +71,31 @@ pub fn doctor(daemon: &Daemon) -> Vec<Check> {
     checks
 }
 
-fn check(name: &str, status: &str, detail: impl Into<String>) -> Check {
+fn check(name: &str, status: CheckStatus, detail: impl Into<String>) -> Check {
     Check {
         name: name.into(),
-        status: status.into(),
+        status,
         detail: detail.into(),
     }
 }
 
 fn private(name: &str, path: &Path, want: u32) -> Check {
     match std::fs::metadata(path) {
-        Ok(m) if m.permissions().mode() & 0o777 == want => {
-            check(name, "ok", format!("{} ({want:o})", path.display()))
-        }
+        Ok(m) if m.permissions().mode() & 0o777 == want => check(
+            name,
+            CheckStatus::Ok,
+            format!("{} ({want:o})", path.display()),
+        ),
         Ok(m) => check(
             name,
-            "fail",
+            CheckStatus::Fail,
             format!(
                 "{} is {:o}, should be {want:o}",
                 path.display(),
                 m.permissions().mode() & 0o777
             ),
         ),
-        Err(e) => check(name, "fail", format!("{}: {e}", path.display())),
+        Err(e) => check(name, CheckStatus::Fail, format!("{}: {e}", path.display())),
     }
 }
 
@@ -101,30 +103,38 @@ fn launchd() -> Check {
     // launchd sets XPC_SERVICE_NAME to the job's label.
     match std::env::var("XPC_SERVICE_NAME") {
         Ok(label) if label.starts_with("local.forge") => {
-            check("launchd", "ok", format!("running as {label}"))
+            check("launchd", CheckStatus::Ok, format!("running as {label}"))
         }
         _ if cfg!(target_os = "macos") => check(
             "launchd",
-            "warn",
+            CheckStatus::Warn,
             "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up",
         ),
-        _ => check("launchd", "ok", "not on macOS; start forged yourself"),
+        _ => check(
+            "launchd",
+            CheckStatus::Ok,
+            "not on macOS; start forged yourself",
+        ),
     }
 }
 
 fn provider(data_dir: &Path, name: &str) -> Check {
     let label = format!("provider {name}");
     if name == "fake" {
-        return check(&label, "ok", "fake replies, no model is called");
+        return check(&label, CheckStatus::Ok, "fake replies, no model is called");
     }
     if !providers::KNOWN.contains(&name) {
-        return check(&label, "fail", "unknown provider");
+        return check(&label, CheckStatus::Fail, "unknown provider");
     }
     match secrets::get(data_dir, name) {
-        Some((_, source)) => check(&label, "ok", format!("API key found ({})", source.as_str())),
+        Some((_, source)) => check(
+            &label,
+            CheckStatus::Ok,
+            format!("API key found ({})", source.as_str()),
+        ),
         None => check(
             &label,
-            "fail",
+            CheckStatus::Fail,
             format!("no API key; run `forge secret set {name}`"),
         ),
     }

@@ -5,7 +5,8 @@
 use forge::Client;
 use forge_proto::{
     EventRecord, MessageInfo, Notification, PathParams, PostParams, PostResult, RunDelta,
-    RunDetail, RunParams, RunSummary, SubscribeParams, SubscribeResult, method, notify,
+    RunDetail, RunParams, RunStatus, RunSummary, StepStatus, SubscribeParams, SubscribeResult,
+    method, notify,
 };
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -171,9 +172,9 @@ async fn a_killed_daemon_leaves_an_interrupted_run_that_resumes() {
     let forged = Forged::start(home.path()).await;
     let mut carol = forged.client().await;
     let detail = run_detail(&carol, run).await;
-    assert_eq!(detail.run.status, "interrupted");
+    assert_eq!(detail.run.status, RunStatus::Interrupted);
     assert_eq!(detail.steps.len(), 1);
-    assert_eq!(detail.steps[0].status, "unknown");
+    assert_eq!(detail.steps[0].status, StepStatus::Unknown);
 
     // Resuming finishes the reply.
     let mut carol_notes = subscribe(&mut carol).await;
@@ -181,13 +182,13 @@ async fn a_killed_daemon_leaves_an_interrupted_run_that_resumes() {
         .call(method::RUN_RESUME, RunParams { factory: None, run })
         .await
         .expect("resume");
-    assert_eq!(resumed.status, "queued");
+    assert_eq!(resumed.status, RunStatus::Queued);
     event(&mut carol_notes, "run.completed").await;
 
     let detail = run_detail(&carol, run).await;
-    assert_eq!(detail.run.status, "completed");
-    let statuses: Vec<_> = detail.steps.iter().map(|s| s.status.as_str()).collect();
-    assert_eq!(statuses, ["unknown", "finished"]);
+    assert_eq!(detail.run.status, RunStatus::Completed);
+    let statuses: Vec<_> = detail.steps.iter().map(|s| s.status).collect();
+    assert_eq!(statuses, [StepStatus::Unknown, StepStatus::Finished]);
 
     let history: Vec<MessageInfo> = carol
         .call(

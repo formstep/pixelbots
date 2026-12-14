@@ -1,5 +1,6 @@
 //! Method names, their params and results, and notifications.
 
+use crate::status::{BotStatus, CheckStatus, FactoryState, RunStatus, StepStatus, WaitReason};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -115,8 +116,7 @@ pub struct RestartParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Check {
     pub name: String,
-    /// `ok`, `warn` or `fail`.
-    pub status: String,
+    pub status: CheckStatus,
     pub detail: String,
 }
 
@@ -127,8 +127,7 @@ pub struct FactorySummary {
     pub id: String,
     pub name: String,
     pub path: String,
-    /// `ok`, or `degraded` when it failed to load.
-    pub state: String,
+    pub state: FactoryState,
     #[serde(default)]
     pub problem: Option<String>,
     pub bots: u32,
@@ -186,8 +185,7 @@ pub struct BotInfo {
     pub name: String,
     pub description: String,
     pub avatar: String,
-    /// `idle`, `running`, `waiting` or `interrupted`.
-    pub status: String,
+    pub status: BotStatus,
     #[serde(default)]
     pub run: Option<u64>,
 }
@@ -268,9 +266,9 @@ pub struct RunSummary {
     pub id: String,
     pub bot: String,
     pub channel: String,
-    pub status: String,
+    pub status: RunStatus,
     #[serde(default)]
-    pub wait_reason: Option<String>,
+    pub wait_reason: Option<WaitReason>,
     pub authorization: String,
     pub mode: String,
     pub created_at_ms: i64,
@@ -301,7 +299,7 @@ pub struct RunListParams {
 pub struct StepInfo {
     pub n: u32,
     pub kind: String,
-    pub status: String,
+    pub status: StepStatus,
     pub started_at_ms: i64,
     #[serde(default)]
     pub finished_at_ms: Option<i64>,

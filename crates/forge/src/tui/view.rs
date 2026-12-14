@@ -5,7 +5,7 @@ use super::app::{App, Author, Connection, Entry, Focus, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
 use chrono::TimeZone;
-use forge_proto::{BotInfo, RunSummary};
+use forge_proto::{BotInfo, BotStatus, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -201,10 +201,10 @@ fn sidebar(app: &App, t: &Theme) -> Vec<Line<'static>> {
 
 fn bot_row(bot: &BotInfo, marker: &str, style: ratatui::style::Style, t: &Theme) -> Line<'static> {
     // The statuses of spec §17.2, each a glyph and a word.
-    let (status, status_style) = match (bot.status.as_str(), bot.run) {
-        ("running" | "queued", Some(n)) => (format!("● run #{n}"), t.accent),
-        ("waiting", _) => ("◆ asking you".to_string(), t.accent),
-        ("interrupted", _) => ("■ interrupted".to_string(), t.bad),
+    let (status, status_style) = match (bot.status, bot.run) {
+        (BotStatus::Running | BotStatus::Queued, Some(n)) => (format!("● run #{n}"), t.accent),
+        (BotStatus::Waiting, _) => ("◆ asking you".to_string(), t.accent),
+        (BotStatus::Interrupted, _) => ("■ interrupted".to_string(), t.bad),
         _ => (String::new(), t.muted),
     };
     Line::from(vec![
@@ -332,13 +332,12 @@ fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 }
 
 fn run_line(r: &RunSummary, selected: bool, t: &Theme) -> Line<'static> {
-    let (glyph, style) = match r.status.as_str() {
-        "running" | "queued" => ("●", t.accent),
-        "waiting" => ("◆", t.accent),
-        "completed" => ("✓", t.good),
-        "interrupted" | "suspended" => ("■", t.bad),
-        "failed" => ("×", t.bad),
-        _ => ("·", t.muted),
+    let glyph = forge::glyphs::run(r.status);
+    let style = match r.status {
+        RunStatus::Running | RunStatus::Queued | RunStatus::Waiting => t.accent,
+        RunStatus::Completed => t.good,
+        RunStatus::Interrupted | RunStatus::Suspended | RunStatus::Failed => t.bad,
+        RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => t.muted,
     };
     let place = if r.channel.starts_with('@') {
         r.channel.clone()
@@ -351,7 +350,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme) -> Line<'static> {
             format!(" #{:<5}", r.number),
             if selected { t.selected } else { row },
         ),
-        Span::styled(format!("{glyph} {:<13}", r.status), style),
+        Span::styled(format!("{glyph} {:<13}", r.status.as_str()), style),
         Span::styled(format!("{:<17}", r.bot), row),
         Span::styled(format!("{place:<15}"), row),
         Span::styled(format!("{}/{}", r.tokens_in, r.tokens_out), t.muted),
@@ -445,7 +444,7 @@ mod tests {
             name: "Developer".into(),
             description: String::new(),
             avatar: ">_".into(),
-            status: "running".into(),
+            status: BotStatus::Running,
             run: Some(3),
         }]));
         app
@@ -492,7 +491,7 @@ mod tests {
             id: "r7".into(),
             bot: "developer".into(),
             channel: "all".into(),
-            status: "interrupted".into(),
+            status: RunStatus::Interrupted,
             wait_reason: None,
             authorization: "you_confirmed".into(),
             mode: "interactive".into(),

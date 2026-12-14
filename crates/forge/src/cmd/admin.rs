@@ -4,8 +4,8 @@ use crate::launch;
 use clap::Subcommand;
 use forge::{Client, ClientError};
 use forge_proto::{
-    Check, DaemonStatus, FactorySummary, InitParams, PathParams, RestartParams, SecretInfo,
-    SecretNameParams, SecretSetParams, ValidateResult, code, method, paths,
+    Check, CheckStatus, DaemonStatus, FactorySummary, InitParams, PathParams, RestartParams,
+    SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method, paths,
 };
 use std::path::Path;
 
@@ -80,14 +80,8 @@ pub async fn doctor(client: &Client) -> anyhow::Result<()> {
     let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
     let mut failed = false;
     for c in &checks {
-        let glyph = match c.status.as_str() {
-            "ok" => "✓",
-            "warn" => "!",
-            _ => {
-                failed = true;
-                "×"
-            }
-        };
+        failed |= c.status == CheckStatus::Fail;
+        let glyph = forge::glyphs::check(c.status);
         println!("{glyph} {:<22} {}", c.name, c.detail);
     }
     if failed {

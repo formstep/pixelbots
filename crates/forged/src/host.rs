@@ -10,7 +10,7 @@ use crate::runs::{self, RunControl, StopKind};
 use forge_core::chat::bot_chat;
 use forge_core::config::{Factory, Issue, load_factory};
 use forge_core::run::RunStatus;
-use forge_proto::{FactorySummary, RunDelta};
+use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
 use serde_json::json;
@@ -240,7 +240,7 @@ impl FactoryHost {
                 id: self.id.clone(),
                 name: l.factory.forge.factory.name.clone(),
                 path,
-                state: "ok".into(),
+                state: FactoryState::Ok,
                 problem: None,
                 bots: count(l.factory.bots.len()),
                 channels: count(l.factory.channels.len()),
@@ -249,7 +249,7 @@ impl FactoryHost {
                 id: self.id.clone(),
                 name: self.id.clone(),
                 path,
-                state: "degraded".into(),
+                state: FactoryState::Degraded,
                 problem: Some(why.clone()),
                 bots: 0,
                 channels: 0,

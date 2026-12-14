@@ -5,7 +5,7 @@
 use forge::text::clean;
 use forge_proto::{
     BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PlannedRun, PostPreview, RunDelta,
-    RunSummary,
+    RunStatus, RunSummary,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -232,11 +232,7 @@ impl App {
             }
             Msg::Doctor(checks) => {
                 for c in checks {
-                    let glyph = match c.status.as_str() {
-                        "ok" => "✓",
-                        "warn" => "!",
-                        _ => "×",
-                    };
+                    let glyph = forge::glyphs::check(c.status);
                     self.note(&format!("{glyph} {} · {}", c.name, c.detail));
                 }
                 Vec::new()
@@ -366,7 +362,7 @@ impl App {
     pub fn waiting(&self) -> usize {
         self.runs
             .iter()
-            .filter(|r| r.status == "interrupted")
+            .filter(|r| r.status == RunStatus::Interrupted)
             .count()
     }
 }

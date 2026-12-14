@@ -4,6 +4,7 @@
 //! daemon through it too, so they use the same path people do.
 
 pub mod client;
+pub mod glyphs;
 pub mod text;
 
 pub use client::{Client, ClientError};

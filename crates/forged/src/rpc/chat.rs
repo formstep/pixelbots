@@ -12,8 +12,8 @@ use forge_core::chat::{bot_chat, bot_of_chat, mentions};
 use forge_core::config::Factory;
 use forge_core::run::RunStatus;
 use forge_proto::{
-    BotInfo, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, PlannedRun, PostParams,
-    PostPreview, PostResult, code,
+    BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, PlannedRun,
+    PostParams, PostPreview, PostResult, code,
 };
 use forge_store::messages::{self, NewMessage};
 use std::sync::Arc;
@@ -161,11 +161,22 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
                 avatar: b.config.bot.avatar.clone(),
-                status: current.map_or("idle", |r| r.status.as_str()).to_string(),
+                status: bot_status(current.map(|r| r.status)),
                 run: current.and_then(|r| u64::try_from(r.number).ok()),
             }
         })
         .collect())
+}
+
+/// What a bot shows, from the status of its newest open run.
+fn bot_status(run: Option<RunStatus>) -> BotStatus {
+    match run {
+        Some(RunStatus::Queued) => BotStatus::Queued,
+        Some(RunStatus::Running) => BotStatus::Running,
+        Some(RunStatus::Waiting) => BotStatus::Waiting,
+        Some(RunStatus::Interrupted) => BotStatus::Interrupted,
+        _ => BotStatus::Idle,
+    }
 }
 
 fn loaded(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<crate::host::Loaded>, Failure> {

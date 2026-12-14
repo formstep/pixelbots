@@ -3,6 +3,7 @@
 //! The footer shows exactly the keys handled here, from [`hints`].
 
 use super::app::{App, Effect, Focus, Screen};
+use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -171,10 +172,10 @@ impl App {
     fn stop_run(&mut self) -> Vec<Effect> {
         let run = match self.screen {
             Screen::Runs => self.runs.get(self.run_cursor),
-            Screen::Chat => self.runs.iter().find(|r| {
-                r.channel == self.current
-                    && matches!(r.status.as_str(), "running" | "queued" | "waiting")
-            }),
+            Screen::Chat => self
+                .runs
+                .iter()
+                .find(|r| r.channel == self.current && r.status.is_active()),
         };
         run.map(|r| Effect::Cancel(r.number)).into_iter().collect()
     }
@@ -184,7 +185,7 @@ impl App {
         let run = self
             .runs
             .iter()
-            .find(|r| r.channel == self.current && r.status == "interrupted");
+            .find(|r| r.channel == self.current && r.status == RunStatus::Interrupted);
         if let Some(r) = run {
             return vec![Effect::Resume(r.number)];
         }
@@ -224,7 +225,7 @@ pub fn hints(app: &App) -> &'static str {
 mod tests {
     use super::*;
     use crate::tui::app::Msg;
-    use forge_proto::{BotInfo, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
 
     fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
         app.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -249,7 +250,7 @@ mod tests {
                 name: (*id).into(),
                 description: String::new(),
                 avatar: String::new(),
-                status: "idle".into(),
+                status: BotStatus::Idle,
                 run: None,
             })
             .collect();
@@ -257,13 +258,13 @@ mod tests {
         app
     }
 
-    fn run(number: u64, channel: &str, status: &str) -> RunSummary {
+    fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         RunSummary {
             number,
             id: format!("r{number}"),
             bot: "developer".into(),
             channel: channel.into(),
-            status: status.into(),
+            status,
             wait_reason: None,
             authorization: "you_confirmed".into(),
             mode: "interactive".into(),
@@ -381,8 +382,8 @@ mod tests {
     fn r_resumes_the_interrupted_run_in_this_channel() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![
-            run(3, "@developer", "interrupted"),
-            run(2, "all", "interrupted"),
+            run(3, "@developer", RunStatus::Interrupted),
+            run(2, "all", RunStatus::Interrupted),
         ]));
         press(&mut app, KeyCode::Esc);
         assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::Resume(2)]);
@@ -391,7 +392,7 @@ mod tests {
     #[test]
     fn ctrl_c_stops_the_live_run_here() {
         let mut app = App::default();
-        app.update(Msg::Runs(vec![run(4, "all", "running")]));
+        app.update(Msg::Runs(vec![run(4, "all", RunStatus::Running)]));
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Cancel(4)]);
     }
 

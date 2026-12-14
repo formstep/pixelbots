@@ -161,6 +161,47 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
     }
 }
 
+/// The wire form of a run's status. Exhaustive, so a new domain state can't
+/// reach the wire unmapped.
+pub fn run_status(s: forge_core::run::RunStatus) -> forge_proto::RunStatus {
+    use forge_core::run::RunStatus as D;
+    use forge_proto::RunStatus as W;
+    match s {
+        D::Proposed => W::Proposed,
+        D::Queued => W::Queued,
+        D::Running => W::Running,
+        D::Waiting => W::Waiting,
+        D::Completed => W::Completed,
+        D::Failed => W::Failed,
+        D::Cancelled => W::Cancelled,
+        D::Rejected => W::Rejected,
+        D::Suspended => W::Suspended,
+        D::Interrupted => W::Interrupted,
+    }
+}
+
+fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
+    use forge_core::run::WaitReason as D;
+    use forge_proto::WaitReason as W;
+    match w {
+        D::Permission => W::Permission,
+        D::Gate => W::Gate,
+        D::Budget => W::Budget,
+        D::Provider => W::Provider,
+    }
+}
+
+pub fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
+    use forge_core::run::StepStatus as D;
+    use forge_proto::StepStatus as W;
+    match s {
+        D::Started => W::Started,
+        D::Finished => W::Finished,
+        D::Unknown => W::Unknown,
+        D::Failed => W::Failed,
+    }
+}
+
 fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
     let positive = |n: i64| u64::try_from(n).unwrap_or_default();
     forge_proto::RunSummary {
@@ -168,8 +209,8 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         id: r.id.clone(),
         bot: r.bot.clone(),
         channel: r.channel.clone(),
-        status: r.status.as_str().into(),
-        wait_reason: r.wait_reason.map(|w| w.as_str().into()),
+        status: run_status(r.status),
+        wait_reason: r.wait_reason.map(wait_reason),
         authorization: r.authorization.as_str().into(),
         mode: r.mode.as_str().into(),
         created_at_ms: r.created_at_ms,

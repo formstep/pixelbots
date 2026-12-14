@@ -31,7 +31,7 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
             .map(|s| StepInfo {
                 n: u32::try_from(s.n).unwrap_or_default(),
                 kind: s.kind,
-                status: s.status.as_str().into(),
+                status: super::step_status(s.status),
                 started_at_ms: s.started_at_ms,
                 finished_at_ms: s.finished_at_ms,
                 summary: s.summary.or(s.output),
