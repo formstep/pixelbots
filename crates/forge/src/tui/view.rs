@@ -4,7 +4,6 @@
 use super::app::{App, Author, Connection, Entry, Focus, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
-use chrono::TimeZone;
 use forge_proto::{BotInfo, BotStatus, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -297,10 +296,12 @@ fn avatar_of(app: &App, bot: &str) -> String {
 }
 
 fn clock(ts_ms: i64) -> String {
-    chrono::Local
-        .timestamp_millis_opt(ts_ms)
-        .single()
-        .map(|t| t.format("%H:%M").to_string())
+    jiff::Timestamp::from_millisecond(ts_ms)
+        .map(|t| {
+            t.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%H:%M")
+                .to_string()
+        })
         .unwrap_or_default()
 }
 

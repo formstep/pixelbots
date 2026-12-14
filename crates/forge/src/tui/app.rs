@@ -324,7 +324,7 @@ impl App {
                 author: "forge".into(),
                 kind: Author::Local,
                 text: text.to_string(),
-                ts_ms: chrono::Utc::now().timestamp_millis(),
+                ts_ms: jiff::Timestamp::now().as_millisecond(),
             });
     }
 

@@ -5,8 +5,9 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# Edition 2024 with let-chains. Raise only when a feature is worth it (M-MSRV).
-rust-version = "1.88"
+# Edition 2024 with let-chains; 1.89 for rusqlite 0.41, which bundles a SQLite
+# without RUSTSEC-2026-0459. Raise only when a feature is worth it (M-MSRV).
+rust-version = "1.89"
 publish = false
 
 # Every dependency is declared here once; crates opt into the features they need
@@ -22,13 +23,13 @@ forge-testkit = { path = "crates/forge-testkit" }
 
 anyhow = "1"
 async-trait = "0.1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive", "env"] }
+jiff = "0.2"
 nix = { version = "0.30", default-features = false }
 ratatui = "0.30"
 reqwest = { version = "0.12", default-features = false }
 rpassword = "7"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 security-framework = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

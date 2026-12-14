@@ -8,9 +8,9 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
 clap.workspace = true
 forge-proto.workspace = true
+jiff.workspace = true
 nix = { workspace = true, features = ["user"] }
 ratatui.workspace = true
 rpassword.workspace = true
