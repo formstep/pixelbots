@@ -38,8 +38,8 @@ Each milestone ends with its *usable when* scenario, written as a test.
 Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 
 
-- [ ] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
-  provider scripts tool calls (§12, §18)
+- [x] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
+  provider scripts tool calls (§12, §18) (855b61d)
 - [ ] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
   step with side-effect flag and idempotency key; unknown steps reported to the model on resume
   (§7.4, §16.4)
@@ -155,6 +155,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - `forge doctor` checks: small `ok`/`warn`/`fail` constructors instead of `check(.., status, ..)`
   (M0-verify review).
 - Reap stale command process groups at startup, matching pid and start time (spec §14.1).
+- Cost per run: a price table per provider and model to fill `cost_micros` (spec §7.6, §12).
+- Replay provider and `forge run replay <run>` (spec §12, §18).
 
 ## Needs you
 
