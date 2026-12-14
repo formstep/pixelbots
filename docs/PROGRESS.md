@@ -23,7 +23,8 @@ Each milestone ends with its *usable when* scenario, written as a test.
 - [x] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
   one daemon): seen on macOS, both windows showed the same partial and final text;
   repeatable with `scripts/two_windows.sh` (3818752)
-- [ ] Typed run and bot statuses in `forge-proto` (enums instead of strings)
+- [x] Typed run and bot statuses in `forge-proto` (enums instead of strings); also step,
+  wait-reason, check and factory states (d5f5346)
 - [ ] `cargo deny check` and the MSRV check (`cargo +1.88 check --workspace --locked`) pass,
   or `deny.toml` / `rust-version` are corrected
 - [ ] Remove the empty `examples/` folder and `target/forge-import.tar.gz`
