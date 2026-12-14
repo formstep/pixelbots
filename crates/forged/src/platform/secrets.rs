@@ -24,6 +24,10 @@ pub enum Source {
         expect(dead_code, reason = "the Keychain store exists only on macOS")
     )]
     Keychain,
+    #[cfg_attr(
+        target_os = "macos",
+        expect(dead_code, reason = "the file store exists only off macOS")
+    )]
     File,
     Env,
 }
