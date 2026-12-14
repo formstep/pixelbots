@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forge: board</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0C0E}
+a{color:#8E929B;text-decoration:none}a:hover{color:#D9DBE0}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;display:flex;flex-direction:column;background:#101114;color:#D9DBE0;font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:13px;line-height:20px;border:1px solid #24272D;border-radius:8px;overflow:hidden">
+<header style="height:44px;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:28px;padding:0 24px;border-bottom:1px solid #24272D">
+<span style="font-weight:600">forge</span>
+<nav aria-label="Screens" style="display:flex;gap:22px">
+<a href="Main.html">chat</a>
+<a href="Board.html" aria-current="page" style="color:#D9DBE0;text-decoration:underline;text-decoration-color:#D9A55B;text-decoration-thickness:2px;text-underline-offset:7px">board</a>
+<a href="Files.html">files</a>
+<a href="Git.html">git</a>
+<a href="Runs.html">runs</a>
+</nav>
+<span style="flex:1"></span>
+<a href="Waiting.html" style="color:#D9DBE0"><span style="color:#D9A55B">◆ 4</span> waiting</a>
+<span style="color:#8E929B">acme-software / acme-shop</span>
+</header>
+<main style="flex:1;min-height:0;display:flex;flex-direction:column;padding:16px 24px 20px;gap:16px">
+<div><span style="font-weight:600">acme-shop</span> <span style="color:#8E929B">· 17 cards</span></div>
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:24px">
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="height:40px;display:flex;flex-direction:column"><span style="color:#D9DBE0">backlog <span style="color:#8E929B">2</span></span></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column"><div><span style="color:#8E929B">#64</span> Rotate JWT signing keys</div><div style="color:#8E929B">you</div></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column"><div><span style="color:#8E929B">#65</span> Audit session cookies</div><div style="color:#8E929B">unassigned</div></div></div>
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="height:40px;display:flex;flex-direction:column"><span style="color:#D9DBE0">ready <span style="color:#8E929B">1</span></span><span style="color:#8E929B">starts the assigned bot</span></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column"><div><span style="color:#8E929B">#63</span> Document the CSV columns</div><div style="color:#8E929B">developer</div><div style="color:#8E929B">waits for #61</div></div></div>
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="height:40px;display:flex;flex-direction:column"><span style="color:#D9DBE0">in progress <span style="color:#8E929B">2</span></span></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column;background:#1B1D22;border-radius:4px"><div><span style="color:#D9A55B">›</span> <span style="color:#8E929B">#61</span> Export endpoint GET /orders.csv</div><div style="color:#8E929B">developer · build-feature</div><div style="color:#8E929B"><span style="color:#86C79A">●</span> run #152</div></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column"><div><span style="color:#8E929B">#62</span> Export button on the orders page</div><div style="color:#8E929B">designer, then developer</div><div style="color:#8E929B"><span style="color:#D9A55B">◆</span> waiting for your OK on the mock</div></div></div>
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="height:40px;display:flex;flex-direction:column"><span style="color:#D9DBE0">review <span style="color:#8E929B">0</span></span></div><div style="color:#8E929B;padding:6px 0">nothing in review</div></div>
+<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div style="height:40px;display:flex;flex-direction:column"><span style="color:#D9DBE0">done <span style="color:#8E929B">12</span></span></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column;color:#8E929B"><div>INC-7 Orders for deleted Customers</div><div style="color:#8E929B">incident · healed 08:24</div></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column;color:#8E929B"><div>#58 Paginate GET /orders</div></div><div style="padding:6px 10px;margin:0 -10px;display:flex;flex-direction:column;color:#8E929B"><div>#57 Order status on the orders page</div></div><div style="color:#8E929B">9 more</div></div>
+</div>
+<section aria-label="Card #61" style="flex:none;border-top:1px solid #24272D;margin:0 -24px;padding:16px 24px 0;display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:16px"><span style="grid-column:1 / -1;font-weight:600;margin-bottom:4px">#61 Export endpoint GET /orders.csv</span><span style="color:#8E929B">spec</span><span><a href="Files.html" style="color:#D9DBE0">CSV export for orders</a> <span style="color:#8E929B">· files › knowledge › specs</span></span><span style="color:#8E929B">run</span><span><a href="Runs.html" style="color:#D9DBE0">run #152</a> <span style="color:#8E929B">· developer · build-feature · started 10:20 · branch forge/build-feature-61</span></span><span style="color:#8E929B">then</span><span>#63 starts when #61 is done</span></section>
+</main>
+<footer style="height:36px;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:24px;padding:0 24px;border-top:1px solid #24272D;color:#8E929B">
+<span><span style="color:#D9DBE0">←/→</span> column</span>
+<span><span style="color:#D9DBE0">↑/↓</span> card</span>
+<span><span style="color:#D9DBE0">⏎</span> open</span>
+<span><span style="color:#D9DBE0">o</span> open run</span>
+<span><span style="color:#D9DBE0">a</span> add card</span>
+<span><span style="color:#D9DBE0">e</span> edit</span>
+<span><span style="color:#D9DBE0">/</span> commands</span>
+<span style="flex:1"></span>
+<span><span style="color:#86C79A">●</span> forged · 1 running</span>
+</footer>
+</div>
+</x-dc>
+
+</body>
+</html>

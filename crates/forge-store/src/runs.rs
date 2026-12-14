@@ -1,0 +1,360 @@
+//! Runs and their life cycle (spec §7.2). Every status change is checked
+//! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
+
+use crate::{Result, StoreError, Tx, counters, steps};
+use forge_core::authz::Authorization;
+use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Run {
+    pub id: String,
+    pub number: i64,
+    pub bot: String,
+    pub channel: String,
+    pub status: RunStatus,
+    pub wait_reason: Option<WaitReason>,
+    pub authorization: Authorization,
+    pub mode: RunMode,
+    pub workspace: WorkspaceKind,
+    pub root_id: String,
+    pub parent_id: Option<String>,
+    pub depth: i64,
+    pub tainted: bool,
+    pub trigger_message: Option<String>,
+    pub config_snapshot: String,
+    pub budget_tokens: i64,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    pub error: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
+}
+
+/// Everything needed to create a run; it starts `queued`.
+#[derive(Debug, Clone, Copy)]
+pub struct NewRun<'a> {
+    pub id: &'a str,
+    pub bot: &'a str,
+    pub channel: &'a str,
+    pub authorization: Authorization,
+    pub mode: RunMode,
+    pub workspace: WorkspaceKind,
+    pub parent: Option<&'a Run>,
+    pub trigger_message: Option<&'a str>,
+    pub config_snapshot: &'a str,
+    pub budget_tokens: i64,
+}
+
+const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
+    workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
+    budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at";
+
+fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    f(value).ok_or_else(|| crate::unknown(what, value))
+}
+
+fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
+    let status: String = r.get(4)?;
+    let wait: Option<String> = r.get(5)?;
+    let authorization: String = r.get(6)?;
+    let mode: String = r.get(7)?;
+    let workspace: String = r.get(8)?;
+    Ok(Run {
+        id: r.get(0)?,
+        number: r.get(1)?,
+        bot: r.get(2)?,
+        channel: r.get(3)?,
+        status: parse("run status", &status, RunStatus::parse)?,
+        wait_reason: wait
+            .map(|w| parse("wait reason", &w, WaitReason::parse))
+            .transpose()?,
+        authorization: parse("authorization", &authorization, Authorization::parse)?,
+        mode: parse("run mode", &mode, RunMode::parse)?,
+        workspace: parse("workspace", &workspace, WorkspaceKind::parse)?,
+        root_id: r.get(9)?,
+        parent_id: r.get(10)?,
+        depth: r.get(11)?,
+        tainted: r.get(12)?,
+        trigger_message: r.get(13)?,
+        config_snapshot: r.get(14)?,
+        budget_tokens: r.get(15)?,
+        tokens_in: r.get(16)?,
+        tokens_out: r.get(17)?,
+        error: r.get(18)?,
+        created_at_ms: r.get(19)?,
+        updated_at_ms: r.get(20)?,
+        finished_at_ms: r.get(21)?,
+    })
+}
+
+/// The data every `run.*` event carries.
+fn event_data(run: &Run) -> Value {
+    json!({
+        "run": run.number,
+        "id": run.id,
+        "bot": run.bot,
+        "channel": run.channel,
+        "status": run.status.as_str(),
+        "wait_reason": run.wait_reason.map(WaitReason::as_str),
+        "authorization": run.authorization.as_str(),
+        "error": run.error,
+    })
+}
+
+fn subject(run: &Run) -> String {
+    format!("run:{}", run.number)
+}
+
+fn must_get(conn: &Connection, id: &str) -> Result<Run> {
+    get(conn, id)?.ok_or_else(|| StoreError::NotFound(format!("there's no run {id}")))
+}
+
+/// Create a run in `queued` with the next run number.
+pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
+    let number = counters::next(tx, "run")?;
+    let (root_id, parent_id, depth) = match new.parent {
+        Some(p) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
+        None => (new.id.to_string(), None, 0),
+    };
+    tx.conn().execute(
+        &format!(
+            "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL)"
+        ),
+        params![
+            new.id,
+            number,
+            new.bot,
+            new.channel,
+            RunStatus::Queued.as_str(),
+            new.authorization.as_str(),
+            new.mode.as_str(),
+            new.workspace.as_str(),
+            root_id,
+            parent_id,
+            depth,
+            new.trigger_message,
+            new.config_snapshot,
+            new.budget_tokens,
+            tx.now_ms()
+        ],
+    )?;
+    let run = must_get(tx.conn(), new.id)?;
+    tx.event("run.queued", &subject(&run), event_data(&run))?;
+    Ok(run)
+}
+
+pub fn get(conn: &Connection, id: &str) -> Result<Option<Run>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM runs WHERE id = ?1"),
+            [id],
+            from_row,
+        )
+        .optional()?)
+}
+
+pub fn by_number(conn: &Connection, number: i64) -> Result<Option<Run>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM runs WHERE number = ?1"),
+            [number],
+            from_row,
+        )
+        .optional()?)
+}
+
+/// The newest `limit` runs, newest first.
+pub fn list(conn: &Connection, limit: u32) -> Result<Vec<Run>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs ORDER BY number DESC LIMIT ?1"
+    ))?;
+    let rows = st.query_map([limit], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Runs in any of `statuses`, oldest first.
+pub fn with_status(conn: &Connection, statuses: &[RunStatus]) -> Result<Vec<Run>> {
+    let wanted: Vec<&str> = statuses.iter().map(|s| s.as_str()).collect();
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs WHERE status IN (SELECT value FROM json_each(?1)) ORDER BY number"
+    ))?;
+    let rows = st.query_map(
+        [serde_json::to_string(&wanted).unwrap_or_default()],
+        from_row,
+    )?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Move a run to `to` if its current status allows it.
+pub fn set_status(
+    tx: &mut Tx<'_>,
+    id: &str,
+    to: RunStatus,
+    wait_reason: Option<WaitReason>,
+    error: Option<&str>,
+) -> Result<Run> {
+    let run = must_get(tx.conn(), id)?;
+    if !run.status.can_transition_to(to) {
+        return Err(StoreError::Conflict(format!(
+            "run #{} is {} and can't become {to}",
+            run.number, run.status
+        )));
+    }
+    let now = tx.now_ms();
+    tx.conn().execute(
+        "UPDATE runs SET status = ?2, wait_reason = ?3, error = ?4, updated_at = ?5,
+             finished_at = COALESCE(?6, finished_at)
+         WHERE id = ?1",
+        params![
+            id,
+            to.as_str(),
+            wait_reason.map(WaitReason::as_str),
+            error,
+            now,
+            to.is_terminal().then_some(now)
+        ],
+    )?;
+    let run = must_get(tx.conn(), id)?;
+    tx.event(&format!("run.{to}"), &subject(&run), event_data(&run))?;
+    Ok(run)
+}
+
+pub fn add_usage(tx: &mut Tx<'_>, id: &str, tokens_in: i64, tokens_out: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE runs SET tokens_in = tokens_in + ?2, tokens_out = tokens_out + ?3 WHERE id = ?1",
+        params![id, tokens_in, tokens_out],
+    )?;
+    Ok(())
+}
+
+/// After an unclean stop: every run that was running or waiting becomes
+/// `interrupted`, and its unfinished steps `unknown`. Nothing is retried.
+pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
+    let stuck = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?;
+    let mut recovered = Vec::with_capacity(stuck.len());
+    for run in stuck {
+        let unknown_steps = steps::mark_unknown(tx, &run.id)?;
+        tx.conn().execute(
+            "UPDATE runs SET status = 'interrupted', wait_reason = NULL, updated_at = ?2 WHERE id = ?1",
+            params![run.id, tx.now_ms()],
+        )?;
+        let run = must_get(tx.conn(), &run.id)?;
+        let mut data = event_data(&run);
+        data["unknown_steps"] = json!(unknown_steps);
+        tx.event("run.interrupted", &subject(&run), data)?;
+        recovered.push(run);
+    }
+    Ok(recovered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::steps::NewStep;
+    use crate::testing::store;
+    use forge_core::run::StepStatus;
+
+    fn new_run(id: &str) -> NewRun<'_> {
+        NewRun {
+            id,
+            bot: "developer",
+            channel: "all",
+            authorization: Authorization::YouConfirmed,
+            mode: RunMode::Interactive,
+            workspace: WorkspaceKind::None,
+            parent: None,
+            trigger_message: None,
+            config_snapshot: "snap",
+            budget_tokens: 1000,
+        }
+    }
+
+    fn model_turn(run_id: &str) -> NewStep<'_> {
+        NewStep {
+            run_id,
+            kind: "model_turn",
+            side_effect: false,
+            idempotency_key: None,
+            summary: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_are_numbered_and_announce_themselves() {
+        let (_dir, store) = store().await;
+        let (a, _) = store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        let (b, events) = store.write(6, |tx| insert(tx, new_run("b"))).await.unwrap();
+        assert_eq!((a.number, b.number), (1, 2));
+        assert_eq!(
+            (events[0].kind.as_str(), events[0].subject.as_str()),
+            ("run.queued", "run:2")
+        );
+    }
+
+    #[tokio::test]
+    async fn status_changes_follow_the_state_machine() {
+        let (_dir, store) = store().await;
+        store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        store
+            .write(7, |tx| set_status(tx, "a", RunStatus::Running, None, None))
+            .await
+            .unwrap();
+        let (done, _) = store
+            .write(8, |tx| {
+                set_status(tx, "a", RunStatus::Completed, None, None)
+            })
+            .await
+            .unwrap();
+        assert_eq!(done.finished_at_ms, Some(8));
+
+        let err = store
+            .write(9, |tx| set_status(tx, "a", RunStatus::Queued, None, None))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StoreError::Conflict(_)), "{err}");
+    }
+
+    #[tokio::test]
+    async fn crash_recovery_interrupts_runs_and_marks_steps_unknown() {
+        let (_dir, store) = store().await;
+        store
+            .write(5, |tx| {
+                insert(tx, new_run("a"))?;
+                set_status(tx, "a", RunStatus::Running, None, None)?;
+                let n = steps::start(tx, model_turn("a"))?;
+                steps::finish(tx, "a", n, StepStatus::Finished, Some("ok"))?;
+                steps::start(tx, model_turn("a"))?;
+                insert(tx, new_run("b"))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let (runs, events) = store.write(10, recover_after_crash).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, RunStatus::Interrupted);
+        assert_eq!(events[0].data["unknown_steps"], json!([2]));
+
+        let statuses: Vec<_> = store
+            .read(|c| steps::list(c, "a"))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.status)
+            .collect();
+        assert_eq!(statuses, [StepStatus::Finished, StepStatus::Unknown]);
+        let b = store.read(|c| get(c, "b")).await.unwrap().unwrap();
+        assert_eq!(b.status, RunStatus::Queued, "queued runs aren't touched");
+
+        let (resumed, _) = store
+            .write(11, |tx| set_status(tx, "a", RunStatus::Queued, None, None))
+            .await
+            .unwrap();
+        assert_eq!(resumed.status, RunStatus::Queued);
+    }
+}

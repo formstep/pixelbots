@@ -1,0 +1,505 @@
+//! The TUI's state and how it changes. No terminal, no socket: messages come
+//! in, the state changes, and effects for the runtime to perform come out.
+//! That keeps every behavior testable without a screen or a daemon.
+
+use forge::text::clean;
+use forge_proto::{
+    BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PlannedRun, PostPreview, RunDelta,
+    RunSummary,
+};
+use std::collections::{HashMap, HashSet};
+
+/// Which screen is showing (spec §17.2; the others arrive with their milestones).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Chat,
+    Runs,
+}
+
+/// What the keys act on (spec §17.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    /// Writing in the composer: letters are text.
+    Typing,
+    /// Moving through lists: letters are commands.
+    Browsing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Connection {
+    Connecting,
+    Connected {
+        daemon: String,
+        factory: String,
+    },
+    /// forged went away; the runtime keeps trying.
+    Lost,
+}
+
+/// Something the runtime should do for the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    Post {
+        channel: String,
+        text: String,
+    },
+    /// Ask which runs a message would start, before posting it.
+    Preview {
+        channel: String,
+        text: String,
+    },
+    LoadHistory(String),
+    LoadChannels,
+    LoadBots,
+    LoadRuns,
+    Resume(u64),
+    Cancel(u64),
+    Discard(u64),
+    Doctor,
+    Quit,
+}
+
+/// Something that happened, for the app to take in.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Connected {
+        daemon: String,
+        factory: String,
+    },
+    Disconnected,
+    Event(EventRecord),
+    Delta(RunDelta),
+    History {
+        channel: String,
+        messages: Vec<MessageInfo>,
+    },
+    Channels(Vec<ChannelInfo>),
+    Bots(Vec<BotInfo>),
+    Runs(Vec<RunSummary>),
+    Doctor(Vec<Check>),
+    Preview {
+        text: String,
+        preview: PostPreview,
+    },
+    /// A line from the client itself, shown in the current channel.
+    Note(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Author {
+    You,
+    Bot,
+    Forge,
+    /// Written by this TUI, not stored anywhere.
+    Local,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub id: Option<String>,
+    pub author: String,
+    pub kind: Author,
+    pub text: String,
+    pub ts_ms: i64,
+}
+
+/// A reply being written right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stream {
+    pub run_id: String,
+    pub run: u64,
+    pub bot: String,
+    pub channel: String,
+    pub text: String,
+}
+
+#[derive(Debug, Default)]
+pub struct ChannelLog {
+    pub entries: Vec<Entry>,
+    ids: HashSet<String>,
+    pub loaded: bool,
+}
+
+impl ChannelLog {
+    fn push(&mut self, entry: Entry) {
+        if let Some(id) = &entry.id
+            && !self.ids.insert(id.clone())
+        {
+            return;
+        }
+        self.entries.push(entry);
+    }
+}
+
+#[derive(Debug)]
+pub struct App {
+    pub screen: Screen,
+    pub focus: Focus,
+    pub connection: Connection,
+    /// Shared channels in sidebar order (`all` first).
+    pub channels: Vec<String>,
+    pub bots: Vec<BotInfo>,
+    /// The open channel: a shared one, or `@bot` for a bot chat.
+    pub current: String,
+    /// Highlighted sidebar row while browsing.
+    pub sidebar: usize,
+    pub logs: HashMap<String, ChannelLog>,
+    pub streams: Vec<Stream>,
+    pub runs: Vec<RunSummary>,
+    pub run_cursor: usize,
+    pub composer: String,
+    /// Runs your @mention will start, waiting for a second Enter.
+    pub confirm: Option<Vec<PlannedRun>>,
+    /// Lines scrolled up from the newest message.
+    pub scroll: usize,
+    /// The first key of a two-key command (`g` then a screen letter).
+    pub pending_g: bool,
+    /// Newest event seen; resubscribing starts after it.
+    pub last_seq: i64,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self {
+            screen: Screen::Chat,
+            focus: Focus::Typing,
+            connection: Connection::Connecting,
+            channels: vec!["all".into()],
+            bots: Vec::new(),
+            current: "all".into(),
+            sidebar: 0,
+            logs: HashMap::new(),
+            streams: Vec::new(),
+            runs: Vec::new(),
+            run_cursor: 0,
+            composer: String::new(),
+            confirm: None,
+            scroll: 0,
+            pending_g: false,
+            last_seq: 0,
+        }
+    }
+}
+
+impl App {
+    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        match msg {
+            Msg::Connected { daemon, factory } => {
+                self.connection = Connection::Connected { daemon, factory };
+                // Replies cut off by a restart end with the run's events.
+                self.streams.clear();
+                vec![
+                    Effect::LoadChannels,
+                    Effect::LoadBots,
+                    Effect::LoadRuns,
+                    Effect::LoadHistory(self.current.clone()),
+                ]
+            }
+            Msg::Disconnected => {
+                self.connection = Connection::Lost;
+                Vec::new()
+            }
+            Msg::Event(e) => self.event(e),
+            Msg::Delta(d) => {
+                self.delta(d);
+                Vec::new()
+            }
+            Msg::History { channel, messages } => {
+                let log = self.logs.entry(channel).or_default();
+                log.loaded = true;
+                for m in messages {
+                    log.push(entry(m));
+                }
+                log.entries.sort_by_key(|e| e.ts_ms);
+                Vec::new()
+            }
+            Msg::Channels(list) => {
+                self.channels = list
+                    .into_iter()
+                    .map(|c| c.name)
+                    .filter(|n| !n.starts_with('@'))
+                    .collect();
+                Vec::new()
+            }
+            Msg::Bots(bots) => {
+                self.bots = bots;
+                Vec::new()
+            }
+            Msg::Runs(runs) => {
+                self.runs = runs;
+                self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
+                Vec::new()
+            }
+            Msg::Doctor(checks) => {
+                for c in checks {
+                    let glyph = match c.status.as_str() {
+                        "ok" => "✓",
+                        "warn" => "!",
+                        _ => "×",
+                    };
+                    self.note(&format!("{glyph} {} · {}", c.name, c.detail));
+                }
+                Vec::new()
+            }
+            Msg::Preview { text, preview } => self.previewed(&text, preview),
+            Msg::Note(text) => {
+                self.note(&text);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The daemon said what a message would start: confirm @mentions first,
+    /// send anything else now. Ignored if you edited the text meanwhile.
+    fn previewed(&mut self, text: &str, preview: PostPreview) -> Vec<Effect> {
+        if self.composer.trim() != text {
+            return Vec::new();
+        }
+        if preview.mentioned && !preview.runs.is_empty() {
+            self.confirm = Some(preview.runs);
+            return Vec::new();
+        }
+        self.send()
+    }
+
+    /// Post the composer's text to the open channel.
+    pub fn send(&mut self) -> Vec<Effect> {
+        let text = self.composer.trim().to_string();
+        self.confirm = None;
+        self.composer.clear();
+        self.scroll = 0;
+        vec![Effect::Post {
+            channel: self.current.clone(),
+            text,
+        }]
+    }
+
+    fn event(&mut self, e: EventRecord) -> Vec<Effect> {
+        self.last_seq = self.last_seq.max(e.seq);
+        match e.kind.as_str() {
+            "message.posted" => {
+                if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
+                    if let Some(run) = &m.run_id
+                        && m.author_kind == "bot"
+                    {
+                        self.streams.retain(|s| &s.run_id != run);
+                    }
+                    let channel = m.channel.clone();
+                    self.logs.entry(channel).or_default().push(entry(m));
+                }
+                Vec::new()
+            }
+            "channel.created" | "factory.loaded" => vec![Effect::LoadChannels, Effect::LoadBots],
+            kind if kind.starts_with("run.") => {
+                if kind != "run.queued"
+                    && kind != "run.running"
+                    && let Some(id) = e.data["id"].as_str()
+                {
+                    // Ended or paused: whatever streamed isn't being written anymore.
+                    self.streams.retain(|s| s.run_id != id);
+                }
+                vec![Effect::LoadBots, Effect::LoadRuns]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn delta(&mut self, d: RunDelta) {
+        if let Some(s) = self.streams.iter_mut().find(|s| s.run_id == d.run_id) {
+            s.text.push_str(&clean(&d.text));
+            return;
+        }
+        self.streams.push(Stream {
+            text: clean(&d.text),
+            run_id: d.run_id,
+            run: d.run,
+            bot: d.bot,
+            channel: d.channel,
+        });
+    }
+
+    /// A line from the TUI itself in the open channel.
+    pub fn note(&mut self, text: &str) {
+        self.logs
+            .entry(self.current.clone())
+            .or_default()
+            .push(Entry {
+                id: None,
+                author: "forge".into(),
+                kind: Author::Local,
+                text: text.to_string(),
+                ts_ms: chrono::Utc::now().timestamp_millis(),
+            });
+    }
+
+    /// Open a channel or bot chat, loading its history the first time.
+    pub fn open(&mut self, channel: &str) -> Vec<Effect> {
+        self.current = channel.to_string();
+        self.scroll = 0;
+        self.confirm = None;
+        let loaded = self.logs.get(channel).is_some_and(|l| l.loaded);
+        if loaded {
+            Vec::new()
+        } else {
+            vec![Effect::LoadHistory(channel.to_string())]
+        }
+    }
+
+    /// Sidebar rows: shared channels, then each bot's chat (`@id`).
+    pub fn sidebar_rows(&self) -> Vec<String> {
+        self.channels
+            .iter()
+            .cloned()
+            .chain(self.bots.iter().map(|b| format!("@{}", b.id)))
+            .collect()
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        self.logs.get(&self.current).map_or(&[], |l| &l.entries)
+    }
+
+    pub fn streams_here(&self) -> impl Iterator<Item = &Stream> {
+        self.streams.iter().filter(|s| s.channel == self.current)
+    }
+
+    /// Runs that need you: interrupted ones (spec §17.2, Waiting).
+    pub fn waiting(&self) -> usize {
+        self.runs
+            .iter()
+            .filter(|r| r.status == "interrupted")
+            .count()
+    }
+}
+
+fn entry(m: MessageInfo) -> Entry {
+    let kind = match m.author_kind.as_str() {
+        "you" => Author::You,
+        "forge" => Author::Forge,
+        _ => Author::Bot,
+    };
+    Entry {
+        id: Some(m.id),
+        author: m.author,
+        kind,
+        text: clean(&m.text),
+        ts_ms: m.ts_ms,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use serde_json::json;
+
+    pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
+        MessageInfo {
+            seq,
+            id: format!("m{seq}"),
+            channel: channel.into(),
+            author: author.into(),
+            author_kind: kind.into(),
+            text: text.into(),
+            ts_ms: seq,
+            run_id: (kind == "bot").then(|| "run-1".to_string()),
+        }
+    }
+
+    pub fn posted(seq: i64, m: &MessageInfo) -> Msg {
+        Msg::Event(EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: seq,
+            kind: "message.posted".into(),
+            subject: format!("channel:{}", m.channel),
+            data: serde_json::to_value(m).unwrap(),
+        })
+    }
+
+    pub fn delta(text: &str) -> Msg {
+        Msg::Delta(RunDelta {
+            factory: "acme".into(),
+            run: 1,
+            run_id: "run-1".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            text: text.into(),
+        })
+    }
+
+    #[test]
+    fn connecting_loads_everything_and_drops_stale_streams() {
+        let mut app = App::default();
+        app.update(delta("half a"));
+        let effects = app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        assert!(app.streams.is_empty());
+        assert_eq!(
+            effects,
+            [
+                Effect::LoadChannels,
+                Effect::LoadBots,
+                Effect::LoadRuns,
+                Effect::LoadHistory("all".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_streamed_reply_becomes_its_message() {
+        let mut app = App::default();
+        app.update(delta("Hel"));
+        app.update(delta("lo\u{1b}[2J"));
+        assert_eq!(app.streams[0].text, "Hello", "escape sequences are removed");
+
+        let reply = message(2, "all", "developer", "bot", "Hello");
+        app.update(posted(5, &reply));
+        assert!(app.streams.is_empty());
+        assert_eq!(app.entries()[0].text, "Hello");
+        assert_eq!(app.last_seq, 5);
+    }
+
+    #[test]
+    fn history_and_events_never_show_a_message_twice() {
+        let mut app = App::default();
+        let m = message(1, "all", "you", "you", "hi");
+        app.update(posted(1, &m));
+        app.update(Msg::History {
+            channel: "all".into(),
+            messages: vec![m],
+        });
+        assert_eq!(app.entries().len(), 1);
+    }
+
+    #[test]
+    fn run_events_refresh_bots_and_runs_and_end_streams() {
+        let mut app = App::default();
+        app.update(delta("partial"));
+        let effects = app.update(Msg::Event(EventRecord {
+            seq: 9,
+            factory: "acme".into(),
+            ts_ms: 9,
+            kind: "run.interrupted".into(),
+            subject: "run:1".into(),
+            data: json!({"run": 1, "id": "run-1"}),
+        }));
+        assert_eq!(effects, [Effect::LoadBots, Effect::LoadRuns]);
+        assert!(app.streams.is_empty());
+    }
+
+    #[test]
+    fn opening_a_channel_loads_its_history_once() {
+        let mut app = App::default();
+        assert_eq!(
+            app.open("@developer"),
+            [Effect::LoadHistory("@developer".into())]
+        );
+        app.update(Msg::History {
+            channel: "@developer".into(),
+            messages: Vec::new(),
+        });
+        app.open("all");
+        assert!(app.open("@developer").is_empty());
+    }
+}

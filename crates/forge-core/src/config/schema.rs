@@ -1,0 +1,262 @@
+//! The files of a factory repository, exactly as written on disk (spec §4).
+//!
+//! These types only describe shapes; cross-file rules (a channel's default
+//! bot exists, a skill folder exists) are checked in `load`. Unknown keys are
+//! errors everywhere.
+
+use crate::ids::Slug;
+use crate::permissions::Mode;
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------- forge.toml
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeToml {
+    pub factory: FactorySection,
+    #[serde(default)]
+    pub defaults: Defaults,
+    #[serde(default)]
+    pub budgets: Budgets,
+    #[serde(default)]
+    pub chat: ChatSection,
+    #[serde(default)]
+    pub automations: AutomationsSection,
+    #[serde(default)]
+    pub auto_merge: AutoMerge,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactorySection {
+    pub id: Slug,
+    pub name: String,
+    pub schema_version: u32,
+    #[serde(default)]
+    pub minimum_forge_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Defaults {
+    pub provider: String,
+    pub model: String,
+    pub temperature: f32,
+}
+
+impl Default for Defaults {
+    fn default() -> Self {
+        Self {
+            provider: "xai".into(),
+            model: "grok".into(),
+            temperature: 0.2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Budgets {
+    pub max_concurrent_runs: u32,
+    pub run_tokens: u64,
+    pub run_tool_calls: u32,
+    /// For example `"45m"`, `"90s"`, `"2h"`.
+    pub run_wall_time: String,
+    pub daily_tokens: u64,
+}
+
+impl Default for Budgets {
+    fn default() -> Self {
+        Self {
+            max_concurrent_runs: 4,
+            run_tokens: 400_000,
+            run_tool_calls: 150,
+            run_wall_time: "45m".into(),
+            daily_tokens: 3_000_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ChatSection {
+    /// Answers `#all` messages without an @mention.
+    pub default_bot: Option<Slug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AutomationsSection {
+    /// The one daemon that runs automations and workflows (spec §9.1).
+    pub host: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AutoMerge {
+    pub enabled: bool,
+    pub after_human_merges: u32,
+    pub max_files: u32,
+    pub max_lines: u32,
+    pub max_per_day: u32,
+    pub never_paths: Vec<String>,
+}
+
+impl Default for AutoMerge {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            after_human_merges: 3,
+            max_files: 5,
+            max_lines: 200,
+            max_per_day: 1,
+            never_paths: Vec::new(),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ bot.toml
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BotToml {
+    pub bot: BotSection,
+    #[serde(default)]
+    pub model: ModelSection,
+    #[serde(default)]
+    pub context: ContextSection,
+    #[serde(default)]
+    pub setup: Option<SetupSection>,
+    #[serde(default)]
+    pub permissions: PermissionsSection,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BotSection {
+    pub id: Slug,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub avatar: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ModelSection {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub temperature: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ContextSection {
+    pub system_prompt: String,
+    pub skills: Vec<Slug>,
+    /// Opt-in shared knowledge, e.g. `["glossary"]`.
+    pub knowledge: Vec<String>,
+}
+
+impl Default for ContextSection {
+    fn default() -> Self {
+        Self {
+            system_prompt: "system.md".into(),
+            skills: Vec::new(),
+            knowledge: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupSection {
+    pub skill: Slug,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sandbox {
+    #[default]
+    Automated,
+    Always,
+    Never,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PermissionsSection {
+    /// Environment variables passed to commands; nothing else is inherited.
+    pub env: Vec<String>,
+    pub sandbox: Sandbox,
+    pub commands: Vec<CommandRuleToml>,
+    pub mcp: Vec<McpRuleToml>,
+    pub files: FilePerms,
+    pub git: GitPerms,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandRuleToml {
+    pub rule: String,
+    pub mode: Mode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpRuleToml {
+    pub server: Slug,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    pub mode: Mode,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FilePerms {
+    pub read: Mode,
+    pub write: Mode,
+    pub delete: Mode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GitPerms {
+    pub read: Mode,
+    pub write: Mode,
+    pub push: Mode,
+    /// Git hooks are off for bots unless turned on here.
+    pub hooks: Mode,
+}
+
+impl Default for GitPerms {
+    fn default() -> Self {
+        Self {
+            read: Mode::Ask,
+            write: Mode::Ask,
+            push: Mode::Ask,
+            hooks: Mode::Never,
+        }
+    }
+}
+
+// ------------------------------------------------------------- channels.toml
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelsToml {
+    #[serde(default, rename = "channel")]
+    pub channels: Vec<ChannelToml>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelToml {
+    pub name: Slug,
+    /// Empty means every bot.
+    #[serde(default)]
+    pub members: Vec<Slug>,
+    #[serde(default)]
+    pub default_bot: Option<Slug>,
+}

@@ -1,0 +1,332 @@
+//! One factory inside the daemon: its store, its current config, its live
+//! runs, and the channels subscribers listen on.
+//!
+//! The host doesn't drive runs (that's `runs`) or speak the protocol (that's
+//! `rpc`); it owns the state they share.
+
+use crate::daemon::Daemon;
+use crate::platform::lock::create_private_dir;
+use crate::runs::{self, RunControl, StopKind};
+use forge_core::chat::bot_chat;
+use forge_core::config::{Factory, Issue, load_factory};
+use forge_core::run::RunStatus;
+use forge_proto::{FactorySummary, RunDelta};
+use forge_store::messages::NewMessage;
+use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+use tokio::sync::{Semaphore, broadcast, watch};
+
+/// A validated config and the id of its stored snapshot.
+#[derive(Debug)]
+pub struct Loaded {
+    pub factory: Factory,
+    pub snapshot: String,
+}
+
+#[derive(Debug)]
+enum Config {
+    Ready(Arc<Loaded>),
+    /// Why the factory can't be used right now.
+    Degraded(String),
+}
+
+#[derive(Debug)]
+pub struct FactoryHost {
+    pub id: String,
+    pub path: PathBuf,
+    pub store: Store,
+    config: RwLock<Config>,
+    /// The newest stored event. Subscribers wake on a change and read the log,
+    /// so they never miss or reorder events.
+    pub seq: watch::Sender<i64>,
+    /// Streaming model output. Not stored; late subscribers miss old deltas.
+    pub deltas: broadcast::Sender<RunDelta>,
+    active: Mutex<HashMap<String, Arc<RunControl>>>,
+    /// Runs at once for this factory (`budgets.max_concurrent_runs`).
+    pub slots: Arc<Semaphore>,
+}
+
+impl FactoryHost {
+    /// Open the factory's store and load its config. A config that doesn't
+    /// validate leaves the factory degraded, never the daemon down.
+    pub async fn open(daemon: &Daemon, id: &str, path: &Path) -> anyhow::Result<Arc<Self>> {
+        let dir = daemon.factory_dir(id);
+        create_private_dir(&dir)?;
+        let store = Store::open(&dir.join("forge.db"))?;
+        let last = store.read(events::last_seq).await?;
+        let host = Arc::new(Self {
+            id: id.to_string(),
+            path: path.to_path_buf(),
+            store,
+            config: RwLock::new(Config::Degraded("loading".into())),
+            seq: watch::channel(last).0,
+            deltas: broadcast::channel(4096).0,
+            active: Mutex::new(HashMap::new()),
+            slots: Arc::new(Semaphore::new(4)),
+        });
+        if let Ok(loaded) = host.reload(daemon).await {
+            let limit = loaded.factory.forge.budgets.max_concurrent_runs as usize;
+            host.slots.add_permits(limit.saturating_sub(4));
+        } else {
+            tracing::warn!(factory = id, "factory is degraded");
+        }
+        Ok(host)
+    }
+
+    /// Bring runs back after a start: interrupted ones wait for you,
+    /// suspended and queued ones continue by themselves (spec §7.4).
+    pub async fn resume_after_start(self: &Arc<Self>, daemon: &Arc<Daemon>) {
+        let ids = Arc::clone(&daemon.ids);
+        let recovered = self
+            .write(daemon.now_ms(), move |tx| {
+                let runs = forge_store::runs::recover_after_crash(tx)?;
+                for run in &runs {
+                    let text = format!(
+                        "run #{n} ({bot}) was interrupted when forged stopped. \
+                         Press r to resume it (or `forge run resume {n}`).",
+                        n = run.number,
+                        bot = run.bot,
+                    );
+                    let id = ids.new_uuid().to_string();
+                    post_notice(tx, &id, &run.channel, &text, Some(&run.id))?;
+                }
+                Ok(runs.len())
+            })
+            .await;
+        match recovered {
+            Ok(0) => {}
+            Ok(runs) => {
+                tracing::warn!(factory = %self.id, runs, "runs interrupted by an unclean stop");
+            }
+            Err(e) => tracing::error!(factory = %self.id, error = %e, "crash recovery failed"),
+        }
+
+        let pending = self
+            .store
+            .read(|c| forge_store::runs::with_status(c, &[RunStatus::Suspended, RunStatus::Queued]))
+            .await
+            .unwrap_or_default();
+        for run in pending {
+            let run = if run.status == RunStatus::Suspended {
+                let id = run.id.clone();
+                let requeued = self
+                    .write(daemon.now_ms(), move |tx| {
+                        forge_store::runs::set_status(tx, &id, RunStatus::Queued, None, None)
+                    })
+                    .await;
+                match requeued {
+                    Ok(run) => run,
+                    Err(e) => {
+                        tracing::error!(run = run.number, error = %e, "can't resume a suspended run");
+                        continue;
+                    }
+                }
+            } else {
+                run
+            };
+            runs::spawn(Arc::clone(daemon), Arc::clone(self), run);
+        }
+    }
+
+    /// Load and validate the factory folder again. On success the new config
+    /// is used by runs that start from now on.
+    pub async fn reload(&self, daemon: &Daemon) -> Result<Arc<Loaded>, Vec<Issue>> {
+        let path = self.path.clone();
+        let loaded = tokio::task::spawn_blocking(move || load_factory(&path))
+            .await
+            .unwrap_or_else(|e| Err(vec![issue("forge.toml", format!("loader crashed: {e}"))]))
+            .and_then(|f| self.check_id(f));
+        let factory = match loaded {
+            Ok(f) => f,
+            Err(issues) => {
+                self.set_degraded(&issues);
+                return Err(issues);
+            }
+        };
+
+        let body = serde_json::to_string(&factory).unwrap_or_default();
+        let snapshot = sha256_hex(&body);
+        let mut names: Vec<(String, &'static str)> = factory
+            .channels
+            .iter()
+            .map(|c| (c.name.to_string(), "factory"))
+            .collect();
+        names.extend(factory.bots.keys().map(|b| (bot_chat(b.as_str()), "bot")));
+        let snap = snapshot.clone();
+        let bots = factory.bots.len();
+        let stored = self
+            .write(daemon.now_ms(), move |tx| {
+                for (name, source) in &names {
+                    channels::ensure(tx, name, source)?;
+                }
+                if snapshots::put(tx, &snap, &body)? {
+                    let data = json!({ "snapshot": snap, "bots": bots, "channels": names.len() });
+                    tx.event("factory.loaded", "factory", data)?;
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(e) = stored {
+            let issues = vec![issue("forge.db", e.to_string())];
+            self.set_degraded(&issues);
+            return Err(issues);
+        }
+
+        let loaded = Arc::new(Loaded { factory, snapshot });
+        *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
+        Ok(loaded)
+    }
+
+    fn check_id(&self, factory: Factory) -> Result<Factory, Vec<Issue>> {
+        if factory.id().as_str() == self.id {
+            return Ok(factory);
+        }
+        Err(vec![issue(
+            "forge.toml",
+            format!(
+                "factory.id is `{}` but this factory is registered as `{}`",
+                factory.id(),
+                self.id
+            ),
+        )])
+    }
+
+    fn set_degraded(&self, issues: &[Issue]) {
+        let mut why = issues
+            .first()
+            .map_or_else(|| "unknown problem".into(), ToString::to_string);
+        if issues.len() > 1 {
+            let _ = write!(why, " (and {} more)", issues.len() - 1);
+        }
+        *self.config.write().expect("config lock poisoned") = Config::Degraded(why);
+    }
+
+    /// The current config, or why there isn't one.
+    pub fn loaded(&self) -> Result<Arc<Loaded>, String> {
+        match &*self.config.read().expect("config lock poisoned") {
+            Config::Ready(l) => Ok(Arc::clone(l)),
+            Config::Degraded(why) => Err(why.clone()),
+        }
+    }
+
+    /// Write in one transaction, then wake subscribers.
+    pub async fn write<R: Send + 'static>(
+        &self,
+        now_ms: i64,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<R, StoreError> + Send + 'static,
+    ) -> Result<R, StoreError> {
+        let (value, appended) = self.store.write(now_ms, f).await?;
+        if let Some(last) = appended.iter().map(|e| e.seq).max() {
+            self.seq.send_if_modified(|current| {
+                let newer = last > *current;
+                if newer {
+                    *current = last;
+                }
+                newer
+            });
+        }
+        Ok(value)
+    }
+
+    pub fn summary(&self) -> FactorySummary {
+        let path = self.path.to_string_lossy().into_owned();
+        match &*self.config.read().expect("config lock poisoned") {
+            Config::Ready(l) => FactorySummary {
+                id: self.id.clone(),
+                name: l.factory.forge.factory.name.clone(),
+                path,
+                state: "ok".into(),
+                problem: None,
+                bots: count(l.factory.bots.len()),
+                channels: count(l.factory.channels.len()),
+            },
+            Config::Degraded(why) => FactorySummary {
+                id: self.id.clone(),
+                name: self.id.clone(),
+                path,
+                state: "degraded".into(),
+                problem: Some(why.clone()),
+                bots: 0,
+                channels: 0,
+            },
+        }
+    }
+
+    pub fn track(&self, run_id: &str, control: Arc<RunControl>) {
+        self.active_runs().insert(run_id.to_string(), control);
+    }
+
+    pub fn untrack(&self, run_id: &str) {
+        self.active_runs().remove(run_id);
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active_runs().len()
+    }
+
+    /// Stop a live run; returns false if it isn't running in this daemon.
+    pub fn stop(&self, run_id: &str, kind: StopKind) -> bool {
+        self.active_runs().get(run_id).is_some_and(|c| {
+            c.stop(kind);
+            true
+        })
+    }
+
+    pub fn suspend_all(&self) {
+        for control in self.active_runs().values() {
+            control.stop(StopKind::Suspend);
+        }
+    }
+
+    fn active_runs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<RunControl>>> {
+        self.active.lock().expect("active runs lock poisoned")
+    }
+}
+
+/// A message from forge itself, posted in `channel`.
+pub fn post_notice(
+    tx: &mut Tx<'_>,
+    id: &str,
+    channel: &str,
+    text: &str,
+    run_id: Option<&str>,
+) -> Result<(), StoreError> {
+    messages::insert(
+        tx,
+        NewMessage {
+            id,
+            channel,
+            author: "forge",
+            author_kind: "forge",
+            trust: "factory",
+            text,
+            run_id,
+        },
+    )?;
+    Ok(())
+}
+
+fn issue(file: &str, message: impl Into<String>) -> Issue {
+    Issue {
+        file: file.into(),
+        message: message.into(),
+    }
+}
+
+fn sha256_hex(body: &str) -> String {
+    Sha256::digest(body.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}

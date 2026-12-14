@@ -1,0 +1,265 @@
+//! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
+
+use crate::launch;
+use clap::Subcommand;
+use forge::{Client, ClientError};
+use forge_proto::{
+    Check, DaemonStatus, FactorySummary, InitParams, PathParams, RestartParams, SecretInfo,
+    SecretNameParams, SecretSetParams, ValidateResult, code, method, paths,
+};
+use std::path::Path;
+
+#[derive(Subcommand)]
+pub enum FactoryCommand {
+    /// Create a starter factory in a folder and register it.
+    Init {
+        folder: String,
+        /// Defaults to the folder's name.
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        /// `xai` (Grok) or `fake` (no model calls).
+        #[arg(long, default_value = "xai")]
+        provider: String,
+    },
+    /// Serve an existing factory folder.
+    Register { folder: String },
+    /// Check a factory folder and list every problem.
+    Validate { folder: String },
+    /// Load the factory's files again.
+    Reload,
+    /// List registered factories.
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum SecretCommand {
+    /// Store a secret, e.g. `forge secret set xai`. The value is read hidden.
+    Set {
+        name: String,
+    },
+    /// Which secrets are stored (names only).
+    List,
+    Delete {
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum DaemonCommand {
+    /// Start forged (installs the login item on macOS the first time).
+    Start,
+    /// Stop forged; the next forge command starts it again.
+    Stop,
+    /// Restart forged; running runs are suspended and continue.
+    Restart,
+    /// Install forged as a login item (macOS).
+    Install,
+    /// Remove the login item and stop forged.
+    Uninstall,
+}
+
+pub async fn status(client: &Client) -> anyhow::Result<()> {
+    let s: DaemonStatus = client.call(method::DAEMON_STATUS, ()).await?;
+    println!(
+        "forged {} (pid {}) · protocol {} · {} active run(s)",
+        s.version, s.pid, s.protocol, s.active_runs
+    );
+    println!("data {}", s.data_dir);
+    if s.factories.is_empty() {
+        println!("no factory yet; create one with `forge factory init <folder>`");
+    }
+    for f in &s.factories {
+        println!("{}", factory_line(f));
+    }
+    Ok(())
+}
+
+pub async fn doctor(client: &Client) -> anyhow::Result<()> {
+    let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
+    let mut failed = false;
+    for c in &checks {
+        let glyph = match c.status.as_str() {
+            "ok" => "✓",
+            "warn" => "!",
+            _ => {
+                failed = true;
+                "×"
+            }
+        };
+        println!("{glyph} {:<22} {}", c.name, c.detail);
+    }
+    if failed {
+        anyhow::bail!("some checks failed");
+    }
+    Ok(())
+}
+
+pub async fn factory(
+    client: &Client,
+    factory: Option<String>,
+    command: FactoryCommand,
+) -> anyhow::Result<()> {
+    match command {
+        FactoryCommand::Init {
+            folder,
+            id,
+            name,
+            provider,
+        } => {
+            let path = absolute(&folder)?;
+            let base = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase().replace([' ', '_'], "-"))
+                .unwrap_or_default();
+            let params = InitParams {
+                id: id.unwrap_or_else(|| base.clone()),
+                name: name.unwrap_or(base),
+                provider,
+                path: path.display().to_string(),
+            };
+            let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
+            println!("{}", factory_line(&f));
+            println!("next: `forge secret set xai` for Grok, then `forge chat`");
+        }
+        FactoryCommand::Register { folder } => {
+            let path = absolute(&folder)?.display().to_string();
+            let f: FactorySummary = registered(
+                client
+                    .call(method::FACTORY_REGISTER, PathParams { path })
+                    .await,
+            )?;
+            println!("{}", factory_line(&f));
+        }
+        FactoryCommand::Validate { folder } => {
+            let path = absolute(&folder)?.display().to_string();
+            let r: ValidateResult = client
+                .call(method::FACTORY_VALIDATE, PathParams { path })
+                .await?;
+            if r.ok {
+                println!("✓ {} is valid", r.factory.unwrap_or_default());
+            } else {
+                for i in &r.issues {
+                    println!("× {}: {}", i.file, i.message);
+                }
+                anyhow::bail!("{} problem(s)", r.issues.len());
+            }
+        }
+        FactoryCommand::Reload => {
+            let f: FactorySummary = registered(
+                client
+                    .call(method::FACTORY_RELOAD, super::factory_params(factory))
+                    .await,
+            )?;
+            println!("{}", factory_line(&f));
+        }
+        FactoryCommand::List => {
+            let list: Vec<FactorySummary> = client.call(method::FACTORY_LIST, ()).await?;
+            for f in &list {
+                println!("{}", factory_line(f));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn secret(client: &Client, command: SecretCommand) -> anyhow::Result<()> {
+    match command {
+        SecretCommand::Set { name } => {
+            let value = rpassword::prompt_password(format!("{name} API key: "))?;
+            let s: SecretInfo = client
+                .call(method::SECRET_SET, SecretSetParams { name, value })
+                .await?;
+            println!("✓ {} stored ({})", s.name, s.source.unwrap_or_default());
+        }
+        SecretCommand::List => {
+            let list: Vec<SecretInfo> = client.call(method::SECRET_LIST, ()).await?;
+            for s in list {
+                let place = s.source.map(|p| format!(" ({p})")).unwrap_or_default();
+                println!("{} {}{place}", if s.present { "✓" } else { "·" }, s.name);
+            }
+        }
+        SecretCommand::Delete { name } => {
+            let _: SecretInfo = client
+                .call(
+                    method::SECRET_DELETE,
+                    SecretNameParams { name: name.clone() },
+                )
+                .await?;
+            println!("✓ {name} deleted");
+        }
+    }
+    Ok(())
+}
+
+pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
+    match command {
+        DaemonCommand::Start => {
+            let client = launch::connect().await?;
+            println!("forged {} is running", client.daemon.daemon_version);
+        }
+        DaemonCommand::Install => {
+            launch::install()?;
+            println!("✓ forged installed as a login item ({})", launch::LABEL);
+        }
+        DaemonCommand::Uninstall => {
+            launch::uninstall()?;
+            println!("✓ login item removed");
+        }
+        DaemonCommand::Stop if launch::use_launchd() => {
+            launch::stop()?;
+            println!("✓ forged stopped");
+        }
+        DaemonCommand::Stop | DaemonCommand::Restart => {
+            let Ok(client) = Client::connect(&paths::socket_path()).await else {
+                println!("forged isn't running");
+                return Ok(());
+            };
+            let _: serde_json::Value = client
+                .call(method::DAEMON_RESTART, RestartParams { drain: true })
+                .await?;
+            println!(
+                "✓ forged is stopping; running runs are suspended and continue when it starts"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn factory_line(f: &FactorySummary) -> String {
+    match &f.problem {
+        None => format!(
+            "✓ {} · {} · {} bots · {} channels · {}",
+            f.id, f.name, f.bots, f.channels, f.path
+        ),
+        Some(why) => format!("× {} · degraded: {why} · {}", f.id, f.path),
+    }
+}
+
+/// Print every issue of an invalid factory before failing.
+fn registered(result: Result<FactorySummary, ClientError>) -> anyhow::Result<FactorySummary> {
+    match result {
+        Err(ClientError::Rpc(e)) if e.code == code::INVALID_FACTORY => {
+            let issues: Vec<forge_proto::Issue> = e
+                .data
+                .clone()
+                .and_then(|d| serde_json::from_value(d).ok())
+                .unwrap_or_default();
+            for i in &issues {
+                eprintln!("× {}: {}", i.file, i.message);
+            }
+            Err(e.into())
+        }
+        other => Ok(other?),
+    }
+}
+
+fn absolute(folder: &str) -> anyhow::Result<std::path::PathBuf> {
+    let path = Path::new(folder);
+    Ok(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    })
+}

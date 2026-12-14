@@ -1,0 +1,422 @@
+//! What each key does, by screen and focus (spec §17.3).
+//!
+//! The footer shows exactly the keys handled here, from [`hints`].
+
+use super::app::{App, Effect, Focus, Screen};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+impl App {
+    pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Keys that work everywhere.
+        match key.code {
+            KeyCode::Char('c') if ctrl => return self.stop_run(),
+            KeyCode::Char('j') if ctrl => return self.step_channel(1),
+            KeyCode::Char('k') if ctrl => return self.step_channel(-1),
+            KeyCode::PageUp => {
+                self.scroll += 10;
+                return Vec::new();
+            }
+            KeyCode::PageDown => {
+                self.scroll = self.scroll.saturating_sub(10);
+                return Vec::new();
+            }
+            _ => {}
+        }
+        if self.pending_g {
+            self.pending_g = false;
+            return self.go(key.code);
+        }
+        match (self.screen, self.focus) {
+            (Screen::Chat, Focus::Typing) => self.typing(key),
+            (Screen::Chat, Focus::Browsing) => self.browsing(key),
+            (Screen::Runs, _) => self.runs_key(key),
+        }
+    }
+
+    fn typing(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match key.code {
+            KeyCode::Esc if self.confirm.is_some() => self.confirm = None,
+            KeyCode::Esc => self.focus = Focus::Browsing,
+            KeyCode::Enter => return self.submit(),
+            KeyCode::Backspace => {
+                self.confirm = None;
+                self.composer.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.confirm = None;
+                self.composer.clear();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.confirm = None;
+                self.composer.push(c);
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    fn browsing(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let rows = self.sidebar_rows();
+        match key.code {
+            KeyCode::Char('q') => return vec![Effect::Quit],
+            KeyCode::Char('g') => self.pending_g = true,
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.sidebar = (self.sidebar + 1).min(rows.len().saturating_sub(1));
+            }
+            KeyCode::Char('k') | KeyCode::Up => self.sidebar = self.sidebar.saturating_sub(1),
+            KeyCode::Enter => {
+                if let Some(row) = rows.get(self.sidebar).cloned() {
+                    self.focus = Focus::Typing;
+                    return self.open(&row);
+                }
+            }
+            KeyCode::Char('i' | 'a') => self.focus = Focus::Typing,
+            KeyCode::Char('@') => {
+                self.focus = Focus::Typing;
+                self.composer.push('@');
+            }
+            KeyCode::Char('/') => {
+                self.focus = Focus::Typing;
+                self.composer.push('/');
+            }
+            KeyCode::Char('r') => return self.resume_here(),
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let selected = self.runs.get(self.run_cursor).map(|r| r.number);
+        match key.code {
+            KeyCode::Char('q') => return vec![Effect::Quit],
+            KeyCode::Char('g') => self.pending_g = true,
+            KeyCode::Esc => self.screen = Screen::Chat,
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.run_cursor = (self.run_cursor + 1).min(self.runs.len().saturating_sub(1));
+            }
+            KeyCode::Char('k') | KeyCode::Up => self.run_cursor = self.run_cursor.saturating_sub(1),
+            KeyCode::Char('r') => return selected.map(Effect::Resume).into_iter().collect(),
+            KeyCode::Char('d') => return selected.map(Effect::Discard).into_iter().collect(),
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// `g` then a letter: c chat, r runs.
+    fn go(&mut self, code: KeyCode) -> Vec<Effect> {
+        match code {
+            KeyCode::Char('c') => self.screen = Screen::Chat,
+            KeyCode::Char('r') => {
+                self.screen = Screen::Runs;
+                return vec![Effect::LoadRuns];
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Enter in the composer: a command, a confirm, or a message.
+    fn submit(&mut self) -> Vec<Effect> {
+        let text = self.composer.trim().to_string();
+        if text.is_empty() {
+            return Vec::new();
+        }
+        if let Some(command) = text.strip_prefix('/') {
+            self.composer.clear();
+            return self.command(command);
+        }
+        if self.confirm.is_some() || !text.contains('@') {
+            return self.send();
+        }
+        // It may @mention bots: let the daemon say which runs it starts.
+        vec![Effect::Preview {
+            channel: self.current.clone(),
+            text,
+        }]
+    }
+
+    fn command(&mut self, command: &str) -> Vec<Effect> {
+        let mut words = command.split_whitespace();
+        let number =
+            |w: Option<&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
+        match words.next() {
+            Some("quit" | "q") => vec![Effect::Quit],
+            Some("doctor") => vec![Effect::Doctor],
+            Some("runs") => {
+                self.screen = Screen::Runs;
+                vec![Effect::LoadRuns]
+            }
+            Some(verb @ ("resume" | "cancel" | "discard")) => {
+                let Some(n) = number(words.next()) else {
+                    self.note(&format!("usage: /{verb} <run number>"));
+                    return Vec::new();
+                };
+                vec![match verb {
+                    "resume" => Effect::Resume(n),
+                    "cancel" => Effect::Cancel(n),
+                    _ => Effect::Discard(n),
+                }]
+            }
+            _ => {
+                self.note(
+                    "/doctor · /runs · /resume <n> · /cancel <n> · /discard <n> · /quit · @bot asks a bot",
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    /// ^c: stop the selected run on the runs screen, else the newest live run here.
+    fn stop_run(&mut self) -> Vec<Effect> {
+        let run = match self.screen {
+            Screen::Runs => self.runs.get(self.run_cursor),
+            Screen::Chat => self.runs.iter().find(|r| {
+                r.channel == self.current
+                    && matches!(r.status.as_str(), "running" | "queued" | "waiting")
+            }),
+        };
+        run.map(|r| Effect::Cancel(r.number)).into_iter().collect()
+    }
+
+    /// `r` in chat: resume the newest interrupted run in this channel.
+    fn resume_here(&mut self) -> Vec<Effect> {
+        let run = self
+            .runs
+            .iter()
+            .find(|r| r.channel == self.current && r.status == "interrupted");
+        if let Some(r) = run {
+            return vec![Effect::Resume(r.number)];
+        }
+        self.note("nothing to resume here");
+        Vec::new()
+    }
+
+    fn step_channel(&mut self, by: isize) -> Vec<Effect> {
+        let rows = self.sidebar_rows();
+        let Some(here) = rows.iter().position(|r| *r == self.current) else {
+            return Vec::new();
+        };
+        let len = isize::try_from(rows.len()).unwrap_or(1);
+        let here = isize::try_from(here).unwrap_or(0);
+        let next = usize::try_from((here + by).rem_euclid(len)).unwrap_or(0);
+        self.sidebar = next;
+        self.screen = Screen::Chat;
+        self.open(&rows[next])
+    }
+}
+
+/// The keys valid right now, for the footer.
+pub fn hints(app: &App) -> &'static str {
+    match (app.screen, app.focus, app.confirm.is_some()) {
+        (Screen::Chat, Focus::Typing, true) => "⏎ start · esc edit",
+        (Screen::Chat, Focus::Typing, false) => {
+            "⏎ send · esc browse · ^j/^k channel · ^c stop run · / commands"
+        }
+        (Screen::Chat, Focus::Browsing, _) => {
+            "j/k move · ⏎ open · i write · @ ask · r resume · g r runs · q quit"
+        }
+        (Screen::Runs, _, _) => "j/k move · r resume · d discard · ^c stop · esc chat · q quit",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::Msg;
+    use forge_proto::{BotInfo, PlannedRun, PostPreview, RunSummary};
+
+    fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
+        app.key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    fn ctrl(app: &mut App, c: char) -> Vec<Effect> {
+        app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+    }
+
+    fn with_bots() -> App {
+        let mut app = App::default();
+        let bots = ["product-owner", "developer"]
+            .iter()
+            .map(|id| BotInfo {
+                id: (*id).into(),
+                name: (*id).into(),
+                description: String::new(),
+                avatar: String::new(),
+                status: "idle".into(),
+                run: None,
+            })
+            .collect();
+        app.update(Msg::Bots(bots));
+        app
+    }
+
+    fn run(number: u64, channel: &str, status: &str) -> RunSummary {
+        RunSummary {
+            number,
+            id: format!("r{number}"),
+            bot: "developer".into(),
+            channel: channel.into(),
+            status: status.into(),
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            mode: "interactive".into(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: None,
+            tokens_in: 0,
+            tokens_out: 0,
+        }
+    }
+
+    fn planned(bot: &str) -> PlannedRun {
+        PlannedRun {
+            bot: bot.into(),
+            provider: "xai".into(),
+            model: "grok".into(),
+        }
+    }
+
+    #[test]
+    fn a_mention_is_previewed_then_needs_a_second_enter() {
+        let mut app = with_bots();
+        type_text(&mut app, "@developer fix it");
+        let asked = press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            asked,
+            [Effect::Preview {
+                channel: "all".into(),
+                text: "@developer fix it".into()
+            }]
+        );
+        app.update(Msg::Preview {
+            text: "@developer fix it".into(),
+            preview: PostPreview {
+                mentioned: true,
+                runs: vec![planned("developer")],
+                unknown_mentions: Vec::new(),
+            },
+        });
+        assert_eq!(app.confirm, Some(vec![planned("developer")]));
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Post {
+                channel: "all".into(),
+                text: "@developer fix it".into()
+            }]
+        );
+        assert!(app.composer.is_empty() && app.confirm.is_none());
+    }
+
+    #[test]
+    fn esc_cancels_the_confirm_and_then_leaves_typing() {
+        let mut app = with_bots();
+        type_text(&mut app, "@developer x");
+        app.confirm = Some(vec![planned("developer")]);
+        press(&mut app, KeyCode::Esc);
+        assert!(app.confirm.is_none());
+        assert_eq!(app.focus, Focus::Typing);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus, Focus::Browsing);
+    }
+
+    #[test]
+    fn plain_text_sends_at_once_and_unmatched_mentions_after_the_preview() {
+        let mut app = with_bots();
+        type_text(&mut app, "what next?");
+        assert!(matches!(
+            press(&mut app, KeyCode::Enter)[..],
+            [Effect::Post { .. }]
+        ));
+
+        type_text(&mut app, "cc @nobody");
+        press(&mut app, KeyCode::Enter);
+        let sent = app.update(Msg::Preview {
+            text: "cc @nobody".into(),
+            preview: PostPreview {
+                mentioned: true,
+                runs: Vec::new(),
+                unknown_mentions: vec!["nobody".into()],
+            },
+        });
+        assert!(matches!(sent[..], [Effect::Post { .. }]));
+    }
+
+    #[test]
+    fn a_stale_preview_is_ignored() {
+        let mut app = with_bots();
+        type_text(&mut app, "@developer a");
+        press(&mut app, KeyCode::Enter);
+        type_text(&mut app, "b");
+        let effects = app.update(Msg::Preview {
+            text: "@developer a".into(),
+            preview: PostPreview {
+                mentioned: true,
+                runs: vec![planned("developer")],
+                unknown_mentions: Vec::new(),
+            },
+        });
+        assert!(effects.is_empty() && app.confirm.is_none());
+    }
+
+    #[test]
+    fn slash_commands_run_locally() {
+        let mut app = App::default();
+        type_text(&mut app, "/doctor");
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Doctor]);
+        type_text(&mut app, "/resume #7");
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Resume(7)]);
+        type_text(&mut app, "/runs");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.screen, Screen::Runs);
+    }
+
+    #[test]
+    fn r_resumes_the_interrupted_run_in_this_channel() {
+        let mut app = App::default();
+        app.update(Msg::Runs(vec![
+            run(3, "@developer", "interrupted"),
+            run(2, "all", "interrupted"),
+        ]));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::Resume(2)]);
+    }
+
+    #[test]
+    fn ctrl_c_stops_the_live_run_here() {
+        let mut app = App::default();
+        app.update(Msg::Runs(vec![run(4, "all", "running")]));
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Cancel(4)]);
+    }
+
+    #[test]
+    fn ctrl_j_walks_channels_then_bot_chats() {
+        let mut app = with_bots();
+        assert_eq!(
+            ctrl(&mut app, 'j'),
+            [Effect::LoadHistory("@product-owner".into())]
+        );
+        ctrl(&mut app, 'j');
+        assert_eq!(app.current, "@developer");
+        ctrl(&mut app, 'j');
+        assert_eq!(app.current, "all", "wraps around");
+    }
+
+    #[test]
+    fn g_r_opens_runs_and_q_quits_only_while_browsing() {
+        let mut app = App::default();
+        type_text(&mut app, "q");
+        assert_eq!(app.composer, "q", "q is text while typing");
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('g'));
+        assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::LoadRuns]);
+        assert_eq!(app.screen, Screen::Runs);
+        assert_eq!(press(&mut app, KeyCode::Char('q')), [Effect::Quit]);
+    }
+}

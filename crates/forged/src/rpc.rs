@@ -1,0 +1,181 @@
+//! Protocol methods (spec §14.2): parse params, call into the daemon, shape
+//! the result. Store rows become protocol types here and nowhere else.
+//!
+//! `session.*` lives in `server`, because it's about the connection.
+
+mod chat;
+mod daemon;
+mod factory;
+mod runs;
+mod secrets;
+
+use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use forge_proto::{RpcError, code, method};
+use forge_store::StoreError;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// A failed request, convertible from the errors handlers meet.
+#[derive(Debug)]
+pub struct Failure(RpcError);
+
+impl Failure {
+    pub fn new(code: i64, message: impl Into<String>) -> Self {
+        Self(RpcError::new(code, message))
+    }
+
+    pub fn into_rpc(self) -> RpcError {
+        self.0
+    }
+}
+
+impl From<RpcError> for Failure {
+    fn from(e: RpcError) -> Self {
+        Self(e)
+    }
+}
+
+impl From<StoreError> for Failure {
+    fn from(e: StoreError) -> Self {
+        let code = match &e {
+            StoreError::NotFound(_) => code::NOT_FOUND,
+            StoreError::Conflict(_) => code::CONFLICT,
+            _ => code::INTERNAL,
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(e: anyhow::Error) -> Self {
+        Self::new(code::INTERNAL, format!("{e:#}"))
+    }
+}
+
+pub type Reply = Result<Value, Failure>;
+
+/// Handle one request (everything except `session.*`).
+pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Reply {
+    let p = params_json;
+    match name {
+        method::PING => ok(forge_proto::PingResult {
+            now_ms: daemon.now_ms(),
+        }),
+        method::DAEMON_STATUS => ok(daemon::status(daemon)),
+        method::DAEMON_RESTART => daemon::restart(daemon, params(p)?),
+        method::DAEMON_DOCTOR => ok(daemon::doctor(daemon)),
+
+        method::FACTORY_LIST => ok(daemon
+            .hosts()
+            .iter()
+            .map(|h| h.summary())
+            .collect::<Vec<_>>()),
+        method::FACTORY_VALIDATE => ok(factory::validate(params(p)?).await),
+        method::FACTORY_REGISTER => ok(factory::register(daemon, params(p)?).await?),
+        method::FACTORY_INIT => ok(factory::init(daemon, params(p)?).await?),
+        method::FACTORY_RELOAD => ok(factory::reload(daemon, params(p)?).await?),
+
+        method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),
+        method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),
+        method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
+        method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?)?),
+        method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
+
+        method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
+        method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),
+        method::RUN_CANCEL => ok(runs::cancel(daemon, params(p)?).await?),
+        method::RUN_RESUME => ok(runs::resume(daemon, params(p)?).await?),
+        method::RUN_DISCARD => ok(runs::discard(daemon, params(p)?).await?),
+        method::EVENT_QUERY => ok(runs::events(daemon, params(p)?).await?),
+
+        method::SECRET_SET => ok(secrets::set(daemon, params(p)?)?),
+        method::SECRET_LIST => ok(secrets::list(daemon)),
+        method::SECRET_DELETE => ok(secrets::delete(daemon, params(p)?)?),
+
+        other => Err(Failure::new(
+            code::METHOD_NOT_FOUND,
+            format!("there's no method `{other}`"),
+        )),
+    }
+}
+
+fn ok(value: impl Serialize) -> Reply {
+    serde_json::to_value(value).map_err(|e| Failure::new(code::INTERNAL, e.to_string()))
+}
+
+/// Parse a method's params; absent params mean `{}`.
+pub fn params<T: DeserializeOwned>(value: Value) -> Result<T, Failure> {
+    let value = if value.is_null() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        value
+    };
+    serde_json::from_value(value).map_err(|e| Failure::new(code::INVALID_PARAMS, e.to_string()))
+}
+
+/// The factory a request is about: the one named, or the only one registered.
+pub fn host(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<FactoryHost>, Failure> {
+    if let Some(id) = factory {
+        return daemon.host(id).ok_or_else(|| {
+            Failure::new(code::NOT_FOUND, format!("no factory `{id}` is registered"))
+        });
+    }
+    let mut hosts = daemon.hosts();
+    match hosts.len() {
+        1 => Ok(hosts.remove(0)),
+        0 => Err(Failure::new(
+            code::NOT_FOUND,
+            "no factory is registered; run `forge factory init <folder>` or `forge factory register <folder>`",
+        )),
+        _ => Err(Failure::new(
+            code::INVALID_PARAMS,
+            "several factories are registered; say which with --factory",
+        )),
+    }
+}
+
+/// Refuse new work while the daemon drains.
+fn admitting(daemon: &Daemon) -> Result<(), Failure> {
+    if daemon.is_draining() {
+        return Err(Failure::new(
+            code::SHUTTING_DOWN,
+            "forged is shutting down; try again in a moment",
+        ));
+    }
+    Ok(())
+}
+
+fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
+    forge_proto::MessageInfo {
+        seq: m.seq,
+        id: m.id,
+        channel: m.channel,
+        author: m.author,
+        author_kind: m.author_kind,
+        text: m.text,
+        ts_ms: m.ts_ms,
+        run_id: m.run_id,
+    }
+}
+
+fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
+    let positive = |n: i64| u64::try_from(n).unwrap_or_default();
+    forge_proto::RunSummary {
+        number: positive(r.number),
+        id: r.id.clone(),
+        bot: r.bot.clone(),
+        channel: r.channel.clone(),
+        status: r.status.as_str().into(),
+        wait_reason: r.wait_reason.map(|w| w.as_str().into()),
+        authorization: r.authorization.as_str().into(),
+        mode: r.mode.as_str().into(),
+        created_at_ms: r.created_at_ms,
+        updated_at_ms: r.updated_at_ms,
+        error: r.error.clone(),
+        tokens_in: positive(r.tokens_in),
+        tokens_out: positive(r.tokens_out),
+    }
+}

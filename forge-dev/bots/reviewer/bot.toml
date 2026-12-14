@@ -1,0 +1,22 @@
+[bot]
+id = "reviewer"
+name = "Reviewer"
+description = "Reviews every change with the thermo-nuclear review"
+avatar = "o_o"
+
+[context]
+skills = ["thermo-nuclear-code-quality-review", "forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]
+knowledge = ["glossary", "adr"]
+
+[permissions]
+env = ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]
+sandbox = "automated"
+commands = [
+  { rule = "cargo clippy …", mode = "always" },
+  { rule = "cargo test …", mode = "always" },
+  { rule = "git diff …", mode = "always" },
+  { rule = "git log …", mode = "always" },
+  { rule = "git show …", mode = "always" },
+]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }

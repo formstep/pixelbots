@@ -1,0 +1,14 @@
+[package]
+name = "forge-mcp"
+description = "MCP client for Forge (milestone M3): stdio and HTTP servers, OAuth, tool cache, schema hashing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

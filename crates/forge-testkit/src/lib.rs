@@ -1,0 +1,69 @@
+//! Test helpers shared by Forge's crates (spec §18).
+//!
+//! Today: factory fixtures. Next: scripted fake-provider runs, a fake MCP
+//! server, git fixtures, and GitHub and Sentry fakes.
+
+use std::fs;
+use std::path::Path;
+
+pub const FORGE_TOML: &str = r#"[factory]
+id = "test-factory"
+name = "Test factory"
+schema_version = 2
+
+[defaults]
+provider = "fake"
+model = "fake"
+
+[chat]
+default_bot = "product-owner"
+"#;
+
+pub const CHANNELS_TOML: &str = r#"[[channel]]
+name = "all"
+default_bot = "product-owner"
+
+[[channel]]
+name = "incidents"
+members = ["developer"]
+default_bot = "developer"
+"#;
+
+/// The bots in [`write_factory`]: id, name, instructions.
+pub const BOTS: &[(&str, &str, &str)] = &[
+    (
+        "product-owner",
+        "Product owner",
+        "Turn requests into clear cards.",
+    ),
+    ("developer", "Developer", "Write and fix code."),
+];
+
+/// Write a small valid factory (two bots, `#all` and `#incidents`) into `dir`.
+pub fn write_factory(dir: &Path) {
+    write(dir, "forge.toml", FORGE_TOML);
+    write(dir, "channels.toml", CHANNELS_TOML);
+    for (id, name, prompt) in BOTS {
+        write(
+            dir,
+            &format!("bots/{id}/bot.toml"),
+            &format!("[bot]\nid = \"{id}\"\nname = \"{name}\"\navatar = \"(•_•)\"\n"),
+        );
+        write(dir, &format!("bots/{id}/system.md"), prompt);
+    }
+}
+
+/// A temporary directory holding [`write_factory`]'s factory.
+pub fn temp_factory() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("temp dir");
+    write_factory(dir.path());
+    dir
+}
+
+pub fn write(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("create dirs");
+    }
+    fs::write(path, text).expect("write fixture");
+}

@@ -1,0 +1,37 @@
+[package]
+name = "forged"
+description = "The Forge daemon: factories, runs, the event log and the socket clients talk to."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+forge-core.workspace = true
+forge-llm.workspace = true
+forge-proto.workspace = true
+forge-store.workspace = true
+nix = { workspace = true, features = ["fs", "user"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "signal", "time"] }
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter", "std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework.workspace = true
+
+[dev-dependencies]
+forge.workspace = true
+forge-testkit.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

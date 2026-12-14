@@ -1,0 +1,20 @@
+[bot]
+id = "qa"
+name = "QA"
+description = "Runs and writes tests, guards against regressions"
+avatar = "• •"
+
+[context]
+skills = ["forge-rust-style"]
+knowledge = ["glossary"]
+
+[permissions]
+env = ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]
+sandbox = "automated"
+commands = [
+  { rule = "cargo test …", mode = "always" },
+  { rule = "cargo build …", mode = "always" },
+  { rule = "git diff …", mode = "always" },
+]
+files = { read = "always", write = "always", delete = "ask" }
+git = { read = "always", write = "always", push = "ask", hooks = "never" }

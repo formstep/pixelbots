@@ -1,0 +1,26 @@
+[bot]
+id = "developer"
+name = "Developer"
+description = "Implements cards and fixes in the Forge workspace"
+avatar = ">_"
+
+[context]
+skills = ["forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]
+knowledge = ["glossary", "adr"]
+
+[permissions]
+env = ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]
+sandbox = "automated"
+commands = [
+  { rule = "cargo fmt …", mode = "always" },
+  { rule = "cargo check …", mode = "always" },
+  { rule = "cargo clippy …", mode = "always" },
+  { rule = "cargo test …", mode = "always" },
+  { rule = "cargo build …", mode = "always" },
+  { rule = "cargo add …", mode = "ask" },
+  { rule = "git status", mode = "always" },
+  { rule = "git diff …", mode = "always" },
+  { rule = "git log …", mode = "always" },
+]
+files = { read = "always", write = "always", delete = "ask" }
+git = { read = "always", write = "always", push = "ask", hooks = "never" }

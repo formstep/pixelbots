@@ -1,0 +1,42 @@
+# The factory that develops Forge itself (spec §22).
+# Its project is this repository; its bots never touch the Forge you run.
+
+[factory]
+id = "forge-dev"
+name = "Forge development"
+schema_version = 2
+minimum_forge_version = "0.1.0"
+
+[defaults]
+provider = "xai"
+model = "grok"
+temperature = 0.2
+
+[budgets]
+max_concurrent_runs = 3
+run_tokens = 400_000
+run_tool_calls = 150
+run_wall_time = "45m"
+daily_tokens = 3_000_000
+
+[chat]
+default_bot = "product-owner"
+
+[auto_merge]                      # spec §9.5 and §22.2
+enabled = false                   # waiting for your decision (spec §21)
+after_human_merges = 3
+max_files = 5
+max_lines = 200
+max_per_day = 1
+never_paths = [
+  "bots/**", "policies/**", "automations/**", "workflows/**", "mcp/**", ".github/**",
+  "**/migrations/**", "Cargo.lock",
+  # The code that decides what bots may do.
+  "crates/forge-core/src/permissions.rs", "crates/forge-core/src/permissions/**",
+  "crates/forge-core/src/command.rs", "crates/forge-core/src/command/**",
+  "crates/forged/src/platform.rs", "crates/forged/src/platform/**",
+  "crates/forged/src/trust.rs", "crates/forged/src/trust/**",
+  "crates/forge-proto/**",
+  # The rules the bots are reviewed against.
+  "forge-dev/skills/**",
+]

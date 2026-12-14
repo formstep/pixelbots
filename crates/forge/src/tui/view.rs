@@ -1,0 +1,517 @@
+//! Drawing the TUI from its state (spec §17): a header, the screen, a footer
+//! with the keys valid right now. Nothing here changes state.
+
+use super::app::{App, Author, Connection, Entry, Focus, Screen, Stream};
+use super::keys::hints;
+use super::theme::Theme;
+use chrono::TimeZone;
+use forge_proto::{BotInfo, RunSummary};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
+
+const SIDEBAR_WIDTH: u16 = 30;
+
+pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    let t = Theme::from_env();
+    let [header, body, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(frame.area());
+    frame.render_widget(Paragraph::new(header_line(app, &t)), header);
+    match app.screen {
+        Screen::Chat => chat(frame, app, &t, body),
+        Screen::Runs => runs(frame, app, &t, body),
+    }
+    frame.render_widget(Paragraph::new(footer_line(app, &t, footer.width)), footer);
+}
+
+fn header_line(app: &App, t: &Theme) -> Line<'static> {
+    let mut spans = vec![Span::styled(" forge ", t.strong), Span::raw("  ")];
+    // The other screens arrive with their milestones; they're shown dimmed.
+    for (name, screen) in [
+        ("chat", Some(Screen::Chat)),
+        ("board", None),
+        ("files", None),
+        ("git", None),
+        ("runs", Some(Screen::Runs)),
+    ] {
+        let style = match screen {
+            Some(s) if s == app.screen => t.accent,
+            Some(_) => t.text,
+            None => t.muted,
+        };
+        spans.push(Span::styled(name, style));
+        spans.push(Span::styled(" · ", t.muted));
+    }
+    spans.pop();
+    let waiting = app.waiting();
+    spans.push(Span::raw("   "));
+    spans.push(if waiting > 0 {
+        Span::styled(format!("◆ {waiting} waiting"), t.accent)
+    } else {
+        Span::styled("◆ 0 waiting", t.muted)
+    });
+    if let Connection::Connected { factory, .. } = &app.connection {
+        spans.push(Span::styled(format!("   {factory}"), t.muted));
+    }
+    Line::from(spans)
+}
+
+fn footer_line(app: &App, t: &Theme, width: u16) -> Line<'static> {
+    let (state, style) = match &app.connection {
+        Connection::Connected { daemon, .. } => (format!("● forged {daemon}"), t.good),
+        Connection::Connecting => ("○ connecting".to_string(), t.muted),
+        Connection::Lost => ("× forged down · retrying".to_string(), t.bad),
+    };
+    // The daemon state always shows; key hints lose their last items first.
+    let room = usize::from(width).saturating_sub(state.width() + 2);
+    let keys = fit_hints(hints(app), room);
+    let gap = usize::from(width)
+        .saturating_sub(keys.width() + state.width())
+        .max(1);
+    Line::from(vec![
+        Span::styled(keys, t.muted),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(state, style),
+    ])
+}
+
+/// The hints (` · `-separated) that fit in `room` columns, from the left.
+fn fit_hints(hints: &str, room: usize) -> String {
+    let mut out = String::from(" ");
+    for (i, hint) in hints.split(" · ").enumerate() {
+        let next = if i == 0 {
+            hint.to_string()
+        } else {
+            format!(" · {hint}")
+        };
+        if out.width() + next.width() > room {
+            break;
+        }
+        out.push_str(&next);
+    }
+    out
+}
+
+// ---------------------------------------------------------------- chat
+
+fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let [side, _, main] = Layout::horizontal([
+        Constraint::Length(SIDEBAR_WIDTH),
+        Constraint::Length(1),
+        Constraint::Min(20),
+    ])
+    .areas(area);
+    frame.render_widget(Paragraph::new(sidebar(app, t)), side);
+
+    let confirm_height = u16::from(app.confirm.is_some());
+    let [messages, confirm, composer] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(confirm_height),
+        Constraint::Length(1),
+    ])
+    .areas(main);
+    let lines = message_lines(app, t, messages.width);
+    let height = usize::from(messages.height);
+    let end = lines
+        .len()
+        .saturating_sub(app.scroll.min(lines.len().saturating_sub(height)));
+    let start = end.saturating_sub(height);
+    frame.render_widget(Paragraph::new(lines[start..end].to_vec()), messages);
+
+    if let Some(runs) = &app.confirm {
+        let who: Vec<String> = runs
+            .iter()
+            .map(|r| format!("{} ({} {})", r.bot, r.provider, r.model))
+            .collect();
+        let line = Line::from(vec![
+            Span::styled("starts ", t.muted),
+            Span::styled(who.join(", "), t.accent),
+            Span::styled(" · ⏎ start · esc edit", t.muted),
+        ]);
+        frame.render_widget(Paragraph::new(line), confirm);
+    }
+
+    let prompt = if app.focus == Focus::Typing {
+        "› "
+    } else {
+        "  "
+    };
+    let place = if app.current.starts_with('@') {
+        app.current.clone()
+    } else {
+        format!("#{}", app.current)
+    };
+    let shown = if app.composer.is_empty() && app.focus == Focus::Typing {
+        Span::styled(format!("message {place}"), t.muted)
+    } else {
+        Span::styled(
+            tail(&app.composer, usize::from(composer.width).saturating_sub(3)),
+            t.text,
+        )
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![Span::styled(prompt, t.accent), shown])),
+        composer,
+    );
+    if app.focus == Focus::Typing {
+        let typed = tail(&app.composer, usize::from(composer.width).saturating_sub(3)).width();
+        let x = composer.x + 2 + u16::try_from(typed).unwrap_or(u16::MAX);
+        frame.set_cursor_position((x.min(composer.right().saturating_sub(1)), composer.y));
+    }
+}
+
+fn sidebar(app: &App, t: &Theme) -> Vec<Line<'static>> {
+    let browsing = app.focus == Focus::Browsing && app.screen == Screen::Chat;
+    let mut lines = vec![Line::styled(" channels", t.muted)];
+    let rows = app.sidebar_rows();
+    for (i, row) in rows.iter().enumerate() {
+        if i == app.channels.len() {
+            lines.push(Line::raw(""));
+            lines.push(Line::styled(" bots", t.muted));
+        }
+        let open = *row == app.current;
+        let style = if browsing && i == app.sidebar {
+            t.selected
+        } else if open {
+            t.strong
+        } else {
+            t.text
+        };
+        let marker = if open { "▌" } else { " " };
+        let line = match row
+            .strip_prefix('@')
+            .and_then(|id| app.bots.iter().find(|b| b.id == id))
+        {
+            Some(bot) => bot_row(bot, marker, style, t),
+            None => Line::from(vec![
+                Span::styled(marker, t.accent),
+                Span::styled(format!("# {row}"), style),
+            ]),
+        };
+        lines.push(line);
+    }
+    lines
+}
+
+fn bot_row(bot: &BotInfo, marker: &str, style: ratatui::style::Style, t: &Theme) -> Line<'static> {
+    // The statuses of spec §17.2, each a glyph and a word.
+    let (status, status_style) = match (bot.status.as_str(), bot.run) {
+        ("running" | "queued", Some(n)) => (format!("● run #{n}"), t.accent),
+        ("waiting", _) => ("◆ asking you".to_string(), t.accent),
+        ("interrupted", _) => ("■ interrupted".to_string(), t.bad),
+        _ => (String::new(), t.muted),
+    };
+    Line::from(vec![
+        Span::styled(marker.to_string(), t.accent),
+        Span::styled(format!("{:<4}", short_avatar(&bot.avatar)), t.muted),
+        Span::styled(bot.id.clone(), style),
+        Span::raw(" "),
+        Span::styled(status, status_style),
+    ])
+}
+
+/// One line of a bot's avatar for the sidebar (spec §17.4): its middle line.
+fn short_avatar(avatar: &str) -> String {
+    let lines: Vec<&str> = avatar
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines
+        .get(lines.len() / 2)
+        .copied()
+        .unwrap_or("·")
+        .chars()
+        .take(3)
+        .collect()
+}
+
+fn message_lines(app: &App, t: &Theme, width: u16) -> Vec<Line<'static>> {
+    let width = usize::from(width).saturating_sub(2).max(10);
+    let mut lines = Vec::new();
+    if app.entries().is_empty() && app.streams_here().next().is_none() {
+        lines.push(Line::styled(
+            "  Nothing here yet. Write a message; @bot asks a bot.",
+            t.muted,
+        ));
+    }
+    for e in app.entries() {
+        lines.push(entry_header(e, app, t));
+        let body = if e.kind == Author::Local {
+            t.muted
+        } else {
+            t.text
+        };
+        lines.extend(
+            wrap(&e.text, width)
+                .into_iter()
+                .map(|l| Line::styled(format!("  {l}"), body)),
+        );
+        lines.push(Line::raw(""));
+    }
+    for s in app.streams_here() {
+        lines.push(stream_header(s, app, t));
+        let text = format!("{}▍", s.text);
+        lines.extend(
+            wrap(&text, width)
+                .into_iter()
+                .map(|l| Line::styled(format!("  {l}"), t.text)),
+        );
+        lines.push(Line::raw(""));
+    }
+    lines
+}
+
+fn entry_header(e: &Entry, app: &App, t: &Theme) -> Line<'static> {
+    let (avatar, name_style) = match e.kind {
+        Author::You => ("›".to_string(), t.accent),
+        Author::Forge | Author::Local => ("f".to_string(), t.muted),
+        Author::Bot => (avatar_of(app, &e.author), t.strong),
+    };
+    Line::from(vec![
+        Span::styled(format!("{avatar:<4}"), t.muted),
+        Span::styled(e.author.clone(), name_style),
+        Span::styled(format!("  {}", clock(e.ts_ms)), t.muted),
+    ])
+}
+
+fn stream_header(s: &Stream, app: &App, t: &Theme) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{:<4}", avatar_of(app, &s.bot)), t.muted),
+        Span::styled(s.bot.clone(), t.strong),
+        Span::styled(format!("  ● writing · run #{}", s.run), t.accent),
+    ])
+}
+
+fn avatar_of(app: &App, bot: &str) -> String {
+    app.bots
+        .iter()
+        .find(|b| b.id == bot)
+        .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar))
+}
+
+fn clock(ts_ms: i64) -> String {
+    chrono::Local
+        .timestamp_millis_opt(ts_ms)
+        .single()
+        .map(|t| t.format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- runs
+
+fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let mut lines = vec![Line::styled(
+        format!(
+            " {:<6}{:<15}{:<17}{:<15}{}",
+            "run", "status", "bot", "where", "tokens"
+        ),
+        t.muted,
+    )];
+    if app.runs.is_empty() {
+        lines.push(Line::styled(
+            "  No runs yet. Ask a bot something in chat (g c).",
+            t.muted,
+        ));
+    }
+    for (i, r) in app.runs.iter().enumerate() {
+        lines.push(run_line(r, i == app.run_cursor, t));
+    }
+    let height = usize::from(area.height);
+    let start = (app.run_cursor + 2).saturating_sub(height);
+    frame.render_widget(
+        Paragraph::new(lines[start.min(lines.len())..].to_vec()),
+        area,
+    );
+}
+
+fn run_line(r: &RunSummary, selected: bool, t: &Theme) -> Line<'static> {
+    let (glyph, style) = match r.status.as_str() {
+        "running" | "queued" => ("●", t.accent),
+        "waiting" => ("◆", t.accent),
+        "completed" => ("✓", t.good),
+        "interrupted" | "suspended" => ("■", t.bad),
+        "failed" => ("×", t.bad),
+        _ => ("·", t.muted),
+    };
+    let place = if r.channel.starts_with('@') {
+        r.channel.clone()
+    } else {
+        format!("#{}", r.channel)
+    };
+    let row = t.text;
+    let mut spans = vec![
+        Span::styled(
+            format!(" #{:<5}", r.number),
+            if selected { t.selected } else { row },
+        ),
+        Span::styled(format!("{glyph} {:<13}", r.status), style),
+        Span::styled(format!("{:<17}", r.bot), row),
+        Span::styled(format!("{place:<15}"), row),
+        Span::styled(format!("{}/{}", r.tokens_in, r.tokens_out), t.muted),
+    ];
+    if let Some(e) = &r.error {
+        spans.push(Span::styled(format!("  {e}"), t.bad));
+    }
+    Line::from(spans)
+}
+
+// ---------------------------------------------------------------- text
+
+/// Wrap text to `width` columns at spaces, splitting words that don't fit.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            let needed = if line.is_empty() {
+                word.width()
+            } else {
+                line.width() + 1 + word.width()
+            };
+            if needed > width && !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            for c in word.chars() {
+                if line.width() + c.to_string().width() > width {
+                    out.push(std::mem::take(&mut line));
+                }
+                line.push(c);
+            }
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// The end of `text` that fits in `width` columns.
+fn tail(text: &str, width: usize) -> String {
+    let mut out: Vec<char> = Vec::new();
+    let mut used = 0;
+    for c in text.chars().rev() {
+        let w = c.to_string().width();
+        if used + w > width {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    out.into_iter().rev().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::app::tests::{delta, message, posted};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn screen(app: &App, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| draw(f, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        buffer
+            .content()
+            .chunks(usize::from(width))
+            .map(|row| {
+                row.iter()
+                    .map(ratatui::buffer::Cell::symbol)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn app() -> App {
+        let mut app = App::default();
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        app.update(Msg::Bots(vec![BotInfo {
+            id: "developer".into(),
+            name: "Developer".into(),
+            description: String::new(),
+            avatar: ">_".into(),
+            status: "running".into(),
+            run: Some(3),
+        }]));
+        app
+    }
+
+    #[test]
+    fn chat_fits_80_by_24_with_header_sidebar_messages_and_footer() {
+        let mut app = app();
+        app.update(posted(1, &message(1, "all", "you", "you", "fix the build")));
+        app.update(delta("On it, looking at"));
+        let text = screen(&app, 80, 24);
+        let rows: Vec<&str> = text.lines().collect();
+        assert!(
+            rows[0].starts_with(" forge   chat · board · files · git · runs"),
+            "{}",
+            rows[0]
+        );
+        assert!(rows[0].ends_with("acme"));
+        assert!(text.contains("▌# all"));
+        assert!(text.contains(">_  developer ● run #3"));
+        assert!(text.contains("fix the build"));
+        assert!(text.contains("developer  ● writing · run #1"));
+        assert!(text.contains("On it, looking at▍"));
+        assert!(rows[23].starts_with(" ⏎ send · esc browse"), "{}", rows[23]);
+        assert!(rows[23].ends_with("● forged 0.1.0"));
+    }
+
+    #[test]
+    fn a_lost_daemon_is_shown_in_the_footer() {
+        let mut app = app();
+        app.update(Msg::Disconnected);
+        let text = screen(&app, 80, 24);
+        let footer = text.lines().last().unwrap();
+        assert!(footer.ends_with("× forged down · retrying"), "{footer}");
+        assert!(footer.starts_with(" ⏎ send · esc browse"), "{footer}");
+    }
+
+    #[test]
+    fn runs_screen_lists_runs_with_glyph_and_word() {
+        let mut app = app();
+        app.screen = Screen::Runs;
+        app.update(Msg::Runs(vec![RunSummary {
+            number: 7,
+            id: "r7".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            status: "interrupted".into(),
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            mode: "interactive".into(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: None,
+            tokens_in: 10,
+            tokens_out: 2,
+        }]));
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("#7    ■ interrupted  developer"), "{text}");
+        assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
+    }
+
+    #[test]
+    fn wrapping_keeps_words_and_splits_long_ones() {
+        assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("a\n\nb", 10), ["a", "", "b"]);
+        assert_eq!(tail("hello world", 5), "world");
+    }
+}

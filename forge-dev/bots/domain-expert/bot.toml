@@ -1,0 +1,12 @@
+[bot]
+id = "domain-expert"
+name = "Domain expert"
+description = "Owns Forge's vocabulary: glossary and decisions"
+avatar = "O,O"
+
+[context]
+knowledge = ["glossary", "adr"]
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }

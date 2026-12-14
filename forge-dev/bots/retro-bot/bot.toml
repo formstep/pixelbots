@@ -1,0 +1,12 @@
+[bot]
+id = "retro-bot"
+name = "Retro"
+description = "Looks back after finished work and proposes improvements; never acts"
+avatar = "o-o"
+
+[context]
+knowledge = ["glossary", "adr"]
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }

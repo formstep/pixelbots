@@ -1,0 +1,91 @@
+//! `factory.*`: validate, register, create and reload factory folders.
+
+use super::Failure;
+use crate::daemon::Daemon;
+use crate::starter;
+use forge_core::config::{Issue, load_factory};
+use forge_proto::{FactoryParams, FactorySummary, InitParams, PathParams, ValidateResult, code};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub async fn validate(p: PathParams) -> ValidateResult {
+    let path = PathBuf::from(p.path);
+    match tokio::task::spawn_blocking(move || load_factory(&path)).await {
+        Ok(Ok(f)) => ValidateResult {
+            ok: true,
+            factory: Some(f.id().to_string()),
+            issues: Vec::new(),
+        },
+        Ok(Err(issues)) => ValidateResult {
+            ok: false,
+            factory: None,
+            issues: issues.into_iter().map(to_proto).collect(),
+        },
+        Err(e) => ValidateResult {
+            ok: false,
+            factory: None,
+            issues: vec![forge_proto::Issue {
+                file: String::new(),
+                message: format!("validation crashed: {e}"),
+            }],
+        },
+    }
+}
+
+pub async fn register(daemon: &Arc<Daemon>, p: PathParams) -> Result<FactorySummary, Failure> {
+    let path = canonical(&p.path)?;
+    let id = factory_id(&path).await?;
+    let host = daemon.register(&id, &path).await?;
+    Ok(host.summary())
+}
+
+pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary, Failure> {
+    let path = PathBuf::from(&p.path);
+    let written = {
+        let path = path.clone();
+        tokio::task::spawn_blocking(move || starter::write(&path, &p.id, &p.name, &p.provider))
+            .await
+            .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?
+    };
+    written.map_err(|e| Failure::new(code::CONFLICT, format!("{e:#}")))?;
+    register(
+        daemon,
+        PathParams {
+            path: path.display().to_string(),
+        },
+    )
+    .await
+}
+
+pub async fn reload(daemon: &Arc<Daemon>, p: FactoryParams) -> Result<FactorySummary, Failure> {
+    let host = super::host(daemon, p.factory.as_deref())?;
+    host.reload(daemon).await.map_err(invalid)?;
+    Ok(host.summary())
+}
+
+fn canonical(path: &str) -> Result<PathBuf, Failure> {
+    Path::new(path)
+        .canonicalize()
+        .map_err(|e| Failure::new(code::NOT_FOUND, format!("{path}: {e}")))
+}
+
+async fn factory_id(path: &Path) -> Result<String, Failure> {
+    let path = path.to_path_buf();
+    let loaded = tokio::task::spawn_blocking(move || load_factory(&path))
+        .await
+        .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?;
+    Ok(loaded.map_err(invalid)?.id().to_string())
+}
+
+fn invalid(issues: Vec<Issue>) -> Failure {
+    let issues: Vec<forge_proto::Issue> = issues.into_iter().map(to_proto).collect();
+    let message = format!("the factory has {} problem(s)", issues.len());
+    Failure::from(forge_proto::RpcError::new(code::INVALID_FACTORY, message).with_data(issues))
+}
+
+fn to_proto(i: Issue) -> forge_proto::Issue {
+    forge_proto::Issue {
+        file: i.file,
+        message: i.message,
+    }
+}

@@ -1,0 +1,13 @@
+[[channel]]
+name = "all"
+default_bot = "product-owner"
+
+[[channel]]
+name = "reviews"
+members = ["reviewer", "developer", "domain-expert"]
+default_bot = "reviewer"
+
+[[channel]]
+name = "retro"
+members = ["retro-bot", "developer", "reviewer", "qa", "domain-expert", "product-owner"]
+default_bot = "retro-bot"

@@ -1,0 +1,12 @@
+[bot]
+id = "product-owner"
+name = "Product owner"
+description = "Turns requests into briefs and cards"
+avatar = "^ ^"
+
+[context]
+knowledge = ["glossary", "adr", "briefs"]
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }

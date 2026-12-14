@@ -1,0 +1,189 @@
+//! The daemon: registered factories, global limits, shutdown.
+
+use crate::host::FactoryHost;
+use anyhow::Context;
+use forge_core::{Clock, IdGen, SystemClock, UuidV7};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
+
+/// Runs at once across every factory (spec §14.1).
+pub const GLOBAL_RUN_LIMIT: usize = 6;
+
+#[derive(Debug, Clone)]
+pub struct DaemonConfig {
+    pub data_dir: PathBuf,
+    pub socket: PathBuf,
+    /// Delay between words from the fake provider.
+    pub fake_delay: Duration,
+}
+
+/// `daemon.toml`: the factories this daemon serves.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DaemonToml {
+    #[serde(default, rename = "factory")]
+    factories: Vec<Registered>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Registered {
+    id: String,
+    path: String,
+}
+
+#[derive(Debug)]
+pub struct Daemon {
+    pub cfg: DaemonConfig,
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<dyn IdGen>,
+    pub started_at_ms: i64,
+    pub run_slots: Arc<Semaphore>,
+    factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
+    draining: AtomicBool,
+    stop: CancellationToken,
+}
+
+impl Daemon {
+    pub async fn start(cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let daemon = Arc::new(Self {
+            started_at_ms: clock.now_ms(),
+            clock,
+            ids: Arc::new(UuidV7),
+            run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),
+            factories: RwLock::new(BTreeMap::new()),
+            draining: AtomicBool::new(false),
+            stop: CancellationToken::new(),
+            cfg,
+        });
+        for reg in daemon.read_registry()?.factories {
+            let host = FactoryHost::open(&daemon, &reg.id, Path::new(&reg.path))
+                .await
+                .with_context(|| format!("can't open factory {}", reg.id))?;
+            daemon
+                .factories
+                .write()
+                .expect("factories lock")
+                .insert(reg.id.clone(), Arc::clone(&host));
+            host.resume_after_start(&daemon).await;
+        }
+        Ok(daemon)
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        self.clock.now_ms()
+    }
+
+    pub fn factory_dir(&self, id: &str) -> PathBuf {
+        self.cfg.data_dir.join("factories").join(id)
+    }
+
+    fn registry_path(&self) -> PathBuf {
+        self.cfg.data_dir.join("daemon.toml")
+    }
+
+    fn read_registry(&self) -> anyhow::Result<DaemonToml> {
+        match std::fs::read_to_string(self.registry_path()) {
+            Ok(text) => toml::from_str(&text)
+                .with_context(|| format!("{} is invalid", self.registry_path().display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DaemonToml::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn write_registry(&self) -> anyhow::Result<()> {
+        let reg = DaemonToml {
+            factories: self
+                .hosts()
+                .iter()
+                .map(|h| Registered {
+                    id: h.id.clone(),
+                    path: h.path.to_string_lossy().into_owned(),
+                })
+                .collect(),
+        };
+        let tmp = self.registry_path().with_extension("toml.tmp");
+        std::fs::write(&tmp, toml::to_string(&reg)?)?;
+        std::fs::rename(tmp, self.registry_path())?;
+        Ok(())
+    }
+
+    pub fn hosts(&self) -> Vec<Arc<FactoryHost>> {
+        self.factories
+            .read()
+            .expect("factories lock")
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    pub fn host(&self, id: &str) -> Option<Arc<FactoryHost>> {
+        self.factories
+            .read()
+            .expect("factories lock")
+            .get(id)
+            .cloned()
+    }
+
+    /// Register a factory folder, or return the host already serving it.
+    pub async fn register(
+        self: &Arc<Self>,
+        id: &str,
+        path: &Path,
+    ) -> anyhow::Result<Arc<FactoryHost>> {
+        if let Some(existing) = self.host(id) {
+            anyhow::ensure!(
+                existing.path == path,
+                "a factory with id `{id}` is already registered from {}",
+                existing.path.display()
+            );
+            return Ok(existing);
+        }
+        let host = FactoryHost::open(self, id, path).await?;
+        self.factories
+            .write()
+            .expect("factories lock")
+            .insert(id.to_string(), Arc::clone(&host));
+        self.write_registry()?;
+        host.resume_after_start(self).await;
+        Ok(host)
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::SeqCst)
+    }
+
+    /// Ask the daemon to stop (it exits; launchd starts it again).
+    pub fn request_stop(&self) {
+        self.stop.cancel();
+    }
+
+    pub async fn stopped(&self) {
+        self.stop.cancelled().await;
+    }
+
+    /// Stop admitting runs and suspend running ones at their next step
+    /// boundary, waiting at most `grace`.
+    pub async fn drain(&self, grace: Duration) {
+        self.draining.store(true, Ordering::SeqCst);
+        let hosts = self.hosts();
+        for h in &hosts {
+            h.suspend_all();
+        }
+        let deadline = tokio::time::Instant::now() + grace;
+        while hosts.iter().any(|h| h.active_count() > 0) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    pub fn active_runs(&self) -> usize {
+        self.hosts().iter().map(|h| h.active_count()).sum()
+    }
+}

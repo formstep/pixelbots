@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forge: first launch</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0C0E}
+a{color:#8E929B;text-decoration:none}a:hover{color:#D9DBE0}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;display:flex;flex-direction:column;background:#101114;color:#D9DBE0;font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:13px;line-height:20px;border:1px solid #24272D;border-radius:8px;overflow:hidden">
+<header style="height:44px;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:28px;padding:0 24px;border-bottom:1px solid #24272D">
+<span style="font-weight:600">forge</span>
+<nav aria-label="Screens" style="display:flex;gap:22px">
+<span style="color:#D9DBE0;text-decoration:underline;text-decoration-color:#D9A55B;text-decoration-thickness:2px;text-underline-offset:7px">chat</span>
+<span aria-disabled="true" style="color:#8E929B">board</span>
+<span aria-disabled="true" style="color:#8E929B">files</span>
+<span aria-disabled="true" style="color:#8E929B">git</span>
+<span aria-disabled="true" style="color:#8E929B">runs</span>
+</nav>
+<span style="flex:1"></span>
+<span style="color:#8E929B">acme-software / acme-shop</span>
+</header>
+<div style="flex:1;min-height:0;display:flex">
+<aside aria-label="Channels and bots" style="width:232px;flex:none;box-sizing:border-box;padding:16px;border-right:1px solid #24272D;display:flex;flex-direction:column;gap:2px">
+<div style="color:#8E929B;padding:0 8px 2px">channels</div>
+<a href="Main.html" aria-current="page" style="display:block;padding:2px 8px;color:#D9DBE0;background:#1B1D22;border-radius:4px"><span style="color:#D9A55B">#</span> all</a>
+<div style="color:#8E929B;padding:12px 8px 2px">bots</div>
+<div style="color:#8E929B;padding:2px 8px">none yet</div>
+</aside>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="flex:none;display:flex;align-items:baseline;gap:16px;padding:16px 24px 0"><span style="font-weight:600"># all</span><span style="color:#8E929B">first launch</span></div>
+<div style="flex:1;min-height:0;overflow:hidden;padding:20px 24px;display:flex;flex-direction:column;gap:20px">
+<div style="display:grid;grid-template-columns:39px minmax(0,1fr);column-gap:16px">
+<span aria-hidden="true" style="white-space:pre;color:#8E929B">╔═══╗
+║<span style="color:#D9A55B"> f </span>║
+╚═══╝</span>
+<div style="min-width:0;display:flex;flex-direction:column">
+<div><span style="font-weight:600">forge</span> <span style="color:#8E929B">09:02</span></div>
+<div>Welcome. With your OK I read the repo in this folder: a Rust API in api/ with cargo test, a TypeScript web app in web/ with Playwright tests, and CI on GitHub Actions.</div><div>What should bots help you with?</div>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:39px minmax(0,1fr);column-gap:16px">
+<span></span>
+<div style="min-width:0;display:flex;flex-direction:column">
+<div><span style="font-weight:600">you</span> <span style="color:#8E929B">09:03</span></div>
+<div>Turn my requests into working features, review and test every change, and keep an eye on production.</div>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:39px minmax(0,1fr);column-gap:16px">
+<span aria-hidden="true" style="white-space:pre;color:#8E929B">╔═══╗
+║<span style="color:#D9A55B"> f </span>║
+╚═══╝</span>
+<div style="min-width:0;display:flex;flex-direction:column">
+<div><span style="font-weight:600">forge</span> <span style="color:#8E929B">09:03</span></div>
+<section aria-label="Suggested team" style="margin-top:4px;padding:14px 16px;background:#1B1D22;border-radius:4px;display:flex;flex-direction:column;gap:10px"><div style="font-weight:600">I suggest 8 bots. Each one sets itself up after you add it.</div><div style="display:grid;grid-template-columns:16px 32px 128px minmax(0,1fr);column-gap:16px;column-gap:12px;row-gap:2px"><span style="color:#D9A55B">›</span>[x]<span>product-owner</span><span>turns requests into specs and cards, answers in #all <span style="color:#8E929B">· writes specs and cards</span></span><span></span>[x]<span>domain-expert</span><span>keeps the glossary <span style="color:#8E929B">· reads code, writes the glossary</span></span><span></span>[x]<span>designer</span><span>mocks screens before they're built <span style="color:#8E929B">· writes designs, Chrome MCP</span></span><span></span>[x]<span>developer</span><span>builds features <span style="color:#8E929B">· edits files, commits on its branch, asks before commands</span></span><span></span>[x]<span>qa</span><span>tests the app <span style="color:#8E929B">· cargo test, Chrome MCP, asks before Playwright</span></span><span></span>[x]<span>reviewer</span><span>reviews every commit <span style="color:#8E929B">· reads code, comments, edits docs</span></span><span></span>[x]<span>ops</span><span>watches production <span style="color:#8E929B">· Sentry MCP, reads only</span></span><span></span>[x]<span>retro-bot</span><span>looks back after work and proposes changes <span style="color:#8E929B">· reads, posts in #retro</span></span><span></span><span style="color:#8E929B">[ ]</span><span style="color:#8E929B">architect</span><span style="color:#8E929B">add later if the codebase grows</span></div><div style="color:#8E929B;display:flex;gap:24px"><span><span style="color:#D9DBE0">space</span> toggle</span><span><span style="color:#D9DBE0">p</span> permissions</span><span><span style="color:#D9DBE0">⏎</span> add 8 bots</span><span><span style="color:#D9DBE0">/install</span> use a template</span></div></section>
+</div>
+</div>
+</div>
+<div style="flex:none;display:flex;gap:12px;align-items:center;padding:14px 24px;border-top:1px solid #24272D"><span style="color:#8E929B">›</span><input aria-label="Reply to forge" placeholder="Or describe what you need in your own words · esc to type" style="flex:1;min-width:0;background:transparent;border:0;outline:none;color:#D9DBE0;font:inherit"></div>
+</main>
+</div>
+<footer style="height:36px;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:24px;padding:0 24px;border-top:1px solid #24272D;color:#8E929B">
+<span><span style="color:#D9DBE0">space</span> toggle</span>
+<span><span style="color:#D9DBE0">p</span> permissions</span>
+<span><span style="color:#D9DBE0">⏎</span> add 8 bots</span>
+<span><span style="color:#D9DBE0">/install</span> use a template</span>
+<span style="flex:1"></span>
+<span><span style="color:#86C79A">●</span> forged · idle</span>
+</footer>
+</div>
+</x-dc>
+
+</body>
+</html>

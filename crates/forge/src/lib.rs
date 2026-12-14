@@ -1,0 +1,9 @@
+//! The Forge client library: a connection to forged and terminal-safe text.
+//!
+//! The `forge` binary (CLI, later the TUI) is built on this; tests drive the
+//! daemon through it too, so they use the same path people do.
+
+pub mod client;
+pub mod text;
+
+pub use client::{Client, ClientError};

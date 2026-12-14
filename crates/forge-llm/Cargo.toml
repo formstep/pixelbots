@@ -1,0 +1,22 @@
+[package]
+name = "forge-llm"
+description = "Model providers for Forge: the provider trait, an OpenAI-compatible adapter (xAI) and a fake provider."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+reqwest = { workspace = true, features = ["rustls-tls", "json", "http2"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }
+
+[lints]
+workspace = true

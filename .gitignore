@@ -1,0 +1,5 @@
+/target
+**/*.rs.bk
+.DS_Store
+# Local daemon data when FORGE_HOME points inside the repo.
+/.forge-home

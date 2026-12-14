@@ -1,0 +1,107 @@
+//! `forge`: the full-screen TUI (no arguments) and the command line. Both
+//! start forged when needed and talk to it over its socket.
+
+mod cmd;
+mod launch;
+mod render;
+mod tui;
+
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "A team of AI bots that builds, tests, reviews and repairs software"
+)]
+struct Cli {
+    /// Which factory, when more than one is registered.
+    #[arg(long, global = true, env = "FORGE_FACTORY")]
+    factory: Option<String>,
+
+    /// Without a command, the full-screen TUI opens.
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show the daemon and its factories.
+    Status,
+    /// Check the setup and say what to fix.
+    Doctor,
+    /// Post one message and print the replies.
+    Say {
+        #[arg(short, long, default_value = "all")]
+        channel: String,
+        #[arg(required = true, trailing_var_arg = true)]
+        text: Vec<String>,
+    },
+    /// Print events and model output as they happen.
+    Watch {
+        /// Replay stored events after this sequence number first.
+        #[arg(long)]
+        since: Option<i64>,
+    },
+    /// List recent runs.
+    Runs {
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Look at or act on one run.
+    #[command(subcommand)]
+    Run(cmd::runs::RunCommand),
+    /// Create, register and check factories.
+    #[command(subcommand)]
+    Factory(cmd::admin::FactoryCommand),
+    /// Store API keys in the Keychain.
+    #[command(subcommand)]
+    Secret(cmd::admin::SecretCommand),
+    /// Start, stop and install the daemon.
+    #[command(subcommand)]
+    Daemon(cmd::admin::DaemonCommand),
+}
+
+fn main() -> std::process::ExitCode {
+    let cli = Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("forge: can't start: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(cli)) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("forge: {e:#}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> anyhow::Result<()> {
+    let factory = cli.factory;
+    match cli.command {
+        None => tui::run(factory).await,
+        Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
+        Some(command) => {
+            let client = launch::connect().await?;
+            match command {
+                Command::Status => cmd::admin::status(&client).await,
+                Command::Doctor => cmd::admin::doctor(&client).await,
+                Command::Say { channel, text } => {
+                    cmd::chat::say(client, factory, channel, text.join(" ")).await
+                }
+                Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
+                Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
+                Command::Run(c) => cmd::runs::run(&client, factory, c).await,
+                Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
+                Command::Secret(c) => cmd::admin::secret(&client, c).await,
+                Command::Daemon(_) => unreachable!("handled above"),
+            }
+        }
+    }
+}

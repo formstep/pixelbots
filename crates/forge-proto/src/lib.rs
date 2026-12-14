@@ -1,0 +1,43 @@
+//! The protocol between `forge` and `forged` (spec §14.2).
+//!
+//! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
+//! on this crate only, never on the daemon's internals.
+
+mod methods;
+pub mod paths;
+mod wire;
+
+pub use methods::{
+    BotInfo, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams,
+    FactorySummary, HelloParams, HelloResult, HistoryParams, InitParams, Issue, MessageInfo,
+    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams,
+    RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams,
+    SecretSetParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+};
+pub use methods::{method, notify};
+pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
+
+/// Bumped on any incompatible change to methods, params or notifications.
+pub const PROTOCOL_VERSION: u32 = 1;
+/// The oldest protocol this build still speaks.
+pub const MIN_PROTOCOL_VERSION: u32 = 1;
+
+/// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
+pub mod code {
+    pub const PARSE_ERROR: i64 = -32700;
+    pub const INVALID_REQUEST: i64 = -32600;
+    pub const METHOD_NOT_FOUND: i64 = -32601;
+    pub const INVALID_PARAMS: i64 = -32602;
+    pub const INTERNAL: i64 = -32603;
+
+    /// The client must say hello first, or its protocol version isn't supported.
+    pub const VERSION_MISMATCH: i64 = 1;
+    pub const NOT_FOUND: i64 = 2;
+    /// The factory didn't pass validation; `data` holds the issues.
+    pub const INVALID_FACTORY: i64 = 3;
+    /// The request conflicts with the current state, e.g. resuming a finished run.
+    pub const CONFLICT: i64 = 4;
+    pub const HELLO_REQUIRED: i64 = 5;
+    /// The daemon is shutting down and not admitting new work.
+    pub const SHUTTING_DOWN: i64 = 6;
+}

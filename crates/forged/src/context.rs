@@ -1,0 +1,110 @@
+//! What a bot sees in a model turn (spec §5.2): its instructions, then the
+//! channel's recent conversation. Skills, knowledge and memories join in M1–M2.
+
+use forge_core::config::{Bot, Factory};
+use forge_llm::{ChatMessage, ChatRequest};
+use forge_store::messages::Message;
+
+/// How many recent messages of the channel a turn includes.
+pub const HISTORY_LIMIT: u32 = 30;
+
+/// The provider name for a bot: its own setting, else the factory default.
+pub fn provider_name<'f>(factory: &'f Factory, bot: &'f Bot) -> &'f str {
+    bot.config
+        .model
+        .provider
+        .as_deref()
+        .unwrap_or(&factory.forge.defaults.provider)
+}
+
+/// Build the request for one model turn of `bot` replying in a channel.
+pub fn request(factory: &Factory, bot: &Bot, history: &[Message]) -> ChatRequest {
+    let id = bot.config.bot.id.as_str();
+    let mut messages = vec![ChatMessage::system(system_prompt(factory, bot))];
+    messages.extend(
+        history
+            .iter()
+            .filter(|m| m.author_kind != "forge")
+            .map(|m| {
+                if m.author == id {
+                    ChatMessage::assistant(&m.text)
+                } else {
+                    ChatMessage::user(format!("{}: {}", m.author, m.text))
+                }
+            }),
+    );
+    let model = &bot.config.model;
+    let defaults = &factory.forge.defaults;
+    ChatRequest {
+        model: model
+            .model
+            .clone()
+            .unwrap_or_else(|| defaults.model.clone()),
+        messages,
+        temperature: Some(model.temperature.unwrap_or(defaults.temperature)),
+        max_output_tokens: None,
+    }
+}
+
+fn system_prompt(factory: &Factory, bot: &Bot) -> String {
+    let b = &bot.config.bot;
+    let mut prompt = format!(
+        "You are {}, a bot in the Forge factory \"{}\".",
+        b.name, factory.forge.factory.name
+    );
+    if !b.description.is_empty() {
+        prompt.push(' ');
+        prompt.push_str(&b.description);
+        if !b.description.ends_with('.') {
+            prompt.push('.');
+        }
+    }
+    prompt
+        .push_str("\nMessages from other participants start with their name, e.g. `you: ...`.\n\n");
+    prompt.push_str(&bot.system_prompt);
+    prompt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_llm::Role;
+
+    fn message(author: &str, kind: &str, text: &str) -> Message {
+        Message {
+            seq: 1,
+            id: "m".into(),
+            channel: "all".into(),
+            author: author.into(),
+            author_kind: kind.into(),
+            trust: "you".into(),
+            text: text.into(),
+            run_id: None,
+            ts_ms: 0,
+        }
+    }
+
+    #[test]
+    fn the_bot_sees_its_own_replies_as_its_own_and_skips_forge_notices() {
+        let dir = forge_testkit::temp_factory();
+        let factory = forge_core::config::load_factory(dir.path()).unwrap();
+        let bot = &factory.bots["developer"];
+        let history = [
+            message("you", "you", "fix the build"),
+            message("developer", "bot", "on it"),
+            message("forge", "forge", "run #1 was interrupted"),
+        ];
+        let req = request(&factory, bot, &history);
+        let roles: Vec<Role> = req.messages.iter().map(|m| m.role).collect();
+        assert_eq!(roles, [Role::System, Role::User, Role::Assistant]);
+        assert_eq!(req.messages[1].content, "you: fix the build");
+        assert!(
+            req.messages[0]
+                .content
+                .starts_with("You are Developer, a bot")
+        );
+        assert!(req.messages[0].content.ends_with("Write and fix code."));
+        assert_eq!(req.model, "fake");
+        assert_eq!(provider_name(&factory, bot), "fake");
+    }
+}

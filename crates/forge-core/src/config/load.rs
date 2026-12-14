@@ -1,0 +1,486 @@
+//! Reading a factory folder and checking it, collecting every problem.
+//!
+//! Every path must stay inside the factory root after symlinks are resolved;
+//! a file that points elsewhere is an issue, never followed.
+
+use super::schema::{BotToml, ChannelToml, ChannelsToml, ForgeToml};
+use super::{Bot, Factory, Issue, KNOWLEDGE_KINDS, SCHEMA_VERSION, parse_duration};
+use crate::ids::Slug;
+use crate::permissions::{CommandRule, RuleSource};
+use serde::de::DeserializeOwned;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path};
+
+/// Load and validate the factory at `root`.
+pub fn load_factory(root: &Path) -> Result<Factory, Vec<Issue>> {
+    let mut issues = Issues::default();
+
+    if !root.join("forge.toml").exists() {
+        issues.push("forge.toml", "is missing; is this a factory folder?");
+        return Err(issues.0);
+    }
+    let forge: Option<ForgeToml> = read_toml(root, "forge.toml", &mut issues);
+    if let Some(f) = &forge {
+        check_forge_toml(f, &mut issues);
+    }
+
+    let bots = load_bots(root, &mut issues);
+    let channels_file: ChannelsToml =
+        read_toml(root, "channels.toml", &mut issues).unwrap_or_default();
+    let channels = check_channels(channels_file, &bots, &mut issues);
+
+    if let Some(f) = &forge
+        && let Some(bot) = &f.chat.default_bot
+        && !bots.contains_key(bot)
+    {
+        issues.push(
+            "forge.toml",
+            format!("chat.default_bot `{bot}` isn't a bot in bots/"),
+        );
+    }
+
+    match forge {
+        Some(forge) if issues.0.is_empty() => Ok(Factory {
+            root: root.to_path_buf(),
+            forge,
+            bots,
+            channels,
+        }),
+        _ => Err(issues.0),
+    }
+}
+
+#[derive(Default)]
+struct Issues(Vec<Issue>);
+
+impl Issues {
+    fn push(&mut self, file: impl Into<String>, message: impl Into<String>) {
+        self.0.push(Issue {
+            file: file.into(),
+            message: message.into(),
+        });
+    }
+}
+
+fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
+    let version = f.factory.schema_version;
+    if version > SCHEMA_VERSION {
+        issues.push(
+            "forge.toml",
+            format!(
+                "schema_version {version} is newer than this Forge understands ({SCHEMA_VERSION}); upgrade Forge"
+            ),
+        );
+    } else if version < SCHEMA_VERSION {
+        issues.push(
+            "forge.toml",
+            format!(
+                "schema_version {version} is older than {SCHEMA_VERSION}; run `forge factory migrate`"
+            ),
+        );
+    }
+    if parse_duration(&f.budgets.run_wall_time).is_none() {
+        issues.push(
+            "forge.toml",
+            "budgets.run_wall_time must look like \"45m\", \"90s\" or \"2h\"",
+        );
+    }
+    if f.budgets.max_concurrent_runs == 0 {
+        issues.push(
+            "forge.toml",
+            "budgets.max_concurrent_runs must be at least 1",
+        );
+    }
+    if !(0.0..=2.0).contains(&f.defaults.temperature) {
+        issues.push("forge.toml", "defaults.temperature must be between 0 and 2");
+    }
+}
+
+fn load_bots(root: &Path, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
+    let Ok(entries) = std::fs::read_dir(root.join("bots")) else {
+        return BTreeMap::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+
+    names
+        .into_iter()
+        .filter_map(|name| load_bot(root, &name, issues))
+        .map(|bot| (bot.config.bot.id.clone(), bot))
+        .collect()
+}
+
+/// Load one bot folder; `None` if it has any issue (all of them recorded).
+fn load_bot(root: &Path, folder: &str, issues: &mut Issues) -> Option<Bot> {
+    let rel_dir = format!("bots/{folder}");
+    let bot_dir = root.join(&rel_dir);
+    if !resolves_inside(root, &bot_dir) {
+        issues.push(&rel_dir, "points outside the factory folder");
+        return None;
+    }
+    let rel = format!("{rel_dir}/bot.toml");
+    if !root.join(&rel).exists() {
+        issues.push(&rel, "is missing");
+        return None;
+    }
+    let config: BotToml = read_toml(root, &rel, issues)?;
+
+    let before = issues.0.len();
+    check_bot(root, folder, &rel, &config, issues);
+    let system_prompt = read_system_prompt(root, &rel_dir, &rel, &config, issues);
+    (issues.0.len() == before).then_some(Bot {
+        config,
+        system_prompt,
+    })
+}
+
+fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
+    if config.bot.id.as_str() != folder {
+        issues.push(
+            rel,
+            format!(
+                "bot.id `{}` must match its folder name `{folder}`",
+                config.bot.id
+            ),
+        );
+    }
+    if config.bot.name.trim().is_empty() {
+        issues.push(rel, "bot.name can't be empty");
+    }
+    for (n, r) in config.permissions.commands.iter().enumerate() {
+        if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::Bot) {
+            issues.push(rel, format!("permissions.commands[{n}]: {e}"));
+        }
+    }
+    for k in &config.context.knowledge {
+        if !KNOWLEDGE_KINDS.contains(&k.as_str()) {
+            issues.push(
+                rel,
+                format!(
+                    "context.knowledge: `{k}` isn't one of {}",
+                    KNOWLEDGE_KINDS.join(", ")
+                ),
+            );
+        }
+    }
+    for skill in &config.context.skills {
+        let file = root.join("skills").join(skill.as_str()).join("SKILL.md");
+        if !file.exists() {
+            issues.push(
+                rel,
+                format!("context.skills: `{skill}` has no skills/{skill}/SKILL.md"),
+            );
+        } else if !resolves_inside(root, &file) {
+            issues.push(
+                rel,
+                format!("context.skills: skills/{skill} points outside the factory folder"),
+            );
+        }
+    }
+    if let Some(t) = config.model.temperature
+        && !(0.0..=2.0).contains(&t)
+    {
+        issues.push(rel, "model.temperature must be between 0 and 2");
+    }
+}
+
+fn read_system_prompt(
+    root: &Path,
+    rel_dir: &str,
+    rel: &str,
+    config: &BotToml,
+    issues: &mut Issues,
+) -> String {
+    let file = &config.context.system_prompt;
+    if !is_contained_relative(file) {
+        issues.push(
+            rel,
+            "context.system_prompt must be a path inside the bot's folder",
+        );
+        return String::new();
+    }
+    let prompt_rel = format!("{rel_dir}/{file}");
+    let path = root.join(&prompt_rel);
+    if !path.exists() {
+        issues.push(&prompt_rel, "is missing");
+        return String::new();
+    }
+    if !resolves_inside(&root.join(rel_dir), &path) {
+        issues.push(&prompt_rel, "points outside the bot's folder");
+        return String::new();
+    }
+    std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        issues.push(&prompt_rel, format!("can't be read: {e}"));
+        String::new()
+    })
+}
+
+fn check_channels(
+    file: ChannelsToml,
+    bots: &BTreeMap<Slug, Bot>,
+    issues: &mut Issues,
+) -> Vec<ChannelToml> {
+    let mut seen = BTreeSet::new();
+    let mut channels = Vec::new();
+    for ch in file.channels {
+        if !seen.insert(ch.name.clone()) {
+            issues.push(
+                "channels.toml",
+                format!("channel `{}` is defined twice", ch.name),
+            );
+            continue;
+        }
+        for m in &ch.members {
+            if !bots.contains_key(m) {
+                issues.push(
+                    "channels.toml",
+                    format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
+                );
+            }
+        }
+        if let Some(d) = &ch.default_bot {
+            if !bots.contains_key(d) {
+                issues.push(
+                    "channels.toml",
+                    format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
+                );
+            } else if !ch.members.is_empty() && !ch.members.contains(d) {
+                issues.push(
+                    "channels.toml",
+                    format!("#{}: default_bot `{d}` must be a member", ch.name),
+                );
+            }
+        }
+        channels.push(ch);
+    }
+    if !seen.iter().any(|n| n.as_str() == "all") {
+        let all = Slug::new("all").expect("`all` is a valid slug");
+        channels.insert(
+            0,
+            ChannelToml {
+                name: all,
+                members: Vec::new(),
+                default_bot: None,
+            },
+        );
+    }
+    channels
+}
+
+fn read_toml<T: DeserializeOwned>(root: &Path, rel: &str, issues: &mut Issues) -> Option<T> {
+    let path = root.join(rel);
+    if !path.exists() {
+        return None;
+    }
+    if !resolves_inside(root, &path) {
+        issues.push(rel, "points outside the factory folder");
+        return None;
+    }
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            issues.push(rel, format!("can't be read: {e}"));
+            return None;
+        }
+    };
+    toml::from_str(&text)
+        .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(&text, e.span()))))
+        .ok()
+}
+
+fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
+    let Some(span) = span else {
+        return String::new();
+    };
+    let line = text[..span.start.min(text.len())].lines().count().max(1);
+    format!(" (line {line})")
+}
+
+/// A relative path that stays inside its base: no `..`, no root, not empty.
+fn is_contained_relative(p: &str) -> bool {
+    !p.is_empty()
+        && Path::new(p)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+/// After resolving symlinks, does `path` still live under `root`?
+fn resolves_inside(root: &Path, path: &Path) -> bool {
+    match (root.canonicalize(), path.canonicalize()) {
+        (Ok(root), Ok(path)) => path.starts_with(root),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const FORGE: &str = r#"
+[factory]
+id = "acme"
+name = "ACME"
+schema_version = 2
+
+[defaults]
+provider = "fake"
+
+[chat]
+default_bot = "product-owner"
+"#;
+
+    const PO: &str = r#"
+[bot]
+id = "product-owner"
+name = "Product owner"
+avatar = "(•_•)"
+
+[context]
+knowledge = ["glossary"]
+skills = ["grill-me"]
+
+[permissions]
+commands = [{ rule = "cargo test …", mode = "always" }]
+"#;
+
+    fn factory(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let p = dir.path().join(path);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+        dir
+    }
+
+    fn messages(dir: &tempfile::TempDir) -> Vec<String> {
+        load_factory(dir.path())
+            .unwrap_err()
+            .into_iter()
+            .map(|i| i.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn loads_a_valid_factory() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            (
+                "bots/product-owner/system.md",
+                "You turn requests into cards.",
+            ),
+            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            ("channels.toml", "[[channel]]\nname = \"incidents\"\n"),
+        ]);
+        let f = load_factory(dir.path()).unwrap();
+        let po = Slug::new("product-owner").unwrap();
+        assert_eq!(f.id().as_str(), "acme");
+        assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
+        assert_eq!(f.default_bot_for("all"), Some(&po));
+        assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
+        assert_eq!(f.default_bot_for("@ghost"), None);
+        assert_eq!(f.default_bot_for("incidents"), None);
+        assert_eq!(f.command_rules(&po).len(), 1);
+        assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
+    }
+
+    #[test]
+    fn missing_forge_toml_says_what_it_expected() {
+        let dir = factory(&[]);
+        assert_eq!(
+            messages(&dir),
+            vec!["forge.toml: is missing; is this a factory folder?"]
+        );
+    }
+
+    #[test]
+    fn reports_every_problem_at_once() {
+        let dir = factory(&[
+            (
+                "forge.toml",
+                &FORGE.replace("schema_version = 2", "schema_version = 2\ncolour = 1"),
+            ),
+            (
+                "bots/qa/bot.toml",
+                r#"
+[bot]
+id = "tester"
+name = "QA"
+[context]
+system_prompt = "../../secrets.md"
+knowledge = ["everything"]
+skills = ["playwright"]
+[permissions]
+commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
+"#,
+            ),
+            ("bots/dev/bot.toml", "[bot]\nid = \"dev\"\nname = \"Dev\"\n"),
+            (
+                "channels.toml",
+                "[[channel]]\nname = \"all\"\ndefault_bot = \"ghost\"\n[[channel]]\nname = \"all\"\n",
+            ),
+        ]);
+        let msgs = messages(&dir).join("\n");
+        for expected in [
+            "forge.toml: unknown field `colour`",
+            "bots/qa/bot.toml: bot.id `tester` must match its folder name `qa`",
+            "bots/qa/bot.toml: permissions.commands[0]: rule `npm test && rm -rf x` must be one command",
+            "bots/qa/bot.toml: context.knowledge: `everything` isn't one of glossary, adr, briefs",
+            "bots/qa/bot.toml: context.skills: `playwright` has no skills/playwright/SKILL.md",
+            "bots/qa/bot.toml: context.system_prompt must be a path inside the bot's folder",
+            "bots/dev/system.md: is missing",
+            "channels.toml: #all: default_bot `ghost` isn't a bot in bots/",
+            "channels.toml: channel `all` is defined twice",
+        ] {
+            assert!(msgs.contains(expected), "missing {expected:?} in:\n{msgs}");
+        }
+    }
+
+    #[test]
+    fn default_bot_must_exist() {
+        let dir = factory(&[("forge.toml", FORGE)]);
+        assert_eq!(
+            messages(&dir),
+            vec!["forge.toml: chat.default_bot `product-owner` isn't a bot in bots/"]
+        );
+    }
+
+    #[test]
+    fn newer_schema_asks_for_an_upgrade() {
+        let dir = factory(&[(
+            "forge.toml",
+            &FORGE.replace("schema_version = 2", "schema_version = 3"),
+        )]);
+        assert!(messages(&dir)[0].contains("newer than this Forge understands"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_cant_escape_the_factory() {
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("system.md"), "stolen").unwrap();
+        let dir = factory(&[
+            (
+                "forge.toml",
+                &FORGE.replace("[chat]\ndefault_bot = \"product-owner\"", ""),
+            ),
+            ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
+        ]);
+        std::os::unix::fs::symlink(
+            outside.path().join("system.md"),
+            dir.path().join("bots/qa/system.md"),
+        )
+        .unwrap();
+        assert_eq!(
+            messages(&dir),
+            vec!["bots/qa/system.md: points outside the bot's folder"]
+        );
+    }
+}

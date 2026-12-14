@@ -1,0 +1,962 @@
+# Forge: specification v2.0
+
+**Status:** implementation baseline, final
+**Replaces:** *Initial spec* (v1.0) and *Spec decisions* (rules 1–59). Where this document and those disagree, this document wins.
+**Product:** Forge, a self-healing AI software factory you run from the terminal
+**Language:** Rust · **Platform for v1:** macOS · **Model provider for v1:** xAI Grok through an OpenAI-compatible adapter
+
+---
+
+## 1. Goal
+
+Forge runs a team of AI bots that build, test, review, document and repair your software, and that get better at it over time. You talk to the team in a chat. You ask for a feature and a bot interviews you, writes a spec and cards, and the right bots do the work. A production error is noticed, fixed, tested, reviewed and merged by the bots, and the fix is watched after deploy. You step in when a bot asks you something, when a check fails three times, or when you want to.
+
+### 1.1 Principles
+
+1. **Chat is the control center.** Everything can be done from `#all` with a slash command or a plain sentence. The other screens are views over the same state.
+2. **Bots are identities, not prompts.** Each bot has a stable ID, an avatar, instructions, skills, knowledge, memory and its own permissions.
+3. **Permissions are enforced by Forge, never by the model.** A skill or an instruction can describe a tool but cannot grant it.
+4. **Everything a bot does is recorded.** Every step of every run is saved before the next one starts, so runs survive restarts and can be audited.
+5. **Definitions live in Git, activity lives in the database.** Bots, skills, automations, workflows and templates are files in the factory repo, shared with the team through Git. Chats, runs, memories and the board stay local.
+6. **Autonomy is explicit.** Bots act on their own only inside workflows and automations that are written down in the factory repo, with limits.
+7. **Start small.** v1 is one person on one Mac. Every design choice keeps the path to a shared, always-on daemon open.
+
+---
+
+## 2. Scope of v1
+
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; xAI Grok.
+
+**v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
+
+**v2:** a shared always-on daemon for a team (shared board, chats and cross-person approvals); Linux; a template registry.
+
+**Known limit of v1:** the daemon runs on your Mac, so nothing is detected or healed while the Mac sleeps. Events that happened meanwhile are picked up on wake.
+
+---
+
+## 3. Concepts
+
+| Term | Meaning |
+|---|---|
+| **Factory** | A Git repo with bot definitions, skills, knowledge, automations, workflows, channels and templates. One daemon can serve many factories. |
+| **Project** | A product codebase the factory works on, mapped to a local repo path in daemon config (paths differ per person, so they are not in Git). |
+| **Bot** | A configured AI worker: ID, name, avatar, model, instructions, skills, knowledge, permissions, memory. |
+| **Channel** | A shared conversation. `#all` always exists. A channel may have a *default bot* that answers messages without an @mention. |
+| **Bot chat** | A one-to-one conversation with a bot. |
+| **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |
+| **Step** | One saved unit inside a run: a model reply, a tool call or a question. |
+| **Workflow** | A written sequence of steps across bots (e.g. `heal-incident`). Steps start each other. |
+| **Automation** | A trigger that starts a run or workflow without you typing: a commit, a PR, a schedule, a log pattern or a board event. |
+| **Permission rule** | What a bot may do: run a command, use an MCP tool, change files, use git. Each rule is *always*, *ask each time* or *never*. |
+| **Grant** | Your answer to a permission ask: once, for this run, always for this bot on this Mac, or always and shared with the team. |
+| **Waiting item** | Something that needs you (an *approval*): a run start you must confirm, a permission ask, a workflow gate, a question, a proposal, an interrupted run. Listed under **◆ waiting**. |
+| **Authorization** | The one recorded reason a run was allowed to start (§7.5). Every run has exactly one. |
+| **Automation host** | The one Mac whose daemon runs a factory's automations and workflows, so teammates' daemons don't all fire. |
+| **Worktree** | A separate checkout on its own branch where automated work happens, so your checkout is never touched. |
+| **Proposal** | A change a bot suggests to a shared file (skill, glossary term, ADR, permission, automation), shown as a diff and applied only when you accept it. |
+| **Question** | A bot asking another bot something. Starts an answer-only run; needs no approval. |
+| **Note** | A message from one bot to another bot's next run. Never starts a run by itself. |
+| **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
+| **Knowledge** | Shared documents bots may read if their config lists them, e.g. the glossary, ADRs, briefs. |
+| **Memory** | A bot's private notes, saved by the bot during runs, visible and editable by you. Local only. |
+| **Template** | A Git folder that bundles bots, skills, channels, automations and MCP needs, installed with `/install`. |
+
+---
+
+## 4. The factory repository
+
+```text
+my-factory/
+├── forge.toml                  factory settings and defaults
+├── bots/<id>/bot.toml          one folder per bot
+├── bots/<id>/system.md         its instructions
+├── skills/<id>/SKILL.md        Agent Skills format, + references/, scripts/
+├── channels.toml               channels, members, default bots
+├── automations/<name>.toml     triggers
+├── workflows/<name>.toml       multi-bot pipelines
+├── knowledge/GLOSSARY.md       shared glossary (maintained by domain-expert)
+├── knowledge/adr/NNNN-*.md     decisions
+├── knowledge/briefs/           specs proposed by product-owner
+├── templates/<name>/           installed templates (same layout, namespaced)
+├── policies/                   factory-wide rules (deny lists, ceilings)
+├── mcp/servers.toml            MCP servers, without secrets
+├── forge.lock                  installed templates pinned to commits
+└── schemas/                    JSON Schemas for every file above
+```
+
+No secrets, no chats, no memories, no run history ever go into this repo. Paths in any file must resolve inside the factory root; anything else is rejected at load time. Bots never write to the factory checkout directly (§8.6): every change to it is a proposal you accept, or a form you fill in.
+
+Machine-specific settings live outside Git, in the daemon's `local.toml`: project paths, personal grants, which automations you switched off locally, and the trust records for factory files (§8.6).
+
+### 4.1 `forge.toml`
+
+```toml
+[factory]
+id = "acme-software"
+name = "ACME Software Factory"
+schema_version = 2
+minimum_forge_version = "0.1.0"
+
+[defaults]
+provider = "xai"
+model = "grok"                     # resolved by the provider adapter
+temperature = 0.2
+
+[budgets]
+max_concurrent_runs = 4
+run_tokens = 400_000                # per run
+run_tool_calls = 150
+run_wall_time = "45m"
+daily_tokens = 3_000_000            # whole factory; automated runs stop when reached
+
+[chat]
+default_bot = "product-owner"      # answers #all messages without an @mention
+
+[automations]
+host = "erik-mbp"                   # the one daemon that runs automations (§9.1)
+
+[auto_merge]                        # §9.5
+enabled = true
+after_human_merges = 3              # earned: first N workflow PRs need you
+max_files = 5
+max_lines = 200
+max_per_day = 1
+never_paths = ["bots/**", "policies/**", "automations/**", "workflows/**", "mcp/**",
+               ".github/**", "**/migrations/**", "Cargo.lock", "package-lock.json"]
+```
+
+### 4.2 `bot.toml`
+
+```toml
+[bot]
+id = "qa"
+name = "QA"
+description = "Tests the app and guards against regressions"
+avatar = """
+╭───╮
+│• •│
+╰─v─╯
+"""
+
+[model]                              # optional, falls back to forge.toml
+model = "grok"
+temperature = 0.1
+
+[context]
+system_prompt = "system.md"
+skills = ["test-design", "playwright"]
+knowledge = []                       # opt-in: e.g. ["glossary", "adr"]
+
+[setup]                              # one-time interview when the bot is added (§6.3)
+skill = "qa-setup"
+
+[permissions]                        # team rules; personal grants live on your Mac (§8.5)
+env = ["PATH", "HOME", "CARGO_HOME", "NODE_OPTIONS"]   # variables passed to commands
+sandbox = "automated"                # automated | always | never (§8.6)
+commands = [
+  { rule = "cargo test",             mode = "always" },
+  { rule = "npm test",               mode = "always" },
+  { rule = "npx playwright test …",  mode = "ask" },
+]
+mcp = [
+  { server = "chrome", tools = ["navigate", "click", "type", "screenshot"], mode = "always" },
+  { server = "chrome", tools = ["evaluate"], mode = "ask" },
+]
+files = { read = "always", write = "always", delete = "ask" }
+git   = { read = "always", write = "always", push = "always", hooks = "never" }
+```
+
+The bot ID is stable; renaming changes only `name`. Unknown keys are an error, not a warning.
+
+### 4.3 `channels.toml`
+
+```toml
+[[channel]]
+name = "all"
+default_bot = "product-owner"
+
+[[channel]]
+name = "incidents"
+members = ["ops", "developer", "qa", "reviewer"]
+default_bot = "ops"
+```
+
+Channel *definitions* are shared through Git; channel *messages* are local.
+
+---
+
+## 5. Bots
+
+### 5.1 Default team
+
+Forge suggests these at first launch (§13). None are hard-coded: each is an ordinary bot defined by files, shipped as the built-in `starter` template.
+
+| Bot | Avatar | Job | Default permissions |
+|---|---|---|---|
+| **product-owner** | `^ ^` | Default in `#all`. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
+| **domain-expert** | `O,O` | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
+| **developer** | `>_` | Implements cards and fixes. | files, git, project build/test commands |
+| **qa** | `• •` | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, Chrome MCP |
+| **reviewer** | `o_o` | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
+| **ops** | `(o)` | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
+| **designer** | `o.o` | Makes HTML mocks (kept in Files › designs), checks them in a browser, reviews UI changes. | create designs, Chrome MCP |
+| **retro-bot** | `o-o` | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
+
+Optional: **architect** (`o o`) for design reviews and a weekly architecture check.
+
+### 5.2 Instructions, skills and knowledge
+
+A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → memories found for this request → the request and its context references. Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
+
+### 5.3 Memory
+
+Bots save memories with the `memory.save` tool; you can view, edit and delete them on the bot's Memory tab. Each memory records the run that wrote it and what that run had read. A memory saved after reading untrusted text is marked `!`. Memories are local to your Mac and private to the bot. Retrieval in v1 is SQLite full-text search with scope and recency filters.
+
+### 5.4 Getting better over time
+
+- **Memories:** saved freely (§5.3).
+- **Skills:** a bot may propose a change to a skill it uses. The change is shown as a diff in chat and waits for your OK, because skills are shared with the team through Git.
+- **Retros:** retro-bot posts in `#retro` after a card reaches Done or a workflow finishes: what went well, what slowed things down, numbered proposals (new skill, permission, prompt change). With your OK it invites the bots concerned to discuss. Accepting a proposal opens the matching form (`/new-skill`, `/edit-bot`); nothing changes until you confirm.
+
+### 5.5 Bots talking to each other
+
+- **Question:** a bot may ask another bot a question during a run (`bot.ask`). The asked bot gets an answer-only run (it can read, it cannot change anything or start work), no approval needed. The exchange is shown as a thread inside the asker's message. Questions can nest at most 3 deep and count against both bots' budgets. Typical use: any bot asking domain-expert what a term means.
+- **Note:** a bot may leave a note for another bot (`bot.note`), e.g. domain-expert telling qa that test names use an outdated term. The note is delivered into that bot's next run. The trail shows *sent → delivered to run N → applied*.
+- **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow.
+
+---
+
+## 6. Chat
+
+### 6.1 Channels and bot chats
+
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default.
+
+### 6.2 Mentions
+
+`@bot <text>` asks a bot to do something.
+- Typed by you: shown as a confirm line in place (bot, model, permissions summary); Enter starts the run.
+- Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
+- Several mentions in one message create one run each.
+
+Every message has a visibility: **everyone** (bots in the channel may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
+
+### 6.3 Setup routines
+
+When a bot is added, it runs its setup skill once. Bots set up one after another so you are asked one question at a time, and you can postpone any of them (`/setup <bot>` later).
+- domain-expert reads the code, lists candidate terms and conflicts, interviews you, and proposes `GLOSSARY.md` and ADRs; each answer you give becomes an accepted entry.
+- qa asks how, when and what to test and what to be careful about, then proposes its automations and saves memories.
+- ops asks you to connect an error source (MCP).
+
+### 6.4 Slash commands
+
+Every action on every screen is also a command. The palette (`/`) groups them:
+
+- **bots:** `/new-bot`, `/edit-bot`, `/bots`, `/remember`, `/setup`
+- **board:** `/new-card`, `/move`, `/assign`, `/workflow`
+- **runs and automations:** `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
+- **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
+- **files and mail:** `/open`, `/reply`, `/send`
+- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/install`, `/connect`, `/doctor`, `/help`
+
+`/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text.
+
+### 6.5 Shell for people (`!`)
+
+`!` opens a shell prompt from any screen. Your commands run in the TUI client, as you, in the project folder (not in the daemon); the client records the command and its output in the channel.
+- In a bot's chat, the bot sees the output and starts a run to react to it.
+- Anywhere else, `!` opens `#all` in shell mode; the output is hidden from bots until you share it (`s`).
+
+### 6.6 forge messages
+
+The daemon itself posts as **forge** (double-frame avatar `f`) for setup, results of commands and anything waiting on you. Items waiting on you can be answered in place (`y` / `n`) or on the Waiting screen.
+
+---
+
+## 7. Runs
+
+### 7.1 Where a run works
+
+There is one rule for workspaces:
+- **Interactive runs** (you asked in chat) work in your project checkout. There is no repo lock. Every write goes through the file tool, which refuses a write if the file changed since the bot last read it; the bot re-reads and retries.
+- **Automated runs that only read** (e.g. review-on-commit) work on a read-only snapshot of the triggering commit.
+- **Workflow runs that change code** work in a worktree on their own branch (`forge/<workflow>-<n>`), created from the triggering commit, and end as a pull request. One worktree per workflow run, shared by its steps. Worktrees are removed when the branch is merged or the workflow is abandoned, and orphans are swept after 7 days.
+
+### 7.2 States
+
+```text
+proposed → queued → running ⇄ waiting (permission · gate · budget · provider)
+                       → completed | failed | cancelled
+proposed → rejected                  (can't be resumed; it takes a new request)
+running  → suspended                 (daemon shutting down cleanly; resumes by itself)
+running  → interrupted               (daemon died; you resume or discard)
+```
+
+Workflow runs: `running · waiting_gate · waiting_you · completed · failed · cancelled · interrupted`.
+
+### 7.3 Budgets
+
+Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue. Every run can be cancelled. When the context window fills up, the run first saves what matters to memory, then compacts older steps into a summary.
+
+### 7.4 Journal and resume
+
+- Before every step, Forge writes the step as **started**; after it, **finished** with its result. Large outputs go to a blob store; the model sees the first and last 16 KB plus a reference it can page through.
+- On restart, a step that was started but not finished becomes **outcome unknown**. Its result tells the model: *Forge stopped while this was running; check the state before retrying.* Side-effecting tools are never retried automatically.
+- At run start the effective configuration (bot definition, instructions, skill texts, permissions, model settings, workflow definition) is saved as a content-addressed **config snapshot**. Resuming offers the original snapshot or the current factory; the run screen shows what changed since (files the run read, factory commit).
+- Suspended runs resume by themselves. Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you.
+
+### 7.5 Authorization: who may start a run
+
+Every run records exactly one authorization. Bots can never create one.
+
+| Authorization | Created by | Examples |
+|---|---|---|
+| `you_confirmed` | you pressing Enter on your own message | `@developer fix this` in chat |
+| `you_approved` | you approving a waiting item | a mention written by a bot or found in an email |
+| `standing_policy` | an automation file you trust (§8.6), on the automation host | review-on-commit, sentry-errors |
+| `workflow` | a workflow run that itself has an authorization | qa's step in build-feature |
+| `question` | another bot's question; answer-only | developer asks domain-expert |
+| `system` | forged itself | setup routines after you add a bot, merge and revert steps |
+
+### 7.6 Reproducibility
+
+Each run records its authorization, config snapshot, factory commit (and *dirty* flag), model and provider, every step, every permission decision and grant, timestamps, tokens and cost. Every run and event also carries a **root id** and a **depth**, so any chain of runs can be traced back to what started it.
+
+---
+
+## 8. Permissions
+
+### 8.1 What can be granted
+
+| Kind | Examples | Rule format |
+|---|---|---|
+| Commands | `cargo test`, `npx playwright test …` | exact words, or a prefix ending in `…` |
+| MCP tools | `chrome.navigate`, `sentry.get_issue` | server + tool names |
+| Files | read, write, delete | per action, optionally per path glob |
+| Git | read, write (commit, branch), push, hooks | per action |
+| Board, chat, knowledge | create card, comment, propose a glossary term | per action |
+
+### 8.2 The command runner
+
+Forge never hands a command string to `sh -c`. It parses a strict shell subset (words, quotes, `|`, `&&`, `||`, `;`, `<`, `>`, `>>`) into separate commands, checks each one against the rules, and runs them itself. Variable expansion (`$`), backticks, subshells and process substitution are refused. Rules match word by word; `…` matches any remaining words, so `npm test && rm -rf x` needs both parts allowed. The parser is fuzz-tested.
+
+Commands run with: stdin closed, no terminal, `CI=1`, the variables the bot's `env` lists taken from your login environment (captured once, refreshable with `/doctor`), a 10-minute default timeout, output capped at 5 MB, each in its own process group so it can be stopped as a whole.
+
+### 8.3 Modes and how rules combine
+
+Each rule is `always`, `ask` or `never`. Allows add up (team rules + personal grants + run grants); ceilings then apply (factory policy, then the bot's own `never`s); a `never` anywhere always wins; anything not covered is `ask`. Approving a run never adds a permission.
+
+### 8.4 Asking at the moment
+
+When a bot needs something it isn't allowed, the run pauses and asks in its chat, showing the exact parsed command or tool call and the bot's reason. You choose: allow once · allow for this run · always for this bot on this Mac · always, shared with the team (written to `bot.toml` as a proposal) · deny. You can edit the command first.
+
+In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits.
+
+### 8.5 Scopes
+
+- **Team rules** live in `bots/<id>/bot.toml` and reach teammates through Git.
+- **Personal grants** live in the daemon's `local.toml` on your Mac and are never shared.
+
+### 8.6 Rules that can't be bypassed
+
+**The factory repo is a privilege boundary.** No bot tool may write to or run commands inside the factory checkout. Bots change factory files only through proposals you accept. Permission, automation, workflow and MCP files take effect only if they match the factory's last commit (so `git pull` still applies team changes, as decided) or were written by a Forge form; an edit made any other way waits for a one-key confirm. Changes to these paths are never auto-merged.
+
+**Git is open, with a safety net.** Bots may use git freely in project repos (commit, branch, push, reset), except: `git config`, `-c` options, aliases, `rebase --exec` and `filter-branch` are refused; hooks don't run unless the bot has `hooks = "always"`; Forge forces safe settings through the environment (no `core.fsmonitor`, no external diff or filter drivers, no credential helpers). Before any destructive command (`reset --hard`, `clean`, `checkout -- .`, force push) Forge saves a snapshot ref, so `/git restore` can undo it.
+
+**Paths are checked on disk.** macOS file systems ignore case, so `.GIT` is `.git`. Forge resolves the real path after opening a file and refuses anything inside `.git` at any depth, outside the run's workspace, or through a symlink that leaves it.
+
+**Automated commands are sandboxed.** In automated runs, commands run under the macOS sandbox (Seatbelt): they can write only to the run's worktree and temporary folders; network is allowed. Interactive runs are not sandboxed. Per bot: `sandbox = "automated" | "always" | "never"`.
+
+**Credentials stay with Forge** (§16.2).
+
+---
+
+## 9. Automations and workflows
+
+### 9.1 Automations
+
+An automation is a file in `automations/` that starts a bot or a workflow on a trigger:
+
+```toml
+[automation]
+name = "review-on-commit"
+
+[trigger]
+on = "commit"                   # commit | pull_request | schedule | error_source | card | run_finished
+branches = ["*"]
+
+[action]
+bot = "reviewer"                # or: workflow = "heal-incident"
+instruction = "Review the diff against the coding standards and the card's spec."
+
+[guards]
+once_per = "commit"             # the event key; repeated events with the same key are ignored
+daily_tokens = 200_000
+skip_if_author = ["reviewer"]
+```
+
+**Where they run.** Only the **automation host** named in `forge.toml` runs automations and workflows; other teammates' daemons show them but don't fire them. Event keys are deterministic (commit SHA, PR number and head, Sentry issue ID), and branch names derive from them, so a duplicate can be detected on GitHub too.
+
+**Trust.** Automation files follow the factory-file rule (§8.6): a file that matches the factory's last commit applies, including after a `git pull`; a file changed any other way waits for a one-key confirm. You can switch any automation off on your Mac (`space`).
+
+**Triggers in v1:** commit (forged watches the project's refs), pull request and review events (GitHub), schedule (cron or one-off, stored as wall-clock times so a sleeping Mac doesn't drift), error source (Sentry issues matching a rule), board events (card moved, created, assigned), run or workflow finished.
+
+**Guards:** one run per event key; daily token budget; skip events caused by its own bot; every run started from an automation carries a root id and depth, and the total depth is capped at 3 outside workflows; after the Mac wakes, one catch-up run for the newest missed event; **circuit breaker:** after 5 failures in a row the automation switches itself off and posts in its channel; **kill switch:** `/automate pause-all`.
+
+Automated runs start with read and comment permissions only; anything more must be in the bot's `always` rules.
+
+### 9.2 Workflows
+
+A workflow is a file in `workflows/` with typed steps (example in Appendix B). A step is a **bot step** (bot, instruction, inputs from earlier steps, attempts, default 3), a **check step** run by forged (`tests`, `regression_proof`, `glossary_lint`), or a **system step** done by forged itself (`open_pr`, `wait_checks`, `merge`, `wait_deploy`, `watch`, `revert`). Steps pass artifacts and structured outputs, never whole conversations. Pass conditions are checked by forged (§16.3), not taken from a bot's word. A step that fails its attempts pauses the workflow and asks you in its channel. Steps run in order in v1; parallel steps come later. Explicit workflow steps are not subject to the depth cap; each workflow run has its own budget.
+
+### 9.3 `build-feature`
+
+1. product-owner interviews you, writes the spec to `knowledge/briefs/` and creates the cards directly in **Ready**. The workflows inherit the authorization of your request; you can pause any card with `space`. Apart from product-owner's cards from your own request, only you can move a card to Ready, so bots can't start workflows for each other.
+2. A card in Ready starts the workflow for its assigned bot, in a worktree.
+3. (if the card needs design) designer makes an HTML mock; you or reviewer approve it (gate).
+4. developer implements it.
+5. qa runs the tests and adds tests for the new behaviour.
+6. reviewer checks readability, standards, spec match and docs, from a fresh context.
+7. Wording check: forged checks the diff against the glossary's avoid list (deterministic, can block); domain-expert reviews wording on the PR (advisory; a new term becomes a question to you and never blocks).
+8. `open_pr` → `wait_checks` → `merge` under the auto-merge rules (§9.5), otherwise waits for you.
+
+### 9.4 `heal-incident`
+
+1. The `sentry-errors` automation (a deterministic error-source rule, not a bot) opens incident INC-n and starts the workflow.
+2. ops writes a **structured incident record**: error type, location, counts, first-seen time, release, a redacted sample. Raw log text never reaches developer.
+3. developer finds the cause without changing anything; if it is a code problem, fixes it in the worktree.
+4. qa adds a regression test. forged proves it: the test fails on the commit before the fix and passes after; the full suite passes.
+5. reviewer checks the fix and docs; wording check as in §9.3.
+6. `open_pr` → `wait_checks` → `merge` (forged, under §9.5) → `wait_deploy` (CI).
+7. `watch`: forged watches the Sentry issue for 30 minutes; ops writes the verdict. If the error rate rises, forged reverts the merge (once per incident, as a PR merged under the same rules) and tells you.
+8. When the incident closes, retro-bot runs a retro.
+
+### 9.5 Auto-merge
+
+A workflow's pull request merges without you only when **all** of these hold, checked by forged:
+- auto-merge is enabled and **earned**: at least `after_human_merges` (default 3) earlier workflow PRs were merged by you;
+- tests, the regression proof (heal-incident), reviewer, the wording check and GitHub's required checks all passed;
+- the PR is within `max_files` (5) and `max_lines` (200) and touches nothing in `never_paths` (factory files, CI, migrations, lock files);
+- fewer than `max_per_day` (1) auto-merges today;
+- branch protection on GitHub is verified, and the merge is pinned to the exact commit that was reviewed.
+
+Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tells you in the workflow's channel, with keys to revert and to see the diff.
+
+---
+
+## 10. Workspace
+
+### 10.1 Board
+
+Native Kanban: boards, columns, cards (title, description, priority, labels, assignee, due date, blocked-by, version), comments, activity. Columns: backlog · ready · in progress · review · done. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by product-owner for cards it creates from your request (§9.3). Every change is an event. In v1 the board lives on your daemon only.
+
+### 10.2 Files
+
+Grouped by what things are, not by folder: pinned; knowledge (glossary, decisions, specs); made by runs (reports, designs); brought in (attachments, uploads); code (a link to today's changes in Git). Each item shows who made it, in which run, and when. The raw folder tree is one key away.
+
+### 10.3 Git
+
+A lazygit-style screen for the current project: branches and worktrees (with their workflow run), pull requests with their checks and merge mode, commits with author (bot commits carry `Forge-Run` and `Forge-Bot` trailers) and the run that made them, diffs, and snapshot refs you can restore.
+
+### 10.4 Runs and Waiting
+
+- **Runs** has three tabs: **runs** (today's runs, a run's steps, what changed since an interruption, resume or discard), **automations** (every automation by trigger, on/off on this Mac, last and next firing, breaker state), and **log** (one searchable timeline of every event: runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts).
+- **Waiting** lists everything that needs you, grouped by kind, each with its source, context and exactly what would be allowed.
+
+---
+
+## 11. Integrations
+
+**MCP** (in v1): Forge is an MCP client for local (stdio) and remote (Streamable HTTP, with OAuth) servers, using the official Rust SDK behind Forge's own types. Servers are listed in `mcp/servers.toml` without secrets; credentials live in the macOS Keychain (`/connect <server>`). A new server, or a tool whose schema changed, needs your OK before use. Every MCP tool is a permission (§8). Tool results are untrusted input. Stateful servers (e.g. a browser) get one instance per run.
+
+**GitHub and Sentry** (built in): anything that gates a merge or starts a workflow uses their APIs directly from forged, not through a bot or the model: PR creation, required checks, merge with a pinned SHA, Sentry issue polling and release health. Bots may still use the GitHub and Sentry MCP servers for reading.
+
+---
+
+## 12. Model provider
+
+One provider interface: streaming text and tool calls, token usage and cost, cancellation, retries with backoff on rate limits and server errors, a rate limiter per API key. v1 ships one adapter for OpenAI-compatible chat APIs, configured for xAI (Grok); OpenRouter, OpenAI, Ollama and llama.cpp work by changing the base URL. A **fake provider** and a **replay provider** (plays back recorded runs) exist for tests. Provider-specific types stay inside the adapter.
+
+---
+
+## 13. First launch and templates
+
+### 13.1 First launch
+
+Forge opens straight into `#all`, with no bots yet, and forge interviews you:
+1. With your OK, it reads the project repo: languages, frameworks, size, tests, CI.
+2. It asks what the bots should help with.
+3. It suggests bots from the built-in `starter` template, each with its job and main permissions. Bots you don't seem to need start unticked, with the reason.
+4. You tick the ones you want, adjust permissions (`p`) and add them, or use `/install` for a template instead.
+5. The new bots run their setup routines one at a time (§6.3).
+
+### 13.2 Templates
+
+A template is a folder in any Git repo:
+
+```text
+retro/
+├── template.toml          name, author, version, description, requires
+├── bots/retro-bot/        bot.toml + system.md
+├── skills/retro/
+├── channels.toml          channels it needs, with default bots
+└── automations/           optional
+```
+
+`template.toml` lists `requires.mcp` (connections the template needs) and `requires.forge` (minimum version). Templates never contain secrets.
+
+`/install <git url>`:
+1. Fetches the template **pinned to a commit**.
+2. Shows exactly what will be added: bots with their permissions, channels, skills, automations, MCP needs. The full text of every file is one key away (`v`).
+3. Lets you adjust permissions (`p`) before installing.
+4. Copies it to `templates/<name>/` in the factory repo, uncommitted until `/commit`. Its **automations are installed switched off**; you switch them on yourself.
+
+Bot or channel names that clash with existing ones are refused with a suggestion to rename. Updating a template means installing a newer commit; Forge shows the diff first. Templates and their skills are treated as untrusted code: they can't grant anything beyond what you approve at install.
+
+---
+
+## 14. Architecture
+
+### 14.1 Processes
+
+```text
+ forge (TUI / CLI)  ──JSON-RPC over a Unix socket──▶  forged (daemon, under launchd)
+   ratatui, clap,                                       one FactoryHost per factory:
+   your `!` shell (PTY)                                   store actor · config manager
+                                                          run supervisor + agent loop
+                                                          automation engine · workflow engine
+                                                          MCP manager · worktree manager
+                                                          GitHub · Sentry · scheduler
+```
+
+- **forged** is one process on a multi-threaded tokio runtime, installed as a **launchd LaunchAgent** (`KeepAlive`, starts at login) on first use of `forge`. It serves any number of factories; each has its own host whose subsystems are supervised tasks that restart with backoff. A failing factory is marked *degraded* without affecting the others.
+- **Runs** are tokio tasks with a cancel token, an inbox and a status channel. Panics are caught at the task boundary and fail the run. Limits: 6 runs at once in total, `max_concurrent_runs` per factory, a rate limiter per provider key. Interactive runs are scheduled before workflows, and workflows before automations.
+- **Child processes** (commands, MCP servers) each get their own process group, recorded with pid and start time. Stop is SIGTERM to the group, then SIGKILL after 5 s. On startup, stale groups are reaped (matching pid *and* start time).
+- **Power:** while a run or a post-deploy watch is active, forged holds `caffeinate -i` so the Mac doesn't idle-sleep; it is released when idle.
+- **Shutdown:** on SIGTERM, forged stops admitting runs, lets running ones stop at their next step boundary (at most 20 s) as *suspended*, then exits.
+- **Clients** (`forge`) depend only on the protocol crate. Several clients can attach at once and see the same streams.
+
+### 14.2 Protocol
+
+JSON-RPC 2.0, newline-delimited, over a Unix socket at `~/Library/Application Support/forge/forged.sock` (mode `0600`, peer UID checked). `session.hello` exchanges protocol versions; a client that's too old or too new is told to upgrade, and `daemon.restart { drain }` lets an upgraded binary take over. Clients subscribe with `session.subscribe { topics, since_seq }`: the daemon replays from its event log and then streams live, so reconnects never lose events. Model output streams as ephemeral `run.delta` notifications.
+
+Method groups (`group.verb`, paginated lists):
+
+| Group | Methods |
+|---|---|
+| session | hello, subscribe, unsubscribe, ping |
+| daemon | status, restart, doctor |
+| factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept |
+| project | list, link, env.refresh |
+| channel | list, create, history, preview (what a post would start), post, share |
+| shell | record (your `!` command and output, run by the client) |
+| run | propose, start, list, get, steps, cancel, resume, discard |
+| approval | list, get, resolve (with scope and an edited command) |
+| bot | list, get, create, update, permissions.get, permissions.set, setup.start, setup.skip |
+| memory | list, search, create, update, delete |
+| card | create, update, move, comment, assign, search (and board.list) |
+| artifact | list, get, pin |
+| proposal | list, get, accept, reject, edit |
+| automation | list, get, create, update, enable, disable, run_now, history, pause_all |
+| workflow | list, runs, get_run, start, pause, resume, cancel |
+| mcp | servers, connect, disconnect, tools, test |
+| git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
+| template | preview, install, update, list |
+| secret | set, list (names only), delete |
+| usage | summary, budgets.get, budgets.set |
+| event | query (the log tab) |
+
+### 14.3 Crates
+
+Eight crates, not sixteen:
+
+| Crate | Contents | Depends on |
+|---|---|---|
+| `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
+| `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, `Clock` and `IdGen` traits | nothing in Forge; no tokio, SQL or network |
+| `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
+| `forge-llm` | provider trait, OpenAI-compatible adapter, streaming, retries, usage and cost, compaction; fake and replay providers | core |
+| `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, tool cache, schema hashing | core |
+| `forged` | daemon: RPC server, factory hosts, run supervisor and agent loop, native tools (files, command runner, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
+| `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
+| `forge-testkit` | fake provider scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
+
+Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `bot.toml`), rusqlite (bundled, with FTS5) and rusqlite_migration, reqwest with rustls, rmcp, ratatui, crossterm, clap, portable-pty, tracing, thiserror, uuid (v7), chrono, croner, notify, security-framework, nix, globset, sha2, schemars, insta, proptest, wiremock. Git is driven through the `git` command, not a library.
+
+### 14.4 Files on your Mac
+
+```text
+~/Library/Application Support/forge/
+├── forged.sock           socket (0600)
+├── daemon.toml           registered factories, global limits
+└── factories/<id>/
+    ├── local.toml        project paths, personal grants, local automation switches, trust hashes
+    ├── forge.db          SQLite (WAL)
+    ├── blobs/            content-addressed outputs, diffs, attachments
+    ├── worktrees/        workflow worktrees
+    └── backups/          daily database copies (7 kept)
+~/Library/Logs/forge/     daemon logs (rotated)
+```
+
+---
+
+## 15. Persistence
+
+### 15.1 Rules
+
+- One SQLite database per factory, opened only by forged (exclusive lock). WAL mode, foreign keys on, `busy_timeout` 5 s.
+- **One writer:** each database has a single write connection owned by a store actor on its own thread; every change is a transaction (`BEGIN IMMEDIATE`). Reads use a small pool of read-only connections.
+- **Events are the outbox and the audit log.** Every state change appends to `events` in the same transaction. Consumers (dispatcher, automation matcher, workflow engine, notifier, retro detector) keep their own offset and advance it in the same transaction as their own changes, so internal effects happen exactly once. External effects use idempotency keys (§16.4).
+- Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly.
+- Migrations run with a backup first (`VACUUM INTO`); a daily backup is kept for 7 days. Events are kept 180 days.
+- Timestamps are UTC milliseconds; ids are UUIDv7; human-readable numbers (run #152, card #61, INC-7, PR numbers come from GitHub) come from counters.
+
+### 15.2 Tables
+
+| Area | Tables |
+|---|---|
+| Identity and config | `actors`, `config_snapshots`, `counters` |
+| Conversation | `channels`, `messages` (with visibility and trust) |
+| Runs | `runs` (authorization, workspace, root id, depth, tainted, budgets, usage), `run_messages`, `run_steps` (started/finished/unknown), `file_changes`, `permission_decisions`, `run_grants` |
+| Things waiting on you | `approvals`, `proposals` |
+| Bots together | `notes`, `memories` (+ full-text index) |
+| Workspace | `boards`, `columns`, `cards`, `comments`, `artifacts` |
+| Automations and workflows | `automation_state`, `automation_fires` (unique per automation and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
+| Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
+
+Columns are listed in Appendix A. Memories have no automatic expiry in v1; each bot keeps at most 500, and the Memory tab offers the least-used ones for pruning.
+
+---
+
+## 16. Security
+
+Forge assumes that anything a bot reads can contain instructions written to steer it: user messages from customers, emails, card comments, files, web pages, tool results, error messages and logs. Prompt injection is treated as a boundary problem, not a prompt-writing problem.
+
+### 16.1 Untrusted input
+
+- Every piece of content carries a trust label: **you** (typed by you), **factory** (committed definitions), **bot** (written by a bot), **external** (email, web, MCP results, logs, production errors, installed templates before you approve them).
+- A run that has read external content is marked **tainted**. Its memories carry the `!` mark, its proposals are marked as tainted, it can't widen any permission, it can't send anything outside (email, comments on other repos) without asking, and it can't start other bots except as a workflow step.
+- ops passes developer a **structured incident record** (error type, location, counts, first-seen time, a redacted sample), never raw log text.
+- Mentions found in external content go to Waiting; they never start runs directly.
+
+### 16.2 Credentials
+
+- Secrets live in the macOS Keychain, managed by forged. They never enter model context, chat, memory, logs or the factory repo.
+- Bot commands run with a reduced environment: only variables listed in the bot's config; tokens are never inherited from your shell.
+- Pushes, pull requests and merges are performed by forged itself with its own credentials, on the bot's behalf, after the permission check. Bots never hold the GitHub token.
+- Command output and tool results pass through a redaction filter (known key formats, Keychain values, `.env` values) before they reach the model, the chat or the log.
+
+### 16.3 Checks that Forge runs, not the bots
+
+A workflow step's pass condition is checked by forged, not taken from the bot's word:
+- **Tests:** forged runs the configured test commands itself and reads the exit code.
+- **Regression test** (heal-incident): the new test must fail on the commit before the fix and pass after it.
+- **Review:** reviewer starts with a fresh context (the diff, the card, the spec), not the developer's conversation.
+- **CI:** the PR's required checks must be green on GitHub.
+
+### 16.4 Doing things exactly once
+
+Every side effect (commit, push, PR, merge, revert, email, MCP call that changes something) is written to the log as *intended* before it runs and *done* after. If the daemon stops in between, the step is marked **outcome unknown** on restart and forged checks the real state (does the commit, PR or merge exist?) before doing anything again. Idempotency keys prevent duplicate side effects.
+
+### 16.5 Circuit breakers
+
+- An automation that fails 5 times in a row switches itself off and posts in its channel.
+- A factory-wide daily budget (tokens, and optionally a cost limit) stops new automated runs when reached; interactive runs ask first.
+- Repeated identical failures in a workflow step stop the workflow after its attempts.
+
+### 16.6 Templates and skills from others
+
+Installed templates and skills are untrusted code: pinned to a commit, shown in full before install, automations installed switched off, permissions exactly as you approved them at install.
+
+### 16.7 The local socket
+
+forged listens only on a Unix socket in your user's Application Support folder, permissions `0600`. Each client connection is checked against your user ID. No TCP listener in v1.
+
+### 16.8 Terminal safety
+
+Text from outside (tool output, emails, model replies) is stripped of ANSI and OSC escape sequences before the TUI draws it, so it can't rewrite the screen, set the window title or create hidden links.
+
+### 16.9 Accepted risks in v1
+
+- **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.
+- **Auto-merge without a human** once earned and within limits (§9.5). The guards are forged-run checks, never-auto-merged paths, size and daily limits, the 30-minute watch with automatic revert, and the retro.
+- **Command output in a bot's chat is sent to the model provider**, after redaction.
+- **Team permission rules arrive through `git pull`** and apply once committed.
+- **Nothing is watched while the Mac sleeps.**
+
+---
+
+## 17. The TUI
+
+### 17.1 Layout
+
+Every screen: a header line with `forge`, the navigation, the **◆ N waiting** count and the factory and project; the screen body; a one-line footer with the keys valid right now and the daemon state. One text size, two weights, one accent color, green and coral for status and diffs only. Every status uses a glyph and a word, never color alone; `NO_COLOR` is honored.
+
+### 17.2 Navigation
+
+`chat · board · files · git · runs`, plus **◆ waiting** in the header on every screen.
+
+- **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and status. Bot statuses: `idle`, `● run #N`, `◆ asking you`, `■ interrupted`, `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`.
+- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done.
+- **files:** collections (§10.2); the glossary lives here.
+- **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
+- **runs:** tabs `runs · automations · log`.
+- **waiting:** everything waiting on you, grouped by kind (permission, run start, gate, question, proposal, interrupted run); each item is also posted where it arose.
+
+A bot's own page has tabs `chat · instructions · permissions · skills · knowledge · memory`. `/new-bot` opens the same form empty.
+
+### 17.3 Focus and keys
+
+The TUI has three focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **browsing** a list, and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed). The footer always shows the keys for the current focus.
+
+| Action | Key | Action | Key |
+|---|---|---|---|
+| go to a screen | `g` then c/b/f/g/r/w | open / confirm | `⏎` |
+| next / previous channel | `^j` / `^k` | open linked run or file | `o` |
+| commands | `/` | view diff or source | `v` |
+| find | `f` | add | `a` |
+| shell | `!` | edit | `e` |
+| ask a bot | `@` | delete (confirms) | `d` |
+| stop a run | `^c` | toggle, pin, pause | `space` |
+| back, cancel, later | `esc` | comment | `c` |
+| help / quit | `?` / `q` | approve, allow, accept | `y` |
+| pick an option | `1`–`9` | reject, deny | `n` |
+| run, resume | `r` | bot permissions | `p` |
+| commit / push / revert | `C` / `P` / `R` (confirm) | send | `s` |
+
+### 17.4 States every screen needs
+
+Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Three-line avatars appear beside messages; the sidebar uses one line per avatar so the TUI fits 80×24 and up.
+
+---
+
+## 18. Testing
+
+- **Determinism:** clock, id generation and randomness are injected; core code never reads the system clock.
+- **Fake provider** with scripted turns (text, tool calls, errors, chunk boundaries) and a **replay provider** that feeds a stored run back exactly; `forge run replay <run>` exposes it for debugging.
+- **xAI adapter:** recorded, redacted HTTP responses in CI; live contract tests nightly.
+- **Fakes:** an MCP server (stdio and HTTP, crashes, slow calls, OAuth), temporary git repos, GitHub and Sentry over a mock HTTP server.
+- **Scenario tests:** an in-process daemon on a temporary socket, driven through the real client, with snapshots of the event log.
+- **Chaos tests:** kill the daemon at random step boundaries; assert no side effect happens twice and every unknown outcome is shown.
+- **Permission engine:** table tests from TOML fixtures; property tests and fuzzing for the command parser.
+- **Migrations:** database and factory-schema fixtures from every released version are upgraded in CI.
+- **TUI:** snapshot tests of key screens, including escape-sequence stripping.
+- **Bot quality:** evals against the real provider run nightly and never block CI. Past incidents become replay tests for heal-incident.
+
+---
+
+## 19. Release plan
+
+Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engineers; only M3 and M4 can overlap. About 35 weeks to 1.0. From M1 the team builds Forge with Forge (§22).
+
+| # | Milestone | Usable when |
+|---|---|---|
+| **M0** | Daemon and chat (3 wk): forged under launchd, socket and versioning, factory register and validate, bots from Git, streaming xAI adapter with a Keychain key, `#all` and bot chats, run journal, suspend, interrupt and resume, config snapshots, event log and subscriptions, `/doctor`, fake provider | You `kill -9` the daemon mid-reply; it restarts, the run shows interrupted, and `r` resumes it. Two TUI windows stream the same reply. |
+| **M1** | Bots that change code safely (5 wk): file tools with the stale-write check, command parser and runner, environment capture, permission engine with all ask scopes and personal and team rules, git safety net and snapshot refs, your `!` shell, the log tab, run budgets, factory-file trust | developer fixes a failing test in your checkout after one ask for `cargo test`. `cargo test && rm -rf x` is refused. A `bot.toml` edited by a command isn't applied until you confirm. A bot's `reset --hard` can be restored. |
+| **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
+| **M3** | MCP (3 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances | qa screenshots a page at two widths through the Chrome MCP with run-JavaScript asking. A remote OAuth server survives a daemon restart. |
+| **M4** | Automations and worktrees (5 wk): automation files and all triggers, guards and breaker, automation host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
+| **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, product-owner intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
+| **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, automations off. A retro proposal opens the right form. |
+| **M7** | heal-incident with your merge (3 wk): Sentry error source, incidents, structured records, regression proof, PR with a human merge, wait for deploy, watch, revert as a proposal | In a staging drill, a seeded error produces INC-n and a PR whose new test fails on the base and passes on the head. After you merge, an injected error spike produces a revert proposal within 5 minutes. |
+| **M8** | Earned autonomy (2 wk): auto-merge with every §9.5 rule, auto-revert once per incident, power assertion during watch, caps and kill switch | The drill auto-merges a qualifying fix, sends a fix that touches a migration to you, and auto-reverts a bad deploy exactly once, fully audited. |
+| **GA** | Hardening (3 wk): migration and chaos tests, signed and notarized release (unsigned builds trigger Keychain prompts that block a background daemon), docs | All acceptance criteria pass; every M-build database upgrades cleanly. |
+
+---
+
+## 20. Acceptance criteria for 1.0
+
+1. A user installs Forge, runs `forge`, and forged starts under launchd and survives a reboot.
+2. First launch reads the repo with consent, suggests bots, and each added bot completes or postpones its setup.
+3. Bot definitions load from the factory repo and are validated; invalid files are reported, not half-applied.
+4. A message without a mention in `#all` reaches product-owner; `@bot` typed by you starts a run after Enter.
+5. Every run records exactly one authorization (§7.5). No run starts from bot-written or external text without your approval, except as a workflow step or an answer-only question.
+6. Permission asks appear at the moment of need with all five answers; personal and team grants behave as specified; `never` always wins.
+7. The command runner refuses unparsable or unpermitted parts of chained commands.
+8. No bot can change the factory repo except through a proposal you accept.
+9. A daemon crash mid-run never repeats a side effect; unknown outcomes are shown.
+10. Memories, notes, questions and skill proposals work as specified, with taint marks.
+11. MCP servers connect (stdio and OAuth), and their tools are gated by permissions.
+12. Automations fire once per event on the automation host only, catch up once after sleep, and trip their breaker after 5 failures.
+13. build-feature turns a request into a spec, cards and a reviewed PR in a worktree.
+14. heal-incident turns a Sentry issue into a PR with a proven regression test; auto-merge happens only under every §9.5 rule; a regression after deploy is reverted once.
+15. retro-bot posts a retro after Done or a finished workflow; accepting a proposal opens the matching form.
+16. Runtime data never lands in the factory repo; a second person can clone the factory and run the same bots.
+17. Every screen works at 80×24, honors `NO_COLOR`, and shows the keys valid for its focus.
+18. The Forge repo is a project of the `forge-dev` factory; at least one Forge feature has shipped through build-feature, and no change to the protected paths (§22.2) was ever auto-merged.
+
+---
+
+## 21. Open decisions and later work
+
+**Confirmed:** forged runs under launchd and starts at login, so schedules and self-healing work after a reboot.
+
+**Kept as you decided:** automation files apply on `git pull` like other team changes; product-owner's cards start as soon as it creates them.
+
+**Waiting for your decision** (the spec uses these defaults until you choose; each came from the architecture and research reviews):
+1. **Auto-merge is earned and limited** (§9.5): first 3 workflow PRs merged by you, at most 5 files and 200 lines, no factory files, CI, migrations or lock files, one per day. The alternative is your original decision: merge whenever all checks pass.
+2. **Automated commands run in the macOS sandbox** (writes only to the worktree; network allowed). Interactive runs are not sandboxed. The alternative: no sandbox anywhere.
+3. **ops only reports.** Merges and reverts are forged's system steps, checked by forged. The alternative: the ops bot merges and reverts.
+
+**Later:** mail and Datadog (1.1); argument-level MCP rules (1.1); the shared always-on daemon, cross-person approvals and a shared board (2.0); Linux; parallel workflow steps; a template registry; vector search for memory.
+
+---
+
+## 22. Building Forge with Forge
+
+Forge is developed with Forge as soon as it can carry the work. Using it on itself every day is the main test of the product.
+
+### 22.1 Two Forges
+
+- **The Forge you run is always an installed, signed release.** Bots never work on the binary or configuration that runs them. They work on the Forge source repo like any other project, in worktrees.
+- **Upgrades are yours.** A merge produces a build; you decide when to switch to it (`forge upgrade`). The previous release stays installed (`forge rollback`), so a broken build never leaves you without the tool you'd use to fix it. The daemon never upgrades itself from its own merges.
+- **A factory of its own.** The Forge source repo is the project of a separate factory, `forge-dev`, whose bots, skills and automations are kept apart from the built-in `starter` template that ships to users. It lives in the repo's `forge-dev/` folder; its skills are also linked from `.claude/skills`, so people using other coding agents follow the same rules as the bots.
+- **The rules it works by.** `forge-rust-style` (house rules), Microsoft's Pragmatic Rust Guidelines and Apollo's Rust best practices for writing code; the thermo-nuclear code quality review for every change before merge. reviewer runs the review; retro-bot proposes changes to the skills.
+
+### 22.2 Protecting the code that controls bots
+
+The permission engine, command runner, sandbox, credential handling, factory trust and the protocol decide what bots can do. Changes to them always need your review and are never auto-merged:
+
+```toml
+# forge-dev/forge.toml
+[auto_merge]
+never_paths = [
+  # …the defaults from §4.1, plus:
+  "crates/forge-core/src/permissions.rs", "crates/forge-core/src/permissions/**",
+  "crates/forge-core/src/command.rs", "crates/forge-core/src/command/**",
+  "crates/forged/src/platform.rs", "crates/forged/src/platform/**",  # lock, Keychain, Seatbelt
+  "crates/forged/src/trust.rs", "crates/forged/src/trust/**",
+  "crates/forge-proto/**",
+  "forge-dev/skills/**",                  # the rules bots are written and reviewed against
+]
+```
+
+The `forge-dev` workflows add one deterministic check step, `permission_fixtures`: a change may add permission test cases but never remove or weaken a deny case. A bot loosening its own limits, even by accident in a refactor, is the failure this section exists to prevent.
+
+### 22.3 When each part starts
+
+- **From M1:** bots make small fixes and add tests in your checkout of the Forge repo.
+- **From M5:** build-feature takes Forge cards end to end. From here, Forge builds Forge.
+- **From M7:** ops watches Forge's own crash reports and daemon logs, and heal-incident runs on Forge with your merge.
+- Every run Forge does on itself can be saved as a replay test (§18), and retro-bot's proposals feed the Rust skills.
+
+### 22.4 Cost
+
+Rust builds are slow. qa uses incremental builds per worktree with a shared compiler cache and runs the full suite only before a merge. Model spend on Forge itself is budgeted like any factory (`daily_tokens`).
+
+---
+
+## Appendix A. Data model
+
+Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
+
+- `actors(id, kind human|bot|system|external, ref_id, display_name)`
+- `config_snapshots(hash PK, factory_sha, dirty, schema_version, body_json, created_at)`
+- `counters(name PK, value)`
+- `channels(id, name, kind all|dm|custom|incidents|retro|workflow, default_bot_id, source git|local)`
+- `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, created_at)`
+- `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project_id, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
+- `run_messages(run_id, seq, role, content|blob_ref, tool_call_id, created_at)`
+- `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, result_ref, decision_id, usage_json, started_at, finished_at)`
+- `file_changes(id, run_id, project_id, path, op, before_hash, after_hash, at)`
+- `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
+- `run_grants(run_id, rule_json)`
+- `approvals(id, kind run_start|permission|gate|interrupted|proposal|trust|reconnect|escalation, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
+- `proposals(id, kind skill|glossary_term|adr|automation|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
+- `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
+- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
+- `boards(id, project_id, name)`, `columns(id, board_id, name, position, status_key)`
+- `cards(id, number, board_id, column_id, title, description, priority, labels_json, assignee_actor_id, workflow_id, blocked_by_json, incident_id, version, created_by, created_at, updated_at)`
+- `comments(id, card_id, author_actor_id, body, trust, created_at)`
+- `artifacts(id, kind brief|design|report|attachment|image|log, title, blob_ref|repo_path, origin_type, origin_id, pinned, created_at)`
+- `automation_state(automation_id PK, local_enabled, trusted_hash, next_fire_at, last_fired_at, last_success_at, consecutive_failures, tokens_today, day)`
+- `automation_fires(id, automation_id, event_key, status, run_id, workflow_run_id, fired_at, UNIQUE(automation_id, event_key))`
+- `workflow_runs(id, number, workflow_id, version, config_hash, inputs_json, status, card_id, incident_id, worktree_id, authorization_kind, authorization_ref, root_id, depth, budget_json, started_at, ended_at)`
+- `workflow_steps(workflow_run_id, step_key, attempt, status, run_id, outputs_json, started_at, ended_at)`
+- `worktrees(id, project_id, path, branch, base_sha, head_sha, owner_kind, owner_id, state active|done|failed|orphaned|removed, created_at, remove_after)`
+- `pull_requests(id, project_id, number, branch, head_sha, state, checks_json, merged_sha, merge_mode human|auto, workflow_run_id)`
+- `incidents(id, number, project_id, source, external_id, fingerprint, status, opened_at, closed_at, card_id, workflow_run_id, merged_pr_id, revert_pr_id, reverted)`
+- `mcp_servers(server_id PK, trusted_hash, status, last_error, oauth_secret_ref, updated_at)`
+- `mcp_tools(server_id, tool_name, schema_hash, schema_json, annotations_json, first_seen, changed_at)`
+- `processes(pid, pgid, start_time, owner_kind, owner_id, started_at)`
+- `events(seq PK, ts, type, v, actor_id, subject_type, subject_id, run_id, root_id, depth, payload_json)`
+- `consumer_offsets(consumer PK, last_seq)`
+- `usage_daily(day, scope_kind, scope_id, tokens_in, tokens_cached, tokens_out, cost_micros)`
+
+## Appendix B. Workflow file
+
+```toml
+[workflow]
+id = "heal-incident"
+version = 1
+input = "incident"
+workspace = "branch"
+budget_tokens = 2_000_000
+attempts = 3
+
+[[step]]
+key = "investigate"
+kind = "bot"
+bot = "ops"
+
+[[step]]
+key = "fix"
+kind = "bot"
+bot = "developer"
+needs = ["investigate"]
+
+[[step]]
+key = "regression"
+kind = "bot"
+bot = "qa"
+needs = ["fix"]
+
+[[step]]
+key = "prove"
+kind = "check"
+run = "regression_proof"          # forged runs the new test on the base and on the fix
+needs = ["regression"]
+on_fail = "retry:fix"
+
+[[step]]
+key = "review"
+kind = "bot"
+bot = "reviewer"
+needs = ["prove"]
+
+[[step]]
+key = "wording"
+kind = "check"
+run = "glossary_lint"
+needs = ["review"]
+
+[[step]]
+key = "pr"
+kind = "system"
+action = "open_pr"
+needs = ["wording"]
+
+[[step]]
+key = "merge"
+kind = "system"
+action = "merge"
+policy = "auto_merge"             # falls back to waiting for you
+needs = ["pr"]
+
+[[step]]
+key = "deploy"
+kind = "system"
+action = "wait_deploy"
+needs = ["merge"]
+
+[[step]]
+key = "watch"
+kind = "system"
+action = "watch"
+minutes = 30
+on_regression = "revert"
+needs = ["deploy"]
+```
+
+The factory's `forge.lock` records each installed template's source URL, commit and file hashes. Updating shows a three-way diff (locked base, your copy, upstream) as a proposal. Ids are namespaced internally (`<template>/<bot>`) and shown by their short name when unique.

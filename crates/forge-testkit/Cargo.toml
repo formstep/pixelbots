@@ -1,0 +1,13 @@
+[package]
+name = "forge-testkit"
+description = "Test helpers for Forge: factory fixtures, temporary daemons, fakes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

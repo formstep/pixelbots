@@ -1,0 +1,65 @@
+# Working on Forge
+
+Forge is a terminal app where a team of AI bots builds, tests, reviews and repairs software.
+The spec is [docs/spec.md](docs/spec.md); it's the source of truth for behavior. This file is
+for anyone changing the code: people, coding agents, and from milestone M1 Forge's own bots.
+
+**Start here:** [docs/HANDOFF.md](docs/HANDOFF.md) (state, how to work, what needs Onur) and
+[docs/PROGRESS.md](docs/PROGRESS.md) (the checklist to 1.0).
+
+## Rules
+
+Read and follow these skills; they're in [forge-dev/skills](forge-dev/skills/) and linked from
+`.claude/skills`:
+
+- **forge-rust-style**: binding house rules for all Rust in `crates/`. Read it before writing code.
+- **thermo-nuclear-code-quality-review**: run it on your branch before asking for a merge.
+- **pragmatic-rust-guidelines** (Microsoft) and **rust-best-practices** (Apollo): references
+  behind the house rules. Open the parts that matter for the change.
+
+The code that decides what bots may do (permissions, command parser, `forged/src/platform`,
+trust, secrets, `forge-proto`) changes only with a test for every case it refuses, and is never
+auto-merged.
+
+## Layout
+
+```text
+crates/
+  forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
+  forge-core/     domain: ids, config files, command parser, permissions, run states
+  forge-store/    SQLite: one writer thread, migrations, event log
+  forge-llm/      model providers: xAI (OpenAI-compatible) and a fake one
+  forge-mcp/      MCP client (M3)
+  forged/         the daemon
+  forge/          the client: TUI and CLI
+  forge-testkit/  test fixtures
+forge-dev/        the factory whose bots develop Forge (spec §22): bots, skills, glossary, ADRs
+docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
+scripts/          drive_tui.py (drive the TUI in a pseudo-terminal)
+```
+
+## Commands
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+
+# Try it without an API key (fake provider), in a throwaway daemon:
+export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
+cargo run --bin forge -- factory init /tmp/acme --provider fake
+cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
+```
+
+`FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
+`FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item. Always
+set both when developing, never touch the real Forge data, login item or Keychain entries, and
+don't call paid model APIs without Onur's OK.
+
+## Conventions
+
+- Commits: Conventional Commits (`feat(store): …`, `fix(forged): …`), with a body that says why.
+- Commit locally after each verified step. Never push, force-push or rewrite history unless
+  Onur asks. Never commit secrets.
+- New domain terms go in [forge-dev/knowledge/GLOSSARY.md](forge-dev/knowledge/GLOSSARY.md);
+  decisions in `forge-dev/knowledge/adr/`.
