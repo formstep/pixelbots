@@ -25,8 +25,9 @@ Each milestone ends with its *usable when* scenario, written as a test.
   repeatable with `scripts/two_windows.sh` (3818752)
 - [x] Typed run and bot statuses in `forge-proto` (enums instead of strings); also step,
   wait-reason, check and factory states (d5f5346)
-- [ ] `cargo deny check` and the MSRV check (`cargo +1.88 check --workspace --locked`) pass,
-  or `deny.toml` / `rust-version` are corrected
+- [x] `cargo deny check` and the MSRV check (`cargo +1.88 check --workspace --locked`) pass,
+  or `deny.toml` / `rust-version` are corrected: rusqlite 0.41 for a SQLite advisory raised the
+  MSRV to 1.89, jiff replaced the unmaintained chrono (ADR 3); both checks pass (ddf61df)
 - [ ] Remove the empty `examples/` folder and `target/forge-import.tar.gz`
 
 ## M1: Bots that change code safely (spec §7.1, §7.3, §8, §6.5, §10.4, §16.2)
