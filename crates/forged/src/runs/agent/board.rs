@@ -10,6 +10,7 @@ use forge_core::Slug;
 use forge_core::approval::AskTarget;
 use forge_core::board::BoardAction;
 use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
+use forge_core::redact::Redactor;
 use forge_store::StoreError;
 
 impl Agent {
@@ -74,16 +75,17 @@ impl Agent {
 }
 
 /// What a board call asks you: the card's title and its board, or the
-/// comment (its start, if it's long) and its card.
-pub(super) fn ask_target(call: &BoardCall, project: Option<&str>) -> AskTarget {
+/// comment (its start, if it's long) and its card, without secrets, as
+/// they would be written; stored so too.
+pub(super) fn ask_target(call: &BoardCall, project: Option<&str>, secrets: &Redactor) -> AskTarget {
     match call {
         BoardCall::CreateCard(a) => AskTarget::Card {
             project: project.map(String::from),
-            title: a.title.trim().to_string(),
+            title: secrets.redact(a.title.trim()).into_owned(),
         },
         BoardCall::Comment(a) => AskTarget::Comment {
             card: i64::try_from(a.card).unwrap_or(i64::MAX),
-            text: asks::shown_comment(a.text.trim()),
+            text: asks::shown_comment(&secrets.redact(a.text.trim())),
         },
     }
 }

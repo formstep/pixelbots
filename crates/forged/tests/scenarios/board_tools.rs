@@ -152,6 +152,18 @@ async fn asked_in_chat(client: &Client) -> Vec<String> {
         .collect()
 }
 
+/// Every ask stored, as the store reads it back; stops the daemon.
+async fn stored_asks(d: &mut Daemon) -> Vec<String> {
+    d.stop().await;
+    d.store()
+        .read(|c| forge_store::approvals::recent(c, 50))
+        .await
+        .expect("the asks")
+        .into_iter()
+        .map(|a| format!("{:?}", a.ask))
+        .collect()
+}
+
 /// A daemon with the project `app` linked, so cards you make go on its board.
 async fn in_app(
     turns: impl IntoIterator<Item = FakeTurn>,
@@ -408,7 +420,7 @@ async fn a_never_from_the_bot_or_a_policy_refuses_and_hides_the_tool() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_you_said() {
     let secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
-    let (d, _dir) = in_app(
+    let (mut d, _dir) = in_app(
         [
             create("First"),
             create("Second"),
@@ -502,6 +514,10 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
         "{notices:?}"
     );
     assert!(notices.iter().all(|n| !n.contains(secret)), "{notices:?}");
+    // Nor is it kept in the asks.
+    let stored = stored_asks(&mut d).await;
+    assert_eq!(stored.len(), 4, "{stored:?}");
+    assert!(stored.iter().all(|p| !p.contains(secret)), "{stored:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

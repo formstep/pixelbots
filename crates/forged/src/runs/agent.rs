@@ -483,7 +483,7 @@ impl Agent {
                 ),
             ),
             Ready::Board(b) => (
-                board::ask_target(b, self.run.project.as_deref()),
+                board::ask_target(b, self.run.project.as_deref(), &secrets),
                 asks::keepable(Asking::Board(b.action()), rules, &secrets),
             ),
         };
