@@ -71,28 +71,27 @@ pub async fn check_restore<'a>(
         .collect();
     stashes.sort_unstable_by_key(|(stash, _)| std::cmp::Reverse(*stash));
     let stashes: Vec<&str> = stashes.into_iter().map(|(_, commit)| commit).collect();
-    // A stash entry is a commit with the index as its second parent.
-    let seconds: Vec<String> = stashes.iter().map(|c| format!("{c}^2")).collect();
     let objects: Vec<&str> = needed
         .iter()
         .copied()
         .chain(stashes.iter().copied())
-        .chain(seconds.iter().map(String::as_str))
         .collect();
-    let input = lines(objects.iter().copied(), "");
-    let kinds = git_input(
-        repo,
-        env,
-        &["cat-file", "--batch-check=%(objecttype)"],
-        &input,
-    )
-    .await?;
-    let mut kinds = kinds.lines();
-    if let Some(object) = objects.iter().find(|_| kinds.next() != Some("commit")) {
+    if let Some(object) = not_commits(repo, env, &objects).await?.first() {
         return Err(format!(
             "it needs commit {object}, which isn't in the repository"
         ));
     }
+    // A stash entry is a commit with the index as its second parent. One
+    // without (a plain commit a bot put in the stash's reflog) can't go
+    // back in the stash; the snapshot still keeps it, and the rest of the
+    // restore goes on.
+    let seconds: Vec<String> = stashes.iter().map(|c| format!("{c}^2")).collect();
+    let seconds: Vec<&str> = seconds.iter().map(String::as_str).collect();
+    let plain = not_commits(repo, env, &seconds).await?;
+    let stashes: Vec<&str> = stashes
+        .into_iter()
+        .filter(|c| !plain.contains(&format!("{c}^2").as_str()))
+        .collect();
     if !updates.is_empty() {
         let dry_run = format!("start\n{updates}prepare\nabort\n");
         git_input(
@@ -157,8 +156,12 @@ impl Restore<'_> {
             let update = ["update-ref", "--no-deref", "-m", &message, "--stdin"];
             git_input(repo, env, &update, &self.updates).await?;
         }
+        // As `git stash store` does, but on `refs/stash` itself: if a bot
+        // made it a symbolic ref, the entries mustn't move its target.
         for commit in self.stashes {
-            git(repo, env, &["stash", "store", "-m", &message, commit]).await?;
+            let store = ["update-ref", "--no-deref", "--create-reflog", "-m"];
+            let store = [&store[..], &[&message, "refs/stash", commit]].concat();
+            git(repo, env, &store).await?;
         }
         if !snap.files {
             return Ok(());
@@ -178,6 +181,31 @@ impl Restore<'_> {
         }
         Ok(())
     }
+}
+
+/// Those of `objects` that aren't commits in the repository.
+async fn not_commits<'o>(
+    repo: &std::path::Path,
+    env: &[(String, String)],
+    objects: &[&'o str],
+) -> Result<Vec<&'o str>, String> {
+    if objects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = lines(objects.iter().copied(), "");
+    let kinds = git_input(
+        repo,
+        env,
+        &["cat-file", "--batch-check=%(objecttype)"],
+        &input,
+    )
+    .await?;
+    let mut kinds = kinds.lines();
+    Ok(objects
+        .iter()
+        .copied()
+        .filter(|_| kinds.next() != Some("commit"))
+        .collect())
 }
 
 /// Whether a restore puts a ref it saved back where it was: a local ref,

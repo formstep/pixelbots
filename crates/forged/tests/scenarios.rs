@@ -38,6 +38,8 @@ mod ref_names;
 mod refs;
 #[path = "scenarios/restore.rs"]
 mod restore;
+#[path = "scenarios/review7.rs"]
+mod review7;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
 #[path = "scenarios/shell.rs"]

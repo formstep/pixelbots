@@ -247,6 +247,14 @@ async fn at_risk(
         return Ok(Vec::new());
     }
     let listed = list(repo, env).await?;
+    // Nothing is saved, so nothing changes, beside a ref that leads to an
+    // object that's gone.
+    if let Some(broken) = listed.iter().find(|r| r.broken) {
+        return Err(format!(
+            "`git for-each-ref` lists {}, which leads to an object that isn't in the repository",
+            broken.name
+        ));
+    }
     let mut saved: Vec<Saved> = named(&listed, refs, branch)
         .into_iter()
         .filter_map(|r| {
@@ -438,7 +446,7 @@ mod tests {
     /// refuses a command that names it, see `state`). A command that puts
     /// no ref at risk doesn't list them.
     #[tokio::test]
-    async fn a_snapshot_fails_if_git_cant_read_the_stash_and_skips_a_broken_ref() {
+    async fn a_snapshot_fails_if_git_cant_list_what_it_would_save() {
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path();
         run_git(dir, &["init", "-q", "-b", "main"]);
@@ -456,12 +464,11 @@ mod tests {
         run_git(dir, &["config", "--unset", "log.date"]);
         let gone = "1234567890123456789012345678901234567890\n";
         std::fs::write(dir.join(".git/refs/tags/gone"), gone).unwrap();
-        let v1 = vec![("refs/tags/v1".to_string(), rev(dir, "v1"))];
-        for line in ["git tag -d v1", "git tag -d gone v1"] {
-            assert_eq!(saved(dir, &env, line).await.unwrap(), v1, "{line}");
+        for line in ["git tag -d v1", "git tag -d gone v1", "git stash clear"] {
+            let failed = saved(dir, &env, line).await.unwrap_err();
+            assert!(failed.contains("for-each-ref"), "{line}: {failed}");
+            assert!(failed.contains("refs/tags/gone"), "{line}: {failed}");
         }
-        let stash = vec![("stash@{0}".to_string(), rev(dir, "stash@{0}"))];
-        assert_eq!(saved(dir, &env, "git stash clear").await.unwrap(), stash);
         assert_eq!(saved(dir, &env, "git reset --hard").await.unwrap(), []);
     }
 

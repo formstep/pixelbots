@@ -123,7 +123,17 @@ impl Pending {
         let listed = list(&repo, env).await?;
         let mut notes = Vec::new();
         let named = named(&listed, &plan.at_risk, branch.as_deref());
-        if let Some(broken) = named.iter().find(|r| r.broken) {
+        // A destructive command waits until no ref is broken, as it did
+        // before snapshots were read from the repository; only a write
+        // that loses nothing by its words goes on with a note.
+        let destructive = !plan.kinds.is_empty();
+        let refused = |r: &&Listed| r.broken && destructive && local(&r.name);
+        if let Some(broken) = named
+            .iter()
+            .copied()
+            .find(|r| r.broken)
+            .or_else(|| listed.iter().find(refused))
+        {
             return Err(format!(
                 "{} leads to an object that isn't in the repository",
                 broken.name
@@ -264,7 +274,8 @@ impl Pending {
                     "forge: the refs can't be read after `{}` ({e}); the snapshot keeps them all\n",
                     self.command
                 ));
-                (Vec::new(), Vec::new(), true)
+                // What was lost can't be told: a restore puts back all.
+                (self.recorded(), Vec::new(), true)
             }
         };
         let whole = stopped || unread;
@@ -306,6 +317,26 @@ impl Pending {
         (Some(snap), notes)
     }
 
+    /// Every ref and stash entry recorded before the pipeline, as a
+    /// snapshot saves them.
+    fn recorded(&self) -> Vec<Saved> {
+        let refs = self.refs.iter().filter_map(|r| {
+            Some(Saved::Ref {
+                name: r.name.clone(),
+                commit: r.commit.clone()?,
+            })
+        });
+        let stash = self
+            .stash
+            .iter()
+            .enumerate()
+            .map(|(stash, commit)| Saved::Stash {
+                stash,
+                commit: commit.clone(),
+            });
+        refs.chain(stash).collect()
+    }
+
     /// What the commands lost: each ref deleted, made symbolic, or moved
     /// where its reflog doesn't keep the commit it held, and each stash
     /// entry no longer in the stash; and the commits a reflog kept that
@@ -317,14 +348,36 @@ impl Pending {
             now.get(name)
                 .filter(|after| after.symref.is_none() && !after.broken)
         };
+        // Branches made by the pipeline: one may be another renamed.
+        let before: HashSet<&str> = self.refs.iter().map(|r| r.name.as_str()).collect();
+        let made: Vec<&Listed> = listed
+            .iter()
+            .filter(|r| local(&r.name) && !tag(&r.name) && !before.contains(r.name.as_str()))
+            .filter(|r| r.symref.is_none() && !r.broken && r.commit.is_some())
+            .collect();
         // Unreadable, no reflog keeps anything.
         let names: Vec<&str> = self
             .refs
             .iter()
             .map(|r| r.name.as_str())
             .filter(|name| !tag(name) && held(name).is_some())
+            .chain(made.iter().map(|r| r.name.as_str()))
             .collect();
         let reflogs = reflogs(&self.repo, env, &names).await.unwrap_or_default();
+        // A branch deleted while a new one holds its commit and every
+        // commit its reflog held (`branch -m x x/y`) was renamed: nothing
+        // of it is lost, and nothing could put it back beside the new one.
+        let renamed = |r: &Listed, commit: &str| {
+            let old = self.reflogs.get(&r.name).map_or(&[][..], Vec::as_slice);
+            !tag(&r.name)
+                && !now.contains_key(r.name.as_str())
+                && made.iter().any(|m| {
+                    m.commit.as_deref() == Some(commit)
+                        && reflogs
+                            .get(&m.name)
+                            .is_some_and(|log| old.iter().all(|c| log.contains(c)))
+                })
+        };
         let mut lost = Vec::new();
         for r in &self.refs {
             let Some(commit) = r.commit.as_deref() else {
@@ -338,7 +391,7 @@ impl Pending {
                         .get(&r.name)
                         .is_some_and(|c| c.iter().any(|c| c == commit))
             });
-            if !kept {
+            if !kept && !renamed(r, commit) {
                 lost.push(Saved::Ref {
                     name: r.name.clone(),
                     commit: commit.to_string(),

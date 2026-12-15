@@ -72,6 +72,26 @@ const LINES: &[(&str, bool)] = &[
         "git symbolic-ref refs/heads/y refs/FORGE/snapshots/s1",
         false,
     ),
+    // Review 7's extra lines.
+    ("git branch TOPIC HEAD && git branch -D TOPIC", false),
+    (
+        "git symbolic-ref refs/stash refs/heads/main && git stash clear",
+        false,
+    ),
+    ("git update-ref refs/stash main && git stash clear", false),
+    ("git branch -m x x/y", false),
+    ("git branch -M x a", false),
+    ("git tag -d t1 v1 v2 rel/v1 rel/x", false),
+    ("git stash branch fromstash", false),
+    ("git fetch origin +v1:refs/heads/x", false),
+    ("git branch -D x a b stuff topic", false),
+    ("git update-ref -d refs/heads/x refs/heads/x-later", false),
+    ("git branch -d -f x", false),
+    ("git stash drop -q && git stash drop -q", false),
+    (
+        "git checkout -q --detach && git commit -q --allow-empty -m d && git checkout -q main",
+        false,
+    ),
     // Lose nothing.
     ("git commit -q --allow-empty -m more", true),
     ("git branch new", true),
@@ -201,6 +221,8 @@ async fn no_command_loses_a_commit_and_a_restore_puts_its_refs_back() {
     for (i, (line, keeps_nothing)) in LINES.iter().enumerate() {
         let dir = root.join(format!("r{i}"));
         let (before, refs, stashes) = (reachable(&dir), local_refs(&dir), stash(&dir));
+        let logs: BTreeMap<&String, Vec<String>> =
+            refs.keys().map(|name| (name, reflog(&dir, name))).collect();
         run_to_end(&client, &mut notes, "@developer go", "completed").await;
         let results = last_results(&d);
         let after = reachable(&dir);
@@ -237,7 +259,18 @@ async fn no_command_loses_a_commit_and_a_restore_puts_its_refs_back() {
         let now = local_refs(&dir);
         for (name, commit) in &refs {
             let moved_with_its_reflog = || reflog(&dir, name).contains(commit);
-            if now.get(name) != Some(commit) && !moved_with_its_reflog() {
+            // A branch renamed: a new one holds its commit and its reflog.
+            let renamed = || {
+                !name.starts_with("refs/tags/")
+                    && !now.contains_key(name)
+                    && now.iter().any(|(other, at)| {
+                        let log = reflog(&dir, other);
+                        !refs.contains_key(other)
+                            && at == commit
+                            && logs[name].iter().all(|c| log.contains(c))
+                    })
+            };
+            if now.get(name) != Some(commit) && !moved_with_its_reflog() && !renamed() {
                 failures.push(format!(
                     "{line}: {name} is {:?} after the restore, not {commit}",
                     now.get(name)
