@@ -543,10 +543,13 @@ mod tests {
             f.ws.open_deletable(local),
             Err(PathError::ForgeData(_))
         ));
-        assert!(matches!(
-            f.ws.open_read("FORGE-DATA/factories/acme/local.toml"),
-            Err(PathError::ForgeData(_))
-        ));
+        // On a disk that ignores case (a Mac's, by default) it's the same.
+        if f.root.join("FORGE-DATA").exists() {
+            assert!(matches!(
+                f.ws.open_read("FORGE-DATA/factories/acme/local.toml"),
+                Err(PathError::ForgeData(_))
+            ));
+        }
         assert!(!f.root.join("forge-data/factories/acme/new.toml").exists());
     }
 

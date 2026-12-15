@@ -105,13 +105,17 @@ async fn linking_refuses_folders_bots_may_never_touch() {
     );
     let data = d.home.path().join("site");
     std::fs::create_dir_all(&data).unwrap();
-    for (path, what) in [
+    let mut refused_paths = vec![
         (factory.clone(), "the factory's own folder"),
         (factory.join("knowledge/site"), "the factory's own folder"),
-        (in_another_case, "the factory's own folder"),
         (d.home.path().to_path_buf(), "Forge's data folder"),
         (data, "Forge's data folder"),
-    ] {
+    ];
+    // On a disk that ignores case (a Mac's, by default) it's the factory.
+    if in_another_case.exists() {
+        refused_paths.push((in_another_case, "the factory's own folder"));
+    }
+    for (path, what) in refused_paths {
         let refused = client
             .call::<_, ProjectInfo>(method::PROJECT_LINK, link(&path))
             .await

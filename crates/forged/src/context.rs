@@ -234,6 +234,14 @@ mod tests {
     #[test]
     fn the_bot_sees_its_own_replies_as_its_own_and_skips_forge_notices() {
         let dir = forge_testkit::temp_factory();
+        let reviewer = dir.path().join("bots/reviewer");
+        std::fs::create_dir_all(&reviewer).unwrap();
+        std::fs::write(
+            reviewer.join("bot.toml"),
+            "[bot]\nid = \"reviewer\"\nname = \"Reviewer\"\ndescription = \"Reviews changes\"\n",
+        )
+        .unwrap();
+        std::fs::write(reviewer.join("system.md"), "Review.").unwrap();
         let factory = forge_core::config::load_factory(dir.path()).unwrap();
         let bot = &factory.bots["developer"];
         let history = [
@@ -257,6 +265,10 @@ mod tests {
         assert!(
             system.contains("- @product-owner\n"),
             "its teammates: {system}"
+        );
+        assert!(
+            system.contains("- @reviewer: Reviews changes\n"),
+            "{system}"
         );
         assert!(!system.contains("- @developer"), "not itself: {system}");
 

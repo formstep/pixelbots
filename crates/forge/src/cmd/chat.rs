@@ -8,7 +8,7 @@ use anyhow::Context;
 use forge::Client;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
-    RunStatus, SubscribeParams, SubscribeResult, WaitReason, method,
+    RunStatus, SubscribeParams, SubscribeResult, method,
 };
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -94,56 +94,37 @@ async fn replies(
     Ok(forged)
 }
 
-/// The runs `say` follows, by id. forged stores a run's wait for you and
-/// the notice of what it asks together, the notice after the wait, so
-/// `say` stops following a run that waits only once its notice is in.
+/// The runs `say` follows, by id, until each ends or the notice of what it
+/// asks you comes. forged writes a run's wait for you and that notice in
+/// one transaction, the notice last, so the notice is the run's last word
+/// until you answer; a wait for something else (a provider) isn't.
 #[derive(Debug, Default)]
 struct Following {
-    /// Neither ended nor waiting for you.
     open: HashSet<String>,
-    /// Waiting for you, its notice not yet in.
-    asking: HashSet<String>,
-    /// Its notice in, its wait not yet.
-    asked: HashSet<String>,
 }
 
 impl Following {
     fn new(runs: impl IntoIterator<Item = String>) -> Self {
         Self {
             open: runs.into_iter().collect(),
-            ..Self::default()
         }
     }
 
     fn done(&self) -> bool {
-        self.open.is_empty() && self.asking.is_empty()
+        self.open.is_empty()
     }
 
     fn seen(&mut self, e: &EventRecord) {
         if e.kind == "message.posted" {
             if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data.clone())
                 && let (Some(ApprovalNotice::Asks { .. }), Some(run)) = (m.approval, m.run_id)
-                && !self.asking.remove(&run)
             {
-                self.asked.insert(run);
+                self.open.remove(&run);
             }
-            return;
-        }
-        let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone()) else {
-            return;
-        };
-        if !self.open.remove(&run.id) && !self.asking.contains(&run.id) {
-            return;
-        }
-        if waits_for_you(&run) {
-            if !self.asked.remove(&run.id) {
-                self.asking.insert(run.id);
-            }
-        } else if ended(run.status) {
-            self.asking.remove(&run.id);
-        } else {
-            self.asking.remove(&run.id);
-            self.open.insert(run.id);
+        } else if let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone())
+            && ended(run.status)
+        {
+            self.open.remove(&run.id);
         }
     }
 }
@@ -223,16 +204,6 @@ fn ended(status: RunStatus) -> bool {
             | RunStatus::Suspended
             | RunStatus::Interrupted
     )
-}
-
-/// A run that waits for your answer, which a script can't give here: the
-/// waits forged posts an ask for.
-fn waits_for_you(run: &RunChanged) -> bool {
-    run.status == RunStatus::Waiting
-        && matches!(
-            run.wait_reason,
-            Some(WaitReason::Permission | WaitReason::Budget)
-        )
 }
 
 fn subscribe(factory: Option<String>, since_seq: Option<i64>) -> SubscribeParams {
@@ -321,14 +292,13 @@ mod tests {
     }
 
     /// forged stores a run's wait and its notice together, the notice
-    /// second: `say` stops once the notice is printed, in either order.
+    /// second: `say` stops once the notice is printed.
     #[tokio::test]
     async fn say_prints_what_a_run_asks_before_it_stops() {
         let asked = "forge › developer asks to run `pwd`; answer it\n";
         let hi = || Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Hi"));
         for notes in [
             vec![hi(), run("waiting", Some("permission")), ask()],
-            vec![hi(), ask(), run("waiting", Some("permission"))],
             vec![hi(), run("waiting", Some("budget")), ask()],
         ] {
             assert_eq!(
