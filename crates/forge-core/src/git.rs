@@ -180,10 +180,9 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         }
     };
     let rest: Vec<&str> = words.collect();
-    let has = |flag: &str| rest.contains(&flag);
-    let flag_prefix = |p: &str| rest.iter().any(|a| a.starts_with(p));
 
-    if sub == "config" || (sub == "clone" && (has("-c") || flag_prefix("--config"))) {
+    if sub == "config" || (sub == "clone" && (has_short(&rest, 'c') || has_long(&rest, "--config")))
+    {
         return Err(GitRefusal::Config);
     }
     if let Some(what) = runs_programs(sub, &rest) {
@@ -214,9 +213,8 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
 /// `filter-branch`, the merge and diff tools, `--upload-pack` and its
 /// kin, and a pager for `grep`'s matches.
 fn runs_programs(sub: &str, args: &[&str]) -> Option<String> {
-    let has = |flag: &str| args.contains(&flag);
-    let flag_prefix = |p: &str| args.iter().any(|a| a.starts_with(p));
-    if sub == "rebase" && (args.iter().any(|a| is_short_flag(a, 'x')) || flag_prefix("--exec")) {
+    let has = |word: &str| args.contains(&word);
+    if sub == "rebase" && (has_short(args, 'x') || has_long(args, "--exec")) {
         return Some("rebase --exec".into());
     }
     if matches!(
@@ -233,14 +231,14 @@ fn runs_programs(sub: &str, args: &[&str]) -> Option<String> {
         "--exec",
         "--open-files-in-pager",
     ] {
-        if flag_prefix(option) {
+        if has_long(args, option) {
             return Some(format!("{sub} {option}"));
         }
     }
-    if sub == "clone" && args.iter().any(|a| is_short_flag(a, 'u')) {
+    if sub == "clone" && has_short(args, 'u') {
         return Some("clone -u".into());
     }
-    if sub == "grep" && args.iter().any(|a| a.starts_with("-O")) {
+    if sub == "grep" && has_short(args, 'O') {
         return Some("grep -O".into());
     }
     None
@@ -251,15 +249,10 @@ fn runs_programs(sub: &str, args: &[&str]) -> Option<String> {
 fn lists_only(sub: &str, args: &[&str]) -> bool {
     let only_flags = args.iter().all(|a| a.starts_with('-'));
     match sub {
-        "branch" | "tag" => {
-            only_flags
-                && !args.iter().any(|a| {
-                    matches!(
-                        *a,
-                        "-d" | "-D" | "--delete" | "-m" | "-M" | "-c" | "-C" | "-f"
-                    )
-                })
-        }
+        // Only flags known to list: `--set-upstream-to=x` and
+        // `--edit-description` are flags too, and change things.
+        "branch" => args.iter().all(|a| lists(a, "arvl")),
+        "tag" => args.iter().all(|a| lists(a, "ln0123456789")),
         "remote" => {
             only_flags
                 || args
@@ -368,11 +361,49 @@ fn positionals<'a>(sub: &str, args: &[&'a str]) -> Vec<&'a str> {
     out
 }
 
+/// A `branch` or `tag` argument that only changes how things are listed:
+/// short flags from `letters`, or a long listing option.
+fn lists(arg: &str, letters: &str) -> bool {
+    const LONG: &[&str] = &[
+        "--list",
+        "--all",
+        "--remotes",
+        "--verbose",
+        "--show-current",
+        "--ignore-case",
+        "--omit-empty",
+        "--color",
+        "--no-color",
+        "--column",
+        "--no-column",
+        "--abbrev",
+        "--no-abbrev",
+        "--sort",
+        "--format",
+    ];
+    let name = arg.split('=').next().unwrap_or(arg);
+    LONG.contains(&name)
+        || arg
+            .strip_prefix('-')
+            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| letters.contains(c)))
+}
+
 /// Whether a short flag is set, alone (`-f`) or in a cluster (`-fd`). A
-/// short option with its value attached (`-ofoo`) can read as a flag: that
-/// only ever saves a snapshot too many.
+/// short option with its value attached (`-ofoo`) can read as a flag: for
+/// a refusal that refuses too much, never too little, and for the safety
+/// net it only saves a snapshot too many.
 fn has_short(args: &[&str], flag: char) -> bool {
     args.iter().any(|a| is_short_flag(a, flag))
+}
+
+/// Whether a long option is given, with or without `=value`, or as any
+/// abbreviation of it: git takes `--upload` for `--upload-pack` when no
+/// other option of the command starts so.
+fn has_long(args: &[&str], option: &str) -> bool {
+    args.iter().any(|a| {
+        let name = a.split('=').next().unwrap_or(a);
+        name.len() > 2 && name.starts_with("--") && option.starts_with(name)
+    })
 }
 
 /// `-f`, or a cluster of short flags containing it like `-fd`.
@@ -513,6 +544,14 @@ mod tests {
             "git archive --exec=touch --remote=x HEAD",
             "git grep -Otouch main",
             "git grep --open-files-in-pager=touch main",
+            // Short options in a cluster, long ones abbreviated.
+            "git rebase -ix make main",
+            "git rebase --exe=make main",
+            "git fetch --upload=touch origin",
+            "git push --receive=touch origin main",
+            "git clone -qu touch ../a b",
+            "git grep -iOtouch main",
+            "git grep --open-files=touch main",
         ] {
             assert!(
                 matches!(git(cmd), Err(GitRefusal::RunsPrograms(_))),
@@ -523,10 +562,14 @@ mod tests {
             git("git clone -c core.fsmonitor=touch ../a b"),
             Err(GitRefusal::Config)
         );
-        assert_eq!(
-            git("git clone --config=core.hooksPath=x ../a b"),
-            Err(GitRefusal::Config)
-        );
+        for cmd in [
+            "git clone --config=core.hooksPath=x ../a b",
+            "git clone -qc core.fsmonitor=touch ../a b",
+            "git clone -ccore.fsmonitor=touch ../a b",
+            "git clone --conf=core.hooksPath=x ../a b",
+        ] {
+            assert_eq!(git(cmd), Err(GitRefusal::Config), "{cmd}");
+        }
         // `push -u` sets the upstream; it runs nothing.
         assert_eq!(action("git push -u origin topic"), GitAction::Push);
     }
@@ -566,7 +609,10 @@ mod tests {
             "git --no-pager log --oneline",
             "git diff HEAD~1",
             "git branch -a",
+            "git branch -vv --sort=-committerdate",
+            "git branch --show-current",
             "git tag",
+            "git tag -l -n3",
             "git stash list",
             "git remote -v",
             "git reflog",
@@ -588,6 +634,12 @@ mod tests {
             "git stash",
             "git remote add evil https://x",
             "git reset --hard",
+            // Flags only, but they change things.
+            "git branch --set-upstream-to=origin/main",
+            "git branch --unset-upstream",
+            "git branch --edit-description",
+            "git branch -u origin/main",
+            "git tag -d",
         ] {
             assert_eq!(action(cmd), GitAction::Write, "{cmd}");
         }
