@@ -3,7 +3,8 @@
 //!
 //! A card in Ready starts its bot. Only you put a card there (§9.3), so a
 //! bot can never start work for another bot: [`check_change`] is that rule,
-//! and [`starts`] says when a card in Ready starts.
+//! [`arrives`] and [`finishes`] say which changes may start a card, and
+//! [`starts`] says whether a card in Ready starts.
 
 use crate::Slug;
 
@@ -157,6 +158,38 @@ pub fn starts(column: Column, assignee: Option<&Who>, blockers_done: bool) -> Op
     assignee.and_then(Who::bot)
 }
 
+/// What about a card decides whether it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Readiness<'a> {
+    pub column: Column,
+    pub assignee: Option<&'a Who>,
+    pub blocked_by: &'a [i64],
+}
+
+/// Whether a change brings a card to start (spec §10.1): it comes into
+/// Ready, or while there it gets another bot or other cards to wait for.
+/// `before` is `None` for a new card.
+///
+/// Nothing else starts a card, so starting is an edge, not a state: a card
+/// that stays in Ready without starting (its bot was still at work on it,
+/// say) starts only when you move it there again.
+pub fn arrives(before: Option<Readiness<'_>>, after: Readiness<'_>) -> bool {
+    if after.column != Column::Ready {
+        return false;
+    }
+    before.is_none_or(|b| {
+        b.column != Column::Ready
+            || b.assignee != after.assignee
+            || b.blocked_by != after.blocked_by
+    })
+}
+
+/// Whether a change lets the cards waiting for this one start: it reached
+/// Done.
+pub fn finishes(before: Option<Column>, after: Column) -> bool {
+    after == Column::Done && before != Some(Column::Done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +301,44 @@ mod tests {
         for change in allowed {
             assert_eq!(check_change(&dev, change), Ok(()), "{change:?}");
         }
+    }
+
+    #[test]
+    fn a_card_arrives_to_start_only_by_coming_into_ready_or_changing_there() {
+        let dev = bot("developer");
+        let qa = bot("qa");
+        let at = |column, assignee, blocked_by| Readiness {
+            column,
+            assignee,
+            blocked_by,
+        };
+        let ready = at(Column::Ready, Some(&dev), &[]);
+        let arriving = [
+            (None, ready),
+            (Some(at(Column::Backlog, Some(&dev), &[])), ready),
+            (Some(at(Column::InProgress, Some(&dev), &[])), ready),
+            (Some(at(Column::Ready, None, &[])), ready),
+            (Some(at(Column::Ready, Some(&qa), &[])), ready),
+            (Some(at(Column::Ready, Some(&dev), &[4])), ready),
+        ];
+        for (before, after) in arriving {
+            assert!(arrives(before, after), "{before:?} → {after:?}");
+        }
+        let staying = [
+            // Still in Ready with the same bot and blockers: a title or a
+            // priority changed, which starts nothing.
+            (Some(ready), ready),
+            (None, at(Column::Backlog, Some(&dev), &[])),
+            (Some(ready), at(Column::InProgress, Some(&dev), &[])),
+            (Some(ready), at(Column::Done, Some(&dev), &[])),
+        ];
+        for (before, after) in staying {
+            assert!(!arrives(before, after), "{before:?} → {after:?}");
+        }
+        assert!(finishes(Some(Column::Review), Column::Done));
+        assert!(finishes(None, Column::Done));
+        assert!(!finishes(Some(Column::Done), Column::Done));
+        assert!(!finishes(Some(Column::Done), Column::Review));
     }
 
     #[test]
