@@ -120,7 +120,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             continue;
         }
         if let Err(why) = save_snapshots(&job, &segments, &writer, &mut snapshots).await {
-            note(&writer, &format!("forge: {why}, so it wasn't run\n"));
+            note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
             status = 1;
             ending = None;
             continue;
@@ -196,7 +196,8 @@ async fn save_snapshots(
                 "forge: saved your work as {} before `{shown}`\n",
                 snap.git_ref
             ),
-        );
+        )
+        .await;
         saved.push(snap);
     }
     Ok(())
@@ -292,7 +293,7 @@ async fn run_pipeline(
                 last_failed = false;
             }
             Err(why) => {
-                note(capture, &format!("forge: {why}\n"));
+                note(capture, &format!("forge: {why}\n")).await;
                 last_failed = true;
             }
         }
@@ -433,11 +434,17 @@ fn open_output(ws: &Workspace, target: &str, kind: RedirectKind) -> Result<File,
     Ok(file)
 }
 
-/// Write a line of Forge's own into the output.
-fn note(capture: &PipeWriter, text: &str) {
+/// Write a line of Forge's own into the output, in order with what the
+/// commands wrote. The pipe may be full: the write waits for room on a
+/// blocking thread, so the task reading the pipe keeps running. If the
+/// pipe is closed under it, the write fails and the line is lost.
+async fn note(capture: &PipeWriter, text: &str) {
     use std::io::Write;
-    let mut w = capture;
-    let _ = w.write_all(text.as_bytes());
+    let Ok(mut w) = capture.try_clone() else {
+        return;
+    };
+    let text = text.to_string();
+    let _ = tokio::task::spawn_blocking(move || w.write_all(text.as_bytes())).await;
 }
 
 /// The output kept: its start, and a rolling window of its end.
@@ -711,6 +718,28 @@ mod tests {
             let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
         }
         assert!(gone, "its writes fail once the output is closed");
+    }
+
+    #[test]
+    fn forges_own_lines_wait_for_room_without_blocking_the_reader() {
+        // On a runtime with one thread, as forged's tests run it: a write
+        // that blocked it would stop the task that empties the pipe.
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let f = fixture();
+            // `yes` keeps the output full while Forge writes a line of its
+            // own: the snapshot can't be saved here (no repo), so it says so.
+            let line = "sh -c 'yes &' ; git reset --hard";
+            let _ = done.send(rt.block_on(run_in(&f, line, Duration::from_secs(3))).ending);
+        });
+        let ending = finished
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the run ends");
+        assert_eq!(ending, Ending::Exited(1), "`git reset --hard` didn't run");
     }
 
     #[tokio::test]
