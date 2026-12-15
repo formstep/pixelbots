@@ -130,6 +130,11 @@ pub enum RefAtRisk {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommand {
     pub action: GitAction,
+    /// Its subcommand only ever reads (`log`, `status`), whatever its
+    /// options: the daemon watches the refs across every other git
+    /// command, one that reads by its options (`git branch`) too
+    /// (spec §8.6).
+    pub only_reads: bool,
     pub destructive: Option<Destructive>,
     /// The refs besides `HEAD` it can lose; empty unless destructive.
     pub at_risk: Vec<RefAtRisk>,
@@ -323,6 +328,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     let (files, repositories) = opened(found, &given);
     Ok(GitCommand {
         action,
+        only_reads: found.action == GitAction::Read,
         destructive,
         at_risk: destructive
             .map(|_| at_risk(sub, &given))
@@ -414,6 +420,24 @@ mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
+
+    /// A listing reads as its options say, but only a command that never
+    /// writes is one the daemon needn't watch.
+    #[test]
+    fn only_a_command_that_never_writes_only_reads() {
+        for cmd in ["git log --oneline", "git status", "git cat-file -p HEAD"] {
+            assert!(git(cmd).unwrap().only_reads, "{cmd}");
+        }
+        for cmd in [
+            "git branch",
+            "git tag -l",
+            "git stash list",
+            "git commit -m x",
+        ] {
+            assert!(!git(cmd).unwrap().only_reads, "{cmd}");
+        }
+        assert_eq!(action("git branch"), GitAction::Read);
+    }
 
     #[test]
     fn a_snapshot_kind_reads_back_as_written() {

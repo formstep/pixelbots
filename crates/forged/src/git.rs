@@ -1,5 +1,5 @@
 //! Forge's own use of git (spec §8.6): the settings forced on every command
-//! a bot runs, and the snapshot refs saved before destructive git commands
+//! a bot runs, and the snapshot refs that keep what its git commands lose,
 //! so you can restore them.
 //!
 //! The settings go through git's environment (`GIT_CONFIG_COUNT`), which
@@ -7,9 +7,12 @@
 //! `hooks = "always"`, no credential helpers, no external diff, no pruning
 //! a fetch isn't asked for, reflogs kept, and the diff, filter and merge
 //! drivers the repo's config names made harmless.
-//! A snapshot is a commit of the whole worktree, untracked files included,
-//! whose parents are `HEAD` and any ref the command could lose; it lives
-//! under `refs/forge/snapshots/`, which bots can't change ([`snapshot`]).
+//! A snapshot is a commit whose parents are `HEAD` and the commits of the
+//! refs and stash entries a command lost, and whose tree is the whole
+//! worktree when the command could discard files; it lives under
+//! `refs/forge/snapshots/`, which bots can't change ([`snapshot`]). Which
+//! refs were lost is read from the repository around each git command that
+//! may change it ([`state`]), not from the command's words.
 
 use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
@@ -22,8 +25,10 @@ use tokio::time::timeout;
 mod refs;
 mod restore;
 mod snapshot;
+mod state;
 pub use restore::check_restore;
-pub use snapshot::{Snapshot, snapshot};
+pub use snapshot::Snapshot;
+pub use state::{Pending, Plan};
 
 /// Where snapshots live in a repo.
 pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";

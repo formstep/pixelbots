@@ -144,13 +144,16 @@ async fn a_ref_named_besides_ascii_is_refused() {
 }
 
 /// A snapshot lists the refs to find those at risk, and reads the stash's
-/// reflog for its entries. If git can't (a ref whose commit is gone, a
-/// config `git log` refuses), nothing could be saved: the command doesn't
-/// run.
+/// reflog for its entries. If git can't (a config `git log` refuses), or a
+/// ref a command names leads to a commit that's gone, nothing could be
+/// saved: the command doesn't run. A broken ref no command names doesn't
+/// stop the others: the snapshot keeps them, and says it can't keep that
+/// one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_whose_snapshot_cant_find_the_refs_doesnt_run() {
     let d = Daemon::start_with(
         [
+            in_dir("broken", "git tag -d gone"),
             in_dir("broken", "git tag -d v1"),
             in_dir("dates", "git stash clear"),
             FakeTurn::text("Done."),
@@ -178,16 +181,40 @@ async fn a_command_whose_snapshot_cant_find_the_refs_doesnt_run() {
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
     let results = last_results(&d);
-    for (result, command) in results.iter().zip(["git tag -d v1", "git stash clear"]) {
+    for (result, command) in [
+        (&results[0], "git tag -d gone"),
+        (&results[2], "git stash clear"),
+    ] {
         assert!(
             result.contains(&format!("no snapshot could be saved before `{command}`")),
             "{result}"
         );
     }
-    assert_eq!(git(&root.join("broken"), &["rev-parse", "v1"]), v1);
+    assert!(
+        git(
+            &root.join("broken"),
+            &["for-each-ref", "--format=%(refname)", "refs/tags/gone"]
+        )
+        .contains("gone"),
+        "{results:#?}"
+    );
     // `git stash list` would read the config too.
     assert_eq!(
         git(&root.join("dates"), &["rev-parse", "stash@{1}"]),
         stashes[1]
     );
+    let deleted = &results[1];
+    assert!(
+        deleted.contains(
+            "refs/tags/gone leads to an object that isn't in the repository; \
+             no snapshot can keep it"
+        ) && deleted.contains("forge: saved your work as refs/forge/snapshots/"),
+        "{deleted}"
+    );
+    git(
+        &root.join("broken"),
+        &["update-ref", "-d", "refs/tags/gone"],
+    );
+    git(&root.join("broken"), &["gc", "-q", "--prune=now"]);
+    assert!(kept(&root.join("broken"), &v1), "{deleted}");
 }

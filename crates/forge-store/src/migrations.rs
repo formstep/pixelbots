@@ -248,10 +248,16 @@ const MIGRATIONS: &[&str] = &[
     r"
     CREATE INDEX events_by_subject ON events(subject, seq);
     ",
+    // 13: whether a snapshot holds the worktree, which a restore puts
+    // back; one that holds refs only leaves the files alone. Every
+    // snapshot before held it.
+    r"
+    ALTER TABLE git_snapshots ADD COLUMN files INTEGER NOT NULL DEFAULT 1;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

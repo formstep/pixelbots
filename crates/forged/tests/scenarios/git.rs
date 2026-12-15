@@ -415,9 +415,9 @@ async fn a_ref_deleted_or_moved_keeps_its_commits_in_a_snapshot() {
 
 /// A restore puts the refs a snapshot kept back where they were, whether
 /// deleted or moved since: a tag moved by `tag -f`, or replaced by a
-/// symbolic ref (the ref itself, not its target). What was there is saved
-/// first, the refs the restore moves and the branch it resets too, so
-/// restoring that undoes the restore.
+/// symbolic ref (the ref itself, not its target). A snapshot of refs only
+/// leaves the branch and the files alone. What was there is saved first,
+/// the refs the restore moves, so restoring that undoes the restore.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
     let d = Daemon::start_with(
@@ -443,7 +443,6 @@ async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
     let root = d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
-    let main = git(&root, &["rev-parse", "main"]);
     // You go on: a commit on main, then a branch of your own.
     git(&root, &["commit", "-q", "--allow-empty", "-m", "later"]);
     let later = git(&root, &["rev-parse", "main"]);
@@ -469,9 +468,11 @@ async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
     assert_eq!(git(&root, &["rev-parse", "t3"]), t3, "the other one too");
     assert_eq!(
         git(&root, &["rev-parse", "main"]),
-        main,
-        "main is as it was, not moved through the symbolic ref"
+        later,
+        "main is yours: moved neither through the symbolic ref nor by the restore, \
+         whose snapshots keep refs only"
     );
+    assert_eq!(git(&root, &["branch", "--show-current"]), "topic");
 
     restore(undo.id).await.unwrap();
     assert_eq!(git(&root, &["branch", "--show-current"]), "topic");

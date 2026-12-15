@@ -112,8 +112,8 @@ pub async fn check_restore<'a>(
 }
 
 impl Restore<'_> {
-    /// Save what is there now as the snapshot `name`: the worktree, the
-    /// refs this moves and the branch it resets.
+    /// Save what is there now as the snapshot `name`: the refs this moves
+    /// and, if it puts files back, the worktree and the branch it resets.
     pub async fn save_before(
         &self,
         name: &str,
@@ -124,17 +124,31 @@ impl Restore<'_> {
             .moved
             .iter()
             .cloned()
-            .chain(snap.branch.iter().map(|b| RefAtRisk::Branch(b.clone())))
+            .chain(
+                snap.branch
+                    .iter()
+                    .filter(|_| snap.files)
+                    .map(|b| RefAtRisk::Branch(b.clone())),
+            )
             .collect();
         let kind = SnapshotKind::Restore;
-        snapshot(&snap.repo, "git restore", kind, &moved, name, env).await
+        snapshot(
+            &snap.repo,
+            "git restore",
+            kind,
+            &moved,
+            name,
+            env,
+            snap.files,
+        )
+        .await
     }
 
     /// Put the snapshot back: the refs it kept, each at its commit, in one
     /// transaction (a tag that moved comes back as a lightweight one); the
-    /// stash entries no longer in the stash; then the branch and its
-    /// commit, and the files as unstaged changes. Files made since the
-    /// snapshot are left alone.
+    /// stash entries no longer in the stash; then, if it holds the files,
+    /// the branch and its commit, and the files as unstaged changes. Files
+    /// made since the snapshot are left alone.
     pub async fn apply(self, env: &[(String, String)]) -> Result<(), String> {
         let snap = self.snap;
         let repo = &snap.repo;
@@ -145,6 +159,9 @@ impl Restore<'_> {
         }
         for commit in self.stashes {
             git(repo, env, &["stash", "store", "-m", &message, commit]).await?;
+        }
+        if !snap.files {
+            return Ok(());
         }
         match (&snap.branch, &snap.head) {
             (Some(branch), Some(head)) => {

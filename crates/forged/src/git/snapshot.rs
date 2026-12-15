@@ -1,22 +1,27 @@
-//! Snapshots (spec §8.6): a commit of the whole worktree, untracked files
-//! included, whose parents are `HEAD` and any ref the command could lose,
-//! saved under `refs/forge/snapshots/` before a destructive git command
-//! ([`super::restore`] puts one back).
+//! Snapshots (spec §8.6): a commit under `refs/forge/snapshots/` whose
+//! parents are `HEAD` and the commits of the refs and stash entries it
+//! keeps, and whose tree is the whole worktree, untracked files included,
+//! when it holds the files too. [`super::state`] saves one around every git
+//! command that may change the repository; [`super::restore`] puts one
+//! back.
 
-use super::{SNAPSHOT_REFS, git};
+use super::refs::{Listed, list, stash_entries};
+use super::{SNAPSHOT_REFS, git, git_input};
 use forge_core::git::{RefAtRisk, RefName, Saved, SnapshotKind};
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A snapshot saved before a destructive git command.
+/// A snapshot saved around a git command, or before a restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// The ref, under `refs/forge/snapshots/`.
     pub git_ref: String,
     /// The repo's top folder.
     pub repo: PathBuf,
-    /// The snapshot commit: the worktree, untracked files included.
+    /// The snapshot commit.
     pub commit: String,
     /// `HEAD` then, if the repo had a commit.
     pub head: Option<String>,
@@ -26,9 +31,12 @@ pub struct Snapshot {
     pub kind: SnapshotKind,
     /// The command it was saved before, as Forge shows it.
     pub command: String,
-    /// Other refs and the stash entries the command could lose, with the
-    /// commits they led to.
+    /// The refs and stash entries it keeps, with the commits they led to.
     pub saved: Vec<Saved>,
+    /// Its commit's tree is the worktree as it was, untracked files
+    /// included, which a restore puts back; otherwise it keeps refs only
+    /// and a restore leaves the files and the branch alone.
+    pub files: bool,
 }
 
 impl Snapshot {
@@ -48,6 +56,7 @@ impl Snapshot {
             kind: self.kind,
             command: &self.command,
             saved: &self.saved,
+            files: self.files,
             run_id,
             project,
         }
@@ -64,11 +73,13 @@ impl Snapshot {
             kind: s.kind,
             command: s.command.clone(),
             saved: s.saved.clone(),
+            files: s.files,
         }
     }
 }
 
-/// Save the worktree and the refs `command` could lose, as `name`.
+/// Save `refs` as they are now and, with `files`, the worktree, as the
+/// snapshot `name`.
 pub async fn snapshot(
     cwd: &Path,
     command: &str,
@@ -76,42 +87,21 @@ pub async fn snapshot(
     refs: &[RefAtRisk],
     name: &str,
     env: &[(String, String)],
+    files: bool,
 ) -> Result<Snapshot, String> {
     let repo = PathBuf::from(git(cwd, env, &["rev-parse", "--show-toplevel"]).await?);
-    let head = git(&repo, env, &["rev-parse", "--verify", "-q", "HEAD"])
-        .await
-        .ok();
-    let branch = git(&repo, env, &["symbolic-ref", "-q", "--short", "HEAD"])
-        .await
-        .ok();
-    let git_dir = git(&repo, env, &["rev-parse", "--absolute-git-dir"]).await?;
-    let index = Path::new(&git_dir).join(format!("forge-snapshot-{name}.index"));
-    let tree = worktree_tree(&repo, env, head.as_deref(), &index).await;
-    let _ = std::fs::remove_file(&index);
-    let tree = tree?;
+    let (head, branch) = head(&repo, env).await;
+    let tree = tree(&repo, env, head.as_deref(), files, name).await?;
     let saved = at_risk(&repo, env, refs, branch.as_deref()).await?;
-    let mut commit_tree: Vec<String> = vec!["commit-tree".into(), tree];
-    for parent in head
+    let parents: Vec<&str> = head
         .iter()
         .map(String::as_str)
         .chain(saved.iter().map(Saved::commit))
-    {
-        commit_tree.extend(["-p".into(), parent.to_string()]);
-    }
-    commit_tree.extend(["-m".into(), format!("Forge snapshot before `{command}`")]);
-    let mut env = env.to_vec();
-    for (name, value) in [
-        ("GIT_AUTHOR_NAME", "Forge"),
-        ("GIT_AUTHOR_EMAIL", "forge@localhost"),
-        ("GIT_COMMITTER_NAME", "Forge"),
-        ("GIT_COMMITTER_EMAIL", "forge@localhost"),
-    ] {
-        env.push((name.into(), value.into()));
-    }
-    let commit_tree: Vec<&str> = commit_tree.iter().map(String::as_str).collect();
-    let commit = git(&repo, &env, &commit_tree).await?;
+        .collect();
+    let message = format!("Forge snapshot before `{command}`");
+    let commit = write_commit(&repo, env, &tree, &parents, &message, true).await?;
     let git_ref = format!("{SNAPSHOT_REFS}{name}");
-    git(&repo, &env, &["update-ref", &git_ref, &commit, ""]).await?;
+    git(&repo, env, &["update-ref", &git_ref, &commit, ""]).await?;
     Ok(Snapshot {
         git_ref,
         repo,
@@ -121,36 +111,132 @@ pub async fn snapshot(
         kind,
         command: command.to_string(),
         saved,
+        files,
     })
 }
 
-/// The worktree as a tree, untracked files included, built in a scratch
-/// index so yours isn't touched.
-async fn worktree_tree(
+/// `HEAD`'s commit, if there is one, and the branch checked out, if any.
+pub(super) async fn head(
+    repo: &Path,
+    env: &[(String, String)],
+) -> (Option<String>, Option<String>) {
+    let head = git(repo, env, &["rev-parse", "--verify", "-q", "HEAD"])
+        .await
+        .ok();
+    let branch = git(repo, env, &["symbolic-ref", "-q", "--short", "HEAD"])
+        .await
+        .ok();
+    (head, branch)
+}
+
+/// The tree a snapshot holds: with `files`, the worktree, untracked files
+/// included, built in a scratch index (named for the snapshot `name`) so
+/// yours isn't touched; otherwise `HEAD`'s, or with no commit yet the
+/// empty tree.
+pub(super) async fn tree(
     repo: &Path,
     env: &[(String, String)],
     head: Option<&str>,
-    index: &Path,
+    files: bool,
+    name: &str,
 ) -> Result<String, String> {
-    let mut env = env.to_vec();
-    env.push(("GIT_INDEX_FILE".into(), index.display().to_string()));
-    if let Some(head) = head {
-        git(repo, &env, &["read-tree", head]).await?;
+    if !files {
+        return match head {
+            Some(head) => git(repo, env, &["rev-parse", &format!("{head}^{{tree}}")]).await,
+            None => empty_tree(repo, env).await,
+        };
     }
-    git(repo, &env, &["add", "-A"]).await?;
-    git(repo, &env, &["write-tree"]).await
+    let git_dir = git(repo, env, &["rev-parse", "--absolute-git-dir"]).await?;
+    let index = Path::new(&git_dir).join(format!("forge-snapshot-{name}.index"));
+    let mut scratch = env.to_vec();
+    scratch.push(("GIT_INDEX_FILE".into(), index.display().to_string()));
+    let tree = async {
+        if let Some(head) = head {
+            git(repo, &scratch, &["read-tree", head]).await?;
+        }
+        git(repo, &scratch, &["add", "-A"]).await?;
+        git(repo, &scratch, &["write-tree"]).await
+    }
+    .await;
+    let _ = std::fs::remove_file(&index);
+    tree
 }
 
-/// What the refs a command could lose point at now: the branches it
-/// deletes, the stash entries it drops, the remote branch it overwrites
-/// (`branch` is the current one), the tags and other refs it deletes or
-/// moves, by name or by what their names start with. A name is matched
-/// against every ref git lists, loose or packed, in any ASCII case, as a
-/// Mac's disk takes it ([`RefName`]), and each match is kept under its
-/// listed name, as the commit it leads to, so a snapshot commit can have
-/// it as a parent. Refs that don't exist or lead to no commit are left
-/// out. If git can't list the refs or the stash, the snapshot fails, so
-/// the command doesn't run.
+/// The empty tree, written if it isn't there.
+pub(super) async fn empty_tree(repo: &Path, env: &[(String, String)]) -> Result<String, String> {
+    let write = ["hash-object", "-t", "tree", "-w", "--stdin"];
+    git_input(repo, env, &write, "").await
+}
+
+/// Write a commit by Forge of `tree` with `parents`, in order, each a
+/// commit that's there. `dated` gives it the time now; otherwise it's
+/// dated 0, so the same tree and parents make the same commit, and a
+/// repository whose refs haven't changed gets no new object.
+pub(super) async fn write_commit(
+    repo: &Path,
+    env: &[(String, String)],
+    tree: &str,
+    parents: &[&str],
+    message: &str,
+    dated: bool,
+) -> Result<String, String> {
+    let when = if dated {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    } else {
+        0
+    };
+    let mut text = format!("tree {tree}\n");
+    for parent in parents {
+        text.push_str("parent ");
+        text.push_str(parent);
+        text.push('\n');
+    }
+    let by = format!("Forge <forge@localhost> {when} +0000");
+    let _ = write!(text, "author {by}\ncommitter {by}\n\n{message}\n");
+    let write = ["hash-object", "-t", "commit", "-w", "--stdin"];
+    git_input(repo, env, &write, &text).await
+}
+
+/// The refs `refs` names, as listed: the branches a command deletes, the
+/// remote branch it overwrites (`branch` is the current one), the tags and
+/// other refs it deletes or moves, by name or by what their names start
+/// with. A name is matched against every ref git lists, loose or packed,
+/// in any ASCII case, as a Mac's disk takes it ([`RefName`]).
+pub(super) fn named<'a>(
+    listed: &'a [Listed],
+    refs: &[RefAtRisk],
+    branch: Option<&str>,
+) -> Vec<&'a Listed> {
+    let mut names: Vec<RefName> = Vec::new();
+    let mut prefixes: Vec<&RefName> = Vec::new();
+    for r in refs {
+        match r {
+            RefAtRisk::Branch(b) => names.push(format!("refs/heads/{b}").into()),
+            RefAtRisk::RemoteBranch { remote, branch: b } => {
+                if let Some(b) = b.as_deref().or(branch) {
+                    names.push(format!("refs/remotes/{remote}/{b}").into());
+                }
+            }
+            RefAtRisk::Ref(name) => names.push(name.clone()),
+            RefAtRisk::RefsUnder(prefix) => prefixes.push(prefix),
+            // The stash, by its entries: see `at_risk`.
+            RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => {}
+        }
+    }
+    listed
+        .iter()
+        .filter(|r| {
+            names.iter().any(|n| n.is(&r.name)) || prefixes.iter().any(|p| p.starts(&r.name))
+        })
+        .collect()
+}
+
+/// What the refs and stash entries `refs` names hold now ([`named`]),
+/// each ref under its listed name, as the commit it leads to, so a
+/// snapshot commit can have it as a parent. Refs that don't exist, lead to
+/// no commit or to an object that's gone are left out.
 async fn at_risk(
     repo: &Path,
     env: &[(String, String)],
@@ -160,48 +246,18 @@ async fn at_risk(
     if refs.is_empty() {
         return Ok(Vec::new());
     }
-    let listed = list_refs(repo, env).await?;
-    let mut saved: Vec<Saved> = Vec::new();
-    let mut peel = Vec::new();
-    let mut keep = |matches: &dyn Fn(&str) -> bool, peel: &mut Vec<String>| {
-        for (name, commit) in listed.iter().filter(|(name, _)| matches(name)) {
-            match commit {
-                Some(commit) => saved.push(Saved::Ref {
-                    name: name.clone(),
-                    commit: commit.clone(),
-                }),
-                None => peel.push(name.clone()),
-            }
-        }
-    };
-    let mut stashes = false;
-    let mut dropped = Vec::new();
-    for r in refs {
-        match r {
-            RefAtRisk::Branch(b) => {
-                let name = RefName::from(format!("refs/heads/{b}"));
-                keep(&|listed| name.is(listed), &mut peel);
-            }
-            RefAtRisk::RemoteBranch { remote, branch: b } => {
-                if let Some(b) = b.as_deref().or(branch) {
-                    let name = RefName::from(format!("refs/remotes/{remote}/{b}"));
-                    keep(&|listed| name.is(listed), &mut peel);
-                }
-            }
-            RefAtRisk::Ref(name) => keep(&|listed| name.is(listed), &mut peel),
-            RefAtRisk::RefsUnder(prefix) => keep(&|listed| prefix.starts(listed), &mut peel),
-            RefAtRisk::StashEntry(entry) => dropped.push(entry.clone()),
-            RefAtRisk::AllStashes => stashes = true,
-        }
-    }
-    let stash = RefName::from("refs/stash");
-    if stashes && let Some((name, top)) = listed.iter().find(|(name, _)| stash.is(name)) {
-        // The entries are its reflog; with none to read, the one it holds.
-        let list = git(repo, env, &["log", "-g", "--format=%H", name]).await?;
-        let mut entries: Vec<String> = list.lines().map(String::from).collect();
-        if entries.is_empty() {
-            entries.extend(top.clone());
-        }
+    let listed = list(repo, env).await?;
+    let mut saved: Vec<Saved> = named(&listed, refs, branch)
+        .into_iter()
+        .filter_map(|r| {
+            Some(Saved::Ref {
+                name: r.name.clone(),
+                commit: r.commit.clone()?,
+            })
+        })
+        .collect();
+    if refs.contains(&RefAtRisk::AllStashes) {
+        let entries = stash_entries(repo, env, &listed).await?;
         saved.extend(
             entries
                 .into_iter()
@@ -209,14 +265,11 @@ async fn at_risk(
                 .map(|(stash, commit)| Saved::Stash { stash, commit }),
         );
     }
-    for name in peel {
-        let commit = format!("{name}^{{commit}}");
-        if let Ok(commit) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await {
-            saved.push(Saved::Ref { name, commit });
-        }
-    }
     // `stash@{1}`, or `refs/stash@{1}` as a command may name it.
-    for entry in dropped {
+    for r in refs {
+        let RefAtRisk::StashEntry(entry) = r else {
+            continue;
+        };
         let stash = entry
             .rsplit_once("@{")
             .and_then(|(_, n)| n.strip_suffix('}')?.parse().ok());
@@ -230,30 +283,6 @@ async fn at_risk(
     let mut seen = std::collections::HashSet::new();
     saved.retain(|s| seen.insert(s.name()));
     Ok(saved)
-}
-
-/// Every ref git lists, loose or packed, with the commit it leads to if
-/// it's one or a tag of one; `None` for anything else (a tag of a tag),
-/// for `rev-parse` to peel. One `for-each-ref` lists them all, however
-/// many tags there are.
-async fn list_refs(
-    repo: &Path,
-    env: &[(String, String)],
-) -> Result<Vec<(String, Option<String>)>, String> {
-    let format = "--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)";
-    let listed = git(repo, env, &["for-each-ref", format]).await?;
-    Ok(listed
-        .lines()
-        .filter_map(|line| {
-            // A ref's name has no spaces.
-            let fields: Vec<&str> = line.split(' ').collect();
-            let commit = match fields.as_slice() {
-                [_, "commit", sha, ..] | [_, "tag", _, "commit", sha] => Some((*sha).to_string()),
-                _ => None,
-            };
-            Some(((*fields.first()?).to_string(), commit))
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -288,7 +317,7 @@ mod tests {
                 let cmd = forge_core::git::classify(&argv).unwrap();
                 let kind = SnapshotKind::Before(cmd.destructive.unwrap());
                 let name = line.replace([' ', '@', '{', '}', '/'], "-");
-                let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env)
+                let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env, true)
                     .await
                     .unwrap();
                 snap.saved.iter().map(Saved::name).collect::<Vec<_>>()
@@ -337,7 +366,7 @@ mod tests {
         let cmd = forge_core::git::classify(&argv).unwrap();
         let kind = SnapshotKind::Before(cmd.destructive.unwrap());
         let name = format!("s{}", SAVED.fetch_add(1, Ordering::Relaxed));
-        let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, env).await?;
+        let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, env, true).await?;
         Ok(pairs(&snap.saved))
     }
 
@@ -402,12 +431,14 @@ mod tests {
         );
     }
 
-    /// The refs at risk can't be found if git can't list the refs (one
-    /// leads to a commit that's gone) or read the stash's reflog (`git
-    /// log` refuses the config): the snapshot fails rather than keep
-    /// nothing. A command that puts no ref at risk doesn't list them.
+    /// The stash's entries can't be found if git can't read its reflog
+    /// (`git log` refuses the config): the snapshot fails rather than keep
+    /// nothing. A ref that leads to an object that's gone is listed but
+    /// can't be kept, and doesn't stop the others being kept (the backstop
+    /// refuses a command that names it, see `state`). A command that puts
+    /// no ref at risk doesn't list them.
     #[tokio::test]
-    async fn a_snapshot_fails_if_git_cant_list_what_it_would_save() {
+    async fn a_snapshot_fails_if_git_cant_read_the_stash_and_skips_a_broken_ref() {
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path();
         run_git(dir, &["init", "-q", "-b", "main"]);
@@ -425,10 +456,12 @@ mod tests {
         run_git(dir, &["config", "--unset", "log.date"]);
         let gone = "1234567890123456789012345678901234567890\n";
         std::fs::write(dir.join(".git/refs/tags/gone"), gone).unwrap();
-        for line in ["git tag -d v1", "git stash clear"] {
-            let failed = saved(dir, &env, line).await.unwrap_err();
-            assert!(failed.contains("for-each-ref"), "{line}: {failed}");
+        let v1 = vec![("refs/tags/v1".to_string(), rev(dir, "v1"))];
+        for line in ["git tag -d v1", "git tag -d gone v1"] {
+            assert_eq!(saved(dir, &env, line).await.unwrap(), v1, "{line}");
         }
+        let stash = vec![("stash@{0}".to_string(), rev(dir, "stash@{0}"))];
+        assert_eq!(saved(dir, &env, "git stash clear").await.unwrap(), stash);
         assert_eq!(saved(dir, &env, "git reset --hard").await.unwrap(), []);
     }
 
@@ -459,7 +492,7 @@ mod tests {
         for (prefix, name) in [("refs/tags/", "lower"), ("refs/TAGS/", "upper")] {
             let refs = [RefAtRisk::RefsUnder(prefix.into())];
             let kind = SnapshotKind::Before(forge_core::git::Destructive::DeleteRef);
-            let snap = snapshot(dir, "git fetch", kind, &refs, name, &env)
+            let snap = snapshot(dir, "git fetch", kind, &refs, name, &env, false)
                 .await
                 .unwrap();
             assert_eq!(

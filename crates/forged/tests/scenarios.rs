@@ -6,6 +6,8 @@
 mod agent;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/backstop.rs"]
+mod backstop;
 #[path = "scenarios/board.rs"]
 mod board;
 #[path = "scenarios/budgets.rs"]

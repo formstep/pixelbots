@@ -20,6 +20,8 @@ pub struct GitSnapshot {
     pub command: String,
     /// The refs and stash entries it saved.
     pub saved: Vec<Saved>,
+    /// It holds the worktree, which a restore puts back.
+    pub files: bool,
     pub run_id: Option<String>,
     pub project: Option<String>,
     pub restored_at: Option<i64>,
@@ -37,6 +39,7 @@ pub struct NewGitSnapshot<'a> {
     pub kind: SnapshotKind,
     pub command: &'a str,
     pub saved: &'a [Saved],
+    pub files: bool,
     pub run_id: Option<&'a str>,
     pub project: Option<&'a str>,
 }
@@ -46,8 +49,8 @@ pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
     tx.conn().execute(
         "INSERT INTO git_snapshots
              (git_ref, repo, commit_sha, head_sha, branch, kind, command, saved_refs,
-              run_id, project, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              run_id, project, created_at, files)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             s.git_ref,
             s.repo,
@@ -59,7 +62,8 @@ pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
             saved,
             s.run_id,
             s.project,
-            tx.now_ms()
+            tx.now_ms(),
+            s.files
         ],
     )?;
     let id = tx.conn().last_insert_rowid();
@@ -79,7 +83,7 @@ pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
 }
 
 const COLUMNS: &str = "id, git_ref, repo, commit_sha, head_sha, branch, kind, command, saved_refs,
-                       run_id, project, restored_at, created_at";
+                       run_id, project, restored_at, created_at, files";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
     let kind: String = r.get(6)?;
@@ -100,6 +104,7 @@ fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
         project: r.get(10)?,
         restored_at: r.get(11)?,
         created_at: r.get(12)?,
+        files: r.get(13)?,
     })
 }
 
@@ -160,6 +165,7 @@ mod tests {
                         kind: SnapshotKind::Before(forge_core::git::Destructive::ResetHard),
                         command: "git reset --hard HEAD~1",
                         saved: &saved,
+                        files: false,
                         run_id: None,
                         project: Some("shop"),
                     },
@@ -170,6 +176,7 @@ mod tests {
         assert_eq!(events.last().unwrap().kind, "git.snapshot");
         let snap = store.read(move |c| get(c, id)).await.unwrap().unwrap();
         assert_eq!(snap.saved, kept);
+        assert!(!snap.files);
         assert_eq!(snap.restored_at, None);
         let ((), events) = store
             .write(9, move |tx| restored(tx, id, id))
@@ -203,6 +210,7 @@ mod tests {
             .await
             .unwrap();
         let snap = store.read(|c| recent(c, 10)).await.unwrap();
+        assert!(snap[0].files, "every snapshot then held the worktree");
         let stash = |stash, commit: &str| Saved::Stash {
             stash,
             commit: commit.into(),

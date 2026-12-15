@@ -148,7 +148,7 @@ pub struct Context<'a> {
     pub stop: CancellationToken,
     /// Whether git hooks may run (`git.hooks = "always"`).
     pub hooks: Hooks,
-    /// Names of snapshots saved before destructive git commands start so.
+    /// Names of snapshots saved around git commands start so.
     pub snapshot_prefix: String,
     /// Removed from the whole output before it's shortened (spec §16.2).
     pub secrets: Redactor,

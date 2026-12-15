@@ -15,7 +15,7 @@ use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
-use forge_core::git::{Destructive, RefAtRisk, classify, is_git};
+use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
@@ -54,8 +54,9 @@ pub struct Job<'a> {
     pub timeout: Duration,
     /// Cancelled when the run is stopped.
     pub stop: CancellationToken,
-    /// Snapshot names start with this; one is saved before every
-    /// destructive git command (spec §8.6).
+    /// Snapshot names start with this; one is saved around every git
+    /// command that may change the repository, and kept if it lost
+    /// something (spec §8.6).
     pub snapshot_prefix: String,
     /// A snapshot names its command without them: it's stored, shown and
     /// written into the snapshot's commit (spec §16.2).
@@ -78,7 +79,7 @@ pub struct Finished {
     pub ending: Ending,
     /// stdout and stderr together, as written; at most 5 MB of it.
     pub output: String,
-    /// The snapshots saved before destructive git commands.
+    /// The snapshots kept of what git commands lost.
     pub snapshots: Vec<Snapshot>,
 }
 
@@ -124,6 +125,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut status = 0;
     let mut ending = None;
     let mut snapshots = Vec::new();
+    let mut pending = 0;
     for (op, segments) in pipelines {
         let runs = match op {
             None | Some(Op::Seq | Op::Pipe) => true,
@@ -133,13 +135,29 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         if !runs {
             continue;
         }
-        if let Err(why) = ready(&job, &segments, &writer, &mut snapshots).await {
-            note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
-            status = 1;
-            ending = None;
-            continue;
+        let watching = match ready(&job, &segments, &mut pending).await {
+            Ok(watching) => watching,
+            Err(why) => {
+                note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
+                status = 1;
+                ending = None;
+                continue;
+            }
+        };
+        if let Some(watching) = &watching {
+            for line in &watching.notes {
+                note(&writer, line).await;
+            }
         }
-        match run_pipeline(&job, segments, &writer, deadline, &mut groups).await {
+        let ran = run_pipeline(&job, segments, &writer, deadline, &mut groups).await;
+        if let Some(watching) = watching {
+            let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;
+            for line in notes {
+                note(&writer, &line).await;
+            }
+            snapshots.extend(snapshot);
+        }
+        match ran {
             Ok(Exit::Code(code)) => status = code,
             Ok(Exit::Signal(signal)) => {
                 status = 128 + signal;
@@ -178,14 +196,14 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
 
 /// Get a pipeline ready to run: the files its git commands open checked
 /// again, since an earlier command of the line can have made a symlink
-/// since the line was checked, then a snapshot saved before each
-/// destructive git command. If either fails, the pipeline doesn't run.
+/// since the line was checked, then, if a git command in it may change the
+/// repository, its refs recorded and kept (see `git::Pending`). If either
+/// fails, the pipeline doesn't run.
 async fn ready(
     job: &Job<'_>,
     segments: &[&Segment],
-    capture: &PipeWriter,
-    saved: &mut Vec<Snapshot>,
-) -> Result<(), String> {
+    pending: &mut usize,
+) -> Result<Option<git::Pending>, String> {
     let top = if segments.iter().any(|seg| is_git(&seg.argv)) {
         git::top(&job.cwd, &job.env).await
     } else {
@@ -195,60 +213,36 @@ async fn ready(
         .chain(top.as_deref())
         .collect();
     check_files(segments, job.workspace, &from)?;
-    save_snapshots(job, segments, capture, saved).await
-}
-
-/// Save a snapshot before each destructive git command in a pipeline. If
-/// one is refused by what your git config makes it do, or a snapshot
-/// can't be saved, the pipeline doesn't run.
-async fn save_snapshots(
-    job: &Job<'_>,
-    segments: &[&Segment],
-    capture: &PipeWriter,
-    saved: &mut Vec<Snapshot>,
-) -> Result<(), String> {
-    let mut losses = Vec::new();
+    let mut plan = git::Plan::default();
     for seg in segments {
-        if let Some((kind, refs)) = loses(job, seg).await? {
-            losses.push((seg, kind, refs));
-        }
-    }
-    for (seg, kind, refs) in losses {
-        if kind == Destructive::DiscardChanges && git::is_clean(&job.cwd, &job.env).await {
-            // Nothing uncommitted: nothing for it to discard.
+        if !is_git(&seg.argv) {
             continue;
         }
-        let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
+        let Ok(command) = classify(&seg.argv) else {
+            continue;
+        };
+        if command.only_reads && command.destructive.is_none() {
+            continue;
+        }
         let shown = job.secrets.redact(&seg.argv.join(" ")).into_owned();
-        let kind = forge_core::git::SnapshotKind::Before(kind);
-        let snap = git::snapshot(&job.cwd, &shown, kind, &refs, &name, &job.env)
-            .await
-            .map_err(|e| format!("no snapshot could be saved before `{shown}` ({e})"))?;
-        note(
-            capture,
-            &format!(
-                "forge: saved your work as {} before `{shown}`\n",
-                snap.git_ref
-            ),
-        )
-        .await;
-        saved.push(snap);
+        plan.add(shown, loses(job, command).await?);
     }
-    Ok(())
+    if plan.is_empty() {
+        return Ok(None);
+    }
+    *pending += 1;
+    let name = format!("{}-{pending}", job.snapshot_prefix);
+    git::Pending::before(&job.cwd, &job.env, &plan, &name)
+        .await
+        .map_err(|e| format!("no snapshot could be saved before `{}` ({e})", plan.shown()))
 }
 
 /// What a git command can lose, if anything: as its words say, and for a
 /// fetch, as the refspecs in your config make it (`forge_core::git::Fetch`).
 async fn loses(
     job: &Job<'_>,
-    seg: &Segment,
+    command: GitCommand,
 ) -> Result<Option<(Destructive, Vec<RefAtRisk>)>, String> {
-    if !is_git(&seg.argv) {
-        return Ok(None);
-    }
-    let Ok(command) = classify(&seg.argv) else {
-        return Ok(None);
-    };
     let (mut kind, mut refs) = (command.destructive, command.at_risk);
     if let Some(fetch) = command.fetch {
         let config = git::fetch_config(&job.cwd, &job.env)

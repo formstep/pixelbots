@@ -1,4 +1,4 @@
-//! `git.*`: the snapshots saved before bots' destructive git commands, and
+//! `git.*`: the snapshots of what bots' git commands lost, and
 //! putting one back (spec §8.6, `/git restore`).
 //!
 //! A restore is Forge's own act, on your say: it first saves what is there
