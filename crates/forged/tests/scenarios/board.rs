@@ -1,14 +1,18 @@
 //! The board over the socket (spec §10.1): cards you make, move, change and
 //! comment on, each change named by the version it was made from, and the
-//! card's activity read back.
+//! card's activity read back; cards found by their words on any board, and
+//! every board listed with its counts.
 
 use crate::harness::Daemon;
 use forge::client::{Client, ClientError};
+use forge_core::board::{Column, Priority, Who};
 use forge_proto::{
-    Actor, BoardInfo, CardColumn, CardDetail, CardInfo, CommentInfo, Trust, code, method,
+    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, CommentInfo, ProjectInfo,
+    Trust, code, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
     client
@@ -300,4 +304,120 @@ async fn a_card_belongs_to_its_factory() {
     }
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "factory": there })).await;
     assert!(board.cards.is_empty(), "{board:?}");
+}
+
+/// A daemon with cards on three boards: #1 on `legacy`, a project not
+/// linked here any more (made while forged is stopped); #2 on the
+/// factory's own board, in Review; #3, #4 and #5 on `app`, linked and the
+/// default. `web` is linked and has no cards. The folders stay while the
+/// test holds them.
+async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
+    let mut d = Daemon::start([]).await;
+    d.stop().await;
+    d.store()
+        .write(0, |tx| {
+            let new = forge_store::cards::NewCard {
+                project: Some("legacy"),
+                column: Column::Done,
+                title: "Old CSV export",
+                description: "",
+                priority: Priority::Normal,
+                labels: &[],
+                assignee: None,
+                due: None,
+                blocked_by: &[],
+            };
+            forge_store::cards::create(tx, &new, &Who::You)
+        })
+        .await
+        .expect("a card from when legacy was linked");
+    d.restart().await;
+    let client = d.client().await;
+    let ours = json!({ "title": "Export orders as CSV", "column": "review" });
+    let _: CardInfo = call(&client, method::CARD_CREATE, ours).await;
+    let app = tempfile::tempdir().expect("app's folder");
+    let web = tempfile::tempdir().expect("web's folder");
+    d.link(app.path()).await;
+    for card in [
+        json!({ "title": "Orders page", "labels": ["CSV"] }),
+        json!({ "title": "Rotate keys" }),
+        json!({ "title": "Unrelated", "description": "Nothing to see" }),
+    ] {
+        let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
+    }
+    let note = json!({ "number": 4, "text": "The csv signing keys too" });
+    let _: CommentInfo = call(&client, method::CARD_COMMENT, note).await;
+    let link = json!({ "project": "web", "path": web.path().display().to_string() });
+    let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
+    (d, client, [app, web])
+}
+
+fn numbers(cards: &[CardInfo]) -> Vec<u64> {
+    cards.iter().map(|c| c.number).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn you_find_cards_by_their_words_on_every_board_or_one() {
+    let (_d, client, _folders) = three_boards().await;
+    let every: Vec<CardInfo> = call(&client, method::CARD_SEARCH, json!({ "text": " csv " })).await;
+    assert_eq!(numbers(&every), [4, 3, 2, 1], "newest first");
+    let boards: Vec<Option<&str>> = every.iter().map(|c| c.project.as_deref()).collect();
+    assert_eq!(boards, [Some("app"), Some("app"), None, Some("legacy")]);
+    for (project, expected) in [("app", vec![4, 3]), ("legacy", vec![1]), ("web", vec![])] {
+        let params = json!({ "text": "CSV", "project": project });
+        let found: Vec<CardInfo> = call(&client, method::CARD_SEARCH, params).await;
+        assert_eq!(numbers(&found), expected, "{project}");
+    }
+    let refusals = [
+        (json!({ "text": "" }), code::INVALID_PARAMS),
+        (json!({ "text": " \n " }), code::INVALID_PARAMS),
+        (json!({}), code::INVALID_PARAMS),
+        (json!({ "text": "csv", "limit": 5 }), code::INVALID_PARAMS),
+        (
+            json!({ "text": "csv", "project": "nowhere" }),
+            code::NOT_FOUND,
+        ),
+        (
+            json!({ "text": "csv", "factory": "nowhere" }),
+            code::NOT_FOUND,
+        ),
+    ];
+    for (params, expected) in refusals {
+        let (code, why) = refused(&client, method::CARD_SEARCH, params.clone()).await;
+        assert_eq!(code, expected, "{params}: {why}");
+    }
+    for i in 0..50 {
+        let card = json!({ "title": format!("CSV batch {i}") });
+        let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
+    }
+    let found: Vec<CardInfo> = call(&client, method::CARD_SEARCH, json!({ "text": "csv" })).await;
+    assert_eq!(
+        numbers(&found),
+        (6..=55).rev().collect::<Vec<u64>>(),
+        "the newest 50"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_board_is_listed_with_its_counts_linked_or_not() {
+    let (_d, client, _folders) = three_boards().await;
+    let boards: Vec<BoardSummary> = call(&client, method::BOARD_LIST, json!({})).await;
+    let shown: Vec<(Option<&str>, bool, Vec<u64>)> = boards
+        .iter()
+        .map(|b| {
+            let counts = CardColumn::ALL.iter().map(|c| b.cards.get(*c)).collect();
+            (b.project.as_deref(), b.linked, counts)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (None, true, vec![0, 0, 0, 1, 0]),
+            (Some("app"), true, vec![3, 0, 0, 0, 0]),
+            (Some("legacy"), false, vec![0, 0, 0, 0, 1]),
+            (Some("web"), true, vec![0, 0, 0, 0, 0]),
+        ]
+    );
+    let (code, why) = refused(&client, method::BOARD_LIST, json!({ "factory": "nowhere" })).await;
+    assert_eq!(code, code::NOT_FOUND, "{why}");
 }

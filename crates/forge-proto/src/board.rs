@@ -1,5 +1,5 @@
-//! The board's params and results (spec §10.1): `board.show` and the
-//! `card.*` methods.
+//! The board's params and results (spec §10.1): `board.show`,
+//! `board.list` and the `card.*` methods.
 //!
 //! Who made a change is never a param: forged knows it from the caller, so
 //! a client can't write as a bot or as you.
@@ -194,6 +194,73 @@ pub struct CardCommentParams {
     pub text: String,
 }
 
+/// `card.search`: the cards whose title, description, a label or one of
+/// whose comments contains `text`, ignoring case; newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardSearchParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// Taken as it's written: `%` or `_` is that character, nothing more.
+    pub text: String,
+    /// Only that project's board; every board without.
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+/// One board of `board.list`, and how many cards it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoardSummary {
+    /// The project whose board it is; `None`: the factory's own.
+    pub project: Option<String>,
+    /// Whether the project is linked on this Mac (the factory's own board
+    /// always is): a project that isn't keeps its cards.
+    pub linked: bool,
+    pub cards: ColumnCounts,
+}
+
+/// How many cards a board holds in each column.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnCounts {
+    pub backlog: u64,
+    pub ready: u64,
+    pub in_progress: u64,
+    pub review: u64,
+    pub done: u64,
+}
+
+impl ColumnCounts {
+    /// How many cards are in `column`.
+    pub fn get(self, column: CardColumn) -> u64 {
+        match column {
+            CardColumn::Backlog => self.backlog,
+            CardColumn::Ready => self.ready,
+            CardColumn::InProgress => self.in_progress,
+            CardColumn::Review => self.review,
+            CardColumn::Done => self.done,
+        }
+    }
+
+    /// Count `cards` more in `column`.
+    pub fn add(&mut self, column: CardColumn, cards: u64) {
+        let slot = match column {
+            CardColumn::Backlog => &mut self.backlog,
+            CardColumn::Ready => &mut self.ready,
+            CardColumn::InProgress => &mut self.in_progress,
+            CardColumn::Review => &mut self.review,
+            CardColumn::Done => &mut self.done,
+        };
+        *slot = slot.saturating_add(cards);
+    }
+
+    /// How many cards there are in all.
+    pub fn total(self) -> u64 {
+        CardColumn::ALL
+            .iter()
+            .fold(0, |sum, c| sum.saturating_add(self.get(*c)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +340,63 @@ mod tests {
         }
         let create = json!({ "title": "x", "column": "doing" });
         serde_json::from_value::<CardCreateParams>(create).expect_err("an unknown column");
+    }
+
+    #[test]
+    fn a_search_names_its_text_and_nothing_else() {
+        let search: CardSearchParams =
+            serde_json::from_value(json!({ "text": "50%_off" })).expect("a search");
+        assert_eq!((search.factory, search.project), (None, None));
+        let full = CardSearchParams {
+            factory: Some("acme".into()),
+            text: "csv".into(),
+            project: Some("shop".into()),
+        };
+        let wire = serde_json::to_value(&full).expect("json");
+        assert_eq!(
+            wire,
+            json!({ "factory": "acme", "text": "csv", "project": "shop" })
+        );
+        assert_eq!(
+            serde_json::from_value::<CardSearchParams>(wire).expect("read back"),
+            full
+        );
+        for bad in [
+            json!({}),
+            json!({ "project": "shop" }),
+            json!({ "text": 7 }),
+            json!({ "text": "csv", "limit": 500 }),
+            json!({ "text": "csv", "column": "done" }),
+        ] {
+            serde_json::from_value::<CardSearchParams>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_board_counts_its_cards_column_by_column() {
+        let mut cards = ColumnCounts::default();
+        cards.add(CardColumn::InProgress, 2);
+        cards.add(CardColumn::Done, 3);
+        cards.add(CardColumn::InProgress, 1);
+        let board = BoardSummary {
+            project: Some("shop".into()),
+            linked: false,
+            cards,
+        };
+        let wire = serde_json::to_value(&board).expect("json");
+        assert_eq!(
+            wire,
+            json!({
+                "project": "shop", "linked": false,
+                "cards": { "backlog": 0, "ready": 0, "in_progress": 3, "review": 0, "done": 3 },
+            })
+        );
+        let back: BoardSummary = serde_json::from_value(wire).expect("read back");
+        assert_eq!(back, board);
+        let counted: Vec<u64> = CardColumn::ALL.iter().map(|c| cards.get(*c)).collect();
+        assert_eq!((counted, cards.total()), (vec![0, 0, 3, 0, 3], 6));
+        let partial = json!({ "project": null, "linked": true, "cards": { "backlog": 1 } });
+        serde_json::from_value::<BoardSummary>(partial).expect_err("every column is counted");
     }
 
     #[test]

@@ -13,8 +13,9 @@ mod tools;
 mod wire;
 
 pub use board::{
-    Actor, BoardInfo, BoardParams, CardCommentParams, CardCreateParams, CardDetail, CardEditParams,
-    CardInfo, CardMoveParams, CardParams, CardRun, CommentInfo, Set,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, ColumnCounts,
+    CommentInfo, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use methods::{

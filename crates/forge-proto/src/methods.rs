@@ -50,11 +50,13 @@ pub mod method {
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
 
     pub const BOARD_SHOW: &str = "board.show";
+    pub const BOARD_LIST: &str = "board.list";
     pub const CARD_SHOW: &str = "card.show";
     pub const CARD_CREATE: &str = "card.create";
     pub const CARD_EDIT: &str = "card.edit";
     pub const CARD_MOVE: &str = "card.move";
     pub const CARD_COMMENT: &str = "card.comment";
+    pub const CARD_SEARCH: &str = "card.search";
 
     /// Only for a bot's session, on a connection that said hello with its
     /// token.

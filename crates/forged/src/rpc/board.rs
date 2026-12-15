@@ -1,4 +1,4 @@
-//! `board.show` and `card.*`: the board (spec §10.1).
+//! `board.show`, `board.list` and `card.*`: the board (spec §10.1).
 //!
 //! Everything that comes through here is yours: the client is you, so every
 //! change is made as you and every comment is trusted as yours. Bots change
@@ -14,13 +14,14 @@ use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::chat::Trust;
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, CardColumn, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CommentInfo,
-    EventRecord, Set, code,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
+    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
+    CardSearchParams, ColumnCounts, CommentInfo, EventRecord, FactoryParams, Set, code,
 };
-use forge_store::cards::{self, Card, Comment, Edit, NewCard};
+use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx, events, runs};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The longest title, in characters.
@@ -32,6 +33,8 @@ const MAX_LABEL: usize = 40;
 const MAX_BLOCKERS: usize = 50;
 /// How much of a card's activity `card.show` returns: the newest.
 const ACTIVITY: u32 = 200;
+/// The most cards `card.search` returns: the newest that match.
+const FOUND: usize = 50;
 /// What of a card's runs its activity shows: how each ended or stopped.
 const RUN_ENDINGS: [&str; 5] = [
     "run.completed",
@@ -47,18 +50,78 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
     let on = project.clone();
     let shown = host
         .store
-        .read(move |c| {
-            let newest = runs::newest_by_card(c)?;
-            cards::on_board(c, on.as_deref())?
-                .iter()
-                .map(|card| Ok(card_info(card, newest.get(&card.number), &waits(c, card)?)))
-                .collect::<Result<Vec<_>, StoreError>>()
-        })
+        .read(move |c| infos(c, &cards::on_board(c, on.as_deref())?))
         .await?;
     Ok(BoardInfo {
         project,
         cards: shown,
     })
+}
+
+/// The factory's own board and every project's: each project linked on
+/// this Mac, even with no cards, and each one that holds cards, linked or
+/// not; with how many cards each holds per column.
+pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BoardSummary>, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let counts = host.store.read(cards::counts).await?;
+    let linked: Vec<String> = host
+        .local
+        .projects()
+        .into_iter()
+        .map(|p| p.id.to_string())
+        .collect();
+    let mut boards: BTreeMap<Option<String>, ColumnCounts> = std::iter::once(None)
+        .chain(linked.iter().cloned().map(Some))
+        .map(|project| (project, ColumnCounts::default()))
+        .collect();
+    for n in counts {
+        boards
+            .entry(n.project)
+            .or_default()
+            .add(card_column(n.column), positive(n.cards));
+    }
+    Ok(boards
+        .into_iter()
+        .map(|(project, cards)| BoardSummary {
+            linked: project.as_ref().is_none_or(|id| linked.contains(id)),
+            project,
+            cards,
+        })
+        .collect())
+}
+
+/// The newest cards whose words contain the text, on every board or on
+/// one project's: linked, or holding cards from when it was.
+pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo>, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let words = p.text.trim().to_string();
+    if words.is_empty() {
+        return Err(invalid("say what to search for"));
+    }
+    text("the search", &words)?;
+    let named = p.project.clone();
+    let linked = named
+        .as_deref()
+        .is_none_or(|id| host.local.projects().iter().any(|l| l.id.as_str() == id));
+    let found = host
+        .store
+        .read(move |c| {
+            let scope = match named.as_deref() {
+                None => Scope::Every,
+                Some(id) if linked || holds_cards(c, id)? => Scope::Project(id),
+                Some(_) => return Ok(None),
+            };
+            infos(c, &cards::search(c, &words, scope, FOUND)?).map(Some)
+        })
+        .await?;
+    found.ok_or_else(|| no_project(p.project.as_deref().unwrap_or_default()))
+}
+
+/// Whether a project's board holds any card.
+fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
+    Ok(cards::counts(c)?
+        .iter()
+        .any(|n| n.project.as_deref() == Some(project)))
 }
 
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
@@ -210,6 +273,15 @@ fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
     Ok(Some(card_info(&card, newest.as_ref(), &waits(c, &card)?)))
 }
 
+/// Cards as shown, each with its newest run and what it waits for.
+fn infos(c: &Connection, found: &[Card]) -> Result<Vec<CardInfo>, StoreError> {
+    let newest = runs::newest_by_card(c)?;
+    found
+        .iter()
+        .map(|card| Ok(card_info(card, newest.get(&card.number), &waits(c, card)?)))
+        .collect()
+}
+
 fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
     Ok(cards::waiting_for(c, card)?
         .into_iter()
@@ -249,12 +321,14 @@ fn project(host: &FactoryHost, named: Option<&str>) -> Result<Option<String>, Fa
         .into_iter()
         .find(|p| p.id.as_str() == named)
         .map(|p| Some(p.id.to_string()))
-        .ok_or_else(|| {
-            Failure::new(
-                code::NOT_FOUND,
-                format!("there's no project `{named}`; link it with `forge project link`"),
-            )
-        })
+        .ok_or_else(|| no_project(named))
+}
+
+fn no_project(named: &str) -> Failure {
+    Failure::new(
+        code::NOT_FOUND,
+        format!("there's no project `{named}`; link it with `forge project link`"),
+    )
 }
 
 fn factory(host: &FactoryHost) -> Result<std::sync::Arc<crate::host::Loaded>, Failure> {

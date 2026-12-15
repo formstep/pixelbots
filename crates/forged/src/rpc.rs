@@ -105,11 +105,13 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
+        method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),
         method::CARD_CREATE => ok(board::create(daemon, params(p)?).await?),
         method::CARD_EDIT => ok(board::edit(daemon, params(p)?).await?),
         method::CARD_MOVE => ok(board::move_card(daemon, params(p)?).await?),
         method::CARD_COMMENT => ok(board::comment(daemon, params(p)?).await?),
+        method::CARD_SEARCH => ok(board::search(daemon, params(p)?).await?),
         method::GIT_SNAPSHOTS => ok(git::snapshots(daemon, params(p)?).await?),
         method::GIT_RESTORE => ok(git::restore(daemon, params(p)?).await?),
 
