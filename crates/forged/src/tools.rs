@@ -156,11 +156,47 @@ impl Tool {
 /// A call the model made, with its arguments checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
-    ReadFile(ReadArgs),
-    ListFiles(ListArgs),
-    WriteFile(WriteArgs),
-    DeleteFile(PathArgs),
-    RunCommand(CommandArgs),
+    File(FileCall),
+    Command(CommandArgs),
+}
+
+/// A call of one of the file tools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileCall {
+    Read(ReadArgs),
+    List(ListArgs),
+    Write(WriteArgs),
+    Delete(PathArgs),
+}
+
+impl FileCall {
+    pub fn tool(&self) -> Tool {
+        match self {
+            Self::Read(_) => Tool::ReadFile,
+            Self::List(_) => Tool::ListFiles,
+            Self::Write(_) => Tool::WriteFile,
+            Self::Delete(_) => Tool::DeleteFile,
+        }
+    }
+
+    /// What it does to files, the permission it needs.
+    pub fn op(&self) -> FileOp {
+        match self {
+            Self::Read(_) | Self::List(_) => FileOp::Read,
+            Self::Write(_) => FileOp::Write,
+            Self::Delete(_) => FileOp::Delete,
+        }
+    }
+
+    /// The path it acts on, as the model gave it.
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Read(a) => &a.path,
+            Self::List(a) => &a.path,
+            Self::Write(a) => &a.path,
+            Self::Delete(a) => &a.path,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -227,32 +263,34 @@ impl Call {
         };
         let bad = |e: serde_json::Error| format!("The arguments for `{name}` aren't valid: {e}.");
         Ok(match tool {
-            Tool::ReadFile => Self::ReadFile(serde_json::from_str(arguments).map_err(bad)?),
-            Tool::ListFiles => Self::ListFiles(serde_json::from_str(arguments).map_err(bad)?),
-            Tool::WriteFile => Self::WriteFile(serde_json::from_str(arguments).map_err(bad)?),
-            Tool::DeleteFile => Self::DeleteFile(serde_json::from_str(arguments).map_err(bad)?),
-            Tool::RunCommand => Self::RunCommand(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::ReadFile => Self::File(FileCall::Read(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::ListFiles => Self::File(FileCall::List(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::WriteFile => Self::File(FileCall::Write(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::DeleteFile => Self::File(FileCall::Delete(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::RunCommand => Self::Command(serde_json::from_str(arguments).map_err(bad)?),
         })
     }
 
     pub fn tool(&self) -> Tool {
         match self {
-            Self::ReadFile(_) => Tool::ReadFile,
-            Self::ListFiles(_) => Tool::ListFiles,
-            Self::WriteFile(_) => Tool::WriteFile,
-            Self::DeleteFile(_) => Tool::DeleteFile,
-            Self::RunCommand(_) => Tool::RunCommand,
+            Self::File(f) => f.tool(),
+            Self::Command(_) => Tool::RunCommand,
         }
     }
 
     /// One line for the run's journal, e.g. `write_file src/lib.rs`.
     pub fn summary(&self) -> String {
         let target = match self {
-            Self::ReadFile(a) => a.path.as_str(),
-            Self::ListFiles(a) => a.path.as_str(),
-            Self::WriteFile(a) => a.path.as_str(),
-            Self::DeleteFile(a) => a.path.as_str(),
-            Self::RunCommand(a) => a.command.as_str(),
+            Self::File(f) => f.path(),
+            Self::Command(a) => a.command.as_str(),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
@@ -294,30 +332,28 @@ impl Outcome {
 
 /// Whether a file call could go ahead, changing nothing; the error is what
 /// the model is told. Blocking: file system work.
-pub fn check_file_call(call: &Call, ws: &Workspace, memory: &FileMemory) -> Result<(), String> {
+pub fn check_file_call(call: &FileCall, ws: &Workspace, memory: &FileMemory) -> Result<(), String> {
     match call {
-        Call::ReadFile(a) => files::check_read(ws, &a.path),
-        Call::ListFiles(a) => files::check_read(ws, &a.path),
-        Call::WriteFile(a) => files::check_write(ws, memory, &a.path),
-        Call::DeleteFile(a) => files::check_delete(ws, memory, &a.path),
-        Call::RunCommand(_) => Err("run_command isn't a file tool.".into()),
+        FileCall::Read(a) => files::check_read(ws, &a.path),
+        FileCall::List(a) => files::check_read(ws, &a.path),
+        FileCall::Write(a) => files::check_write(ws, memory, &a.path),
+        FileCall::Delete(a) => files::check_delete(ws, memory, &a.path),
     }
 }
 
 /// Run a file tool call in a workspace. Blocking: file system work.
 /// Commands go through [`command::run`] instead.
 pub fn run_file_tool(
-    call: &Call,
+    call: &FileCall,
     ws: &Workspace,
     memory: &FileMemory,
     secrets: &Redactor,
 ) -> Outcome {
     match call {
-        Call::ReadFile(a) => files::read(ws, a, secrets),
-        Call::ListFiles(a) => files::list(ws, a),
-        Call::WriteFile(a) => files::write(ws, memory, a),
-        Call::DeleteFile(a) => files::delete(ws, memory, &a.path),
-        Call::RunCommand(_) => Outcome::refused("run_command isn't a file tool."),
+        FileCall::Read(a) => files::read(ws, a, secrets),
+        FileCall::List(a) => files::list(ws, a),
+        FileCall::Write(a) => files::write(ws, memory, a),
+        FileCall::Delete(a) => files::delete(ws, memory, &a.path),
     }
 }
 
@@ -343,18 +379,18 @@ mod tests {
     fn calls_are_checked() {
         assert_eq!(
             Call::parse("read_file", r#"{"path":"src/a.rs","offset":3}"#).unwrap(),
-            Call::ReadFile(ReadArgs {
+            Call::File(FileCall::Read(ReadArgs {
                 path: "src/a.rs".into(),
                 offset: Some(3),
                 limit: None
-            })
+            }))
         );
         assert_eq!(
             Call::parse("list_files", "").unwrap(),
-            Call::ListFiles(ListArgs {
+            Call::File(FileCall::List(ListArgs {
                 path: ".".into(),
                 recursive: false
-            })
+            }))
         );
         let unknown = Call::parse("rm", "{}").unwrap_err();
         assert!(

@@ -18,7 +18,7 @@ use crate::permits;
 use crate::platform::login_env;
 use crate::redaction;
 use crate::tools::command::{Check, Prepared};
-use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
+use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, PermissionAsk};
 use forge_core::budget::{Next, RunBudget};
@@ -89,8 +89,7 @@ struct Go {
     call: Call,
     /// Its arguments as stored with its step: what actually runs.
     args: String,
-    /// A command, parsed and checked where it runs.
-    prepared: Option<Prepared>,
+    ready: Ready,
     /// Whether you changed the command before allowing it.
     edited: bool,
     decision: permission_decisions::Decision,
@@ -106,7 +105,15 @@ struct Decided {
     target: String,
     rule: Option<String>,
     source: Option<RuleSource>,
-    prepared: Option<Prepared>,
+    ready: Ready,
+}
+
+/// A call checked where it would act, as it runs if it may.
+#[derive(Debug, Clone)]
+enum Ready {
+    File(FileCall),
+    /// A command, parsed and checked where it runs.
+    Command(Prepared),
 }
 
 /// A run being driven.
@@ -315,7 +322,7 @@ impl Agent {
             Ok(Gate::Go(Box::new(Go {
                 call: call.clone(),
                 args: args.clone(),
-                prepared: decided.prepared.clone(),
+                ready: decided.ready.clone(),
                 edited,
                 decision,
                 hooks: rules.hooks_on(),
@@ -393,10 +400,10 @@ impl Agent {
             .and_then(|a| a.resolution.as_ref())
             .and_then(|r| r.command.clone());
         Ok(match (call, edit) {
-            (Call::RunCommand(mut a), Some(edited)) => {
+            (Call::Command(mut a), Some(edited)) => {
                 a.command = edited;
                 let args = edited_args(&raw.arguments, &a.command);
-                (approval, Call::RunCommand(a), args, true)
+                (approval, Call::Command(a), args, true)
             }
             (call, _) => (approval, call, raw.arguments.clone(), false),
         })
@@ -436,11 +443,11 @@ impl Agent {
             asking,
             rules,
         } = asked;
-        let file_op = match call.tool().access() {
-            Access::Files(op) => Some(op),
-            Access::Command => None,
+        let (file_op, prepared) = match &decided.ready {
+            Ready::File(f) => (Some(f.op()), None),
+            Ready::Command(p) => (None, Some(p)),
         };
-        let line = decided.prepared.as_ref().map(|p| &p.line);
+        let line = prepared.map(|p| &p.line);
         let secrets = self.secrets().await;
         let (kept, only_once) = match asks::keepable(line, file_op, asking, rules, &secrets) {
             Ok(kept) => (kept, None),
@@ -452,7 +459,7 @@ impl Agent {
             asking: asking.to_vec(),
             file_op,
             path: file_op.map(|_| decided.target.clone()),
-            cwd: decided.prepared.as_ref().map_or_else(
+            cwd: prepared.map_or_else(
                 || {
                     self.workspace
                         .as_ref()
@@ -462,8 +469,8 @@ impl Agent {
                 |p| p.cwd.display().to_string(),
             ),
             reason: match call {
-                Call::RunCommand(a) => a.reason.as_deref().map(|r| shorten(r.trim(), MAX_REASON)),
-                _ => None,
+                Call::Command(a) => a.reason.as_deref().map(|r| shorten(r.trim(), MAX_REASON)),
+                Call::File(_) => None,
             },
             rules: kept,
             only_once,
@@ -521,8 +528,8 @@ impl Agent {
         let Some(ws) = self.workspace.clone() else {
             return Outcome::refused("This run has no project folder to work in.");
         };
-        let mut outcome = match (&go.call, &go.prepared) {
-            (Call::RunCommand(_), Some(prepared)) => {
+        let mut outcome = match go.ready {
+            Ready::Command(prepared) => {
                 let env = match self.bot() {
                     Ok(bot) => self.command_env(bot).await,
                     Err(e) => return Outcome::refused(e.to_string()),
@@ -536,11 +543,10 @@ impl Agent {
                     snapshot_prefix: format!("{}-{step}", self.run.id),
                     secrets: self.secrets().await,
                 };
-                tools::command::run(prepared, cx).await
+                tools::command::run(&prepared, cx).await
             }
-            (Call::RunCommand(_), None) => Outcome::refused("The command wasn't checked."),
-            (call, _) => {
-                let (call, memory) = (call.clone(), self.memory.clone());
+            Ready::File(call) => {
+                let memory = self.memory.clone();
                 let secrets = self.secrets().await;
                 match tokio::task::spawn_blocking(move || {
                     tools::run_file_tool(&call, &ws, &memory, &secrets)
@@ -822,8 +828,8 @@ fn decide_call(
     memory: &FileMemory,
     rules: &RuleSet,
 ) -> Result<Decided, String> {
-    match (call, call.tool().access()) {
-        (Call::RunCommand(args), _) => {
+    match call {
+        Call::Command(args) => {
             let prepared = tools::command::prepare(args, ws)?;
             let (check, decision) = tools::command::check(&prepared.line, rules);
             // The rule that decided: the refusing one, else the first.
@@ -838,10 +844,11 @@ fn decide_call(
                 target: prepared.line.to_string(),
                 rule: deciding.and_then(|s| s.rule.clone()),
                 source: deciding.and_then(|s| s.source),
-                prepared: Some(prepared),
+                ready: Ready::Command(prepared),
             })
         }
-        (_, Access::Files(op)) => {
+        Call::File(file) => {
+            let op = file.op();
             let decision = rules.decide_file(op);
             let check = match decision.verdict {
                 Verdict::Deny => Check::Deny(format!(
@@ -849,34 +856,23 @@ fn decide_call(
                     decision.source.map_or("its rules", RuleSource::place)
                 )),
                 verdict => {
-                    tools::check_file_call(call, ws, memory)?;
+                    tools::check_file_call(file, ws, memory)?;
                     if verdict == Verdict::Allow {
                         Check::Allow
                     } else {
-                        Check::Ask(vec![format!("{op} {}", file_path(call))])
+                        Check::Ask(vec![format!("{op} {}", file.path())])
                     }
                 }
             };
             Ok(Decided {
                 check,
                 capability: format!("files.{op}"),
-                target: file_path(call).to_string(),
+                target: file.path().to_string(),
                 rule: None,
                 source: decision.source,
-                prepared: None,
+                ready: Ready::File(file.clone()),
             })
         }
-        (_, Access::Command) => Err("This tool isn't available.".into()),
-    }
-}
-
-fn file_path(call: &Call) -> &str {
-    match call {
-        Call::ReadFile(a) => &a.path,
-        Call::ListFiles(a) => &a.path,
-        Call::WriteFile(a) => &a.path,
-        Call::DeleteFile(a) => &a.path,
-        Call::RunCommand(a) => &a.command,
     }
 }
 
