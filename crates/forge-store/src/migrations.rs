@@ -210,10 +210,40 @@ const MIGRATIONS: &[&str] = &[
         refused_sha  TEXT                       -- a change you chose not to apply
     );
     ",
+    // 10: M2 — the board: cards in five fixed columns, and their comments.
+    r"
+    CREATE TABLE cards (
+        number       INTEGER PRIMARY KEY,       -- card #61
+        project      TEXT,                      -- the project's id; NULL: the factory's
+        column_key   TEXT NOT NULL,             -- backlog | ready | in_progress | review | done
+        rank         INTEGER NOT NULL,          -- order within the column
+        title        TEXT NOT NULL,
+        description  TEXT NOT NULL,
+        priority     TEXT NOT NULL,             -- low | normal | high | urgent
+        labels       TEXT NOT NULL,             -- JSON array of strings
+        assignee     TEXT,                      -- you | bot:<id>; NULL: nobody
+        blocked_by   TEXT NOT NULL,             -- JSON array of card numbers
+        version      INTEGER NOT NULL,          -- +1 on every change
+        created_by   TEXT NOT NULL,             -- you | bot:<id>
+        created_at   INTEGER NOT NULL,
+        updated_at   INTEGER NOT NULL
+    );
+    CREATE INDEX cards_by_column ON cards(project, column_key, rank);
+
+    CREATE TABLE card_comments (
+        id           INTEGER PRIMARY KEY,
+        card         INTEGER NOT NULL REFERENCES cards(number),
+        author       TEXT NOT NULL,             -- you | bot:<id>
+        body         TEXT NOT NULL,
+        trust        TEXT NOT NULL,             -- you | factory | bot | external
+        created_at   INTEGER NOT NULL
+    );
+    CREATE INDEX card_comments_by_card ON card_comments(card, id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

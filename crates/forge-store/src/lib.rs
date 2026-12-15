@@ -12,6 +12,7 @@
 //! write functions take a [`Tx`]; read functions take a `&Connection`.
 
 pub mod approvals;
+pub mod cards;
 pub mod channels;
 pub mod counters;
 pub mod events;
