@@ -29,12 +29,8 @@ pub fn of_run(run: &Run, factory: &Factory, bot: &Bot) -> RunBudget {
 
 /// What a budget ask says.
 pub fn ask(what: Exhausted, budget: &RunBudget) -> BudgetAsk {
-    let budget_name = serde_json::to_value(what)
-        .ok()
-        .and_then(|v| v.as_str().map(ToString::to_string))
-        .unwrap_or_default();
     BudgetAsk {
-        budget: budget_name,
+        budget: what.as_str().into(),
         reached: what.describe(&budget.limits),
         more: what.more(&budget.allotment),
     }
@@ -42,7 +38,7 @@ pub fn ask(what: Exhausted, budget: &RunBudget) -> BudgetAsk {
 
 /// Which budget an ask is about.
 pub fn exhausted(ask: &BudgetAsk) -> Option<Exhausted> {
-    serde_json::from_value(serde_json::Value::String(ask.budget.clone())).ok()
+    Exhausted::parse(&ask.budget)
 }
 
 impl Agent {

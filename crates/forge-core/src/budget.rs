@@ -39,14 +39,14 @@ pub struct Used {
     pub wall_time_ms: u64,
 }
 
-/// Which budget ran out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Exhausted {
-    Tokens,
-    ToolCalls,
-    WallTime,
-}
+str_enum!(
+    /// Which budget ran out.
+    Exhausted {
+        Tokens => "tokens",
+        ToolCalls => "tool_calls",
+        WallTime => "wall_time",
+    }
+);
 
 impl Exhausted {
     /// What continuing grants: one more allotment of what ran out.

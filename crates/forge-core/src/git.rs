@@ -6,58 +6,34 @@
 //! check, and destructive commands are flagged so the daemon can save a
 //! snapshot ref first. Running git and saving snapshots is the daemon's job.
 
-use std::fmt;
-
-/// What a git command needs permission for (`git = { read, write, push }`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GitAction {
-    Read,
-    Write,
-    Push,
-}
-
-impl GitAction {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Write => "write",
-            Self::Push => "push",
-        }
+str_enum!(
+    /// What a git command needs permission for (`git = { read, write, push }`).
+    GitAction {
+        Read => "read",
+        Write => "write",
+        Push => "push",
     }
-}
+);
 
-/// A command that can lose work; the daemon saves a snapshot ref before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Destructive {
-    /// `reset --hard` or `reset --merge`/`--keep`: discards changes.
-    ResetHard,
-    /// `clean -f`: deletes untracked files.
-    Clean,
-    /// `checkout -- <paths>`, `checkout .`, `restore <paths>`: discards edits.
-    DiscardChanges,
-    /// `push --force` or a `+refspec`: can drop commits on the remote.
-    ForcePush,
-    /// `branch -D`: deletes an unmerged branch.
-    DeleteBranch,
-    /// `stash drop` or `stash clear`.
-    DropStash,
-    /// `reflog expire` or `reflog delete`: drops the history of refs.
-    DropReflog,
-}
-
-impl Destructive {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ResetHard => "reset_hard",
-            Self::Clean => "clean",
-            Self::DiscardChanges => "discard_changes",
-            Self::ForcePush => "force_push",
-            Self::DeleteBranch => "delete_branch",
-            Self::DropStash => "drop_stash",
-            Self::DropReflog => "drop_reflog",
-        }
+str_enum!(
+    /// A command that can lose work; the daemon saves a snapshot ref before it.
+    Destructive {
+        /// `reset --hard` or `reset --merge`/`--keep`: discards changes.
+        ResetHard => "reset_hard",
+        /// `clean -f`: deletes untracked files.
+        Clean => "clean",
+        /// `checkout -- <paths>`, `checkout .`, `restore <paths>`: discards edits.
+        DiscardChanges => "discard_changes",
+        /// `push --force` or a `+refspec`: can drop commits on the remote.
+        ForcePush => "force_push",
+        /// `branch -D`: deletes an unmerged branch.
+        DeleteBranch => "delete_branch",
+        /// `stash drop` or `stash clear`.
+        DropStash => "drop_stash",
+        /// `reflog expire` or `reflog delete`: drops the history of refs.
+        DropReflog => "drop_reflog",
     }
-}
+);
 
 /// The git subcommand and its arguments, after global options.
 pub fn subcommand(argv: &[String]) -> Option<(&str, Vec<&str>)> {
@@ -93,12 +69,6 @@ pub enum GitRefusal {
 pub fn is_git(argv: &[String]) -> bool {
     argv.first()
         .is_some_and(|p| p.rsplit('/').next() == Some("git"))
-}
-
-impl fmt::Display for GitAction {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 /// Global options that change nothing about what git may touch.

@@ -19,31 +19,22 @@ pub enum Mode {
     Never,
 }
 
-/// Where a rule came from. Used for display and audit; precedence is the same
-/// for all sources except that `never` always wins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleSource {
-    /// `policies/` in the factory repo.
-    FactoryPolicy,
-    /// `bots/<id>/bot.toml` (team rule).
-    Bot,
-    /// Your grant on this Mac (`local.toml`).
-    PersonalGrant,
-    /// A grant for one run.
-    RunGrant,
-}
+str_enum!(
+    /// Where a rule came from. Used for display and audit; precedence is the
+    /// same for all sources except that `never` always wins.
+    RuleSource {
+        /// `policies/` in the factory repo.
+        FactoryPolicy => "factory_policy",
+        /// `bots/<id>/bot.toml` (team rule).
+        Bot => "bot",
+        /// Your grant on this Mac (`local.toml`).
+        PersonalGrant => "personal_grant",
+        /// A grant for one run.
+        RunGrant => "run_grant",
+    }
+);
 
 impl RuleSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::FactoryPolicy => "factory_policy",
-            Self::Bot => "bot",
-            Self::PersonalGrant => "personal_grant",
-            Self::RunGrant => "run_grant",
-        }
-    }
-
     /// Where a rule comes from, for messages.
     pub fn place(self) -> &'static str {
         match self {
@@ -162,7 +153,7 @@ pub struct CommandDecision {
 /// A `never` from anywhere wins; otherwise an `always` from a team rule or a
 /// grant allows it, unless a factory policy caps it at `ask`; otherwise ask.
 /// Returns the verdict and the index of the rule that decided it.
-pub fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
+fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
     let find =
         |pred: &dyn Fn(Mode, RuleSource) -> bool| rules.iter().position(|&(m, s)| pred(m, s));
     if let Some(i) = find(&|m, _| m == Mode::Never) {
@@ -175,30 +166,6 @@ pub fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
         (Some(allow), None) => (Verdict::Allow, Some(allow)),
         (None, _) => (Verdict::Ask, find(&|_, _| true)),
     }
-}
-
-/// Decide a parsed command line against the rules in force for a run (team
-/// rules, personal grants, run grants and factory policy together).
-pub fn decide_command(line: &CommandLine, rules: &[CommandRule]) -> CommandDecision {
-    let segments: Vec<SegmentDecision> = line
-        .segments
-        .iter()
-        .map(|seg| {
-            let matching: Vec<&CommandRule> =
-                rules.iter().filter(|r| r.matches(&seg.argv)).collect();
-            let modes: Vec<(Mode, RuleSource)> =
-                matching.iter().map(|r| (r.mode, r.source)).collect();
-            let (verdict, by) = combine(&modes);
-            SegmentDecision {
-                argv: seg.argv.clone(),
-                verdict,
-                rule: by.map(|i| matching[i].text.clone()),
-                source: by.map(|i| matching[i].source),
-                refused: None,
-            }
-        })
-        .collect();
-    overall(segments)
 }
 
 /// A command line is denied if any command is, asked about if any needs
@@ -428,8 +395,18 @@ mod tests {
         CommandRule::parse(text, mode, RuleSource::Bot).unwrap()
     }
 
+    /// Decide through the path forged uses: a rule set with only these
+    /// command rules.
+    fn decide_line(cmd: &str, rules: &[CommandRule]) -> CommandDecision {
+        let set = RuleSet {
+            commands: rules.to_vec(),
+            ..RuleSet::default()
+        };
+        set.decide_command(&parse(cmd).unwrap())
+    }
+
     fn decide(cmd: &str, rules: &[CommandRule]) -> Verdict {
-        decide_command(&parse(cmd).unwrap(), rules).verdict
+        decide_line(cmd, rules).verdict
     }
 
     #[test]
@@ -450,7 +427,7 @@ mod tests {
     #[test]
     fn every_part_of_a_chain_must_be_allowed() {
         let rules = [rule("npm test", Mode::Always)];
-        let d = decide_command(&parse("npm test && rm -rf x").unwrap(), &rules);
+        let d = decide_line("npm test && rm -rf x", &rules);
         assert_eq!(d.verdict, Verdict::Ask);
         assert_eq!(d.segments[0].verdict, Verdict::Allow);
         assert_eq!(d.segments[1].verdict, Verdict::Ask);
@@ -470,7 +447,7 @@ mod tests {
             .unwrap(),
         ];
         assert_eq!(decide("git status", &rules), Verdict::Allow);
-        let d = decide_command(&parse("git push --force origin main").unwrap(), &rules);
+        let d = decide_line("git push --force origin main", &rules);
         assert_eq!(d.verdict, Verdict::Deny);
         assert_eq!(d.segments[0].rule.as_deref(), Some("git push --force …"));
         assert_eq!(d.segments[0].source, Some(RuleSource::FactoryPolicy));
@@ -554,7 +531,7 @@ mod tests {
                 sourced("curl …", Mode::Always, allow),
                 sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
             ];
-            let d = decide_command(&parse("curl https://example.com").unwrap(), &rules);
+            let d = decide_line("curl https://example.com", &rules);
             assert_eq!(d.verdict, Verdict::Ask, "{allow:?}");
             assert_eq!(d.segments[0].rule.as_deref(), Some("curl …"));
         }
