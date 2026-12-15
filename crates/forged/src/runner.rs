@@ -16,6 +16,7 @@ use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
 use forge_core::git::{Destructive, classify, is_git};
+use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -56,6 +57,9 @@ pub struct Job<'a> {
     /// Snapshot names start with this; one is saved before every
     /// destructive git command (spec §8.6).
     pub snapshot_prefix: String,
+    /// A snapshot names its command without them: it's stored, shown and
+    /// written into the snapshot's commit (spec §16.2).
+    pub secrets: &'a Redactor,
 }
 
 /// How a command line ended.
@@ -185,7 +189,7 @@ async fn save_snapshots(
             continue;
         }
         let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
-        let shown = seg.argv.join(" ");
+        let shown = job.secrets.redact(&seg.argv.join(" ")).into_owned();
         let kind = forge_core::git::SnapshotKind::Before(kind);
         let snap = git::snapshot(&job.cwd, &shown, kind, &refs, &name, &job.env)
             .await
@@ -537,6 +541,7 @@ mod tests {
             timeout: limit,
             stop: CancellationToken::new(),
             snapshot_prefix: "t".into(),
+            secrets: &Redactor::default(),
         })
         .await
         .unwrap()
@@ -640,6 +645,7 @@ mod tests {
                 timeout: Duration::from_secs(5),
                 stop: CancellationToken::new(),
                 snapshot_prefix: "t".into(),
+                secrets: &Redactor::default(),
             })
             .await;
             assert!(matches!(refused, Err(RunError::Path(_))), "{line}");
@@ -776,6 +782,7 @@ mod tests {
             timeout: Duration::from_secs(60),
             stop,
             snapshot_prefix: "t".into(),
+            secrets: &Redactor::default(),
         })
         .await
         .unwrap();

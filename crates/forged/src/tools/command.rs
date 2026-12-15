@@ -116,6 +116,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         timeout: cx.timeout,
         stop: cx.stop,
         snapshot_prefix: cx.snapshot_prefix,
+        secrets: &cx_secrets,
     })
     .await;
     let finished = match finished {

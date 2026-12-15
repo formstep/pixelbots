@@ -298,3 +298,38 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
         .unwrap();
     assert_eq!(read(&root.join("a.txt")), "an edit\n");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_never_names_a_secret() {
+    const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let d = Daemon::start_with(
+        [
+            command(&format!("git reset --hard {TOKEN}")),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "a.txt", "two, not committed\n");
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer reset", "completed").await;
+
+    let snaps: Vec<SnapshotInfo> = client
+        .call(
+            method::GIT_SNAPSHOTS,
+            GitSnapshotsParams {
+                factory: None,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(snaps.len(), 1, "saved before the reset");
+    assert_eq!(snaps[0].command, "git reset --hard [redacted]");
+    let message = git(&root, &["log", "-1", "--format=%B", &snaps[0].git_ref]);
+    assert!(!message.contains(TOKEN), "{message}");
+    assert!(message.contains("[redacted]"), "{message}");
+}
