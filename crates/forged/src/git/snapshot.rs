@@ -236,17 +236,27 @@ async fn list_refs(
 }
 
 /// Put a repo back as `snap` saved it: the branch and its commit, the
-/// files (as unstaged changes), and the refs it kept: a branch or a tag
-/// that is gone (a tag as a lightweight one), and the stash entries. What
-/// was there is saved first as `before`, so a restore can be undone too.
-/// Files made since the snapshot are left alone.
+/// files (as unstaged changes), and the refs it kept: each local ref back
+/// at its commit, whether it was deleted or moved since (a tag that moved
+/// comes back as a lightweight one), and the stash entries. What was
+/// there is saved first as `before`, the refs this moves too, so a
+/// restore can be undone as well. Files made since the snapshot are left
+/// alone.
 pub async fn restore(
     snap: &Snapshot,
     before: &str,
     env: &[(String, String)],
 ) -> Result<Snapshot, String> {
     let repo = &snap.repo;
-    let saved = snapshot(repo, "git restore", SnapshotKind::Restore, &[], before, env).await?;
+    let moved: Vec<RefAtRisk> = snap
+        .saved
+        .iter()
+        .filter(|(name, _)| puts_back(name))
+        .map(|(name, _)| RefAtRisk::Ref(name.as_str().into()))
+        .chain(snap.branch.iter().map(|b| RefAtRisk::Branch(b.clone())))
+        .collect();
+    let kind = SnapshotKind::Restore;
+    let saved = snapshot(repo, "git restore", kind, &moved, before, env).await?;
     match (&snap.branch, &snap.head) {
         (Some(branch), Some(head)) => {
             git(repo, env, &["checkout", "-q", "-f", "-B", branch, head]).await?;
@@ -261,12 +271,12 @@ pub async fn restore(
         git(repo, env, &["reset", "-q"]).await?;
     }
     for (name, sha) in &snap.saved {
-        if name.starts_with("refs/heads/") || name.starts_with("refs/tags/") {
-            if git(repo, env, &["rev-parse", "--verify", "-q", name])
-                .await
-                .is_err()
-            {
-                git(repo, env, &["update-ref", name, sha, ""]).await?;
+        if puts_back(name) {
+            let commit = format!("{name}^{{commit}}");
+            let now = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await;
+            if now.as_ref() != Ok(sha) {
+                // The ref itself, even if it's now a symbolic one.
+                git(repo, env, &["update-ref", "--no-deref", name, sha]).await?;
             }
         } else if name.starts_with("stash@") {
             let message = format!("restored by Forge from {}", snap.git_ref);
@@ -274,6 +284,17 @@ pub async fn restore(
         }
     }
     Ok(saved)
+}
+
+/// Whether a restore puts a ref it saved back where it was: a local ref,
+/// not a remote-tracking one (the remote has moved on), not the stash
+/// (its entries are put back one by one), and never Forge's own.
+fn puts_back(name: &str) -> bool {
+    let name = RefName::from(name);
+    name.starts_with("refs/")
+        && !name.starts_with("refs/remotes/")
+        && !name.starts_with("refs/forge/")
+        && !name.is("refs/stash")
 }
 
 #[cfg(test)]
@@ -442,6 +463,23 @@ mod tests {
             assert!(failed.contains("for-each-ref"), "{line}: {failed}");
         }
         assert_eq!(saved(dir, &env, "git reset --hard").await.unwrap(), []);
+    }
+
+    #[test]
+    fn a_restore_puts_back_local_refs_only() {
+        for name in ["refs/heads/x", "refs/tags/v1", "refs/notes/commits"] {
+            assert!(puts_back(name), "{name}");
+        }
+        for name in [
+            "refs/remotes/origin/main",
+            "refs/stash",
+            "refs/Stash",
+            "refs/forge/snapshots/1",
+            "refs/Forge/snapshots/1",
+            "stash@{0}",
+        ] {
+            assert!(!puts_back(name), "{name}");
+        }
     }
 
     #[tokio::test]

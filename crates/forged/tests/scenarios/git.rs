@@ -412,3 +412,74 @@ async fn a_ref_deleted_or_moved_keeps_its_commits_in_a_snapshot() {
         "the branch is back"
     );
 }
+
+/// A restore puts the refs a snapshot kept back where they were, whether
+/// deleted or moved since: a tag moved by `tag -f`, or replaced by a
+/// symbolic ref (the ref itself, not its target). What was there is saved
+/// first, the refs the restore moves and the branch it resets too, so
+/// restoring that undoes the restore.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
+    let d = Daemon::start_with(
+        [
+            command("git tag -f t2 main"),
+            command("git symbolic-ref refs/tags/t3 refs/heads/main"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let only = |name: &str| {
+        git(
+            dir.path(),
+            &["commit-tree", "-p", "main", "-m", name, "main^{tree}"],
+        )
+    };
+    let (t2, t3) = (only("t2"), only("t3"));
+    git(dir.path(), &["tag", "t2", &t2]);
+    git(dir.path(), &["tag", "-a", "-m", "release", "t3", &t3]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let main = git(&root, &["rev-parse", "main"]);
+    // You go on: a commit on main, then a branch of your own.
+    git(&root, &["commit", "-q", "--allow-empty", "-m", "later"]);
+    let later = git(&root, &["rev-parse", "main"]);
+    git(&root, &["switch", "-q", "-c", "topic"]);
+
+    let snaps: Vec<SnapshotInfo> = client
+        .call(
+            method::GIT_SNAPSHOTS,
+            GitSnapshotsParams {
+                factory: None,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+    let restore = |id: u64| {
+        client.call::<_, RestoreResult>(method::GIT_RESTORE, GitRestoreParams { factory: None, id })
+    };
+    // Newest first: the symbolic ref's, then the tag's.
+    let undo = restore(snaps[0].id).await.unwrap().before;
+    restore(snaps[1].id).await.unwrap();
+    assert_eq!(git(&root, &["rev-parse", "t2"]), t2, "the tag is back");
+    assert_eq!(git(&root, &["rev-parse", "t3"]), t3, "the other one too");
+    assert_eq!(
+        git(&root, &["rev-parse", "main"]),
+        main,
+        "main is as it was, not moved through the symbolic ref"
+    );
+
+    restore(undo.id).await.unwrap();
+    assert_eq!(git(&root, &["branch", "--show-current"]), "topic");
+    assert_eq!(git(&root, &["rev-parse", "main"]), later, "main is yours");
+    assert_eq!(
+        git(&root, &["rev-parse", "t3"]),
+        later,
+        "t3 is where it was"
+    );
+    assert_eq!(git(&root, &["rev-parse", "t2"]), t2, "t2 wasn't in it");
+}
