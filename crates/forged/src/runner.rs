@@ -264,13 +264,16 @@ async fn loses(
 }
 
 /// The files and folders git commands open themselves (`commit -F msg`,
-/// `hash-object -w x`, `apply p.diff`, `init sub`), and the repositories
-/// they name, checked on disk as a file tool's path is, from each folder
-/// in `from`: a symlink can't lead outside the workspace, into `.git` or
-/// into the factory. git opens most from the folder it runs in, but some
-/// from the repository's top folder (`notes add -F`, `commit-tree -F`,
-/// `blame -S`, `bisect replay`), so the runner checks every one from both.
-/// A git command that opens files runs on its own: a pipeline's commands
+/// `hash-object -w x`, `apply p.diff`, `init sub`), checked on disk as a
+/// file tool's path is, from each folder in `from` (the first is the one
+/// the command runs in): a symlink can't lead outside the workspace, into
+/// `.git` or into the factory. git opens most from the folder it runs in,
+/// but some from the repository's top folder (`notes add -F`, `commit-tree
+/// -F`, `blame -S`, `bisect replay`), so the runner checks every one from
+/// both. A repository a command names (`fetch origin`, `push ../x`) is
+/// read from the folder it runs in only: from the top, a remote's name in
+/// a project inside a larger repository would be outside the workspace. A
+/// git command that opens files runs on its own: a pipeline's commands
 /// start together, so another of them could make a symlink after the
 /// check.
 fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<(), String> {
@@ -287,11 +290,20 @@ fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<
                 "`{shown}` opens files itself, so it runs on its own, not in a pipeline"
             ));
         }
+        let checked = |folder: &Path, name: &String| {
+            ws.resolve_new(&ws.relative(&folder.join(name)))
+                .map(drop)
+                .map_err(|why| format!("`{shown}`: {why}"))
+        };
         for folder in from {
-            for file in git.files.iter().chain(&git.repositories) {
-                ws.resolve_new(&ws.relative(&folder.join(file)))
-                    .map_err(|why| format!("`{shown}`: {why}"))?;
-            }
+            git.files
+                .iter()
+                .try_for_each(|file| checked(folder, file))?;
+        }
+        if let Some(here) = from.first() {
+            git.repositories
+                .iter()
+                .try_for_each(|repo| checked(here, repo))?;
         }
     }
     Ok(())

@@ -301,3 +301,34 @@ async fn a_fetch_never_prunes_local_branches_or_tags() {
         assert!(result.ends_with("[exit code 0]"), "{result}");
     }
 }
+
+/// Before a fetch, Forge reads the refspecs in your git config; a config it
+/// can't read refuses the fetch rather than letting it go unchecked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_whose_config_cant_be_read_is_refused() {
+    let d = Daemon::start_with(
+        [command("git fetch origin"), FakeTurn::text("Done.")],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a repository");
+    repo(dir.path());
+    git(
+        dir.path(),
+        &["remote", "add", "origin", "https://127.0.0.1:9/x.git"],
+    );
+    let root = d.link(dir.path()).await;
+    let config = root.join(".git/config");
+    let mut text = std::fs::read_to_string(&config).expect("the config");
+    text.push_str("[broken\n");
+    std::fs::write(&config, text).expect("a broken config");
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer fetch", "completed").await;
+    let result = &last_results(&d)[0];
+    assert!(
+        result.contains("forge: your git config can't be read (")
+            && result.contains("so it wasn't run")
+            && result.ends_with("[exit code 1]"),
+        "{result}"
+    );
+}

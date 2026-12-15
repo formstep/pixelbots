@@ -250,3 +250,49 @@ async fn a_file_git_opens_from_the_top_is_checked_from_there() {
         .unwrap();
     assert!(notes.stdout.is_empty(), "a file from outside became a note");
 }
+
+/// A project that is a folder inside a larger repository: a remote is
+/// named, not opened, so `fetch origin` and `push origin` run (their own
+/// failure is the network's, not Forge's), while a file git opens is
+/// refused, since from the repository's top it's outside the project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_inside_a_larger_repository_names_its_remotes() {
+    let d = Daemon::start_with(
+        [
+            command("git fetch origin"),
+            command("git push origin main"),
+            command("git commit --allow-empty -F msg.txt"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let top = tempfile::tempdir().expect("a repository");
+    repo(top.path());
+    // Nothing listens on port 9.
+    git(
+        top.path(),
+        &["remote", "add", "origin", "https://127.0.0.1:9/x.git"],
+    );
+    let project = top.path().join("project");
+    forge_testkit::write(&project, "msg.txt", "a message\n");
+    d.link(&project).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer sync", "completed").await;
+    let results = last_results(&d);
+    for (result, line) in results[..2]
+        .iter()
+        .zip(["git fetch origin", "git push origin main"])
+    {
+        assert!(
+            result.starts_with(&format!("$ {line}\n")) && !result.contains("forge:"),
+            "it ran: {result}"
+        );
+        assert!(result.contains("127.0.0.1"), "git reached for it: {result}");
+    }
+    assert!(
+        results[2].contains("/msg.txt` is outside the workspace, so it wasn't run"),
+        "{}",
+        results[2]
+    );
+}
