@@ -89,7 +89,9 @@ pub async fn approval(
             let a: ApprovalInfo = client
                 .call(method::APPROVAL_GET, ApprovalParams { factory, id })
                 .await?;
-            show(&a);
+            for shown in show(&a) {
+                println!("{shown}");
+            }
         }
         ApprovalCommand::Resolve {
             id,
@@ -143,50 +145,53 @@ pub fn line(a: &ApprovalInfo) -> String {
     )
 }
 
-fn show(a: &ApprovalInfo) {
-    println!("{}", line(a));
+/// One ask in full, a line each; bot-written text is cleaned as in
+/// [`line`].
+fn show(a: &ApprovalInfo) -> Vec<String> {
+    let mut out = vec![line(a)];
     if let Ask::Permission(p) = &a.ask {
         if let Some(reason) = &p.reason {
-            println!("  reason:  {}", clean(reason));
+            out.push(format!("  reason:  {}", clean(reason)));
         }
         match &p.target {
             AskTarget::Command { asking, cwd, .. } => {
-                println!("  in:      {}", clean(cwd));
+                out.push(format!("  in:      {}", clean(cwd)));
                 if !asking.is_empty() {
-                    println!("  asking:  {}", clean(&asking.join(" · ")));
+                    out.push(format!("  asking:  {}", clean(&asking.join(" · "))));
                 }
             }
             AskTarget::Card { project, .. } => {
                 let board = project.as_deref().map_or("the factory's".into(), clean);
-                println!(
-                    "  board:   {board} (in Backlog, as {})",
-                    clean(&a.requested_by)
-                );
+                let bot = clean(&a.requested_by);
+                out.push(format!("  board:   {board} (in Backlog, as {bot})"));
             }
             AskTarget::Comment { text, .. } => {
-                println!("  comment: {}", clean(text).replace('\n', "\n           "));
+                // The comment's own lines, kept apart and set in.
+                let text = clean(text).replace('\n', "\n           ");
+                out.push(format!("  comment: {text}"));
             }
             AskTarget::File { .. } => {}
         }
         match &p.keep {
             Keep::Rules(rules) => {
-                println!("  keeps:   {}", clean(&rules.join(", ")));
-                println!("  answers: once · run · mac · team · deny");
+                out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
+                out.push("  answers: once · run · mac · team · deny".into());
             }
-            Keep::OnlyOnce(why) => println!("  answers: once · deny ({})", clean(why)),
+            Keep::OnlyOnce(why) => out.push(format!("  answers: once · deny ({})", clean(why))),
         }
     }
     if let Ask::Budget(b) = &a.ask {
-        println!(
+        out.push(format!(
             "  answers: once (go on with {}) · deny (stop the run)",
             clean(&b.more)
-        );
+        ));
     } else if let Some((yes, no)) = yes_no(&a.ask) {
-        println!("  answers: once ({yes}) · deny ({no})");
+        out.push(format!("  answers: once ({yes}) · deny ({no})"));
     }
     if let Some(answer) = a.answer {
-        println!("  answered: {answer}");
+        out.push(format!("  answered: {answer}"));
     }
+    out
 }
 
 #[cfg(test)]
@@ -334,6 +339,63 @@ mod tests {
                 method::RUN_GET
             ],
             "subscribed before answering"
+        );
+    }
+
+    /// A pending board ask from qa's run 3.
+    fn board_ask(target: AskTarget) -> ApprovalInfo {
+        ApprovalInfo {
+            id: 9,
+            status: ApprovalStatus::Pending,
+            run: Some(3),
+            requested_by: "qa".into(),
+            channel: Some("all".into()),
+            ask: Ask::Permission(forge_proto::PermissionAsk {
+                tool: "create_card".into(),
+                target,
+                reason: Some("found \u{1b}[31mit".into()),
+                keep: Keep::Rules(vec!["board.create_card".into()]),
+            }),
+            answer: None,
+            created_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_board_ask_is_shown_in_full_and_cleaned() {
+        let card = board_ask(AskTarget::Card {
+            project: Some("we\u{1b}]0;title\u{7}b".into()),
+            title: "Flaky \u{1b}[2Jcheckout".into(),
+        });
+        assert_eq!(
+            show(&card),
+            [
+                "   9  pending   qa (run #3): create the card \"Flaky checkout\"",
+                "  reason:  found it",
+                "  board:   web (in Backlog, as qa)",
+                "  keeps:   board.create_card",
+                "  answers: once · run · mac · team · deny",
+            ]
+        );
+        let comment = board_ask(AskTarget::Comment {
+            card: 4,
+            text: "Fixed:\nthe \u{1b}]8;;x\u{7}retry\u{1b}]8;;\u{7} raced".into(),
+        });
+        assert_eq!(
+            show(&comment)[..3],
+            [
+                "   9  pending   qa (run #3): comment on card #4",
+                "  reason:  found it",
+                "  comment: Fixed:\n           the retry raced",
+            ]
+        );
+        let factory = board_ask(AskTarget::Card {
+            project: None,
+            title: "x".into(),
+        });
+        assert_eq!(
+            show(&factory)[2],
+            "  board:   the factory's (in Backlog, as qa)"
         );
     }
 }

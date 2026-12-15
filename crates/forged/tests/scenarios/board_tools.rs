@@ -185,11 +185,13 @@ async fn in_app(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
+    let secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
     let made = FakeTurn::call(
         "",
         "create_card",
-        &json!({ "title": " Flaky checkout test ", "description": "Fails one run in five.",
-            "labels": ["tests", "tests"], "priority": "high" }),
+        &json!({ "title": " Flaky checkout test ",
+            "description": format!("Fails one run in five with {secret}."),
+            "labels": ["tests", "tests", secret], "priority": "high" }),
     );
     let (d, _dir) = in_app(
         [
@@ -224,9 +226,12 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
     );
     assert_eq!(
         (new.priority, new.labels),
-        (CardPriority::High, vec!["tests".to_string()])
+        (
+            CardPriority::High,
+            vec!["tests".into(), "[redacted]".into()]
+        )
     );
-    assert_eq!(new.description, "Fails one run in five.");
+    assert_eq!(new.description, "Fails one run in five with [redacted].");
     assert_eq!(
         comments(&client, 1).await,
         [(developer(), "Seen it fail twice.".into(), Trust::Bot)]
@@ -430,7 +435,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
     let (mut d, _dir) = in_app(
         [
-            create("First"),
+            create(&format!("First {secret}")),
             create("Second"),
             comment(1, &format!("Token {secret} works.")),
             comment(1, "Again."),
@@ -450,7 +455,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     assert_eq!(
         (&asked.target, asked.reason.as_deref(), &asked.keep),
         (
-            &card_in_app("First"),
+            &card_in_app("First [redacted]"),
             Some("found it"),
             &Keep::Rules(vec!["board.create_card".into()])
         )
@@ -489,7 +494,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     assert_eq!(
         last_results(&d),
         [
-            made(2, "First"),
+            made(2, "First [redacted]"),
             DENIED.into(),
             commented.clone(),
             commented,
@@ -516,7 +521,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let notices = asked_in_chat(&client).await;
     assert!(
         notices.iter().any(|n| n.starts_with(
-            "developer asks to create the card \"First\" on project `app`'s board (reason: found it)."
+            "developer asks to create the card \"First [redacted]\" on project `app`'s board (reason: found it)."
         )),
         "{notices:?}"
     );
