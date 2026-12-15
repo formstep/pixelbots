@@ -2,6 +2,7 @@
 //! in, the state changes, and effects for the runtime to perform come out.
 //! That keeps every behavior testable without a screen or a daemon.
 
+use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PlannedRun,
@@ -14,6 +15,14 @@ use std::collections::{HashMap, HashSet};
 pub enum Screen {
     Chat,
     Runs,
+}
+
+/// The Runs screen's tabs (spec §10.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunsTab {
+    #[default]
+    Runs,
+    Log,
 }
 
 /// What the keys act on (spec §17.3).
@@ -75,6 +84,8 @@ pub enum Effect {
     },
     /// Share a message hidden from bots with them.
     Share(String),
+    /// Load the newest page of the log for a search.
+    LoadLog(String),
     Quit,
 }
 
@@ -97,6 +108,11 @@ pub enum Msg {
     Runs(Vec<RunSummary>),
     Asks(Vec<ApprovalInfo>),
     Doctor(Vec<Check>),
+    /// A page of the log for a search.
+    Log {
+        search: String,
+        events: Vec<EventRecord>,
+    },
     Preview {
         text: String,
         preview: PostPreview,
@@ -171,6 +187,9 @@ pub struct App {
     pub streams: Vec<Stream>,
     pub runs: Vec<RunSummary>,
     pub run_cursor: usize,
+    pub runs_tab: RunsTab,
+    /// The log tab: every event, searchable.
+    pub log: EventLog,
     pub composer: String,
     /// Runs your @mention will start, waiting for a second Enter.
     pub confirm: Option<Vec<PlannedRun>>,
@@ -204,6 +223,8 @@ impl Default for App {
             streams: Vec::new(),
             runs: Vec::new(),
             run_cursor: 0,
+            runs_tab: RunsTab::default(),
+            log: EventLog::default(),
             composer: String::new(),
             confirm: None,
             scroll: 0,
@@ -281,6 +302,10 @@ impl App {
                 self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
                 Vec::new()
             }
+            Msg::Log { search, events } => {
+                self.log.loaded(&search, events);
+                Vec::new()
+            }
             Msg::Doctor(checks) => {
                 for c in checks {
                     let glyph = forge::glyphs::check(c.status);
@@ -323,6 +348,7 @@ impl App {
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
         self.last_seq = self.last_seq.max(e.seq);
+        self.log.take(&e);
         match e.kind.as_str() {
             "message.posted" => {
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {

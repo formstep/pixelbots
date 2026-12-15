@@ -1,7 +1,7 @@
 //! Drawing the TUI from its state (spec §17): a header, the screen, a footer
 //! with the keys valid right now. Nothing here changes state.
 
-use super::app::{App, Author, Connection, Entry, Focus, Screen, Stream};
+use super::app::{App, Author, Connection, Entry, Focus, RunsTab, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
 use forge::text::clean;
@@ -382,6 +382,39 @@ fn avatar_of(app: &App, bot: &str) -> String {
         .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar))
 }
 
+/// `text` in a column `width` wide, cut to leave a space after it.
+fn cell(text: &str, width: usize) -> String {
+    let shown = tail_cut(text, width.saturating_sub(1));
+    let pad = width.saturating_sub(shown.width());
+    format!("{shown}{}", " ".repeat(pad))
+}
+
+/// The start of `text` that fits in `width` columns, with `…` if cut.
+fn tail_cut(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if out.width() + 2 > width {
+            break;
+        }
+        out.push(c);
+    }
+    out.push('…');
+    out
+}
+
+fn clock_seconds(ts_ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ts_ms)
+        .map(|t| {
+            t.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn clock(ts_ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ts_ms)
         .map(|t| {
@@ -394,7 +427,73 @@ fn clock(ts_ms: i64) -> String {
 
 // ---------------------------------------------------------------- runs
 
+/// The Runs screen: its tabs, then the open one (spec §10.4).
 fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let [tabs, body] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
+    let tab = |name: &'static str, on: bool| {
+        Span::styled(format!(" {name} "), if on { t.selected } else { t.muted })
+    };
+    let mut line = vec![
+        tab("runs", app.runs_tab == RunsTab::Runs),
+        Span::styled("·", t.muted),
+        tab("log", app.runs_tab == RunsTab::Log),
+    ];
+    if app.runs_tab == RunsTab::Log {
+        match (&app.log.typing, app.log.search.as_str()) {
+            (Some(typed), _) => line.push(Span::styled(format!("   find: {typed}▍"), t.accent)),
+            (None, "") => {}
+            (None, search) => line.push(Span::styled(format!("   find: {search}"), t.muted)),
+        }
+    }
+    frame.render_widget(Paragraph::new(Line::from(line)), tabs);
+    match app.runs_tab {
+        RunsTab::Runs => run_list(frame, app, t, body),
+        RunsTab::Log => log(frame, app, t, body),
+    }
+}
+
+/// The log tab: newest at the bottom, the selected event highlighted.
+fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let events = &app.log.events;
+    if events.is_empty() {
+        let empty = if !app.log.loaded {
+            "  Loading the log…"
+        } else if app.log.search.is_empty() {
+            "  Nothing has happened yet."
+        } else {
+            "  Nothing matches. esc shows everything."
+        };
+        frame.render_widget(Paragraph::new(Line::styled(empty, t.muted)), area);
+        return;
+    }
+    let height = usize::from(area.height).max(1);
+    let selected = app.log.selected().unwrap_or(events.len() - 1);
+    // The window ends at the selection, or at the newest when it fits.
+    let end = (selected + 1).max(height.min(events.len()));
+    let start = end.saturating_sub(height);
+    let width = usize::from(area.width);
+    let lines: Vec<Line<'static>> = events[start..end]
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let picked = start + i == selected;
+            let what = super::log::describe(e);
+            let room = width.saturating_sub(10 + 20 + 16);
+            Line::from(vec![
+                Span::styled(
+                    format!(" {:<9}", clock_seconds(e.ts_ms)),
+                    if picked { t.selected } else { t.muted },
+                ),
+                Span::styled(cell(&e.kind, 20), t.accent),
+                Span::styled(cell(&e.subject, 16), t.muted),
+                Span::styled(tail_cut(&what, room), t.text),
+            ])
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn run_list(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let mut lines = vec![Line::styled(
         format!(
             " {:<6}{:<15}{:<17}{:<15}{}",
@@ -648,7 +747,35 @@ mod tests {
         }]));
         let text = screen(&app, 80, 24);
         assert!(text.contains("#7    ■ interrupted  developer"), "{text}");
+        assert!(text.contains(" runs · log"), "{text}");
         assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
+    }
+
+    #[test]
+    fn the_log_tab_shows_events_in_words() {
+        let mut app = app();
+        app.screen = Screen::Runs;
+        app.runs_tab = RunsTab::Log;
+        assert!(screen(&app, 80, 24).contains("Loading the log"));
+        let tool = forge_proto::EventRecord {
+            seq: 9,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: "tool.called".into(),
+            subject: "run:3".into(),
+            data: serde_json::json!({ "summary": "run `cargo test`", "status": "failed" }),
+        };
+        app.update(Msg::Log {
+            search: String::new(),
+            events: vec![tool],
+        });
+        let text = screen(&app, 90, 24);
+        assert!(
+            text.contains("tool.called         run:3           run `cargo test` → failed"),
+            "{text}"
+        );
+        app.log.typing = Some("cargo".into());
+        assert!(screen(&app, 90, 24).contains("find: cargo▍"));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //!
 //! The footer shows exactly the keys handled here, from [`hints`].
 
-use super::app::{App, Effect, Focus, Screen};
+use super::app::{App, Effect, Focus, RunsTab, Screen};
 use forge_proto::{GrantScope, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -125,6 +125,12 @@ impl App {
     }
 
     fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if key.code == KeyCode::Tab || key.code == KeyCode::BackTab {
+            return self.next_runs_tab();
+        }
+        if self.runs_tab == RunsTab::Log {
+            return self.log_key(key);
+        }
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
             KeyCode::Char('q') => return vec![Effect::Quit],
@@ -136,6 +142,54 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.run_cursor = self.run_cursor.saturating_sub(1),
             KeyCode::Char('r') => return selected.map(Effect::Resume).into_iter().collect(),
             KeyCode::Char('d') => return selected.map(Effect::Discard).into_iter().collect(),
+            KeyCode::Char('!') => return self.shell_here(),
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// The other tab of the Runs screen; the log loads the first time.
+    fn next_runs_tab(&mut self) -> Vec<Effect> {
+        self.runs_tab = match self.runs_tab {
+            RunsTab::Runs => RunsTab::Log,
+            RunsTab::Log => RunsTab::Runs,
+        };
+        match self.runs_tab {
+            RunsTab::Log if !self.log.loaded => vec![Effect::LoadLog(self.log.search.clone())],
+            RunsTab::Log => Vec::new(),
+            RunsTab::Runs => vec![Effect::LoadRuns],
+        }
+    }
+
+    /// The log tab: move, and `f` to search (spec §10.4, §17.3).
+    fn log_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if let Some(typed) = &mut self.log.typing {
+            match key.code {
+                KeyCode::Esc => self.log.typing = None,
+                KeyCode::Enter => {
+                    self.log.search = typed.trim().to_string();
+                    self.log.typing = None;
+                    return vec![Effect::LoadLog(self.log.search.clone())];
+                }
+                KeyCode::Backspace => {
+                    typed.pop();
+                }
+                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => typed.push(c),
+                _ => {}
+            }
+            return Vec::new();
+        }
+        match key.code {
+            KeyCode::Char('q') => return vec![Effect::Quit],
+            KeyCode::Char('g') => self.pending_g = true,
+            KeyCode::Char('j') | KeyCode::Down => self.log.down(),
+            KeyCode::Char('k') | KeyCode::Up => self.log.up(),
+            KeyCode::Char('f') => self.log.typing = Some(self.log.search.clone()),
+            KeyCode::Esc if !self.log.search.is_empty() => {
+                self.log.search.clear();
+                return vec![Effect::LoadLog(String::new())];
+            }
+            KeyCode::Esc => self.screen = Screen::Chat,
             KeyCode::Char('!') => return self.shell_here(),
             _ => {}
         }
@@ -367,8 +421,17 @@ pub fn hints(app: &App) -> &'static str {
         (Screen::Chat, Focus::Browsing, _) => {
             "j/k move · ⏎ open · i write · @ ask · ! shell · s share · r resume · g r runs · q quit"
         }
+        (Screen::Runs, _, _) if app.runs_tab == RunsTab::Log => {
+            if app.log.typing.is_some() {
+                "⏎ search · esc cancel"
+            } else if app.log.search.is_empty() {
+                "j/k move · f find · tab runs · ! shell · esc chat · q quit"
+            } else {
+                "j/k move · f find · esc clear search · tab runs · q quit"
+            }
+        }
         (Screen::Runs, _, _) => {
-            "j/k move · r resume · d discard · ^c stop · ! shell · esc chat · q quit"
+            "j/k move · r resume · d discard · ^c stop · tab log · ! shell · esc chat · q quit"
         }
     }
 }
@@ -799,5 +862,44 @@ pub(crate) mod tests {
             }
         }));
         assert!(!app.entries().last().unwrap().hidden, "shared");
+    }
+
+    #[test]
+    fn the_log_tab_loads_once_and_searches() {
+        let mut app = with_bots();
+        app.focus = Focus::Browsing;
+        press(&mut app, KeyCode::Char('g'));
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(
+            press(&mut app, KeyCode::Tab),
+            [Effect::LoadLog(String::new())]
+        );
+        assert_eq!(app.runs_tab, RunsTab::Log);
+        app.update(Msg::Log {
+            search: String::new(),
+            events: Vec::new(),
+        });
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(press(&mut app, KeyCode::Tab), [], "loaded already");
+
+        press(&mut app, KeyCode::Char('f'));
+        type_text(&mut app, "cargo q");
+        assert_eq!(app.screen, Screen::Runs, "q is typed, not quit");
+        press(&mut app, KeyCode::Backspace);
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::LoadLog("cargo".into())]
+        );
+        assert_eq!(
+            hints(&app),
+            "j/k move · f find · esc clear search · tab runs · q quit"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Esc),
+            [Effect::LoadLog(String::new())]
+        );
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.screen, Screen::Chat);
     }
 }

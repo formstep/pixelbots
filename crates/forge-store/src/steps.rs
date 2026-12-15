@@ -127,6 +127,17 @@ pub fn list(conn: &Connection, run_id: &str) -> Result<Vec<Step>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Step `n` of a run, if there is one.
+pub fn get(conn: &Connection, run_id: &str, n: i64) -> Result<Option<Step>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM run_steps WHERE run_id = ?1 AND n = ?2"),
+            params![run_id, n],
+            from_row,
+        )
+        .optional()?)
+}
+
 /// The step journaled with this idempotency key, if any.
 pub fn by_key(conn: &Connection, run_id: &str, key: &str) -> Result<Option<Step>> {
     let mut st = conn.prepare_cached(&format!(

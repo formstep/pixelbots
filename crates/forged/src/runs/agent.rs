@@ -586,6 +586,7 @@ impl Agent {
         let secrets = self.secrets().await;
         let result =
             ChatMessage::tool_result(call.id.clone(), secrets.redact(&outcome.text).into_owned());
+        let number = self.run.number;
         let (run_id, subject, project) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
@@ -602,6 +603,18 @@ impl Agent {
             .write(self.daemon.now_ms(), move |tx| {
                 if let Some(n) = step {
                     steps::finish(tx, &run_id, n, status, Some(&message.content))?;
+                    // The log's line for it (spec §10.4).
+                    let done = steps::get(tx.conn(), &run_id, n)?;
+                    let summary = done.as_ref().and_then(|s| s.summary.as_deref());
+                    let data = serde_json::json!({
+                        "run_id": run_id,
+                        "run": number,
+                        "step": n,
+                        "tool": done.as_ref().and_then(|s| s.tool.as_deref()),
+                        "summary": summary.map(|t| secrets.redact(t)),
+                        "status": status.as_str(),
+                    });
+                    tx.event("tool.called", &subject, data)?;
                 }
                 if let Some(c) = &change {
                     file_changes::record(

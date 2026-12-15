@@ -300,7 +300,9 @@ pub async fn events(client: &Client) -> Vec<EventRecord> {
             method::EVENT_QUERY,
             EventQueryParams {
                 factory: None,
-                after_seq: None,
+                after_seq: Some(0),
+                before_seq: None,
+                text: None,
                 limit: 1000,
             },
         )

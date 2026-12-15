@@ -407,8 +407,15 @@ pub struct RunDetail {
 pub struct EventQueryParams {
     #[serde(default)]
     pub factory: Option<String>,
+    /// Read forward from here, oldest first. Without it, the newest page
+    /// before `before_seq` comes back (still oldest first).
     #[serde(default)]
     pub after_seq: Option<i64>,
+    #[serde(default)]
+    pub before_seq: Option<i64>,
+    /// Only events whose kind, subject or data contain this, any case.
+    #[serde(default)]
+    pub text: Option<String>,
     #[serde(default = "default_limit")]
     pub limit: u32,
 }

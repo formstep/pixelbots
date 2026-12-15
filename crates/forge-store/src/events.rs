@@ -57,6 +57,37 @@ pub fn after(conn: &Connection, seq: i64, limit: u32) -> Result<Vec<Event>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Which events [`find`] returns.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Find<'a> {
+    /// Read forward from here, the oldest first.
+    pub after: Option<i64>,
+    /// Without `after`, the newest page before this (or of all).
+    pub before: Option<i64>,
+    /// Only events whose kind, subject or data contain this, any case.
+    pub text: Option<&'a str>,
+    pub limit: u32,
+}
+
+/// Events as [`Find`] says, always oldest first.
+pub fn find(conn: &Connection, f: &Find<'_>) -> Result<Vec<Event>> {
+    let order = if f.after.is_some() { "ASC" } else { "DESC" };
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT seq, ts, kind, subject, data FROM events
+         WHERE seq > ?1 AND seq < ?2
+           AND (?3 IS NULL OR instr(lower(kind || ' ' || subject || ' ' || data), lower(?3)) > 0)
+         ORDER BY seq {order} LIMIT ?4"
+    ))?;
+    let text = f.text.map(str::trim).filter(|t| !t.is_empty());
+    let range = (f.after.unwrap_or(0), f.before.unwrap_or(i64::MAX));
+    let rows = st.query_map(params![range.0, range.1, text, f.limit], from_row)?;
+    let mut out: Vec<Event> = rows.collect::<rusqlite::Result<_>>()?;
+    if f.after.is_none() {
+        out.reverse();
+    }
+    Ok(out)
+}
+
 pub fn last_seq(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?)
 }
@@ -87,6 +118,92 @@ pub fn set_offset(tx: &mut Tx<'_>, consumer: &str, seq: i64) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testing::store;
+
+    #[tokio::test]
+    async fn the_log_is_searched_newest_page_first() {
+        let (_dir, store) = store().await;
+        store
+            .write(1, |tx| {
+                tx.event(
+                    "run.queued",
+                    "run:1",
+                    serde_json::json!({ "bot": "developer" }),
+                )?;
+                tx.event(
+                    "tool.called",
+                    "run:1",
+                    serde_json::json!({ "summary": "cargo TEST" }),
+                )?;
+                tx.event("run.completed", "run:1", serde_json::json!({}))?;
+                tx.event(
+                    "tool.called",
+                    "run:2",
+                    serde_json::json!({ "summary": "ls 100%" }),
+                )
+            })
+            .await
+            .unwrap();
+        let all = store.read(|c| find(c, &page(None, 10))).await.unwrap();
+        assert_eq!(all.len(), 5, "with #all's channel.created");
+        let first = all[1].seq;
+        let newest = store.read(|c| find(c, &page(None, 2))).await.unwrap();
+        assert_eq!(
+            newest[0].kind, "run.completed",
+            "the newest page, oldest first"
+        );
+        let before = newest[0].seq;
+        let older = store
+            .read(move |c| find(c, &page(Some(before), 10)))
+            .await
+            .unwrap();
+        assert_eq!(older.len(), 3);
+        assert_eq!(older[1].seq, first);
+        let hits = store
+            .read(|c| find(c, &matching("Cargo test")))
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1, "case is ignored");
+        let hits = store.read(|c| find(c, &matching("run:2"))).await.unwrap();
+        assert_eq!(hits[0].kind, "tool.called", "subjects are searched");
+        let hits = store.read(|c| find(c, &matching("100%"))).await.unwrap();
+        assert_eq!(hits.len(), 1, "% is a character, not a wildcard");
+        let hits = store.read(|c| find(c, &matching("  "))).await.unwrap();
+        assert_eq!(hits.len(), 5, "a blank search finds everything");
+        let forward = store
+            .read(move |c| {
+                find(
+                    c,
+                    &Find {
+                        after: Some(first),
+                        text: Some("tool"),
+                        limit: 1,
+                        ..Find::default()
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            forward[0].subject, "run:1",
+            "forward from `after`, oldest first"
+        );
+    }
+
+    fn page(before: Option<i64>, limit: u32) -> Find<'static> {
+        Find {
+            before,
+            limit,
+            ..Find::default()
+        }
+    }
+
+    fn matching(text: &str) -> Find<'_> {
+        Find {
+            text: Some(text),
+            limit: 10,
+            ..Find::default()
+        }
+    }
 
     #[tokio::test]
     async fn offsets_start_at_zero_and_advance() {

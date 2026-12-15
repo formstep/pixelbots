@@ -5,6 +5,7 @@
 
 mod app;
 mod keys;
+mod log;
 mod shell;
 mod theme;
 mod view;
@@ -13,10 +14,11 @@ use crate::launch;
 use app::{App, Effect, Msg};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, FactoryParams,
-    GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo, MessageShareParams,
-    PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult, RunListParams, RunParams,
-    RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, EventQueryParams, EventRecord,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo,
+    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult,
+    RunListParams, RunParams, RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams,
+    SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -436,6 +438,7 @@ async fn call(
             let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
             Msg::Doctor(checks)
         }
+        Effect::LoadLog(search) => log_page(client, factory, search).await?,
         Effect::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
@@ -445,6 +448,27 @@ async fn call(
         // The event loop runs these itself.
         Effect::Quit | Effect::Shell { .. } => return Ok(None),
     }))
+}
+
+/// The newest page of the log matching `search` (spec §10.4).
+async fn log_page(
+    client: &Client,
+    factory: Option<String>,
+    search: String,
+) -> Result<Msg, forge::ClientError> {
+    let events: Vec<EventRecord> = client
+        .call(
+            method::EVENT_QUERY,
+            EventQueryParams {
+                factory,
+                after_seq: None,
+                before_seq: None,
+                text: Some(search.clone()).filter(|s| !s.trim().is_empty()),
+                limit: 500,
+            },
+        )
+        .await?;
+    Ok(Msg::Log { search, events })
 }
 
 /// The effects about permission asks.

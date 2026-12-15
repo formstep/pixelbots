@@ -93,10 +93,17 @@ pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failur
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let (after, limit) = (p.after_seq.unwrap_or(0), p.limit.min(1000));
     let found = host
         .store
-        .read(move |c| events::after(c, after, limit))
+        .read(move |c| {
+            let find = events::Find {
+                after: p.after_seq,
+                before: p.before_seq,
+                text: p.text.as_deref(),
+                limit: p.limit.min(1000),
+            };
+            events::find(c, &find)
+        })
         .await?;
     Ok(found
         .into_iter()
