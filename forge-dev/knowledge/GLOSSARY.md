@@ -42,3 +42,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Knowledge | Shared documents a bot may read only if its config lists them. | `context.knowledge` |
 | forge | The client: CLI and TUI. | `crates/forge` |
 | forged | The daemon. | `crates/forged` |
+| Card | A piece of work on the board: title, description, priority, labels, assignee, due date, the cards it waits for, comments and its activity (its `card.*` events). Every change names the version it was made from. | `forge_store::cards`, `card.*` |
+| Board | The cards of one project, in five fixed columns: backlog · ready · in progress · review · done (spec §10.1). | `board.show`, `forge_core::board::Column` |
+| Ready (column) | A card here starts its bot once every card it waits for is done. Only you put a card here, or change what a card here is about. | `forge_core::board::{check_change, starts}`, `cards::ready_to_start` |
+| Trust label | Where content came from: `you`, `factory`, `bot` or `external` (spec §16.1). | `forge_core::chat::Trust` |
