@@ -36,7 +36,9 @@ Bots there run in real Claude Code on Onur's subscription, capped by forge-dev's
 newcomer trial runs there too (`newcomer/`, its own home; LOG.md): someone new to software
 factories asks for a bakery website; its findings were fixed or are in PROGRESS.md. Streamed
 replies carry a reply number, so clients never match replies by their text.
-**M2 (workspace)** is under way: the board is on main.
+**M2 (workspace)** is under way: the board is on main, and so are custom channels (`/new-channel`
+writes `channels.toml`; a bot reads only the channels it's in) and the slash command palette
+(`/`, from the one command table in `tui/commands.rs`).
 Bots run in Claude Code (below) with Forge's tools: files, and commands through the runner and
 the permission engine (team rules, personal grants, run grants, factory policies, `never`
 wins). An ask holds the bot's call open until you answer (once, this run, always here, always
@@ -172,7 +174,8 @@ crates/
                  runner.rs (running a command line), workspace.rs (paths checked on disk),
                  permits.rs (rules in force), asks.rs (permission asks in words), redaction.rs,
                  context.rs (what a session starts from), server.rs, rpc.rs +
-                 rpc/{daemon,factory,chat,runs,projects,git,secrets,approvals,tools}.rs and
+                 rpc/{daemon,factory,chat,channels,runs,projects,git,secrets,approvals,
+                 tools}.rs and
                  rpc/approvals/{permission,budget,trust}.rs, platform/{lock,secrets,login_env,
                  process,realpath}.rs, starter.rs, trust.rs (factory-file trust, checked before
                  every load), git.rs (forced git settings, what a fetch reads from your
@@ -181,7 +184,7 @@ crates/
   forge/         lib: client.rs, text.rs (escape stripping), asks.rs (asks in words). bin:
                  main.rs, launch.rs, cmd/ (CLI), replies.rs (which reply a streamed piece or
                  stored message is, for both clients), render.rs, tui.rs + tui/{app,composer,keys,
-                 keys/asks,view,theme,log,shell}.rs
+                 keys/asks,keys/palette,commands,view,view/palette,theme,log,shell}.rs
   forge-testkit/ factory fixtures
 forge-dev/       the factory whose bots will develop Forge (spec §22): bots, skills, glossary, ADRs
 docs/            spec.md, HANDOFF.md, PROGRESS.md, design/
@@ -209,7 +212,11 @@ trusted (`factory_files::trust`, source `you`).
   through new migrations (never edit an existing migration).
 - Messages have a visibility (`all` or `humans`), used so far only by `!` shell output. Your
   shell output is stored with trust `external` (spec §16.1 counts logs as external), so once
-  taint lands a run reacting to it is tainted.
+  taint lands a run reacting to it is tainted. A run reads its channel only if its bot is a
+  member (`Factory::is_member`); otherwise only the message that asked it. `channels.toml`
+  isn't trust-guarded (under "Needs you" in PROGRESS).
+- Slash commands live in one table, `forge::tui::commands::COMMANDS`: the palette lists it and
+  Enter runs from it. A new command goes there, and only once it works.
 - Run budgets add `budgets.tool_timeout` to `forge.toml` (default `"10m"`) and a `[budgets]`
   section to `bot.toml`; the spec's example `forge.toml` doesn't show them yet. Time spent
   running is saved when a drive ends, so a crash loses the time of the drive it stopped.

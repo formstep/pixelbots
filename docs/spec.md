@@ -229,7 +229,7 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 Channels and bot chats
 
-The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default.
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one.
 
 ### 6.2 Mentions
 
@@ -260,7 +260,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 - **files and mail:** `/open`, `/reply`, `/send`
 - **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/install`, `/connect`, `/doctor`, `/help`
 
-`/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text.
+`/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text. The palette lists only the commands this version runs, from the same list Enter runs them from.
 
 ### 6.5 Shell for people (`!`)
 

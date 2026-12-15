@@ -150,7 +150,11 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
-- [ ] Custom channels (`/new-channel`), message visibility, the slash command palette
+- [x] Custom channels (`/new-channel`), message visibility, the slash command palette
+  (0bf4325..20d3d57): `channel.create` appends a channel to `channels.toml` (refusals each
+  tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
+  the message that asked it), and `/` shows the palette from the one command table Enter runs
+  from. Visibility itself (shell output hidden until `s` shares it) was there from M1.
 - [ ] Files screen collections; artifacts
 - [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
 - [ ] Trust labels on content and tainted runs (§16.1)
@@ -220,6 +224,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
 
 ## Follow-ups found along the way
+
+- From custom channels and the palette: `/` opens the palette in a chat only (the Board and
+  Runs screens have their own keys); a terminal too short for the palette cuts its last rows,
+  the picked one included; a mention of a bot that isn't in the channel isn't marked on the
+  confirm line (it runs, reading only your message); there's no `forge channel create` for the
+  CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
@@ -419,6 +429,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   first `list_files` each ask.
 
 ## Needs you
+
+- **`channels.toml` now decides which bots read a channel, but trust doesn't guard it**
+  (spec §8.6 lists permission, automation, workflow and MCP files; `is_guarded` leaves
+  `channels.toml` out). So what `/new-channel` writes asks nothing, and an edit made outside
+  Forge applies at the next load, checked by the loader but not held for you. Before this,
+  every bot read any channel it was asked in, so nothing got looser. Guard it too? Then a
+  hand edit asks once, `/new-channel` must refuse while the file has a held change (or it
+  would launder it), and a factory upgraded from now asks once about its `channels.toml`
+  unless it's committed.
+- **Spec sentences added with custom channels** (0bf4325..20d3d57); accept or reword: who is
+  in a channel and that a bot asked in a channel it isn't in reads only that message (§6.2);
+  what `/new-channel` refuses and that it writes `channels.toml` uncommitted (§6.1); the
+  palette lists only commands this version runs (§6.4). Protocol, additive: `channel.create`
+  with `ChannelCreateParams { factory, name, bots }`, answering a `ChannelInfo`.
 
 - **`dogfood/card-1-stream-order`** (8342516, the developer bot's first fix): a subscriber gets
   a reply's pieces before its stored message. It changes `crates/forged/src/server.rs`, on the
