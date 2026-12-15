@@ -62,8 +62,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - [x] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
   bots unless shared; in a bot chat the bot reacts (§6.5) (db571c4)
 - [x] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4) (4e64b8f)
-- [ ] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
-  continue (§7.3)
+- [x] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
+  continue (§7.3) (a5132cc)
 - [ ] Factory-file trust: permission, automation, workflow and MCP files apply only if they
   match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6)
 - [ ] Usable when (§19): developer fixes a failing test in your checkout after one ask for
