@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 mod rules;
 
 pub use rules::{
-    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, folded, program_name,
-    same_program, suggest_rule,
+    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name, same_program,
+    suggest_rule,
 };
 
 str_enum!(
@@ -121,6 +121,19 @@ pub struct SegmentDecision {
     pub refused: Option<String>,
 }
 
+impl SegmentDecision {
+    /// A command that never runs, whatever the rules, and why.
+    fn refused(argv: Vec<String>, why: String) -> Self {
+        Self {
+            argv,
+            verdict: Verdict::Deny,
+            rule: None,
+            source: None,
+            refused: Some(why),
+        }
+    }
+}
+
 /// The decision for a redirect: a file Forge opens for a command (`< in`,
 /// `> out`), decided by the bot's file rules like the file tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,17 +234,28 @@ pub enum Hooks {
 }
 
 impl RuleSet {
-    /// Decide a command line. A git command is checked for the forms Forge
-    /// refuses (spec §8.6), then decided by its command rules and the
-    /// bot's rule for its git action together: allows add up and a `never`
-    /// wins, as everywhere. A git option Forge doesn't know is asked about
-    /// unless a command rule allows it.
+    /// Decide a command line. A program named in letters besides ASCII is
+    /// refused: a Mac's disk takes some of them for ASCII ones (`ß` for
+    /// `ss`, `ﬁ` for `fi`, `ſ` for `s`), so `ßh` runs `ssh` and no rule
+    /// could tell. A git command is checked for the forms Forge refuses
+    /// (spec §8.6), then decided by its command rules and the bot's rule
+    /// for its git action together: allows add up and a `never` wins, as
+    /// everywhere. A git option Forge doesn't know is asked about unless a
+    /// command rule allows it.
     pub fn decide_command(&self, line: &CommandLine) -> CommandDecision {
         let segments = line
             .segments
             .iter()
             .map(|seg| {
                 let argv = seg.argv.clone();
+                if let Some(program) = argv.first().filter(|p| !p.is_ascii()) {
+                    let why = format!(
+                        "`{program}` is refused: Forge never runs a program whose name isn't \
+                         ASCII, since a Mac's disk takes some other letters for ASCII ones \
+                         (`ß` for `ss`)"
+                    );
+                    return SegmentDecision::refused(argv, why);
+                }
                 let mut modes: Vec<(Mode, RuleSource, String)> = self
                     .commands
                     .iter()
@@ -240,15 +264,7 @@ impl RuleSet {
                     .collect();
                 if git::is_git(&seg.argv) {
                     match git::classify(&seg.argv) {
-                        Err(why) => {
-                            return SegmentDecision {
-                                argv,
-                                verdict: Verdict::Deny,
-                                rule: None,
-                                source: None,
-                                refused: Some(why.to_string()),
-                            };
-                        }
+                        Err(why) => return SegmentDecision::refused(argv, why.to_string()),
                         // With an option Forge doesn't know, the bot's git
                         // rule can't allow it: only a command rule can.
                         Ok(cmd) => modes.extend(

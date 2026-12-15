@@ -330,3 +330,48 @@ commands = [{ rule = "sh …", mode = "never" }]"#,
         assert!(!root.join(file).exists(), "{file}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_named_besides_ascii_is_refused_without_asking() {
+    // APFS takes `ß` for `ss` and `ﬁ` for `fi`: `ßh` runs `/usr/bin/ssh`.
+    let programs = ["\u{DF}h", "/usr/bin/\u{DF}h", "\u{FB01}nd"];
+    let d = Daemon::start_with(
+        [
+            command("\u{DF}h -V"),
+            command("/usr/bin/\u{DF}h -V"),
+            command("\u{FB01}nd . -name a.txt -delete"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                r#"[permissions]
+commands = [
+  { rule = "ssh …", mode = "never" },
+  { rule = "find …", mode = "never" },
+  { rule = "ßh …", mode = "always" },
+]"#,
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    forge_testkit::write(dir.path(), "a.txt", "kept\n");
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    // Refused without asking: the run goes to its end by itself.
+    crate::harness::run_to_end(&client, &mut notes, "@developer go", "completed").await;
+    let results = last_results(&d);
+    for (result, program) in results.iter().zip(programs) {
+        assert_eq!(
+            *result,
+            format!(
+                "`{program}` is refused: Forge never runs a program whose name isn't ASCII, \
+                 since a Mac's disk takes some other letters for ASCII ones (`ß` for `ss`); \
+                 nothing was run."
+            )
+        );
+    }
+    assert!(root.join("a.txt").exists(), "nothing was deleted");
+}

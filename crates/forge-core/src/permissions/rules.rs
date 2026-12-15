@@ -113,7 +113,8 @@ impl CommandRule {
     /// Whether the rule covers `argv`. An `always` covers exactly its
     /// words; a `never` or a factory policy's `ask` also covers its program
     /// by any path or case (`/bin/rm`, `RM`: one program on a Mac's disk),
-    /// so a rule that holds a bot back can't be stepped around.
+    /// so a rule that holds a bot back can't be stepped around. Program
+    /// names besides ASCII never get here: they're refused.
     pub fn matches(&self, argv: &[String]) -> bool {
         let n = self.words.len();
         if argv.len() < n || (!self.prefix && argv.len() != n) {
@@ -131,22 +132,9 @@ impl CommandRule {
 }
 
 /// Whether two program words name the same program: the same file name,
-/// as the disk compares names.
+/// as a Mac's disk compares ASCII names, in any case.
 pub fn same_program(a: &str, b: &str) -> bool {
-    folded(program_name(a)) == folded(program_name(b))
-}
-
-/// A name as a Mac's disk compares it, for the letters a program's name is
-/// made of: any case, and `ſ` (U+017F) and `K` (U+212A), which APFS takes
-/// for `s` and `k`, so `/bin/ſh` runs `/bin/sh`.
-pub fn folded(name: &str) -> String {
-    name.chars()
-        .map(|c| match c {
-            '\u{17F}' => 's',
-            '\u{212A}' => 'k',
-            c => c.to_ascii_lowercase(),
-        })
-        .collect()
+    program_name(a).eq_ignore_ascii_case(program_name(b))
 }
 
 /// A program word's file name: `rm` for `/bin/rm`.
@@ -314,30 +302,54 @@ mod tests {
 
     #[test]
     fn a_never_covers_its_program_in_every_spelling_the_disk_takes() {
-        // APFS takes `ſ` (U+017F) for `s` and `K` (U+212A) for `k`:
-        // `/bin/ſh` runs `/bin/sh`.
+        // APFS takes `ſ` (U+017F) for `s`, `K` (U+212A) for `k`, `ß` and
+        // `ẞ` for `ss`, and the ligatures `ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ` for their letters:
+        // `/bin/ſh` runs `/bin/sh` and `ßh` runs `ssh`. A program named in
+        // anything but ASCII is refused, whatever allows it.
         let rules = RuleSet {
             commands: vec![
                 sourced("sh …", Mode::Never, RuleSource::FactoryPolicy),
                 sourced("kill …", Mode::Never, RuleSource::Bot),
-                sourced("ssh …", Mode::Ask, RuleSource::FactoryPolicy),
+                sourced("ssh …", Mode::Never, RuleSource::Bot),
+                sourced("find …", Mode::Never, RuleSource::Bot),
+                sourced("stat …", Mode::Ask, RuleSource::FactoryPolicy),
                 sourced("\u{17F}h …", Mode::Always, RuleSource::PersonalGrant),
                 sourced("\u{17F}\u{17F}h …", Mode::Always, RuleSource::PersonalGrant),
+                sourced("\u{DF}h …", Mode::Always, RuleSource::Bot),
+                sourced("\u{FB06}at …", Mode::Always, RuleSource::Bot),
             ],
             ..RuleSet::default()
         };
-        let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
-        for never in [
+        let decide = |cmd: &str| rules.decide_command(&parse(cmd).unwrap());
+        for never in ["SH -c x", "/bin/Sh -c x", "KILL 1", "Ssh host"] {
+            assert_eq!(decide(never).verdict, Verdict::Deny, "{never}");
+        }
+        for spelled in [
             "\u{17F}h -c x",
             "/bin/\u{17F}h -c x",
             "\u{212A}ill 1",
             "/bin/\u{212A}ILL 1",
+            "\u{17F}\u{17F}h host",
+            "\u{DF}h host",
+            "/usr/bin/\u{DF}h host",
+            "\u{1E9E}H host",
+            "\u{FB01}nd . -delete",
+            "/usr/bin/\u{FB01}nd .",
+            "\u{FB06}at -s",
+            "\u{FB05}at -s",
+            "\u{FB00}mpeg x",
+            "\u{FB02}ock x",
+            "\u{FB03}x",
+            "\u{FB04}x",
+            "./b\u{FC}cher/tool",
         ] {
-            assert_eq!(verdict(never), Verdict::Deny, "{never}");
+            let decided = decide(spelled);
+            assert_eq!(decided.verdict, Verdict::Deny, "{spelled}");
+            let why = decided.segments[0].refused.as_deref().unwrap_or_default();
+            assert!(why.contains("whose name isn't ASCII"), "{spelled}: {why}");
         }
-        assert_eq!(verdict("\u{17F}\u{17F}h host"), Verdict::Ask, "capped");
-        assert!(same_program("/bin/\u{17F}h", "SH"));
-        assert!(!same_program("\u{17F}h", "sh2"));
+        assert!(same_program("/bin/sh", "SH"));
+        assert!(!same_program("sh", "sh2"));
     }
 
     #[test]

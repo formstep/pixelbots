@@ -164,9 +164,11 @@ pub enum GitRefusal {
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
-/// programs, by name or path, in any spelling a Mac's disk takes (`GIT`).
+/// programs, by name or path, in any case, as a Mac's disk takes it (`GIT`).
 ///
-/// Run by a path, it's refused: `./git` may be a script a bot wrote.
+/// A name besides ASCII never runs (see
+/// [`crate::permissions::RuleSet::decide_command`]). Run by a path, it's
+/// refused: `./git` may be a script a bot wrote.
 pub fn is_git(argv: &[String]) -> bool {
     argv.first().is_some_and(|p| git_program(p).is_some())
 }
@@ -180,7 +182,7 @@ enum GitProgram {
 }
 
 fn git_program(word: &str) -> Option<GitProgram> {
-    let name = crate::permissions::folded(crate::permissions::program_name(word));
+    let name = crate::permissions::program_name(word).to_ascii_lowercase();
     if name == "git" {
         return Some(GitProgram::Git);
     }
