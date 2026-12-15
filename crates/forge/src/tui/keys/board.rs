@@ -5,7 +5,7 @@
 
 use super::Hint;
 use crate::tui::app::{App, Effect, Request, Screen};
-use crate::tui::board::{Board, BoardCall, COLUMNS, Form, Prompt};
+use crate::tui::board::{Awaiting, Board, BoardCall, COLUMNS, Form, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -60,7 +60,7 @@ impl App {
     /// alike; `None` if the key isn't one of them.
     fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
         let changes = matches!(code, KeyCode::Char('<' | '>' | 'e' | 'c' | '@' | 'a'));
-        if changes && self.board.moving {
+        if changes && self.board.awaiting.is_some() {
             return Some(Vec::new());
         }
         let card = self.board.current().cloned();
@@ -126,7 +126,7 @@ impl App {
         };
         // The keys stay on the card where it is; forged's answer moves them.
         self.board.selected = Some(card.number);
-        self.board.moving = true;
+        self.board.awaiting = Some(Awaiting::Move);
         board(call)
     }
 
@@ -155,7 +155,7 @@ impl App {
         };
         if key.code == KeyCode::Esc {
             self.board.prompt = None;
-            self.board.sending = false;
+            self.board.awaiting = None;
             return Vec::new();
         }
         if let Prompt::Assign { choices, at, .. } = prompt {
@@ -198,7 +198,7 @@ impl App {
 
     /// ⏎ in a prompt: send it, and keep it until forged answers; once.
     fn submit_prompt(&mut self) -> Vec<Effect> {
-        if self.board.sending {
+        if self.board.awaiting.is_some() {
             return Vec::new();
         }
         let call = match &self.board.prompt {
@@ -237,7 +237,7 @@ impl App {
             },
             _ => return Vec::new(),
         };
-        self.board.sending = true;
+        self.board.awaiting = Some(Awaiting::Prompt);
         board(call)
     }
 }
@@ -413,7 +413,7 @@ pub(crate) mod tests {
             })
         );
         assert!(
-            app.board.prompt.is_some() && app.board.sending,
+            app.board.prompt.is_some() && app.board.awaiting == Some(Awaiting::Prompt),
             "kept until forged answers"
         );
         assert_eq!(press(&mut app, KeyCode::Enter), [], "sent once");

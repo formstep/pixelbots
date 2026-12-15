@@ -93,6 +93,15 @@ impl Choice {
     }
 }
 
+/// What was sent to forged and waits for its answer. A prompt stays open
+/// until then, so a refusal loses nothing you wrote; after a move, the
+/// keys that change a card wait, so none acts on a card about to move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Awaiting {
+    Prompt,
+    Move,
+}
+
 /// The last thing a change said, shown on the board's title line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -116,12 +125,8 @@ pub struct Board {
     /// Lines scrolled down in the open card.
     pub scroll: usize,
     pub prompt: Option<Prompt>,
-    /// A prompt sent to forged whose answer hasn't come: it stays open
-    /// until then, so a refusal loses nothing you wrote.
-    pub sending: bool,
-    /// A move sent whose answer hasn't come: until it does, the keys that
-    /// change a card wait, so none acts on a card that's about to move.
-    pub moving: bool,
+    /// A change sent to forged whose answer hasn't come.
+    pub awaiting: Option<Awaiting>,
     pub notice: Option<Notice>,
     /// You went to the board: from then on it's kept current.
     pub visited: bool,
@@ -285,11 +290,10 @@ impl Board {
     /// forged's answer to a change: the keys follow the card, and what came
     /// of it is said; a refusal leaves your prompt open to try again.
     pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
-        self.moving = false;
-        let was_sending = std::mem::take(&mut self.sending);
+        let awaited = self.awaiting.take();
         match reply {
             Ok(card) => {
-                if was_sending {
+                if awaited == Some(Awaiting::Prompt) {
                     self.prompt = None;
                 }
                 self.selected = Some(card.number);
@@ -320,10 +324,10 @@ impl Board {
     }
 
     pub fn commented(&mut self, reply: Result<u64, String>) {
-        let was_sending = std::mem::take(&mut self.sending);
+        let awaited = self.awaiting.take();
         match reply {
             Ok(number) => {
-                if was_sending {
+                if awaited == Some(Awaiting::Prompt) {
                     self.prompt = None;
                 }
                 self.notice = Some(Notice {
@@ -484,7 +488,7 @@ pub(crate) mod tests {
             number: 61,
             text: "Needs a header row.".into(),
         });
-        b.sending = true;
+        b.awaiting = Some(Awaiting::Prompt);
         b.commented(Err("there's no card #61\u{1b}[2J".into()));
         assert!(b.prompt.is_some(), "kept");
         assert_eq!(
@@ -494,7 +498,7 @@ pub(crate) mod tests {
                 refused: true
             })
         );
-        b.sending = true;
+        b.awaiting = Some(Awaiting::Prompt);
         b.commented(Ok(61));
         assert_eq!(b.prompt, None);
 

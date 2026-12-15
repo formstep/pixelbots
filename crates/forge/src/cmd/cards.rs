@@ -7,7 +7,7 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::cards::{activity, assignee, column, state};
+use forge::cards::{activity, assignee, column, list, numbers, state};
 use forge::text::clean;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, CardColumn, CardCommentParams, CardCreateParams, CardDetail,
@@ -244,16 +244,7 @@ fn edit(factory: Option<String>, version: u64, a: EditArgs) -> anyhow::Result<Ca
     let labels = a.labels.map(|l| list(&l));
     let blocked_by = a
         .blocked_by
-        .map(|b| {
-            list(&b)
-                .iter()
-                .map(|n| {
-                    n.trim_start_matches('#')
-                        .parse::<u64>()
-                        .map_err(|e| anyhow::anyhow!("`{n}` isn't a card number: {e}"))
-                })
-                .collect::<anyhow::Result<Vec<u64>>>()
-        })
+        .map(|b| numbers(&b).map_err(anyhow::Error::msg))
         .transpose()?;
     Ok(CardEditParams {
         factory,
@@ -267,18 +258,6 @@ fn edit(factory: Option<String>, version: u64, a: EditArgs) -> anyhow::Result<Ca
         due,
         blocked_by,
     })
-}
-
-/// A comma-separated list; `none` or nothing is an empty one.
-fn list(text: &str) -> Vec<String> {
-    if text.trim() == "none" {
-        return Vec::new();
-    }
-    text.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
 }
 
 /// `you`, or a bot's id (`@developer` works too).

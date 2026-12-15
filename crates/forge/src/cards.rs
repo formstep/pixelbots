@@ -88,6 +88,31 @@ pub fn column(c: CardColumn) -> &'static str {
     }
 }
 
+/// A comma-separated list, as the CLI and the board's form take labels:
+/// `none` or nothing is an empty one.
+pub fn list(text: &str) -> Vec<String> {
+    if text.trim() == "none" {
+        return Vec::new();
+    }
+    text.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Card numbers in a [`list`], `#` optional: `#61, 62`.
+pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
+    list(text)
+        .iter()
+        .map(|n| {
+            n.trim_start_matches('#')
+                .parse()
+                .map_err(|_bad| format!("`{n}` isn't a card number; write them as #61, #62"))
+        })
+        .collect()
+}
+
 /// One entry of a card's activity in words, e.g. `you moved it to ready`.
 pub fn activity(e: &EventRecord) -> String {
     let by = e.data["by"]
@@ -186,6 +211,18 @@ mod tests {
         let running = with_run(card(CardColumn::InProgress, dev), RunStatus::Running);
         assert_eq!(words(&running).as_deref(), Some("● run #152"));
         assert_eq!(state(&card(CardColumn::Done, None)), None);
+    }
+
+    #[test]
+    fn lists_and_card_numbers_read_as_typed() {
+        assert_eq!(list(" a, b,, "), ["a", "b"]);
+        assert_eq!(list("none"), Vec::<String>::new());
+        assert_eq!(numbers("#61, 62"), Ok(vec![61, 62]));
+        assert_eq!(numbers(""), Ok(Vec::new()));
+        assert_eq!(
+            numbers("61, next"),
+            Err("`next` isn't a card number; write them as #61, #62".into())
+        );
     }
 
     #[test]

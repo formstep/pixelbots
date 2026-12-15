@@ -285,12 +285,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
     let mut room = room;
     let name = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            let avatar = app
-                .bots
-                .iter()
-                .find(|b| &b.id == id)
-                .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar));
-            let avatar = format!("|{avatar:<3}| ");
+            let avatar = avatar(app, id);
             room = room.saturating_sub(avatar.width());
             spans.push(Span::styled(avatar, t.muted));
             clean(id)
@@ -310,6 +305,17 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
     }
     spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
     spans
+}
+
+/// A bot's one-line avatar as the sidebar draws it, `|>_ | `; `·` for a
+/// bot the factory no longer has.
+fn avatar(app: &App, id: &str) -> String {
+    let face = app
+        .bots
+        .iter()
+        .find(|b| b.id == id)
+        .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar));
+    format!("|{face:<3}| ")
 }
 
 /// A card's state in the color of its kind: green going or done, amber
@@ -511,10 +517,7 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
             "  ".into()
         };
         let avatar = match choice {
-            Choice::Bot(id) => app.bots.iter().find(|b| &b.id == id).map_or_else(
-                || "|·  | ".to_string(),
-                |b| format!("|{:<3}| ", short_avatar(&b.avatar)),
-            ),
+            Choice::Bot(id) => avatar(app, id),
             Choice::You | Choice::Nobody => "      ".into(),
         };
         let row = Row::new(

@@ -5,6 +5,7 @@
 //! A description is one line here: its line breaks show as `↵`, and a `↵`
 //! you type is one.
 
+use forge::cards::{list, numbers};
 use forge::text::clean;
 use forge_proto::{CardEditParams, CardInfo, CardPriority, Set};
 
@@ -119,7 +120,7 @@ impl Form {
                         Set::To(value.to_string())
                     });
                 }
-                Field::BlockedBy => edit.blocked_by = Some(cards(value)?),
+                Field::BlockedBy => edit.blocked_by = Some(numbers(value)?),
             }
         }
         Ok(any.then_some(edit))
@@ -148,25 +149,6 @@ fn priority(text: &str) -> Result<CardPriority, String> {
         .copied()
         .find(|p| p.as_str() == text.to_lowercase())
         .ok_or_else(|| "a priority is low, normal, high or urgent".into())
-}
-
-fn list(text: &str) -> Vec<String> {
-    text.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
-}
-
-fn cards(text: &str) -> Result<Vec<u64>, String> {
-    list(text)
-        .iter()
-        .map(|n| {
-            n.trim_start_matches('#')
-                .parse()
-                .map_err(|_bad| format!("`{n}` isn't a card number; write them as #61, #62"))
-        })
-        .collect()
 }
 
 #[cfg(test)]
