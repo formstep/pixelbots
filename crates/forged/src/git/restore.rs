@@ -8,7 +8,7 @@
 use super::refs::{list, stash_entries};
 use super::snapshot::{Snapshot, snapshot};
 use super::{git, git_input, lines};
-use forge_core::git::{RefAtRisk, RefName, Saved, SnapshotKind};
+use forge_core::git::{RefName, Saved, SnapshotKind};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
@@ -18,8 +18,9 @@ pub struct Restore<'a> {
     snap: &'a Snapshot,
     /// The `update-ref --stdin` lines that put the refs back.
     updates: String,
-    /// The refs they move.
-    moved: Vec<RefAtRisk>,
+    /// What the refs it moves (and, if it puts files back, the branch it
+    /// resets) hold now: saved first, so the restore can be undone.
+    before: Vec<Saved>,
     /// The stash entries that aren't in the stash now, oldest first.
     stashes: Vec<&'a str>,
 }
@@ -35,7 +36,7 @@ pub async fn check_restore<'a>(
     let repo = &snap.repo;
     let listed = list(repo, env).await?;
     let mut updates = String::new();
-    let mut moved = Vec::new();
+    let mut moved: Vec<RefName> = Vec::new();
     let mut needed: Vec<&str> = std::iter::once(snap.commit.as_str())
         .chain(snap.head.as_deref())
         .collect();
@@ -53,8 +54,34 @@ pub async fn check_restore<'a>(
         }
         // The ref itself, even if it's now a symbolic one.
         let _ = writeln!(updates, "update {name} {commit}");
-        moved.push(RefAtRisk::Ref(name.as_str().into()));
+        moved.push(name.as_str().into());
     }
+    moved.extend(
+        snap.branch
+            .iter()
+            .filter(|_| snap.files)
+            .map(|b| RefName::from(format!("refs/heads/{b}"))),
+    );
+    // Nothing is saved, so nothing changes, beside a ref that leads to an
+    // object that's gone.
+    if !moved.is_empty()
+        && let Some(broken) = listed.iter().find(|r| r.broken)
+    {
+        return Err(format!(
+            "{} leads to an object that isn't in the repository (`git for-each-ref` lists it)",
+            broken.name
+        ));
+    }
+    let before: Vec<Saved> = listed
+        .iter()
+        .filter(|r| moved.iter().any(|m| m.is(&r.name)))
+        .filter_map(|r| {
+            Some(Saved::Ref {
+                name: r.name.clone(),
+                commit: r.commit.clone()?,
+            })
+        })
+        .collect();
     let now: HashSet<String> = stash_entries(repo, env, &listed)
         .await?
         .into_iter()
@@ -105,7 +132,7 @@ pub async fn check_restore<'a>(
     Ok(Restore {
         snap,
         updates,
-        moved,
+        before,
         stashes,
     })
 }
@@ -119,23 +146,13 @@ impl Restore<'_> {
         env: &[(String, String)],
     ) -> Result<Snapshot, String> {
         let snap = self.snap;
-        let moved: Vec<RefAtRisk> = self
-            .moved
-            .iter()
-            .cloned()
-            .chain(
-                snap.branch
-                    .iter()
-                    .filter(|_| snap.files)
-                    .map(|b| RefAtRisk::Branch(b.clone())),
-            )
-            .collect();
         let kind = SnapshotKind::Restore;
+        let before = self.before.clone();
         snapshot(
             &snap.repo,
             "git restore",
             kind,
-            &moved,
+            before,
             name,
             env,
             snap.files,
@@ -222,6 +239,60 @@ fn puts_back(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::safe_env;
+    use crate::git::tests::run_git;
+    use forge_core::git::Destructive;
+    use forge_core::permissions::Hooks;
+
+    /// A restore saves what it moves first; beside a ref that leads to an
+    /// object that's gone it couldn't, so it doesn't start.
+    #[tokio::test]
+    async fn a_restore_doesnt_start_beside_a_broken_ref() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q", "-b", "main"]);
+        run_git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        run_git(dir, &["tag", "v1"]);
+        let commit = std::process::Command::new("git")
+            .args(["rev-parse", "v1"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(commit.stdout).unwrap().trim().to_string();
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(dir, &env, Hooks::Off).await;
+        let snap = Snapshot {
+            git_ref: "refs/forge/snapshots/t".into(),
+            repo: dir.to_path_buf(),
+            commit: commit.clone(),
+            head: Some(commit.clone()),
+            branch: Some("main".into()),
+            kind: SnapshotKind::Before(Destructive::DeleteRef),
+            command: "git tag -d v1".into(),
+            saved: vec![Saved::Ref {
+                name: "refs/tags/v1".into(),
+                commit,
+            }],
+            files: false,
+        };
+        run_git(dir, &["tag", "-d", "v1"]);
+        let gone = "1234567890123456789012345678901234567890\n";
+        std::fs::write(dir.join(".git/refs/tags/gone"), gone).unwrap();
+        let failed = check_restore(&snap, &env).await.unwrap_err();
+        assert!(
+            failed.contains("refs/tags/gone") && failed.contains("for-each-ref"),
+            "{failed}"
+        );
+        std::fs::remove_file(dir.join(".git/refs/tags/gone")).unwrap();
+        let restore = check_restore(&snap, &env).await.unwrap();
+        restore.apply(&env).await.unwrap();
+        let back = std::process::Command::new("git")
+            .args(["rev-parse", "v1"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(back.status.success());
+    }
 
     #[test]
     fn a_restore_puts_back_local_refs_only() {

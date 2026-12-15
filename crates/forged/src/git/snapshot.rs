@@ -5,7 +5,7 @@
 //! command that may change the repository; [`super::restore`] puts one
 //! back.
 
-use super::refs::{Listed, list, stash_entries};
+use super::refs::Listed;
 use super::{SNAPSHOT_REFS, git, git_input};
 use forge_core::git::{RefAtRisk, RefName, Saved, SnapshotKind};
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
@@ -78,21 +78,20 @@ impl Snapshot {
     }
 }
 
-/// Save `refs` as they are now and, with `files`, the worktree, as the
-/// snapshot `name`.
+/// Save `saved`, the refs as they are now, and, with `files`, the
+/// worktree, as the snapshot `name` of the repository `repo`.
 pub async fn snapshot(
-    cwd: &Path,
+    repo: &Path,
     command: &str,
     kind: SnapshotKind,
-    refs: &[RefAtRisk],
+    saved: Vec<Saved>,
     name: &str,
     env: &[(String, String)],
     files: bool,
 ) -> Result<Snapshot, String> {
-    let repo = PathBuf::from(git(cwd, env, &["rev-parse", "--show-toplevel"]).await?);
+    let repo = repo.to_path_buf();
     let (head, branch) = head(&repo, env).await;
     let tree = tree(&repo, env, head.as_deref(), files, name).await?;
-    let saved = at_risk(&repo, env, refs, branch.as_deref()).await?;
     let parents: Vec<&str> = head
         .iter()
         .map(String::as_str)
@@ -221,7 +220,7 @@ pub(super) fn named<'a>(
             }
             RefAtRisk::Ref(name) => names.push(name.clone()),
             RefAtRisk::RefsUnder(prefix) => prefixes.push(prefix),
-            // The stash, by its entries: see `at_risk`.
+            // The stash: every entry is recorded (`state`).
             RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => {}
         }
     }
@@ -233,76 +232,46 @@ pub(super) fn named<'a>(
         .collect()
 }
 
-/// What the refs and stash entries `refs` names hold now ([`named`]),
-/// each ref under its listed name, as the commit it leads to, so a
-/// snapshot commit can have it as a parent. Refs that don't exist, lead to
-/// no commit or to an object that's gone are left out.
-async fn at_risk(
-    repo: &Path,
-    env: &[(String, String)],
-    refs: &[RefAtRisk],
-    branch: Option<&str>,
-) -> Result<Vec<Saved>, String> {
-    if refs.is_empty() {
-        return Ok(Vec::new());
-    }
-    let listed = list(repo, env).await?;
-    // Nothing is saved, so nothing changes, beside a ref that leads to an
-    // object that's gone.
-    if let Some(broken) = listed.iter().find(|r| r.broken) {
-        return Err(format!(
-            "`git for-each-ref` lists {}, which leads to an object that isn't in the repository",
-            broken.name
-        ));
-    }
-    let mut saved: Vec<Saved> = named(&listed, refs, branch)
-        .into_iter()
-        .filter_map(|r| {
-            Some(Saved::Ref {
-                name: r.name.clone(),
-                commit: r.commit.clone()?,
-            })
-        })
-        .collect();
-    if refs.contains(&RefAtRisk::AllStashes) {
-        let entries = stash_entries(repo, env, &listed).await?;
-        saved.extend(
-            entries
-                .into_iter()
-                .enumerate()
-                .map(|(stash, commit)| Saved::Stash { stash, commit }),
-        );
-    }
-    // `stash@{1}`, or `refs/stash@{1}` as a command may name it.
-    for r in refs {
-        let RefAtRisk::StashEntry(entry) = r else {
-            continue;
-        };
-        let stash = entry
-            .rsplit_once("@{")
-            .and_then(|(_, n)| n.strip_suffix('}')?.parse().ok());
-        let commit = format!("{entry}^{{commit}}");
-        if let Some(stash) = stash
-            && let Ok(commit) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await
-        {
-            saved.push(Saved::Stash { stash, commit });
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
-    saved.retain(|s| seen.insert(s.name()));
-    Ok(saved)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::refs::{list, stash_entries};
     use crate::git::safe_env;
+    use crate::git::state::Plan;
     use crate::git::tests::run_git;
     use forge_core::permissions::Hooks;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The refs `line`'s words name, as listed, each with its commit; and
+    /// whether they name the stash, whose entries are all recorded.
+    async fn named_by(
+        dir: &Path,
+        env: &[(String, String)],
+        line: &str,
+    ) -> (Vec<(String, Option<String>)>, bool) {
+        let argv: Vec<String> = line.split(' ').map(String::from).collect();
+        let cmd = forge_core::git::classify(&argv).unwrap();
+        let listed = list(dir, env).await.unwrap();
+        let (_, branch) = head(dir, env).await;
+        let found = named(&listed, &cmd.at_risk, branch.as_deref())
+            .into_iter()
+            .map(|r| (r.name.clone(), r.commit.clone()))
+            .collect();
+        let mut plan = Plan::default();
+        plan.add(line.into(), cmd.destructive.map(|d| (d, cmd.at_risk)));
+        (found, plan.names_stash())
+    }
+
+    fn rev(dir: &Path, name: &str) -> String {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", name])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
 
     #[tokio::test]
-    async fn a_snapshot_keeps_the_refs_the_command_would_lose() {
+    async fn a_command_names_the_refs_it_would_lose() {
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path();
         run_git(dir, &["init", "-q", "-b", "main"]);
@@ -318,85 +287,52 @@ mod tests {
         }
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let env = safe_env(dir, &env, Hooks::Off).await;
-        let saved = |line: &'static str| {
+        let names = |line: &'static str| {
             let env = env.clone();
             async move {
-                let argv: Vec<String> = line.split(' ').map(String::from).collect();
-                let cmd = forge_core::git::classify(&argv).unwrap();
-                let kind = SnapshotKind::Before(cmd.destructive.unwrap());
-                let name = line.replace([' ', '@', '{', '}', '/'], "-");
-                let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env, true)
-                    .await
-                    .unwrap();
-                snap.saved.iter().map(Saved::name).collect::<Vec<_>>()
+                let (found, _) = named_by(dir, &env, line).await;
+                found.into_iter().map(|(name, _)| name).collect::<Vec<_>>()
             }
         };
         assert_eq!(
-            saved("git branch -D topic gone").await,
+            names("git branch -D topic gone").await,
             ["refs/heads/topic"]
         );
-        assert_eq!(saved("git stash drop stash@{1}").await, ["stash@{1}"]);
-        assert_eq!(saved("git stash drop 1").await, ["stash@{1}"]);
-        assert_eq!(saved("git stash clear").await, ["stash@{0}", "stash@{1}"]);
+        for line in [
+            "git stash drop stash@{1}",
+            "git stash drop 1",
+            "git stash clear",
+        ] {
+            assert!(named_by(dir, &env, line).await.1, "{line}");
+        }
         assert_eq!(
-            saved("git push -f -o ci.skip origin main").await,
+            names("git push -f -o ci.skip origin main").await,
             ["refs/remotes/origin/main"]
         );
         assert_eq!(
-            saved("git push -fu").await,
+            names("git push -fu").await,
             ["refs/remotes/origin/main"],
             "the current branch's"
         );
+        let (tag, _) = named_by(dir, &env, "git tag -d v1 gone").await;
         assert_eq!(
-            saved("git tag -d v1 gone").await,
-            ["refs/tags/v1"],
+            tag,
+            [("refs/tags/v1".to_string(), Some(rev(dir, "v1^{commit}")))],
             "an annotated tag, as its commit"
         );
         assert_eq!(
-            saved("git update-ref -d refs/heads/topic").await,
+            names("git update-ref -d refs/heads/topic").await,
             ["refs/heads/topic"]
         );
         assert_eq!(
-            saved("git branch -M main topic").await,
+            names("git branch -M main topic").await,
             ["refs/heads/main", "refs/heads/topic"]
         );
     }
 
-    /// What a snapshot before `line` saves, or why it can't be saved.
-    async fn saved(
-        dir: &Path,
-        env: &[(String, String)],
-        line: &str,
-    ) -> Result<Vec<(String, String)>, String> {
-        // Not from the line: `refs/Stash` and `refs/STASH` would be one file.
-        static SAVED: AtomicUsize = AtomicUsize::new(0);
-        let argv: Vec<String> = line.split(' ').map(String::from).collect();
-        let cmd = forge_core::git::classify(&argv).unwrap();
-        let kind = SnapshotKind::Before(cmd.destructive.unwrap());
-        let name = format!("s{}", SAVED.fetch_add(1, Ordering::Relaxed));
-        let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, env, true).await?;
-        Ok(pairs(&snap.saved))
-    }
-
-    fn pairs(saved: &[Saved]) -> Vec<(String, String)> {
-        saved
-            .iter()
-            .map(|s| (s.name(), s.commit().to_string()))
-            .collect()
-    }
-
-    fn rev(dir: &Path, name: &str) -> String {
-        let out = std::process::Command::new("git")
-            .args(["rev-parse", name])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        String::from_utf8(out.stdout).unwrap().trim().to_string()
-    }
-
     /// A Mac's disk ignores case, but git compares the names of packed
     /// refs byte for byte: a ref is found among all of them, in any case,
-    /// and kept once under the name git lists.
+    /// under the name git lists.
     #[tokio::test]
     async fn a_ref_is_found_in_any_case_packed_or_loose() {
         let repo = tempfile::tempdir().unwrap();
@@ -413,67 +349,29 @@ mod tests {
         }
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let env = safe_env(dir, &env, Hooks::Off).await;
-        let v1 = vec![("refs/tags/v1".to_string(), rev(dir, "v1"))];
+        let v1 = vec![("refs/tags/v1".to_string(), Some(rev(dir, "v1")))];
         for line in [
             "git update-ref refs/TAGS/v1 main",
             "git update-ref -d refs/tags/V1",
             "git tag -d v1 V1",
         ] {
-            assert_eq!(saved(dir, &env, line).await.unwrap(), v1, "{line}");
+            assert_eq!(named_by(dir, &env, line).await.0, v1, "{line}");
         }
-        let stashes: Vec<(String, String)> = ["stash@{0}", "stash@{1}"]
-            .into_iter()
-            .map(|e| (e.to_string(), rev(dir, e)))
-            .collect();
         for line in [
             "git update-ref -d refs/Stash",
             "git update-ref -d refs/STASH",
         ] {
-            assert_eq!(saved(dir, &env, line).await.unwrap(), stashes, "{line}");
+            assert!(named_by(dir, &env, line).await.1, "{line}");
         }
         // A stash without its reflog still holds its newest entry.
+        let newest = rev(dir, "stash@{0}");
         std::fs::remove_file(dir.join(".git/logs/refs/stash")).unwrap();
-        assert_eq!(
-            saved(dir, &env, "git stash clear").await.unwrap(),
-            stashes[..1]
-        );
-    }
-
-    /// The stash's entries can't be found if git can't read its reflog
-    /// (`git log` refuses the config): the snapshot fails rather than keep
-    /// nothing. A ref that leads to an object that's gone is listed but
-    /// can't be kept, and doesn't stop the others being kept (the backstop
-    /// refuses a command that names it, see `state`). A command that puts
-    /// no ref at risk doesn't list them.
-    #[tokio::test]
-    async fn a_snapshot_fails_if_git_cant_list_what_it_would_save() {
-        let repo = tempfile::tempdir().unwrap();
-        let dir = repo.path();
-        run_git(dir, &["init", "-q", "-b", "main"]);
-        std::fs::write(dir.join("a.txt"), "one").unwrap();
-        run_git(dir, &["add", "."]);
-        run_git(dir, &["commit", "-qm", "one"]);
-        run_git(dir, &["tag", "v1"]);
-        std::fs::write(dir.join("a.txt"), "two").unwrap();
-        run_git(dir, &["stash", "-q"]);
-        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
-        let env = safe_env(dir, &env, Hooks::Off).await;
-        run_git(dir, &["config", "log.date", "nonsense"]);
-        let failed = saved(dir, &env, "git stash clear").await.unwrap_err();
-        assert!(failed.contains("unknown date format"), "{failed}");
-        run_git(dir, &["config", "--unset", "log.date"]);
-        let gone = "1234567890123456789012345678901234567890\n";
-        std::fs::write(dir.join(".git/refs/tags/gone"), gone).unwrap();
-        for line in ["git tag -d v1", "git tag -d gone v1", "git stash clear"] {
-            let failed = saved(dir, &env, line).await.unwrap_err();
-            assert!(failed.contains("for-each-ref"), "{line}: {failed}");
-            assert!(failed.contains("refs/tags/gone"), "{line}: {failed}");
-        }
-        assert_eq!(saved(dir, &env, "git reset --hard").await.unwrap(), []);
+        let listed = list(dir, &env).await.unwrap();
+        assert_eq!(stash_entries(dir, &env, &listed).await.unwrap(), [newest]);
     }
 
     #[tokio::test]
-    async fn a_snapshot_keeps_every_tag_a_fetch_could_move() {
+    async fn a_fetch_names_every_tag_it_could_move() {
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path();
         run_git(dir, &["init", "-q", "-b", "main"]);
@@ -496,18 +394,20 @@ mod tests {
         run_git(dir, &["branch", "topic"]);
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let env = safe_env(dir, &env, Hooks::Off).await;
-        for (prefix, name) in [("refs/tags/", "lower"), ("refs/TAGS/", "upper")] {
+        let listed = list(dir, &env).await.unwrap();
+        for prefix in ["refs/tags/", "refs/TAGS/"] {
             let refs = [RefAtRisk::RefsUnder(prefix.into())];
-            let kind = SnapshotKind::Before(forge_core::git::Destructive::DeleteRef);
-            let snap = snapshot(dir, "git fetch", kind, &refs, name, &env, false)
-                .await
-                .unwrap();
+            let found: Vec<(String, Option<String>)> = named(&listed, &refs, None)
+                .into_iter()
+                .map(|r| (r.name.clone(), r.commit.clone()))
+                .collect();
             assert_eq!(
-                pairs(&snap.saved),
+                found,
                 [
-                    ("refs/tags/v1".to_string(), v1.clone()),
-                    ("refs/tags/v2".to_string(), v2.clone()),
-                    ("refs/tags/v3".to_string(), v2.clone()),
+                    ("refs/tags/v1".to_string(), Some(v1.clone())),
+                    ("refs/tags/v2".to_string(), Some(v2.clone())),
+                    ("refs/tags/v3".to_string(), Some(v2.clone())),
+                    ("refs/tags/v4".to_string(), None),
                 ],
                 "{prefix}"
             );

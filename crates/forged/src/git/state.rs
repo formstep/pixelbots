@@ -53,7 +53,7 @@ impl Plan {
     }
 
     /// Whether a command names the stash.
-    fn names_stash(&self) -> bool {
+    pub(super) fn names_stash(&self) -> bool {
         let stash = RefName::from("refs/stash");
         self.at_risk.iter().any(|r| match r {
             RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => true,
@@ -123,10 +123,10 @@ impl Pending {
         let listed = list(&repo, env).await?;
         let mut notes = Vec::new();
         let named = named(&listed, &plan.at_risk, branch.as_deref());
-        // A destructive command waits until no ref is broken, as it did
-        // before snapshots were read from the repository; only a write
-        // that loses nothing by its words goes on with a note.
-        let destructive = !plan.kinds.is_empty();
+        // A command whose words put refs at risk waits until no ref is
+        // broken, as it did before snapshots were read from the
+        // repository; any other write goes on with a note.
+        let destructive = !plan.kinds.is_empty() && !plan.at_risk.is_empty();
         let refused = |r: &&Listed| r.broken && destructive && local(&r.name);
         if let Some(broken) = named
             .iter()
@@ -135,7 +135,7 @@ impl Pending {
             .or_else(|| listed.iter().find(refused))
         {
             return Err(format!(
-                "{} leads to an object that isn't in the repository",
+                "{} leads to an object that isn't in the repository (`git for-each-ref` lists it)",
                 broken.name
             ));
         }
@@ -546,6 +546,45 @@ mod tests {
         run_git(dir, &["add", "."]);
         run_git(dir, &["commit", "-qm", "one"]);
         repo
+    }
+
+    /// Get `line` ready as the runner does: its words' plan, then the
+    /// refs and stash recorded (or why they can't be).
+    async fn ready(dir: &Path, env: &[(String, String)], line: &str) -> Result<bool, String> {
+        let argv: Vec<String> = line.split(' ').map(String::from).collect();
+        let cmd = forge_core::git::classify(&argv).unwrap();
+        let mut plan = Plan::default();
+        plan.add(line.into(), cmd.destructive.map(|d| (d, cmd.at_risk)));
+        let name = line.replace([' ', '@', '{', '}', '/', '-'], "_");
+        let pending = Pending::before(dir, env, &plan, &name).await?;
+        Ok(pending.is_some())
+    }
+
+    /// The stash's entries can't be found if git can't read its reflog
+    /// (`git log` refuses the config), and a command whose words put refs
+    /// at risk doesn't run beside a ref that leads to an object that's
+    /// gone: nothing could be saved. A command that puts no ref at risk
+    /// runs.
+    #[tokio::test]
+    async fn a_snapshot_fails_if_git_cant_list_what_it_would_save() {
+        let repo = repo();
+        let dir = repo.path();
+        run_git(dir, &["tag", "v1"]);
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        run_git(dir, &["stash", "-q"]);
+        let env = env(dir).await;
+        run_git(dir, &["config", "log.date", "nonsense"]);
+        let failed = ready(dir, &env, "git stash clear").await.unwrap_err();
+        assert!(failed.contains("unknown date format"), "{failed}");
+        run_git(dir, &["config", "--unset", "log.date"]);
+        let gone = "1234567890123456789012345678901234567890\n";
+        std::fs::write(dir.join(".git/refs/tags/gone"), gone).unwrap();
+        for line in ["git tag -d v1", "git tag -d gone v1", "git stash clear"] {
+            let failed = ready(dir, &env, line).await.unwrap_err();
+            assert!(failed.contains("for-each-ref"), "{line}: {failed}");
+            assert!(failed.contains("refs/tags/gone"), "{line}: {failed}");
+        }
+        assert!(ready(dir, &env, "git reset --hard").await.unwrap());
     }
 
     /// Each command of a pipeline counts: a worktree is saved if any of
