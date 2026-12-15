@@ -189,7 +189,7 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
     let made = FakeTurn::call(
         "",
         "create_card",
-        &json!({ "title": " Flaky checkout test ",
+        &json!({ "title": format!(" Flaky with {secret} "),
             "description": format!("Fails one run in five with {secret}."),
             "labels": ["tests", "tests", secret], "priority": "high" }),
     );
@@ -209,7 +209,7 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
     assert_eq!(
         last_results(&d),
         [
-            "Made card #2 \"Flaky checkout test\" in Backlog of project `app`'s board.",
+            "Made card #2 \"Flaky with [redacted]\" in Backlog of project `app`'s board.",
             "Commented on card #1."
         ]
     );
@@ -231,7 +231,13 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
             vec!["tests".into(), "[redacted]".into()]
         )
     );
-    assert_eq!(new.description, "Fails one run in five with [redacted].");
+    assert_eq!(
+        (new.title.as_str(), new.description.as_str()),
+        (
+            "Flaky with [redacted]",
+            "Fails one run in five with [redacted]."
+        )
+    );
     assert_eq!(
         comments(&client, 1).await,
         [(developer(), "Seen it fail twice.".into(), Trust::Bot)]
