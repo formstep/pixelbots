@@ -321,6 +321,11 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
              their hooks could run commands Forge doesn't see",
         ),
         (
+            "FORGE_FAKE_PLUGIN",
+            "unlisted",
+            "Claude Code didn't say which plugins it loaded, so Forge stopped it",
+        ),
+        (
             "FORGE_FAKE_NO_INIT",
             "1",
             "Claude Code called a tool before saying what it has",

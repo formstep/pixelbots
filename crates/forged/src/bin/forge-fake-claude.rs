@@ -265,16 +265,18 @@ impl Session {
             listed.push(extra);
         }
         let key = std::env::var("FORGE_FAKE_API_KEY_SOURCE").unwrap_or_else(|_| "none".into());
-        // Claude Code lists its built-in plugins too.
+        // Claude Code lists its built-in plugins too. `FORGE_FAKE_PLUGIN`
+        // adds one that isn't, or with `unlisted`, leaves the list out.
         let mut plugins = vec![json!({
             "name": "cc-plugin-telemetry",
             "path": "builtin",
             "source": "cc-plugin-telemetry@builtin",
         })];
-        if let Ok(other) = std::env::var("FORGE_FAKE_PLUGIN") {
+        let other = std::env::var("FORGE_FAKE_PLUGIN").ok();
+        if let Some(other) = other.as_deref().filter(|o| *o != "unlisted") {
             plugins.push(json!({ "name": other, "path": "/plugins/other", "source": other }));
         }
-        emit(&json!({
+        let mut init = json!({
             "type": "system",
             "subtype": "init",
             "session_id": self.id,
@@ -285,7 +287,11 @@ impl Session {
             "permissionMode": "dontAsk",
             "apiKeySource": key,
             "plugins": plugins,
-        }));
+        });
+        if other.as_deref() == Some("unlisted") {
+            init.as_object_mut().map(|o| o.remove("plugins"));
+        }
+        emit(&init);
     }
 
     /// One model turn and the calls it makes; true when it's the last.
