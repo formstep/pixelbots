@@ -151,7 +151,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
-  (0bf4325..dc7bafa): `channel.create` appends a channel to `channels.toml` (refusals each
+  (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
   tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
   the message that asked it), and `/` shows the palette from the one command table Enter runs
   from. Visibility itself (shell output hidden until `s` shares it) was there from M1.
@@ -448,7 +448,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   hand edit asks once, `/new-channel` must refuse while the file has a held change (or it
   would launder it), and a factory upgraded from now asks once about its `channels.toml`
   unless it's committed.
-- **Spec sentences added with custom channels** (0bf4325..dc7bafa); accept or reword: who is
+- **Spec sentences added with custom channels** (8641ecd..1da7fc8); accept or reword: who is
   in a channel and that a bot asked in a channel it isn't in reads only that message (§6.2);
   what `/new-channel` refuses and that it writes `channels.toml` uncommitted (§6.1); the
   palette lists only commands this version runs (§6.4). Protocol, additive: `channel.create`
