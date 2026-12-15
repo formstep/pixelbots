@@ -10,7 +10,12 @@
 //! written, so no caller can put a card in Ready for a bot.
 //!
 //! Which cards a change starts is read here too ([`starting`]); starting
-//! them is the daemon's.
+//! them is the daemon's. Reading every board at once (a [`search`], the
+//! [`counts`]) is in `boards`.
+
+mod boards;
+
+pub use boards::{Count, Scope, counts, search};
 
 use crate::{Result, StoreError, Tx, counters, runs, unknown};
 use forge_core::Slug;

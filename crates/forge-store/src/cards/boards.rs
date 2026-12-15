@@ -1,0 +1,277 @@
+//! Every board at once (spec §10.1): the cards whose words match a search,
+//! and how many cards each board holds in each column.
+//!
+//! One card, and changing it, is the parent module's; which projects have
+//! a board is the daemon's to say, since it knows which are linked.
+
+use super::{COLUMNS, Card, from_row};
+use crate::{Result, unknown};
+use forge_core::board::Column;
+use rusqlite::{Connection, Statement, params};
+
+/// The boards a search looks through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope<'a> {
+    /// The factory's own and every project's.
+    Every,
+    /// One project's.
+    Project(&'a str),
+}
+
+/// How many cards a board holds in one column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Count {
+    /// The project's id; `None` for the factory's own board.
+    pub project: Option<String>,
+    pub column: Column,
+    pub cards: i64,
+}
+
+/// The cards whose title, description, a label or one of whose comments
+/// contains `text`, newest (the highest number) first, at most `limit`.
+///
+/// Case is ignored, in any script: both sides are lowercased. Every
+/// character is itself (`%`, `_` and `\` too), and a label is matched on
+/// its own, never as part of the list the card keeps. An empty `text` is
+/// in every card; refusing it is the caller's.
+pub fn search(conn: &Connection, text: &str, scope: Scope<'_>, limit: usize) -> Result<Vec<Card>> {
+    let needle = text.to_lowercase();
+    let project = match scope {
+        Scope::Every => None,
+        Scope::Project(id) => Some(id),
+    };
+    let mut cards = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM cards WHERE ?1 IS NULL OR project = ?1 ORDER BY number DESC"
+    ))?;
+    let mut comments = conn.prepare("SELECT body FROM card_comments WHERE card = ?1")?;
+    let mut found = Vec::new();
+    for card in cards.query_map(params![project], from_row)? {
+        if found.len() >= limit {
+            break;
+        }
+        let card = card?;
+        if mentions(&card, &needle) || commented(&mut comments, card.number, &needle)? {
+            found.push(card);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether `text` contains `needle`, which is lowercase already.
+fn contains(text: &str, needle: &str) -> bool {
+    text.to_lowercase().contains(needle)
+}
+
+fn mentions(card: &Card, needle: &str) -> bool {
+    [&card.title, &card.description]
+        .into_iter()
+        .chain(&card.labels)
+        .any(|text| contains(text, needle))
+}
+
+fn commented(comments: &mut Statement<'_>, card: i64, needle: &str) -> Result<bool> {
+    let mut rows = comments.query([card])?;
+    while let Some(row) = rows.next()? {
+        let body: String = row.get(0)?;
+        if contains(&body, needle) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// How many cards each board holds in each column that has any, the
+/// factory's own board first, then project by project.
+pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
+    let mut stmt = conn.prepare(
+        "SELECT project, column_key, COUNT(*) FROM cards
+         GROUP BY project, column_key ORDER BY project, column_key",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let column: String = r.get(1)?;
+        Ok(Count {
+            project: r.get(0)?,
+            column: Column::parse(&column).ok_or_else(|| unknown("column", &column))?,
+            cards: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Tx;
+    use crate::cards::{NewCard, comment, create};
+    use crate::testing::store;
+    use forge_core::board::{Priority, Who};
+    use forge_core::chat::Trust;
+
+    /// A card in the backlog of `project`'s board.
+    fn card<'a>(project: Option<&'a str>, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
+        NewCard {
+            project,
+            column: Column::Backlog,
+            title,
+            description: "",
+            priority: Priority::Normal,
+            labels,
+            assignee: None,
+            due: None,
+            blocked_by: &[],
+        }
+    }
+
+    fn make(tx: &mut Tx<'_>, new: &NewCard<'_>) -> Result<i64> {
+        Ok(create(tx, new, &Who::You)?.number)
+    }
+
+    /// The numbers of the cards a search finds.
+    fn found(conn: &Connection, text: &str, scope: Scope<'_>, limit: usize) -> Vec<i64> {
+        search(conn, text, scope, limit)
+            .unwrap()
+            .iter()
+            .map(|c| c.number)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_search_finds_a_title_a_description_a_label_or_a_comment_in_any_case() {
+        let (_dir, store) = store().await;
+        let (seen, _) = store
+            .write(1, |tx| {
+                let labels = ["export".to_string(), "Charlie-team".to_string()];
+                let title = make(tx, &card(Some("shop"), "Rotate the ALPHA keys", &[]))?;
+                let described = NewCard {
+                    description: "Bravo customers want it",
+                    ..card(Some("shop"), "Orders as a file", &[])
+                };
+                let described = make(tx, &described)?;
+                let labelled = make(tx, &card(Some("shop"), "Audit cookies", &labels))?;
+                let commented = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
+                comment(
+                    tx,
+                    commented,
+                    &Who::You,
+                    "It fails on Delta days",
+                    Trust::You,
+                )?;
+                let accented = make(tx, &card(None, "Straße über die Brücke", &[]))?;
+                let c = tx.conn();
+                let seen = [
+                    (found(c, "alpha", Scope::Every, 50), vec![title]),
+                    (found(c, "BRAVO", Scope::Every, 50), vec![described]),
+                    (found(c, "charlie", Scope::Every, 50), vec![labelled]),
+                    (found(c, "delta DAYS", Scope::Every, 50), vec![commented]),
+                    (found(c, "ÜBER", Scope::Every, 50), vec![accented]),
+                    // The labels are kept as one list; only a label matches.
+                    (found(c, "\",\"", Scope::Every, 50), vec![]),
+                    (found(c, "nowhere", Scope::Every, 50), vec![]),
+                ];
+                Ok(seen)
+            })
+            .await
+            .unwrap();
+        for (i, (found, expected)) in seen.into_iter().enumerate() {
+            assert_eq!(found, expected, "search {i}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_search_takes_percent_underscore_and_backslash_as_themselves() {
+        let (_dir, store) = store().await;
+        let (seen, _) = store
+            .write(1, |tx| {
+                let mut numbers = Vec::new();
+                for title in [
+                    "50% off",
+                    "5000 off",
+                    "snake_case",
+                    "snakeXcase",
+                    r"C:\temp",
+                ] {
+                    numbers.push(make(tx, &card(None, title, &[]))?);
+                }
+                let c = tx.conn();
+                let seen: Vec<Vec<i64>> = ["50%", "e_c", r"\", "%", "_"]
+                    .into_iter()
+                    .map(|text| found(c, text, Scope::Every, 50))
+                    .collect();
+                Ok((numbers, seen))
+            })
+            .await
+            .unwrap();
+        let (n, seen) = seen;
+        assert_eq!(
+            seen,
+            [vec![n[0]], vec![n[2]], vec![n[4]], vec![n[0]], vec![n[2]]]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_search_looks_at_one_project_or_every_board_newest_first_up_to_its_limit() {
+        let (_dir, store) = store().await;
+        let ((numbers, seen), _) = store
+            .write(1, |tx| {
+                let mut numbers = Vec::new();
+                for project in [None, Some("shop"), Some("admin"), Some("shop"), None] {
+                    numbers.push(make(tx, &card(project, "Export as CSV", &[]))?);
+                }
+                make(tx, &card(Some("shop"), "Something else", &[]))?;
+                let c = tx.conn();
+                let seen = [
+                    found(c, "csv", Scope::Every, 50),
+                    found(c, "csv", Scope::Project("shop"), 50),
+                    found(c, "csv", Scope::Project("nowhere"), 50),
+                    found(c, "csv", Scope::Every, 2),
+                    found(c, "csv", Scope::Project("shop"), 1),
+                ];
+                Ok((numbers, seen))
+            })
+            .await
+            .unwrap();
+        let n = |i: usize| numbers[i];
+        assert_eq!(
+            seen,
+            [
+                vec![n(4), n(3), n(2), n(1), n(0)],
+                vec![n(3), n(1)],
+                vec![],
+                vec![n(4), n(3)],
+                vec![n(3)],
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_board_counts_its_cards_by_column() {
+        let (_dir, store) = store().await;
+        let (counted, _) = store
+            .write(1, |tx| {
+                make(tx, &card(None, "Ours", &[]))?;
+                for column in [Column::Backlog, Column::Done, Column::Done] {
+                    let new = NewCard {
+                        column,
+                        ..card(Some("shop"), "Theirs", &[])
+                    };
+                    make(tx, &new)?;
+                }
+                counts(tx.conn())
+            })
+            .await
+            .unwrap();
+        let count = |project: Option<&str>, column, cards| Count {
+            project: project.map(String::from),
+            column,
+            cards,
+        };
+        assert_eq!(
+            counted,
+            [
+                count(None, Column::Backlog, 1),
+                count(Some("shop"), Column::Backlog, 1),
+                count(Some("shop"), Column::Done, 2),
+            ]
+        );
+    }
+}
