@@ -47,13 +47,17 @@ NAMED = {
     "brightbrown": "#f0d197", "brightblue": "#86c3f5", "brightmagenta": "#d99ee8",
     "brightcyan": "#7fd0db", "brightwhite": "#ffffff",
 }
+# How much taller a 20px line is than the font's own box characters (1.32em of 13px).
+STRETCH = 1.17
 PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 body{{margin:0;background:{bg}}}
-pre{{margin:0;font:13px/20px 'JetBrains Mono',Menlo,monospace;color:{fg};background:{bg}}}
+pre{{margin:0;font:13px/20px 'JetBrains Mono',Menlo,monospace;color:{fg};background:{bg};
+font-variant-ligatures:none}}
 pre div{{height:20px;white-space:pre;overflow:hidden}}
 pre span{{display:inline-block;height:20px;vertical-align:top}}
+pre span.box{{transform:scaleY({stretch})}}
 </style></head><body><pre>{rows}</pre></body></html>
 """
 
@@ -81,10 +85,10 @@ def write_html(screen: "pyte.Screen", path: str) -> None:
                 fg, bg = bg, fg
             look = (fg, bg, cell.bold, cell.underscore)
             text = cell.data or " "
-            # A terminal joins vertical rules from row to row; a font on a
-            # taller line doesn't, so the rule is drawn as a line instead.
-            if text == "│":
-                look = look + ("rule",)
+            # A terminal draws box characters to fill the cell, so rules join
+            # from row to row; a font on a taller line needs stretching.
+            if "\u2500" <= text <= "\u257f":
+                look = look + ("box",)
             if spans and spans[-1][0] == look:
                 spans[-1] = (look, spans[-1][1] + text)
             else:
@@ -97,15 +101,11 @@ def write_html(screen: "pyte.Screen", path: str) -> None:
                 style += ";font-weight:600"
             if underline:
                 style += ";text-decoration:underline"
-            if len(look) > 4:
-                style = (
-                    f"color:transparent;background:linear-gradient(to right,{bg} calc(50% - 0.5px),"
-                    f"{fg} calc(50% - 0.5px),{fg} calc(50% + 0.5px),{bg} calc(50% + 0.5px))"
-                )
-            cells.append(f'<span style="{style}">{html.escape(text)}</span>')
+            box = ' class="box"' if len(look) > 4 else ""
+            cells.append(f'<span{box} style="{style}">{html.escape(text)}</span>')
         rows.append("<div>" + "".join(cells) + "</div>")
     with open(path, "w", encoding="utf-8") as page:
-        page.write(PAGE.format(fg=term_fg, bg=term_bg, rows="".join(rows)))
+        page.write(PAGE.format(fg=term_fg, bg=term_bg, stretch=STRETCH, rows="".join(rows)))
 
 
 def main() -> None:

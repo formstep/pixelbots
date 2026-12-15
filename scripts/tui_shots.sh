@@ -85,7 +85,7 @@ if [ -x "$chrome" ]; then
   for page in "$out"/*.html; do
     case $page in
       *-90x26.html) size=702,520 ;;
-      *) size=1280,800 ;;
+      *) size=1279,800 ;;
     esac
     "$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$work/chrome" \
       --force-device-scale-factor=2 --window-size="$size" \
