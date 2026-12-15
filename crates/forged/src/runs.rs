@@ -295,7 +295,7 @@ async fn prepare(
             ))
         })
         .await?;
-    let budget = budgets::of_run(run, &loaded.factory, bot);
+    let budget = budgets::of_run(run, &loaded.factory, bot)?;
     Ok(Ok(Agent {
         daemon: Arc::clone(daemon),
         host: Arc::clone(host),

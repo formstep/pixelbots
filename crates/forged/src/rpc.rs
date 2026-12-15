@@ -206,22 +206,6 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
     }
 }
 
-fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::ApprovalKind {
-    use forge_core::approval::ApprovalKind as D;
-    use forge_proto::ApprovalKind as W;
-    match k {
-        D::RunStart => W::RunStart,
-        D::Permission => W::Permission,
-        D::Gate => W::Gate,
-        D::Interrupted => W::Interrupted,
-        D::Proposal => W::Proposal,
-        D::Trust => W::Trust,
-        D::Reconnect => W::Reconnect,
-        D::Escalation => W::Escalation,
-        D::Budget => W::Budget,
-    }
-}
-
 fn approval_status(s: forge_core::approval::ApprovalStatus) -> forge_proto::ApprovalStatus {
     use forge_core::approval::ApprovalStatus as D;
     use forge_proto::ApprovalStatus as W;
@@ -231,6 +215,60 @@ fn approval_status(s: forge_core::approval::ApprovalStatus) -> forge_proto::Appr
         D::Rejected => W::Rejected,
         D::Expired => W::Expired,
         D::Superseded => W::Superseded,
+    }
+}
+
+fn grant_scope(s: forge_proto::GrantScope) -> forge_core::approval::GrantScope {
+    use forge_core::approval::GrantScope as D;
+    use forge_proto::GrantScope as W;
+    match s {
+        W::Once => D::Once,
+        W::Run => D::Run,
+        W::Mac => D::Mac,
+        W::Team => D::Team,
+        W::Deny => D::Deny,
+    }
+}
+
+fn grant_scope_info(s: forge_core::approval::GrantScope) -> forge_proto::GrantScope {
+    use forge_core::approval::GrantScope as D;
+    use forge_proto::GrantScope as W;
+    match s {
+        D::Once => W::Once,
+        D::Run => W::Run,
+        D::Mac => W::Mac,
+        D::Team => W::Team,
+        D::Deny => W::Deny,
+    }
+}
+
+fn file_op(op: forge_core::run::FileOp) -> forge_proto::FileOp {
+    use forge_core::run::FileOp as D;
+    use forge_proto::FileOp as W;
+    match op {
+        D::Read => W::Read,
+        D::Write => W::Write,
+        D::Delete => W::Delete,
+    }
+}
+
+fn budget(b: forge_core::budget::Exhausted) -> forge_proto::Budget {
+    use forge_core::budget::Exhausted as D;
+    use forge_proto::Budget as W;
+    match b {
+        D::Tokens => W::Tokens,
+        D::ToolCalls => W::ToolCalls,
+        D::WallTime => W::WallTime,
+    }
+}
+
+fn trust_change(c: forge_core::approval::TrustChange) -> forge_proto::TrustChange {
+    use forge_core::approval::TrustChange as D;
+    use forge_proto::TrustChange as W;
+    match c {
+        D::Changed => W::Changed,
+        D::New => W::New,
+        D::Deleted => W::Deleted,
     }
 }
 

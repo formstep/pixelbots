@@ -3,7 +3,8 @@
 //! one.
 
 use crate::harness::{
-    Daemon, bot_toml, command, events, last_results, next_ask, post, resolve, run_to_end,
+    Daemon, bot_toml, command, events, last_results, next_ask, permission, post, resolve,
+    run_to_end,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, GrantScope, code, method};
@@ -99,8 +100,8 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
         .await
         .unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].permission, shown.permission, "listed as shown");
-    let ask = shown.permission.unwrap();
+    assert_eq!(listed[0].ask, shown.ask, "listed as shown");
+    let ask = permission(&shown);
     assert_eq!(
         ask.command.as_deref(),
         Some("curl -H [redacted] -u admin:[redacted] https://example.com")

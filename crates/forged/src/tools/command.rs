@@ -54,24 +54,7 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
     let decision = rules.decide_command(line);
     let check = match decision.verdict {
         Verdict::Allow => Check::Allow,
-        Verdict::Deny => {
-            let seg = decision
-                .segments
-                .iter()
-                .find(|s| s.verdict == Verdict::Deny);
-            Check::Deny(seg.map_or_else(
-                || "This command is never allowed for this bot; nothing was run.".into(),
-                |seg| match &seg.refused {
-                    Some(why) => format!("{why}; nothing was run."),
-                    None => format!(
-                        "`{}` is never allowed for this bot (rule `{}` in {}); nothing was run.",
-                        seg.argv.join(" "),
-                        seg.rule.as_deref().unwrap_or("never"),
-                        seg.source.map_or("its rules", RuleSource::place)
-                    ),
-                },
-            ))
-        }
+        Verdict::Deny => Check::Deny(format!("{}; nothing was run.", refusal(&decision))),
         Verdict::Ask => Check::Ask(
             decision
                 .segments
@@ -82,6 +65,27 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
         ),
     };
     (check, decision)
+}
+
+/// Why a refused line is refused, for whoever is told: which command and
+/// which rule.
+pub fn refusal(decision: &CommandDecision) -> String {
+    let seg = decision
+        .segments
+        .iter()
+        .find(|s| s.verdict == Verdict::Deny);
+    seg.map_or_else(
+        || "This command is never allowed for this bot".into(),
+        |seg| match &seg.refused {
+            Some(why) => why.clone(),
+            None => format!(
+                "`{}` is never allowed for this bot (rule `{}` in {})",
+                seg.argv.join(" "),
+                seg.rule.as_deref().unwrap_or("never"),
+                seg.source.map_or("its rules", RuleSource::place)
+            ),
+        },
+    )
 }
 
 /// What a command needs besides its line.

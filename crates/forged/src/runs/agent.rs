@@ -20,14 +20,14 @@ use crate::redaction;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
-use forge_core::approval::{ApprovalKind, ApprovalStatus};
+use forge_core::approval::{ApprovalStatus, Ask, PermissionAsk};
 use forge_core::budget::{Next, RunBudget};
 use forge_core::config::Bot;
 use forge_core::permissions::{RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
-use forge_proto::{PermissionAsk, RunDelta};
+use forge_proto::RunDelta;
 use forge_store::file_changes::{self, NewFileChange};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::{self, Run};
@@ -389,14 +389,9 @@ impl Agent {
         let approved = approval
             .as_ref()
             .filter(|a| a.status == ApprovalStatus::Approved);
-        let edit = match approved.and_then(|a| a.resolution.as_deref()) {
-            Some(json) => {
-                serde_json::from_str::<asks::Resolution>(json)
-                    .map_err(|e| StoreError::Conflict(format!("a stored answer is bad: {e}")))?
-                    .command
-            }
-            None => None,
-        };
+        let edit = approved
+            .and_then(|a| a.resolution.as_ref())
+            .and_then(|r| r.command.clone());
         Ok(match (call, edit) {
             (Call::RunCommand(mut a), Some(edited)) => {
                 a.command = edited;
@@ -455,7 +450,7 @@ impl Agent {
             tool: call.tool().name().to_string(),
             command: line.map(ToString::to_string),
             asking: asking.to_vec(),
-            file_op: file_op.map(|op| op.as_str().to_string()),
+            file_op,
             path: file_op.map(|_| decided.target.clone()),
             cwd: decided.prepared.as_ref().map_or_else(
                 || {
@@ -473,8 +468,7 @@ impl Agent {
             rules: kept,
             only_once,
         };
-        let payload = serde_json::to_string(&ask)
-            .map_err(|e| StoreError::Conflict(format!("the ask can't be stored: {e}")))?;
+        let stored = Ask::Permission(ask.clone());
         decision.outcome = "ask".into();
         let (run_id, bot, channel, key) = (
             self.run.id.clone(),
@@ -490,12 +484,11 @@ impl Agent {
                 let approval = approvals::ask(
                     tx,
                     approvals::NewApproval {
-                        kind: ApprovalKind::Permission,
+                        ask: &stored,
                         run_id: Some(&run_id),
                         call_key: Some(&key),
                         requested_by: &bot,
                         channel: Some(&channel),
-                        payload: &payload,
                     },
                 )?;
                 decision.approval_id = Some(approval.id);

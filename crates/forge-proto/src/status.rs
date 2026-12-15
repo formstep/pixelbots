@@ -49,6 +49,13 @@ wire_enum!(
     }
 );
 
+impl GrantScope {
+    /// Whether the answer keeps a rule beyond this one call.
+    pub fn keeps(self) -> bool {
+        matches!(self, Self::Run | Self::Mac | Self::Team)
+    }
+}
+
 impl RunStatus {
     /// Queued, running or waiting: the run is still going.
     pub fn is_active(self) -> bool {
@@ -157,6 +164,33 @@ wire_enum!(
     }
 );
 
+wire_enum!(
+    /// What a file tool does.
+    FileOp {
+        Read => "read",
+        Write => "write",
+        Delete => "delete",
+    }
+);
+
+wire_enum!(
+    /// Which of a run's budgets ran out (spec §7.3).
+    Budget {
+        Tokens => "tokens",
+        ToolCalls => "tool_calls",
+        WallTime => "wall_time",
+    }
+);
+
+wire_enum!(
+    /// How a factory file changed outside Forge (spec §8.6).
+    TrustChange {
+        Changed => "changed",
+        New => "new",
+        Deleted => "deleted",
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +259,15 @@ mod tests {
             wire_strings(GrantScope::ALL),
             ["once", "run", "mac", "team", "deny"]
         );
+        assert_eq!(wire_strings(FileOp::ALL), ["read", "write", "delete"]);
+        assert_eq!(
+            wire_strings(Budget::ALL),
+            ["tokens", "tool_calls", "wall_time"]
+        );
+        assert_eq!(
+            wire_strings(TrustChange::ALL),
+            ["changed", "new", "deleted"]
+        );
     }
 
     /// Every wire type refuses unknown words and the wrong case.
@@ -249,6 +292,9 @@ mod tests {
         refuses::<ApprovalKind>("permission");
         refuses::<ApprovalStatus>("pending");
         refuses::<GrantScope>("once");
+        refuses::<FileOp>("delete");
+        refuses::<Budget>("tool_calls");
+        refuses::<TrustChange>("deleted");
     }
 
     #[test]

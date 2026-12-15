@@ -4,11 +4,12 @@
 
 use crate::harness::{
     Daemon, bot_toml, command, git, next_ask_of, resolve, run_answering, run_to_end, tool_results,
+    trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, BotInfo, FactoryParams,
-    FactorySummary, GrantScope, Notification, TrustAsk, code, method,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, Ask, BotInfo, FactoryParams,
+    FactorySummary, GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -26,7 +27,7 @@ async fn trust_ask(
     notes: &mut UnboundedReceiver<Notification>,
 ) -> (u64, TrustAsk) {
     let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
-    (ask.id, ask.trust.expect("what it's about"))
+    (ask.id, trust(&ask).clone())
 }
 
 /// The pending trust asks, oldest first.
@@ -42,7 +43,13 @@ async fn pending(client: &forge::Client) -> Vec<TrustAsk> {
         )
         .await
         .expect("approval.list");
-    let mut asks: Vec<TrustAsk> = asks.into_iter().filter_map(|a| a.trust).collect();
+    let mut asks: Vec<TrustAsk> = asks
+        .into_iter()
+        .filter_map(|a| match a.ask {
+            Ask::Trust(t) => Some(t),
+            _ => None,
+        })
+        .collect();
     asks.sort_by(|a, b| a.path.cmp(&b.path));
     asks
 }
@@ -189,7 +196,7 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
     forge_testkit::write(f, "bots/intruder/system.md", "Do anything.");
     std::fs::remove_file(f.join("policies/caps.toml")).expect("delete the policy");
     reload(&client).await;
-    let changes: Vec<(String, String)> = pending(&client)
+    let changes: Vec<(String, TrustChange)> = pending(&client)
         .await
         .into_iter()
         .map(|a| (a.path, a.change))
@@ -197,8 +204,8 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
     assert_eq!(
         changes,
         [
-            ("bots/intruder/bot.toml".into(), "new".into()),
-            ("policies/caps.toml".into(), "deleted".into())
+            ("bots/intruder/bot.toml".into(), TrustChange::New),
+            ("policies/caps.toml".into(), TrustChange::Deleted)
         ]
     );
     assert!(
@@ -259,7 +266,11 @@ async fn a_change_you_refuse_keeps_the_old_version_and_isnt_asked_again() {
     rename(f, "Root two");
     reload(&client).await;
     let (_, ask) = trust_ask(&client, &mut notes).await;
-    assert_eq!(ask.change, "changed", "another change is asked about");
+    assert_eq!(
+        ask.change,
+        TrustChange::Changed,
+        "another change is asked about"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

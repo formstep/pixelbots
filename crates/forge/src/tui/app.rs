@@ -292,7 +292,14 @@ impl App {
                 self.asks = asks
                     .into_iter()
                     // The kinds answered in place so far.
-                    .filter(|a| a.permission.is_some() || a.budget.is_some() || a.trust.is_some())
+                    .filter(|a| {
+                        matches!(
+                            a.ask,
+                            forge_proto::Ask::Permission(_)
+                                | forge_proto::Ask::Budget(_)
+                                | forge_proto::Ask::Trust(_)
+                        )
+                    })
                     .collect();
                 let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
                 self.later.retain(|id| open.contains(id));

@@ -1,8 +1,8 @@
 //! Method names, their params and results, and notifications.
 
 use crate::status::{
-    ApprovalKind, ApprovalStatus, BotStatus, CheckStatus, FactoryState, GrantScope, RunStatus,
-    StepKind, StepStatus, WaitReason,
+    ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
+    RunStatus, StepKind, StepStatus, TrustChange, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -450,7 +450,6 @@ pub struct RunDelta {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApprovalInfo {
     pub id: u64,
-    pub kind: ApprovalKind,
     pub status: ApprovalStatus,
     /// The run that waits for it, as in `run #152`.
     #[serde(default)]
@@ -460,29 +459,58 @@ pub struct ApprovalInfo {
     /// Where it was asked.
     #[serde(default)]
     pub channel: Option<String>,
-    /// What a permission ask is for.
-    #[serde(default)]
-    pub permission: Option<PermissionAsk>,
-    /// Which budget a budget ask is about. Answered `once` to continue with
-    /// one more allotment, or `deny` to stop the run.
-    #[serde(default)]
-    pub budget: Option<BudgetAsk>,
-    /// Which factory file a trust ask is about. Answered `once` to apply
-    /// the change, or `deny` to keep the version in force.
-    #[serde(default)]
-    pub trust: Option<TrustAsk>,
+    /// What is asked.
+    pub ask: Ask,
     /// The answer given, once answered.
     #[serde(default)]
     pub answer: Option<GrantScope>,
     pub created_at_ms: i64,
 }
 
+/// What an approval asks, tagged with its kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Ask {
+    /// A call the bot's rules don't allow: answered with any grant scope.
+    Permission(PermissionAsk),
+    /// A budget reached: `once` continues with one more allotment, `deny`
+    /// stops the run.
+    Budget(BudgetAsk),
+    /// A factory file changed: `once` applies the change, `deny` keeps the
+    /// version in force.
+    Trust(TrustAsk),
+    /// Rules proposed for the team.
+    Proposal(ProposalAsk),
+}
+
+impl Ask {
+    pub fn kind(&self) -> ApprovalKind {
+        match self {
+            Self::Permission(_) => ApprovalKind::Permission,
+            Self::Budget(_) => ApprovalKind::Budget,
+            Self::Trust(_) => ApprovalKind::Trust,
+            Self::Proposal(_) => ApprovalKind::Proposal,
+        }
+    }
+}
+
+/// Rules an `always for the team` answer proposes for a bot's `bot.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalAsk {
+    pub bot: String,
+    /// The file the rules go in, from the factory folder.
+    pub file: String,
+    pub rules: Vec<String>,
+    /// The permission ask whose answer proposed them.
+    pub from_approval: u64,
+}
+
 /// A run that reached one of its budgets (spec §7.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BudgetAsk {
-    /// `tokens`, `tool_calls` or `wall_time`.
-    pub budget: String,
+    pub budget: Budget,
     /// What it reached, e.g. "its tool-call budget (150 calls)".
     pub reached: String,
     /// What continuing grants, e.g. "150 more tool calls".
@@ -496,8 +524,7 @@ pub struct BudgetAsk {
 pub struct TrustAsk {
     /// The file, from the factory folder: `bots/developer/bot.toml`.
     pub path: String,
-    /// `changed`, `new` or `deleted`.
-    pub change: String,
+    pub change: TrustChange,
     /// The SHA-256 of the version asked about (`deleted` for a deletion):
     /// only that version is applied.
     pub sha256: String,
@@ -516,9 +543,9 @@ pub struct PermissionAsk {
     /// The commands in it that aren't allowed yet.
     #[serde(default)]
     pub asking: Vec<String>,
-    /// For a file tool: the action (`read`, `write`, `delete`) and the path.
+    /// For a file tool: the action and the path.
     #[serde(default)]
-    pub file_op: Option<String>,
+    pub file_op: Option<FileOp>,
     #[serde(default)]
     pub path: Option<String>,
     /// The folder it would run in.
@@ -533,6 +560,13 @@ pub struct PermissionAsk {
     /// Why only once or deny can be answered, when that's so.
     #[serde(default)]
     pub only_once: Option<String>,
+}
+
+impl PermissionAsk {
+    /// Whether an answer that keeps a rule (run, Mac, team) can be given.
+    pub fn keepable(&self) -> bool {
+        self.only_once.is_none() && !self.rules.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -653,6 +687,33 @@ mod tests {
         ] {
             serde_json::from_value::<ApprovalResolveParams>(bad.clone())
                 .expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn an_ask_carries_its_kind_and_only_its_own_fields() {
+        let trust = json!({
+            "kind": "trust",
+            "path": "bots/developer/bot.toml",
+            "change": "new",
+            "sha256": "ab"
+        });
+        let ask: Ask = serde_json::from_value(trust.clone()).unwrap();
+        assert_eq!(ask.kind(), ApprovalKind::Trust);
+        assert_eq!(serde_json::to_value(&ask).unwrap(), trust, "round trip");
+        let budget =
+            json!({ "kind": "budget", "budget": "tool_calls", "reached": "r", "more": "m" });
+        let ask: Ask = serde_json::from_value(budget).unwrap();
+        assert_eq!(ask.kind(), ApprovalKind::Budget);
+        for bad in [
+            json!({ "kind": "gate", "path": "x" }),
+            json!({ "path": "x", "change": "new", "sha256": "ab" }),
+            json!({ "kind": "trust", "path": "x", "change": "moved", "sha256": "ab" }),
+            json!({ "kind": "trust", "path": "x", "change": "new", "sha256": "ab", "apply": true }),
+            json!({ "kind": "budget", "budget": "money", "reached": "r", "more": "m" }),
+            json!({ "kind": "permission", "tool": "t", "cwd": "/", "file_op": "chmod" }),
+        ] {
+            serde_json::from_value::<Ask>(bad.clone()).expect_err(&bad.to_string());
         }
     }
 

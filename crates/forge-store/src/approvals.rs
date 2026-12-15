@@ -4,57 +4,101 @@
 //! the key is unique, so a resumed run finds its ask instead of making a
 //! second one. Answering is a compare-and-set on `pending`: the first answer
 //! wins and a second one is refused.
+//!
+//! The ask is stored as its kind and the JSON of what that kind asks; your
+//! answer as the JSON of the resolution. Both are read back typed: a row
+//! that doesn't read is corrupt, never an ask with nothing in it.
 
 use crate::{Result, StoreError, Tx};
-use forge_core::approval::{ApprovalKind, ApprovalStatus};
+use forge_core::approval::{
+    ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, PermissionAsk, ProposalAsk, Resolution,
+    TrustAsk,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
     pub id: i64,
-    pub kind: ApprovalKind,
+    pub ask: Ask,
     pub status: ApprovalStatus,
     pub run_id: Option<String>,
     pub call_key: Option<String>,
     pub requested_by: String,
     pub channel: Option<String>,
-    /// What is asked, as the caller's JSON.
-    pub payload: String,
-    /// Your answer, as the caller's JSON.
-    pub resolution: Option<String>,
+    /// Your answer, once given.
+    pub resolution: Option<Resolution>,
     pub resolved_at_ms: Option<i64>,
     pub created_at_ms: i64,
+}
+
+impl Approval {
+    pub fn kind(&self) -> ApprovalKind {
+        self.ask.kind()
+    }
 }
 
 /// An approval to ask.
 #[derive(Debug, Clone, Copy)]
 pub struct NewApproval<'a> {
-    pub kind: ApprovalKind,
+    pub ask: &'a Ask,
     pub run_id: Option<&'a str>,
     pub call_key: Option<&'a str>,
     pub requested_by: &'a str,
     pub channel: Option<&'a str>,
-    pub payload: &'a str,
 }
 
 const COLUMNS: &str = "id, kind, status, run_id, call_key, requested_by, channel, payload, \
     resolution, resolved_at, created_at";
 
+/// What an ask of a kind holds, as stored.
+fn payload(ask: &Ask) -> Result<String> {
+    let json = match ask {
+        Ask::Permission(a) => serde_json::to_string(a),
+        Ask::Budget(a) => serde_json::to_string(a),
+        Ask::Trust(a) => serde_json::to_string(a),
+        Ask::Proposal(a) => serde_json::to_string(a),
+    };
+    json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
+}
+
+/// The stored ask of `kind`.
+fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, String> {
+    let ask = match kind {
+        ApprovalKind::Permission => {
+            serde_json::from_str::<PermissionAsk>(payload).map(Ask::Permission)
+        }
+        ApprovalKind::Budget => serde_json::from_str::<BudgetAsk>(payload).map(Ask::Budget),
+        ApprovalKind::Trust => serde_json::from_str::<TrustAsk>(payload).map(Ask::Trust),
+        ApprovalKind::Proposal => serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal),
+        other => return Err(format!("a {other} ask isn't built yet")),
+    };
+    ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))
+}
+
+fn corrupt(why: String) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, why.into())
+}
+
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
     let kind: String = r.get(1)?;
     let status: String = r.get(2)?;
+    let kind = ApprovalKind::parse(&kind).ok_or_else(|| crate::unknown("approval kind", &kind))?;
+    let payload: String = r.get(7)?;
+    let resolution: Option<String> = r.get(8)?;
     Ok(Approval {
         id: r.get(0)?,
-        kind: ApprovalKind::parse(&kind).ok_or_else(|| crate::unknown("approval kind", &kind))?,
+        ask: read_ask(kind, &payload).map_err(corrupt)?,
         status: ApprovalStatus::parse(&status)
             .ok_or_else(|| crate::unknown("approval status", &status))?,
         run_id: r.get(3)?,
         call_key: r.get(4)?,
         requested_by: r.get(5)?,
         channel: r.get(6)?,
-        payload: r.get(7)?,
-        resolution: r.get(8)?,
+        resolution: resolution
+            .map(|r| serde_json::from_str(&r))
+            .transpose()
+            .map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))?,
         resolved_at_ms: r.get(9)?,
         created_at_ms: r.get(10)?,
     })
@@ -63,7 +107,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
 fn event_data(a: &Approval) -> Value {
     json!({
         "id": a.id,
-        "kind": a.kind.as_str(),
+        "kind": a.kind().as_str(),
         "status": a.status.as_str(),
         "run_id": a.run_id,
         "requested_by": a.requested_by,
@@ -77,16 +121,17 @@ fn subject(a: &Approval) -> String {
 
 /// Ask; announced as `approval.requested`.
 pub fn ask(tx: &mut Tx<'_>, new: NewApproval<'_>) -> Result<Approval> {
+    let payload = payload(new.ask)?;
     tx.conn().execute(
         "INSERT INTO approvals (kind, status, run_id, call_key, requested_by, channel, payload, created_at)
          VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
-            new.kind.as_str(),
+            new.ask.kind().as_str(),
             new.run_id,
             new.call_key,
             new.requested_by,
             new.channel,
-            new.payload,
+            payload,
             tx.now_ms()
         ],
     )?;
@@ -167,23 +212,45 @@ pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<Approval>> {
 }
 
 /// Answer a pending approval; announced as `approval.resolved`. Refused if
-/// it was already answered or has expired.
-pub fn resolve(
+/// it was already answered or closed. The first answer wins.
+pub fn answer(
+    tx: &mut Tx<'_>,
+    id: i64,
+    resolution: &Resolution,
+    resolved_by: &str,
+) -> Result<Approval> {
+    let stored = serde_json::to_string(resolution)
+        .map_err(|e| StoreError::Corrupt(format!("an answer that can't be stored: {e}")))?;
+    settle(
+        tx,
+        id,
+        resolution.status(),
+        Some(&stored),
+        resolved_by,
+        "approval.resolved",
+    )
+}
+
+/// Close a pending approval without an answer; announced as
+/// `approval.expired` or `approval.superseded`.
+pub fn close(tx: &mut Tx<'_>, id: i64, how: Closed, by: &str) -> Result<Approval> {
+    let status = how.status();
+    settle(tx, id, status, None, by, &format!("approval.{status}"))
+}
+
+/// Move a pending approval to `status`, once.
+fn settle(
     tx: &mut Tx<'_>,
     id: i64,
     status: ApprovalStatus,
-    resolution: &str,
-    resolved_by: &str,
+    resolution: Option<&str>,
+    by: &str,
+    event: &str,
 ) -> Result<Approval> {
-    if status.is_open() {
-        return Err(StoreError::Conflict(
-            "an answer must approve or reject".into(),
-        ));
-    }
     let changed = tx.conn().execute(
         "UPDATE approvals SET status = ?2, resolution = ?3, resolved_by = ?4, resolved_at = ?5
          WHERE id = ?1 AND status = 'pending'",
-        params![id, status.as_str(), resolution, resolved_by, tx.now_ms()],
+        params![id, status.as_str(), resolution, by, tx.now_ms()],
     )?;
     let approval = must_get(tx.conn(), id)?;
     if changed == 0 {
@@ -192,11 +259,7 @@ pub fn resolve(
             approval.status
         )));
     }
-    tx.event(
-        "approval.resolved",
-        &subject(&approval),
-        event_data(&approval),
-    )?;
+    tx.event(event, &subject(&approval), event_data(&approval))?;
     Ok(approval)
 }
 
@@ -213,16 +276,7 @@ pub fn expire_for_run(tx: &mut Tx<'_>, run_id: &str) -> Result<()> {
         rows.collect::<rusqlite::Result<_>>()?
     };
     for id in open {
-        tx.conn().execute(
-            "UPDATE approvals SET status = 'expired', resolved_at = ?2 WHERE id = ?1",
-            params![id, tx.now_ms()],
-        )?;
-        let approval = must_get(tx.conn(), id)?;
-        tx.event(
-            "approval.expired",
-            &subject(&approval),
-            event_data(&approval),
-        )?;
+        close(tx, id, Closed::Expired, "forge")?;
     }
     Ok(())
 }
@@ -232,16 +286,38 @@ mod tests {
     use super::*;
     use crate::runs;
     use crate::testing::{insert_run, store};
+    use forge_core::approval::{GrantScope, YesNo};
     use forge_core::run::{RunStatus, WaitReason};
 
-    fn permission(key: &str) -> NewApproval<'_> {
+    fn asking() -> Ask {
+        Ask::Permission(PermissionAsk {
+            tool: "run_command".into(),
+            command: Some("ls".into()),
+            asking: vec!["ls".into()],
+            file_op: None,
+            path: None,
+            cwd: "/p".into(),
+            reason: None,
+            rules: vec!["ls".into()],
+            only_once: None,
+        })
+    }
+
+    fn permission<'a>(key: &'a str, ask: &'a Ask) -> NewApproval<'a> {
         NewApproval {
-            kind: ApprovalKind::Permission,
+            ask,
             run_id: Some("r"),
             call_key: Some(key),
             requested_by: "developer",
             channel: Some("all"),
-            payload: "{}",
+        }
+    }
+
+    fn answered(answer: GrantScope) -> Resolution {
+        Resolution {
+            answer,
+            command: None,
+            rules: Vec::new(),
         }
     }
 
@@ -251,14 +327,17 @@ mod tests {
         let (asked, events) = store
             .write(5, |tx| {
                 insert_run(tx, "r")?;
-                ask(tx, permission("r/2/0"))
+                ask(tx, permission("r/2/0", &asking()))
             })
             .await
             .unwrap();
         assert_eq!(asked.status, ApprovalStatus::Pending);
+        assert_eq!(asked.ask, asking(), "read back as asked");
         assert_eq!(events.last().unwrap().kind, "approval.requested");
 
-        let again = store.write(6, |tx| ask(tx, permission("r/2/0"))).await;
+        let again = store
+            .write(6, |tx| ask(tx, permission("r/2/0", &asking())))
+            .await;
         again.expect_err("the same call can't be asked twice");
 
         let found = store.read(|c| by_call(c, "r/2/0")).await.unwrap().unwrap();
@@ -272,44 +351,40 @@ mod tests {
         let id = asked.id;
         let (done, _) = store
             .write(7, move |tx| {
-                resolve(
-                    tx,
-                    id,
-                    ApprovalStatus::Approved,
-                    r#"{"scope":"once"}"#,
-                    "you",
-                )
+                answer(tx, id, &answered(GrantScope::Once), "you")
             })
             .await
             .unwrap();
         assert_eq!(done.status, ApprovalStatus::Approved);
+        assert_eq!(done.resolution, Some(answered(GrantScope::Once)));
         assert_eq!(done.resolved_at_ms, Some(7));
 
         let second = store
             .write(8, move |tx| {
-                resolve(
-                    tx,
-                    id,
-                    ApprovalStatus::Rejected,
-                    r#"{"scope":"deny"}"#,
-                    "you",
-                )
+                answer(tx, id, &answered(GrantScope::Deny), "you")
             })
             .await;
         assert!(
             matches!(second, Err(StoreError::Conflict(ref m)) if m.contains("already approved")),
             "{second:?}"
         );
-        let open = store
-            .write(8, move |tx| {
-                resolve(tx, id, ApprovalStatus::Pending, "{}", "you")
-            })
+        let closed = store
+            .write(8, move |tx| close(tx, id, Closed::Superseded, "forge"))
             .await;
-        open.unwrap_err();
+        assert!(
+            matches!(closed, Err(StoreError::Conflict(ref m)) if m.contains("already approved")),
+            "an answered ask isn't closed: {closed:?}"
+        );
+        // No answer leaves an ask open.
+        for scope in GrantScope::ALL {
+            assert_ne!(answered(*scope).status(), ApprovalStatus::Pending);
+        }
+        assert_eq!(
+            Resolution::yes_no(YesNo::Yes).status(),
+            ApprovalStatus::Approved
+        );
         let missing = store
-            .write(8, |tx| {
-                resolve(tx, 99, ApprovalStatus::Approved, "{}", "you")
-            })
+            .write(8, |tx| answer(tx, 99, &answered(GrantScope::Once), "you"))
             .await;
         assert!(
             matches!(missing, Err(StoreError::NotFound(_))),
@@ -331,15 +406,20 @@ mod tests {
                     Some(WaitReason::Permission),
                     None,
                 )?;
+                let proposal = Ask::Proposal(ProposalAsk {
+                    bot: "developer".into(),
+                    file: "bots/developer/bot.toml".into(),
+                    rules: vec!["ls".into()],
+                    from_approval: 1,
+                });
                 ask(
                     tx,
                     NewApproval {
-                        kind: ApprovalKind::Proposal,
                         call_key: None,
-                        ..permission("")
+                        ..permission("", &proposal)
                     },
                 )?;
-                ask(tx, permission("r/2/0"))
+                ask(tx, permission("r/2/0", &asking()))
             })
             .await
             .unwrap();
@@ -358,12 +438,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(proposals.len(), 1, "a proposal outlives its run");
-        assert_eq!(proposals[0].kind, ApprovalKind::Proposal);
+        assert_eq!(proposals[0].kind(), ApprovalKind::Proposal);
         let late = store
             .write(7, move |tx| {
-                resolve(tx, id, ApprovalStatus::Approved, "{}", "you")
+                answer(tx, id, &answered(GrantScope::Once), "you")
             })
             .await;
         late.expect_err("an expired ask can't be answered");
+    }
+
+    #[tokio::test]
+    async fn an_ask_that_doesnt_read_is_corrupt_not_empty() {
+        let (_dir, store) = store().await;
+        store
+            .write(5, |tx| {
+                insert_run(tx, "r")?;
+                ask(tx, permission("r/2/0", &asking()))?;
+                tx.conn()
+                    .execute("UPDATE approvals SET payload = '{\"tool\":1}'", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let read = store.read(|c| get(c, 1)).await;
+        assert!(read.is_err(), "{read:?}");
     }
 }

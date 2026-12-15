@@ -2,10 +2,10 @@
 //! whether to go on; going on grants one more allotment, stopping cancels
 //! it. A tool call that runs too long is stopped.
 
-use crate::harness::{Daemon, event, next_ask_of, post, resolve, run_detail};
+use crate::harness::{Daemon, budget, event, next_ask_of, post, resolve, run_detail};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, GrantScope, Notification, RunStatus, WaitReason, code,
+    ApprovalInfo, ApprovalKind, Budget, GrantScope, Notification, RunStatus, WaitReason, code,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -57,8 +57,9 @@ async fn a_run_at_its_tool_call_budget_asks_and_goes_on() {
         .number;
 
     let ask = budget_ask(&client, &mut notes).await;
-    assert_eq!(ask.kind, ApprovalKind::Budget);
-    let budget = ask.budget.clone().expect("what ran out");
+    assert_eq!(ask.ask.kind(), ApprovalKind::Budget);
+    let budget = budget(&ask).clone();
+    assert_eq!(budget.budget, Budget::ToolCalls);
     assert_eq!(budget.reached, "its tool-call budget (2 calls)");
     assert_eq!(budget.more, "2 more tool calls");
     let waiting = run_detail(&client, number).await;
@@ -137,10 +138,7 @@ async fn tokens_stop_the_next_model_turn_not_the_calls_already_made() {
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
     let ask = budget_ask(&client, &mut notes).await;
-    assert_eq!(
-        ask.budget.as_ref().unwrap().reached,
-        "its token budget (10 tokens)"
-    );
+    assert_eq!(budget(&ask).reached, "its token budget (10 tokens)");
     let waiting = run_detail(&client, number).await;
     assert_eq!(
         waiting.steps.iter().filter(|s| s.tool.is_some()).count(),
@@ -176,11 +174,8 @@ async fn time_spent_running_is_a_budget_and_a_long_call_is_stopped() {
         started.elapsed() < Duration::from_secs(4),
         "sleep 5 was stopped"
     );
-    assert_eq!(
-        ask.budget.as_ref().unwrap().reached,
-        "its time limit (1 second)"
-    );
-    assert_eq!(ask.budget.as_ref().unwrap().more, "1 more second");
+    assert_eq!(budget(&ask).reached, "its time limit (1 second)");
+    assert_eq!(budget(&ask).more, "1 more second");
     let waiting = run_detail(&client, number).await;
     let run_id = waiting.run.id.clone();
     let steps = d

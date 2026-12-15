@@ -2,19 +2,18 @@
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
 use crate::tui::app::{App, Effect, Focus};
-use forge_proto::GrantScope;
+use forge_proto::{Ask, GrantScope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     /// A permission ask has the keys: answer it, edit its command, or put
     /// it off (spec §8.4, mockup `QaChat`).
     pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
-        if self
-            .card()
-            .is_some_and(|a| a.budget.is_some() || a.trust.is_some())
-        {
-            return self.yes_no_key(key, id);
-        }
+        let permission = match self.card().map(|a| &a.ask) {
+            Some(Ask::Permission(p)) => p.clone(),
+            Some(_) => return self.yes_no_key(key, id),
+            None => return Vec::new(),
+        };
         let answer = match key.code {
             KeyCode::Char('1') => GrantScope::Once,
             KeyCode::Char('2' | 'y') => GrantScope::Run,
@@ -22,11 +21,10 @@ impl App {
             KeyCode::Char('4') => GrantScope::Team,
             KeyCode::Char('n') => GrantScope::Deny,
             KeyCode::Char('e') => {
-                let command = self.edit_for(id).map(String::from).or_else(|| {
-                    self.card()
-                        .and_then(|a| a.permission.as_ref())
-                        .and_then(|p| p.command.clone())
-                });
+                let command = self
+                    .edit_for(id)
+                    .map(String::from)
+                    .or_else(|| permission.command.clone());
                 if let Some(command) = command {
                     self.editing = Some(id);
                     self.composer = command;
@@ -40,11 +38,7 @@ impl App {
             }
             _ => return Vec::new(),
         };
-        let keeps = self
-            .card()
-            .and_then(|a| a.permission.as_ref())
-            .is_some_and(|p| !p.rules.is_empty() && p.only_once.is_none());
-        if matches!(answer, GrantScope::Run | GrantScope::Mac | GrantScope::Team) && !keeps {
+        if answer.keeps() && !permission.keepable() {
             self.note("no rule can keep this; allow it once (1) or deny it (n)");
             return Vec::new();
         }
@@ -113,18 +107,17 @@ pub(crate) mod tests {
     use crate::tui::app::{App, Effect, Msg};
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, type_text, with_bots};
-    use forge_proto::{ApprovalInfo, GrantScope};
+    use forge_proto::{ApprovalInfo, Ask, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
 
     pub(crate) fn ask(id: u64, channel: &str, command: &str, rules: &[&str]) -> ApprovalInfo {
         ApprovalInfo {
             id,
-            kind: forge_proto::ApprovalKind::Permission,
             status: forge_proto::ApprovalStatus::Pending,
             run: Some(1),
             requested_by: "developer".into(),
             channel: Some(channel.into()),
-            permission: Some(forge_proto::PermissionAsk {
+            ask: Ask::Permission(forge_proto::PermissionAsk {
                 tool: "run_command".into(),
                 command: Some(command.into()),
                 asking: vec![command.into()],
@@ -135,8 +128,6 @@ pub(crate) mod tests {
                 rules: rules.iter().map(ToString::to_string).collect(),
                 only_once: None,
             }),
-            budget: None,
-            trust: None,
             answer: None,
             created_at_ms: 0,
         }
@@ -144,10 +135,8 @@ pub(crate) mod tests {
 
     pub(crate) fn budget_ask(id: u64, channel: &str) -> ApprovalInfo {
         ApprovalInfo {
-            kind: forge_proto::ApprovalKind::Budget,
-            permission: None,
-            budget: Some(forge_proto::BudgetAsk {
-                budget: "tool_calls".into(),
+            ask: Ask::Budget(forge_proto::BudgetAsk {
+                budget: forge_proto::Budget::ToolCalls,
                 reached: "its tool-call budget (2 calls)".into(),
                 more: "2 more tool calls".into(),
             }),
@@ -155,14 +144,12 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn trust_ask(id: u64, change: &str) -> ApprovalInfo {
+    pub(crate) fn trust_ask(id: u64, change: forge_proto::TrustChange) -> ApprovalInfo {
         ApprovalInfo {
-            kind: forge_proto::ApprovalKind::Trust,
             requested_by: "forge".into(),
-            permission: None,
-            trust: Some(forge_proto::TrustAsk {
+            ask: Ask::Trust(forge_proto::TrustAsk {
                 path: "bots/developer/bot.toml".into(),
-                change: change.into(),
+                change,
                 sha256: "abc".into(),
             }),
             ..ask(id, "all", "", &[])
@@ -269,7 +256,7 @@ pub(crate) mod tests {
     fn a_policy_capped_ask_is_allowed_once_or_denied() {
         let mut app = App::default();
         let mut capped = ask(7, "all", "curl x", &["curl …"]);
-        if let Some(p) = capped.permission.as_mut() {
+        if let Ask::Permission(p) = &mut capped.ask {
             p.only_once = Some("a factory policy asks each time for `curl x`".into());
         }
         app.update(Msg::Asks(vec![capped]));
@@ -299,7 +286,7 @@ pub(crate) mod tests {
     #[test]
     fn a_trust_ask_applies_or_keeps() {
         let mut app = with_bots();
-        app.update(Msg::Asks(vec![trust_ask(6, "changed")]));
+        app.update(Msg::Asks(vec![trust_ask(6, TrustChange::Changed)]));
         assert_eq!(
             hints(&app),
             "y trust the change · n keep the old version · esc later"
@@ -322,7 +309,7 @@ pub(crate) mod tests {
                 command: None
             }]
         );
-        app.update(Msg::Asks(vec![trust_ask(7, "new")]));
+        app.update(Msg::Asks(vec![trust_ask(7, TrustChange::New)]));
         assert_eq!(hints(&app), "y trust it · n leave it out · esc later");
     }
 

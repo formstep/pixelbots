@@ -3,9 +3,11 @@
 
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::text::{clean, trust_words};
+use forge::asks::{what, yes_no};
+use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, GrantScope, method,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, GrantScope,
+    method,
 };
 
 #[derive(Subcommand)]
@@ -111,26 +113,19 @@ pub async fn approval(
 /// One line per approval: id, status, who asks, what. Bot-written text is
 /// cleaned of terminal escapes (spec §16.8).
 pub fn line(a: &ApprovalInfo) -> String {
-    let budget = a.budget.as_ref().map(|b| format!("reached {}", b.reached));
-    let trust = a.trust.as_ref().map(|t| trust_words(t).0);
-    let what = a.permission.as_ref().map_or_else(
-        || budget.or(trust).unwrap_or_else(|| a.kind.to_string()),
-        |p| match (&p.command, &p.file_op, &p.path) {
-            (Some(c), _, _) => format!("run `{c}`"),
-            (None, Some(op), Some(path)) => format!("{op} `{path}`"),
-            _ => p.tool.clone(),
-        },
-    );
     let run = a.run.map(|n| format!(" (run #{n})")).unwrap_or_default();
-    clean(&format!(
-        "{:>4}  {:<8}  {}{run}: {what}",
-        a.id, a.status, a.requested_by
-    ))
+    format!(
+        "{:>4}  {:<8}  {}{run}: {}",
+        a.id,
+        a.status,
+        clean(&a.requested_by),
+        what(a)
+    )
 }
 
 fn show(a: &ApprovalInfo) {
     println!("{}", line(a));
-    if let Some(p) = &a.permission {
+    if let Ask::Permission(p) = &a.ask {
         if let Some(reason) = &p.reason {
             println!("  reason:  {}", clean(reason));
         }
@@ -138,23 +133,20 @@ fn show(a: &ApprovalInfo) {
         if !p.asking.is_empty() {
             println!("  asking:  {}", clean(&p.asking.join(" · ")));
         }
-        match (&p.only_once, p.rules.is_empty()) {
-            (Some(why), _) => println!("  answers: once · deny ({})", clean(why)),
-            (None, true) => println!("  answers: once · deny (no rule can keep it)"),
-            (None, false) => {
-                println!("  keeps:   {}", clean(&p.rules.join(", ")));
-                println!("  answers: once · run · mac · team · deny");
-            }
+        if p.keepable() {
+            println!("  keeps:   {}", clean(&p.rules.join(", ")));
+            println!("  answers: once · run · mac · team · deny");
+        } else {
+            let why = p.only_once.as_deref().unwrap_or("no rule can keep it");
+            println!("  answers: once · deny ({})", clean(why));
         }
     }
-    if let Some(b) = &a.budget {
+    if let Ask::Budget(b) = &a.ask {
         println!(
             "  answers: once (go on with {}) · deny (stop the run)",
             clean(&b.more)
         );
-    }
-    if let Some(t) = &a.trust {
-        let (_, yes, no) = trust_words(t);
+    } else if let Some((yes, no)) = yes_no(&a.ask) {
         println!("  answers: once ({yes}) · deny ({no})");
     }
     if let Some(answer) = a.answer {

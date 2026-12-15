@@ -2,8 +2,8 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, bot_toml, event, events, last_results, next_ask, post, resolve, run_answering,
-    run_detail,
+    Daemon, bot_toml, event, events, last_results, next_ask, permission, post, resolve,
+    run_answering, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -63,8 +63,8 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
         )
         .await
         .unwrap();
-    let permission = asked.permission.expect("a permission ask");
-    assert_eq!(asked.kind, ApprovalKind::Permission);
+    let permission = permission(&asked).clone();
+    assert_eq!(asked.ask.kind(), ApprovalKind::Permission);
     assert_eq!(asked.run, Some(run));
     assert_eq!(permission.command.as_deref(), Some("echo one"));
     assert_eq!(permission.asking, ["echo one"]);
@@ -243,7 +243,7 @@ async fn grants_reach_only_where_they_were_given() {
         .await
         .unwrap();
     assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(open[0].kind, ApprovalKind::Proposal);
+    assert_eq!(open[0].ask.kind(), ApprovalKind::Proposal);
     assert_eq!(open[0].requested_by, "product-owner");
     let text =
         std::fs::read_to_string(d.home.path().join("factories/test-factory/local.toml")).unwrap();
@@ -387,11 +387,14 @@ async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
     let id = i64::try_from(asked).unwrap();
     d.store()
         .write(0, move |tx| {
-            forge_store::approvals::resolve(
+            forge_store::approvals::answer(
                 tx,
                 id,
-                forge_core::approval::ApprovalStatus::Approved,
-                r#"{"answer":"once"}"#,
+                &forge_core::approval::Resolution {
+                    answer: forge_core::approval::GrantScope::Once,
+                    command: None,
+                    rules: Vec::new(),
+                },
                 "you",
             )
         })
@@ -486,13 +489,7 @@ async fn an_ask_closed_without_an_answer_runs_nothing() {
     let id = i64::try_from(asked).unwrap();
     d.store()
         .write(0, move |tx| {
-            forge_store::approvals::resolve(
-                tx,
-                id,
-                forge_core::approval::ApprovalStatus::Superseded,
-                "{}",
-                "forge",
-            )
+            forge_store::approvals::close(tx, id, forge_core::approval::Closed::Superseded, "forge")
         })
         .await
         .unwrap();
@@ -627,7 +624,7 @@ async fn a_team_proposal_isnt_answered_as_an_ask() {
         .unwrap();
     let proposal = open
         .iter()
-        .find(|a| a.kind == ApprovalKind::Proposal)
+        .find(|a| a.ask.kind() == ApprovalKind::Proposal)
         .unwrap();
     let refused = resolve(&client, proposal.id, GrantScope::Once, None)
         .await

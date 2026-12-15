@@ -5,11 +5,10 @@
 
 use super::agent::{Agent, End};
 use crate::host::post_notice;
-use forge_core::approval::ApprovalKind;
+use forge_core::approval::{Ask, BudgetAsk};
 use forge_core::budget::{Exhausted, Limits, Next, RunBudget, Used};
 use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunStatus, WaitReason};
-use forge_proto::BudgetAsk;
 use forge_store::runs::{self, Run};
 use forge_store::{StoreError, approvals};
 
@@ -18,27 +17,29 @@ pub fn starting(factory: &Factory, bot: &Bot) -> RunBudget {
     RunBudget::new(Limits::for_bot(factory, bot))
 }
 
-/// The budgets in force for a run: as stored, or for a run from before
-/// budgets were kept, the bot's.
-pub fn of_run(run: &Run, factory: &Factory, bot: &Bot) -> RunBudget {
+/// The budgets stored with a run; none for a run from before budgets were
+/// kept. Ones that don't read are an error, never no limits.
+pub fn stored(run: &Run) -> Result<Option<RunBudget>, StoreError> {
     run.budget
         .as_deref()
-        .and_then(|b| serde_json::from_str(b).ok())
-        .unwrap_or_else(|| starting(factory, bot))
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|e| StoreError::Corrupt(format!("run #{}'s budgets: {e}", run.number)))
+}
+
+/// The budgets in force for a run: as stored, or for a run from before
+/// budgets were kept, the bot's.
+pub fn of_run(run: &Run, factory: &Factory, bot: &Bot) -> Result<RunBudget, StoreError> {
+    Ok(stored(run)?.unwrap_or_else(|| starting(factory, bot)))
 }
 
 /// What a budget ask says.
 pub fn ask(what: Exhausted, budget: &RunBudget) -> BudgetAsk {
     BudgetAsk {
-        budget: what.as_str().into(),
+        budget: what,
         reached: what.describe(&budget.limits),
         more: what.more(&budget.allotment),
     }
-}
-
-/// Which budget an ask is about.
-pub fn exhausted(ask: &BudgetAsk) -> Option<Exhausted> {
-    Exhausted::parse(&ask.budget)
 }
 
 impl Agent {
@@ -62,8 +63,8 @@ impl Agent {
             return Ok(None);
         };
         let asked = ask(what, &self.budget);
-        let payload = serde_json::to_string(&asked)
-            .map_err(|e| StoreError::Conflict(format!("the ask can't be stored: {e}")))?;
+        let (reached, more) = (asked.reached.clone(), asked.more.clone());
+        let asked = Ask::Budget(asked);
         let (run_id, bot, channel, number) = (
             self.run.id.clone(),
             self.run.bot.clone(),
@@ -77,12 +78,11 @@ impl Agent {
                 let approval = approvals::ask(
                     tx,
                     approvals::NewApproval {
-                        kind: ApprovalKind::Budget,
+                        ask: &asked,
                         run_id: Some(&run_id),
                         call_key: None,
                         requested_by: &bot,
                         channel: Some(&channel),
-                        payload: &payload,
                     },
                 )?;
                 runs::set_status(
@@ -95,7 +95,7 @@ impl Agent {
                 let text = format!(
                     "Run #{number} of @{bot} reached {}. Continue with {}, or stop it \
                      (approval {}).",
-                    asked.reached, asked.more, approval.id
+                    reached, more, approval.id
                 );
                 post_notice(tx, &notice_id, &channel, &text, Some(&run_id))?;
                 Ok(approval)

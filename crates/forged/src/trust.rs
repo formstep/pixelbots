@@ -11,9 +11,8 @@ use crate::daemon::Daemon;
 use crate::git::{self, Committed};
 use crate::host::{FactoryHost, post_notice};
 use crate::platform::login_env;
-use forge_core::approval::{ApprovalKind, ApprovalStatus};
+use forge_core::approval::{ApprovalStatus, Ask, Closed, TrustAsk, TrustChange};
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
-use forge_proto::TrustAsk;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::factory_files::{self, FactoryFile, Version};
 use forge_store::{StoreError, Tx, channels};
@@ -107,15 +106,16 @@ struct Checked {
 }
 
 impl Checked {
-    fn change(&self) -> &'static str {
+    /// How it changed; `None` when it's too big to apply at all.
+    fn change(&self) -> Option<TrustChange> {
         match (
             &self.disk,
             self.known.as_ref().and_then(|k| k.trusted.as_ref()),
         ) {
-            (None, _) => "deleted",
-            (Some(Found::TooBig(_)), _) => "too_big",
-            (Some(_), None) => "new",
-            (Some(_), Some(_)) => "changed",
+            (None, _) => Some(TrustChange::Deleted),
+            (Some(Found::TooBig(_)), _) => None,
+            (Some(_), None) => Some(TrustChange::New),
+            (Some(_), Some(_)) => Some(TrustChange::Changed),
         }
     }
 }
@@ -220,7 +220,7 @@ fn record(
         let held = matches!(c.verdict, Verdict::Hold { .. });
         let still_asked = asked.as_ref().filter(|(_, sha)| held && *sha == state);
         if let Some((id, _)) = asked.as_ref().filter(|_| still_asked.is_none()) {
-            approvals::resolve(tx, *id, ApprovalStatus::Superseded, "{}", "forge")?;
+            approvals::close(tx, *id, Closed::Superseded, "forge")?;
         }
         if c.verdict == (Verdict::Hold { ask: true }) && still_asked.is_none() {
             ask(tx, c, &state, &new_id())?;
@@ -228,7 +228,7 @@ fn record(
     }
     // Asks about files that are gone and were never trusted.
     for (id, _) in pending.into_values() {
-        approvals::resolve(tx, id, ApprovalStatus::Superseded, "{}", "forge")?;
+        approvals::close(tx, id, Closed::Superseded, "forge")?;
     }
     Ok(())
 }
@@ -238,10 +238,9 @@ fn pending_asks(tx: &Tx<'_>) -> Result<BTreeMap<String, (i64, String)>, StoreErr
     Ok(
         approvals::with_status(tx.conn(), ApprovalStatus::Pending, u32::MAX)?
             .into_iter()
-            .filter(|a| a.kind == ApprovalKind::Trust)
-            .filter_map(|a| {
-                let ask: TrustAsk = serde_json::from_str(&a.payload).ok()?;
-                Some((ask.path, (a.id, ask.sha256)))
+            .filter_map(|a| match a.ask {
+                Ask::Trust(ask) => Some((ask.path, (a.id, ask.sha256))),
+                _ => None,
             })
             .collect(),
     )
@@ -251,8 +250,7 @@ fn pending_asks(tx: &Tx<'_>) -> Result<BTreeMap<String, (i64, String)>, StoreErr
 fn ask(tx: &mut Tx<'_>, c: &Checked, state: &str, notice_id: &str) -> Result<(), StoreError> {
     channels::ensure(tx, CHANNEL, "factory")?;
     let path = &c.path;
-    let change = c.change();
-    if change == "too_big" {
+    let Some(change) = c.change() else {
         factory_files::refuse(tx, path, state)?;
         let mib = MAX_GUARDED / (1024 * 1024);
         let text = format!(
@@ -260,36 +258,33 @@ fn ask(tx: &mut Tx<'_>, c: &Checked, state: &str, notice_id: &str) -> Result<(),
              if any, still applies."
         );
         return post_notice(tx, notice_id, CHANNEL, &text, None);
-    }
-    let payload = TrustAsk {
-        path: path.clone(),
-        change: change.into(),
-        sha256: state.into(),
     };
-    let payload =
-        serde_json::to_string(&payload).map_err(|e| StoreError::Conflict(e.to_string()))?;
+    let asked = Ask::Trust(TrustAsk {
+        path: path.clone(),
+        change,
+        sha256: state.into(),
+    });
     let approval = approvals::ask(
         tx,
         NewApproval {
-            kind: ApprovalKind::Trust,
+            ask: &asked,
             run_id: None,
             call_key: None,
             requested_by: "forge",
             channel: Some(CHANNEL),
-            payload: &payload,
         },
     )?;
     let id = approval.id;
     let text = match change {
-        "new" => format!(
+        TrustChange::New => format!(
             "`{path}` appeared outside Forge and isn't in the factory's last commit, so it \
              doesn't apply. Trust it, or leave it out (approval {id})."
         ),
-        "deleted" => format!(
+        TrustChange::Deleted => format!(
             "`{path}` was deleted outside Forge, so the version you trusted still applies. \
              Accept the deletion, or keep it (approval {id})."
         ),
-        _ => format!(
+        TrustChange::Changed => format!(
             "`{path}` changed outside Forge and the change isn't in the factory's last \
              commit, so the version you trusted still applies. Trust the change, or keep \
              the old version (approval {id})."

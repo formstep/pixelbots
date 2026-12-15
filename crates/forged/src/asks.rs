@@ -3,26 +3,12 @@
 //! asked once; the answer is stored with it, and the run reads it when it
 //! goes on.
 
+use forge_core::approval::{GrantScope, PermissionAsk, Resolution};
 use forge_core::command::CommandLine;
 use forge_core::permissions::{RuleSet, suggest_rule};
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
-use forge_proto::{GrantScope, PermissionAsk};
-use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
-
-/// Your answer, as stored with the approval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Resolution {
-    pub answer: GrantScope,
-    /// The command as you edited it, if you did.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-    /// The rules the answer granted (run, Mac or team).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<String>,
-}
 
 /// What an `always` answer to an ask would keep: one rule per command
 /// asked about, or the file action. The error says why only once or deny
@@ -90,7 +76,10 @@ pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> Stri
         (Some(edited), _, _) => format!("`{edited}` (as you edited it)"),
         (None, Some(line), _) => format!("`{line}`"),
         (None, None, Some(path)) => {
-            format!("{} `{path}`", ask.file_op.as_deref().unwrap_or("changing"))
+            format!(
+                "{} `{path}`",
+                ask.file_op.map_or("changing", FileOp::as_str)
+            )
         }
         _ => ask.tool.clone(),
     };

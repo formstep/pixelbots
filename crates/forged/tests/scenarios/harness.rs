@@ -361,6 +361,30 @@ pub async fn next_ask_of(
         .expect("approval.get")
 }
 
+/// What a permission ask is about; it must be one.
+pub fn permission(a: &ApprovalInfo) -> &forge_proto::PermissionAsk {
+    match &a.ask {
+        forge_proto::Ask::Permission(p) => p,
+        other => panic!("not a permission ask: {other:?}"),
+    }
+}
+
+/// What a budget ask is about; it must be one.
+pub fn budget(a: &ApprovalInfo) -> &forge_proto::BudgetAsk {
+    match &a.ask {
+        forge_proto::Ask::Budget(b) => b,
+        other => panic!("not a budget ask: {other:?}"),
+    }
+}
+
+/// What a trust ask is about; it must be one.
+pub fn trust(a: &ApprovalInfo) -> &forge_proto::TrustAsk {
+    match &a.ask {
+        forge_proto::Ask::Trust(t) => t,
+        other => panic!("not a trust ask: {other:?}"),
+    }
+}
+
 /// Answer an approval.
 pub async fn resolve(
     client: &Client,

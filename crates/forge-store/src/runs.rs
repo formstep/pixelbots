@@ -249,6 +249,15 @@ pub fn set_status(
     Ok(run)
 }
 
+/// The run, if it still waits: an answer is taken only then. Checked
+/// inside the transaction that stores the answer, since the run may have
+/// been cancelled since it asked.
+pub fn waiting(tx: &mut Tx<'_>, id: &str) -> Result<Run> {
+    get(tx.conn(), id)?
+        .filter(|r| r.status == RunStatus::Waiting)
+        .ok_or_else(|| StoreError::Conflict("the run that asked isn't waiting anymore".into()))
+}
+
 /// Tokens a model call used, added to the run's totals.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Usage {

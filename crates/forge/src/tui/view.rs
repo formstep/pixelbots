@@ -4,8 +4,9 @@
 use super::app::{App, Author, Connection, Entry, Focus, RunsTab, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
-use forge::text::{clean, trust_words};
-use forge_proto::{ApprovalInfo, BotInfo, BotStatus, RunStatus, RunSummary};
+use forge::asks::trust_words;
+use forge::text::clean;
+use forge_proto::{ApprovalInfo, Ask, BotInfo, BotStatus, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -71,7 +72,7 @@ fn footer_line(app: &App, t: &Theme, width: u16) -> Line<'static> {
     };
     // The daemon state always shows; key hints lose their last items first.
     let room = usize::from(width).saturating_sub(state.width() + 2);
-    let keys = fit_hints(hints(app), room);
+    let keys = fit_hints(&hints(app), room);
     let gap = usize::from(width)
         .saturating_sub(keys.width() + state.width())
         .max(1);
@@ -180,16 +181,15 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// wants, the exact command, where and why, and the answers with what each
 /// keeps. Every part wraps, so nothing of the command is ever hidden.
 fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'static>> {
-    if let Some(b) = &a.budget {
-        return budget_card(a, b, t, width);
-    }
-    if let Some(ask) = &a.trust {
-        let (title, yes, no) = trust_words(ask);
-        let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-        return yes_no_card(&[&title, why], [yes, no], t, width);
-    }
-    let Some(p) = &a.permission else {
-        return Vec::new();
+    let p = match &a.ask {
+        Ask::Permission(p) => p,
+        Ask::Budget(b) => return budget_card(a, b, t, width),
+        Ask::Trust(ask) => {
+            let (title, yes, no) = trust_words(ask);
+            let why = "It decides what bots may do; the change isn't in the factory's last commit.";
+            return yes_no_card(&[&title, why], [yes, no], t, width);
+        }
+        Ask::Proposal(_) => return Vec::new(),
     };
     let width = usize::from(width).max(10);
     let bot = &a.requested_by;
@@ -233,22 +233,19 @@ fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'s
         put(&what, "", t.text);
     }
     put(&context, "", t.muted);
-    let keep = p.rules.join(", ");
     put("once", "1", t.text);
-    match &p.only_once {
-        None if !keep.is_empty() => {
-            put(&format!("this run: {keep}"), "2", t.text);
-            put(&format!("always on this Mac: {keep}"), "3", t.text);
-            put(
-                &format!("share with the team: {keep} · proposes bots/{bot}/bot.toml"),
-                "4",
-                t.text,
-            );
-        }
-        why => {
-            let why = why.as_deref().unwrap_or("no rule can keep this");
-            put(&format!("only once or deny: {why}"), "", t.muted);
-        }
+    if p.keepable() {
+        let keep = p.rules.join(", ");
+        put(&format!("this run: {keep}"), "2", t.text);
+        put(&format!("always on this Mac: {keep}"), "3", t.text);
+        put(
+            &format!("share with the team: {keep} · proposes bots/{bot}/bot.toml"),
+            "4",
+            t.text,
+        );
+    } else {
+        let why = p.only_once.as_deref().unwrap_or("no rule can keep this");
+        put(&format!("only once or deny: {why}"), "", t.muted);
     }
     put("deny", "n", t.text);
     put("edit the command first", "e", t.text);
@@ -721,7 +718,7 @@ mod tests {
     fn a_capped_ask_offers_only_once_and_deny() {
         let mut app = app();
         let mut capped = crate::tui::keys::asks::tests::ask(7, "all", "curl x", &["curl …"]);
-        if let Some(p) = capped.permission.as_mut() {
+        if let Ask::Permission(p) = &mut capped.ask {
             p.only_once = Some("a factory policy asks each time for `curl x`".into());
         }
         app.update(Msg::Asks(vec![capped]));
@@ -813,7 +810,8 @@ mod tests {
     fn a_trust_ask_says_which_file_and_what_each_key_does() {
         let mut app = app();
         app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::trust_ask(
-            6, "deleted",
+            6,
+            forge_proto::TrustChange::Deleted,
         )]));
         let text = screen(&app, 90, 24);
         assert!(

@@ -8,6 +8,7 @@ mod runs;
 use super::app::{App, Effect, Focus, RunsTab, Screen};
 use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::borrow::Cow;
 
 impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -259,25 +260,18 @@ impl App {
 }
 
 /// The keys valid right now, for the footer.
-pub fn hints(app: &App) -> &'static str {
+pub fn hints(app: &App) -> Cow<'static, str> {
     if app.editing.is_some() {
-        return "⏎ keep edit · esc drop edit";
+        return "⏎ keep edit · esc drop edit".into();
     }
     if let Some(card) = app.card() {
-        if card.budget.is_some() {
-            return "y go on · n stop the run · esc later";
+        if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
+            return format!("y {yes} · n {no} · esc later").into();
         }
-        if let Some(t) = &card.trust {
-            return match t.change.as_str() {
-                "new" => "y trust it · n leave it out · esc later",
-                "deleted" => "y accept the deletion · n keep it · esc later",
-                _ => "y trust the change · n keep the old version · esc later",
-            };
-        }
-        return "1–4 allow · y this run · n deny · e edit · esc later";
+        return "1–4 allow · y this run · n deny · e edit · esc later".into();
     }
     let shell = app.composer.starts_with('!');
-    match (app.screen, app.focus, app.confirm.is_some()) {
+    let fixed = match (app.screen, app.focus, app.confirm.is_some()) {
         (Screen::Chat, Focus::Typing, _) if shell => "⏎ run in your shell · esc browse · ^u clear",
         (Screen::Chat, Focus::Typing, true) => "⏎ start · esc edit",
         (Screen::Chat, Focus::Typing, false) => {
@@ -298,7 +292,8 @@ pub fn hints(app: &App) -> &'static str {
         (Screen::Runs, _, _) => {
             "j/k move · r resume · d discard · ^c stop · tab log · ! shell · esc chat · q quit"
         }
-    }
+    };
+    fixed.into()
 }
 
 #[cfg(test)]

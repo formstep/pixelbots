@@ -2,11 +2,11 @@
 //! through the client.
 
 use crate::harness::{
-    Daemon, bot_toml, command, git, next_ask_of, run_answering, run_to_end, tool_results,
+    Daemon, bot_toml, command, git, next_ask_of, run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, FactoryParams, FactorySummary,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, FactoryParams, FactorySummary,
     GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, method,
 };
 use serde_json::json;
@@ -131,8 +131,10 @@ async fn m1_bots_change_code_safely() {
         .await
         .into_iter()
         .rev()
-        .filter_map(|a| a.permission)
-        .map(|p| p.asking)
+        .filter_map(|a| match a.ask {
+            Ask::Permission(p) => Some(p.asking),
+            _ => None,
+        })
         .collect();
     assert_eq!(
         asks,
@@ -230,9 +232,6 @@ async fn trust_ask(
     notes: &mut tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
 ) -> u64 {
     let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
-    assert_eq!(
-        ask.trust.map(|t| t.path).as_deref(),
-        Some("bots/developer/bot.toml")
-    );
+    assert_eq!(trust(&ask).path, "bots/developer/bot.toml");
     ask.id
 }
