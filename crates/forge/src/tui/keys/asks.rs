@@ -48,7 +48,12 @@ impl App {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
-        self.edited = None;
+        self.answered(id, answer, command)
+    }
+
+    /// Send an answer; its card goes until forged replies.
+    fn answered(&mut self, id: u64, answer: GrantScope, command: Option<String>) -> Vec<Effect> {
+        self.answering.insert(id);
         vec![Effect::Request(Request::Resolve {
             id,
             answer,
@@ -68,11 +73,7 @@ impl App {
             }
             _ => return Vec::new(),
         };
-        vec![Effect::Request(Request::Resolve {
-            id,
-            answer,
-            command: None,
-        })]
+        self.answered(id, answer, None)
     }
 
     /// Editing an ask's command in the composer: Enter keeps the edit for
@@ -101,11 +102,36 @@ impl App {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::tui::app::{App, Effect, Msg, Request};
+    use crate::tui::app::{App, CARD_SETTLE, Effect, Msg, Request};
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
+    use std::time::Instant;
+
+    /// The asks came, and their card has been on screen long enough to
+    /// take keys.
+    pub(crate) fn show(app: &mut App, asks: Vec<ApprovalInfo>) {
+        app.update(Msg::Asks(asks));
+        settle(app);
+    }
+
+    /// The card on screen now has been there long enough to take keys.
+    pub(crate) fn settle(app: &mut App) {
+        let earlier = Instant::now()
+            .checked_sub(CARD_SETTLE)
+            .expect("the clock is past the settle time");
+        app.shown = None;
+        app.drawn(earlier);
+    }
+
+    fn resolve(id: u64, answer: GrantScope) -> Effect {
+        Effect::Request(Request::Resolve {
+            id,
+            answer,
+            command: None,
+        })
+    }
 
     pub(crate) fn ask(id: u64, channel: &str, command: &str, rules: &[&str]) -> ApprovalInfo {
         ApprovalInfo {
@@ -159,12 +185,7 @@ pub(crate) mod tests {
     #[test]
     fn an_ask_takes_the_keys_until_answered_or_put_off() {
         let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(
-            7,
-            "all",
-            "cargo test",
-            &["cargo test"],
-        )]));
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         type_text(&mut app, "hi");
         assert!(
             app.composer.is_empty(),
@@ -172,28 +193,22 @@ pub(crate) mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),
-            [Effect::Request(Request::Resolve {
-                id: 7,
-                answer: GrantScope::Run,
-                command: None
-            })]
+            [resolve(7, GrantScope::Run)]
         );
+        assert!(app.card().is_none(), "answered: its card goes");
         for (key, answer) in [
             ('1', GrantScope::Once),
+            ('2', GrantScope::Run),
             ('3', GrantScope::Mac),
             ('4', GrantScope::Team),
             ('n', GrantScope::Deny),
         ] {
-            let effects = press(&mut app, KeyCode::Char(key));
-            assert_eq!(
-                effects,
-                [Effect::Request(Request::Resolve {
-                    id: 7,
-                    answer,
-                    command: None
-                })]
-            );
+            let mut app = App::default();
+            show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(7, answer)]);
         }
+        let mut app = App::default();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         press(&mut app, KeyCode::Esc);
         assert!(app.card().is_none(), "put off");
         type_text(&mut app, "hi");
@@ -210,37 +225,73 @@ pub(crate) mod tests {
     #[test]
     fn an_edited_command_goes_with_the_answer() {
         let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(
-            7,
-            "all",
-            "cargo test",
-            &["cargo test"],
-        )]));
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         press(&mut app, KeyCode::Char('e'));
         assert_eq!(app.composer.text(), "cargo test");
         type_text(&mut app, " -p shop");
         press(&mut app, KeyCode::Enter);
         assert!(app.composer.is_empty());
+        let edited = Effect::Request(Request::Resolve {
+            id: 7,
+            answer: GrantScope::Once,
+            command: Some("cargo test -p shop".into()),
+        });
         assert_eq!(
             press(&mut app, KeyCode::Char('1')),
-            [Effect::Request(Request::Resolve {
-                id: 7,
-                answer: GrantScope::Once,
-                command: Some("cargo test -p shop".into())
-            })]
+            std::slice::from_ref(&edited)
         );
-        assert_eq!(app.edited, None, "an edit is used once");
+
+        // forged refuses it: the card comes back with your edit, so the
+        // same key never allows the command as the bot asked it.
+        app.update(Msg::Answered {
+            id: 7,
+            reply: Err("the edited command can't be run".into()),
+        });
+        settle(&mut app);
+        assert_eq!(press(&mut app, KeyCode::Char('1')), [edited]);
+
+        app.update(Msg::Asks(Vec::new()));
+        assert_eq!(app.edited, None, "the edit goes with its ask");
+    }
+
+    #[test]
+    fn a_key_pressed_as_a_card_appears_is_typed() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), [], "not drawn yet");
+        assert_eq!(app.composer.text(), "y");
+
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        app.drawn(Instant::now());
+        assert_eq!(press(&mut app, KeyCode::Char('y')), [], "only just drawn");
+        assert_eq!(app.composer.text(), "y");
+    }
+
+    #[test]
+    fn the_next_ask_waits_to_be_seen() {
+        let mut app = App::default();
+        show(
+            &mut app,
+            vec![
+                ask(7, "all", "rm -rf x", &["rm -rf x"]),
+                ask(8, "all", "rm -rf y", &["rm -rf y"]),
+            ],
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [resolve(7, GrantScope::Run)]
+        );
+        assert_eq!(app.card().map(|a| a.id), Some(8));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), [], "a double press");
+        settle(&mut app);
+        assert_eq!(app.card().map(|a| a.id), None, "you're writing now");
     }
 
     #[test]
     fn an_edited_command_keeps_no_rule() {
         let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(
-            7,
-            "all",
-            "cargo test",
-            &["cargo test"],
-        )]));
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         press(&mut app, KeyCode::Char('e'));
         type_text(&mut app, " -p shop");
         press(&mut app, KeyCode::Enter);
@@ -253,7 +304,7 @@ pub(crate) mod tests {
     #[test]
     fn an_ask_no_rule_can_keep_is_allowed_once_or_denied() {
         let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(7, "all", "weird", &[])]));
+        show(&mut app, vec![ask(7, "all", "weird", &[])]);
         assert!(press(&mut app, KeyCode::Char('3')).is_empty());
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
         assert_eq!(press(&mut app, KeyCode::Char('1')).len(), 1);
@@ -263,7 +314,7 @@ pub(crate) mod tests {
     fn an_ask_waits_while_you_write_a_message() {
         let mut app = App::default();
         type_text(&mut app, "ok");
-        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        show(&mut app, vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]);
         type_text(&mut app, "y");
         assert_eq!(app.composer.text(), "oky", "a typed y answers nothing");
         assert!(
@@ -281,7 +332,7 @@ pub(crate) mod tests {
             p.keep =
                 forge_proto::Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
         }
-        app.update(Msg::Asks(vec![capped]));
+        show(&mut app, vec![capped]);
         for key in ['2', 'y', '3', '4'] {
             assert!(
                 press(&mut app, KeyCode::Char(key)).is_empty(),
@@ -294,12 +345,10 @@ pub(crate) mod tests {
     #[test]
     fn asks_elsewhere_dont_take_the_keys() {
         let mut app = App::default();
-        app.update(Msg::Asks(vec![ask(
-            7,
-            "@developer",
-            "cargo test",
-            &["cargo test"],
-        )]));
+        show(
+            &mut app,
+            vec![ask(7, "@developer", "cargo test", &["cargo test"])],
+        );
         type_text(&mut app, "y");
         assert_eq!(app.composer.text(), "y");
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
@@ -308,37 +357,26 @@ pub(crate) mod tests {
     #[test]
     fn a_trust_ask_applies_or_keeps() {
         let mut app = with_bots();
-        app.update(Msg::Asks(vec![trust_ask(6, TrustChange::Changed)]));
+        show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
         assert_eq!(
             hints(&app),
             "y trust the change · n keep the old version · esc later"
         );
         assert!(press(&mut app, KeyCode::Char('2')).is_empty());
         assert!(press(&mut app, KeyCode::Char('e')).is_empty());
-        assert_eq!(
-            press(&mut app, KeyCode::Char('y')),
-            [Effect::Request(Request::Resolve {
-                id: 6,
-                answer: GrantScope::Once,
-                command: None
-            })]
-        );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('n')),
-            [Effect::Request(Request::Resolve {
-                id: 6,
-                answer: GrantScope::Deny,
-                command: None
-            })]
-        );
-        app.update(Msg::Asks(vec![trust_ask(7, TrustChange::New)]));
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
+        }
+        show(&mut app, vec![trust_ask(7, TrustChange::New)]);
         assert_eq!(hints(&app), "y trust it · n leave it out · esc later");
     }
 
     #[test]
     fn a_budget_ask_goes_on_or_stops() {
         let mut app = with_bots();
-        app.update(Msg::Asks(vec![budget_ask(5, "all")]));
+        show(&mut app, vec![budget_ask(5, "all")]);
         assert_eq!(hints(&app), "y go on · n stop the run · esc later");
         assert!(
             press(&mut app, KeyCode::Char('3')).is_empty(),
@@ -348,23 +386,12 @@ pub(crate) mod tests {
             press(&mut app, KeyCode::Char('e')).is_empty(),
             "nothing to edit"
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('y')),
-            [Effect::Request(Request::Resolve {
-                id: 5,
-                answer: GrantScope::Once,
-                command: None
-            })]
-        );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('n')),
-            [Effect::Request(Request::Resolve {
-                id: 5,
-                answer: GrantScope::Deny,
-                command: None
-            })]
-        );
         press(&mut app, KeyCode::Esc);
         assert!(app.card().is_none(), "put off");
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![budget_ask(5, "all")]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(5, answer)]);
+        }
     }
 }

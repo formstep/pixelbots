@@ -35,7 +35,7 @@ impl App {
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return self.editing_key(key, id);
         }
-        if let Some(id) = self.card().map(|a| a.id) {
+        if let Some(id) = self.live_card() {
             return self.card_key(key, id);
         }
         match (self.screen, self.focus) {

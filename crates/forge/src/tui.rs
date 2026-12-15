@@ -27,7 +27,7 @@ use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enabl
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -121,6 +121,7 @@ async fn event_loop(
     let mut records = JoinSet::new();
     loop {
         terminal.draw(|frame| view::draw(frame, &app))?;
+        app.drawn(Instant::now());
         let Some(first_input) = rx.recv().await else {
             return Ok(());
         };
@@ -450,7 +451,7 @@ async fn call(
                 answer,
                 command,
             };
-            return resolve(client, params).await.map(Some);
+            return Ok(Some(resolve(client, params).await));
         }
         Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
         Request::GitRestore(id) => {
@@ -530,16 +531,16 @@ async fn load_asks(client: &Client, factory: Option<String>) -> Result<Msg, forg
     ))
 }
 
-/// Answer an ask.
-async fn resolve(
-    client: &Client,
-    params: ApprovalResolveParams,
-) -> Result<Msg, forge::ClientError> {
-    let answered: ApprovalInfo = client.call(method::APPROVAL_RESOLVE, params).await?;
-    Ok(Msg::Note(format!(
-        "ask {} is {}",
-        answered.id, answered.status
-    )))
+/// Answer an ask; a refusal gives its card back.
+async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
+    let id = params.id;
+    let answered: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
+    Msg::Answered {
+        id,
+        reply: answered
+            .map(|a| format!("ask {} is {}", a.id, a.status))
+            .map_err(|e| e.to_string()),
+    }
 }
 
 /// The newest git snapshots, as a note.

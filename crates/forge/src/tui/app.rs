@@ -10,6 +10,7 @@ use forge_proto::{
     RunDelta, RunStatus, RunSummary,
 };
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 /// Which screen is showing (spec §17.2; the others arrive with their milestones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,7 +128,17 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
+    /// forged's reply to your answer to an ask: what it did, or why it
+    /// refused (then the ask is yours to answer again).
+    Answered {
+        id: u64,
+        reply: Result<String, String>,
+    },
 }
+
+/// How long a card is on screen before it takes keys, so a key pressed as
+/// it appears (while typing, or a double press) answers nothing.
+pub const CARD_SETTLE: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
@@ -209,8 +220,13 @@ pub struct App {
     pub asks: Vec<ApprovalInfo>,
     /// Asks you put off with esc; they stay under waiting.
     pub later: HashSet<u64>,
-    /// Your edited command for an ask, used by the answer you pick next.
+    /// Your edited command for an ask, used by the answer you pick next;
+    /// kept until the ask is gone, so a refused answer loses no edit.
     pub edited: Option<(u64, String)>,
+    /// Asks you answered whose reply hasn't come: they show no card.
+    pub answering: HashSet<u64>,
+    /// The card last drawn, and when it first was.
+    pub shown: Option<(u64, Instant)>,
 }
 
 impl Default for App {
@@ -236,6 +252,8 @@ impl Default for App {
             asks: Vec::new(),
             later: HashSet::new(),
             edited: None,
+            answering: HashSet::new(),
+            shown: None,
         }
     }
 }
@@ -305,6 +323,7 @@ impl App {
                     .collect();
                 let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
                 self.later.retain(|id| open.contains(id));
+                self.answering.retain(|id| open.contains(id));
                 if matches!(self.composer, Composer::AskEdit { id, .. } if !open.contains(&id)) {
                     self.composer = Composer::default();
                 }
@@ -327,6 +346,37 @@ impl App {
                 self.note(&text);
                 Vec::new()
             }
+            Msg::Answered { id, reply } => {
+                match reply {
+                    Ok(done) => self.note(&done),
+                    Err(why) => {
+                        self.answering.remove(&id);
+                        self.note(&format!("ask {id} is still open: {why}"));
+                    }
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    /// The screen was drawn at `at`: a card first shown now starts settling.
+    pub fn drawn(&mut self, at: Instant) {
+        let card = self.card().map(|a| a.id);
+        self.shown = match (self.shown, card) {
+            (Some((shown, since)), Some(id)) if shown == id => Some((shown, since)),
+            (_, Some(id)) => Some((id, at)),
+            (_, None) => None,
+        };
+    }
+
+    /// The card that takes keys now: one drawn and on screen for
+    /// [`CARD_SETTLE`] (spec §17.3: a key never answers an ask you haven't
+    /// seen).
+    pub fn live_card(&self) -> Option<u64> {
+        let id = self.card()?.id;
+        match self.shown {
+            Some((shown, since)) if shown == id && since.elapsed() >= CARD_SETTLE => Some(id),
+            _ => None,
         }
     }
 
@@ -484,7 +534,9 @@ impl App {
             return None;
         }
         self.asks.iter().find(|a| {
-            a.channel.as_deref() == Some(self.current.as_str()) && !self.later.contains(&a.id)
+            a.channel.as_deref() == Some(self.current.as_str())
+                && !self.later.contains(&a.id)
+                && !self.answering.contains(&a.id)
         })
     }
 
