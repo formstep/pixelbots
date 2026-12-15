@@ -73,14 +73,7 @@ pub struct Find<'a> {
 
 /// Events as [`Find`] says, always oldest first.
 pub fn find(conn: &Connection, f: &Find<'_>) -> Result<Vec<Event>> {
-    let order = if f.after.is_some() { "ASC" } else { "DESC" };
-    let mut st = conn.prepare_cached(&format!(
-        "SELECT seq, ts, kind, subject, data FROM events
-         WHERE seq > ?1 AND seq < ?2
-           AND (?3 IS NULL OR kind = ?3)
-           AND (?4 IS NULL OR instr(lower(kind || ' ' || subject || ' ' || data), lower(?4)) > 0)
-         ORDER BY seq {order} LIMIT ?5"
-    ))?;
+    let mut st = conn.prepare_cached(&find_sql(f))?;
     let text = f.text.map(str::trim).filter(|t| !t.is_empty());
     let range = (f.after.unwrap_or(0), f.before.unwrap_or(i64::MAX));
     let rows = st.query_map(params![range.0, range.1, f.kind, text, f.limit], from_row)?;
@@ -89,6 +82,24 @@ pub fn find(conn: &Connection, f: &Find<'_>) -> Result<Vec<Event>> {
         out.reverse();
     }
     Ok(out)
+}
+
+/// The query [`find`] runs, with `?1`..`?5` for the range, the kind, the
+/// search and the limit. A kind is matched on its own (`kind = ?3`, not
+/// `?3 IS NULL OR …`), so SQLite reads it from `events_by_kind`.
+fn find_sql(f: &Find<'_>) -> String {
+    let order = if f.after.is_some() { "ASC" } else { "DESC" };
+    let kind = if f.kind.is_some() {
+        "kind = ?3"
+    } else {
+        "?3 IS NULL"
+    };
+    format!(
+        "SELECT seq, ts, kind, subject, data FROM events
+         WHERE seq > ?1 AND seq < ?2 AND {kind}
+           AND (?4 IS NULL OR instr(lower(kind || ' ' || subject || ' ' || data), lower(?4)) > 0)
+         ORDER BY seq {order} LIMIT ?5"
+    )
 }
 
 /// The newest `limit` events about `subject`, e.g. `card:61`, oldest first.
@@ -276,6 +287,15 @@ mod tests {
             ["channel:all"],
             "a kind and a search both apply"
         );
+        let plan: String = store
+            .read(move |c| {
+                let sql = format!("EXPLAIN QUERY PLAN {}", find_sql(&of_kind(10)));
+                let args = params![0, i64::MAX, "tool.called", None::<&str>, 10];
+                Ok(c.query_row(&sql, args, |r| r.get(3))?)
+            })
+            .await
+            .unwrap();
+        assert!(plan.contains("events_by_kind"), "read by its index: {plan}");
     }
 
     fn page(before: Option<i64>, limit: u32) -> Find<'static> {
