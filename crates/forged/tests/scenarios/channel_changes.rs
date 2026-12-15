@@ -108,13 +108,20 @@ async fn a_channels_instructions_reach_the_bots_in_it_and_nobody_else() {
         channels_toml(d.factory_path()),
         format!(
             "{before}\n[[channel]]\nname = \"friday-wins\"\nmembers = [\"developer\"]\n\
-             default_bot = \"developer\"\ninstructions = \"{WINS}\"\n"
+             instructions = \"{WINS}\"\n"
         )
     );
     assert_eq!(channel(&client, "friday-wins").await, Some(made));
 
     // The bot in the channel is told what it's for, fenced.
-    let member = told(&d, &client, &mut notes, "friday-wins", "your wins?").await;
+    let member = told(
+        &d,
+        &client,
+        &mut notes,
+        "friday-wins",
+        "@developer your wins?",
+    )
+    .await;
     assert!(
         member.contains(&format!(
             "<channel-instructions>\n{WINS}\n</channel-instructions>"
@@ -147,7 +154,7 @@ async fn a_channels_instructions_reach_the_bots_in_it_and_nobody_else() {
         changed.instructions.as_deref(),
         Some("Wins and losses, both.")
     );
-    let member = told(&d, &client, &mut notes, "friday-wins", "again?").await;
+    let member = told(&d, &client, &mut notes, "friday-wins", "@developer again?").await;
     assert!(member.contains("Wins and losses, both."), "{member}");
     assert!(!member.contains("Once a week"), "{member}");
 }
@@ -162,9 +169,8 @@ async fn instructions_are_one_line_of_the_channels_table_set_and_taken_away() {
         .expect("set");
     assert_eq!(set.instructions.as_deref(), Some("Anything goes here."));
     assert_eq!(
-        set.default_bot.as_deref(),
-        Some("product-owner"),
-        "as channel.list says it"
+        set.default_bot, None,
+        "as channel.list says it: in #all no bot answers without @"
     );
     assert_eq!(
         channels_toml(d.factory_path()),
@@ -194,7 +200,7 @@ async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
         &client,
         &mut notes,
         "incidents",
-        "the password is hunter2",
+        "@developer the password is hunter2",
     )
     .await;
 
@@ -225,7 +231,7 @@ async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
         .await
         .expect("left");
     assert_eq!(left.members, ["product-owner"]);
-    assert_eq!(left.default_bot.as_deref(), Some("product-owner"));
+    assert_eq!(left.default_bot, None, "no bot answers without @");
     told(
         &d,
         &client,

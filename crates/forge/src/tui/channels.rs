@@ -21,11 +21,6 @@ impl App {
         Vec::new()
     }
 
-    /// The bot that gets `channel`'s messages without an @mention.
-    pub fn route(&self, channel: &str) -> Option<&str> {
-        self.about.get(channel)?.default_bot.as_deref()
-    }
-
     /// The channel you made: listed, and open.
     pub(super) fn channel_made(&mut self, made: ChannelInfo) -> Vec<Effect> {
         if !self.channels.contains(&made.name) {
@@ -65,13 +60,10 @@ impl App {
                 "{} joined #{name}; it reads the channel from now on",
                 bots.join(", ")
             ),
-            (ChannelChange::RemoveBots { bots }, _) => {
-                let answers = now.default_bot.as_deref().unwrap_or("no bot");
-                format!(
-                    "{} left #{name}; {answers} answers messages without @",
-                    bots.join(", ")
-                )
-            }
+            (ChannelChange::RemoveBots { bots }, _) => format!(
+                "{} left #{name}; it doesn't read the channel any more",
+                bots.join(", ")
+            ),
         };
         self.note(&format!("{}. {KEPT}", said.trim_end_matches('.')));
         self.about.insert(now.name.clone(), now);
@@ -151,7 +143,7 @@ mod tests {
         ChannelInfo {
             name: name.into(),
             members: members.iter().map(ToString::to_string).collect(),
-            default_bot: members.first().map(ToString::to_string),
+            default_bot: None,
             instructions: about.map(String::from),
         }
     }
@@ -206,7 +198,6 @@ mod tests {
         let effects = app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
         assert_eq!(app.current, "ops");
         assert_eq!(app.channels, ["all", "ops"]);
-        assert_eq!(app.route("ops"), Some("ops"));
         assert_eq!(
             effects,
             [
@@ -341,7 +332,6 @@ mod tests {
                 bots: vec!["ops".into()],
             },
         });
-        assert!(said(&app).starts_with("ops left #ops; qa answers messages without @"));
-        assert_eq!(app.route("ops"), Some("qa"));
+        assert!(said(&app).starts_with("ops left #ops; it doesn't read the channel any more"));
     }
 }

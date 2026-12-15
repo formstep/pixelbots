@@ -444,6 +444,13 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
+- **Channels work like Slack** (spec §3, §4.1, §4.3, §6.1, §6.2; your call on
+  2026-12-15): a message without an @mention starts nothing in a shared channel; every bot in it
+  reads it, and only the bots you mention answer. `@all` asks every bot in the channel, so no
+  bot id or handle may be `all`. Forge writes no `default_bot` any more; an old one (in
+  `channels.toml`, or `[chat]` in `forge.toml`) is still checked when the factory loads but
+  answers nothing, which keeps the tests of those checks. Drop the old keys and their checks
+  instead? `ChannelInfo.default_bot` is now set only for bot chats (no protocol change).
 - **The TUI's keys changed** (spec §17.3, §17.4, §17.1, §6.5 reworded; accept or reword):
   `esc` leaves the composer to navigate (arrows; Enter or typing goes back), a screen's own
   list is one `↓` in and `esc` or `↑` from its top out. Gone: the `g` chords, `q` (now `^q`),

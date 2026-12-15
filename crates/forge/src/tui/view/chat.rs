@@ -153,18 +153,16 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     over
 }
 
-/// What the open channel is: its name, and where its messages go and
-/// which bots are in it, or what the bot does.
+/// What the open channel is: its name, how to ask its bots (only the
+/// ones you @mention answer, spec §6.2) and which bots are in it, or
+/// what the bot does.
 fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
     let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
         let bot = app.bots.iter().find(|b| b.id == id);
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
         (id.to_string(), about)
     } else {
-        let mut about: Vec<String> = Vec::new();
-        if let Some(bot) = app.route(&app.current) {
-            about.push(format!("messages without @ go to {}", clean(bot)));
-        }
+        let mut about = vec!["@ a bot to ask it, @all for every bot".to_string()];
         match app.about.get(&app.current).map(|c| c.members.as_slice()) {
             Some([]) => about.push("every bot is in it".into()),
             Some(bots) => about.push(format!("with {}", clean(&bots.join(", ")))),
@@ -581,7 +579,7 @@ mod tests {
         ]));
         let bare = screen(&app, 120, 24);
         assert!(
-            bare.contains("# all   messages without @ go to developer · with developer, qa"),
+            bare.contains("# all   @ a bot to ask it, @all for every bot · with developer, qa"),
             "{bare}"
         );
         app.open("wins");

@@ -97,7 +97,7 @@ pub fn add_channel(
         return Err(NewChannelError::Exists(name.to_string()));
     }
     let channel = ChannelToml {
-        default_bot: members.first().cloned(),
+        default_bot: None,
         name,
         members,
         instructions: about.map(String::from),
@@ -212,19 +212,20 @@ mod tests {
         "# Who talks where.\n[[channel]]\nname = \"all\"\ndefault_bot = \"po\"";
 
     #[test]
-    fn a_channel_is_appended_with_its_first_bot_as_default() {
+    fn a_channel_is_appended_with_its_bots_and_no_default() {
         let known = bots(&["po", "ops", "qa"]);
         let added = add(FILE, &known, "ops-room", &list(&["ops", "qa"])).unwrap();
         assert_eq!(
             added.text,
             "# Who talks where.\n[[channel]]\nname = \"all\"\ndefault_bot = \"po\"\n\n\
-             [[channel]]\nname = \"ops-room\"\nmembers = [\"ops\", \"qa\"]\ndefault_bot = \"ops\"\n"
+             [[channel]]\nname = \"ops-room\"\nmembers = [\"ops\", \"qa\"]\n",
+            "an old default_bot above stays as it was"
         );
-        assert_eq!(added.channel.default_bot.as_ref().unwrap().as_str(), "ops");
+        assert_eq!(added.channel.default_bot, None, "only @mentions answer");
 
         let fresh = add("", &known, "qa", &list(&["qa"])).unwrap();
         assert_eq!(
-            fresh.text, "[[channel]]\nname = \"qa\"\nmembers = [\"qa\"]\ndefault_bot = \"qa\"\n",
+            fresh.text, "[[channel]]\nname = \"qa\"\nmembers = [\"qa\"]\n",
             "a channel named like a bot is fine: a bot's chat is `@qa`"
         );
     }
@@ -253,10 +254,18 @@ mod tests {
         write("channels.toml", &added.text);
         let loaded = load_factory(dir.path()).unwrap();
         assert_eq!(loaded.channel("night"), Some(&added.channel));
+        assert_eq!(loaded.default_bot_for("night"), None);
         assert_eq!(
-            loaded.default_bot_for("night").map(Slug::as_str),
-            Some("developer")
+            loaded.default_bot_for("all"),
+            None,
+            "an old default_bot answers nothing"
         );
+        let members: Vec<&str> = loaded
+            .members_of("night")
+            .into_iter()
+            .map(Slug::as_str)
+            .collect();
+        assert_eq!(members, ["developer"]);
     }
 
     #[test]
@@ -354,7 +363,7 @@ mod tests {
         let added = add_channel(FILE, &known, "friday-wins", &list(&["qa"]), Some(about)).unwrap();
         assert!(
             added.text.ends_with(
-                "default_bot = \"qa\"\ninstructions = \"Once a week every bot reports its \
+                "members = [\"qa\"]\ninstructions = \"Once a week every bot reports its \
                  \\\"wins\\\" \\\\ losses\"\n"
             ),
             "{}",

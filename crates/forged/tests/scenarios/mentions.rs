@@ -248,6 +248,11 @@ async fn a_handle_that_isnt_yours_to_take_is_refused() {
         ("you", code::INVALID_PARAMS, "`@you` already means you"),
         ("forge", code::INVALID_PARAMS, "`forge` is Forge's own name"),
         (
+            "all",
+            code::INVALID_PARAMS,
+            "`@all` asks every bot in a channel",
+        ),
+        (
             "developer",
             code::CONFLICT,
             "`developer` is a bot in the factory",
@@ -312,9 +317,8 @@ async fn you_mentioning_yourself_starts_no_run_of_its_own() {
     let posted = post(&client, "all", "@you and @onur: remember the export").await;
     assert!(posted.unknown_mentions.is_empty(), "you aren't a stranger");
     let bots: Vec<&str> = posted.runs.iter().map(|r| r.bot.as_str()).collect();
-    assert_eq!(
-        bots,
-        ["product-owner"],
-        "only #all's default bot, as with no mention"
+    assert!(
+        bots.is_empty(),
+        "a note to yourself starts nothing: {bots:?}"
     );
 }

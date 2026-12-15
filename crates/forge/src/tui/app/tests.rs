@@ -363,7 +363,6 @@ fn channels_say_which_bot_gets_messages_without_a_mention() {
         channel("@developer", None),
     ]));
     assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");
-    assert_eq!(app.route("all"), Some("product-owner"));
     assert_eq!(app.running(), 0);
 }
 

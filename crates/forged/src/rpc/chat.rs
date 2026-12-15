@@ -1,8 +1,11 @@
 //! `channel.*` and `bot.list`: reading and posting in channels and bot chats.
 //!
 //! Posting is where runs begin in M0: your message starts one run per
-//! @mentioned bot, or the channel's default bot when nobody is mentioned
-//! (spec §6.2). Mentions written by bots never start runs.
+//! @mentioned bot, one per bot in the channel for `@all`, and in a bot
+//! chat the bot's own when nobody is mentioned. In a shared channel a
+//! message without a mention starts nothing: every bot in it reads it the
+//! next time it runs, as in Slack (spec §6.2). Mentions written by bots
+//! never start runs.
 
 use super::{Failure, admitting, host, message_info, run_summary};
 use crate::daemon::Daemon;
@@ -10,7 +13,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
-use forge_core::chat::{Visibility, bot_chat, bot_of_chat, mentions};
+use forge_core::chat::{EVERYONE, Visibility, bot_chat, bot_of_chat, mentions};
 use forge_core::config::Factory;
 use forge_core::run::RunStatus;
 use forge_proto::{
@@ -359,26 +362,36 @@ fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
 }
 
 /// The bots a message starts, and the mentions that are neither bots nor
-/// you (`you`: is this name you?). Mentioning you starts nothing.
+/// you (`you`: is this name you?). Mentioning you starts nothing; `@all`
+/// starts every bot in the channel; with no mention, only a bot chat's
+/// own bot answers.
 fn targets(
     factory: &Factory,
     channel: &str,
     text: &str,
     you: impl Fn(&str) -> bool,
 ) -> (Vec<String>, Vec<String>) {
-    let (known, mut unknown): (Vec<String>, Vec<String>) = mentions(text)
-        .into_iter()
-        .partition(|m| factory.bots.contains_key(m.as_str()));
-    unknown.retain(|m| !you(m));
-    if !known.is_empty() {
-        return (known, unknown);
+    let (mut bots, mut unknown) = (Vec::new(), Vec::new());
+    let ask = |bot: &str, bots: &mut Vec<String>| {
+        if !bots.iter().any(|b| b == bot) {
+            bots.push(bot.to_string());
+        }
+    };
+    for m in mentions(text) {
+        if factory.bots.contains_key(m.as_str()) {
+            ask(&m, &mut bots);
+        } else if m == EVERYONE {
+            for bot in factory.members_of(channel) {
+                ask(bot.as_str(), &mut bots);
+            }
+        } else if !you(&m) {
+            unknown.push(m);
+        }
     }
-    let fallback = factory
-        .default_bot_for(channel)
-        .map(ToString::to_string)
-        .into_iter()
-        .collect();
-    (fallback, unknown)
+    if bots.is_empty() {
+        bots.extend(factory.default_bot_for(channel).map(ToString::to_string));
+    }
+    (bots, unknown)
 }
 
 #[cfg(test)]
@@ -396,7 +409,8 @@ mod tests {
         );
         assert_eq!(
             targets(&f, "all", "no mention here", you),
-            (vec!["product-owner".to_string()], vec![])
+            (vec![], vec![]),
+            "every bot reads it; none answers"
         );
         assert_eq!(
             targets(&f, "@developer", "hi", you),
@@ -404,8 +418,31 @@ mod tests {
         );
         assert_eq!(
             targets(&f, "all", "@you and @onur: note to self", you),
-            (vec!["product-owner".to_string()], vec![]),
+            (vec![], vec![]),
             "you start no run and aren't strangers"
+        );
+        let every: Vec<String> = f.bots.keys().map(ToString::to_string).collect();
+        assert_eq!(targets(&f, "all", "@all stand-up, please", you).0, every);
+        assert_eq!(
+            targets(&f, "all", "@developer first, then @all", you).0[0],
+            "developer",
+            "each bot once, in the order asked"
+        );
+        assert_eq!(
+            targets(&f, "all", "@developer first, then @all", you)
+                .0
+                .len(),
+            every.len()
+        );
+        assert_eq!(
+            targets(&f, "@developer", "@all hi", you).0,
+            ["developer"],
+            "a bot chat has only its bot"
+        );
+        assert_eq!(
+            targets(&f, "incidents", "@all who's on it?", you).0,
+            ["developer"],
+            "only the channel's members"
         );
         check_channel(&f, "@ghost").unwrap_err();
         check_channel(&f, "incidents").unwrap();

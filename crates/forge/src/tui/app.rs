@@ -222,8 +222,7 @@ pub struct App {
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
-    /// What forged says of each channel: its bots, the one that gets its
-    /// messages without an @mention, and what it's for.
+    /// What forged says of each channel: its bots and what it's for.
     pub about: HashMap<String, ChannelInfo>,
     /// The project interactive runs work on, for the header.
     pub project: Option<String>,

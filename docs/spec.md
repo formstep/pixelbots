@@ -42,7 +42,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Factory** | A Git repo with bot definitions, skills, knowledge, automations, workflows, channels and templates. One daemon can serve many factories. |
 | **Project** | A product codebase the factory works on, mapped to a local repo path in daemon config (paths differ per person, so they are not in Git). |
 | **Bot** | A configured AI worker: ID, name, model, instructions, skills, knowledge, permissions, memory. |
-| **Channel** | A shared conversation. `#all` always exists. A channel may have a *default bot* that answers messages without an @mention. |
+| **Channel** | A shared conversation. `#all` always exists. Every bot in a channel reads it; only the bots you @mention answer, and `@all` asks every one. |
 | **Bot chat** | A one-to-one conversation with a bot. |
 | **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |
 | **Step** | One saved unit inside a run: a model reply, a tool call or a question. |
@@ -72,7 +72,7 @@ my-factory/
 ├── bots/<id>/bot.toml          one folder per bot
 ├── bots/<id>/system.md         its instructions
 ├── skills/<id>/SKILL.md        Agent Skills format, + references/, scripts/
-├── channels.toml               channels, members, default bots
+├── channels.toml               channels, members, what each is for
 ├── automations/<name>.toml     triggers
 ├── workflows/<name>.toml       multi-bot pipelines
 ├── knowledge/GLOSSARY.md       shared glossary (maintained by domain-expert)
@@ -107,9 +107,6 @@ run_tokens = 400_000                # per run
 run_tool_calls = 150
 run_wall_time = "45m"
 daily_tokens = 3_000_000            # whole factory; automated runs stop when reached
-
-[chat]
-default_bot = "product-owner"      # answers #all messages without an @mention
 
 [automations]
 host = "erik-mbp"                   # the one daemon that runs automations (§9.1)
@@ -167,16 +164,14 @@ The bot ID is stable; renaming changes only `name`. Unknown keys are an error, n
 ```toml
 [[channel]]
 name = "all"
-default_bot = "product-owner"
 
 [[channel]]
 name = "incidents"
 members = ["ops", "developer", "qa", "reviewer"]
-default_bot = "ops"
 instructions = "Production incidents only: what broke, since when, who is on it."
 ```
 
-`instructions` is optional: one paragraph of plain text, 500 characters at most, saying what the channel is for (§6.1).
+`instructions` is optional: one paragraph of plain text, 500 characters at most, saying what the channel is for (§6.1). A `default_bot` from before (in a channel here, or under `[chat]` in `forge.toml`) is still checked when the factory loads but answers nothing: in a shared channel only the bots you mention answer (§6.2), and Forge writes none.
 
 Channel *definitions* are shared through Git; channel *messages* are local.
 
@@ -227,20 +222,20 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 Channels and bot chats
 
-The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is an automation, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists and has every bot. A channel works like one in Slack: every bot in it reads what's written there, and only the bots you @mention answer; `@all` asks every bot in the channel. A message without a mention starts nothing, and the bots read it the next time they're asked there. In a bot chat, its bot answers everything. `/new-channel <name> <bots…>` creates a channel. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is an automation, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
 
 ### 6.2 Mentions
 
 `@bot <text>` asks a bot to do something.
 - Typed by you: shown as a confirm line in place (bot, model, permissions summary); Enter starts the run.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
-- Several mentions in one message create one run each.
+- Several mentions in one message create one run each. `@all` mentions every bot in the channel (each once, however it's also mentioned), so no bot may have the id `all` and no handle may be `all`. Written by a bot, `@all` starts nothing, as any mention a bot writes.
 
 Every message has a visibility: **everyone** (bots in the channel may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
 A bot is in a channel when `channels.toml` lists it as a member (a channel that lists none has every bot; a bot chat has only its bot). A bot asked in a channel it isn't in reads only the message that asked it.
 
-**Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning yourself starts nothing either (the message goes to the channel's default bot as one with no mention would).
+**Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning yourself starts nothing either: like a message with no mention, it's read, not answered.
 
 ### 6.3 Setup routines
 
@@ -518,7 +513,7 @@ retro/
 ├── template.toml          name, author, version, description, requires
 ├── bots/retro-bot/        bot.toml + system.md
 ├── skills/retro/
-├── channels.toml          channels it needs, with default bots
+├── channels.toml          channels it needs
 └── automations/           optional
 ```
 

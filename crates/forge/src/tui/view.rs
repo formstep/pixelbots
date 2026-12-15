@@ -237,7 +237,7 @@ mod tests {
         );
         assert!(text.contains("  # all"), "{text}");
         assert!(
-            text.contains("# all   messages without @ go to product-owner"),
+            text.contains("# all   @ a bot to ask it, @all for every bot"),
             "{text}"
         );
         assert!(

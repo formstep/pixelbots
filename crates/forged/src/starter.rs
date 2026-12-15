@@ -70,14 +70,10 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         "forge.toml",
         &format!(
             "[factory]\nid = \"{id}\"\nname = {name_toml}\nschema_version = 2\n\n\
-             [defaults]\n{defaults}\n[chat]\ndefault_bot = \"product-owner\"\n"
+             [defaults]\n{defaults}"
         ),
     )?;
-    put(
-        dir,
-        "channels.toml",
-        "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n",
-    )?;
+    put(dir, "channels.toml", "[[channel]]\nname = \"all\"\n")?;
     for (bot, bot_name, description, instructions) in BOTS {
         put(
             dir,
@@ -145,9 +141,11 @@ mod tests {
         assert_eq!(f.forge.defaults.model, None);
         assert_eq!(f.bots.len(), BOTS.len());
         assert_eq!(
-            f.default_bot_for("all").map(Slug::as_str),
-            Some("product-owner")
+            f.default_bot_for("all"),
+            None,
+            "in #all every bot reads, and the ones you @mention answer"
         );
+        assert_eq!(f.members_of("all").len(), BOTS.len());
     }
 
     #[test]

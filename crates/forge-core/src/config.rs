@@ -109,17 +109,22 @@ impl Factory {
     }
 
     /// The bot that answers a message without an @mention in `channel`:
-    /// the bot itself in its own chat, else the channel's default bot.
+    /// the bot itself in its own chat. In a shared channel none does (spec
+    /// §6.2): every bot in it reads the message, and only the bots you
+    /// mention, or every one with `@all`, answer. A `default_bot` from
+    /// before is still checked when the factory loads but answers nothing.
     pub fn default_bot_for(&self, channel: &str) -> Option<&Slug> {
-        if let Some(bot) = bot_of_chat(channel) {
-            return self.bots.get_key_value(bot).map(|(id, _)| id);
-        }
-        let configured = self.channel(channel).and_then(|c| c.default_bot.as_ref());
-        match configured {
-            Some(bot) => Some(bot),
-            None if channel == "all" => self.forge.chat.default_bot.as_ref(),
-            None => None,
-        }
+        let bot = bot_of_chat(channel)?;
+        self.bots.get_key_value(bot).map(|(id, _)| id)
+    }
+
+    /// The bots that read `channel` (spec §6.2): its members, every bot
+    /// when it lists none, or the bot of a bot chat.
+    pub fn members_of(&self, channel: &str) -> Vec<&Slug> {
+        self.bots
+            .keys()
+            .filter(|bot| self.is_member(bot.as_str(), channel))
+            .collect()
     }
 
     /// The factory's rules for a bot: its team rules from `bot.toml` and

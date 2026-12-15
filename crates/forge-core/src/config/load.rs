@@ -336,6 +336,12 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
             "bot.id `you` is kept for you, the person: a bot's @you mentions you",
         );
     }
+    if config.bot.id.as_str() == crate::chat::EVERYONE {
+        issues.push(
+            rel,
+            "bot.id `all` is kept for @all, which asks every bot in a channel",
+        );
+    }
     if config.bot.name.trim().is_empty() {
         issues.push(rel, "bot.name can't be empty");
     }
@@ -622,7 +628,11 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let po = Slug::new("product-owner").unwrap();
         assert_eq!(f.id().as_str(), "acme");
         assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
-        assert_eq!(f.default_bot_for("all"), Some(&po));
+        assert_eq!(
+            f.default_bot_for("all"),
+            None,
+            "chat.default_bot is still checked but answers nothing"
+        );
         assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
         assert_eq!(f.default_bot_for("incidents"), None);
@@ -734,6 +744,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ),
             ("bots/dev/bot.toml", "[bot]\nid = \"dev\"\nname = \"Dev\"\n"),
             ("bots/you/bot.toml", "[bot]\nid = \"you\"\nname = \"You\"\n"),
+            ("bots/all/bot.toml", "[bot]\nid = \"all\"\nname = \"All\"\n"),
             (
                 "channels.toml",
                 "[[channel]]\nname = \"all\"\ndefault_bot = \"ghost\"\n[[channel]]\nname = \"all\"\n",
@@ -750,6 +761,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             "bots/qa/bot.toml: context.system_prompt must be a path inside the bot's folder",
             "bots/dev/system.md: is missing",
             "bots/you/bot.toml: bot.id `you` is kept for you, the person",
+            "bots/all/bot.toml: bot.id `all` is kept for @all",
             "channels.toml: #all: default_bot `ghost` isn't a bot in bots/",
             "channels.toml: channel `all` is defined twice",
         ] {

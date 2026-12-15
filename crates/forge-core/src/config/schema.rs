@@ -75,7 +75,9 @@ impl Default for Budgets {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ChatSection {
-    /// Answers `#all` messages without an @mention.
+    /// From before channels worked like Slack: it answered `#all`
+    /// messages without an @mention. Still checked, answers nothing now
+    /// (spec §6.2).
     pub default_bot: Option<Slug>,
 }
 
@@ -342,6 +344,9 @@ pub struct ChannelToml {
     /// Empty means every bot.
     #[serde(default)]
     pub members: Vec<Slug>,
+    /// From before channels worked like Slack: the bot that answered
+    /// messages without an @mention. Still checked, answers nothing now
+    /// (spec §6.2); Forge writes none.
     #[serde(default)]
     pub default_bot: Option<Slug>,
     /// What the channel is for, in a line or two: shown at its top and
