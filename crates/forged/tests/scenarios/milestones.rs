@@ -135,7 +135,9 @@ async fn m1_bots_change_code_safely() {
         .filter_map(|a| match a.ask {
             Ask::Permission(p) => match p.target {
                 forge_proto::AskTarget::Command { asking, .. } => Some(asking),
-                forge_proto::AskTarget::File { .. } => None,
+                forge_proto::AskTarget::File { .. }
+                | forge_proto::AskTarget::Card { .. }
+                | forge_proto::AskTarget::Comment { .. } => None,
             },
             _ => None,
         })

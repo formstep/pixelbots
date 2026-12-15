@@ -4,6 +4,7 @@
 //! budget that ran out, a factory file that changed outside Forge. Its ask
 //! says what is asked; your answer says what is allowed and for how long.
 
+use crate::board::BoardAction;
 use crate::budget::Exhausted;
 use crate::run::FileOp;
 use crate::trust::DiskState;
@@ -14,7 +15,7 @@ str_enum!(
     ApprovalKind {
         /// A run start you must confirm (a mention written by a bot, M2).
         RunStart => "run_start",
-        /// A command, file or git action the bot's rules don't allow.
+        /// A command, file, git or board action the bot's rules don't allow.
         Permission => "permission",
         /// A workflow gate (M5).
         Gate => "gate",
@@ -117,6 +118,25 @@ pub enum AskTarget {
     },
     /// A file action on a path in the run's workspace.
     File { op: FileOp, path: String },
+    /// A card the bot would make, in Backlog of `project`'s board (the
+    /// factory's own when `None`).
+    Card {
+        project: Option<String>,
+        title: String,
+    },
+    /// A comment the bot would write on card `card`, as the ask shows it.
+    Comment { card: i64, text: String },
+}
+
+impl AskTarget {
+    /// The board action asked about, if it is one.
+    pub fn board_action(&self) -> Option<BoardAction> {
+        match self {
+            Self::Card { .. } => Some(BoardAction::CreateCard),
+            Self::Comment { .. } => Some(BoardAction::Comment),
+            Self::Command { .. } | Self::File { .. } => None,
+        }
+    }
 }
 
 /// What an answer that keeps a rule (run, Mac, team) would keep.
@@ -140,7 +160,8 @@ impl Keep {
 }
 
 /// A permission ask as stored, one flat JSON object; it reads back only
-/// as a command or a file action, with rules or a reason there are none.
+/// as a command, a file action, a card or a comment, with rules or a
+/// reason there are none.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredPermissionAsk {
@@ -156,6 +177,16 @@ struct StoredPermissionAsk {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     cwd: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    board: Option<BoardAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rules: Vec<String>,
@@ -167,14 +198,36 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
     type Error = String;
 
     fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
-        let target = match (s.command, s.file_op, s.path) {
-            (Some(line), None, None) => AskTarget::Command {
+        let board = (s.board, s.project, s.title, s.card, s.text);
+        let no_board = matches!(board, (None, None, None, None, None));
+        // Only a command names commands, or a folder to run in.
+        let only_its_own = s.asking.is_empty() && s.cwd.is_empty();
+        let target = match (s.command, s.file_op, s.path, board) {
+            (Some(line), None, None, _) if no_board => AskTarget::Command {
                 line,
                 asking: s.asking,
                 cwd: s.cwd,
             },
-            (None, Some(op), Some(path)) if s.asking.is_empty() => AskTarget::File { op, path },
-            _ => return Err("a permission ask is a command or a file action".into()),
+            (None, Some(op), Some(path), _) if no_board && s.asking.is_empty() => {
+                AskTarget::File { op, path }
+            }
+            (
+                None,
+                None,
+                None,
+                (Some(BoardAction::CreateCard), project, Some(title), None, None),
+            ) if only_its_own => AskTarget::Card { project, title },
+            (
+                None,
+                None,
+                None,
+                (Some(BoardAction::Comment), None, None, Some(card), Some(text)),
+            ) if only_its_own => AskTarget::Comment { card, text },
+            _ => {
+                return Err(
+                    "a permission ask is a command, a file action, a card or a comment".into(),
+                );
+            }
         };
         let keep = match (s.rules.is_empty(), s.only_once) {
             (false, None) => Keep::Rules(s.rules),
@@ -192,25 +245,39 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
 
 impl From<PermissionAsk> for StoredPermissionAsk {
     fn from(a: PermissionAsk) -> Self {
-        let (command, asking, cwd, file_op, path) = match a.target {
-            AskTarget::Command { line, asking, cwd } => (Some(line), asking, cwd, None, None),
-            AskTarget::File { op, path } => (None, Vec::new(), String::new(), Some(op), Some(path)),
-        };
         let (rules, only_once) = match a.keep {
             Keep::Rules(rules) => (rules, None),
             Keep::OnlyOnce(why) => (Vec::new(), Some(why)),
         };
-        Self {
+        let mut stored = Self {
             tool: a.tool,
-            command,
-            asking,
-            file_op,
-            path,
-            cwd,
+            command: None,
+            asking: Vec::new(),
+            file_op: None,
+            path: None,
+            cwd: String::new(),
+            board: a.target.board_action(),
+            project: None,
+            title: None,
+            card: None,
+            text: None,
             reason: a.reason,
             rules,
             only_once,
+        };
+        match a.target {
+            AskTarget::Command { line, asking, cwd } => {
+                (stored.command, stored.asking, stored.cwd) = (Some(line), asking, cwd);
+            }
+            AskTarget::File { op, path } => (stored.file_op, stored.path) = (Some(op), Some(path)),
+            AskTarget::Card { project, title } => {
+                (stored.project, stored.title) = (project, Some(title));
+            }
+            AskTarget::Comment { card, text } => {
+                (stored.card, stored.text) = (Some(card), Some(text));
+            }
         }
+        stored
     }
 }
 
@@ -442,6 +509,67 @@ mod tests {
             json!({ "tool": "t", "command": "ls" }),
             json!({ "tool": "t", "command": "ls", "rules": ["ls"], "only_once": "why" }),
             json!({ "tool": "t", "command": "ls", "rules": ["ls"], "granted": true }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_board_ask_is_stored_flat_and_reads_back_only_whole() {
+        use serde_json::json;
+        let card = PermissionAsk {
+            tool: "create_card".into(),
+            target: AskTarget::Card {
+                project: Some("app".into()),
+                title: "Flaky test".into(),
+            },
+            reason: Some("found it".into()),
+            keep: Keep::Rules(vec!["board.create_card".into()]),
+        };
+        let stored = json!({ "tool": "create_card", "board": "create_card", "project": "app",
+            "title": "Flaky test", "reason": "found it", "rules": ["board.create_card"] });
+        assert_eq!(serde_json::to_value(&card).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            card
+        );
+        let comment = PermissionAsk {
+            tool: "comment_on_card".into(),
+            target: AskTarget::Comment {
+                card: 3,
+                text: "Fixed in abc123".into(),
+            },
+            reason: None,
+            keep: Keep::OnlyOnce("a factory policy asks each time for board.comment".into()),
+        };
+        let stored = json!({ "tool": "comment_on_card", "board": "comment", "card": 3,
+            "text": "Fixed in abc123",
+            "only_once": "a factory policy asks each time for board.comment" });
+        assert_eq!(serde_json::to_value(&comment).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            comment
+        );
+        // A board ask is one action, whole, and nothing else.
+        for bad in [
+            json!({ "tool": "t", "board": "create_card", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "create_card", "title": "a", "card": 3,
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "create_card", "title": "a", "command": "ls",
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "create_card", "title": "a", "cwd": "/p",
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 3, "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "text": "hi", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 3, "text": "hi",
+                "project": "app", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 3, "text": "hi",
+                "file_op": "delete", "path": "a", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "move", "card": 3, "rules": ["x"] }),
+            json!({ "tool": "t", "title": "a", "rules": ["x"] }),
+            json!({ "tool": "t", "command": "ls", "card": 3, "rules": ["x"] }),
+            json!({ "tool": "t", "file_op": "delete", "path": "a", "text": "x",
+                "rules": ["x"] }),
         ] {
             serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
         }

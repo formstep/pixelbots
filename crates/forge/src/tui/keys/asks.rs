@@ -23,7 +23,9 @@ impl App {
             KeyCode::Char('e') => {
                 let asked = match &permission.target {
                     AskTarget::Command { line, .. } => Some(line.clone()),
-                    AskTarget::File { .. } => None,
+                    AskTarget::File { .. } | AskTarget::Card { .. } | AskTarget::Comment { .. } => {
+                        None
+                    }
                 };
                 if let Some(command) =
                     asked.map(|line| self.edit_for(id).map_or(line, String::from))

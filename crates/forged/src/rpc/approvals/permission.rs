@@ -14,6 +14,7 @@ use forge_core::Slug;
 use forge_core::approval::{
     Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
 };
+use forge_core::board::BoardAction;
 use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{Grant, Mode};
 use forge_core::redact::Redactor;
@@ -148,10 +149,11 @@ async fn store(
         .await?)
 }
 
-/// What an answer is to: the file action asked about, or the command as
-/// asked or as you edited it.
+/// What an answer is to: the file or board action asked about, or the
+/// command as asked or as you edited it.
 enum Answering {
     File(FileOp),
+    Board(BoardAction),
     Command(CommandLine),
 }
 
@@ -170,13 +172,15 @@ async fn check_answer(
         .map(str::trim)
         .filter(|c| !c.is_empty());
     let answering = match (&ask.target, edited) {
-        (AskTarget::File { .. }, Some(_)) => {
+        (AskTarget::File { .. } | AskTarget::Card { .. } | AskTarget::Comment { .. }, Some(_)) => {
             return Err(Failure::new(
                 code::INVALID_PARAMS,
                 "only a command can be edited",
             ));
         }
         (AskTarget::File { op, .. }, None) => Answering::File(*op),
+        (AskTarget::Card { .. }, None) => Answering::Board(BoardAction::CreateCard),
+        (AskTarget::Comment { .. }, None) => Answering::Board(BoardAction::Comment),
         (AskTarget::Command { .. }, Some(edited)) => {
             Answering::Command(parse(edited).map_err(|e| {
                 Failure::new(
@@ -221,6 +225,7 @@ async fn check_answer(
     let in_force = permits::for_run(host, &loaded.factory, run).await?;
     let keep = match &answering {
         Answering::File(op) => asks::keepable(Asking::File(*op), &in_force, secrets),
+        Answering::Board(action) => asks::keepable(Asking::Board(*action), &in_force, secrets),
         Answering::Command(line) => {
             let asking = match command::check(line, &in_force) {
                 (Check::Deny(_), decision) => {
@@ -292,6 +297,14 @@ fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant> {
     match &ask.target {
         AskTarget::File { op, .. } => vec![Grant::Files {
             op: *op,
+            mode: Mode::Always,
+        }],
+        AskTarget::Card { .. } => vec![Grant::Board {
+            action: BoardAction::CreateCard,
+            mode: Mode::Always,
+        }],
+        AskTarget::Comment { .. } => vec![Grant::Board {
+            action: BoardAction::Comment,
             mode: Mode::Always,
         }],
         AskTarget::Command { .. } => resolution

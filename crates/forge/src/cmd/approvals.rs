@@ -149,11 +149,24 @@ fn show(a: &ApprovalInfo) {
         if let Some(reason) = &p.reason {
             println!("  reason:  {}", clean(reason));
         }
-        if let AskTarget::Command { asking, cwd, .. } = &p.target {
-            println!("  in:      {}", clean(cwd));
-            if !asking.is_empty() {
-                println!("  asking:  {}", clean(&asking.join(" · ")));
+        match &p.target {
+            AskTarget::Command { asking, cwd, .. } => {
+                println!("  in:      {}", clean(cwd));
+                if !asking.is_empty() {
+                    println!("  asking:  {}", clean(&asking.join(" · ")));
+                }
             }
+            AskTarget::Card { project, .. } => {
+                let board = project.as_deref().map_or("the factory's".into(), clean);
+                println!(
+                    "  board:   {board} (in Backlog, as {})",
+                    clean(&a.requested_by)
+                );
+            }
+            AskTarget::Comment { text, .. } => {
+                println!("  comment: {}", clean(text).replace('\n', "\n           "));
+            }
+            AskTarget::File { .. } => {}
         }
         match &p.keep {
             Keep::Rules(rules) => {

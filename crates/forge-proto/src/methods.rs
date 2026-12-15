@@ -553,6 +553,14 @@ impl PermissionAsk {
     pub fn keepable(&self) -> bool {
         matches!(self.keep, Keep::Rules(_))
     }
+
+    /// Whether it asks for a board action, which a bot does as itself.
+    pub fn target_is_board(&self) -> bool {
+        matches!(
+            self.target,
+            AskTarget::Card { .. } | AskTarget::Comment { .. }
+        )
+    }
 }
 
 /// What a permission ask would do.
@@ -569,6 +577,16 @@ pub enum AskTarget {
     },
     /// A file action on a path in the run's workspace.
     File { op: FileOp, path: String },
+    /// A card the bot would make, in Backlog of `project`'s board (the
+    /// factory's own when `None`), as the bot.
+    Card {
+        #[serde(default)]
+        project: Option<String>,
+        title: String,
+    },
+    /// A comment the bot would write on card `card`, as the bot: the start
+    /// of a long one, saying how long it is.
+    Comment { card: u64, text: String },
 }
 
 /// What an answer that keeps a rule would keep.
@@ -745,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn a_permission_ask_is_a_command_or_a_file_action() {
+    fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
         let command = json!({
             "tool": "run_command",
             "target": { "kind": "command", "line": "cargo test", "asking": ["cargo test"],
@@ -763,6 +781,16 @@ mod tests {
         let ask: PermissionAsk = serde_json::from_value(file.clone()).unwrap();
         assert!(!ask.keepable());
         assert_eq!(serde_json::to_value(&ask).unwrap(), file, "round trip");
+        for target in [
+            json!({ "kind": "card", "project": "app", "title": "Flaky test" }),
+            json!({ "kind": "card", "project": null, "title": "Flaky test" }),
+            json!({ "kind": "comment", "card": 3, "text": "Fixed" }),
+        ] {
+            let board = json!({ "tool": "t", "target": target, "reason": null,
+                "keep": { "rules": ["board.comment"] } });
+            let ask: PermissionAsk = serde_json::from_value(board.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&ask).unwrap(), board, "round trip");
+        }
         let target = json!({ "kind": "file", "op": "delete", "path": "a" });
         let keep = json!({ "rules": ["x"] });
         for bad in [
@@ -775,6 +803,16 @@ mod tests {
                 "keep": keep }),
             json!({ "tool": "t", "target": { "kind": "command", "line": "ls" }, "keep": keep }),
             json!({ "tool": "t", "target": { "kind": "url", "path": "a" }, "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "card" }, "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "card", "title": "a", "column": "ready" },
+                "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "card", "title": "a", "author": "you" },
+                "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "comment", "card": 3 }, "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "comment", "card": -3, "text": "a" },
+                "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "comment", "card": 3, "text": "a",
+                "trust": "you" }, "keep": keep }),
             json!({ "tool": "t", "target": target, "keep": { "rules": ["x"],
                 "only_once": "why" } }),
             json!({ "tool": "t", "target": target, "keep": { "all": true } }),

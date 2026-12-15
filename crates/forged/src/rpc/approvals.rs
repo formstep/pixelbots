@@ -209,6 +209,14 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             op: super::file_op(*op),
             path: clear(path),
         },
+        AskTarget::Card { project, title } => forge_proto::AskTarget::Card {
+            project: project.clone(),
+            title: clear(title),
+        },
+        AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
+            card: u64::try_from(*card).unwrap_or_default(),
+            text: clear(text),
+        },
     };
     let keep = match &p.keep {
         Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| clear(r)).collect()),

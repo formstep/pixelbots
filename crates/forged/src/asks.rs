@@ -4,6 +4,7 @@
 //! goes on.
 
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
+use forge_core::board::BoardAction;
 use forge_core::command::CommandLine;
 use forge_core::permissions::{RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
@@ -19,19 +20,29 @@ pub enum Asking<'a> {
         asking: &'a [String],
     },
     File(FileOp),
+    Board(BoardAction),
 }
 
+/// The most of a comment the line saying what is asked shows.
+const MAX_COMMENT_IN_LINE: usize = 120;
+
 /// What an `always` answer to an ask would keep: one rule per command
-/// asked about, or the file action. Only once or deny can be answered when
-/// a factory policy asks each time (no grant could lift it), a command
-/// can't be said as a rule, or nothing in it needs a rule; the reason says
-/// which, without secrets.
+/// asked about, or the file or board action. Only once or deny can be
+/// answered when a factory policy asks each time (no grant could lift it),
+/// a command can't be said as a rule, or nothing in it needs a rule; the
+/// reason says which, without secrets.
 pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
     let (line, asking) = match what {
         Asking::File(op) if rules.capped_file(op) => {
             return Keep::OnlyOnce(format!("a factory policy asks each time for files.{op}"));
         }
         Asking::File(op) => return Keep::Rules(vec![format!("files.{op}")]),
+        Asking::Board(action) if rules.capped_board(action) => {
+            return Keep::OnlyOnce(format!(
+                "a factory policy asks each time for board.{action}"
+            ));
+        }
+        Asking::Board(action) => return Keep::Rules(vec![format!("board.{action}")]),
         Asking::Command { line, asking } => (line, asking),
     };
     // A redirect is a file action: the file rules decide it each time.
@@ -88,6 +99,21 @@ pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
     match &ask.target {
         AskTarget::Command { line, .. } => format!("{bot} asks to run `{line}`"),
         AskTarget::File { op, path } => format!("{bot} asks to {op} `{path}`"),
+        AskTarget::Card { project, title } => {
+            let board = match project {
+                Some(project) => format!("project `{project}`'s board"),
+                None => "the factory's board".to_string(),
+            };
+            format!("{bot} asks to create the card \"{title}\" on {board}")
+        }
+        AskTarget::Comment { card, text } => {
+            let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut said: String = line.chars().take(MAX_COMMENT_IN_LINE).collect();
+            if said.len() < line.len() {
+                said.push('…');
+            }
+            format!("{bot} asks to comment on card #{card}: \"{said}\"")
+        }
     }
 }
 
@@ -112,6 +138,8 @@ pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> Stri
         (Some(edited), _) => format!("`{edited}` (as you edited it)"),
         (None, AskTarget::Command { line, .. }) => format!("`{line}`"),
         (None, AskTarget::File { op, path }) => format!("{op} `{path}`"),
+        (None, AskTarget::Card { title, .. }) => format!("the card \"{title}\""),
+        (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
     };
     let rules = resolution
         .rules
@@ -186,6 +214,69 @@ mod tests {
         assert_eq!(
             keepable(Asking::File(FileOp::Delete), &none, &secrets),
             Keep::Rules(vec!["files.delete".into()])
+        );
+    }
+
+    #[test]
+    fn a_board_action_keeps_its_rule_unless_a_policy_asks_each_time() {
+        use forge_core::permissions::{BoardRule, Mode, RuleSource};
+        let secrets = Redactor::default();
+        let capped = RuleSet {
+            board: vec![BoardRule {
+                action: BoardAction::Comment,
+                mode: Mode::Ask,
+                source: RuleSource::FactoryPolicy,
+            }],
+            ..RuleSet::default()
+        };
+        assert_eq!(
+            keepable(Asking::Board(BoardAction::Comment), &capped, &secrets),
+            Keep::OnlyOnce("a factory policy asks each time for board.comment".into())
+        );
+        assert_eq!(
+            keepable(Asking::Board(BoardAction::CreateCard), &capped, &secrets),
+            Keep::Rules(vec!["board.create_card".into()]),
+            "the cap is on the other action"
+        );
+    }
+
+    #[test]
+    fn a_board_ask_says_what_the_bot_would_write() {
+        let ask = |target| PermissionAsk {
+            tool: "t".into(),
+            target,
+            reason: Some("found a bug".into()),
+            keep: Keep::Rules(vec!["board.create_card".into()]),
+        };
+        let card = ask(AskTarget::Card {
+            project: None,
+            title: "Flaky test".into(),
+        });
+        let what = asking("qa", &card);
+        assert_eq!(
+            what,
+            "qa asks to create the card \"Flaky test\" on the factory's board"
+        );
+        assert!(asked(&what, 4, &card).contains("(reason: found a bug)"));
+        let long = "word ".repeat(100);
+        let comment = ask(AskTarget::Comment {
+            card: 7,
+            text: format!("Fixed:\n{long}"),
+        });
+        let what = asking("qa", &comment);
+        assert!(
+            what.starts_with("qa asks to comment on card #7: \"Fixed: word word"),
+            "{what}"
+        );
+        assert!(what.ends_with("…\"") && !what.contains('\n'), "{what}");
+        let deny = Resolution {
+            answer: GrantScope::Deny,
+            command: None,
+            rules: Vec::new(),
+        };
+        assert_eq!(
+            answered("qa", &comment, &deny),
+            "You denied the comment on card #7; qa is told nothing ran."
         );
     }
 

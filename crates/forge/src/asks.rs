@@ -11,6 +11,8 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Permission(p) => match &p.target {
             AskTarget::Command { line, .. } => format!("run `{line}`"),
             AskTarget::File { op, path } => format!("{op} `{path}`"),
+            AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
+            AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
         },
         Ask::Budget(b) => format!("reached {}", b.reached),
         Ask::Trust(t) => trust_words(t).0,
@@ -52,5 +54,43 @@ pub fn trust_words(ask: &TrustAsk) -> (String, &'static str, &'static str) {
             "trust the change",
             "keep the old version",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::{ApprovalStatus, Keep, PermissionAsk};
+
+    fn asked(target: AskTarget) -> ApprovalInfo {
+        ApprovalInfo {
+            id: 3,
+            status: ApprovalStatus::Pending,
+            run: Some(1),
+            requested_by: "qa".into(),
+            channel: Some("all".into()),
+            ask: Ask::Permission(PermissionAsk {
+                tool: "create_card".into(),
+                target,
+                reason: None,
+                keep: Keep::Rules(vec!["board.create_card".into()]),
+            }),
+            answer: None,
+            created_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_board_ask_is_said_in_a_few_cleaned_words() {
+        let card = asked(AskTarget::Card {
+            project: Some("shop".into()),
+            title: "Flaky \u{1b}[31mtest".into(),
+        });
+        assert_eq!(what(&card), "create the card \"Flaky test\"");
+        let comment = asked(AskTarget::Comment {
+            card: 4,
+            text: "Fixed".into(),
+        });
+        assert_eq!(what(&comment), "comment on card #4");
     }
 }

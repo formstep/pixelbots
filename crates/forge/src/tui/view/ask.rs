@@ -135,10 +135,23 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
             format!("{bot} wants to {op} a file it isn't allowed to yet"),
             "in the project".to_string(),
         ),
+        AskTarget::Card { project, .. } => (
+            format!("{bot} wants to create a card it isn't allowed to yet"),
+            match project {
+                Some(project) => format!("in Backlog of project {project}'s board · as {bot}"),
+                None => format!("in Backlog of the factory's board · as {bot}"),
+            },
+        ),
+        AskTarget::Comment { card, .. } => (
+            format!("{bot} wants to comment on card #{card}, which it isn't allowed to yet"),
+            format!("as {bot}"),
+        ),
     };
-    // An interactive run's commands run as you, not in a sandbox (spec §8.6).
+    // An interactive run's commands and files are worked as you, not in a
+    // sandbox (spec §8.6); a bot writes on the board as itself.
     let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
-    if run.is_some_and(|r| r.mode == "interactive") {
+    let on_board = p.target_is_board();
+    if run.is_some_and(|r| r.mode == "interactive") && !on_board {
         context.push_str(" · as you");
     }
     if app.edit_for(a.id).is_some() {
@@ -151,6 +164,8 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     match &p.target {
         AskTarget::Command { line, .. } => card.inset("$ ", app.edit_for(a.id).unwrap_or(line)),
         AskTarget::File { op, path } => card.inset(&format!("{op} "), path),
+        AskTarget::Card { title, .. } => card.inset("card ", title),
+        AskTarget::Comment { text, .. } => card.inset("“", &format!("{text}”")),
     }
     card.text(&[(&context, t.muted)]);
     card.gap();
@@ -212,4 +227,71 @@ fn yes_no(card: &mut Card<'_>, text: &[&str], [yes, no]: [&str; 2]) {
     card.gap();
     card.keyed("y", t.accent, &[(yes, t.text)]);
     card.keyed("n", t.muted, &[(no, t.text)]);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tui::app::Msg;
+    use crate::tui::keys::asks::tests::{ask, show};
+    use crate::tui::keys::tests::run;
+    use crate::tui::view::tests::{app, flat, screen};
+    use forge_proto::{Ask, AskTarget, RunStatus};
+
+    /// A board ask from qa's interactive run 1.
+    fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
+        let mut asked = ask(9, "all", "", &["board.create_card"]);
+        asked.requested_by = "qa".into();
+        if let Ask::Permission(p) = &mut asked.ask {
+            p.tool = "create_card".into();
+            p.target = target;
+            p.reason = Some("the test fails one run in five".into());
+        }
+        asked
+    }
+
+    #[test]
+    fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
+        let card = board_ask(AskTarget::Card {
+            project: None,
+            title: "Flaky \u{1b}[2Jcheckout test".into(),
+        });
+        let comment = board_ask(AskTarget::Comment {
+            card: 4,
+            text: "Fixed in abc123:\nthe \u{1b}]8;;x\u{7}retry\u{1b}]8;;\u{7} was racing".into(),
+        });
+        for (asked, says) in [
+            (
+                card,
+                [
+                    "qa wants to create a card it isn't allowed to yet",
+                    "card Flaky checkout test",
+                    "in Backlog of the factory's board · as qa · reason: the test fails",
+                ],
+            ),
+            (
+                comment,
+                [
+                    "qa wants to comment on card #4, which it isn't allowed to yet",
+                    "“Fixed in abc123: the retry was racing”",
+                    "as qa · reason: the test fails one run in five",
+                ],
+            ),
+        ] {
+            let mut app = app();
+            app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+            show(&mut app, vec![asked]);
+            let text = screen(&app, 100, 30);
+            let flat = flat(&text);
+            for said in says {
+                assert!(flat.contains(said), "{said}:\n{text}");
+            }
+            assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
+            assert!(!flat.contains("as you"), "a bot writes as itself:\n{text}");
+            assert!(
+                !flat.contains("e edit"),
+                "only a command is edited:\n{text}"
+            );
+            assert!(flat.contains("3 always allow board.create_card for qa"));
+        }
+    }
 }
