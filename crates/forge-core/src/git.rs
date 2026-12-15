@@ -8,11 +8,13 @@
 
 mod args;
 mod destructive;
+mod fetch;
 mod options;
 mod refusals;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
+pub use fetch::Fetch;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, refused_command,
 };
@@ -46,7 +48,8 @@ str_enum!(
         /// drop the history of refs (`reflog expire`, `delete` and `drop`
         /// are refused).
         DropReflog => "drop_reflog",
-        /// `tag -d`, `tag -f` or `update-ref`: deletes or moves a tag or
+        /// `tag -d`, `tag -f`, `update-ref`, or a fetch that moves refs
+        /// by force (`+<refspec>`, `--force`): deletes or moves a tag or
         /// another ref; a tag keeps no reflog.
         DeleteRef => "delete_ref",
     }
@@ -106,6 +109,9 @@ pub enum RefAtRisk {
     AllStashes,
     /// A ref by its full name (`refs/tags/v1`) that it deletes or moves.
     Ref(String),
+    /// Every ref whose full name starts with this, in any case (a Mac's
+    /// disk ignores it): `refs/tags/` for a fetch that moves every tag.
+    RefsUnder(String),
     /// The remote-tracking branch a force push overwrites; `None` for the
     /// current branch's.
     RemoteBranch {
@@ -135,6 +141,9 @@ pub struct GitCommand {
     /// the command doesn't allow it, so it's asked about unless a command
     /// rule allows it.
     pub unknown: Option<String>,
+    /// For a command that fetches or prunes: what it does with the
+    /// refspecs in your config, which the daemon checks before it runs.
+    pub fetch: Option<Fetch>,
 }
 
 /// Why a git command is refused, whatever the bot's permissions.
@@ -173,6 +182,16 @@ pub enum GitRefusal {
     Unrecoverable(String),
     #[error("`{0}` is refused: run git by its name, `git`, so it's the git on your PATH")]
     ByPath(String),
+    #[error(
+        "`git {0}` is refused: `{1}` in your git config makes it write into \
+         `refs/forge/`, which holds Forge's snapshots"
+    )]
+    ConfigForgeRefs(String, String),
+    #[error(
+        "`git {0}` is refused: `{1}` in your git config makes it delete local \
+         branches or tags, which Forge's snapshot can't save; fetch without `--prune`"
+    )]
+    ConfigPrunes(String, String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -290,6 +309,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         files,
         repositories,
         unknown: given.unknown.map(String::from),
+        fetch: fetch::fetch(sub, &given),
     })
 }
 

@@ -3,6 +3,7 @@
 
 use super::GitRefusal;
 use super::args::Args;
+use super::fetch::{given, writes_local_refs};
 
 /// The commands refused by what they are, not by an option: the filter,
 /// merge and diff tools and `submodule foreach` and `bisect run` run other
@@ -112,47 +113,12 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
         "reflog" if matches!(first, Some("expire" | "delete" | "drop")) => {
             first.map(|what| format!("reflog {what}"))
         }
-        "fetch" | "pull" if args.has("prune") => {
-            let refmaps = args
-                .options
-                .iter()
-                .filter(|o| o.spec.long == "refmap")
-                .filter_map(|o| o.value);
-            // The first word is the repository; refspecs follow it.
-            let specs = refspecs(args.words.get(1..).unwrap_or_default());
-            refmaps
-                .map(String::from)
-                .chain(specs)
-                .find(|spec| writes_local_refs(spec))
-                .map(|spec| format!("{sub} --prune {spec}"))
-        }
+        "fetch" | "pull" if args.has("prune") => given(args)
+            .into_iter()
+            .find(|spec| writes_local_refs(spec))
+            .map(|spec| format!("{sub} --prune {spec}")),
         _ => None,
     }
-}
-
-/// A fetch's refspecs as git reads them: `tag <name>` is short for
-/// `refs/tags/<name>:refs/tags/<name>`.
-fn refspecs(words: &[&str]) -> Vec<String> {
-    let mut specs = Vec::new();
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        match (*word, words.as_slice().first()) {
-            ("tag", Some(name)) => {
-                specs.push(format!("refs/tags/{name}:refs/tags/{name}"));
-                words.next();
-            }
-            _ => specs.push((*word).to_string()),
-        }
-    }
-    specs
-}
-
-/// Whether a fetch refspec writes anywhere but remote-tracking refs: a
-/// destination like `main` or `refs/heads/*` is a local branch.
-fn writes_local_refs(spec: &str) -> bool {
-    spec.trim_start_matches('+')
-        .split_once(':')
-        .is_some_and(|(_, dst)| !dst.is_empty() && !dst.starts_with("refs/remotes/"))
 }
 
 #[cfg(test)]

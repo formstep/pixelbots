@@ -15,7 +15,7 @@ use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
-use forge_core::git::{Destructive, classify, is_git};
+use forge_core::git::{Destructive, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
@@ -199,23 +199,21 @@ async fn ready(
 }
 
 /// Save a snapshot before each destructive git command in a pipeline. If
-/// one can't be saved, the pipeline doesn't run.
+/// one is refused by what your git config makes it do, or a snapshot
+/// can't be saved, the pipeline doesn't run.
 async fn save_snapshots(
     job: &Job<'_>,
     segments: &[&Segment],
     capture: &PipeWriter,
     saved: &mut Vec<Snapshot>,
 ) -> Result<(), String> {
+    let mut losses = Vec::new();
     for seg in segments {
-        if !is_git(&seg.argv) {
-            continue;
+        if let Some((kind, refs)) = loses(job, seg).await? {
+            losses.push((seg, kind, refs));
         }
-        let Some((kind, refs)) = classify(&seg.argv)
-            .ok()
-            .and_then(|c| Some((c.destructive?, c.at_risk)))
-        else {
-            continue;
-        };
+    }
+    for (seg, kind, refs) in losses {
         if kind == Destructive::DiscardChanges && git::is_clean(&job.cwd, &job.env).await {
             // Nothing uncommitted: nothing for it to discard.
             continue;
@@ -237,6 +235,32 @@ async fn save_snapshots(
         saved.push(snap);
     }
     Ok(())
+}
+
+/// What a git command can lose, if anything: as its words say, and for a
+/// fetch, as the refspecs in your config make it (`forge_core::git::Fetch`).
+async fn loses(
+    job: &Job<'_>,
+    seg: &Segment,
+) -> Result<Option<(Destructive, Vec<RefAtRisk>)>, String> {
+    if !is_git(&seg.argv) {
+        return Ok(None);
+    }
+    let Ok(command) = classify(&seg.argv) else {
+        return Ok(None);
+    };
+    let (mut kind, mut refs) = (command.destructive, command.at_risk);
+    if let Some(fetch) = command.fetch {
+        let config = git::fetch_config(&job.cwd, &job.env)
+            .await
+            .map_err(|e| format!("your git config can't be read ({e})"))?;
+        let moved = fetch.configured(&config).map_err(|why| why.to_string())?;
+        if !moved.is_empty() {
+            kind.get_or_insert(Destructive::DeleteRef);
+            refs.extend(moved);
+        }
+    }
+    Ok(kind.map(|kind| (kind, refs)))
 }
 
 /// The files and folders git commands open themselves (`commit -F msg`,

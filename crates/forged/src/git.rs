@@ -201,6 +201,28 @@ pub async fn is_clean(cwd: &Path, env: &[(String, String)]) -> bool {
         .is_ok_and(|out| out.is_empty())
 }
 
+/// The remotes' refspecs and tag options in the config git reads in `cwd`
+/// (`remote.<name>.fetch`, `remote.<name>.tagopt`), for
+/// [`forge_core::git::Fetch::configured`]. `env` must come from
+/// [`safe_env`].
+pub async fn fetch_config(
+    cwd: &Path,
+    env: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
+    let listed = git_raw(cwd, env, &["config", "--list", "--null"]).await?;
+    Ok(listed
+        .split(|b| *b == 0)
+        .map(String::from_utf8_lossy)
+        .filter_map(|entry| {
+            // `<key>\n<value>`, or the key alone for a bare `key`.
+            let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+            let wanted = key.starts_with("remote.")
+                && matches!(key.rsplit_once('.'), Some((_, "fetch" | "tagopt")));
+            wanted.then(|| (key.to_string(), value.to_string()))
+        })
+        .collect())
+}
+
 /// The top folder of the repository `cwd` is in, as git finds it; `None`
 /// if it isn't in one. `env` must come from [`safe_env`].
 pub async fn top(cwd: &Path, env: &[(String, String)]) -> Option<PathBuf> {
@@ -282,9 +304,9 @@ async fn worktree_tree(
 /// What the refs a command could lose point at now: the branches it
 /// deletes, the stash entries it drops, the remote branch it overwrites
 /// (`branch` is the current one), the tags and other refs it deletes or
-/// moves. Each is kept as the commit it leads to, so a snapshot commit can
-/// have it as a parent; refs that don't exist or lead to no commit are
-/// left out.
+/// moves, by name or by what their names start with. Each is kept as the
+/// commit it leads to, so a snapshot commit can have it as a parent; refs
+/// that don't exist or lead to no commit are left out.
 async fn at_risk(
     repo: &Path,
     env: &[(String, String)],
@@ -313,6 +335,11 @@ async fn at_risk(
                 }
             }
             RefAtRisk::Ref(name) => names.push(name.clone()),
+            RefAtRisk::RefsUnder(prefix) => {
+                let (peeled, others) = refs_under(repo, env, prefix).await;
+                saved.extend(peeled);
+                names.extend(others);
+            }
         }
     }
     for name in names {
@@ -322,6 +349,41 @@ async fn at_risk(
         }
     }
     saved
+}
+
+/// The refs whose names start with `prefix`, in any case: those that lead
+/// to a commit or are a tag of one, with the commit, then any other (a tag
+/// of a tag), for `rev-parse` to peel. One `for-each-ref` lists them all,
+/// however many tags there are.
+async fn refs_under(
+    repo: &Path,
+    env: &[(String, String)],
+    prefix: &str,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let format = "--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)";
+    let listed = git(repo, env, &["for-each-ref", format])
+        .await
+        .unwrap_or_default();
+    let prefix = prefix.to_ascii_lowercase();
+    let mut peeled = Vec::new();
+    let mut others = Vec::new();
+    for line in listed.lines() {
+        // A ref's name has no spaces.
+        let fields: Vec<&str> = line.split(' ').collect();
+        let Some(name) = fields
+            .first()
+            .filter(|n| n.to_ascii_lowercase().starts_with(&prefix))
+        else {
+            continue;
+        };
+        match fields.as_slice() {
+            [_, "commit", sha, ..] | [_, "tag", _, "commit", sha] => {
+                peeled.push(((*name).to_string(), (*sha).to_string()));
+            }
+            _ => others.push((*name).to_string()),
+        }
+    }
+    (peeled, others)
 }
 
 /// Put a repo back as `snap` saved it: the branch and its commit, the
@@ -668,6 +730,84 @@ mod tests {
         assert_eq!(
             saved("git branch -M main topic").await,
             ["refs/heads/main", "refs/heads/topic"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_keeps_every_tag_a_fetch_could_move() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q", "-b", "main"]);
+        run_git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let only = |name: &str| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+                .args(["commit-tree", "-p", "main", "-m", name, "main^{tree}"])
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let (v1, v2) = (only("v1"), only("v2"));
+        run_git(dir, &["tag", "v1", &v1]);
+        run_git(dir, &["tag", "-a", "-m", "release", "v2", &v2]);
+        // A tag of a tag, and one of a tree, which leads to no commit.
+        run_git(dir, &["tag", "-a", "-m", "again", "v3", "v2"]);
+        run_git(dir, &["tag", "v4", "main^{tree}"]);
+        run_git(dir, &["branch", "topic"]);
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(dir, &env, Hooks::Off).await;
+        for (prefix, name) in [("refs/tags/", "lower"), ("refs/TAGS/", "upper")] {
+            let refs = [RefAtRisk::RefsUnder(prefix.into())];
+            let kind = SnapshotKind::Before(forge_core::git::Destructive::DeleteRef);
+            let snap = snapshot(dir, "git fetch", kind, &refs, name, &env)
+                .await
+                .unwrap();
+            assert_eq!(
+                snap.saved,
+                [
+                    ("refs/tags/v1".to_string(), v1.clone()),
+                    ("refs/tags/v2".to_string(), v2.clone()),
+                    ("refs/tags/v3".to_string(), v2.clone()),
+                ],
+                "{prefix}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_refspecs_and_tag_options_in_your_config() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q"]);
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(dir, &env, Hooks::Off).await;
+        assert_eq!(fetch_config(dir, &env).await, Ok(vec![]));
+        for (key, value) in [
+            ("remote.origin.url", "https://example.com/x.git"),
+            ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+            ("remote.my.fork.tagOpt", "--tags"),
+            ("core.fetch", "x"),
+        ] {
+            run_git(dir, &["config", key, value]);
+        }
+        run_git(
+            dir,
+            &[
+                "config",
+                "--add",
+                "remote.origin.fetch",
+                "+refs/tags/*:refs/tags/*",
+            ],
+        );
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(
+            fetch_config(dir, &env).await,
+            Ok(vec![
+                pair("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+                pair("remote.origin.fetch", "+refs/tags/*:refs/tags/*"),
+                pair("remote.my.fork.tagopt", "--tags"),
+            ])
         );
     }
 
