@@ -49,10 +49,7 @@ impl Default for Printer {
 
 impl Printer {
     pub fn for_channel(channel: &str) -> Self {
-        Self {
-            channel: Some(channel.to_string()),
-            ..Self::default()
-        }
+        Self::default().only(channel)
     }
 }
 
@@ -65,6 +62,12 @@ impl<W: Write> Printer<W> {
             own: Vec::new(),
             channel: None,
         }
+    }
+
+    /// Print only what's said in `channel`.
+    pub fn only(mut self, channel: &str) -> Self {
+        self.channel = Some(channel.to_string());
+        self
     }
 
     /// Don't echo the next `you` message with this text.

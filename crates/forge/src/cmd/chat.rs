@@ -54,11 +54,14 @@ pub async fn subscribed(client: &mut Client, factory: Option<String>) -> anyhow:
     Ok(notes)
 }
 
-/// Print what run `id` says in `channel` from `notes`, until it ends or
-/// waits for you again, as `say` does: after you answered what it asked.
-pub async fn follow(notes: &mut Notes, channel: &str, id: String) -> anyhow::Result<()> {
-    let mut printer = Printer::for_channel(channel);
-    gone(printed(replies(&mut printer, notes, [id]).await)?)
+/// Print what run `id` says from `notes`, until it ends or waits for you
+/// again, as `say` does: after you answered what it asked.
+pub async fn follow(
+    notes: &mut Notes,
+    printer: &mut Printer<impl Write>,
+    id: String,
+) -> anyhow::Result<()> {
+    gone(printed(replies(printer, notes, [id]).await)?)
 }
 
 /// What `say` and `follow` saw of forged, as their result.

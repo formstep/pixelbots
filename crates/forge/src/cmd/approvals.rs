@@ -1,6 +1,7 @@
 //! `forge approval <list|show|resolve>`: what waits on you, from a script.
 //! People answer in the TUI, where the ask appears in place.
 
+use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{what, yes_no};
@@ -9,6 +10,7 @@ use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     GrantScope, Keep, RunDetail, RunParams, method,
 };
+use std::io::Write;
 
 #[derive(Subcommand)]
 pub enum ApprovalCommand {
@@ -19,7 +21,8 @@ pub enum ApprovalCommand {
     },
     /// Show one ask in full.
     Show { id: u64 },
-    /// Answer an ask.
+    /// Answer an ask, then print what its run does until it ends or waits
+    /// for you again (through a wait for your subscription's limit too).
     Resolve {
         id: u64,
         answer: Answer,
@@ -93,28 +96,36 @@ pub async fn approval(
             answer,
             command,
         } => {
-            // Subscribed first, so nothing the run does in answer is missed.
-            let mut notes = super::chat::subscribed(&mut client, factory.clone()).await?;
-            let a: ApprovalInfo = client
-                .call(
-                    method::APPROVAL_RESOLVE,
-                    ApprovalResolveParams {
-                        factory: factory.clone(),
-                        id,
-                        answer: answer.into(),
-                        command,
-                    },
-                )
-                .await?;
-            println!("approval {} is {}", a.id, a.status);
-            // The run that waited goes on: print it, as `say` would have.
-            if let Some(run) = a.run {
-                let detail: RunDetail = client
-                    .call(method::RUN_GET, RunParams { factory, run })
-                    .await?;
-                super::chat::follow(&mut notes, &detail.run.channel, detail.run.id).await?;
-            }
+            let answer = ApprovalResolveParams {
+                factory,
+                id,
+                answer: answer.into(),
+                command,
+            };
+            resolve(&mut client, answer, std::io::stdout()).await?;
         }
+    }
+    Ok(())
+}
+
+/// Answer an ask, then print what the run that waited does, as `say`
+/// would have: until it ends or waits for you again.
+async fn resolve(
+    client: &mut Client,
+    answer: ApprovalResolveParams,
+    mut out: impl Write,
+) -> anyhow::Result<()> {
+    let factory = answer.factory.clone();
+    // Subscribed first, so nothing the run does in answer is missed.
+    let mut notes = super::chat::subscribed(client, factory.clone()).await?;
+    let a: ApprovalInfo = client.call(method::APPROVAL_RESOLVE, answer).await?;
+    writeln!(out, "approval {} is {}", a.id, a.status)?;
+    if let Some(run) = a.run {
+        let detail: RunDetail = client
+            .call(method::RUN_GET, RunParams { factory, run })
+            .await?;
+        let mut printer = Printer::to(out).only(&detail.run.channel);
+        super::chat::follow(&mut notes, &mut printer, detail.run.id).await?;
     }
     Ok(())
 }
@@ -162,5 +173,154 @@ fn show(a: &ApprovalInfo) {
     }
     if let Some(answer) = a.answer {
         println!("  answered: {answer}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replies::tests::{piece, reply};
+    use forge_proto::{
+        ApprovalStatus, Budget, BudgetAsk, EventRecord, MessageInfo, Notification,
+        PROTOCOL_VERSION, Request, Response, RunStatus, RunSummary, encode, notify,
+    };
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixListener;
+
+    fn event(seq: i64, kind: &str, data: impl serde::Serialize) -> Notification {
+        let record = EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "run:1".into(),
+            data: serde_json::to_value(data).expect("json"),
+        };
+        Notification::new(notify::EVENT, record)
+    }
+
+    /// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
+    /// waited on approval 7.
+    fn answer(method: &str) -> Value {
+        let run = RunSummary {
+            number: 1,
+            id: "run-1".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            status: RunStatus::Queued,
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            mode: "chat".into(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: None,
+            tokens_in: 0,
+            tokens_out: 0,
+            project: None,
+            card: None,
+        };
+        match method {
+            method::HELLO => json!({ "daemon_version": "test", "protocol": PROTOCOL_VERSION,
+                "min_protocol": PROTOCOL_VERSION }),
+            method::SUBSCRIBE => json!({ "factory": "acme", "last_seq": 1 }),
+            method::APPROVAL_RESOLVE => serde_json::to_value(ApprovalInfo {
+                id: 7,
+                status: ApprovalStatus::Approved,
+                run: Some(1),
+                requested_by: "developer".into(),
+                channel: Some("all".into()),
+                ask: Ask::Budget(BudgetAsk {
+                    budget: Budget::ToolCalls,
+                    reached: "its tool-call budget".into(),
+                    more: "150 more tool calls".into(),
+                }),
+                answer: Some(GrantScope::Once),
+                created_at_ms: 0,
+            })
+            .expect("json"),
+            method::RUN_GET => serde_json::to_value(RunDetail {
+                run,
+                steps: Vec::new(),
+                config_snapshot: String::new(),
+                workspace: None,
+            })
+            .expect("json"),
+            other => panic!("not expected: {other}"),
+        }
+    }
+
+    /// A forged that answers each call, and once the ask is answered sends
+    /// what the run does next; returns the methods called, in order.
+    async fn forged(listener: UnixListener) -> Vec<String> {
+        let (stream, _) = listener.accept().await.expect("a client");
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let mut called = Vec::new();
+        while let Some(line) = lines.next_line().await.expect("a line") {
+            let call: Request = serde_json::from_str(&line).expect("a request");
+            let mut out = encode(&Response::ok(call.id, answer(&call.method)));
+            if call.method == method::APPROVAL_RESOLVE {
+                let stored = MessageInfo {
+                    reply: Some(0),
+                    ..reply("run-1", Some(1), "Done.")
+                };
+                let other = MessageInfo {
+                    channel: "elsewhere".into(),
+                    ..reply("run-9", Some(0), "Not this.")
+                };
+                let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
+                    "channel": "all", "status": "completed", "authorization": "you_confirmed" });
+                for n in [
+                    Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
+                    event(2, "message.posted", other),
+                    event(3, "message.posted", stored),
+                    event(4, "run.completed", ended),
+                ] {
+                    out.push_str(&encode(&n));
+                }
+            }
+            write.write_all(out.as_bytes()).await.expect("written");
+            called.push(call.method);
+        }
+        called
+    }
+
+    /// Card #13 of the trial: `approval resolve` printed only that the ask
+    /// was answered, and nothing of the run that went on.
+    #[tokio::test]
+    async fn resolve_prints_the_run_it_let_go_on_until_it_ends() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("forged.sock");
+        let server = tokio::spawn(forged(UnixListener::bind(&socket).expect("bound")));
+        let mut client = Client::connect(&socket).await.expect("connected");
+        let mut out = Vec::new();
+        let answer = ApprovalResolveParams {
+            factory: None,
+            id: 7,
+            answer: GrantScope::Once,
+            command: None,
+        };
+        let done = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            resolve(&mut client, answer, &mut out),
+        )
+        .await;
+        drop(client);
+        assert!(matches!(done, Ok(Ok(()))), "it ends with the run: {done:?}");
+        assert_eq!(
+            String::from_utf8(out).expect("text"),
+            "approval 7 is approved\ndeveloper › Done.\n"
+        );
+        assert_eq!(
+            server.await.expect("served"),
+            [
+                method::HELLO,
+                method::SUBSCRIBE,
+                method::APPROVAL_RESOLVE,
+                method::RUN_GET
+            ],
+            "subscribed before answering"
+        );
     }
 }

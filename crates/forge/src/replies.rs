@@ -171,9 +171,14 @@ impl Replies {
         self.runs.entry(run.id.clone()).or_default().stopped = stopped;
     }
 
-    /// forged was reached again: what was being written was cut off.
+    /// forged was reached again: what was being written was cut off, and
+    /// what came while away is unknown, so a run that stopped may run
+    /// again. Stored replies stay known.
     pub fn reconnected(&mut self) {
         self.writing.clear();
+        for run in self.runs.values_mut() {
+            run.stopped = false;
+        }
     }
 
     /// The replies being written that show something, in the order they
@@ -561,8 +566,11 @@ pub(crate) mod tests {
         }
         r.run_changed(&changed(RunStatus::Queued));
         assert_eq!(added(&mut r, "r1", 1, "Next").as_deref(), Some("Next"));
+        r.run_changed(&changed(RunStatus::Waiting));
         r.reconnected();
         assert_eq!(r.writing().count(), 0);
         assert_eq!(added(&mut r, "r1", 0, "Hi"), None, "still stored");
+        // It may have run again while forged was out of reach.
+        assert_eq!(added(&mut r, "r1", 1, "More").as_deref(), Some("More"));
     }
 }

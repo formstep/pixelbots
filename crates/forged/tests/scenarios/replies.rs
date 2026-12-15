@@ -19,6 +19,8 @@ struct Seen {
     stored: BTreeMap<i64, (Option<u32>, String)>,
     /// The permission asks raised.
     asks: Vec<u64>,
+    /// What came, in order: `run.*` events by kind, pieces as `piece N`.
+    order: Vec<String>,
 }
 
 impl Seen {
@@ -26,9 +28,13 @@ impl Seen {
         if n.method == notify::RUN_DELTA {
             let d: RunDelta = serde_json::from_value(n.params).expect("a run.delta");
             self.streamed.entry(d.reply).or_default().push_str(&d.text);
+            self.order.push(format!("piece {}", d.reply));
             return;
         }
         let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+        if e.kind.starts_with("run.") {
+            self.order.push(e.kind.clone());
+        }
         match e.kind.as_str() {
             "message.posted" => {
                 let m: MessageInfo = serde_json::from_value(e.data).expect("a message");
@@ -49,6 +55,19 @@ impl Seen {
                 .stored
                 .values()
                 .all(|(n, text)| n.and_then(|n| self.streamed.get(&n)) == Some(text))
+    }
+
+    /// After the run's last wait, a client hears it runs again before it
+    /// gets a piece of reply `number`: clients ignore a stopped run's
+    /// pieces until then (spec §14.2).
+    fn ran_again_before(&self, number: u32) -> bool {
+        let piece = format!("piece {number}");
+        let Some(waited) = self.order.iter().rposition(|k| k == "run.waiting") else {
+            return false;
+        };
+        let after = &self.order[waited..];
+        let first = after.iter().position(|k| *k == piece);
+        first.is_some_and(|at| after[..at].iter().any(|k| k == "run.running"))
     }
 
     fn replies(&self) -> Vec<(Option<u32>, &str)> {
@@ -134,4 +153,36 @@ async fn a_run_driven_again_after_a_restart_numbers_on_from_its_last_reply() {
         seen.replies(),
         [(Some(0), "Let me check."), (Some(1), "Done.")]
     );
+    assert!(seen.ran_again_before(1), "{:?}", seen.order);
+}
+
+/// A session that holds its call open while you answer goes on in place:
+/// forged says the run runs again before it streams its next reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_you_answered_runs_again_before_it_streams() {
+    let d = Daemon::start([
+        FakeTurn::call(
+            "Let me check.",
+            "run_command",
+            &json!({ "command": "echo later", "reason": "to check" }),
+        ),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.streams().await;
+    post(&client, "all", "@developer check").await;
+    let mut seen = Seen::default();
+    watch(&mut notes, &mut seen, |s| s.whole(1) && !s.asks.is_empty()).await;
+    resolve(&client, seen.asks[0], GrantScope::Once, None)
+        .await
+        .expect("the answer is taken");
+    watch(&mut notes, &mut seen, |s| s.whole(2)).await;
+
+    assert_eq!(
+        seen.replies(),
+        [(Some(0), "Let me check."), (Some(1), "Done.")]
+    );
+    assert!(seen.ran_again_before(1), "{:?}", seen.order);
 }
