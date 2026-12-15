@@ -18,22 +18,31 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
 
 - **A run is driven by an agent runtime.** forged starts, resumes and stops a run's session
   through one interface; the run, its budgets, journal and asks don't know which runtime it
-  is. Claude Code is the only real runtime. Forge's own loop stays only to drive the fake
-  model in tests.
+  is. Claude Code is the only real runtime. The fake model in tests drives a fake `claude`,
+  so Forge has no agent loop of its own.
 - **Bots work with Forge's tools only (Onur's choice).** forged launches
   `claude -p --output-format stream-json` with its built-in tools off (`--tools ""`), only
   Forge's MCP server (`--strict-mcp-config --mcp-config …`, `--allowedTools mcp__forge__*`),
   no settings, hooks, plugins, skills or `CLAUDE.md` of yours (`--setting-sources ""`,
   `--disable-slash-commands`, Forge's own `--system-prompt`), nothing that could prompt
-  (`--permission-mode dontAsk --permission-prompts none`), in the run's workspace. If the
-  session's first event lists any tool that isn't Forge's, forged stops it.
+  (`--permission-mode dontAsk --permission-prompts none`). It runs in an empty folder of
+  the run's own, never the workspace: a bot can write `.claude/` or `.mcp.json` files there.
+  If the session's first event lists any tool or MCP server that isn't Forge's, or says it
+  uses an API key (`apiKeySource` other than `none`), forged stops it.
 - **Forge's tools reach forged through a per-run token.** Claude Code starts Forge's MCP
-  server as a child (`forge mcp`), which talks to forged over its socket with a token made
-  for that run alone. A wrong token, another run's or a finished run's is refused; a bot's
-  tool calls are never taken as yours.
+  server as a child (`forged mcp`, the daemon's own binary), which talks to forged over its
+  socket with a token made for that session alone. The token is in the server's environment
+  (macOS doesn't show another process's environment), from a config file only you can read,
+  never on a command line. A wrong token, another run's or a finished session's is refused,
+  and a token reaches the run's tool calls only: a bot's calls are never taken as yours.
 - **Every tool call takes the path it takes today**: decided, journaled, asked about,
-  run, redacted. An ask holds the call open until you answer. If forged dies, the session
-  resumes with `--resume`, and a call that was running is reported as outcome unknown.
+  run, redacted. An ask stops the session (its process group is killed, so the call is left
+  without a result) and the run waits without holding a slot, as before. Your answer runs
+  the call, then resumes the session (`--resume`) with a note giving its result. If forged
+  dies, the session is killed by its process group (it would otherwise keep waiting on its
+  call) and resumes the same way; Claude Code marks the call as outcome unknown, and so does
+  Forge's note. Holding a call open while you answer is a later optimization: it needs a
+  second path for an ask that outlives the session anyway.
 - **Login stays with the CLI.** Forge never reads Claude credentials. It launches `claude`
   with your login environment minus `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
   `ANTHROPIC_BASE_URL` and `CLAUDE*` variables, so the subscription is used, never an API key.
@@ -50,10 +59,21 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
 - Session transcripts are Claude Code's, under `~/.claude/projects/`; Forge keeps its own
   journal and events as before.
 - Tests run against a fake `claude` executable that replays scripted tool calls through the
-  same MCP path. Tests with the real CLI are opt-in (`FORGE_LIVE_CLAUDE=1`) and never part of
+  same MCP path, so every scenario, and every refusal, is tested on the path real bots
+  take. Tests with the real CLI are opt-in (`FORGE_LIVE_CLAUDE=1`) and never part of
   the normal gate, because they spend your subscription.
 - Other agent CLIs (Codex, Gemini) can be added as runtimes later behind the same interface
   if they can run with only Forge's tools.
 - Anthropic's terms limit offering claude.ai login inside third-party products. Forge only
   launches the official CLI on your own Mac with your own login; distributing Forge to other
   people needs that checked first.
+
+## Checked with Claude Code 2.1.326
+
+- With the flags above, the session lists only `mcp__forge__*` tools, `apiKeySource: none`
+  (the subscription), no user plugins or hooks, and a `CLAUDE.md` in its folder is ignored.
+- A killed parent doesn't end a session that waits on a tool call: `claude` keeps waiting.
+- Killed with `SIGTERM`, its MCP server dies first and the call is recorded as an error
+  (`Connection closed`); killed with `SIGKILL`, `--resume` marks it *outcome unknown*.
+- An MCP call held 75 s returned normally; the per-call limit is `MCP_TOOL_TIMEOUT` or the
+  server's `timeout`, at most about 24 days.
