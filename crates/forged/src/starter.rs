@@ -44,14 +44,23 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
     ),
 ];
 
-/// Write a starter factory into `dir`, which must not hold a factory yet.
-/// Its bots run in Claude Code, with `model` or Claude Code's default.
+/// Write a starter factory into `dir`, which must not hold a factory yet,
+/// nor anything else but a new repository's files. Its bots run in Claude
+/// Code, with `model` or Claude Code's default.
 pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::Result<()> {
     Slug::new(id)?;
     ensure!(!name.trim().is_empty(), "the factory needs a name");
     let model = model.map(str::trim).filter(|m| !m.is_empty());
     if dir.join("forge.toml").exists() {
         bail!("{} already holds a factory", dir.display());
+    }
+    if let Some(found) = other_files(dir)? {
+        bail!(
+            "{} already has files (`{found}`); a factory goes in a folder of its own, since bots \
+             never change files in it: make it in a new folder, like {}",
+            dir.display(),
+            dir.join("forge").display()
+        );
     }
     std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
 
@@ -103,6 +112,30 @@ fn put(dir: &Path, rel: &str, text: &str) -> anyhow::Result<()> {
     std::fs::write(&path, text).with_context(|| format!("can't write {}", path.display()))
 }
 
+/// The first thing in `dir`, if any, that a new factory repository
+/// wouldn't hold: anything but hidden files (`.git`), a README and a
+/// license. Bots can't change files in a factory, so a factory made in a
+/// folder of code would lock them out of it.
+fn other_files(dir: &Path) -> anyhow::Result<Option<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("can't read {}", dir.display())),
+    };
+    for entry in entries {
+        let name = entry
+            .with_context(|| format!("can't read {}", dir.display()))?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        let upper = name.to_uppercase();
+        if !(name.starts_with('.') || upper.starts_with("README") || upper.starts_with("LICENSE")) {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +165,27 @@ mod tests {
         write(other.path(), "Acme", "ACME", None).expect_err("not a slug");
         write(other.path(), "acme", " ", None).expect_err("no name");
         assert!(!other.path().join("forge.toml").exists());
+    }
+
+    /// Bots never change files in a factory: one made among code would
+    /// lock them out of it. A new repository's files are fine.
+    #[test]
+    fn refuses_a_folder_that_already_has_other_files() {
+        let code = tempfile::tempdir().unwrap();
+        std::fs::write(code.path().join("index.html"), "<h1>hi</h1>").unwrap();
+        let refused = write(code.path(), "acme", "ACME", None).expect_err("code is there");
+        assert!(refused.to_string().contains("`index.html`"), "{refused}");
+        assert!(
+            refused.to_string().contains("a folder of its own"),
+            "{refused}"
+        );
+        assert!(!code.path().join("forge.toml").exists());
+
+        let repo = tempfile::tempdir().unwrap();
+        for name in [".git", ".DS_Store", "README.md", "LICENSE"] {
+            std::fs::write(repo.path().join(name), "").unwrap();
+        }
+        write(repo.path(), "acme", "ACME", None).expect("a new repository's files are fine");
+        write(&code.path().join("forge"), "acme", "ACME", None).expect("a new folder in it");
     }
 }
