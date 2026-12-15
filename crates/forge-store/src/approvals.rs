@@ -292,14 +292,13 @@ mod tests {
     fn asking() -> Ask {
         Ask::Permission(PermissionAsk {
             tool: "run_command".into(),
-            command: Some("ls".into()),
-            asking: vec!["ls".into()],
-            file_op: None,
-            path: None,
-            cwd: "/p".into(),
+            target: forge_core::approval::AskTarget::Command {
+                line: "ls".into(),
+                asking: vec!["ls".into()],
+                cwd: "/p".into(),
+            },
             reason: None,
-            rules: vec!["ls".into()],
-            only_once: None,
+            keep: forge_core::approval::Keep::Rules(vec!["ls".into()]),
         })
     }
 

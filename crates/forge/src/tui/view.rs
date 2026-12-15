@@ -6,7 +6,7 @@ use super::keys::hints;
 use super::theme::Theme;
 use forge::asks::trust_words;
 use forge::text::clean;
-use forge_proto::{ApprovalInfo, Ask, BotInfo, BotStatus, RunStatus, RunSummary};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, BotInfo, BotStatus, Keep, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -193,18 +193,18 @@ fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'s
     };
     let width = usize::from(width).max(10);
     let bot = &a.requested_by;
-    let (title, what) = match (&p.command, &p.file_op, &p.path) {
-        (Some(c), _, _) => (
+    let (title, what, mut context) = match &p.target {
+        AskTarget::Command { line, cwd, .. } => (
             format!("{bot} wants to run a command it isn't allowed yet"),
-            format!("$ {}", app.edit_for(a.id).unwrap_or(c)),
+            format!("$ {}", app.edit_for(a.id).unwrap_or(line)),
+            format!("in {cwd}"),
         ),
-        (None, Some(op), Some(path)) => (
+        AskTarget::File { op, path } => (
             format!("{bot} wants to {op} a file it isn't allowed to yet"),
             format!("{op} {path}"),
+            "in the project".to_string(),
         ),
-        _ => (format!("{bot} asks to use {}", p.tool), String::new()),
     };
-    let mut context = format!("in {}", p.cwd);
     if app.edit_for(a.id).is_some() {
         context.push_str(" · edited by you");
     }
@@ -229,26 +229,26 @@ fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'s
         }
     };
     put(&title, "", t.strong);
-    if !what.is_empty() {
-        put(&what, "", t.text);
-    }
+    put(&what, "", t.text);
     put(&context, "", t.muted);
     put("once", "1", t.text);
-    if p.keepable() {
-        let keep = p.rules.join(", ");
-        put(&format!("this run: {keep}"), "2", t.text);
-        put(&format!("always on this Mac: {keep}"), "3", t.text);
-        put(
-            &format!("share with the team: {keep} · proposes bots/{bot}/bot.toml"),
-            "4",
-            t.text,
-        );
-    } else {
-        let why = p.only_once.as_deref().unwrap_or("no rule can keep this");
-        put(&format!("only once or deny: {why}"), "", t.muted);
+    match &p.keep {
+        Keep::Rules(rules) => {
+            let keep = rules.join(", ");
+            put(&format!("this run: {keep}"), "2", t.text);
+            put(&format!("always on this Mac: {keep}"), "3", t.text);
+            put(
+                &format!("share with the team: {keep} · proposes bots/{bot}/bot.toml"),
+                "4",
+                t.text,
+            );
+        }
+        Keep::OnlyOnce(why) => put(&format!("only once or deny: {why}"), "", t.muted),
     }
     put("deny", "n", t.text);
-    put("edit the command first", "e", t.text);
+    if matches!(p.target, AskTarget::Command { .. }) {
+        put("edit the command first", "e", t.text);
+    }
     lines
 }
 
@@ -719,7 +719,8 @@ mod tests {
         let mut app = app();
         let mut capped = crate::tui::keys::asks::tests::ask(7, "all", "curl x", &["curl …"]);
         if let Ask::Permission(p) = &mut capped.ask {
-            p.only_once = Some("a factory policy asks each time for `curl x`".into());
+            p.keep =
+                forge_proto::Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
         }
         app.update(Msg::Asks(vec![capped]));
         let flat = screen(&app, 80, 24)

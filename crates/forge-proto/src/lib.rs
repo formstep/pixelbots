@@ -9,14 +9,15 @@ mod status;
 mod wire;
 
 pub use methods::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, BotInfo,
-    BudgetAsk, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams,
-    FactorySummary, GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams,
-    InitParams, Issue, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult,
-    PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, ProposalAsk,
-    RestartParams, RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    SecretInfo, SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo,
-    SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
+    BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord,
+    FactoryParams, FactorySummary, GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult,
+    HistoryParams, InitParams, Issue, Keep, MessageInfo, MessageShareParams, PathParams,
+    PermissionAsk, PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo,
+    ProjectLinkParams, ProposalAsk, RestartParams, RestoreResult, RunDelta, RunDetail,
+    RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams, SecretSetParams,
+    ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, TrustAsk,
+    ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{
@@ -26,10 +27,10 @@ pub use status::{
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 2;
-/// The oldest protocol this build still speaks. 2: an approval carries its
-/// ask as one tagged object.
-pub const MIN_PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
+/// The oldest protocol this build still speaks. 3: a permission ask is a
+/// command or a file action, and keeps rules or says why it can't.
+pub const MIN_PROTOCOL_VERSION: u32 = 3;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

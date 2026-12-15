@@ -528,43 +528,51 @@ pub struct TrustAsk {
     pub sha256: String,
 }
 
-/// A bot asking for something its rules don't allow (spec §8.4): the exact
-/// command Forge parsed, or the file action, and the bot's reason.
+/// A bot asking for something its rules don't allow (spec §8.4): what it
+/// would do, the bot's reason, and what an `always` answer would keep.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionAsk {
     /// The tool called, e.g. `run_command` or `delete_file`.
     pub tool: String,
-    /// The command line as Forge parsed it and would run it.
-    #[serde(default)]
-    pub command: Option<String>,
-    /// The commands in it that aren't allowed yet.
-    #[serde(default)]
-    pub asking: Vec<String>,
-    /// For a file tool: the action and the path.
-    #[serde(default)]
-    pub file_op: Option<FileOp>,
-    #[serde(default)]
-    pub path: Option<String>,
-    /// The folder it would run in.
-    pub cwd: String,
+    pub target: AskTarget,
     /// Why the bot says it needs it.
     #[serde(default)]
     pub reason: Option<String>,
-    /// The rules an `always` answer would add, e.g. `npx playwright test …`;
-    /// empty if none can be offered.
-    #[serde(default)]
-    pub rules: Vec<String>,
-    /// Why only once or deny can be answered, when that's so.
-    #[serde(default)]
-    pub only_once: Option<String>,
+    pub keep: Keep,
 }
 
 impl PermissionAsk {
     /// Whether an answer that keeps a rule (run, Mac, team) can be given.
     pub fn keepable(&self) -> bool {
-        self.only_once.is_none() && !self.rules.is_empty()
+        matches!(self.keep, Keep::Rules(_))
     }
+}
+
+/// What a permission ask would do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AskTarget {
+    /// A command line as Forge parsed it and would run it, in `cwd`;
+    /// `asking` are the commands in it that aren't allowed yet. Only a
+    /// command can be edited before it's answered.
+    Command {
+        line: String,
+        asking: Vec<String>,
+        cwd: String,
+    },
+    /// A file action on a path in the run's workspace.
+    File { op: FileOp, path: String },
+}
+
+/// What an answer that keeps a rule would keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    /// These rules, e.g. `npx playwright test …` or `files.delete`.
+    Rules(Vec<String>),
+    /// Nothing: only once or deny can be answered, for this reason.
+    OnlyOnce(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -707,7 +715,8 @@ mod tests {
             json!({ "kind": "trust", "path": "x", "change": "moved", "sha256": "ab" }),
             json!({ "kind": "trust", "path": "x", "change": "new", "sha256": "ab", "apply": true }),
             json!({ "kind": "budget", "budget": "money", "reached": "r", "more": "m" }),
-            json!({ "kind": "permission", "tool": "t", "cwd": "/", "file_op": "chmod" }),
+            json!({ "kind": "permission", "tool": "t", "target": { "kind": "file",
+                "op": "chmod", "path": "a" }, "keep": { "rules": ["x"] } }),
         ] {
             serde_json::from_value::<Ask>(bad.clone()).expect_err(&bad.to_string());
         }
@@ -730,11 +739,42 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_refuses_fields_it_doesnt_know() {
-        let ask = json!({ "tool": "run_command", "cwd": "/p", "command": "cargo test" });
-        serde_json::from_value::<PermissionAsk>(ask).unwrap();
-        let extra = json!({ "tool": "run_command", "cwd": "/p", "granted": true });
-        serde_json::from_value::<PermissionAsk>(extra).unwrap_err();
+    fn a_permission_ask_is_a_command_or_a_file_action() {
+        let command = json!({
+            "tool": "run_command",
+            "target": { "kind": "command", "line": "cargo test", "asking": ["cargo test"],
+                "cwd": "/p" },
+            "keep": { "rules": ["cargo test"] }
+        });
+        let ask: PermissionAsk = serde_json::from_value(command.clone()).unwrap();
+        assert!(ask.keepable());
+        let file = json!({
+            "tool": "delete_file",
+            "target": { "kind": "file", "op": "delete", "path": "a.txt" },
+            "reason": "tidy",
+            "keep": { "only_once": "a factory policy asks each time" }
+        });
+        let ask: PermissionAsk = serde_json::from_value(file.clone()).unwrap();
+        assert!(!ask.keepable());
+        assert_eq!(serde_json::to_value(&ask).unwrap(), file, "round trip");
+        let target = json!({ "kind": "file", "op": "delete", "path": "a" });
+        let keep = json!({ "rules": ["x"] });
+        for bad in [
+            json!({ "tool": "t", "target": target, "keep": keep, "granted": true }),
+            json!({ "tool": "t", "target": target }),
+            json!({ "tool": "t", "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "file", "op": "delete", "path": "a",
+                "cwd": "/p" }, "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "file", "op": "chmod", "path": "a" },
+                "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "command", "line": "ls" }, "keep": keep }),
+            json!({ "tool": "t", "target": { "kind": "url", "path": "a" }, "keep": keep }),
+            json!({ "tool": "t", "target": target, "keep": { "rules": ["x"],
+                "only_once": "why" } }),
+            json!({ "tool": "t", "target": target, "keep": { "all": true } }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
     }
 
     #[test]

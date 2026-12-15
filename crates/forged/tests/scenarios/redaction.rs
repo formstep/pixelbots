@@ -7,7 +7,9 @@ use crate::harness::{
     run_to_end,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, GrantScope, code, method};
+use forge_proto::{
+    ApprovalInfo, ApprovalListParams, ApprovalParams, AskTarget, GrantScope, Keep, code, method,
+};
 use serde_json::json;
 
 const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -122,20 +124,25 @@ async fn ask_without_secrets(capped: bool) {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].ask, shown.ask, "listed as shown");
     let ask = permission(&shown);
+    let AskTarget::Command {
+        line: shown_line, ..
+    } = &ask.target
+    else {
+        panic!("a command ask: {ask:?}");
+    };
     assert_eq!(
-        ask.command.as_deref(),
-        Some("curl -H [redacted] -u admin:[redacted] https://example.com")
+        shown_line,
+        "curl -H [redacted] -u admin:[redacted] https://example.com"
     );
-    assert!(ask.rules.is_empty());
     let why = if capped {
         "a factory policy asks each time"
     } else {
         "looks like a secret"
     };
     assert!(
-        ask.only_once.as_deref().is_some_and(|w| w.contains(why)),
+        matches!(&ask.keep, Keep::OnlyOnce(w) if w.contains(why)),
         "{:?}",
-        ask.only_once
+        ask.keep
     );
     for secret in [TOKEN, DOTENV] {
         let shown = format!("{:?}", shown.ask);

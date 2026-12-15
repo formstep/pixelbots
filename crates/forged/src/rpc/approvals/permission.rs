@@ -5,16 +5,19 @@
 
 use super::super::Failure;
 use super::{info, redactor_for};
-use crate::asks;
+use crate::asks::{self, Asking};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice_as};
 use crate::permits;
 use crate::tools::command::{self, Check};
 use forge_core::Slug;
-use forge_core::approval::{Ask, GrantScope, PermissionAsk, ProposalAsk, Resolution};
-use forge_core::command::parse;
+use forge_core::approval::{
+    Ask, AskTarget, GrantScope, Keep, PermissionAsk, ProposalAsk, Resolution,
+};
+use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{Grant, Mode};
 use forge_core::redact::Redactor;
+use forge_core::run::FileOp;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{run_grants, runs};
@@ -32,7 +35,7 @@ pub(super) async fn answer(
         .map_err(|e| Failure::new(code::INTERNAL, format!("the run's bot: {e}")))?;
     let secrets = redactor_for(daemon, Some(run)).await;
     let resolution = check_answer(host, run, ask, p, &secrets).await?;
-    let grants = grants(ask, &resolution)?;
+    let grants = grants(ask, &resolution);
 
     let run_grants = match resolution.answer {
         GrantScope::Run | GrantScope::Team => grants.clone(),
@@ -141,6 +144,13 @@ async fn store(
         .await?)
 }
 
+/// What an answer is to: the file action asked about, or the command as
+/// asked or as you edited it.
+enum Answering {
+    File(FileOp),
+    Command(CommandLine),
+}
+
 /// Check an answer against what was asked and the rules in force now.
 async fn check_answer(
     host: &Arc<FactoryHost>,
@@ -155,26 +165,30 @@ async fn check_answer(
         .as_deref()
         .map(str::trim)
         .filter(|c| !c.is_empty());
-    let line = match (edited, ask.command.as_deref()) {
-        (Some(_), None) => {
+    let answering = match (&ask.target, edited) {
+        (AskTarget::File { .. }, Some(_)) => {
             return Err(Failure::new(
                 code::INVALID_PARAMS,
                 "only a command can be edited",
             ));
         }
-        (Some(edited), Some(_)) => Some(parse(edited).map_err(|e| {
-            Failure::new(
-                code::INVALID_PARAMS,
-                format!("the edited command can't be run: {e}"),
-            )
-        })?),
-        (None, Some(original)) => Some(parse(original).map_err(|e| {
-            Failure::new(
-                code::INTERNAL,
-                format!("the asked command can't be read: {e}"),
-            )
-        })?),
-        (None, None) => None,
+        (AskTarget::File { op, .. }, None) => Answering::File(*op),
+        (AskTarget::Command { .. }, Some(edited)) => {
+            Answering::Command(parse(edited).map_err(|e| {
+                Failure::new(
+                    code::INVALID_PARAMS,
+                    format!("the edited command can't be run: {e}"),
+                )
+            })?)
+        }
+        (AskTarget::Command { line, .. }, None) => {
+            Answering::Command(parse(line).map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("the asked command can't be read: {e}"),
+                )
+            })?)
+        }
     };
     // A denial runs nothing, so it needs no rules: it is taken even while
     // the factory can't be loaded.
@@ -185,24 +199,6 @@ async fn check_answer(
             rules: Vec::new(),
         });
     }
-    // What an `always` answer keeps, checked against the rules in force
-    // now: a factory policy that asks each time, or a command no rule can
-    // say, leaves only once or deny.
-    let loaded = host
-        .loaded()
-        .map_err(|e| Failure::new(code::CONFLICT, format!("the factory can't be used: {e}")))?;
-    let in_force = permits::for_run(host, &loaded.factory, run).await?;
-    let asking = match &line {
-        None => Vec::new(),
-        Some(line) => match command::check(line, &in_force) {
-            (Check::Deny(_), decision) => {
-                let why = format!("{}; it can't be allowed.", command::refusal(&decision));
-                return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
-            }
-            (Check::Ask(asking), _) => asking,
-            (Check::Allow, _) => Vec::new(),
-        },
-    };
     // A rule you keep is one you were shown: the card shows the rules of
     // the command as asked, so an edited command is allowed only once.
     if answer.keeps() && edited.is_some() {
@@ -212,19 +208,41 @@ async fn check_answer(
              answer the command as it was asked",
         ));
     }
-    let rules = if answer.keeps() {
-        asks::keepable(line.as_ref(), ask.file_op, &asking, &in_force, secrets).map_err(|why| {
-            Failure::new(code::CONFLICT, format!("{why}; allow it once or deny it"))
-        })?
-    } else {
-        Vec::new()
+    // What an `always` answer keeps, checked against the rules in force
+    // now: a factory policy that asks each time, a command no rule can
+    // say, or nothing left to ask leaves only once or deny.
+    let loaded = host
+        .loaded()
+        .map_err(|e| Failure::new(code::CONFLICT, format!("the factory can't be used: {e}")))?;
+    let in_force = permits::for_run(host, &loaded.factory, run).await?;
+    let keep = match &answering {
+        Answering::File(op) => asks::keepable(Asking::File(*op), &in_force, secrets),
+        Answering::Command(line) => {
+            let asking = match command::check(line, &in_force) {
+                (Check::Deny(_), decision) => {
+                    let why = format!("{}; it can't be allowed.", command::refusal(&decision));
+                    return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
+                }
+                (Check::Ask(asking), _) => asking,
+                (Check::Allow, _) => Vec::new(),
+            };
+            let asking = Asking::Command {
+                line,
+                asking: &asking,
+            };
+            asks::keepable(asking, &in_force, secrets)
+        }
     };
-    if answer.keeps() && rules.is_empty() {
-        return Err(Failure::new(
-            code::CONFLICT,
-            "nothing in it needs a rule now; allow it once or deny it",
-        ));
-    }
+    let rules = match keep {
+        _ if !answer.keeps() => Vec::new(),
+        Keep::Rules(rules) => rules,
+        Keep::OnlyOnce(why) => {
+            return Err(Failure::new(
+                code::CONFLICT,
+                format!("{why}; allow it once or deny it"),
+            ));
+        }
+    };
     Ok(Resolution {
         answer,
         command: edited.map(String::from),
@@ -233,25 +251,22 @@ async fn check_answer(
 }
 
 /// The grants an answer gives: always-rules for run, Mac and team answers.
-fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Result<Vec<Grant>, Failure> {
+fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant> {
     if !resolution.answer.keeps() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    if ask.command.is_none() {
-        let op = ask
-            .file_op
-            .ok_or_else(|| Failure::new(code::INTERNAL, "the ask names no file action"))?;
-        return Ok(vec![Grant::Files {
-            op,
+    match &ask.target {
+        AskTarget::File { op, .. } => vec![Grant::Files {
+            op: *op,
             mode: Mode::Always,
-        }]);
+        }],
+        AskTarget::Command { .. } => resolution
+            .rules
+            .iter()
+            .map(|rule| Grant::Command {
+                rule: rule.clone(),
+                mode: Mode::Always,
+            })
+            .collect(),
     }
-    Ok(resolution
-        .rules
-        .iter()
-        .map(|rule| Grant::Command {
-            rule: rule.clone(),
-            mode: Mode::Always,
-        })
-        .collect())
 }

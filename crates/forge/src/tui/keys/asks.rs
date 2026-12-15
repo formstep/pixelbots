@@ -2,7 +2,7 @@
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
 use crate::tui::app::{App, Effect, Focus, Request};
-use forge_proto::{Ask, GrantScope};
+use forge_proto::{Ask, AskTarget, GrantScope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -21,11 +21,13 @@ impl App {
             KeyCode::Char('4') => GrantScope::Team,
             KeyCode::Char('n') => GrantScope::Deny,
             KeyCode::Char('e') => {
-                let command = self
-                    .edit_for(id)
-                    .map(String::from)
-                    .or_else(|| permission.command.clone());
-                if let Some(command) = command {
+                let asked = match &permission.target {
+                    AskTarget::Command { line, .. } => Some(line.clone()),
+                    AskTarget::File { .. } => None,
+                };
+                if let Some(command) =
+                    asked.map(|line| self.edit_for(id).map_or(line, String::from))
+                {
                     self.editing = Some(id);
                     self.composer = command;
                     self.focus = Focus::Typing;
@@ -108,7 +110,7 @@ pub(crate) mod tests {
     use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, type_text, with_bots};
-    use forge_proto::{ApprovalInfo, Ask, GrantScope, TrustChange};
+    use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
 
     pub(crate) fn ask(id: u64, channel: &str, command: &str, rules: &[&str]) -> ApprovalInfo {
@@ -120,14 +122,17 @@ pub(crate) mod tests {
             channel: Some(channel.into()),
             ask: Ask::Permission(forge_proto::PermissionAsk {
                 tool: "run_command".into(),
-                command: Some(command.into()),
-                asking: vec![command.into()],
-                file_op: None,
-                path: None,
-                cwd: "/code/shop".into(),
+                target: AskTarget::Command {
+                    line: command.into(),
+                    asking: vec![command.into()],
+                    cwd: "/code/shop".into(),
+                },
                 reason: Some("check the fix".into()),
-                rules: rules.iter().map(ToString::to_string).collect(),
-                only_once: None,
+                keep: if rules.is_empty() {
+                    forge_proto::Keep::OnlyOnce("no rule can keep it".into())
+                } else {
+                    forge_proto::Keep::Rules(rules.iter().map(ToString::to_string).collect())
+                },
             }),
             answer: None,
             created_at_ms: 0,
@@ -279,7 +284,8 @@ pub(crate) mod tests {
         let mut app = App::default();
         let mut capped = ask(7, "all", "curl x", &["curl …"]);
         if let Ask::Permission(p) = &mut capped.ask {
-            p.only_once = Some("a factory policy asks each time for `curl x`".into());
+            p.keep =
+                forge_proto::Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
         }
         app.update(Msg::Asks(vec![capped]));
         for key in ['2', 'y', '3', '4'] {

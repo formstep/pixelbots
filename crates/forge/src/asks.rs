@@ -2,16 +2,15 @@
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
 use crate::text::clean;
-use forge_proto::{ApprovalInfo, Ask, TrustAsk, TrustChange};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, TrustAsk, TrustChange};
 
 /// What is asked, in a few words, e.g. ``run `cargo test` `` or
 /// `reached its time limit (1 minute)`.
 pub fn what(a: &ApprovalInfo) -> String {
     let text = match &a.ask {
-        Ask::Permission(p) => match (&p.command, &p.file_op, &p.path) {
-            (Some(c), _, _) => format!("run `{c}`"),
-            (None, Some(op), Some(path)) => format!("{op} `{path}`"),
-            _ => p.tool.clone(),
+        Ask::Permission(p) => match &p.target {
+            AskTarget::Command { line, .. } => format!("run `{line}`"),
+            AskTarget::File { op, path } => format!("{op} `{path}`"),
         },
         Ask::Budget(b) => format!("reached {}", b.reached),
         Ask::Trust(t) => trust_words(t).0,

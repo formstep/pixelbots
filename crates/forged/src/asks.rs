@@ -3,32 +3,39 @@
 //! asked once; the answer is stored with it, and the run reads it when it
 //! goes on.
 
-use forge_core::approval::{GrantScope, PermissionAsk, Resolution};
+use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::command::CommandLine;
 use forge_core::permissions::{RuleSet, suggest_rule};
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use std::fmt::Write as _;
 
+/// What an ask is about, to say what an `always` answer would keep.
+#[derive(Debug, Clone, Copy)]
+pub enum Asking<'a> {
+    /// A command line, and the commands in it not allowed yet.
+    Command {
+        line: &'a CommandLine,
+        asking: &'a [String],
+    },
+    File(FileOp),
+}
+
 /// What an `always` answer to an ask would keep: one rule per command
-/// asked about, or the file action. The error says why only once or deny
-/// can be answered: a factory policy asks each time (no grant could lift
-/// it), or a command can't be said as a rule.
-pub fn keepable(
-    line: Option<&CommandLine>,
-    file_op: Option<FileOp>,
-    asking: &[String],
-    rules: &RuleSet,
-    secrets: &Redactor,
-) -> Result<Vec<String>, String> {
-    if let Some(op) = file_op {
-        if rules.capped_file(op) {
-            return Err(format!("a factory policy asks each time for files.{op}"));
+/// asked about, or the file action. Only once or deny can be answered when
+/// a factory policy asks each time (no grant could lift it), a command
+/// can't be said as a rule, or nothing in it needs a rule; the reason says
+/// which, without secrets.
+pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
+    let (line, asking) = match what {
+        Asking::File(op) if rules.capped_file(op) => {
+            return Keep::OnlyOnce(format!("a factory policy asks each time for files.{op}"));
         }
-        return Ok(vec![format!("files.{op}")]);
-    }
+        Asking::File(op) => return Keep::Rules(vec![format!("files.{op}")]),
+        Asking::Command { line, asking } => (line, asking),
+    };
     let mut kept = Vec::new();
-    for seg in line.map_or(&[][..], |l| l.segments.as_slice()) {
+    for seg in &line.segments {
         let words = seg.argv.join(" ");
         if !asking.contains(&words) {
             continue;
@@ -36,29 +43,27 @@ pub fn keepable(
         // What is said is kept and shown: never with a secret in it.
         let shown = secrets.redact(&words);
         if rules.capped_command(&seg.argv) {
-            return Err(format!("a factory policy asks each time for `{shown}`"));
+            return Keep::OnlyOnce(format!("a factory policy asks each time for `{shown}`"));
         }
         match suggest_rule(&seg.argv) {
-            // A rule is kept in files and shown: never with a secret in it.
             Some(rule) if secrets.redact(&rule) != rule => {
-                return Err(format!(
+                return Keep::OnlyOnce(format!(
                     "`{shown}` holds what looks like a secret; it can't be kept as a rule"
                 ));
             }
             Some(rule) if !kept.contains(&rule) => kept.push(rule),
             Some(_) => {}
-            None => return Err(format!("`{shown}` can't be kept as a rule")),
+            None => return Keep::OnlyOnce(format!("`{shown}` can't be kept as a rule")),
         }
     }
-    Ok(kept)
+    Keep::rules(kept)
 }
 
 /// The notice posted where the run asks.
 pub fn asked(bot: &str, id: i64, ask: &PermissionAsk) -> String {
-    let mut text = match (&ask.command, &ask.file_op, &ask.path) {
-        (Some(line), _, _) => format!("{bot} asks to run `{line}`"),
-        (None, Some(op), Some(path)) => format!("{bot} asks to {op} `{path}`"),
-        _ => format!("{bot} asks to use {}", ask.tool),
+    let mut text = match &ask.target {
+        AskTarget::Command { line, .. } => format!("{bot} asks to run `{line}`"),
+        AskTarget::File { op, path } => format!("{bot} asks to {op} `{path}`"),
     };
     if let Some(reason) = ask.reason.as_deref().filter(|r| !r.trim().is_empty()) {
         let _ = write!(text, " (reason: {})", reason.trim());
@@ -73,16 +78,10 @@ pub fn asked(bot: &str, id: i64, ask: &PermissionAsk) -> String {
 
 /// The notice posted when you answer.
 pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> String {
-    let what = match (&resolution.command, &ask.command, &ask.path) {
-        (Some(edited), _, _) => format!("`{edited}` (as you edited it)"),
-        (None, Some(line), _) => format!("`{line}`"),
-        (None, None, Some(path)) => {
-            format!(
-                "{} `{path}`",
-                ask.file_op.map_or("changing", FileOp::as_str)
-            )
-        }
-        _ => ask.tool.clone(),
+    let what = match (&resolution.command, &ask.target) {
+        (Some(edited), _) => format!("`{edited}` (as you edited it)"),
+        (None, AskTarget::Command { line, .. }) => format!("`{line}`"),
+        (None, AskTarget::File { op, path }) => format!("{op} `{path}`"),
     };
     let rules = resolution
         .rules
@@ -109,14 +108,13 @@ mod tests {
     fn ask() -> PermissionAsk {
         PermissionAsk {
             tool: "run_command".into(),
-            command: Some("cargo test".into()),
-            asking: vec!["cargo test".into()],
-            file_op: None,
-            path: None,
-            cwd: "/p".into(),
+            target: AskTarget::Command {
+                line: "cargo test".into(),
+                asking: vec!["cargo test".into()],
+                cwd: "/p".into(),
+            },
             reason: Some("check my fix".into()),
-            rules: vec!["cargo test".into()],
-            only_once: None,
+            keep: Keep::Rules(vec!["cargo test".into()]),
         }
     }
 
@@ -130,14 +128,18 @@ mod tests {
             "npx playwright test a.spec.ts".to_string(),
         ];
         let none = RuleSet::default();
+        let secrets = Redactor::default();
+        let command = |asking| Asking::Command {
+            line: &line,
+            asking,
+        };
         assert_eq!(
-            keepable(Some(&line), None, &asking, &none, &Redactor::default()).unwrap(),
-            ["cargo build", "npx playwright test …"]
+            keepable(command(&asking), &none, &secrets),
+            Keep::Rules(vec!["cargo build".into(), "npx playwright test …".into()])
         );
-        assert!(
-            keepable(Some(&line), None, &[], &none, &Redactor::default())
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            keepable(command(&[]), &none, &secrets),
+            Keep::OnlyOnce("nothing in it needs a rule now".into())
         );
         let capped = RuleSet {
             commands: vec![
@@ -145,14 +147,15 @@ mod tests {
             ],
             ..RuleSet::default()
         };
-        let why = keepable(Some(&line), None, &asking, &capped, &Redactor::default()).unwrap_err();
         assert_eq!(
-            why,
-            "a factory policy asks each time for `npx playwright test a.spec.ts`"
+            keepable(command(&asking), &capped, &secrets),
+            Keep::OnlyOnce(
+                "a factory policy asks each time for `npx playwright test a.spec.ts`".into()
+            )
         );
         assert_eq!(
-            keepable(None, Some(FileOp::Delete), &[], &none, &Redactor::default()).unwrap(),
-            ["files.delete"]
+            keepable(Asking::File(FileOp::Delete), &none, &secrets),
+            Keep::Rules(vec!["files.delete".into()])
         );
     }
 
@@ -161,23 +164,32 @@ mod tests {
         let line = forge_core::command::parse("curl -H ghp_abcdefghijklmnopqrstuvwxyz0123456789 x")
             .unwrap();
         let asking = vec![line.segments[0].argv.join(" ")];
-        let why = keepable(
-            Some(&line),
-            None,
-            &asking,
-            &RuleSet::default(),
-            &Redactor::default(),
-        )
-        .unwrap_err();
+        let command = Asking::Command {
+            line: &line,
+            asking: &asking,
+        };
         assert_eq!(
-            why,
-            "`curl -H [redacted] x` holds what looks like a secret; it can't be kept as a rule"
+            keepable(command, &RuleSet::default(), &Redactor::default()),
+            Keep::OnlyOnce(
+                "`curl -H [redacted] x` holds what looks like a secret; it can't be kept as a \
+                 rule"
+                    .into()
+            )
         );
         let known = Redactor::new(["hunter2hunter2".to_string()]);
         let line = forge_core::command::parse("login hunter2hunter2").unwrap();
         let asking = vec!["login hunter2hunter2".to_string()];
-        keepable(Some(&line), None, &asking, &RuleSet::default(), &known)
-            .expect_err("a known secret is never kept");
+        let command = Asking::Command {
+            line: &line,
+            asking: &asking,
+        };
+        assert!(
+            matches!(
+                keepable(command, &RuleSet::default(), &known),
+                Keep::OnlyOnce(_)
+            ),
+            "a known secret is never kept"
+        );
     }
 
     #[test]

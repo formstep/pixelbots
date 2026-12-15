@@ -16,7 +16,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
-use forge_core::approval::{ApprovalStatus, Ask, PermissionAsk, YesNo};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, code};
@@ -199,16 +199,26 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
 /// A permission ask with what a bot wrote cleared of secrets.
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
     let clear = |t: &str| secrets.redact(t).into_owned();
+    let target = match &p.target {
+        AskTarget::Command { line, asking, cwd } => forge_proto::AskTarget::Command {
+            line: clear(line),
+            asking: asking.iter().map(|a| clear(a)).collect(),
+            cwd: cwd.clone(),
+        },
+        AskTarget::File { op, path } => forge_proto::AskTarget::File {
+            op: super::file_op(*op),
+            path: clear(path),
+        },
+    };
+    let keep = match &p.keep {
+        Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| clear(r)).collect()),
+        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(clear(why)),
+    };
     forge_proto::PermissionAsk {
         tool: p.tool.clone(),
-        command: p.command.as_deref().map(clear),
-        asking: p.asking.iter().map(|a| clear(a)).collect(),
-        file_op: p.file_op.map(super::file_op),
-        path: p.path.as_deref().map(clear),
-        cwd: p.cwd.clone(),
+        target,
         reason: p.reason.as_deref().map(clear),
-        rules: p.rules.iter().map(|r| clear(r)).collect(),
-        only_once: p.only_once.as_deref().map(clear),
+        keep,
     }
 }
 

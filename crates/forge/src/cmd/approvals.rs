@@ -6,8 +6,8 @@ use forge::Client;
 use forge::asks::{what, yes_no};
 use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, GrantScope,
-    method,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
+    GrantScope, Keep, method,
 };
 
 #[derive(Subcommand)]
@@ -129,16 +129,18 @@ fn show(a: &ApprovalInfo) {
         if let Some(reason) = &p.reason {
             println!("  reason:  {}", clean(reason));
         }
-        println!("  in:      {}", clean(&p.cwd));
-        if !p.asking.is_empty() {
-            println!("  asking:  {}", clean(&p.asking.join(" · ")));
+        if let AskTarget::Command { asking, cwd, .. } = &p.target {
+            println!("  in:      {}", clean(cwd));
+            if !asking.is_empty() {
+                println!("  asking:  {}", clean(&asking.join(" · ")));
+            }
         }
-        if p.keepable() {
-            println!("  keeps:   {}", clean(&p.rules.join(", ")));
-            println!("  answers: once · run · mac · team · deny");
-        } else {
-            let why = p.only_once.as_deref().unwrap_or("no rule can keep it");
-            println!("  answers: once · deny ({})", clean(why));
+        match &p.keep {
+            Keep::Rules(rules) => {
+                println!("  keeps:   {}", clean(&rules.join(", ")));
+                println!("  answers: once · run · mac · team · deny");
+            }
+            Keep::OnlyOnce(why) => println!("  answers: once · deny ({})", clean(why)),
         }
     }
     if let Ask::Budget(b) = &a.ask {

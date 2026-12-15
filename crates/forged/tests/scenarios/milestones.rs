@@ -133,7 +133,10 @@ async fn m1_bots_change_code_safely() {
         .into_iter()
         .rev()
         .filter_map(|a| match a.ask {
-            Ask::Permission(p) => Some(p.asking),
+            Ask::Permission(p) => match p.target {
+                forge_proto::AskTarget::Command { asking, .. } => Some(asking),
+                forge_proto::AskTarget::File { .. } => None,
+            },
             _ => None,
         })
         .collect();

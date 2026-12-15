@@ -92,35 +92,126 @@ impl Ask {
     }
 }
 
-/// A bot asking for something its rules don't allow (spec §8.4): the exact
-/// command Forge parsed, or the file action, and the bot's reason.
+/// A bot asking for something its rules don't allow (spec §8.4): what it
+/// would do, the bot's reason, and what an `always` answer would keep.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "StoredPermissionAsk", into = "StoredPermissionAsk")]
 pub struct PermissionAsk {
     /// The tool called, e.g. `run_command` or `delete_file`.
     pub tool: String,
-    /// The command line as Forge parsed it and would run it.
-    #[serde(default)]
-    pub command: Option<String>,
-    /// The commands in it that aren't allowed yet.
-    #[serde(default)]
-    pub asking: Vec<String>,
-    /// For a file tool: the action and the path.
-    #[serde(default)]
-    pub file_op: Option<FileOp>,
-    #[serde(default)]
-    pub path: Option<String>,
-    /// The folder it would run in.
-    pub cwd: String,
+    pub target: AskTarget,
     /// Why the bot says it needs it.
-    #[serde(default)]
     pub reason: Option<String>,
-    /// The rules an `always` answer would add; empty if none can be offered.
-    #[serde(default)]
-    pub rules: Vec<String>,
-    /// Why only once or deny can be answered, when that's so.
-    #[serde(default)]
-    pub only_once: Option<String>,
+    pub keep: Keep,
+}
+
+/// What a permission ask would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskTarget {
+    /// A command line as Forge parsed it and would run it, in `cwd`;
+    /// `asking` are the commands in it that aren't allowed yet.
+    Command {
+        line: String,
+        asking: Vec<String>,
+        cwd: String,
+    },
+    /// A file action on a path in the run's workspace.
+    File { op: FileOp, path: String },
+}
+
+/// What an answer that keeps a rule (run, Mac, team) would keep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Keep {
+    /// These rules, e.g. `npx playwright test …` or `files.delete`.
+    Rules(Vec<String>),
+    /// Nothing: only once or deny can be answered, for this reason.
+    OnlyOnce(String),
+}
+
+impl Keep {
+    /// Keep `rules`; with none, only once or deny can be answered.
+    pub fn rules(rules: Vec<String>) -> Self {
+        if rules.is_empty() {
+            Self::OnlyOnce("nothing in it needs a rule now".into())
+        } else {
+            Self::Rules(rules)
+        }
+    }
+}
+
+/// A permission ask as stored, one flat JSON object; it reads back only
+/// as a command or a file action, with rules or a reason there are none.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredPermissionAsk {
+    tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    asking: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_op: Option<FileOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only_once: Option<String>,
+}
+
+impl TryFrom<StoredPermissionAsk> for PermissionAsk {
+    type Error = String;
+
+    fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
+        let target = match (s.command, s.file_op, s.path) {
+            (Some(line), None, None) => AskTarget::Command {
+                line,
+                asking: s.asking,
+                cwd: s.cwd,
+            },
+            (None, Some(op), Some(path)) if s.asking.is_empty() => AskTarget::File { op, path },
+            _ => return Err("a permission ask is a command or a file action".into()),
+        };
+        let keep = match (s.rules.is_empty(), s.only_once) {
+            (false, None) => Keep::Rules(s.rules),
+            (true, Some(why)) => Keep::OnlyOnce(why),
+            _ => return Err("a permission ask keeps its rules or says why it can't".into()),
+        };
+        Ok(Self {
+            tool: s.tool,
+            target,
+            reason: s.reason,
+            keep,
+        })
+    }
+}
+
+impl From<PermissionAsk> for StoredPermissionAsk {
+    fn from(a: PermissionAsk) -> Self {
+        let (command, asking, cwd, file_op, path) = match a.target {
+            AskTarget::Command { line, asking, cwd } => (Some(line), asking, cwd, None, None),
+            AskTarget::File { op, path } => (None, Vec::new(), String::new(), Some(op), Some(path)),
+        };
+        let (rules, only_once) = match a.keep {
+            Keep::Rules(rules) => (rules, None),
+            Keep::OnlyOnce(why) => (Vec::new(), Some(why)),
+        };
+        Self {
+            tool: a.tool,
+            command,
+            asking,
+            file_op,
+            path,
+            cwd,
+            reason: a.reason,
+            rules,
+            only_once,
+        }
+    }
 }
 
 /// A run that reached one of its budgets (spec §7.3).
@@ -281,6 +372,75 @@ mod tests {
         assert_eq!(
             Resolution::yes_no(YesNo::No).status(),
             ApprovalStatus::Rejected
+        );
+    }
+
+    #[test]
+    fn a_permission_ask_is_stored_flat_and_reads_back_only_whole() {
+        use serde_json::json;
+        let command = PermissionAsk {
+            tool: "run_command".into(),
+            target: AskTarget::Command {
+                line: "cargo test".into(),
+                asking: vec!["cargo test".into()],
+                cwd: "/p".into(),
+            },
+            reason: Some("check".into()),
+            keep: Keep::Rules(vec!["cargo test".into()]),
+        };
+        let stored = json!({ "tool": "run_command", "command": "cargo test",
+            "asking": ["cargo test"], "cwd": "/p", "reason": "check", "rules": ["cargo test"] });
+        assert_eq!(serde_json::to_value(&command).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            command
+        );
+        let file = PermissionAsk {
+            tool: "delete_file".into(),
+            target: AskTarget::File {
+                op: FileOp::Delete,
+                path: "a.txt".into(),
+            },
+            reason: None,
+            keep: Keep::OnlyOnce("a factory policy asks each time".into()),
+        };
+        let stored = json!({ "tool": "delete_file", "file_op": "delete", "path": "a.txt",
+            "only_once": "a factory policy asks each time" });
+        assert_eq!(serde_json::to_value(&file).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            file
+        );
+        // As M1 stored them: a file ask with the workspace as its `cwd`.
+        let older = json!({ "tool": "delete_file", "file_op": "delete", "path": "a.txt",
+            "cwd": "/p", "rules": ["files.delete"] });
+        serde_json::from_value::<PermissionAsk>(older).expect("an older file ask");
+
+        for bad in [
+            json!({ "tool": "t", "cwd": "/p", "rules": ["x"] }),
+            json!({ "tool": "t", "command": "ls", "file_op": "delete", "path": "a",
+                "rules": ["x"] }),
+            json!({ "tool": "t", "file_op": "delete", "rules": ["x"] }),
+            json!({ "tool": "t", "path": "a", "rules": ["x"] }),
+            json!({ "tool": "t", "file_op": "delete", "path": "a", "asking": ["ls"],
+                "rules": ["x"] }),
+            json!({ "tool": "t", "command": "ls" }),
+            json!({ "tool": "t", "command": "ls", "rules": ["ls"], "only_once": "why" }),
+            json!({ "tool": "t", "command": "ls", "rules": ["ls"], "granted": true }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn keeping_no_rules_is_only_once() {
+        assert_eq!(
+            Keep::rules(Vec::new()),
+            Keep::OnlyOnce("nothing in it needs a rule now".into())
+        );
+        assert_eq!(
+            Keep::rules(vec!["ls".into()]),
+            Keep::Rules(vec!["ls".into()])
         );
     }
 }

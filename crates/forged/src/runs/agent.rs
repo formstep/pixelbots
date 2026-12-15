@@ -10,7 +10,7 @@
 //! it again.
 
 use super::{RunControl, StopKind, journal};
-use crate::asks;
+use crate::asks::{self, Asking};
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice_as};
@@ -20,7 +20,7 @@ use crate::redaction;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
-use forge_core::approval::{ApprovalStatus, Ask, PermissionAsk};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, PermissionAsk};
 use forge_core::budget::{Next, RunBudget};
 use forge_core::config::Bot;
 use forge_core::permissions::{Capability, DecidedBy, RuleSet, RuleSource, Verdict};
@@ -442,37 +442,39 @@ impl Agent {
             asking,
             rules,
         } = asked;
-        let (file_op, prepared) = match &decided.ready {
-            Ready::File(f) => (Some(f.op()), None),
-            Ready::Command(p) => (None, Some(p)),
-        };
-        let line = prepared.map(|p| &p.line);
         let secrets = self.secrets().await;
-        let (kept, only_once) = match asks::keepable(line, file_op, asking, rules, &secrets) {
-            Ok(kept) => (kept, None),
-            Err(why) => (Vec::new(), Some(why)),
+        let (target, keep) = match &decided.ready {
+            Ready::File(f) => (
+                AskTarget::File {
+                    op: f.op(),
+                    path: decided.target.clone(),
+                },
+                asks::keepable(Asking::File(f.op()), rules, &secrets),
+            ),
+            Ready::Command(p) => (
+                AskTarget::Command {
+                    line: p.line.to_string(),
+                    asking: asking.to_vec(),
+                    cwd: p.cwd.display().to_string(),
+                },
+                asks::keepable(
+                    Asking::Command {
+                        line: &p.line,
+                        asking,
+                    },
+                    rules,
+                    &secrets,
+                ),
+            ),
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
-            command: line.map(ToString::to_string),
-            asking: asking.to_vec(),
-            file_op,
-            path: file_op.map(|_| decided.target.clone()),
-            cwd: prepared.map_or_else(
-                || {
-                    self.workspace
-                        .as_ref()
-                        .map(|w| w.root().display().to_string())
-                        .unwrap_or_default()
-                },
-                |p| p.cwd.display().to_string(),
-            ),
+            target,
             reason: match call {
                 Call::Command(a) => a.reason.as_deref().map(|r| shorten(r.trim(), MAX_REASON)),
                 Call::File(_) => None,
             },
-            rules: kept,
-            only_once,
+            keep,
         };
         let stored = Ask::Permission(ask.clone());
         let (run_id, bot, channel, key) = (

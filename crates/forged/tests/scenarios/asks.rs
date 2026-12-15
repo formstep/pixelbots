@@ -8,7 +8,7 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalStatus, GrantScope,
-    RunParams, RunStatus, RunSummary, code, method,
+    Keep, RunParams, RunStatus, RunSummary, code, method,
 };
 use serde_json::json;
 
@@ -63,13 +63,18 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
         )
         .await
         .unwrap();
+    // `permission` checks it is a permission ask.
     let permission = permission(&asked).clone();
-    assert_eq!(asked.ask.kind(), ApprovalKind::Permission);
     assert_eq!(asked.run, Some(run));
-    assert_eq!(permission.command.as_deref(), Some("echo one"));
-    assert_eq!(permission.asking, ["echo one"]);
+    let forge_proto::AskTarget::Command { line, asking, .. } = &permission.target else {
+        panic!("a command ask: {permission:?}");
+    };
+    assert_eq!(
+        (line.as_str(), asking.as_slice()),
+        ("echo one", ["echo one".to_string()].as_slice())
+    );
     assert_eq!(permission.reason.as_deref(), Some("to check"));
-    assert_eq!(permission.rules, ["echo one"]);
+    assert_eq!(permission.keep, Keep::Rules(vec!["echo one".into()]));
     let waiting = run_detail(&client, run).await;
     assert_eq!(waiting.run.status, RunStatus::Waiting);
 
@@ -99,7 +104,7 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
     let never = resolve(
         &client,
         third,
-        GrantScope::Mac,
+        GrantScope::Once,
         Some("echo two && rm -rf src"),
     )
     .await
