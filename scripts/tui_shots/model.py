@@ -3,7 +3,8 @@
 
 The fake `claude` asks it for every turn (FORGE_FAKE_MODEL=<socket>). It plays a
 developer who runs the tests, reads the code, fixes it and runs the tests again,
-so the TUI has asks, tool calls and replies to show.
+so the TUI has asks, tool calls and replies to show. Given a card (a run that
+Ready started), it starts by reading the code, so the card's run asks you.
 
 Usage: python3 scripts/tui_shots/model.py <socket path>
 """
@@ -48,6 +49,19 @@ TURNS = [
 ]
 
 
+# A card's run: it reads first, and that waits for your OK.
+CARD_TURNS = [
+    (
+        "Starting on the card: reading the orders code first.",
+        [("read_file", {"path": "src/lib.rs"})],
+    ),
+    ("Read it; the export goes next to `add`.", []),
+]
+
+# How a card's task starts (forged/src/context.rs, `card_task`).
+CARD_TASK = "is in Ready with you as its bot"
+
+
 def main() -> None:
     path = sys.argv[1]
     try:
@@ -63,7 +77,12 @@ def main() -> None:
         stream = conn.makefile("rwb")
         request = json.loads(stream.readline())
         results = sum(1 for m in request["messages"] if m["role"] == "tool")
-        text, tools = TURNS[min(results, len(TURNS) - 1)]
+        card = any(
+            m["role"] == "user" and CARD_TASK in (m.get("content") or "")
+            for m in request["messages"]
+        )
+        turns = CARD_TURNS if card else TURNS
+        text, tools = turns[min(results, len(turns) - 1)]
         for word in text.split(" "):
             stream.write((json.dumps({"type": "delta", "text": word + " "}) + "\n").encode())
             stream.flush()

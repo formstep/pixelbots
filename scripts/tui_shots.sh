@@ -6,7 +6,9 @@
 # cargo project, asking before each new thing it does. Drives the TUI through
 # it in a pseudo-terminal and writes each screen as HTML, and as PNG when
 # Google Chrome is installed: the confirm, the ask card, the finished chat, a
-# bot's chat, the runs and the log. The canvas mockups are 1280x800 at 13px on
+# bot's chat, the runs and the log. Then a few cards go on the board, one of
+# them moved to Ready, which starts the developer on it: the board, a card
+# open with its comments and activity, and the prompts. The canvas mockups are 1280x800 at 13px on
 # 20px lines, which is 164x40 cells; a second pass at 90x26 shows the small
 # layout. Needs pyte (`pip install pyte`); set PYTHON to an interpreter that
 # has it.
@@ -83,6 +85,25 @@ FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.p
   "wait:1" "show:5-done-90x26" \
   "$esc" "g" "r" "wait:1" "show:7-runs-90x26" \
   "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
+
+# The board: five cards; moving the export card to Ready starts the developer,
+# whose run waits for your OK to read the code.
+"$forge" card create Paginate GET /orders --column done --assignee developer >/dev/null
+"$forge" card create Rotate JWT signing keys --assignee you --priority high >/dev/null
+"$forge" card create Audit session cookies >/dev/null
+"$forge" card create Export endpoint GET /orders.csv --assignee developer --labels export,api \
+  --description "CSV export for orders, one row per order, with a header row." >/dev/null
+"$forge" card create Document the CSV columns --column ready --assignee developer --blocked-by 4 >/dev/null
+"$forge" card move 4 ready >/dev/null
+"$forge" card comment 4 "Use the same columns as the orders table." >/dev/null
+FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "$esc" "g" "b" "until:asks you" "l" "l" "wait:1" "show:9-board" \
+  "\r" "wait:1" "show:10-card" "$esc" \
+  "h" "h" "a" "Export button on the orders page" "show:11-new-card" "$esc" \
+  "@" "show:12-assign" "$esc" "e" "show:13-edit" >>"$out/screens.txt"
+FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "$esc" "g" "b" "until:asks you" "l" "l" "wait:1" "show:9-board-90x26" \
+  "\r" "wait:1" "show:10-card-90x26" >>"$out/screens.txt"
 
 if [ -x "$chrome" ]; then
   for page in "$out"/*.html; do
