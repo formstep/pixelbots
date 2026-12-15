@@ -376,6 +376,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `RunChanged`), a shell message's exit code (`view/chat.rs::shell`), a card's activity in
   words (display only, like the log). (`tui/app.rs` is split: its tests are in
   `tui/app/tests.rs`, fb8aaab.)
+- Streamed replies (review 10 of 03d78ca/05b01f5 found the text matching unfixable): pieces and
+  stored messages carry a reply number (e4c2155–5e38c11), and a reply whose start or middle
+  didn't stream is printed whole (06ea609). Left: with a daemon from before reply numbers a
+  reply's late pieces show again; pieces of an unstored reply that arrive after its run ended
+  open a stream; each piece cleans the whole reply so far again (a resumable `clean` would
+  fix it); a piece's trailing whitespace shows only with the next piece.
 - From the newcomer trial (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`; real Claude Code,
   someone who has never seen a software factory asks for a bakery website): they got a working
   page in 11 runs and 87k tokens, but only with three rescues from outside what Forge showed.
@@ -383,17 +389,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   refused (6e1f278); a bot with no project didn't know it had no tools and didn't know its
   teammates, so the developer pasted a whole website into chat and product-owner promised
   that "the builders" would get in touch (e13becc); `factory init` didn't say what a factory
-  is or what comes next (384b807). Open: `forge say` hides permission asks, since it exits at
-  `run.waiting`, before forged stores the ask's notice; with no factory the TUI repeats the
+  is or what comes next (384b807); `forge say` hid permission asks, since it stopped at
+  `run.waiting`, just before forged stores the ask's notice (2788050). Open: with no factory
+  the TUI repeats the
   "no factory is registered" error five times and its footer says "forged down"; product-owner
   can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
   first `list_files` each ask.
 
 ## Needs you
 
-- **Review `dogfood/card-1-stream-order`** (8342516): a subscriber gets a reply's pieces before
-  its stored message. It changes `crates/forged/src/server.rs`, on the spec §22.2 list, so it
-  isn't merged without you. The client half (03d78ca) fixes what you see on its own.
+- **`dogfood/card-1-stream-order`** (8342516, the developer bot's first fix): a subscriber gets
+  a reply's pieces before its stored message. It changes `crates/forged/src/server.rs`, on the
+  spec §22.2 list, so it waits for you. Reply numbers (e4c2155–5e38c11) made it unnecessary:
+  clients now tell a reply's pieces from its message by number, in any order. Suggestion: drop
+  the branch.
 
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,

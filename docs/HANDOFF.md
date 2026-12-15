@@ -32,7 +32,10 @@ gaps on 2026-12-15; reviews 8 and 9 closed it). **Dogfooding has begun**: Forge'
 on Forge in `/Users/onur/git/forge-dogfood` (a release build in `bin/`, its own `home/`, a clone
 in `forge/` where the bots work; `source env.sh` first; see its README and DOGFOOD-LOG.md). Their
 commits are reviewed and cherry-picked here; anything on the spec §22.2 list waits for Onur.
-Bots there run in real Claude Code on Onur's subscription, capped by forge-dev's budgets.
+Bots there run in real Claude Code on Onur's subscription, capped by forge-dev's budgets. A
+newcomer trial runs there too (`newcomer/`, its own home; LOG.md): someone new to software
+factories asks for a bakery website; its findings were fixed or are in PROGRESS.md. Streamed
+replies carry a reply number, so clients never match replies by their text.
 **M2 (workspace)** is under way: the board is on main.
 Bots run in Claude Code (below) with Forge's tools: files, and commands through the runner and
 the permission engine (team rules, personal grants, run grants, factory policies, `never`
@@ -163,7 +166,8 @@ crates/
                  config, live runs, event wake-ups), runs.rs + runs/{agent,budgets,journal}.rs
                  (a run and its permission gate), runs/claude.rs (launching and reading a
                  Claude Code session), runs/session.rs (driving a run through its session,
-                 holding calls for asks), sessions.rs (session tokens), bridge.rs (`forged
+                 holding calls for asks), runs/replies.rs (numbering a run's replies),
+                 sessions.rs (session tokens), bridge.rs (`forged
                  mcp`), bin/forge-fake-claude.rs, tools.rs + tools/{files,command}.rs,
                  runner.rs (running a command line), workspace.rs (paths checked on disk),
                  permits.rs (rules in force), asks.rs (permission asks in words), redaction.rs,
@@ -175,7 +179,8 @@ crates/
                  config) and git/snapshot.rs (snapshots, restore), local.rs
                  (`local.toml`: projects, personal grants)
   forge/         lib: client.rs, text.rs (escape stripping), asks.rs (asks in words). bin:
-                 main.rs, launch.rs, cmd/ (CLI), render.rs, tui.rs + tui/{app,composer,keys,
+                 main.rs, launch.rs, cmd/ (CLI), replies.rs (which reply a streamed piece or
+                 stored message is, for both clients), render.rs, tui.rs + tui/{app,composer,keys,
                  keys/asks,view,theme,log,shell}.rs
   forge-testkit/ factory fixtures
 forge-dev/       the factory whose bots will develop Forge (spec §22): bots, skills, glossary, ADRs
