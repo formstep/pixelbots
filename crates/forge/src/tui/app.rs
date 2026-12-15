@@ -116,6 +116,11 @@ pub enum Request {
     Doctor,
     /// Share a message hidden from bots with them.
     Share(String),
+    /// Make a channel (`/new-channel`).
+    NewChannel {
+        name: String,
+        bots: Vec<String>,
+    },
     /// Load the newest page of the log for a search.
     LoadLog(String),
     Board(BoardCall),
@@ -140,6 +145,8 @@ pub enum Msg {
         messages: Vec<MessageInfo>,
     },
     Channels(Vec<ChannelInfo>),
+    /// forged made the channel you asked for.
+    ChannelMade(ChannelInfo),
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
     Run(Box<RunDetail>),
@@ -266,6 +273,8 @@ pub struct App {
     pub shown: Option<(u64, Instant)>,
     /// The Board screen.
     pub board: Board,
+    /// The command the palette has picked, while it shows.
+    pub palette: usize,
 }
 
 impl Default for App {
@@ -298,6 +307,7 @@ impl Default for App {
             answering: HashSet::new(),
             shown: None,
             board: Board::default(),
+            palette: 0,
         }
     }
 }
@@ -339,6 +349,7 @@ impl App {
                 self.take_channels(list);
                 Vec::new()
             }
+            Msg::ChannelMade(made) => self.channel_made(&made),
             Msg::Bots(bots) => {
                 self.bots = bots;
                 Vec::new()
@@ -636,6 +647,27 @@ impl App {
             self.composer = Composer::default();
         }
         self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
+    }
+
+    /// The channel you made: listed, and open.
+    fn channel_made(&mut self, made: &ChannelInfo) -> Vec<Effect> {
+        if !self.channels.contains(&made.name) {
+            self.channels.push(made.name.clone());
+        }
+        if let Some(bot) = &made.default_bot {
+            self.routes.insert(made.name.clone(), bot.clone());
+        }
+        let mut effects = self.open(&made.name);
+        if let Some(row) = self.sidebar_rows().iter().position(|r| *r == made.name) {
+            self.sidebar = row;
+        }
+        self.note(&format!(
+            "you made #{} with {}; it's in channels.toml, to commit with the factory",
+            made.name,
+            made.members.join(", ")
+        ));
+        effects.push(Effect::Request(Request::LoadChannels));
+        effects
     }
 
     fn take_channels(&mut self, list: Vec<ChannelInfo>) {

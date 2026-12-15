@@ -6,6 +6,7 @@
 mod activity;
 mod app;
 mod board;
+mod commands;
 mod composer;
 mod keys;
 mod log;
@@ -20,11 +21,12 @@ use board::{BoardCall, BoardMsg};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
-    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, Check,
-    CommentInfo, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
-    GitSnapshotsParams, HistoryParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
-    PostResult, ProjectInfo, RestoreResult, RunListParams, RunParams, RunSummary,
-    ShellRecordParams, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
+    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
+    ChannelCreateParams, ChannelInfo, Check, CommentInfo, DaemonStatus, EventQueryParams,
+    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo,
+    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult,
+    RunListParams, RunParams, RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams,
+    SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -586,6 +588,9 @@ async fn call(
             Msg::Log { search, events }
         }
         Request::Board(call) => Msg::Board(board(client, factory, call).await),
+        Request::NewChannel { name, bots } => {
+            Msg::ChannelMade(new_channel(client, factory, name, bots).await?)
+        }
         Request::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
@@ -593,6 +598,21 @@ async fn call(
             Msg::Note("shared with the channel's bots".into())
         }
     }))
+}
+
+/// Make a channel (`/new-channel`).
+async fn new_channel(
+    client: &Client,
+    factory: Option<String>,
+    name: String,
+    bots: Vec<String>,
+) -> Result<ChannelInfo, forge::ClientError> {
+    let params = ChannelCreateParams {
+        factory,
+        name,
+        bots,
+    };
+    client.call(method::CHANNEL_CREATE, params).await
 }
 
 /// The newest messages of a channel.

@@ -131,6 +131,13 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     let shown = window(&rows, usize::from(messages.height), app.scroll);
     paint(frame, messages, shown);
     paint(frame, in_body(card_area), &asked);
+    if let Some(p) = app.palette() {
+        let over_chat = Rect {
+            height: messages.height + card_area.height,
+            ..messages
+        };
+        super::palette::palette(frame, &p, t, over_chat);
+    }
     if let Some(line) = confirm_line(app, t) {
         frame.render_widget(line, in_body(confirm_area));
     }

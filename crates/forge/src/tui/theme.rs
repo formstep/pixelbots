@@ -33,6 +33,8 @@ pub struct Theme {
     pub inset: Style,
     /// The background of the row a list is on.
     pub selected: Style,
+    /// The row picked inside a panel, lit against the panel.
+    pub picked: Style,
 }
 
 impl Theme {
@@ -57,6 +59,7 @@ impl Theme {
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
             selected: Style::new().bg(PANEL),
+            picked: Style::new().bg(RULE),
         }
     }
 
@@ -74,6 +77,7 @@ impl Theme {
             panel: none,
             inset: none,
             selected: none.add_modifier(Modifier::REVERSED),
+            picked: none.add_modifier(Modifier::REVERSED),
         }
     }
 }

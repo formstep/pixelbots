@@ -5,15 +5,18 @@
 # (scripts/tui_shots/model.py): the developer fixes a failing test in a small
 # cargo project, asking before each new thing it does. Drives the TUI through
 # it in a pseudo-terminal and writes each screen as HTML, and as PNG when
-# Google Chrome is installed: the confirm, the ask card, the finished chat, a
-# bot's chat, the runs and the log. Then a few cards go on the board, one of
+# Google Chrome is installed: the command palette, the confirm, the ask card,
+# the finished chat, a bot's chat, the runs and the log. Then a few cards go on the board, one of
 # them moved to Ready, which starts the developer on it: the board, a card
-# open with its comments and activity, and the prompts. The canvas mockups are 1280x800 at 13px on
+# open with its comments and activity, and the prompts; last, a channel made
+# with /new-channel. The canvas mockups are 1280x800 at 13px on
 # 20px lines, which is 164x40 cells; a second pass at 90x26 shows the small
 # layout. Needs pyte (`pip install pyte`); set PYTHON to an interpreter that
 # has it.
 #
 #   cargo build --bins && scripts/tui_shots.sh <folder for the shots>
+#
+# The binaries are taken from CARGO_TARGET_DIR when it's set.
 set -eu
 
 out=${1:?usage: scripts/tui_shots.sh <folder for the shots>}
@@ -22,8 +25,9 @@ out=$(cd "$out" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 export FORGE_HOME="$work/h" FORGE_NO_LAUNCHD=1
-export FORGE_CLAUDE="$root/target/debug/forge-fake-claude" FORGE_FAKE_MODEL="$work/m.sock"
-forge="$root/target/debug/forge"
+bin=${CARGO_TARGET_DIR:-$root/target}/debug
+export FORGE_CLAUDE="$bin/forge-fake-claude" FORGE_FAKE_MODEL="$work/m.sock"
+forge="$bin/forge"
 python=${PYTHON:-python3}
 chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
 model=
@@ -72,7 +76,7 @@ model=$!
 # One pass through the story at a size; the second pass only looks.
 esc='\x1b'
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
-  "show:1-start" \
+  "show:1-start" "/" "wait:1" "show:0-palette" "$esc" \
   "@developer the add test fails, please fix it" "\r" "wait:1" "show:2-confirm" \
   "\r" "until:wants to run" "wait:1" "show:3-ask" \
   "2" "until:wants to read" "wait:1" "show:4-ask-file" \
@@ -104,6 +108,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "$esc" "g" "b" "until:asks you" "l" "l" "wait:1" "show:9-board-90x26" \
   "\r" "wait:1" "show:10-card-90x26" >>"$out/screens.txt"
+
+# The palette narrowed as you type, and a channel made with /new-channel.
+FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "$esc" "g" "c" "i" "/new" "wait:1" "show:14-palette-narrowed" \
+  " launch developer product-owner" "\r" "until:you made #launch" "wait:1" "show:15-new-channel" \
+  >>"$out/screens.txt"
+FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "/" "wait:1" "show:0-palette-90x26" >>"$out/screens.txt"
 
 if [ -x "$chrome" ]; then
   for page in "$out"/*.html; do

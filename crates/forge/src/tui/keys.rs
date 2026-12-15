@@ -4,9 +4,11 @@
 
 pub(crate) mod asks;
 mod board;
+pub(crate) mod palette;
 mod runs;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, RunsTab, Screen};
+use super::commands;
 use forge_proto::{Ask, AskTarget, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::borrow::Cow;
@@ -48,19 +50,26 @@ impl App {
     }
 
     fn typing(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if let Some(effects) = self.palette_key(key) {
+            return effects;
+        }
         match key.code {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
             KeyCode::Esc => self.focus = Focus::Browsing,
             KeyCode::Enter => return self.submit(),
-            KeyCode::Backspace => self.composer.pop(),
+            KeyCode::Backspace => {
+                self.composer.pop();
+                self.palette = 0;
+            }
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.composer.clear();
             }
             KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.composer.push(c);
+                self.palette = 0;
             }
             _ => {}
         }
@@ -175,7 +184,7 @@ impl App {
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
-            return self.command(command);
+            return commands::run(self, command);
         }
         if self.composer_mode() == ComposerMode::Confirm || !text.contains('@') {
             return self.send();
@@ -185,56 +194,6 @@ impl App {
             channel: self.current.clone(),
             text,
         })]
-    }
-
-    fn command(&mut self, command: &str) -> Vec<Effect> {
-        let mut words = command.split_whitespace();
-        let number =
-            |w: Option<&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
-        match words.next() {
-            Some("quit" | "q") => vec![Effect::Quit],
-            Some("doctor") => vec![Effect::Request(Request::Doctor)],
-            Some("runs") => {
-                self.screen = Screen::Runs;
-                vec![Effect::Request(Request::LoadRuns)]
-            }
-            Some("asks") => {
-                // Bring back the asks you put off, and any answer still
-                // without a reply (forged refuses a second answer).
-                self.later.clear();
-                self.answering.clear();
-                if self.asks.is_empty() {
-                    self.note("nothing waits on you");
-                }
-                vec![Effect::Request(Request::LoadAsks)]
-            }
-            Some("git") => match (words.next(), number(words.next())) {
-                (Some("restore"), Some(n)) => vec![Effect::Request(Request::GitRestore(n))],
-                (Some("restore") | None, None) => vec![Effect::Request(Request::GitSnapshots)],
-                _ => {
-                    self.note("usage: /git restore <snapshot number> · /git lists them");
-                    Vec::new()
-                }
-            },
-            Some(verb @ ("resume" | "cancel" | "discard")) => {
-                let Some(n) = number(words.next()) else {
-                    self.note(&format!("usage: /{verb} <run number>"));
-                    return Vec::new();
-                };
-                vec![match verb {
-                    "resume" => Effect::Request(Request::Resume(n)),
-                    "cancel" => Effect::Request(Request::Cancel(n)),
-                    _ => Effect::Request(Request::Discard(n)),
-                }]
-            }
-            _ => {
-                self.note(
-                    "/doctor · /runs · /asks · /git restore <n> · /resume <n> · /cancel <n> · \
-                     /discard <n> · /quit · @bot asks a bot",
-                );
-                Vec::new()
-            }
-        }
     }
 
     /// ^c: stop the selected run on the runs screen, else the newest live run here.
@@ -330,6 +289,14 @@ pub fn hints(app: &App) -> Vec<Hint> {
             return fixed(&[("y", yes), ("n", no), ("esc", "later")]);
         }
         return permission_hints(&card.ask);
+    }
+    if app.palette().is_some() {
+        return fixed(&[
+            ("↑/↓", "select"),
+            ("tab", "fill in"),
+            ("⏎", "run"),
+            ("esc", "close"),
+        ]);
     }
     fixed(match (app.screen, app.focus, mode) {
         (Screen::Chat, Focus::Typing, ComposerMode::Shell) => &[

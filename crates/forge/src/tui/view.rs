@@ -8,6 +8,7 @@ mod card;
 mod chat;
 mod chrome;
 mod log;
+mod palette;
 mod rows;
 mod runs;
 mod sidebar;
