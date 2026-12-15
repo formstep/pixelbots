@@ -119,6 +119,10 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
         ("update-ref", [name, ..]) if RefName::from(*name).is("refs/stash") => {
             vec![RefAtRisk::AllStashes]
         }
+        // git takes `1` for `stash@{1}`.
+        ("stash", [_drop, entry, ..]) if entry.bytes().all(|b| b.is_ascii_digit()) => {
+            vec![RefAtRisk::StashEntry(format!("stash@{{{entry}}}"))]
+        }
         ("stash", [_drop, entry, ..]) => vec![RefAtRisk::StashEntry((*entry).into())],
         ("stash", _) => vec![RefAtRisk::StashEntry("stash@{0}".into())],
         ("tag", names) => names
@@ -209,6 +213,10 @@ mod tests {
         assert_eq!(
             refs_at_risk("git stash drop -q stash@{2}"),
             [RefAtRisk::StashEntry("stash@{2}".into())]
+        );
+        assert_eq!(
+            refs_at_risk("git stash drop 1"),
+            [RefAtRisk::StashEntry("stash@{1}".into())]
         );
         assert_eq!(
             refs_at_risk("git stash drop"),

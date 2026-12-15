@@ -340,6 +340,7 @@ mod tests {
             ["refs/heads/topic"]
         );
         assert_eq!(saved("git stash drop stash@{1}").await, ["stash@{1}"]);
+        assert_eq!(saved("git stash drop 1").await, ["stash@{1}"]);
         assert_eq!(saved("git stash clear").await, ["stash@{0}", "stash@{1}"]);
         assert_eq!(
             saved("git push -f -o ci.skip origin main").await,
