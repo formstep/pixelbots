@@ -50,6 +50,9 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
+    /// The board's cards: make, change, move and comment on them.
+    #[command(subcommand)]
+    Card(cmd::cards::CardCommand),
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
@@ -107,6 +110,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
+                Command::Card(c) => cmd::cards::card(&client, factory, c).await,
                 Command::Approval(c) => cmd::approvals::approval(&client, factory, c).await,
                 Command::Git(c) => cmd::git::git(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,

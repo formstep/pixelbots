@@ -1,0 +1,233 @@
+//! A card in words (spec §10.1), the same in the CLI and the TUI: what its
+//! run is doing, or why a card in Ready hasn't started, and its activity.
+//!
+//! Text a card holds is written by people and bots; callers pass it through
+//! [`crate::text::clean`] before printing it (spec §16.8). What this module
+//! returns is made from numbers, names and statuses only, cleaned too.
+
+use crate::glyphs;
+use crate::text::clean;
+use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus};
+
+/// What shows under a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// Its newest run, and how it goes.
+    Run { number: u64, status: RunStatus },
+    /// It waits for these cards to be done before it starts.
+    WaitsFor(Vec<u64>),
+    /// In Ready with nobody or you responsible: there's no bot to start.
+    NoBot,
+}
+
+impl State {
+    /// A glyph and words (spec §17.1): `● run #152`, `waits for #61`.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Run { number, status } => {
+                let glyph = glyphs::run(*status);
+                match status {
+                    RunStatus::Running => format!("{glyph} run #{number}"),
+                    RunStatus::Waiting => format!("{glyph} run #{number} asks you"),
+                    _ => format!("{glyph} run #{number} {status}"),
+                }
+            }
+            Self::WaitsFor(cards) => {
+                let numbers: Vec<String> = cards.iter().map(|n| format!("#{n}")).collect();
+                format!("waits for {}", numbers.join(", "))
+            }
+            Self::NoBot => "assign a bot to start it".into(),
+        }
+    }
+}
+
+/// What shows under a card, if anything: in Ready, a run that still goes,
+/// else what it waits for, else that it has no bot; elsewhere its newest
+/// run, and what a card not yet started waits for.
+pub fn state(card: &CardInfo) -> Option<State> {
+    let run = card.run.as_ref().map(|r| State::Run {
+        number: r.number,
+        status: r.status,
+    });
+    let live = card.run.as_ref().is_some_and(|r| !ended(r.status));
+    let waits = (!card.waits_for.is_empty()).then(|| State::WaitsFor(card.waits_for.clone()));
+    match card.column {
+        CardColumn::Ready if live => run,
+        CardColumn::Ready => waits.or_else(|| {
+            let bot = matches!(card.assignee, Some(Actor::Bot(_)));
+            if bot { run } else { Some(State::NoBot) }
+        }),
+        CardColumn::Backlog => waits.or(run),
+        CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
+    }
+}
+
+/// Whether a run is over: it won't go on by itself or by your answer.
+pub fn ended(status: RunStatus) -> bool {
+    matches!(
+        status,
+        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled | RunStatus::Rejected
+    )
+}
+
+/// Who a card is for, as the board shows it.
+pub fn assignee(card: &CardInfo) -> String {
+    card.assignee
+        .as_ref()
+        .map_or_else(|| "unassigned".into(), |a| clean(a.name()))
+}
+
+/// A column as the board names it: `in progress`.
+pub fn column(c: CardColumn) -> &'static str {
+    match c {
+        CardColumn::Backlog => "backlog",
+        CardColumn::Ready => "ready",
+        CardColumn::InProgress => "in progress",
+        CardColumn::Review => "review",
+        CardColumn::Done => "done",
+    }
+}
+
+/// One entry of a card's activity in words, e.g. `you moved it to ready`.
+pub fn activity(e: &EventRecord) -> String {
+    let by = e.data["by"]
+        .as_str()
+        .map_or("someone", |b| b.strip_prefix("bot:").unwrap_or(b));
+    let named = |key: &str| {
+        e.data[key]
+            .as_str()
+            .and_then(|c| serde_json::from_value::<CardColumn>(c.into()).ok())
+            .map_or("?", column)
+    };
+    let run = e.data["run"].as_u64().unwrap_or_default();
+    let text = match e.kind.as_str() {
+        "card.created" => format!("{by} made it in {}", named("column")),
+        "card.moved" => format!("{by} moved it from {} to {}", named("from"), named("to")),
+        "card.changed" => {
+            let fields: Vec<&str> = e.data["changed"]
+                .as_array()
+                .map(|all| all.iter().filter_map(|f| f.as_str()).collect())
+                .unwrap_or_default();
+            let fields: Vec<String> = fields.iter().map(|f| f.replace('_', " ")).collect();
+            format!("{by} changed its {}", fields.join(", "))
+        }
+        "card.commented" => format!("{by} commented"),
+        "card.started" => {
+            let bot = e.data["bot"].as_str().unwrap_or("its bot");
+            format!("{bot} started on it as run #{run}")
+        }
+        kind => match kind.strip_prefix("run.") {
+            Some(status) => format!("run #{run} {status}"),
+            None => kind.to_string(),
+        },
+    };
+    clean(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::{CardPriority, CardRun};
+    use serde_json::json;
+
+    fn card(column: CardColumn, assignee: Option<Actor>) -> CardInfo {
+        CardInfo {
+            number: 61,
+            project: Some("shop".into()),
+            column,
+            title: "Export endpoint".into(),
+            description: String::new(),
+            priority: CardPriority::Normal,
+            labels: Vec::new(),
+            assignee,
+            due: None,
+            blocked_by: Vec::new(),
+            version: 1,
+            created_by: Actor::You,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            run: None,
+            waits_for: Vec::new(),
+        }
+    }
+
+    fn with_run(mut card: CardInfo, status: RunStatus) -> CardInfo {
+        card.run = Some(CardRun {
+            number: 152,
+            bot: "developer".into(),
+            status,
+        });
+        card
+    }
+
+    #[test]
+    fn a_card_in_ready_says_why_it_hasnt_started() {
+        let dev = Some(Actor::Bot("developer".into()));
+        let words = |c: &CardInfo| state(c).map(|s| s.words());
+        let mut waiting = card(CardColumn::Ready, dev.clone());
+        waiting.waits_for = vec![60, 59];
+        assert_eq!(words(&waiting).as_deref(), Some("waits for #60, #59"));
+        assert_eq!(
+            words(&card(CardColumn::Ready, None)).as_deref(),
+            Some("assign a bot to start it")
+        );
+        assert_eq!(
+            words(&card(CardColumn::Ready, Some(Actor::You))).as_deref(),
+            Some("assign a bot to start it")
+        );
+        let live = with_run(waiting.clone(), RunStatus::Waiting);
+        assert_eq!(
+            words(&live).as_deref(),
+            Some("◆ run #152 asks you"),
+            "a run that goes says most"
+        );
+        let ended = with_run(card(CardColumn::Ready, dev.clone()), RunStatus::Completed);
+        assert_eq!(words(&ended).as_deref(), Some("✓ run #152 completed"));
+        let running = with_run(card(CardColumn::InProgress, dev), RunStatus::Running);
+        assert_eq!(words(&running).as_deref(), Some("● run #152"));
+        assert_eq!(state(&card(CardColumn::Done, None)), None);
+    }
+
+    #[test]
+    fn activity_reads_as_words() {
+        let event = |kind: &str, data: serde_json::Value| EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "card:61".into(),
+            data,
+        };
+        let said: Vec<String> = [
+            event("card.created", json!({ "column": "backlog", "by": "you" })),
+            event(
+                "card.moved",
+                json!({ "from": "ready", "to": "in_progress", "by": "forge" }),
+            ),
+            event(
+                "card.changed",
+                json!({ "changed": ["title", "blocked_by"], "by": "bot:qa" }),
+            ),
+            event(
+                "card.started",
+                json!({ "run": 152, "bot": "developer", "by": "forge" }),
+            ),
+            event("run.completed", json!({ "run": 152 })),
+            event("card.commented", json!({ "by": "you\u{1b}[2J" })),
+        ]
+        .iter()
+        .map(activity)
+        .collect();
+        assert_eq!(
+            said,
+            [
+                "you made it in backlog",
+                "forge moved it from ready to in progress",
+                "qa changed its title, blocked by",
+                "developer started on it as run #152",
+                "run #152 completed",
+                "you commented",
+            ]
+        );
+    }
+}

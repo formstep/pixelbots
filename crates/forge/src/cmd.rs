@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod approvals;
+pub mod cards;
 pub mod chat;
 pub mod git;
 pub mod projects;
