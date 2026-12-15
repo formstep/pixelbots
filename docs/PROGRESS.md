@@ -77,8 +77,11 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   `cargo test`; `cargo test && rm -rf x` is refused; a `bot.toml` edited by a command isn't
   applied until you confirm; a bot's `reset --hard` can be restored (393e37c, the scenario
   `m1_bots_change_code_safely`; review fixes efa5e3b–a0a4e29)
-- [ ] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3). Needs
-  you: see "Needs you".
+- [x] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3), on a
+  release build with a home of its own in `/Users/onur/git/forge-dogfood` (not your installed
+  Forge; you OK'd spending your subscription on 2026-12-15). Card #1: the developer bot
+  reproduced `forge say` cutting replies, wrote a failing test and fixed the server's order;
+  stopped at 1.6M tokens and finished by hand (03d78ca; the server half waits for you).
 
 Closed: thermo-nuclear reviews of `e0c60e9..HEAD` (core and store, the daemon's runtime,
 RPC, protocol and client). The first found blockers (loose asks and answers, free-string
@@ -110,14 +113,20 @@ to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name, a 
 command's words while git resolves names its own way, so snapshots now come from the
 repository's state: every local ref, stash entry and branch reflog is recorded before a git
 write and what it lost is kept after (d75507a–36d7d18, with a corpus scenario that replays
-every earlier reviewer's command). **Open:** a seventh review, bounded to blockers, found the
-state backstop holds every earlier bypass, but it broke three restores and relaxed a refusal;
-those are fixed (d4f0b93, c7fce94), each with a test that fails without its fix. It also found
-three losses older than the backstop (a commit only a reflog entry's old side keeps, shallow
-fetches, an older stash entry behind a broken newest one; ignored tests in
-`scenarios/review7.rs`) and dead code from the old design. Seven reviews have not ended
-clean, so whether the git net is good enough to close M1 is under "Needs you". What the
-reviews suggested is under "Follow-ups".
+every earlier reviewer's command). A seventh review, bounded to blockers, found the state backstop holds every earlier bypass,
+but it broke three restores and relaxed a refusal; fixed in d4f0b93 and c7fce94. It also found
+losses older than the backstop: shallow fetches are now refused (f9f0526), and the old
+words-based snapshot path it left behind is gone (f1b1c7d), each with a test that fails
+without its fix. Onur accepted the backstop with its two remaining gaps on 2026-12-15 (a
+commit only a reflog entry's old side keeps after your own `gc` expired older entries; an
+older stash entry behind a broken newest one; ignored tests in `scenarios/review7.rs`), and
+the spec §8.6 changes that came with it. An eighth review, of everything after the seventh
+(36d7d18..f1b1c7d, with the TUI polish), found three blockers: a tangled broken-ref refusal
+in the git net (one check now, refusing beside any broken ref as before the backstop,
+05c766e), TUI notices read by parsing the daemon's English (each notice now names its
+approval as data, 9ef171f), and chat activity read by key from a text search (typed events
+loaded by kind, c6edfcc–6d0ff4f). A ninth review, of those fixes, found no blockers; its
+comment fixes are in the commit after. What the reviews suggested is under "Follow-ups".
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
@@ -326,9 +335,7 @@ reviews suggested is under "Follow-ups".
   removed, and each run makes a project under `~/.claude/projects/`. A `kill -9` right after
   the `result` event can cut Claude Code's last transcript writes.
 
-- From the seventh M1 review (the state backstop): the old words-based `snapshot::at_risk`
-  path is now reached only by a restore's own snapshot, and its unit tests test a path no bot
-  command takes; fold it into `git::state` (its refusal tests move with it). Every git write
+- From the seventh M1 review (the state backstop): every git write
   pays two `git log -g` reads of every branch's reflog: about 185–250 ms per write in a small
   repository against about 50 ms before, and 2.1 s with 3000 branches; read only reflogs that
   changed (their files' sizes and times) and cache the rest. `HEAD`'s reflog and other
@@ -338,21 +345,45 @@ reviews suggested is under "Follow-ups".
   snapshot's kind still comes from the command's words. Also open: a pending ref leaks if
   forged dies mid-command; tag reflogs aren't read; a moved annotated tag comes back
   lightweight; a tag of a tree isn't kept; concurrent runs in one repository may attribute
-  each other's losses; a non-ASCII remote name in your config refuses every fetch.
+  each other's losses; a non-ASCII remote name in your config refuses every fetch. Accepted
+  gaps (Onur, 2026-12-15): a commit only a reflog entry's old side keeps (`git log -g` shows
+  the new side only; reading the reflog files would close it), and an older stash entry
+  behind a broken newest one.
 - The TUI against the design canvas (`scripts/tui_shots.sh`): what still differs needs data
   the daemon doesn't send: a command's exit code on its tool line (`tool.called` has only a
   status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
   changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
-  and verbs for tools besides run, read, write and delete. `app.rs` is near 900 lines.
+  and verbs for tools besides run, read, write and delete.
+- From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
+  have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
+  rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
+  budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output);
+  `forge factory init` says "next: `forge chat`", which isn't a command; an answer can't
+  allow a pattern of commands. Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
+  shows an empty field (`developer · · run #1`). The full log is `DOGFOOD-LOG.md` there.
+- From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
+  (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
+  production rule; `scenarios/review7.rs` copies three helpers, is named after a review
+  round, has names that state the bug while asserting the fix, and two weak probes (an
+  `eprintln!`, a check that passes when no snapshot exists); the `Listed` to `Saved::Ref`
+  conversion is written three times; `snapshot()` has one caller left (fold it into
+  `restore.rs`); a restore builds `{c}^2` twice and doesn't report a plain stash entry it
+  skips. In the TUI: the composer's hint keys, `fit_hints` and the placeholder must agree on
+  `@`, `/` and `!` with nothing linking them; `view/runs.rs` derives a hint and the keys from
+  the same test twice; `wrap` and `wrap_styled` duplicate each other; `with_avatar` assumes a
+  row's first span is its indent; three `place` functions mean different things. Still read
+  by key or from prose after the fixes: the CLI's run events (`cmd/chat.rs`, could use
+  `RunChanged`), a shell message's exit code (`view/chat.rs::shell`), a card's activity in
+  words (display only, like the log). `tui/app.rs` is at 952 lines: split it before it grows.
 
 ## Needs you
 
+- **Review `dogfood/card-1-stream-order`** (8342516): a subscriber gets a reply's pieces before
+  its stored message. It changes `crates/forged/src/server.rs`, on the spec §22.2 list, so it
+  isn't merged without you. The client half (03d78ca) fixes what you see on its own.
+
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
-- **Dogfooding (M1):** on your own Forge (not a development one), logged in to Claude Code
-  (run `claude` once), with your OK to spend your subscription: optionally name a model in
-  `forge-dev/forge.toml` (`defaults.model`, e.g. `sonnet`), then `forge factory register
-  forge-dev` from this repo, `forge project link .`, and ask `@developer` for a small fix.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
   a letter you meant for a message can answer it (`y` allows it for the run, `n` denies).
   A key pressed as the card appears (within 0.4 s of it being drawn) is typed, not taken.
@@ -386,8 +417,10 @@ reviews suggested is under "Follow-ups".
     tags included, after saving where they are now.
   - What a snapshot can't bring back is refused rather than snapshotted: `clean -ff`,
     `worktree remove --force`, `fetch`/`pull --prune` or `--prune-tags` that delete local
-    branches or tags (`tag <x>` included), `reflog expire|delete|drop`. Pruning set in your
-    git config (`fetch.prune`, `remote.<name>.prune`) is switched off for bots.
+    branches or tags (`tag <x>` included), a fetch, pull or `submodule update` that makes the
+    repository shallow (`--depth`, `--deepen`, `--shallow-*`), `reflog expire|delete|drop`.
+    Pruning set in your git config (`fetch.prune`, `remote.<name>.prune`) is switched off for
+    bots.
   - A program whose name isn't ASCII is refused (`ßh`, `ﬁnd`): a Mac's disk takes some other
     letters for ASCII ones, so `/usr/bin/ßh` is `ssh`.
   - A file git opens itself (`commit -F msg`, `notes add -F`, `blame -S`) is checked from the
@@ -407,21 +440,6 @@ reviews suggested is under "Follow-ups".
   - An edited command can be allowed once or denied, not kept as a rule (spec §8.4 says you can
     edit the command first, but the rules kept would be ones you weren't shown; keeping them
     needs a preview of the edited command's rules).
-- **The git safety net's bar, which decides whether M1 closes.** Seven reviews of the git
-  net never ended clean: the last one found no way past the new design (snapshots read from
-  the repository's state), but three older ways to lose a commit it can't keep (shallow
-  fetches like `fetch --depth=1`; a commit only the old side of a reflog entry keeps, after
-  your own `gc` expired older entries; an older stash entry behind a broken newest one), and
-  each review so far found something. Choose one:
-  - accept the backstop with its listed gaps and close M1 (shallow-fetch options can be
-    refused cheaply first);
-  - keep git open but ask about any git command outside a listed everyday set;
-  - or authorise more review rounds.
-  Also say yes or no to what spec §8.6 now says, which changed with the redesign: a restore
-  puts back only what its command changed (not your branch and files, unless the command
-  could discard files); a snapshot is taken around every git write and kept only if something
-  was lost, which costs about 0.2 s a write in a small repository and 2 s with thousands of
-  branches; a stash git can't read (a config `git log` refuses) stops every git write.
 - **Can a command you allow answer Forge's asks?** (fourth M1 review) Commands run as you
   without a sandbox (spec §16.9), so one you let a bot run (`make`, `cargo test`) can connect
   to forged's socket and answer another run's ask as you, or edit Forge's files. A sandbox

@@ -27,8 +27,13 @@ claude.ai project "tbot". The repo copy of the spec is the one to keep up to dat
 
 ## 2. Where things stand (2026-12-15)
 
-**M1 (bots that change code safely) is built but not closed**: whether the git safety net
-is good enough is Onur's decision (PROGRESS.md, "Needs you"), and dogfooding waits on him.
+**M1 (bots that change code safely) is done** (Onur accepted the git safety net with two listed
+gaps on 2026-12-15; reviews 8 and 9 closed it). **Dogfooding has begun**: Forge's own bots work
+on Forge in `/Users/onur/git/forge-dogfood` (a release build in `bin/`, its own `home/`, a clone
+in `forge/` where the bots work; `source env.sh` first; see its README and DOGFOOD-LOG.md). Their
+commits are reviewed and cherry-picked here; anything on the spec §22.2 list waits for Onur.
+Bots there run in real Claude Code on Onur's subscription, capped by forge-dev's budgets.
+**M2 (workspace)** is under way: the board is on main.
 Bots run in Claude Code (below) with Forge's tools: files, and commands through the runner and
 the permission engine (team rules, personal grants, run grants, factory policies, `never`
 wins). An ask holds the bot's call open until you answer (once, this run, always here, always
@@ -39,9 +44,10 @@ screen has a log. Seven reviews of M1 ran (PROGRESS.md). Snapshots now come from
 repository's state (`forged/src/git/state.rs`): every local ref, stash entry and branch
 reflog is recorded before a git write, and what it lost is kept after; the corpus scenario
 `scenarios/backstop.rs` replays every earlier reviewer's command. The seventh review found
-three losses older than that design, kept as ignored tests in `scenarios/review7.rs`. The TUI
+losses older than that design: shallow fetches are refused, and two gaps Onur accepted are
+ignored tests in `scenarios/review7.rs`. The TUI
 was polished to match the design canvas; `scripts/tui_shots.sh` takes screenshots to compare.
-The milestone's scenario is `m1_bots_change_code_safely`. 455 tests pass on macOS (3 ignored
+The milestone's scenario is `m1_bots_change_code_safely`. 515 tests pass on macOS (2 ignored
 for review 7, plus the live Claude Code test).
 
 **M0 (daemon and chat)** is everything on the spec's M0 list:

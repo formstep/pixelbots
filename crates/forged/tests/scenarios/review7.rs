@@ -58,7 +58,7 @@ fn reachable(dir: &Path) -> std::collections::HashSet<String> {
 /// held before a rebase or reset is kept only as the "from" side of the
 /// entry that moved it. A bot deleting the branch loses it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "review 7 B4, open: a loss older than the backstop (docs/PROGRESS.md)"]
+#[ignore = "review 7 B4: a gap Onur accepted (docs/PROGRESS.md, follow-ups)"]
 async fn r7_a_commit_only_the_from_side_of_a_reflog_entry_keeps_is_lost() {
     let d = Daemon::start_with(
         [
@@ -291,7 +291,7 @@ async fn r7_a_stash_cleared_through_a_symref_cant_be_restored() {
 /// says names the stash is refused. `stash pop` isn't one: it drops an
 /// intact older entry that nothing keeps.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "review 7 B6, open: a loss older than the backstop (docs/PROGRESS.md)"]
+#[ignore = "review 7 B6: a gap Onur accepted (docs/PROGRESS.md, follow-ups)"]
 async fn r7_a_broken_stash_top_lets_an_older_entry_go() {
     let d = Daemon::start_with(
         [
