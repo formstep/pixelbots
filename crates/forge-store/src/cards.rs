@@ -347,15 +347,20 @@ pub fn started(tx: &mut Tx<'_>, card: &Card, run: i64, bot: &Slug) -> Result<Car
     Ok(moved)
 }
 
-/// Who last wrote a card's title and its description.
+/// Who wrote a card's title and its description, as far as trusting them
+/// goes ([`authors`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authors {
     pub title: Who,
     pub description: Who,
 }
 
-/// Who last wrote a card's title and description, read from its events
-/// (every change is one): the trust of what a card asks for (spec §16.1).
+/// Who wrote a card's title and description: the trust of what a card asks
+/// for (spec §16.1).
+///
+/// Read from its events (every change is one). A field a bot wrote stays
+/// that bot's (the last bot's) after you edit it: an edit says the field
+/// changed, not how much of the bot's text is left.
 pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
     let card = found(conn, number)?;
     let mut authors = Authors {
@@ -379,13 +384,22 @@ pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
                 .is_some_and(|all| all.iter().any(|f| f == field))
         };
         if changed("title") {
-            authors.title = by.clone();
+            authors.title = after(&authors.title, &by);
         }
         if changed("description") {
-            authors.description = by;
+            authors.description = after(&authors.description, &by);
         }
     }
     Ok(authors)
+}
+
+/// Who a field counts as written by once `by` changed it: a bot's text
+/// stays the bot's until another bot writes it.
+fn after(was: &Who, by: &Who) -> Who {
+    match (was, by) {
+        (Who::Bot(_), Who::You | Who::Forge) => was.clone(),
+        _ => by.clone(),
+    }
 }
 
 /// Whether an edit gives a field a new value.
@@ -883,7 +897,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_author_of_a_cards_text_is_who_last_wrote_it() {
+    async fn a_cards_text_stays_a_bots_once_a_bot_wrote_it() {
         let (_dir, store) = store().await;
         let (authors, _) = store
             .write(1, |tx| {
@@ -914,9 +928,10 @@ mod tests {
             shown,
             [
                 pairs("qa", "qa"),
-                pairs("you", "qa"),
-                pairs("you", "developer")
-            ]
+                pairs("qa", "qa"),
+                pairs("qa", "developer")
+            ],
+            "your edit of qa's title keeps it qa's: one keystroke mustn't make it yours"
         );
     }
 
