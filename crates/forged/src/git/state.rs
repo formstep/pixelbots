@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 pub struct Plan {
     /// The commands that may change the repository, as Forge shows them.
     commands: Vec<String>,
-    /// What the first destructive one can lose.
-    kind: Option<Destructive>,
+    /// What each destructive one can lose, in order.
+    kinds: Vec<Destructive>,
     /// The refs they put at risk.
     at_risk: Vec<RefAtRisk>,
 }
@@ -33,7 +33,7 @@ impl Plan {
     pub fn add(&mut self, shown: String, loses: Option<(Destructive, Vec<RefAtRisk>)>) {
         self.commands.push(shown);
         if let Some((kind, refs)) = loses {
-            self.kind.get_or_insert(kind);
+            self.kinds.push(kind);
             self.at_risk.extend(refs);
         }
     }
@@ -48,15 +48,8 @@ impl Plan {
         self.commands.join(" | ")
     }
 
-    /// Whether a command names the stash.
-    fn names_stash(&self) -> bool {
-        let stash = RefName::from("refs/stash");
-        self.at_risk.iter().any(|r| match r {
-            RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => true,
-            RefAtRisk::Ref(name) => stash.is(name.as_str()),
-            RefAtRisk::RefsUnder(prefix) => prefix.starts(stash.as_str()),
-            RefAtRisk::Branch(_) | RefAtRisk::RemoteBranch { .. } => false,
-        })
+    fn has(&self, kind: Destructive) -> bool {
+        self.kinds.contains(&kind)
     }
 }
 
@@ -71,12 +64,15 @@ pub struct Pending {
     head: Option<String>,
     branch: Option<String>,
     files: bool,
+    /// What the first destructive command can lose.
     kind: Option<Destructive>,
+    /// A force push: what it loses is on the remote.
+    pushes: bool,
     command: String,
     /// Every local ref that holds a commit and isn't symbolic.
     refs: Vec<Listed>,
-    /// The stash's entries, newest first; `None` if they can't be read.
-    stash: Option<Vec<String>>,
+    /// The stash's entries, newest first.
+    stash: Vec<String>,
     /// The commits in each local branch's reflog.
     reflogs: HashMap<String, Vec<String>>,
     /// The remote-tracking refs a command puts at risk (a force push's).
@@ -128,16 +124,9 @@ impl Pending {
                 broken.name
             ));
         }
-        let stash = match stash_entries(&repo, env, &listed).await {
-            Ok(entries) => Some(entries),
-            Err(e) if plan.names_stash() => return Err(e),
-            Err(e) => {
-                notes.push(format!(
-                    "forge: the stash can't be read ({e}); no snapshot can keep it\n"
-                ));
-                None
-            }
-        };
+        // A stash that's there but can't be read (`git log` refuses the
+        // config) can't be kept: nothing runs that could drop it.
+        let stash = stash_entries(&repo, env, &listed).await?;
         let refs: Vec<Listed> = listed
             .iter()
             .filter(|r| local(&r.name) && r.symref.is_none() && r.commit.is_some())
@@ -169,11 +158,9 @@ impl Pending {
             })
             .collect();
         let files = worktree
-            && match plan.kind {
-                Some(Destructive::ResetHard | Destructive::Clean) => true,
-                Some(Destructive::DiscardChanges) => !is_clean(&repo, env).await,
-                _ => false,
-            };
+            && (plan.has(Destructive::ResetHard)
+                || plan.has(Destructive::Clean)
+                || (plan.has(Destructive::DiscardChanges) && !is_clean(&repo, env).await));
         let tree = tree(&repo, env, head.as_deref(), files, name).await?;
         let mut pending = Self {
             repo,
@@ -183,7 +170,8 @@ impl Pending {
             head,
             branch,
             files,
-            kind: plan.kind,
+            kind: plan.kinds.first().copied(),
+            pushes: plan.has(Destructive::ForcePush),
             command: plan.shown(),
             refs,
             stash,
@@ -221,7 +209,7 @@ impl Pending {
             .iter()
             .filter(|r| !tag(&r.name))
             .filter_map(|r| r.commit.as_deref())
-            .chain(self.stash.iter().flatten().map(String::as_str))
+            .chain(self.stash.iter().map(String::as_str))
             .chain(self.reflogs.values().flatten().map(String::as_str))
             .chain(self.remote.iter().map(Saved::commit))
             .chain(tags.as_deref())
@@ -256,8 +244,7 @@ impl Pending {
             }
         };
         let whole = stopped || unread;
-        let keep =
-            whole || self.files || !lost.is_empty() || self.kind == Some(Destructive::ForcePush);
+        let keep = whole || self.files || self.pushes || !lost.is_empty() || !gone.is_empty();
         if !keep {
             let delete = ["update-ref", "-d", &self.git_ref, &self.commit];
             let _ = git(&self.repo, env, &delete).await;
@@ -297,76 +284,77 @@ impl Pending {
 
     /// What the commands lost: each ref deleted, made symbolic, or moved
     /// where its reflog doesn't keep the commit it held, and each stash
-    /// entry no longer in the stash; and the commits only a deleted ref's
-    /// reflog kept, which went with it.
+    /// entry no longer in the stash; and the commits a reflog kept that
+    /// none does now.
     async fn lost(&self, env: &[(String, String)]) -> Result<(Vec<Saved>, Vec<String>), String> {
         let listed = list(&self.repo, env).await?;
         let now: HashMap<&str, &Listed> = listed.iter().map(|r| (r.name.as_str(), r)).collect();
+        let held = |name: &str| {
+            now.get(name)
+                .filter(|after| after.symref.is_none() && !after.broken)
+        };
+        // Unreadable, no reflog keeps anything.
+        let names: Vec<&str> = self
+            .refs
+            .iter()
+            .map(|r| r.name.as_str())
+            .filter(|name| !tag(name) && held(name).is_some())
+            .collect();
+        let reflogs = reflogs(&self.repo, env, &names).await.unwrap_or_default();
         let mut lost = Vec::new();
-        let mut gone = Vec::new();
-        let mut moved = Vec::new();
         for r in &self.refs {
             let Some(commit) = r.commit.as_deref() else {
                 continue;
             };
-            match now.get(r.name.as_str()) {
-                Some(after) if after.symref.is_none() && !after.broken => {
-                    if after.commit.as_deref() != Some(commit) {
-                        moved.push(r);
-                    }
-                }
-                // Deleted, made symbolic, or leading to an object that's gone.
-                _ => {
-                    lost.push(Saved::Ref {
-                        name: r.name.clone(),
-                        commit: commit.to_string(),
-                    });
-                    gone.extend(self.reflogs.get(&r.name).into_iter().flatten().cloned());
-                }
+            // Deleted, made symbolic, leading to an object that's gone, or
+            // moved where its reflog doesn't keep the commit it held.
+            let kept = held(&r.name).is_some_and(|after| {
+                after.commit.as_deref() == Some(commit)
+                    || reflogs
+                        .get(&r.name)
+                        .is_some_and(|c| c.iter().any(|c| c == commit))
+            });
+            if !kept {
+                lost.push(Saved::Ref {
+                    name: r.name.clone(),
+                    commit: commit.to_string(),
+                });
             }
         }
-        if !moved.is_empty() {
-            let names: Vec<&str> = moved
+        // What a reflog kept before and none does now: a deleted ref's,
+        // or one `branch -M` replaced.
+        let still: HashSet<&str> = reflogs.values().flatten().map(String::as_str).collect();
+        let mut gone: Vec<String> = self
+            .reflogs
+            .values()
+            .flatten()
+            .filter(|c| !still.contains(c.as_str()))
+            .cloned()
+            .collect();
+        gone.sort_unstable();
+        gone.dedup();
+        // Unreadable now, every entry may be gone.
+        let now: HashSet<String> = stash_entries(&self.repo, env, &listed)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        lost.extend(
+            self.stash
                 .iter()
-                .filter(|r| !tag(&r.name))
-                .map(|r| r.name.as_str())
-                .collect();
-            // Unreadable, no reflog keeps anything.
-            let reflogs = reflogs(&self.repo, env, &names).await.unwrap_or_default();
-            for r in moved {
-                let commit = r.commit.clone().unwrap_or_default();
-                if !reflogs.get(&r.name).is_some_and(|c| c.contains(&commit)) {
-                    lost.push(Saved::Ref {
-                        name: r.name.clone(),
-                        commit,
-                    });
-                }
-            }
-        }
-        if let Some(before) = &self.stash {
-            // Unreadable now, every entry may be gone.
-            let now: HashSet<String> = stash_entries(&self.repo, env, &listed)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            lost.extend(
-                before
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, commit)| !now.contains(*commit))
-                    .map(|(stash, commit)| Saved::Stash {
-                        stash,
-                        commit: commit.clone(),
-                    }),
-            );
-        }
+                .enumerate()
+                .filter(|(_, commit)| !now.contains(*commit))
+                .map(|(stash, commit)| Saved::Stash {
+                    stash,
+                    commit: commit.clone(),
+                }),
+        );
         Ok((lost, gone))
     }
 
     /// The snapshot's commit, holding only what was lost: `HEAD` then, the
-    /// commits lost, those only a deleted ref's reflog kept, and the
-    /// remote-tracking refs a command put at risk. It replaces the pending
+    /// commits lost, those no reflog keeps now, and the remote-tracking
+    /// refs a command put at risk. It replaces the pending
     /// one if nothing moved the ref since.
     async fn slim(
         &self,
@@ -391,8 +379,8 @@ impl Pending {
     }
 }
 
-/// The repository `cwd` is in, and whether it has a worktree: one without
-/// is watched from its folder. Outside a repository there's nothing to
+/// The repository `cwd` is in, and whether it has a worktree: from inside
+/// its `.git` folder there's none, and it's watched from there. Outside a repository there's nothing to
 /// keep, but a command that can lose work doesn't run without its
 /// snapshot.
 async fn repository(
@@ -404,7 +392,7 @@ async fn repository(
         Ok(top) => Ok(Some((PathBuf::from(top), true))),
         Err(e) => match git(cwd, env, &["rev-parse", "--absolute-git-dir"]).await {
             Ok(dir) => Ok(Some((PathBuf::from(dir), false))),
-            Err(_) if plan.kind.is_none() => Ok(None),
+            Err(_) if plan.kinds.is_empty() => Ok(None),
             Err(_) => Err(e),
         },
     }
@@ -459,6 +447,159 @@ mod tests {
     use crate::git::tests::run_git;
     use forge_core::permissions::Hooks;
 
+    fn show(dir: &Path, what: &str) -> String {
+        let out = std::process::Command::new("git")
+            .args(["show", what])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    async fn env(dir: &Path) -> Vec<(String, String)> {
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        safe_env(dir, &env, Hooks::Off).await
+    }
+
+    fn repo() -> tempfile::TempDir {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        run_git(dir, &["add", "."]);
+        run_git(dir, &["commit", "-qm", "one"]);
+        repo
+    }
+
+    /// Each command of a pipeline counts: a worktree is saved if any of
+    /// them could discard files, not only the first.
+    #[tokio::test]
+    async fn a_pipeline_saves_the_files_if_any_command_could_discard_them() {
+        let repo = repo();
+        let dir = repo.path();
+        run_git(dir, &["tag", "v1"]);
+        std::fs::write(dir.join("a.txt"), "an edit\n").unwrap();
+        let env = env(dir).await;
+        let mut plan = Plan::default();
+        let tag = vec![RefAtRisk::Ref("refs/tags/v1".into())];
+        plan.add("git tag -d v1".into(), Some((Destructive::DeleteRef, tag)));
+        plan.add(
+            "git reset --hard".into(),
+            Some((Destructive::ResetHard, vec![])),
+        );
+        let pending = Pending::before(dir, &env, &plan, "both")
+            .await
+            .unwrap()
+            .unwrap();
+        run_git(dir, &["tag", "-d", "v1"]);
+        run_git(dir, &["reset", "-q", "--hard"]);
+        let snap = pending.after(&env, false).await.0.expect("kept");
+        assert!(snap.files);
+        assert_eq!(snap.kind, SnapshotKind::Before(Destructive::DeleteRef));
+        assert_eq!(show(dir, &format!("{}:a.txt", snap.git_ref)), "an edit\n");
+    }
+
+    /// What a force push loses is on the remote: its snapshot keeps the
+    /// remote-tracking branch as it was, though no local ref changed.
+    #[tokio::test]
+    async fn a_force_push_keeps_the_remote_branch_it_overwrites() {
+        let repo = repo();
+        let dir = repo.path();
+        run_git(dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        run_git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+        let theirs = rev(dir, "origin/main");
+        let env = env(dir).await;
+        let mut plan = Plan::default();
+        let remote = vec![RefAtRisk::RemoteBranch {
+            remote: "origin".into(),
+            branch: None,
+        }];
+        plan.add(
+            "git push -f origin main".into(),
+            Some((Destructive::ForcePush, remote)),
+        );
+        let pending = Pending::before(dir, &env, &plan, "push")
+            .await
+            .unwrap()
+            .unwrap();
+        run_git(dir, &["update-ref", "refs/remotes/origin/main", "main"]);
+        let snap = pending.after(&env, false).await.0.expect("kept");
+        assert_eq!(
+            snap.saved,
+            [Saved::Ref {
+                name: "refs/remotes/origin/main".into(),
+                commit: theirs
+            }]
+        );
+    }
+
+    /// If the refs can't be read after, what was lost can't be told: the
+    /// snapshot keeps every ref, and says so.
+    #[tokio::test]
+    async fn refs_that_cant_be_read_after_keep_the_snapshot_whole() {
+        let repo = repo();
+        let dir = repo.path();
+        run_git(dir, &["tag", "v1"]);
+        run_git(dir, &["pack-refs", "--all"]);
+        let env = env(dir).await;
+        let mut plan = Plan::default();
+        plan.add("git commit".into(), None);
+        let pending = Pending::before(dir, &env, &plan, "unread")
+            .await
+            .unwrap()
+            .unwrap();
+        let pending_commit = pending.commit.clone();
+        let packed = dir.join(".git/packed-refs");
+        let refs = std::fs::read_to_string(&packed).unwrap();
+        std::fs::write(&packed, format!("{refs}garbage\n")).unwrap();
+        let (snap, notes) = pending.after(&env, false).await;
+        std::fs::write(&packed, refs).unwrap();
+        let snap = snap.expect("kept");
+        assert_eq!(snap.commit, pending_commit);
+        assert!(
+            notes[0].contains("the refs can't be read after"),
+            "{notes:?}"
+        );
+    }
+
+    /// A stash that's there but can't be read (here `git log` refuses the
+    /// config) can't be kept, so nothing runs that could drop it, whatever
+    /// its words name: a symbolic ref can name the stash by another name.
+    #[tokio::test]
+    async fn a_stash_that_cant_be_read_stops_every_git_write() {
+        let repo = repo();
+        let dir = repo.path();
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        run_git(dir, &["stash", "-q"]);
+        run_git(dir, &["config", "log.date", "nonsense"]);
+        let env = env(dir).await;
+        let mut plan = Plan::default();
+        plan.add("git update-ref -d refs/heads/s".into(), None);
+        let failed = Pending::before(dir, &env, &plan, "s").await.unwrap_err();
+        assert!(failed.contains("unknown date format"), "{failed}");
+    }
+
+    /// Run from inside the `.git` folder, where git has no worktree, the
+    /// repository is watched from that folder. (A bare repository isn't
+    /// used unless named, which a bot can't: `safe.bareRepository`.)
+    #[tokio::test]
+    async fn a_repository_is_watched_from_inside_its_git_folder() {
+        let repo = repo();
+        let dir = repo.path().join(".git");
+        run_git(repo.path(), &["tag", "v1"]);
+        let env = env(&dir).await;
+        let mut plan = Plan::default();
+        plan.add("git update-ref -d refs/tags/v1".into(), None);
+        let pending = Pending::before(&dir, &env, &plan, "inside")
+            .await
+            .unwrap()
+            .unwrap();
+        run_git(repo.path(), &["update-ref", "-d", "refs/tags/v1"]);
+        let snap = pending.after(&env, false).await.0.expect("kept");
+        assert_eq!(snap.saved.len(), 1, "{:?}", snap.saved);
+        assert!(!snap.files);
+    }
+
     fn rev(dir: &Path, name: &str) -> String {
         let out = std::process::Command::new("git")
             .args(["rev-parse", name])
@@ -480,8 +621,7 @@ mod tests {
         run_git(dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
         run_git(dir, &["branch", "other", "HEAD~1"]);
         run_git(dir, &["tag", "v1", "HEAD"]);
-        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
-        let env = safe_env(dir, &env, Hooks::Off).await;
+        let env = env(dir).await;
         let mut plan = Plan::default();
         plan.add("git tag -d v1".into(), None);
 

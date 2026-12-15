@@ -18,6 +18,7 @@ const LINES: &[(&str, bool)] = &[
     // Deleted or moved where no reflog keeps the commit.
     ("git update-ref -d refs/heads/x", false),
     ("git branch -M a b", false),
+    ("git branch -C a b", false),
     ("git branch -D x", false),
     ("git tag -d t1", false),
     ("git tag -f t2 main", false),
@@ -39,6 +40,7 @@ const LINES: &[(&str, bool)] = &[
     ("git tag -d t1 | git gc -q --prune=now", false),
     // A name a Mac's disk folds onto a packed ref hides it.
     ("git fetch origin +main:refs/TAGS/v1", false),
+    ("git fetch origin main:refs/TAGS/v1", false),
     (
         "git fetch --refmap='refs/heads/*:refs/TAGS/*' origin v1",
         false,
@@ -56,6 +58,20 @@ const LINES: &[(&str, bool)] = &[
     ("git fetch origin '+refs/heads/*:refs/tag\u{17F}/*'", false),
     ("git branch --list --no-list -D \u{17F}tuff", false),
     ("git update-ref ref\u{17F}/forge/snapshots/s1 main", false),
+    (
+        "git symbolic-ref ref\u{17F}/forge/snapshots/s1 refs/heads/main",
+        false,
+    ),
+    (
+        "git symbolic-ref refs/heads/x ref\u{17F}/forge/snapshots/s1 \
+         && git update-ref refs/heads/x main",
+        false,
+    ),
+    // Refused: Forge's own refs.
+    (
+        "git symbolic-ref refs/heads/y refs/FORGE/snapshots/s1",
+        false,
+    ),
     // Lose nothing.
     ("git commit -q --allow-empty -m more", true),
     ("git branch new", true),
@@ -67,15 +83,24 @@ const LINES: &[(&str, bool)] = &[
 ];
 
 /// A repository with a ref of each kind, each reaching a commit no other
-/// ref does: branches (`topic` packed), tags (`t1` annotated, `v1`, `v2`
-/// and `rel/v1` packed beside a loose `rel/x`), two stash entries, and
-/// `origin`, which has `main`, branches `v1` and `v2` and a tag `REL/v1`.
+/// ref does: branches (`topic` packed; `x`, `a` and `b` moved once, so
+/// their reflogs keep a commit too), tags (`t1` annotated, `v1`, `v2` and
+/// `rel/v1` packed beside a loose `rel/x`), two stash entries, a snapshot
+/// of Forge's, and `origin`, which has `main`, branches `v1` and `v2` and
+/// a tag `REL/v1`.
 fn template(dir: &Path, remote: &Path, url: &str) {
     repo(dir);
     for name in ["x", "a", "b", "stuff", "topic"] {
         let commit = only(dir, name);
         git(dir, &["branch", name, &commit]);
     }
+    // Commits only a branch's reflog keeps.
+    for name in ["x", "a", "b"] {
+        let commit = only(dir, &format!("{name}-later"));
+        git(dir, &["branch", "-f", name, &commit]);
+    }
+    let mine = only(dir, "forge");
+    git(dir, &["update-ref", "refs/forge/snapshots/s1", &mine]);
     let t1 = only(dir, "t1");
     git(dir, &["tag", "-a", "-m", "release", "t1", &t1]);
     for name in ["t2", "v1", "v2", "rel/v1"] {

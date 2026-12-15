@@ -306,7 +306,7 @@ pub struct Outcome {
     pub text: String,
     /// The file it read, wrote or deleted, to record.
     pub change: Option<FileChange>,
-    /// Snapshots saved before destructive git commands, to record.
+    /// Snapshots of what git commands lost, to record.
     pub snapshots: Vec<Snapshot>,
 }
 
