@@ -8,7 +8,6 @@ use forge_core::config::{Bot, Factory};
 use forge_llm::ChatMessage;
 use forge_store::cards::{Authors, Card};
 use forge_store::messages::Message;
-use std::fmt::Write as _;
 
 /// How many recent messages of the channel a turn includes.
 pub const HISTORY_LIMIT: u32 = 30;
@@ -98,30 +97,55 @@ fn unfenced(text: &str) -> String {
     out
 }
 
+/// The factory's other bots, so a bot can send you to the right one.
+fn team(factory: &Factory, bot: &Bot) -> String {
+    let others: Vec<String> = factory
+        .bots
+        .values()
+        .filter(|b| b.config.bot.id != bot.config.bot.id)
+        .map(|b| match b.config.bot.description.as_str() {
+            "" => format!("- @{}\n", b.config.bot.id),
+            what => format!("- @{}: {what}\n", b.config.bot.id),
+        })
+        .collect();
+    if others.is_empty() {
+        return String::new();
+    }
+    format!(
+        "The factory's other bots; the person starts one by mentioning it, and you can't start \
+         them yourself:\n{}",
+        others.concat()
+    )
+}
+
 fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String {
     let b = &bot.config.bot;
-    let mut prompt = format!(
-        "You are {}, a bot in the Forge factory \"{}\".",
-        b.name, factory.forge.factory.name
-    );
-    if !b.description.is_empty() {
-        prompt.push(' ');
-        prompt.push_str(&b.description);
-        if !b.description.ends_with('.') {
-            prompt.push('.');
-        }
-    }
-    prompt.push_str("\nMessages from other participants start with their name, e.g. `you: ...`.\n");
-    if let Some(project) = project {
-        let _ = writeln!(
-            prompt,
+    let about = match b.description.as_str() {
+        "" => String::new(),
+        what if what.ends_with('.') => format!(" {what}"),
+        what => format!(" {what}."),
+    };
+    let place = match project {
+        Some(project) => format!(
             "You work in the folder of the project `{project}`. Use the tools to look at and \
              change its files; paths are relative to that folder."
-        );
-    }
-    prompt.push('\n');
-    prompt.push_str(&bot.system_prompt);
-    prompt
+        ),
+        // forged offers no tools then; without this a bot can only guess why.
+        None => "No project folder is linked, so you have no tools: you can't read or change \
+                 files or run commands. If the person wants you to work on files, tell them to \
+                 link the folder with their code by running `forge project link <name> <folder>` \
+                 (a new, empty folder for a new project)."
+            .to_string(),
+    };
+    format!(
+        "You are {}, a bot in the Forge factory \"{}\".{about}\n\
+         Messages from other participants start with their name, e.g. `you: ...`.\n\
+         {}{place}\n\n{}",
+        b.name,
+        factory.forge.factory.name,
+        team(factory, bot),
+        bot.system_prompt
+    )
 }
 
 #[cfg(test)]
@@ -223,7 +247,17 @@ mod tests {
         assert!(messages[0].content.starts_with("You are Developer, a bot"));
         assert!(messages[0].content.ends_with("Write and fix code."));
         assert_eq!(model(&factory, bot).as_deref(), Some("fake"));
-        assert!(!messages[0].content.contains("project"));
+        let system = &messages[0].content;
+        assert!(
+            system.contains("No project folder is linked, so you have no tools"),
+            "{system}"
+        );
+        assert!(system.contains("`forge project link <name> <folder>`"));
+        assert!(
+            system.contains("- @product-owner\n"),
+            "its teammates: {system}"
+        );
+        assert!(!system.contains("- @developer"), "not itself: {system}");
 
         let seeded = seed(&factory, bot, &history, Some("shop"));
         assert!(
@@ -231,5 +265,6 @@ mod tests {
                 .content
                 .contains("You work in the folder of the project `shop`.")
         );
+        assert!(!seeded[0].content.contains("No project folder"));
     }
 }
