@@ -13,7 +13,7 @@ use forge_core::permissions::{
 };
 use forge_core::redact::Redactor;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -67,16 +67,6 @@ pub fn check_redirect_writes(
             .map_err(|why| format!("`> {}`: {why} Nothing was run.", r.target))?;
     }
     Ok(())
-}
-
-/// The files git opens itself, checked before any ask (see
-/// [`runner::check_git_files`]); the runner checks them again just before
-/// each pipeline runs.
-pub fn check_git_files(line: &CommandLine, ws: &Workspace, cwd: &Path) -> Result<(), String> {
-    runner::pipelines(line)
-        .into_iter()
-        .try_for_each(|(_, pipeline)| runner::check_git_files(&pipeline, ws, cwd))
-        .map_err(|why| format!("{why}; nothing was run."))
 }
 
 /// What the rules say about a line.

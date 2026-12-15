@@ -17,6 +17,7 @@ use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
 use crate::platform::login_env;
 use crate::redaction;
+use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
@@ -689,7 +690,9 @@ fn decide_call(
             // Like a file tool: a `never` first, then the stale-write check.
             if !matches!(check, Check::Deny(_)) {
                 tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
-                tools::command::check_git_files(&prepared.line, ws, &prepared.cwd)?;
+                // Before any ask; the runner checks them again.
+                runner::check_git_files(&prepared.line, ws, &prepared.cwd)
+                    .map_err(|why| format!("{why}; nothing was run."))?;
             }
             // The rule that decided: the refusing one, else the first.
             let deciding = decision

@@ -91,7 +91,6 @@ pub enum RunError {
     Io(#[from] std::io::Error),
 }
 
-/// Run a command line to its end.
 /// Check every redirect in a line against the workspace.
 pub fn check_line(ws: &Workspace, line: &CommandLine) -> Result<(), PathError> {
     line.segments
@@ -99,6 +98,17 @@ pub fn check_line(ws: &Workspace, line: &CommandLine) -> Result<(), PathError> {
         .try_for_each(|seg| check_redirects(ws, seg))
 }
 
+/// Check the files and folders the line's git commands open themselves,
+/// before anything runs (see [`check_files`]): from the folder they run
+/// in. Just before each pipeline runs, they're checked again, from the
+/// repository's top folder too.
+pub fn check_git_files(line: &CommandLine, ws: &Workspace, cwd: &Path) -> Result<(), String> {
+    pipelines(line)
+        .iter()
+        .try_for_each(|(_, pipeline)| check_files(pipeline, ws, &[cwd]))
+}
+
+/// Run a command line to its end.
 pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let pipelines = pipelines(job.line);
     // Check every redirect before anything runs: again, in case the
@@ -123,15 +133,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         if !runs {
             continue;
         }
-        // Again just before it runs: an earlier command of the line can
-        // have made a symlink since the line was checked.
-        if let Err(why) = check_git_files(&segments, job.workspace, &job.cwd) {
-            note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
-            status = 1;
-            ending = None;
-            continue;
-        }
-        if let Err(why) = save_snapshots(&job, &segments, &writer, &mut snapshots).await {
+        if let Err(why) = ready(&job, &segments, &writer, &mut snapshots).await {
             note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
             status = 1;
             ending = None;
@@ -172,6 +174,28 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         output,
         snapshots,
     })
+}
+
+/// Get a pipeline ready to run: the files its git commands open checked
+/// again, since an earlier command of the line can have made a symlink
+/// since the line was checked, then a snapshot saved before each
+/// destructive git command. If either fails, the pipeline doesn't run.
+async fn ready(
+    job: &Job<'_>,
+    segments: &[&Segment],
+    capture: &PipeWriter,
+    saved: &mut Vec<Snapshot>,
+) -> Result<(), String> {
+    let top = if segments.iter().any(|seg| is_git(&seg.argv)) {
+        git::top(&job.cwd, &job.env).await
+    } else {
+        None
+    };
+    let from: Vec<&Path> = std::iter::once(job.cwd.as_path())
+        .chain(top.as_deref())
+        .collect();
+    check_files(segments, job.workspace, &from)?;
+    save_snapshots(job, segments, capture, saved).await
 }
 
 /// Save a snapshot before each destructive git command in a pipeline. If
@@ -216,12 +240,16 @@ async fn save_snapshots(
 }
 
 /// The files and folders git commands open themselves (`commit -F msg`,
-/// `hash-object -w x`, `apply p.diff`, `init sub`), from the folder they run
-/// in, checked on disk as a file tool's path is: a symlink can't lead
-/// outside the workspace, into `.git` or into the factory. A git command
-/// that opens files runs on its own: a pipeline's commands start together,
-/// so another of them could make a symlink after the check.
-pub fn check_git_files(pipeline: &[&Segment], ws: &Workspace, cwd: &Path) -> Result<(), String> {
+/// `hash-object -w x`, `apply p.diff`, `init sub`), and the repositories
+/// they name, checked on disk as a file tool's path is, from each folder
+/// in `from`: a symlink can't lead outside the workspace, into `.git` or
+/// into the factory. git opens most from the folder it runs in, but some
+/// from the repository's top folder (`notes add -F`, `commit-tree -F`,
+/// `blame -S`, `bisect replay`), so the runner checks every one from both.
+/// A git command that opens files runs on its own: a pipeline's commands
+/// start together, so another of them could make a symlink after the
+/// check.
+fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<(), String> {
     for seg in pipeline {
         if !is_git(&seg.argv) {
             continue;
@@ -235,9 +263,11 @@ pub fn check_git_files(pipeline: &[&Segment], ws: &Workspace, cwd: &Path) -> Res
                 "`{shown}` opens files itself, so it runs on its own, not in a pipeline"
             ));
         }
-        for file in git.files.iter().chain(&git.repositories) {
-            ws.resolve_new(&ws.relative(&cwd.join(file)))
-                .map_err(|why| format!("`{shown}`: {why}"))?;
+        for folder in from {
+            for file in git.files.iter().chain(&git.repositories) {
+                ws.resolve_new(&ws.relative(&folder.join(file)))
+                    .map_err(|why| format!("`{shown}`: {why}"))?;
+            }
         }
     }
     Ok(())
@@ -250,7 +280,7 @@ enum Exit {
 }
 
 /// Split a command line into pipelines, each with the operator before it.
-pub fn pipelines(line: &CommandLine) -> Vec<(Option<Op>, Vec<&Segment>)> {
+fn pipelines(line: &CommandLine) -> Vec<(Option<Op>, Vec<&Segment>)> {
     let mut out: Vec<(Option<Op>, Vec<&Segment>)> = Vec::new();
     let mut before = None;
     let mut current = Vec::new();

@@ -201,6 +201,15 @@ pub async fn is_clean(cwd: &Path, env: &[(String, String)]) -> bool {
         .is_ok_and(|out| out.is_empty())
 }
 
+/// The top folder of the repository `cwd` is in, as git finds it; `None`
+/// if it isn't in one. `env` must come from [`safe_env`].
+pub async fn top(cwd: &Path, env: &[(String, String)]) -> Option<PathBuf> {
+    git(cwd, env, &["rev-parse", "--show-toplevel"])
+        .await
+        .ok()
+        .map(PathBuf::from)
+}
+
 /// Save the worktree and the refs `command` could lose, as `name`.
 pub async fn snapshot(
     cwd: &Path,

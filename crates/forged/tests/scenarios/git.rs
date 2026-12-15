@@ -764,3 +764,77 @@ async fn a_fetch_never_prunes_local_branches_or_tags() {
         assert!(result.ends_with("[exit code 0]"), "{result}");
     }
 }
+
+/// Run from a subfolder, some git commands open their file from the
+/// repository's top folder, not the one they run in: `sub/link/secret`
+/// doesn't exist, but `link/secret` leads outside. Each file is checked
+/// from both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_git_opens_from_the_top_is_checked_from_there() {
+    let outside = tempfile::tempdir().unwrap();
+    forge_testkit::write(outside.path(), "secret", "TOPSECRET\n");
+    forge_testkit::write(
+        outside.path(),
+        "log",
+        "git bisect start\ngit bisect LEAKEDWORD HEAD\n",
+    );
+    let target = outside.path().canonicalize().unwrap();
+    let in_sub = |line: &str| {
+        FakeTurn::call(
+            "",
+            "run_command",
+            &serde_json::json!({ "command": line, "cwd": "sub" }),
+        )
+    };
+    let lines = [
+        "git notes add -F link/secret",
+        "git commit-tree -F link/secret 'HEAD^{tree}'",
+        "git blame --ignore-revs-file=link/secret b.txt",
+        "git blame -S link/secret b.txt",
+        "git ls-files -X link/secret",
+        "git bisect replay link/log",
+    ];
+    let turns = std::iter::once(command("git apply mk.diff"))
+        .chain(lines.iter().map(|line| in_sub(line)))
+        .chain([FakeTurn::text("Done.")]);
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "sub/b.txt", "two\n");
+    git(dir.path(), &["add", "sub/b.txt"]);
+    git(dir.path(), &["commit", "-qm", "two"]);
+    forge_testkit::write(dir.path(), "mk.diff", &symlink_patch("link", &target));
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert!(
+        root.join("link").is_symlink(),
+        "the apply ran: {}",
+        results[0]
+    );
+    for (result, line) in results[1..].iter().zip(lines) {
+        let shown = line.replace('\'', "");
+        let file = if line.contains("link/log") {
+            "link/log"
+        } else {
+            "link/secret"
+        };
+        assert!(
+            result.contains(&format!(
+                "forge: `{shown}`: `{file}` is outside the workspace, so it wasn't run"
+            )) && result.ends_with("[exit code 1]"),
+            "{result}"
+        );
+        assert!(
+            !result.contains("TOPSECRET") && !result.contains("LEAKEDWORD"),
+            "{result}"
+        );
+    }
+    let notes = Command::new("git")
+        .current_dir(&root)
+        .args(["notes", "list"])
+        .output()
+        .unwrap();
+    assert!(notes.stdout.is_empty(), "a file from outside became a note");
+}
