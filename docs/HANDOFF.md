@@ -25,9 +25,23 @@ automations and workflows are files in a Git repository called a *factory*.
 The spec, a decision log (*Spec decisions*) and the original v1.0 spec also live in the
 claude.ai project "tbot". The repo copy of the spec is the one to keep up to date.
 
-## 2. Where things stand (2026-12-14)
+## 2. Where things stand (2026-12-15)
 
-**M0 (daemon and chat) is built.** Everything on the spec's M0 list exists:
+**M1 (bots that change code safely) is built but not closed**: the git safety net's last
+review is open (below), and dogfooding waits on Onur. Bots run in
+Claude Code (below) with Forge's tools: files, and commands through the runner and the
+permission engine (team rules, personal grants, run grants, factory policies, `never` wins).
+An ask holds the bot's call open until you answer (once, this run, always here, always for
+the team, deny; the command editable), the git safety net refuses what a snapshot can't undo
+and snapshots the rest, command output is redacted, runs have budgets, factory files apply
+only when trusted, your `!` shell can be shared with bots, and the runs screen has a log.
+Six reviews of M1 ran (PROGRESS.md). The sixth bypassed the git safety net's snapshots again,
+because what a snapshot saves was read from the command's words while git resolves names its
+own way; snapshots are being changed to come from the repository's state (every local ref
+and stash entry before a git command that writes, what it lost kept after). The milestone's
+scenario is `m1_bots_change_code_safely`. 411 tests pass on macOS.
+
+**M0 (daemon and chat)** is everything on the spec's M0 list:
 
 - `forged`: one process, many factories, socket at `~/Library/Application Support/forge/forged.sock`
   (0600, peer UID check, protocol version handshake), single-instance lock, SQLite per factory
@@ -35,9 +49,11 @@ claude.ai project "tbot". The repo copy of the spec is the one to keep up to dat
   run journal (steps started/finished/unknown), crash recovery (running runs become
   *interrupted*, unfinished steps *unknown*), clean shutdown suspends runs and they resume by
   themselves, `/doctor` checks.
-- Model providers: an OpenAI-compatible streaming adapter configured for xAI (`model = "grok"`
-  resolves to `grok-latest`), key from the Keychain (`forge secret set xai`) or
-  `XAI_API_KEY`; a fake provider for tests and trying Forge without a key.
+- Models (since M1, ADR 0006): bots run in Claude Code on Onur's Claude subscription. forged
+  launches a headless `claude -p` session per run with Claude Code's own tools off and Forge's
+  tools as its only MCP server (`forged mcp`, with a token per session); Forge has no agent
+  loop or model API client. `forge.toml` may name a model (`sonnet`, `opus`). A fake `claude`
+  (`forge-fake-claude`, `FORGE_CLAUDE`) runs the fake model for tests and trying Forge.
 - `forge` TUI: header with screens and the waiting count, sidebar with channels and bot chats
   (one-line avatar and status), streamed replies in every open window, a confirm line before an
   @mention starts a bot (the daemon's `channel.preview` says who and which model), runs screen
@@ -46,14 +62,14 @@ claude.ai project "tbot". The repo copy of the spec is the one to keep up to dat
   `factory init/register/validate/reload/list`, `secret set/list/delete`,
   `daemon start/stop/restart/install/uninstall`. On macOS, the first `forge` command installs
   forged as a launchd LaunchAgent (`local.forge.forged`, KeepAlive, at login).
-- 82 tests, including `crates/forged/tests/survives_kill.rs`: two clients stream the same
-  reply, `kill -9` mid-reply, the run comes back interrupted with its step unknown, resume
-  completes it. Clippy is clean at `-D warnings` with the pedantic set.
+- `crates/forged/tests/survives_kill.rs`: two clients stream the same reply, `kill -9`
+  mid-reply, the run comes back interrupted with its step unknown, resume completes it; a
+  bot's session dies with a killed daemon. Clippy is clean at `-D warnings` with the pedantic
+  set.
 
-**Verified only partly:** built and tested on Linux in a cloud workspace; on the Mac, the
-build (including Keychain and launchd code) compiled, but tests weren't seen passing there, the
-real xAI API was never called, and launchd restarting forged after `kill -9` wasn't watched.
-These are the first items in PROGRESS.md.
+**Not yet seen:** launchd restarting forged after `kill -9` on the Mac ("Needs you" in
+PROGRESS.md). The real Claude Code was checked with `haiku` (a call held 150 s); bots haven't
+done real work in it yet.
 
 ## 3. How to work here
 
@@ -63,8 +79,8 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    [forge-rust-style](../forge-dev/skills/forge-rust-style/SKILL.md). Open the
    pragmatic-rust-guidelines and rust-best-practices references that matter for the change.
 2. **Work in vertical slices.** For each slice: write or extend the test that shows the
-   behavior (scenario tests drive the real daemon through `forge::Client`, with the fake
-   provider scripting model turns), make it pass, then simplify.
+   behavior (scenario tests drive the real daemon through `forge::Client`; its bots run in the
+   fake `claude`, whose model turns the test scripts), make it pass, then simplify.
 3. **Check every slice:**
    ```sh
    cargo fmt --all
@@ -89,11 +105,15 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
   installs a login item on macOS; don't, unless Onur asks. Don't read or change
   `~/Library/Application Support/forge`, `~/Library/LaunchAgents/local.forge.forged.plist` or the
   Keychain entries under the service `forge`.
-- **No paid model calls without Onur's OK.** Use the fake provider (`provider = "fake"`,
-  `FORGE_FAKE_DELAY_MS` sets its speed). Live xAI checks are opt-in.
-- **The code that limits bots** (`forge-core` permissions and command parser,
-  `forged/src/platform*`, trust, secrets, `forge-proto`) changes only with a test for every
-  case it refuses; never delete or weaken a deny test to make something pass (spec §22.2).
+- **Don't spend Onur's Claude subscription without his OK.** Develop with the fake `claude`:
+  `export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude` after `cargo build --bins`
+  (`FORGE_FAKE_DELAY_MS` sets its speed). Tests with the real Claude Code are opt-in
+  (`FORGE_LIVE_CLAUDE=1`, a few cents with `haiku`).
+- **The code that limits bots** (`forge-core` permissions, command parser and git classifier,
+  the command runner, how sessions start and what their tokens reach (`forged/src/{server,
+  sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform*`, trust, secrets,
+  `forge-proto`) changes only with a test for every case it refuses; never delete or weaken a
+  deny test to make something pass (spec §22.2).
 - Stop daemons you start (`forge daemon stop` with the same `FORGE_HOME`).
 
 ### Testing the TUI
@@ -111,23 +131,39 @@ python3 scripts/drive_tui.py target/debug/forge "@developer hi" "\r" "\r" "wait:
 ```text
 crates/
   forge-proto/   protocol: methods (methods.rs), wire codec (wire.rs), paths (paths.rs)
-  forge-core/    ids, config (config.rs + config/{schema,load,duration}.rs), command parser
-                 (command.rs), permission engine (permissions.rs), run states (run.rs),
-                 authorization (authz.rs), mentions (chat.rs)
+  forge-core/    ids, config (config.rs + config/{schema,load,guarded,duration}.rs), command
+                 parser (command.rs), permission engine (permissions.rs), the git classifier
+                 (git.rs classify, git/: args.rs reading options, options.rs the generated
+                 table, refusals.rs, destructive.rs, fetch.rs refspecs given and configured,
+                 refname.rs ref names as the disk takes them), factory-file trust decisions
+                 (trust.rs), approvals and their asks (approval.rs), budgets (budget.rs),
+                 redaction (redact.rs), run states
+                 (run.rs), authorization (authz.rs), mentions (chat.rs), digests (digest.rs)
   forge-store/   Store actor (lib.rs), migrations.rs, one module per table: events, channels,
-                 messages, runs, steps, counters, snapshots
-  forge-llm/     Provider trait (lib.rs), OpenAI-compatible adapter (openai.rs), SSE (sse.rs),
-                 fake provider (fake.rs)
+                 messages, runs, steps, counters, snapshots, approvals, run_grants,
+                 permission_decisions, factory_files, git_snapshots, file_changes,
+                 run_messages
+  forge-llm/     chat types and the Provider trait (lib.rs), the fake model (fake.rs) and
+                 serving it over a socket to the fake `claude` (remote.rs)
   forge-mcp/     placeholder for M3
   forged/        main.rs, lib.rs (run), daemon.rs (registry, drain), host.rs (one factory: store,
-                 config, live runs, event wake-ups), runs.rs (driving a run), context.rs (what a
-                 model turn sees), providers.rs, server.rs (socket, hello, subscriptions),
-                 rpc.rs + rpc/{daemon,factory,chat,runs,secrets}.rs, platform/{lock,secrets}.rs,
-                 starter.rs (the `factory init` team), trust.rs (factory-file trust, checked
-                 before every load), git.rs (forced git settings, snapshots, what HEAD holds)
-  forge/         lib: client.rs, text.rs (escape stripping). bin: main.rs, launch.rs (launchd /
-                 background start), cmd/ (CLI), render.rs (CLI output), tui.rs + tui/{app,keys,
-                 view,theme}.rs
+                 config, live runs, event wake-ups), runs.rs + runs/{agent,budgets,journal}.rs
+                 (a run and its permission gate), runs/claude.rs (launching and reading a
+                 Claude Code session), runs/session.rs (driving a run through its session,
+                 holding calls for asks), sessions.rs (session tokens), bridge.rs (`forged
+                 mcp`), bin/forge-fake-claude.rs, tools.rs + tools/{files,command}.rs,
+                 runner.rs (running a command line), workspace.rs (paths checked on disk),
+                 permits.rs (rules in force), asks.rs (permission asks in words), redaction.rs,
+                 context.rs (what a session starts from), server.rs, rpc.rs +
+                 rpc/{daemon,factory,chat,runs,projects,git,secrets,approvals,tools}.rs and
+                 rpc/approvals/{permission,budget,trust}.rs, platform/{lock,secrets,login_env,
+                 process,realpath}.rs, starter.rs, trust.rs (factory-file trust, checked before
+                 every load), git.rs (forced git settings, what a fetch reads from your
+                 config) and git/snapshot.rs (snapshots, restore), local.rs
+                 (`local.toml`: projects, personal grants)
+  forge/         lib: client.rs, text.rs (escape stripping), asks.rs (asks in words). bin:
+                 main.rs, launch.rs, cmd/ (CLI), render.rs, tui.rs + tui/{app,composer,keys,
+                 keys/asks,view,theme,log,shell}.rs
   forge-testkit/ factory fixtures
 forge-dev/       the factory whose bots will develop Forge (spec §22): bots, skills, glossary, ADRs
 docs/            spec.md, HANDOFF.md, PROGRESS.md, design/
@@ -143,10 +179,11 @@ Patterns to keep:
   effects out) and unit-tested; `tui.rs` performs effects and owns the terminal and socket.
 - **Time and ids are injected** (`Clock`, `IdGen` in forge-core) in core logic.
 
-Where M1 starts: tool calling in `forge-llm` (the adapter streams text only today), then the
-agent loop in `forged/src/runs.rs` (a run is one model turn today), then tools under a new
-`forged/src/tools/` module, with permission checks from `forge-core::permissions` and asks
-stored as approvals (new tables per spec Appendix A).
+Where M2 starts: the board (new tables per spec Appendix A, `rpc/board.rs`, a Board screen in
+the TUI), then the Waiting screen, which lists every pending approval (`approval.list` already
+serves them, typed per kind: permission, budget, trust, proposal). Proposals accepted there are
+the first Forge form that writes guarded factory files, so they must record what they write as
+trusted (`factory_files::trust`, source `you`).
 
 ## 5. Known gaps and debt
 
@@ -178,7 +215,18 @@ stored as approvals (new tables per spec Appendix A).
   runs keep asking.
 - An `always` answer keeps the program plus up to two subcommand words (`npx playwright test
   …`), or the exact command when there's no subcommand word (`rm -rf target`). A factory policy
-  `ask` can't be lifted by any grant, so those asks offer only once or deny.
+  `ask` can't be lifted by any grant, so those asks offer only once or deny. An edited command
+  can be allowed once or denied only (listed under "Needs you" in PROGRESS).
+- The protocol is version 3 (a permission ask is `target` + `keep`); `forge` and `forged` of
+  different builds refuse each other at hello, so update both.
+- Git: `forge-core/src/git/` reads a command's options against a table of every option git
+  lists for each command (`options.rs`, generated by `scripts/git_options.py`; regenerate it
+  after a git upgrade and review the diff). The table says which options are refused, which
+  name a file git opens (checked on disk in `forged/src/tools/command.rs`), and an option it
+  doesn't know is asked about. Each refusal has a test in `git/tests.rs`, including every
+  refused option of the table in every spelling.
+- Factory trust: when a linked project can reach the factory's repository, the last commit
+  isn't trusted by itself (`forged/src/trust.rs`, `Commits`).
 
 ## 6. Decisions that belong to Onur
 

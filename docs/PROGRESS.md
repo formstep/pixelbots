@@ -39,10 +39,17 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 
 
 - [x] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
-  provider scripts tool calls (§12, §18) (855b61d)
+  provider scripts tool calls (§12, §18) (855b61d; replaced by Claude Code, f32b60f)
 - [x] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
   step with side-effect flag and idempotency key; unknown steps reported to the model on resume
-  (§7.4, §16.4) (8c77637)
+  (§7.4, §16.4) (8c77637; the loop is now Claude Code's, f32b60f)
+- [x] Bots run in Claude Code on your subscription (ADR 0006, Onur's change): a headless
+  session per run with Claude Code's tools off and Forge's tools as its only MCP server
+  (`forged mcp`, a token per session that reaches that run's tools and nothing else), its
+  first event checked for foreign tools and API keys; asks and budgets hold the call open
+  without a slot, and a session that ended first is resumed with a note; usage limits wait;
+  the HTTP providers are removed; a fake `claude` runs every scenario through the real MCP
+  path, and a live check with Claude Code 2.1.326 held a call 150 s (§12) (f32b60f, 1c1132b)
 - [x] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
   your checkout (§7.1, §14.4) (c2e242c)
 - [x] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
@@ -66,10 +73,44 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   continue (§7.3) (a5132cc)
 - [x] Factory-file trust: permission, automation, workflow and MCP files apply only if they
   match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6) (11903b2)
-- [ ] Usable when (§19): developer fixes a failing test in your checkout after one ask for
+- [x] Usable when (§19): developer fixes a failing test in your checkout after one ask for
   `cargo test`; `cargo test && rm -rf x` is refused; a `bot.toml` edited by a command isn't
-  applied until you confirm; a bot's `reset --hard` can be restored
-- [ ] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3)
+  applied until you confirm; a bot's `reset --hard` can be restored (393e37c, the scenario
+  `m1_bots_change_code_safely`; review fixes efa5e3b–a0a4e29)
+- [ ] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3). Needs
+  you: see "Needs you".
+
+Closed: thermo-nuclear reviews of `e0c60e9..HEAD` (core and store, the daemon's runtime,
+RPC, protocol and client). The first found blockers (loose asks and answers, free-string
+store columns, a split composer, git reads that wrote files, secrets in a capped ask,
+untested refusals); they were fixed in efa5e3b–a0a4e29. The second, adversarial, defeated
+the git safety net in ways those fixes missed (a planted repository's programs run by a
+local push, `./git`, a symlink made earlier in the same line, `clone --bundle-uri`, losses a
+snapshot can't undo, look-alike program names on APFS) and found house-rule breaks; they
+were fixed in 79b4ce8 and 86dbd2d, each with a test that fails without its fix. A third
+review, of those two commits, found more ways to lose work or reach outside (pruning through
+`tag <x>` or your git config, `reflog drop`, letters a Mac's disk takes for ASCII beyond `ſ`,
+files git opens from the repository's top, remote names counted as files) and that
+`update-ref -d`, `branch -M` and `tag -d|-f` lose commits no snapshot kept; fixed in
+209b3eb–75426a2. Its fixer found that a fetch moving tags by force, the fetch refspecs and
+reflog expiry in your git config, and `core.logAllRefUpdates=false` lose commits too; fixed
+in 4e499d6–c3403cb. A fourth, of the switch to Claude Code (f32b60f), found that a
+resumed session could miss results Forge had and that a call you approved after the model
+spoke was dropped; fixed in a878d47 with its cheap suggestions. It also showed that a
+command you let a bot run can answer Forge's asks over the socket as you: that follows from
+unsandboxed commands, which spec §16.9 accepts, and is under "Needs you". A final
+thermo-nuclear review of all those fixes (1c1132b..c3403cb) found that a snapshot missed a
+ref named in another case or with letters the disk folds, every stash entry behind
+`update-ref -d refs/Stash`, a restore that didn't move refs back, and fetch and push by a
+remote's name refused in a project inside a larger repository; fixed in 93ae6a5–184e2dd,
+with snapshots for a symbolic ref and `stash drop 1` found on the way. Every fix has a test
+that fails without it. **Open:** a sixth review, of those fixes, got past them again (a
+symbolic ref to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name)
+and found a restore of `stash drop 'refs/stash@{1}'` that stops halfway. What a snapshot
+saves is read from the command's words, and git resolves names its own way, so each fix
+invited the next bypass; snapshots are being changed to come from the repository's state
+instead. M1 closes after that and one bounded review. What the reviews suggested is under
+"Follow-ups".
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
@@ -164,21 +205,193 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
   nothing is written to `bots/<bot>/bot.toml` until M2's proposals screen accepts it (spec §8.4,
   §10.1).
 - A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
-- Git arguments that name paths outside the workspace (`git worktree add /x`, `clone … /x`,
-  `diff --output=/x`) aren't checked; in automated runs the sandbox covers them (spec §8.6).
-  Git run through a wrapper (`env git …`, `xargs git …`) gets the forced settings but not the
-  refused-form check.
+- Git reads and writes inside the project without the file permissions: the files git opens
+  itself (`commit -F`, `apply`, `init <dir>`, a repository's folder) are checked on disk, but
+  a checkout or a merge writes any tracked file (spec §8.6). Git run through a wrapper
+  (`env git …`, `xargs git …`) gets the forced settings but not the refused-form check.
+- The git option table (`forge-core/src/git/options.rs`) is generated from Homebrew's git
+  2.56 by `scripts/git_options.py`; regenerate it when git is upgraded and review the diff.
+  Not flagged as destructive yet: `branch -f`/`-M`/`-C`, `update-ref refs/heads/x`.
+- Secrets a model writes into a command it asks to run are stored as written in the ask and
+  the step (they're needed to run it); every place they're shown is redacted (spec §16.2).
+- Redaction reads the `.env` files at the top of the project only; a nested `config/.env`
+  isn't redacted unless its values match a known key shape (spec §16.2).
+- The fake provider's echo quotes the whole transcript line, `you: …`, in its reply.
+- From the M1 reviews, structure: `runs/agent.rs` (900 lines) should move the permission gate
+  to `runs/gate.rs`; `rpc/methods.rs` and `tui/view.rs` should be split (ask cards to
+  `view/card.rs`); `asks::answered()` returns a tuple that wants a struct; one card model in
+  the client instead of one per ask kind; a `KeyGate` type for the card's settle time; the
+  file memory as an enum; the scenario helpers `read`, `trust_ask`, `FACTORY_RELOAD` and
+  `APPROVAL_LIST` calls are repeated across files, and so are a few small helpers in forged.
+- From the M1 reviews, types: wire answers should be typed per ask kind instead of
+  `GrantScope` doubling as yes/no; `author_kind`, message trust and "bot" are strings on the
+  wire; `MessageInfo.visibility` has a default; some wire structs lack
+  `deny_unknown_fields` (`ProposalAsk`); `SegmentDecision`'s `rule`/`source`/`refused` should
+  be one enum, so a refusal is logged with why; an approval's status, resolution and time
+  should be one state enum; `FactoryFile.trusted`/`source` should be one `Option`; step and
+  run-message fields that depend on the kind should be enums; budget durations are parsed
+  again on every use; `SnapshotKind`, `DiskState`, `Capability` and `DecidedBy` hand-write
+  what `str_enum!` does; `FilePerms::mode` and `is_toml` are duplicated.
+- From the M1 reviews, behaviour: shell output and a command's output are cut to the cap
+  before they're redacted, so a secret across the cut can show half; the transcript file
+  isn't created `0600`; an unknown id falls back silently in a few places (`drivers()`,
+  `host.rs`, `runs.rs`), where an error belongs; blocking file and git work runs on async
+  tasks in places; `git.restore` and `shell.record` have refusals without tests; the trust
+  card shows what changed but not the diff; `is_clean` doesn't honour
+  `status.showUntrackedFiles`; a file ask shows the path the model wrote, not the real one;
+  `prepare` sets a run running before it is; a suspended run shares its cancel token; the
+  redactor is rebuilt for each step of a tool call; `is_credential_name` misses `*_PAT`,
+  `*_DSN`, `DATABASE_URL` and `PASSPHRASE`; a guarded file that can't be read shows as
+  deleted; on quit, in-flight calls are dropped and a failed `!` recording is reported only in
+  the TUI; a policy file named `a.toml` and `a.TOML` overwrite each other; corrupt rows are
+  `Sqlite` errors in some tables and `Corrupt` in others; `messages.rs` swallows a JSON error
+  with `unwrap_or_default`; `sha2` in forge-core isn't in the dependency table.
 - Redaction covers tool results, asks, notices and decision records. The model's own words
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
+- Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
+  project that could reach the factory's repository is unlinked; it should stay asked about
+  for changes made while it was linked (M1 re-review).
+- From the M1 re-review, git classifier: a typed option table instead of strings with
+  `=`/`?`/`@`/`!` marks; each command's policy in one place instead of across `refusals`,
+  `files` and `destructive`; `fetch`/`pull`/`push` should check only the repository word,
+  not every word; a command line is classified at decide time and again when it runs, once
+  would do; `rev-list`, `blame`, `cherry-pick`, `revert`, `stash show|list` and `range-diff
+  --output` are unknown and so asked about (borrow options via `ALSO`); a borrowed option
+  takes the borrowing command's overrides; a value written without brackets in git's manual
+  is read as a flag; `-NUM` is read as a short `N`; man lines the generator skips are
+  skipped silently; the `":"` kind's doc is wrong; the `core.sshCommand` and `gpg.program`
+  tests check the environment, not that the program doesn't run.
+- From the M1 git fixes, not yet covered: old-style remotes (`.git/remotes/<name>`,
+  `.git/branches/<name>`) still feed git's fetch refspecs and aren't read; a snapshot keeps
+  HEAD and the worktree, not the index, so staged content changed before `reset --hard` is
+  lost to `gc --prune=now`; `worktree prune` (and `gc` with `gc.worktreePruneExpire=now`)
+  loses a removed worktree's detached commits; `--recurse-submodules` and `submodule update`
+  fetch under each submodule's own config, which isn't read; a tag-wildcard snapshot passes
+  one `-p` per tag and fails past ARG_MAX (about 25,000 tags), which refuses the fetch;
+  push-side config (`remote.<name>.mirror`, `remote.<name>.push` with `+` or `:dst`) isn't
+  checked; `gc.recentObjectsHook` and `core.alternateRefsCommand` name programs and aren't
+  pinned. The configured-refspec check reads every remote's settings, so one odd remote
+  refuses prunes in its repository, and `fetch --prune origin main` is refused though git
+  doesn't prune by configured refspecs when refspecs are given.
+- Refs a Mac's disk folds, still open: a ref that differs only in case from a packed one
+  hides it, and `gc` then drops its commit; `git tag REL/v1` with `rel/v1` packed, or a plain
+  `git fetch` that follows a remote's tag `REL/v1`, does it with no snapshot (tag names come
+  from the remote, so the command line can't tell). A check around each git command could
+  find a loose ref hiding a packed one and save it. Also: one ref whose object is missing now
+  refuses every command that puts refs at risk; restore moves a branch checked out in another
+  worktree too.
+- From the final M1 review: the runner holds git rules and classifies each segment three or
+  four times; classify once and move git's preparation into `forged/src/git.rs`, then split
+  that file before it passes 1000 lines (`runner.rs` and `runs/session.rs` are near it too).
+  Meaning travels in strings at boundaries (`Fetch.shown`, config as key/value pairs parsed
+  twice, saved refs that `restore` tells apart by prefix); `opened()` special-cases `clone`
+  and `submodule` on top of its kinds. `branch -f topic main` then `branch -D topic` deletes
+  the reflog that kept the old tip; the snapshot keeps only the new one. In a pipeline,
+  `remote add --tags … | fetch -f` can race Forge's config read, and the settings Forge
+  disarms are read once per command line. Test helpers are duplicated between `held.rs` and
+  `survives_kill.rs`, and the fake `claude`'s `FORGE_FAKE_*` switches keep growing.
+- Claude Code sessions (ADR 0006): each held ask keeps an idle `claude` process, with no cap;
+  many at once could be stopped and resumed instead (the fallback path exists). A run whose
+  `claude` never started is resumed with `--resume`, which then fails; resume only once a
+  session started. `waiting: provider` is lost on a restart (the run is interrupted, for you
+  to resume); it could go on by itself. An answer handed to a held session that dies before
+  taking it goes on in a new session (`Ended::Again`), untested because it's a race; an
+  answer in the microseconds before `close()` asks the same budget question again. A session
+  that dies while a call runs fails the run, where it could be interrupted and resumed.
+  `forge run replay` and a replay of recorded runs through the fake `claude` aren't built yet
+  (spec §18).
+- From the fourth M1 review, sessions: answers reach a run two ways (the `Answers` states with
+  `deliver`, and `go_on` with `Ended::Again`); one inbox per run (spec §14.1) and one function
+  that gives results either as replies or in the resume note would replace both. `Held` and
+  `Seen` want a `LiveSession`; `Agent` has about 20 public fields across three files.
+  `runs/claude.rs` mixes the protected launch code with stream parsing; split it (launch,
+  events, process) so a parser change doesn't touch protected code. `Session` should own its
+  `mcp.json`. `server.rs` keeps a connection's state as `hello` and `session`; a `Peer` enum
+  would make "a session calls only tools" explicit, and `send()`'s doc comment sits on
+  `tools()`. `ANNOUNCED` falls through silently after 10 s. `wait_for_limit` starts runs from
+  a detached timer. `forge-fake-claude` is a test fixture shipped as a daemon binary. The
+  bridge kills its session's group only if `claude` leads it, so a wrapper script that
+  doesn't `exec` leaves a session after forged dies. Usage from Claude Code's compaction and
+  side calls isn't counted; reconcile with the `result` event. `sessions/<run>/` is never
+  removed, and each run makes a project under `~/.claude/projects/`. A `kill -9` right after
+  the `result` event can cut Claude Code's last transcript writes.
 
 ## Needs you
 
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
-- **xAI API key and OK to spend** for a live check of the Grok adapter (`forge secret set xai`).
+- **Dogfooding (M1):** on your own Forge (not a development one), logged in to Claude Code
+  (run `claude` once), with your OK to spend your subscription: optionally name a model in
+  `forge-dev/forge.toml` (`defaults.model`, e.g. `sonnet`), then `forge factory register
+  forge-dev` from this repo, `forge project link .`, and ask `@developer` for a small fix.
+- **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
+  a letter you meant for a message can answer it (`y` allows it for the run, `n` denies).
+  A key pressed as the card appears (within 0.4 s of it being drawn) is typed, not taken.
+  Keep the spec, or make the card take keys only after you move to it, or ask for a
+  deliberate first key? Letters typed mid-draft are safe either way.
+- **Where M1 is stricter than the spec**, to keep its promises; say if you want any back:
+  - `git clean -x`/`-X`/`-e` is refused (spec §8.6 says `clean` is snapshotted, but a snapshot
+    can't hold ignored files like `.env`).
+  - Git paths outside the project and git's own file options (`--output`, `format-patch -o`,
+    `--no-index`, `commit -F /x`) are refused even when they stay inside; so are
+    `init`/`clone --template`, `apply --unsafe-paths`, `hash-object --stdin-paths`,
+    `gc --expire-to`, `maintenance register|start`, `help --web`, a push to the repository
+    itself and refspec patterns that cover `refs/forge/`. A file git opens itself is refused
+    if a symlink leads it outside the project.
+  - A git option Forge doesn't know, or an abbreviation that could mean two, is asked about
+    even when the bot's git rule says `always`; only a command rule allows it, and the card
+    offers it once. Everyday git is known (a test lists 179 commands).
+  - Git runs with forced settings a repository can't change: no fsmonitor, hooks, drivers,
+    `core.sshCommand`, signing programs or bare repositories found by walking up.
+  - Git runs by its name only (`./git` is refused), and a repository named by its path is
+    refused (`protocol.file.allow=never`), so a remote that is a folder on your Mac, or a
+    `file://` submodule, doesn't work for bots: a bot could plant a repository whose config
+    and hooks git would run without Forge's settings.
+  - Your git config can't make a bot's command lose work: reflog entries never expire and
+    every branch keeps a reflog for bots' git commands; a fetch by a refspec in your config is
+    checked like one on the command line, and pruning by one that writes local refs, or a
+    fetch into `refs/forge/`, is refused.
+  - A ref name that isn't ASCII is refused wherever a ref is written or deleted (a branch
+    `café` too); a fetch into a named local ref, forced or not, and setting a symbolic ref
+    take a snapshot; `/git restore` puts every local ref the snapshot kept back where it was,
+    tags included, after saving where they are now.
+  - What a snapshot can't bring back is refused rather than snapshotted: `clean -ff`,
+    `worktree remove --force`, `fetch`/`pull --prune` or `--prune-tags` that delete local
+    branches or tags (`tag <x>` included), `reflog expire|delete|drop`. Pruning set in your
+    git config (`fetch.prune`, `remote.<name>.prune`) is switched off for bots.
+  - A program whose name isn't ASCII is refused (`ßh`, `ﬁnd`): a Mac's disk takes some other
+    letters for ASCII ones, so `/usr/bin/ßh` is `ssh`.
+  - A file git opens itself (`commit -F msg`, `notes add -F`, `blame -S`) is checked from the
+    folder the command runs in and from the repository's top, since some git commands read it
+    from the top. In a project that is a folder inside a larger repository, such files are
+    refused (from the top they're outside the project). Linking the repository's own folder
+    avoids it.
+  - A git command that opens files itself (`apply x.diff`, `commit -F msg`) can't be part of
+    a pipeline (`a | git apply`): its files are checked just before it runs, and a pipeline's
+    commands start together.
+  - A redirect (`> file`) is decided by the bot's file rules and the stale-write check, like
+    `write_file`.
+  - When a linked project can reach the factory's repository (the same repository, a worktree
+    of it, or one folder inside the other, as `forge-dev` in this repo), the last commit
+    isn't trusted by itself: every change to a guarded factory file is asked about, your
+    teammates' pulled commits too.
+  - An edited command can be allowed once or denied, not kept as a rule (spec §8.4 says you can
+    edit the command first, but the rules kept would be ones you weren't shown; keeping them
+    needs a preview of the edited command's rules).
+- **Can a command you allow answer Forge's asks?** (fourth M1 review) Commands run as you
+  without a sandbox (spec §16.9), so one you let a bot run (`make`, `cargo test`) can connect
+  to forged's socket and answer another run's ask as you, or edit Forge's files. A sandbox
+  profile for interactive commands that only denies connecting to that socket and writing
+  Forge's data folder would close it and allow everything else. Decide whether interactive
+  commands get it (spec §21's second decision covers automated ones); until then it's an
+  accepted risk.
+- **Anthropic's terms, before Forge goes to anyone else** (GA): Forge launches the official
+  Claude Code on your Mac with your own login, which is how you use your subscription. Offering
+  that to other people inside a product of their own needs Anthropic's terms checked first
+  (ADR 0006).
 - **Watch launchd once on the Mac:** `kill -9` forged and see it come back by itself.
 - (M3) a Chrome MCP server and a remote MCP server with OAuth to test against.
 - (M4, M5) a GitHub repository and token for PRs and checks.
