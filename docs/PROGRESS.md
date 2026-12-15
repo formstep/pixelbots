@@ -396,7 +396,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   is or what comes next (384b807); `forge say` hid permission asks, since it stopped at
   `run.waiting`, just before forged stores the ask's notice (2788050); with no factory the TUI
   repeated an error five times and said "forged down" (26ba9a4); `factory init .` in a folder
-  of code locked bots out of it (04d8cb6). Open: product-owner
+  of code locked bots out of it (04d8cb6). A second trial from an empty home
+  (`newcomer2/LOG.md`) went from first launch to a reviewed working site with no rescues in 5
+  runs and 85k tokens; `approval resolve` now prints the run it lets go on (79c17e3). Open: a
+  command ask can be a one-liner a newcomer can't judge (only its reason helps); product-owner
   can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
   first `list_files` each ask.
 
