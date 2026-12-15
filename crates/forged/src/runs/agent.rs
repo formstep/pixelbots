@@ -281,7 +281,8 @@ impl Agent {
 
     /// Decide a checked call: by the rules in force, or by your answer to
     /// this very call. An answer covers only the call it was asked for; a
-    /// `never` refuses without asking, even after an answer.
+    /// `never` refuses without asking, even after an answer, and a denial
+    /// refuses even if the rules now allow the call.
     async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
         let Some(ws) = self.workspace.clone() else {
             return Ok(Gate::Refuse {
@@ -333,47 +334,49 @@ impl Agent {
                 hooks: rules.hooks_on(),
             })))
         };
-        match &decided.check {
-            Check::Allow => go(decision),
-            Check::Deny(text) => Ok(Gate::Refuse {
+        // A `never` refuses even after an answer, and your denial of this
+        // call stands even if the rules came to allow it while it waited.
+        match (&decided.check, approval.map(|a| a.status)) {
+            (Check::Deny(text), _) => Ok(Gate::Refuse {
                 text: text.clone(),
                 decision: Some(decision),
             }),
-            Check::Ask(asking) => match approval.map(|a| a.status) {
-                None => {
-                    let asked = Asked {
-                        key,
-                        call: &call,
-                        decided: &decided,
-                        asking,
-                        rules: &rules,
-                    };
-                    self.ask(asked, decision).await?;
-                    Ok(Gate::Wait)
-                }
-                Some(ApprovalStatus::Pending) => Ok(Gate::Wait),
-                Some(ApprovalStatus::Approved) => {
-                    decision.outcome = Verdict::Allow;
-                    decision.source = Some(DecidedBy::You);
-                    decision.matched_rule = None;
-                    go(decision)
-                }
-                Some(ApprovalStatus::Rejected) => {
-                    decision.outcome = Verdict::Deny;
-                    decision.source = Some(DecidedBy::You);
-                    decision.matched_rule = None;
-                    Ok(Gate::Refuse {
-                        text: "You denied this; nothing was run. Don't try it another way; \
-                               ask in the chat if you need it."
-                            .into(),
-                        decision: Some(decision),
-                    })
-                }
-                Some(ApprovalStatus::Expired | ApprovalStatus::Superseded) => Ok(Gate::Refuse {
+            (_, Some(ApprovalStatus::Rejected)) => {
+                decision.outcome = Verdict::Deny;
+                decision.source = Some(DecidedBy::You);
+                decision.matched_rule = None;
+                Ok(Gate::Refuse {
+                    text: "You denied this; nothing was run. Don't try it another way; \
+                           ask in the chat if you need it."
+                        .into(),
+                    decision: Some(decision),
+                })
+            }
+            (Check::Allow, _) => go(decision),
+            (Check::Ask(asking), None) => {
+                let asked = Asked {
+                    key,
+                    call: &call,
+                    decided: &decided,
+                    asking,
+                    rules: &rules,
+                };
+                self.ask(asked, decision).await?;
+                Ok(Gate::Wait)
+            }
+            (Check::Ask(_), Some(ApprovalStatus::Pending)) => Ok(Gate::Wait),
+            (Check::Ask(_), Some(ApprovalStatus::Approved)) => {
+                decision.outcome = Verdict::Allow;
+                decision.source = Some(DecidedBy::You);
+                decision.matched_rule = None;
+                go(decision)
+            }
+            (Check::Ask(_), Some(ApprovalStatus::Expired | ApprovalStatus::Superseded)) => {
+                Ok(Gate::Refuse {
                     text: "This ask was closed without an answer; nothing was run.".into(),
                     decision: None,
-                }),
-            },
+                })
+            }
         }
     }
 

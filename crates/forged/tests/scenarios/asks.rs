@@ -723,11 +723,84 @@ async fn a_policy_cap_on_files_leaves_only_once_or_deny() {
             )
         );
     }
+
+    // The cap goes, and you trust that: the card still offered only once.
+    std::fs::remove_file(d.factory_path().join("policies/caps.toml")).unwrap();
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+    let refused = resolve(&client, asked, GrantScope::Mac, None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (refused.code, refused.message.as_str()),
+        (
+            code::CONFLICT,
+            "the card offered only once or deny; allow it once or deny it"
+        )
+    );
     resolve(&client, asked, GrantScope::Deny, None)
         .await
         .unwrap();
     event(&mut notes, "run.completed", "run:1").await;
+    // Your denial stands though the rules now allow deleting.
+    assert_eq!(last_results(&d).last().map(String::as_str), Some(DENIED));
     assert!(dir.path().join("a.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keep_answer_never_keeps_a_rule_the_card_didnt_show() {
+    let d = Daemon::start_with([command("ls && echo two"), FakeTurn::text("Done.")], |f| {
+        bot_toml(
+            f,
+            "developer",
+            "[permissions]\ncommands = [{ rule = \"ls\", mode = \"always\" }]",
+        );
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer look").await;
+    let shown = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(
+        permission(&shown).keep,
+        Keep::Rules(vec!["echo two".into()])
+    );
+
+    // While it waits, `ls` comes to need asking too.
+    let path = d.factory_path().join("bots/developer/bot.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("mode = \"always\"", "mode = \"ask\"")).unwrap();
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, shown.id, keep, None).await.unwrap_err();
+        assert_eq!(
+            (refused.code, refused.message.as_str()),
+            (
+                code::CONFLICT,
+                "the rules changed since you were asked, and `ls` would be kept too; \
+                 allow it once or deny it"
+            )
+        );
+    }
+    let local = d.home.path().join("factories/test-factory/local.toml");
+    let kept = std::fs::read_to_string(&local).unwrap();
+    assert!(
+        !kept.contains("echo two") && !kept.contains("rule"),
+        "{kept}"
+    );
+    resolve(&client, shown.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

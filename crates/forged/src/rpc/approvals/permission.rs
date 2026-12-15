@@ -243,11 +243,41 @@ async fn check_answer(
             ));
         }
     };
+    if answer.keeps() {
+        within_the_card(&ask.keep, &rules, secrets)?;
+    }
     Ok(Resolution {
         answer,
         command: edited.map(String::from),
         rules,
     })
+}
+
+/// A kept answer keeps no more than the card showed: rules in force can
+/// change while an ask waits (a pulled commit needs no trust), and a rule
+/// you never saw is never kept.
+fn within_the_card(shown: &Keep, rules: &[String], secrets: &Redactor) -> Result<(), Failure> {
+    let why = match shown {
+        Keep::OnlyOnce(_) => "the card offered only once or deny".to_string(),
+        Keep::Rules(shown) => {
+            let unseen: Vec<String> = rules
+                .iter()
+                .filter(|r| !shown.contains(r))
+                .map(|r| format!("`{r}`"))
+                .collect();
+            if unseen.is_empty() {
+                return Ok(());
+            }
+            format!(
+                "the rules changed since you were asked, and {} would be kept too",
+                unseen.join(", ")
+            )
+        }
+    };
+    Err(Failure::new(
+        code::CONFLICT,
+        secrets.redact(&format!("{why}; allow it once or deny it")),
+    ))
 }
 
 /// The grants an answer gives: always-rules for run, Mac and team answers.
