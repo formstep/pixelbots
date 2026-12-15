@@ -73,16 +73,18 @@ pub(super) fn may_touch_forge_refs(sub: &str, word: &str) -> bool {
 
 /// Whether a push goes to this repository itself (`git push . a:b`), which
 /// changes its refs by refspec: the `refs/forge` checks are made for the
-/// commands that name refs, not for this.
+/// commands that name refs, not for this. Every `--repo` counts, and the
+/// first word: git pushes to the first word if there is one, whatever
+/// `--repo` says.
 pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
-    let repo = args
+    let mut repos = args
         .options
         .iter()
-        .find(|o| o.spec.long == "repo")
-        .and_then(|o| o.value)
-        .or_else(|| args.words.first().copied());
+        .filter(|o| o.spec.long == "repo")
+        .filter_map(|o| o.value)
+        .chain(args.words.first().copied());
     sub == "push"
-        && repo.is_some_and(|r| {
+        && repos.any(|r| {
             let r = r.trim_end_matches('/');
             matches!(r.strip_prefix("./").unwrap_or(r), "." | ".git")
         })
@@ -105,7 +107,8 @@ pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
             .collect(),
         "update-ref" => args.words.iter().take(1).map(|w| (*w).into()).collect(),
         "symbolic-ref" => args.words.iter().map(|w| (*w).into()).collect(),
-        // With `--list`, the words are patterns to list by.
+        // With `--list`, the words are patterns to list by: as git reads
+        // it, so `--list --no-list -D x` deletes `x`.
         "tag" | "branch" if !args.has("list") => args.words.iter().map(|w| (*w).into()).collect(),
         "checkout" | "switch" | "worktree" => args
             .options
@@ -117,7 +120,7 @@ pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
             .collect(),
         // The first word is the remote, unless `--repo` names it.
         "push" => {
-            let remote = usize::from(!args.has("repo"));
+            let remote = usize::from(!args.may_have("repo"));
             args.words
                 .iter()
                 .skip(remote)
@@ -157,7 +160,7 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
         "reflog" if matches!(first, Some("expire" | "delete" | "drop")) => {
             first.map(|what| format!("reflog {what}"))
         }
-        "fetch" | "pull" if args.has("prune") => given(args)
+        "fetch" | "pull" if args.may_have("prune") => given(args)
             .into_iter()
             .find(|spec| writes_local_refs(spec))
             .map(|spec| format!("{sub} --prune {spec}")),
@@ -355,6 +358,8 @@ mod tests {
             "git fetch -p . refs/heads/nomatch*:refs/heads/*",
             "git fetch --prune origin main:main",
             "git fetch --prune origin +refs/tags/*:refs/tags/*",
+            // A later `--no-prune` may be a value git takes: still refused.
+            "git fetch --prune --no-prune origin refs/heads/*:refs/heads/*",
             "git fetch --prune --refmap=+refs/heads/*:refs/heads/* origin",
             "git pull --prune origin topic:topic",
             "git fetch --prune-tags origin",
@@ -487,6 +492,13 @@ mod tests {
             ("git push origin main:\u{17F}tuff", "push main:\u{17F}tuff"),
             ("git push -f origin :\u{17F}tuff", "push :\u{17F}tuff"),
             ("git push --repo=origin \u{17F}tuff", "push \u{17F}tuff"),
+            // git reads the last of `--list` and `--no-list`.
+            (
+                "git branch --list --no-list -D \u{17F}tuff",
+                "branch \u{17F}tuff",
+            ),
+            // `--list` here is the message, which `-m` takes.
+            ("git tag -m --list \u{17F}tuff", "tag \u{17F}tuff"),
         ] {
             assert_eq!(
                 git(cmd),

@@ -80,6 +80,9 @@ pub(super) struct Given<'a> {
     pub value: Option<&'a str>,
     /// As Forge shows it: `-x`, or the long name in full (`--exec`).
     pub shown: String,
+    /// Read from an option's value that reads as an option (see
+    /// [`Sub::read`]): git may well take it as the value.
+    pub guessed: bool,
 }
 
 /// A command's arguments, read.
@@ -93,14 +96,31 @@ pub(super) struct Args<'a> {
 }
 
 impl Args<'_> {
-    /// Whether the option with this long name is given and not negated.
+    /// Whether git takes the option with this long name as given: as git
+    /// reads them, its last occurrence counts, so `--no-<long>` after it
+    /// cancels it, and a guessed one doesn't count ([`Given::guessed`]).
+    /// For the checks it relaxes; those it makes more careful use
+    /// [`Self::may_have`].
     pub fn has(&self, long: &str) -> bool {
+        self.options
+            .iter()
+            .rev()
+            .find(|o| !o.guessed && o.spec.long == long)
+            .is_some_and(|o| !o.negated)
+    }
+
+    /// Whether the option with this long name may be given: any occurrence
+    /// not negated, guessed or not. For the checks it makes more careful,
+    /// so neither a later `--no-<long>` nor a mistake in the table about
+    /// what takes a value relaxes them.
+    pub fn may_have(&self, long: &str) -> bool {
         self.options
             .iter()
             .any(|o| !o.negated && o.spec.long == long)
     }
 
-    /// Whether the option with this short letter is given and not negated.
+    /// Whether the option with this short letter may be given, guessed or
+    /// not: a short option can't be negated.
     pub fn has_short(&self, short: char) -> bool {
         self.options
             .iter()
@@ -170,7 +190,9 @@ impl Sub {
             .into_iter()
             .filter(|w| w.len() > 1 && w.starts_with('-'))
         {
-            out.options.extend(self.read(&[word]).options);
+            let guessed = self.read(&[word]).options.into_iter();
+            out.options
+                .extend(guessed.map(|o| Given { guessed: true, ..o }));
         }
         out
     }
@@ -207,6 +229,7 @@ impl Sub {
             negated,
             value,
             shown: format!("{prefix}{}", spec.long),
+            guessed: false,
         });
     }
 
@@ -238,6 +261,7 @@ impl Sub {
                 negated: false,
                 value,
                 shown: format!("-{letter}"),
+                guessed: false,
             });
             if spec.takes != Takes::Nothing {
                 return;
@@ -381,6 +405,27 @@ mod tests {
     use crate::git::testing::*;
     use crate::git::*;
 
+    /// git takes the last of an option and its `--no-` form; Forge reads
+    /// it so for the checks it relaxes, and any occurrence for those it
+    /// makes more careful. An option read from another's value counts
+    /// only for those.
+    #[test]
+    fn the_last_occurrence_of_an_option_counts() {
+        fn read<'a>(sub: &str, line: &'a str) -> args::Args<'a> {
+            let words: Vec<&str> = line.split(' ').collect();
+            args::Sub::find(sub).unwrap().read(&words)
+        }
+        let given = read("branch", "--list --no-list -D x");
+        assert!(!given.has("list") && given.may_have("list"));
+        let given = read("branch", "--no-list --list x*");
+        assert!(given.has("list") && given.may_have("list"));
+        let given = read("tag", "-m --list x");
+        assert_eq!(given.words, ["x"]);
+        assert!(!given.has("list") && given.may_have("list"), "guessed");
+        let given = read("fetch", "-p --no-prune origin");
+        assert!(!given.has("prune") && given.may_have("prune"));
+    }
+
     #[test]
     fn every_option_git_lists_reads() {
         let mut names: Vec<&str> = options::SUBCOMMANDS.iter().map(|s| s.name).collect();
@@ -456,6 +501,8 @@ mod tests {
                 "git push . HEAD:main",
                 "git push ./ main",
                 "git push --repo=. main",
+                // git pushes to its first word, whatever `--repo` says.
+                "git push --repo=origin . main:x",
             ],
             |e| matches!(e, GitRefusal::PushToItself),
         );

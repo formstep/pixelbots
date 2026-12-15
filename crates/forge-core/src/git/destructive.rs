@@ -44,7 +44,9 @@ pub(super) fn lists_only(sub: &str, args: &Args<'_>) -> bool {
 
 /// Whether a command can lose work, and how.
 pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
-    let has = |long: &str| args.has(long);
+    // Any occurrence counts, even one git would cancel or take as a value:
+    // a snapshot too many costs nothing.
+    let has = |long: &str| args.may_have(long);
     let first = args.words.first().copied();
     let known = match sub {
         "reset" if has("hard") || has("merge") || has("keep") => Some(Destructive::ResetHard),
@@ -58,7 +60,8 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         "rm" if has("force") => Some(Destructive::DiscardChanges),
         // `--reset -u` overwrites the worktree with the tree read.
         "read-tree" if has("reset") && args.has_short('u') => Some(Destructive::DiscardChanges),
-        "restore" if !has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
+        // The index only if git takes `--staged` as given.
+        "restore" if !args.has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
         "push"
             if has("force")
                 || has("force-with-lease")
@@ -181,6 +184,18 @@ mod tests {
             Some(Destructive::DiscardChanges)
         );
         assert_eq!(destroys("git restore -S src/a.rs"), None, "the index only");
+        assert_eq!(
+            destroys("git restore --no-staged --staged src/a.rs"),
+            None,
+            "git reads the last"
+        );
+        for cmd in [
+            "git restore --staged --no-staged src/a.rs",
+            // `--staged` is the value `-s` takes, not the option.
+            "git restore -s --staged src/a.rs",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DiscardChanges), "{cmd}");
+        }
         assert_eq!(
             destroys("git restore -SW src/a.rs"),
             Some(Destructive::DiscardChanges)

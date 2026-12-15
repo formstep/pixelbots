@@ -67,7 +67,7 @@ const TAGS: &str = "refs/tags/*:refs/tags/*";
 
 /// The fetch `sub` makes, if it fetches or prunes.
 pub(super) fn fetch(sub: &str, args: &Args<'_>) -> Option<Fetch> {
-    let prunes = args.has("prune");
+    let prunes = args.may_have("prune");
     let shown = match (sub, args.words.first().copied()) {
         ("fetch" | "pull", _) => sub.to_string(),
         ("remote", Some("update")) => "remote update".into(),
@@ -87,7 +87,7 @@ pub(super) fn fetch(sub: &str, args: &Args<'_>) -> Option<Fetch> {
             shown
         },
         prunes,
-        forced: args.has("force"),
+        forced: args.may_have("force"),
     })
 }
 
@@ -97,8 +97,8 @@ pub(super) fn moves(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
     if !matches!(sub, "fetch" | "pull") {
         return Vec::new();
     }
-    let forced = args.has("force");
-    let tags = args.has("tags").then(|| TAGS.to_string());
+    let forced = args.may_have("force");
+    let tags = args.may_have("tags").then(|| TAGS.to_string());
     given(args)
         .into_iter()
         .chain(tags)
