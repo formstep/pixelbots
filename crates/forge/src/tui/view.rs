@@ -3,6 +3,7 @@
 //! and each part every screen shares has its own module.
 
 mod ask;
+mod avatar;
 mod board;
 mod card;
 mod chat;
@@ -45,6 +46,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Chat => chat::chat(frame, app, t, body),
         Screen::Board => board::board(frame, app, t, body),
         Screen::Runs => runs::runs(frame, app, t, body),
+        Screen::Files | Screen::Git => chrome::soon(frame, app, t, body),
     }
 }
 
@@ -128,6 +130,7 @@ mod tests {
             name: "all".into(),
             members: Vec::new(),
             default_bot: Some("product-owner".into()),
+            instructions: None,
         }]));
         app.update(Msg::Bots(vec![
             bot("developer", ">_", BotStatus::Running, Some(3)),
@@ -238,9 +241,12 @@ mod tests {
             text.contains("# all   messages without @ go to product-owner"),
             "{text}"
         );
-        assert!(text.contains("  |>_ | developer"), "{text}");
-        assert!(text.contains("        ● run #3"), "{text}");
-        assert!(text.contains("  |• •| qa"), "{text}");
+        assert!(
+            text.contains("  ·✢· developer"),
+            "at work, with rays: {text}"
+        );
+        assert!(text.contains("      ● run #3"), "{text}");
+        assert!(text.contains("   ❋  qa"), "idle, without: {text}");
         assert!(text.contains("fix the build"));
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
         assert!(text.contains("On it, looking at▍"));
@@ -249,15 +255,24 @@ mod tests {
             "{text}"
         );
         assert!(
-            rows[23].starts_with("  ⏎ send   ^j/^k channel   ^c stop run   esc browse"),
+            rows[23].starts_with("  ⏎ send   esc screens, channels   ^c stop run  "),
             "a narrow footer keeps the keys the composer doesn't name: {}",
             rows[23]
         );
         let wide = screen(&app, 164, 40);
-        let all = "  ⏎ send   @ ask a bot   / commands   ! shell   ^j/^k channel   ^c stop run   \
-                   esc browse";
-        assert!(wide.lines().last().unwrap().starts_with(all), "{wide}");
-        assert!(rows[23].ends_with("● forged · 1 running"), "{}", rows[23]);
+        let all = "  ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
+                   ^c stop run";
+        let wide_footer = wide.lines().last().unwrap();
+        assert!(wide_footer.starts_with(all), "{wide}");
+        assert!(
+            rows[23].ends_with("● Forge is on · 1 bot working"),
+            "{}",
+            rows[23]
+        );
+        assert!(
+            wide_footer.ends_with("● Forge's background service is running · 1 bot working"),
+            "said in full where there's room: {wide_footer}"
+        );
     }
 
     #[test]
@@ -298,7 +313,7 @@ mod tests {
         assert!(text.contains("# all"), "{text}");
         assert!(text.contains("developer"), "{text}");
         assert!(text.contains("Done."), "{text}");
-        assert!(!text.contains("╭───╮"), "no room for avatars: {text}");
+        assert!(!text.contains("╲│╱"), "no room for avatars: {text}");
     }
 
     #[test]
@@ -309,9 +324,9 @@ mod tests {
             .collect();
         app.update(Msg::Bots(many));
         let text = screen(&app, 120, 24);
-        assert!(text.contains("  |o_o| bot-8 ◆ asking you"), "{text}");
+        assert!(text.contains("   ✹◆ bot-8 ◆ asking you"), "{text}");
         let tall = screen(&app, 120, 40);
-        assert!(tall.contains("        ◆ asking you"), "{tall}");
+        assert!(tall.contains("      ◆ asking you"), "{tall}");
     }
 
     #[test]
@@ -331,10 +346,10 @@ mod tests {
         let text = screen(&app, 120, 32);
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-        assert!(text.contains("╭───╮  developer"), "{text}");
-        assert!(text.contains("│>_ │  I'll run the tests."), "{text}");
+        assert!(text.contains(" ╲│╱  developer"), "{text}");
+        assert!(text.contains(" ─✢─  I'll run the tests."), "{text}");
         assert!(text.contains(" · run #1"), "{text}");
-        assert!(text.contains("╰───╯  run      cargo test"), "{text}");
+        assert!(text.contains(" ╱│╲  run      cargo test"), "{text}");
         assert!(
             at("run      cargo test") < at("Fixed.") && at("Fixed.") < at("read     src/lib.rs"),
             "each call is under the message before it:\n{text}"
@@ -400,17 +415,76 @@ mod tests {
     fn a_bot_chat_says_what_the_bot_does() {
         let mut app = app();
         app.open("@developer");
-        app.focus = Focus::Browsing;
-        app.sidebar = 1;
+        app.focus = Focus::Navigating;
         let text = screen(&app, 120, 32);
         assert!(
             text.contains("developer   writes and fixes the code"),
             "{text}"
         );
         assert!(
-            text.contains("› |>_ | developer"),
+            text.contains("› ·✢· developer"),
             "the cursor's row is marked: {text}"
         );
+    }
+
+    #[test]
+    fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
+        let mut app = app();
+        let typing = screen(&app, 100, 24);
+        assert!(
+            typing.starts_with("  forge   chat  board  files  git  runs"),
+            "{typing}"
+        );
+        app.focus = Focus::Navigating;
+        let text = screen(&app, 100, 24);
+        assert!(
+            text.starts_with("  forge  ‹chat› board  files  git  runs"),
+            "{text}"
+        );
+        assert!(text.contains("› # all"), "the open chat is marked: {text}");
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .starts_with("  ←/→ screens   ↑/↓ channels and bots   ⏎ or type to write  "),
+            "{text}"
+        );
+        app.screen = Screen::Runs;
+        let text = screen(&app, 100, 24);
+        assert!(
+            text.starts_with("  forge   chat  board  files  git ‹runs›"),
+            "nothing else moves: {text}"
+        );
+        assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
+        let plain = buffer(&app, &Theme::plain(), 100, 24);
+        assert!(
+            plain[(35, 0)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED),
+            "without color the tab is reversed"
+        );
+    }
+
+    #[test]
+    fn a_screen_not_built_yet_says_so_and_how_to_leave() {
+        let mut app = app();
+        app.focus = Focus::Navigating;
+        for (to, says) in [
+            (Screen::Files, "Files (documents, designs, the glossary)"),
+            (Screen::Git, "Git (branches, pull requests, commits, diffs)"),
+        ] {
+            app.screen = to;
+            let text = screen(&app, 100, 24);
+            assert!(text.contains(says), "{text}");
+            assert!(text.contains("←/→ go to another screen"), "{text}");
+            assert!(
+                text.lines()
+                    .last()
+                    .unwrap()
+                    .starts_with("  ←/→ screens   / commands   ! shell   ^q quit"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -428,8 +502,20 @@ mod tests {
         app.update(Msg::Disconnected);
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
-        assert!(footer.ends_with("× forged down · retrying"), "{footer}");
-        assert!(footer.starts_with("  ⏎ send   ^j/^k channel"), "{footer}");
+        assert!(
+            footer.ends_with("× Forge is off · starting it…"),
+            "{footer}"
+        );
+        assert!(
+            footer.starts_with("  ⏎ send   esc screens, channels"),
+            "{footer}"
+        );
+        let wide = screen(&app, 164, 40);
+        let footer = wide.lines().last().unwrap();
+        assert!(
+            footer.ends_with("× Forge's background service isn't running · starting it again…"),
+            "{footer}"
+        );
     }
 
     fn detail(run: &forge_proto::RunSummary) -> RunDetail {

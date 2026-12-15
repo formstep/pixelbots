@@ -24,7 +24,8 @@ const COLUMN: u16 = 51;
 
 /// Draw the palette at the bottom of `area`.
 pub(super) fn palette(frame: &mut Frame<'_>, p: &Palette, t: &Theme, area: Rect) {
-    let rows = rows(p, t, area.width);
+    let (rows, picked) = rows(p, t, area.width);
+    let rows = fitted(rows, picked, usize::from(area.height), t);
     let height = u16::try_from(rows.len())
         .unwrap_or(u16::MAX)
         .min(area.height);
@@ -38,8 +39,35 @@ pub(super) fn palette(frame: &mut Frame<'_>, p: &Palette, t: &Theme, area: Rect)
     paint(frame, panel, &rows);
 }
 
-/// The panel's lines, `width` wide.
-fn rows(p: &Palette, t: &Theme, width: u16) -> Vec<Row> {
+/// The lines above the commands: a blank, what you typed, a rule.
+const HEAD: usize = 3;
+
+/// `rows` cut to `height` lines when the panel is too short for them: the
+/// head stays, the commands scroll so the picked one shows, and the last
+/// line says how many lines are below.
+fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -> Vec<Row> {
+    if rows.len() <= height || height <= HEAD + 1 {
+        return rows;
+    }
+    let room = height - HEAD;
+    let body = rows.split_off(HEAD);
+    // The picked line stays above the line that says what's below.
+    let picked = picked.map_or(0, |at| at.saturating_sub(HEAD));
+    let from = (picked + 2).saturating_sub(room).min(body.len() - room);
+    let below = body.len() - from - room;
+    rows.extend(body.into_iter().skip(from).take(room));
+    if below > 0 {
+        let more = format!("↓ {below} more lines · ↓ or type to see them");
+        if let Some(last) = rows.last_mut() {
+            *last = Row::text(PAD, more, t.muted);
+        }
+    }
+    rows
+}
+
+/// The panel's lines, `width` wide, and which of them is the picked
+/// command's.
+fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
     let inner = width.saturating_sub(PAD * 2);
     let count = match p.shown.len() {
         0 => format!("no command starts with /{}", p.word),
@@ -72,6 +100,7 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> Vec<Row> {
     };
     let left = lines(left, p, t, column);
     let right = lines(right, p, t, column);
+    let mut picked = None;
     for i in 0..left.len().max(right.len()) {
         let mut row = Row::new(PAD, Vec::new());
         for (at, side) in [(PAD, left.get(i)), (PAD + column + GAP, right.get(i))] {
@@ -82,12 +111,13 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> Vec<Row> {
             row.line.spans.extend(line.spans.clone());
             if line.picked {
                 row = row.fill(at, column, t.picked);
+                picked = Some(rows.len());
             }
         }
         rows.push(row);
     }
     rows.push(Row::blank());
-    rows
+    (rows, picked)
 }
 
 /// One line of a column: a group's title, a command, or a blank.
@@ -172,18 +202,21 @@ fn command_line(c: &Command, picked: bool, t: &Theme, width: u16) -> Slot {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{app, buffer, screen};
+    use crate::tui::commands::COMMANDS;
     use crate::tui::keys::tests::type_text;
     use crate::tui::theme::Theme;
+    use ratatui::crossterm::event::KeyCode;
 
     #[test]
     fn the_palette_lists_every_command_in_its_groups() {
         let mut app = app();
         type_text(&mut app, "/");
         let text = screen(&app, 164, 40);
+        let count = format!("{} commands · type to filter", COMMANDS.len());
         for want in [
-            "9 commands · type to filter",
+            count.as_str(),
             "runs and automations",
-            "/resume run",
+            "/resume [run]",
             "resume a stopped run",
             "forge",
             "/new-channel name bots…",
@@ -196,9 +229,33 @@ mod tests {
         ] {
             assert!(text.contains(want), "no {want:?} in:\n{text}");
         }
-        // Two columns at the canvas's size: git sits beside the runs.
-        let row = |s: &str| text.lines().position(|l| l.contains(s)).unwrap();
-        assert_eq!(row("/runs"), row("/git [restore"), "\n{text}");
+        // Two columns at the canvas's size: a group sits beside the board.
+        let board = text.lines().find(|l| l.contains("/board")).unwrap();
+        assert_eq!(board.matches(" /").count(), 2, "\n{text}");
+    }
+
+    #[test]
+    fn a_short_terminal_scrolls_the_commands_to_the_picked_one() {
+        let mut app = app();
+        type_text(&mut app, "/");
+        let text = screen(&app, 90, 26);
+        assert!(text.contains("/board"), "{text}");
+        assert!(!text.contains("/help"), "it doesn't fit: {text}");
+        assert!(
+            text.contains("more lines · ↓ or type to see them"),
+            "{text}"
+        );
+        // Down to the last command: it shows, lit, and nothing is below.
+        for _ in 1..COMMANDS.len() {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+        }
+        let text = screen(&app, 90, 26);
+        assert!(text.contains("/help"), "{text}");
+        assert!(!text.contains("more lines"), "{text}");
+        assert!(
+            text.contains("commands · type to filter"),
+            "the head stays: {text}"
+        );
     }
 
     #[test]

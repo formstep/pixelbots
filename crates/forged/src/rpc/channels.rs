@@ -1,8 +1,10 @@
 //! `channel.create` (spec §6.1, `/new-channel`): a channel you make is
 //! appended to the factory's `channels.toml`, uncommitted until you commit
 //! it, and the factory is loaded again so the channel shows at once.
+//! `channel.update` (`/channel`) changes one that's there the same way:
+//! what it's for, or its bots.
 //!
-//! Only you make channels: a bot's session calls its tools and nothing else
+//! Only you make and change channels: a bot's session calls its tools and nothing else
 //! (`server`), and no tool makes one. `channels.toml` decides which bots
 //! read a channel, so it's among the files whose changes wait for your trust
 //! (spec §8.6): a change made outside Forge applies only once you confirm
@@ -14,9 +16,12 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::realpath;
-use forge_core::config::{Factory, Found, Issue, MAX_GUARDED, NewChannelError, add_channel};
+use forge_core::config::{
+    ChangeError, ChannelChange, ChannelToml, Factory, Found, Issue, MAX_GUARDED, NewChannelError,
+    add_channel, change_channel,
+};
 use forge_core::trust::{DiskState, TrustSource, Version};
-use forge_proto::{ChannelCreateParams, ChannelInfo, code};
+use forge_proto::{ChannelCreateParams, ChannelInfo, ChannelUpdateParams, code};
 use forge_store::factory_files;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -31,15 +36,48 @@ pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<Chan
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let channel = change(daemon, &host, |text, factory| {
-        let added = add_channel(text, &factory.bots, &p.name, &p.bots).map_err(|e| refused(&e))?;
+        let about = p.instructions.as_deref();
+        let added =
+            add_channel(text, &factory.bots, &p.name, &p.bots, about).map_err(|e| refused(&e))?;
         Ok((added.text, added.channel))
     })
     .await?;
+    Ok(info(&channel))
+}
+
+pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<ChannelInfo, Failure> {
+    admitting(daemon)?;
+    let host = host(daemon, p.factory.as_deref())?;
+    let wanted = match p.change {
+        forge_proto::ChannelChange::Instructions { text } => ChannelChange::Instructions(text),
+        forge_proto::ChannelChange::AddBots { bots } => ChannelChange::Add(bots),
+        forge_proto::ChannelChange::RemoveBots { bots } => ChannelChange::Remove(bots),
+    };
+    let channel = change(daemon, &host, |text, factory| {
+        let changed =
+            change_channel(text, &factory.bots, &p.name, &wanted).map_err(|e| unchanged(&e))?;
+        Ok((changed.text, changed.channel))
+    })
+    .await?;
+    // As `channel.list` says it: `#all`'s default bot may be the factory's.
+    let default_bot = host
+        .loaded()
+        .ok()
+        .and_then(|l| l.factory.default_bot_for(channel.name.as_str()).cloned());
     Ok(ChannelInfo {
+        default_bot: default_bot.as_ref().map(ToString::to_string),
+        ..info(&channel)
+    })
+}
+
+/// A channel as clients get it.
+fn info(channel: &ChannelToml) -> ChannelInfo {
+    ChannelInfo {
         name: channel.name.to_string(),
         members: channel.members.iter().map(ToString::to_string).collect(),
         default_bot: channel.default_bot.as_ref().map(ToString::to_string),
-    })
+        instructions: channel.instructions.clone(),
+    }
 }
 
 /// Change `channels.toml` the one way Forge does. One change at a time
@@ -224,7 +262,26 @@ fn refused(e: &NewChannelError) -> Failure {
         NewChannelError::Name(_)
         | NewChannelError::NoBots
         | NewChannelError::UnknownBot(_)
-        | NewChannelError::Repeated(_) => code::INVALID_PARAMS,
+        | NewChannelError::Repeated(_)
+        | NewChannelError::Instructions(_) => code::INVALID_PARAMS,
+    };
+    Failure::new(code, e.to_string())
+}
+
+/// A channel that can't be changed, said with the code a client acts on.
+fn unchanged(e: &ChangeError) -> Failure {
+    let code = match e {
+        ChangeError::NoChannel(_) => code::NOT_FOUND,
+        ChangeError::NoTable(_)
+        | ChangeError::Broken(_)
+        | ChangeError::AlreadyIn(..)
+        | ChangeError::NotIn(..)
+        | ChangeError::LastBot(_)
+        | ChangeError::Everyone => code::CONFLICT,
+        ChangeError::Instructions(_)
+        | ChangeError::NoBots
+        | ChangeError::UnknownBot(_)
+        | ChangeError::Repeated(_) => code::INVALID_PARAMS,
     };
     Failure::new(code, e.to_string())
 }

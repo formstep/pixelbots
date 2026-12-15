@@ -28,7 +28,9 @@ pub use methods::{
     SecretInfo, SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo,
     SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
 };
-pub use methods::{ChannelCreateParams, MeInfo, MeSetParams, MentionAsk};
+pub use methods::{
+    ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams, MentionAsk,
+};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use status::{

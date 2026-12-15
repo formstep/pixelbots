@@ -356,16 +356,14 @@ fn channels_say_which_bot_gets_messages_without_a_mention() {
         name: name.into(),
         members: Vec::new(),
         default_bot: default_bot.map(String::from),
+        instructions: None,
     };
     app.update(Msg::Channels(vec![
         channel("all", Some("product-owner")),
         channel("@developer", None),
     ]));
     assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");
-    assert_eq!(
-        app.routes.get("all").map(String::as_str),
-        Some("product-owner")
-    );
+    assert_eq!(app.route("all"), Some("product-owner"));
     assert_eq!(app.running(), 0);
 }
 
@@ -382,4 +380,33 @@ fn opening_a_channel_loads_its_history_once() {
     });
     app.open("all");
     assert!(app.open("@developer").is_empty());
+}
+
+#[test]
+fn frames_pass_only_while_something_moves() {
+    let mut app = App::default();
+    assert!(!app.animating(), "a still screen isn't drawn again");
+    let bot = |status| forge_proto::BotInfo {
+        id: "developer".into(),
+        name: "developer".into(),
+        description: String::new(),
+        avatar: String::new(),
+        status,
+        run: None,
+    };
+    for (status, moves) in [
+        (forge_proto::BotStatus::Idle, false),
+        (forge_proto::BotStatus::Waiting, false),
+        (forge_proto::BotStatus::Interrupted, false),
+        (forge_proto::BotStatus::Queued, false),
+        (forge_proto::BotStatus::Running, true),
+    ] {
+        app.update(Msg::Bots(vec![bot(status)]));
+        assert_eq!(app.animating(), moves, "{status:?}");
+    }
+    assert!(app.update(Msg::Tick).is_empty());
+    assert_eq!(app.frame, 1);
+    app.update(Msg::Bots(Vec::new()));
+    app.update(delta("On it"));
+    assert!(app.animating(), "a reply being written moves too");
 }

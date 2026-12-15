@@ -4,14 +4,15 @@
 
 pub(crate) mod asks;
 mod board;
+mod hints;
+mod nav;
 pub(crate) mod palette;
 mod runs;
 
-use super::app::{App, ComposerMode, Effect, Focus, Request, RunsTab, Screen};
+use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
-use forge_proto::{Ask, AskTarget, RunStatus};
+use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::borrow::Cow;
 
 impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -29,6 +30,7 @@ impl App {
         // Keys that work everywhere.
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop_run(),
+            KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
             KeyCode::Char('j') if ctrl => return self.step_channel(1),
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
             KeyCode::PageUp => {
@@ -41,21 +43,32 @@ impl App {
             }
             _ => {}
         }
-        if self.pending_g {
-            self.pending_g = false;
-            return self.go(key.code);
-        }
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return self.editing_key(key, id);
         }
         if let Some(id) = self.live_card() {
-            return self.card_key(key, id);
+            let arrow = matches!(
+                key.code,
+                KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+            );
+            match key.code {
+                // Neither answers an ask, so the card doesn't hold them.
+                KeyCode::Char('/') => return self.start_command(),
+                _ if arrow && self.focus == Focus::Navigating => {}
+                _ => return self.card_key(key, id),
+            }
         }
-        match (self.screen, self.focus) {
-            (Screen::Chat, Focus::Typing) => self.typing(key),
-            (Screen::Chat, Focus::Browsing) => self.browsing(key),
-            (Screen::Board, _) => self.board_key(key),
-            (Screen::Runs, _) => self.runs_key(key),
+        // A focus the screen doesn't have is read as the nearest it has.
+        match (self.screen.focus(self.focus), self.screen) {
+            (Focus::Typing, _) => self.typing(key),
+            (Focus::Navigating, _) => self.navigating(key),
+            (Focus::Within, Screen::Board) => self.board_key(key),
+            (Focus::Within, Screen::Runs) => self.runs_key(key),
+            // No other screen has a list to be in.
+            (Focus::Within, _) => {
+                self.step_out();
+                Vec::new()
+            }
         }
     }
 
@@ -67,7 +80,7 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            KeyCode::Esc => self.focus = Focus::Browsing,
+            KeyCode::Esc => self.focus = Focus::Navigating,
             KeyCode::Enter => return self.submit(),
             KeyCode::Backspace => self.composer.pop(),
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -77,38 +90,6 @@ impl App {
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.composer.push(c);
             }
-            _ => {}
-        }
-        Vec::new()
-    }
-
-    fn browsing(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let rows = self.sidebar_rows();
-        match key.code {
-            KeyCode::Char('q') => return vec![Effect::Quit],
-            KeyCode::Char('g') => self.pending_g = true,
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.sidebar = (self.sidebar + 1).min(rows.len().saturating_sub(1));
-            }
-            KeyCode::Char('k') | KeyCode::Up => self.sidebar = self.sidebar.saturating_sub(1),
-            KeyCode::Enter => {
-                if let Some(row) = rows.get(self.sidebar).cloned() {
-                    self.focus = Focus::Typing;
-                    return self.open(&row);
-                }
-            }
-            KeyCode::Char('i' | 'a') => self.focus = Focus::Typing,
-            KeyCode::Char('@') => {
-                self.focus = Focus::Typing;
-                self.composer.push('@');
-            }
-            KeyCode::Char('/') => {
-                self.focus = Focus::Typing;
-                self.composer.push('/');
-            }
-            KeyCode::Char('r') => return self.resume_here(),
-            KeyCode::Char('!') => return self.shell_here(),
-            KeyCode::Char('s') => return self.share_here(),
             _ => {}
         }
         Vec::new()
@@ -143,29 +124,12 @@ impl App {
     }
 
     /// Share the newest output here that bots can't see yet.
-    fn share_here(&mut self) -> Vec<Effect> {
+    pub(super) fn share_here(&mut self) -> Vec<Effect> {
         let hidden = self.entries().iter().rev().find(|e| e.hidden);
         if let Some(id) = hidden.and_then(|e| e.id.clone()) {
             return vec![Effect::Request(Request::Share(id))];
         }
         self.note("nothing here is hidden from bots");
-        Vec::new()
-    }
-
-    /// `g` then a letter: c chat, b board, r runs.
-    fn go(&mut self, code: KeyCode) -> Vec<Effect> {
-        match code {
-            KeyCode::Char('c') => self.screen = Screen::Chat,
-            KeyCode::Char('b') => {
-                self.screen = Screen::Board;
-                return super::app::board(self.board.visit());
-            }
-            KeyCode::Char('r') => {
-                self.screen = Screen::Runs;
-                return vec![Effect::Request(Request::LoadRuns)];
-            }
-            _ => {}
-        }
         Vec::new()
     }
 
@@ -217,14 +181,15 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
+            Screen::Files | Screen::Git => None,
         };
         run.map(|r| Effect::Request(Request::Cancel(r.number)))
             .into_iter()
             .collect()
     }
 
-    /// `r` in chat: resume the newest interrupted run in this channel.
-    fn resume_here(&mut self) -> Vec<Effect> {
+    /// `/resume` without a run: resume the newest interrupted run in this channel.
+    pub(super) fn resume_here(&mut self) -> Vec<Effect> {
         let run = self
             .runs
             .iter()
@@ -235,138 +200,9 @@ impl App {
         self.note("nothing to resume here");
         Vec::new()
     }
-
-    fn step_channel(&mut self, by: isize) -> Vec<Effect> {
-        let rows = self.sidebar_rows();
-        let Some(here) = rows.iter().position(|r| *r == self.current) else {
-            return Vec::new();
-        };
-        let len = isize::try_from(rows.len()).unwrap_or(1);
-        let here = isize::try_from(here).unwrap_or(0);
-        let next = usize::try_from((here + by).rem_euclid(len)).unwrap_or(0);
-        self.sidebar = next;
-        self.screen = Screen::Chat;
-        self.open(&rows[next])
-    }
 }
 
-/// The keys of a permission ask's card: the answers that keep a rule only
-/// if a rule can be kept, editing only for a command.
-fn permission_hints(ask: &Ask) -> Vec<Hint> {
-    let Ask::Permission(p) = ask else {
-        return Vec::new();
-    };
-    let mut keys: Vec<(&str, &str)> = if p.keepable() {
-        vec![("1–4", "allow"), ("y", "allow for this run")]
-    } else {
-        vec![("1", "allow once")]
-    };
-    keys.push(("n", "deny"));
-    if matches!(p.target, AskTarget::Command { .. }) {
-        keys.push(("e", "edit command"));
-    }
-    keys.push(("esc", "later"));
-    keys.into_iter()
-        .map(|(k, l)| (k.into(), l.into()))
-        .collect()
-}
-
-/// Keys the composer's placeholder names too: the first hints a narrow
-/// footer leaves out, so the keys said nowhere else stay.
-pub const SAID_BY_COMPOSER: [&str; 3] = ["@", "/", "!"];
-
-/// A key and what it does, as the footer shows them.
-pub type Hint = (Cow<'static, str>, Cow<'static, str>);
-
-/// The keys valid right now, for the footer.
-pub fn hints(app: &App) -> Vec<Hint> {
-    let fixed = |pairs: &[(&'static str, &'static str)]| -> Vec<Hint> {
-        pairs
-            .iter()
-            .map(|(k, l)| ((*k).into(), (*l).into()))
-            .collect()
-    };
-    let mode = app.composer_mode();
-    if let ComposerMode::AskEdit(_) = mode {
-        return fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]);
-    }
-    if let Some(card) = app.card() {
-        if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
-            return fixed(&[("y", yes), ("n", no), ("esc", "later")]);
-        }
-        return permission_hints(&card.ask);
-    }
-    if app.palette().is_some() {
-        return fixed(&[
-            ("↑/↓", "select"),
-            ("tab", "fill in"),
-            ("⏎", "run"),
-            ("esc", "close"),
-        ]);
-    }
-    fixed(match (app.screen, app.focus, mode) {
-        (Screen::Chat, Focus::Typing, ComposerMode::Shell) => &[
-            ("⏎", "run in your shell"),
-            ("esc", "browse"),
-            ("^u", "clear"),
-        ],
-        (Screen::Chat, Focus::Typing, ComposerMode::Confirm) => &[("⏎", "start"), ("esc", "edit")],
-        (Screen::Chat, Focus::Typing, _) => &[
-            ("⏎", "send"),
-            ("@", "ask a bot"),
-            ("/", "commands"),
-            ("!", "shell"),
-            ("^j/^k", "channel"),
-            ("^c", "stop run"),
-            ("esc", "browse"),
-        ],
-        (Screen::Chat, Focus::Browsing, _) => &[
-            ("j/k", "move"),
-            ("⏎", "open"),
-            ("i", "write"),
-            ("@", "ask a bot"),
-            ("!", "shell"),
-            ("s", "share"),
-            ("r", "resume"),
-            ("g b", "board"),
-            ("g r", "runs"),
-            ("q", "quit"),
-        ],
-        (Screen::Board, _, _) => return board::hints(app),
-        (Screen::Runs, _, _) if app.runs_tab == RunsTab::Log => {
-            if app.log.typing.is_some() {
-                &[("⏎", "search"), ("esc", "cancel")]
-            } else if app.log.search.is_empty() {
-                &[
-                    ("j/k", "move"),
-                    ("f", "find"),
-                    ("tab", "runs"),
-                    ("!", "shell"),
-                    ("esc", "chat"),
-                    ("q", "quit"),
-                ]
-            } else {
-                &[
-                    ("j/k", "move"),
-                    ("f", "find"),
-                    ("esc", "clear search"),
-                    ("tab", "runs"),
-                    ("q", "quit"),
-                ]
-            }
-        }
-        (Screen::Runs, _, _) => &[
-            ("j/k", "run"),
-            ("r", "resume"),
-            ("d", "discard"),
-            ("^c", "stop"),
-            ("tab", "log"),
-            ("!", "shell"),
-            ("esc", "chat"),
-            ("q", "quit"),
-        ],
-    })
-}
+pub use hints::{Hint, SAID_BY_COMPOSER, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -478,7 +314,7 @@ pub(crate) mod tests {
         assert!(app.composer.runs().is_none());
         assert_eq!(app.focus, Focus::Typing);
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus, Focus::Browsing);
+        assert_eq!(app.focus, Focus::Navigating);
     }
 
     #[test]
@@ -549,15 +385,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn r_resumes_the_interrupted_run_in_this_channel() {
+    fn resume_without_a_run_resumes_the_interrupted_run_in_this_channel() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![
             run(3, "@developer", RunStatus::Interrupted),
             run(2, "all", RunStatus::Interrupted),
         ]));
-        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/resume");
         assert_eq!(
-            press(&mut app, KeyCode::Char('r')),
+            press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Resume(2))]
         );
     }
@@ -585,25 +421,169 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn g_r_opens_runs_and_q_quits_only_while_browsing() {
-        let mut app = App::default();
-        type_text(&mut app, "q");
-        assert_eq!(app.composer.text(), "q", "q is text while typing");
+    fn esc_then_arrows_move_between_screens_and_between_channels_and_bots() {
+        let mut app = with_bots();
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(
+            (app.screen, app.current.as_str()),
+            (Screen::Chat, "all"),
+            "while you write, arrows move nothing"
+        );
         press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Char('g'));
+        assert_eq!(app.focus, Focus::Navigating);
+        assert_eq!(
+            hint_line(&app),
+            "←/→ screens · ↑/↓ channels and bots · ⏎ or type to write · / commands · ! shell · \
+             ^q quit"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Down),
+            [Effect::Request(Request::LoadHistory(
+                "@product-owner".into()
+            ))],
+            "down opens the next chat"
+        );
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.current, "@developer", "and stops at the last");
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.current, "all", "up stops at the first");
+
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Right);
+            seen.push(app.screen);
+        }
+        assert_eq!(
+            seen,
+            [
+                Screen::Board,
+                Screen::Files,
+                Screen::Git,
+                Screen::Runs,
+                Screen::Runs
+            ],
+            "right walks the header and stops at its end"
+        );
+        assert_eq!(app.focus, Focus::Navigating);
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Left);
+        }
+        assert_eq!(app.screen, Screen::Chat);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus, Focus::Navigating, "esc has nowhere further out");
+    }
+
+    #[test]
+    fn enter_or_typing_goes_back_to_the_composer() {
+        let mut app = with_bots();
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus, Focus::Typing);
+        assert!(app.composer.is_empty(), "enter sends nothing");
+        press(&mut app, KeyCode::Esc);
+        for letter in "quit".chars() {
+            assert_eq!(press(&mut app, KeyCode::Char(letter)), []);
+        }
+        assert_eq!(
+            (app.focus, app.composer.text()),
+            (Focus::Typing, "quit"),
+            "no letter is a command: it's what you write"
+        );
+        assert_eq!(ctrl(&mut app, 'q'), [Effect::Quit], "^q leaves, anywhere");
+    }
+
+    #[test]
+    fn a_screens_own_list_is_one_step_in_and_esc_steps_out() {
+        let mut app = with_bots();
+        app.update(Msg::Runs(vec![
+            run(2, "all", RunStatus::Interrupted),
+            run(1, "all", RunStatus::Completed),
+        ]));
+        press(&mut app, KeyCode::Esc);
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Right);
+        }
+        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        assert_eq!(
+            press(&mut app, KeyCode::Char('d')),
+            [],
+            "not from the header"
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!((app.focus, app.run_cursor), (Focus::Within, 0));
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.run_cursor, 1);
+        press(&mut app, KeyCode::Up);
         assert_eq!(
             press(&mut app, KeyCode::Char('r')),
-            [Effect::Request(Request::LoadRuns)]
+            [Effect::Request(Request::Resume(2))]
         );
-        assert_eq!(app.screen, Screen::Runs);
-        assert_eq!(press(&mut app, KeyCode::Char('q')), [Effect::Quit]);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.focus, Focus::Navigating, "up from the first run");
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+    }
+
+    #[test]
+    fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
+        // Board and runs lists, the log tab, and each screen's header.
+        let reach: [(usize, &[KeyCode]); 6] = [
+            (1, &[]),
+            (1, &[KeyCode::Down]),
+            (2, &[]),
+            (4, &[]),
+            (4, &[KeyCode::Down]),
+            (4, &[KeyCode::Down, KeyCode::Tab]),
+        ];
+        for (right, then) in reach {
+            let mut app = with_bots();
+            app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+            press(&mut app, KeyCode::Esc);
+            for _ in 0..right {
+                press(&mut app, KeyCode::Right);
+            }
+            for key in then {
+                press(&mut app, *key);
+            }
+            let from = (app.screen, app.focus);
+            assert_ne!(from.0, Screen::Chat);
+            press(&mut app, KeyCode::Char('/'));
+            assert_eq!(
+                (app.screen, app.focus, app.composer.text()),
+                (Screen::Chat, Focus::Typing, "/"),
+                "from {from:?} after {then:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_never_takes_what_you_type_to_move_and_slash_still_opens_commands() {
+        use crate::tui::keys::asks::tests::{ask, show};
+        let mut app = with_bots();
+        press(&mut app, KeyCode::Esc);
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
+        assert!(app.composer.is_empty(), "and the card keeps the letters");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.current, "@product-owner", "arrows still move");
+        press(&mut app, KeyCode::Up);
+        crate::tui::keys::asks::tests::settle(&mut app);
+        assert!(app.live_card().is_some());
+        press(&mut app, KeyCode::Char('/'));
+        assert!(app.palette().is_some(), "/ is never an answer");
+        assert!(app.answering.is_empty() && app.later.is_empty());
     }
 
     #[test]
     fn bang_opens_the_shell_in_all_unless_in_a_bot_chat() {
         let mut app = with_bots();
         app.open("general");
-        app.focus = Focus::Browsing;
+        app.focus = Focus::Navigating;
         press(&mut app, KeyCode::Char('!'));
         assert_eq!((app.current.as_str(), app.composer.text()), ("all", "!"));
         assert_eq!(app.focus, Focus::Typing);
@@ -654,7 +634,7 @@ pub(crate) mod tests {
     fn bang_never_drops_a_draft() {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
-        app.focus = Focus::Browsing;
+        app.focus = Focus::Navigating;
         press(&mut app, KeyCode::Char('!'));
         assert_eq!(app.composer.text(), "half a thought");
         type_text(&mut app, "!");
@@ -666,10 +646,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn s_shares_the_newest_hidden_output() {
+    fn share_shares_the_newest_hidden_output() {
         let mut app = with_bots();
-        app.focus = Focus::Browsing;
-        press(&mut app, KeyCode::Char('s'));
+        type_text(&mut app, "/share");
+        press(&mut app, KeyCode::Enter);
         assert_eq!(
             app.entries().last().unwrap().text,
             "nothing here is hidden from bots"
@@ -679,8 +659,9 @@ pub(crate) mod tests {
         shot.visibility = forge_proto::Visibility::Humans;
         app.update(crate::tui::app::tests::posted(1, &shot));
         assert!(app.entries().last().unwrap().hidden);
+        type_text(&mut app, "/share");
         assert_eq!(
-            press(&mut app, KeyCode::Char('s')),
+            press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Share("m1".into()))]
         );
         shot.visibility = forge_proto::Visibility::All;

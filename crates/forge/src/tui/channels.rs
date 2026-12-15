@@ -1,0 +1,347 @@
+//! Channels as the TUI knows them (spec §6.1): which there are, what each
+//! is for and which bots are in it, and what the commands that make and
+//! change them ask forged for. forged checks every name and bot; nothing
+//! here decides what a channel may be.
+
+use super::app::{App, Effect, Request};
+use forge_proto::{ChannelChange, ChannelInfo};
+
+/// Where a channel you made or changed is kept, said after each.
+const KEPT: &str = "It's in channels.toml, to commit with the factory";
+
+impl App {
+    /// The channels forged lists; bots' chats are listed with the bots.
+    pub(super) fn take_channels(&mut self, list: Vec<ChannelInfo>) -> Vec<Effect> {
+        self.channels = list
+            .iter()
+            .map(|c| c.name.clone())
+            .filter(|n| !n.starts_with('@'))
+            .collect();
+        self.about = list.into_iter().map(|c| (c.name.clone(), c)).collect();
+        Vec::new()
+    }
+
+    /// The bot that gets `channel`'s messages without an @mention.
+    pub fn route(&self, channel: &str) -> Option<&str> {
+        self.about.get(channel)?.default_bot.as_deref()
+    }
+
+    /// The channel you made: listed, and open.
+    pub(super) fn channel_made(&mut self, made: ChannelInfo) -> Vec<Effect> {
+        if !self.channels.contains(&made.name) {
+            self.channels.push(made.name.clone());
+        }
+        let mut effects = self.open(&made.name);
+        let purpose = match &made.instructions {
+            Some(about) => format!("it's for: {about}"),
+            None => "say what it's for with /instructions".to_string(),
+        };
+        self.note(&format!(
+            "you made #{} with {}; {}. {KEPT}",
+            made.name,
+            made.members.join(", "),
+            purpose.trim_end_matches('.')
+        ));
+        self.about.insert(made.name.clone(), made);
+        effects.push(Effect::Request(Request::LoadChannels));
+        effects
+    }
+
+    /// forged changed a channel as you asked: say what's different.
+    pub(super) fn channel_changed(
+        &mut self,
+        now: ChannelInfo,
+        change: &ChannelChange,
+    ) -> Vec<Effect> {
+        let name = &now.name;
+        let said = match (change, &now.instructions) {
+            (ChannelChange::Instructions { .. }, Some(about)) => {
+                format!("#{name} is now for: {about}")
+            }
+            (ChannelChange::Instructions { .. }, None) => {
+                format!("#{name} has no instructions now")
+            }
+            (ChannelChange::AddBots { bots }, _) => format!(
+                "{} joined #{name}; it reads the channel from now on",
+                bots.join(", ")
+            ),
+            (ChannelChange::RemoveBots { bots }, _) => {
+                let answers = now.default_bot.as_deref().unwrap_or("no bot");
+                format!(
+                    "{} left #{name}; {answers} answers messages without @",
+                    bots.join(", ")
+                )
+            }
+        };
+        self.note(&format!("{}. {KEPT}", said.trim_end_matches('.')));
+        self.about.insert(now.name.clone(), now);
+        Vec::new()
+    }
+
+    /// A change to the open channel, for forged to make; in a bot's chat
+    /// there's no channel to change, and it says so.
+    fn change_here(&mut self, change: ChannelChange) -> Vec<Effect> {
+        if self.current.starts_with('@') {
+            self.note("this is a bot's chat; open a channel (esc, then ↑/↓) to change it");
+            return Vec::new();
+        }
+        vec![Effect::Request(Request::ChangeChannel {
+            name: self.current.clone(),
+            change,
+        })]
+    }
+}
+
+/// `/new-channel <name> <bots…> [: what it's for]` (spec §6.1). forged
+/// checks the name, the bots and the instructions; `#` and `@` as you'd
+/// write them in chat are fine.
+pub fn create(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let (name, rest) = args.split_first()?;
+    let (bots, about) = match rest.iter().position(|word| *word == ":") {
+        Some(at) => (&rest[..at], Some(rest[at + 1..].join(" "))),
+        None => (rest, None),
+    };
+    Some(vec![Effect::Request(Request::NewChannel {
+        name: name.trim_start_matches('#').to_string(),
+        bots: bots.iter().map(|b| bot(b)).collect(),
+        instructions: about.filter(|text| !text.is_empty()),
+    })])
+}
+
+/// `/instructions <what it's for>`: say what the open channel is for;
+/// `/instructions clear` takes that away.
+pub fn instructions(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let text = match args {
+        [] => return None,
+        ["clear"] => String::new(),
+        words => words.join(" "),
+    };
+    Some(app.change_here(ChannelChange::Instructions { text }))
+}
+
+/// `/add-bot <bots…>`: add bots to the open channel.
+pub fn add(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let bots = bots(args)?;
+    Some(app.change_here(ChannelChange::AddBots { bots }))
+}
+
+/// `/remove-bot <bots…>`: take bots out of the open channel.
+pub fn remove(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let bots = bots(args)?;
+    Some(app.change_here(ChannelChange::RemoveBots { bots }))
+}
+
+/// A bot as you'd write it in chat, `@qa` or `qa`.
+fn bot(word: &str) -> String {
+    word.trim_start_matches('@').to_string()
+}
+
+/// The bots named, one at least.
+fn bots(args: &[&str]) -> Option<Vec<String>> {
+    (!args.is_empty()).then(|| args.iter().map(|b| bot(b)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tui::app::{App, Effect, Msg, Request};
+    use crate::tui::commands::run;
+    use forge_proto::{ChannelChange, ChannelInfo};
+
+    fn info(name: &str, members: &[&str], about: Option<&str>) -> ChannelInfo {
+        ChannelInfo {
+            name: name.into(),
+            members: members.iter().map(ToString::to_string).collect(),
+            default_bot: members.first().map(ToString::to_string),
+            instructions: about.map(String::from),
+        }
+    }
+
+    fn asked(effects: &[Effect]) -> Option<(&str, &ChannelChange)> {
+        match effects {
+            [Effect::Request(Request::ChangeChannel { name, change })] => {
+                Some((name.as_str(), change))
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn new_channel_takes_a_name_bots_and_what_it_is_for_after_a_colon() {
+        let mut app = App::default();
+        assert_eq!(
+            run(&mut app, "new-channel #ops @ops qa"),
+            [Effect::Request(Request::NewChannel {
+                name: "ops".into(),
+                bots: vec!["ops".into(), "qa".into()],
+                instructions: None,
+            })]
+        );
+        assert_eq!(
+            run(
+                &mut app,
+                "new-channel friday-wins developer qa : once a week  every bot reports: its wins"
+            ),
+            [Effect::Request(Request::NewChannel {
+                name: "friday-wins".into(),
+                bots: vec!["developer".into(), "qa".into()],
+                instructions: Some("once a week every bot reports: its wins".into()),
+            })]
+        );
+        let bare = run(&mut app, "new-channel ops qa :");
+        assert!(
+            matches!(
+                &*bare,
+                [Effect::Request(Request::NewChannel {
+                    instructions: None,
+                    ..
+                })]
+            ),
+            "{bare:?}"
+        );
+    }
+
+    #[test]
+    fn a_channel_made_is_listed_opened_and_says_what_it_is_for() {
+        let mut app = App::default();
+        let effects = app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        assert_eq!(app.current, "ops");
+        assert_eq!(app.channels, ["all", "ops"]);
+        assert_eq!(app.route("ops"), Some("ops"));
+        assert_eq!(
+            effects,
+            [
+                Effect::Request(Request::LoadHistory("ops".into())),
+                Effect::Request(Request::LoadChannels)
+            ]
+        );
+        assert_eq!(
+            app.entries().last().unwrap().text,
+            "you made #ops with ops, qa; say what it's for with /instructions. It's in \
+             channels.toml, to commit with the factory"
+        );
+        app.update(Msg::ChannelMade(info(
+            "wins",
+            &["qa"],
+            Some("Weekly wins."),
+        )));
+        assert!(
+            app.entries()
+                .last()
+                .unwrap()
+                .text
+                .starts_with("you made #wins with qa; it's for: Weekly wins. It's in")
+        );
+    }
+
+    #[test]
+    fn the_open_channels_instructions_and_bots_change_by_command() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        let set = run(&mut app, "instructions Incidents:  what broke");
+        assert_eq!(
+            asked(&set),
+            Some((
+                "ops",
+                &ChannelChange::Instructions {
+                    text: "Incidents: what broke".into()
+                }
+            ))
+        );
+        let cleared = run(&mut app, "instructions clear");
+        assert_eq!(
+            asked(&cleared),
+            Some((
+                "ops",
+                &ChannelChange::Instructions {
+                    text: String::new()
+                }
+            ))
+        );
+        let added = run(&mut app, "add-bot @developer reviewer");
+        assert_eq!(
+            asked(&added),
+            Some((
+                "ops",
+                &ChannelChange::AddBots {
+                    bots: vec!["developer".into(), "reviewer".into()]
+                }
+            ))
+        );
+        let removed = run(&mut app, "remove-bot qa");
+        assert_eq!(
+            asked(&removed),
+            Some((
+                "ops",
+                &ChannelChange::RemoveBots {
+                    bots: vec!["qa".into()]
+                }
+            ))
+        );
+        for (typed, usage) in [
+            ("instructions", "usage: /instructions <what it's for>"),
+            ("add-bot", "usage: /add-bot <bots…>"),
+            ("remove-bot", "usage: /remove-bot <bots…>"),
+        ] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+            assert_eq!(app.entries().last().unwrap().text, usage);
+        }
+    }
+
+    #[test]
+    fn a_bots_chat_has_no_channel_to_change() {
+        let mut app = App::default();
+        app.open("@developer");
+        for typed in ["instructions x", "add-bot qa", "remove-bot developer"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+            assert!(
+                app.entries()
+                    .last()
+                    .unwrap()
+                    .text
+                    .starts_with("this is a bot's chat; open a channel"),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_change_forged_made_is_said_and_shown() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        let said = |app: &App| app.entries().last().unwrap().text.clone();
+        app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops", "qa"], Some("Incidents.")),
+            change: ChannelChange::Instructions {
+                text: "Incidents.".into(),
+            },
+        });
+        assert!(said(&app).starts_with("#ops is now for: Incidents."));
+        assert_eq!(
+            app.about["ops"].instructions.as_deref(),
+            Some("Incidents."),
+            "shown at once, before the list is loaded again"
+        );
+        app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops", "qa"], None),
+            change: ChannelChange::Instructions {
+                text: String::new(),
+            },
+        });
+        assert!(said(&app).starts_with("#ops has no instructions now"));
+        app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops", "qa", "developer"], None),
+            change: ChannelChange::AddBots {
+                bots: vec!["developer".into()],
+            },
+        });
+        assert!(said(&app).starts_with("developer joined #ops; it reads the channel from now on"));
+        app.update(Msg::ChannelChanged {
+            now: info("ops", &["qa", "developer"], None),
+            change: ChannelChange::RemoveBots {
+                bots: vec!["ops".into()],
+            },
+        });
+        assert!(said(&app).starts_with("ops left #ops; qa answers messages without @"));
+        assert_eq!(app.route("ops"), Some("qa"));
+    }
+}

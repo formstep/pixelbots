@@ -128,7 +128,8 @@ impl Starter {
         let factory = &self.loaded.factory;
         let id = bot.config.bot.id.as_str();
         let you = self.you.as_ref().map(Slug::as_str);
-        let mut seed = context::seed(factory, bot, &[], project.map(|p| p.id.as_str()), you);
+        let named = project.map(|p| p.id.as_str());
+        let mut seed = context::seed(factory, bot, None, &[], named, you);
         let authors = cards::authors(tx.conn(), card.number)?;
         seed.push(ChatMessage::user(context::card_task(card, &authors)));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);

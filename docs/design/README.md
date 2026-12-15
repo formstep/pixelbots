@@ -22,3 +22,6 @@ The spec (§17) decides behavior where a mockup differs; screens arrive with the
 | Automation and self-healing | #retro: bots improve | [Retro.html](Retro.html) |
 | First launch | First launch: suggested team | [Launch.html](Launch.html) |
 | First launch | Setup: one question at a time | [Setup.html](Setup.html) |
+
+[channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
+rituals); it's a written proposal, not a mockup.

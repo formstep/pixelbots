@@ -6,12 +6,14 @@
 //! Only your own typing reaches a command: a bot's text that looks like
 //! one is just text, and so is anything posted to a channel.
 
-use super::app::{App, Effect, Request, Screen};
+use super::app::{App, Effect, Focus, Request, Screen};
+use super::channels;
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
+    Board,
     Runs,
     Git,
     Forge,
@@ -20,6 +22,7 @@ pub enum Group {
 impl Group {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Board => "board",
             Self::Runs => "runs and automations",
             Self::Git => "git",
             Self::Forge => "forge",
@@ -35,6 +38,8 @@ pub enum Args {
     Needs(&'static str),
     /// Words it may take: `restore snapshot`.
     May(&'static str),
+    /// Text it can't run without, as many words as it takes.
+    Text(&'static str),
 }
 
 impl Args {
@@ -42,7 +47,7 @@ impl Args {
     pub fn shown(self) -> String {
         match self {
             Self::None => String::new(),
-            Self::Needs(words) => words.to_string(),
+            Self::Needs(words) | Self::Text(words) => words.to_string(),
             Self::May(words) => format!("[{words}]"),
         }
     }
@@ -55,6 +60,7 @@ impl Args {
                 .map(|w| format!("<{w}>"))
                 .collect::<Vec<_>>()
                 .join(" "),
+            Self::Text(words) => format!("<{words}>"),
             Self::None | Self::May(_) => self.shown(),
         }
     }
@@ -82,7 +88,7 @@ impl std::fmt::Debug for Command {
 impl Command {
     /// Whether it can't run without arguments.
     pub fn needs_args(&self) -> bool {
-        matches!(self.args, Args::Needs(_))
+        matches!(self.args, Args::Needs(_) | Args::Text(_))
     }
 
     /// How to write it: `/resume <run>`.
@@ -106,15 +112,20 @@ impl Command {
 /// Every command that works today, grouped as the palette shows them.
 pub const COMMANDS: &[Command] = &[
     Command {
+        name: "board",
+        also: &[],
+        args: Args::None,
+        about: "open the board",
+        group: Group::Board,
+        run: |app, _| Some(app.show(Screen::Board, Focus::Within)),
+    },
+    Command {
         name: "runs",
         also: &[],
         args: Args::None,
         about: "open runs",
         group: Group::Runs,
-        run: |app, _| {
-            app.screen = Screen::Runs;
-            Some(vec![Effect::Request(Request::LoadRuns)])
-        },
+        run: |app, _| Some(app.show(Screen::Runs, Focus::Within)),
     },
     Command {
         name: "asks",
@@ -127,10 +138,13 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "resume",
         also: &[],
-        args: Args::Needs("run"),
-        about: "resume a stopped run",
+        args: Args::May("run"),
+        about: "resume a stopped run, or the one stopped here",
         group: Group::Runs,
-        run: |_, args| on_run(args, Request::Resume),
+        run: |app, args| match args {
+            [] => Some(app.resume_here()),
+            _ => on_run(args, Request::Resume),
+        },
     },
     Command {
         name: "cancel",
@@ -157,20 +171,73 @@ pub const COMMANDS: &[Command] = &[
         run: git,
     },
     Command {
+        name: "chat",
+        also: &[],
+        args: Args::None,
+        about: "open the chat",
+        group: Group::Forge,
+        run: |app, _| Some(app.show(Screen::Chat, Focus::Typing)),
+    },
+    Command {
+        name: "share",
+        also: &[],
+        args: Args::None,
+        about: "show bots your newest hidden shell output",
+        group: Group::Forge,
+        run: |app, _| Some(app.share_here()),
+    },
+    Command {
         name: "new-channel",
         also: &[],
         args: Args::Needs("name bots…"),
-        about: "add a channel",
+        about: "add a channel; after ` : ` say what it's for",
         group: Group::Forge,
-        run: new_channel,
+        run: channels::create,
+    },
+    Command {
+        name: "instructions",
+        also: &[],
+        args: Args::Text("what it's for"),
+        about: "say what this channel is for; `clear` takes it away",
+        group: Group::Forge,
+        run: channels::instructions,
+    },
+    Command {
+        name: "add-bot",
+        also: &[],
+        args: Args::Needs("bots…"),
+        about: "add bots to this channel",
+        group: Group::Forge,
+        run: channels::add,
+    },
+    Command {
+        name: "remove-bot",
+        also: &[],
+        args: Args::Needs("bots…"),
+        about: "take bots out of this channel",
+        group: Group::Forge,
+        run: channels::remove,
     },
     Command {
         name: "doctor",
         also: &[],
         args: Args::None,
-        about: "check forged and this Mac",
+        about: "check Forge's background service and this Mac",
         group: Group::Forge,
         run: |_, _| Some(vec![Effect::Request(Request::Doctor)]),
+    },
+    Command {
+        name: "help",
+        also: &[],
+        args: Args::None,
+        about: "how to move around and ask for things",
+        group: Group::Forge,
+        run: |app, _| {
+            for line in HELP {
+                app.note(line);
+            }
+            Some(Vec::new())
+        },
     },
     Command {
         name: "quit",
@@ -180,6 +247,16 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Forge,
         run: |_, _| Some(vec![Effect::Quit]),
     },
+];
+
+/// What `/help` says: the few keys everything else is reached with.
+const HELP: [&str; 4] = [
+    "esc, then ←/→ change the screen (chat, board, files, git, runs) and ↑/↓ the channel or bot; \
+     ⏎ or typing writes again",
+    "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
+     shell",
+    "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
+    "^c stops the run here · ^q leaves forge; the bots keep working",
 ];
 
 /// The command `word` names, by its name or another it answers to.
@@ -239,19 +316,6 @@ fn git(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     }
 }
 
-/// `/new-channel <name> <bots…>` (spec §6.1). forged checks the name and
-/// the bots; `#` and `@` as you'd write them in chat are fine.
-fn new_channel(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
-    let (name, bots) = args.split_first()?;
-    Some(vec![Effect::Request(Request::NewChannel {
-        name: name.trim_start_matches('#').to_string(),
-        bots: bots
-            .iter()
-            .map(|b| b.trim_start_matches('@').to_string())
-            .collect(),
-    })])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,14 +341,19 @@ mod tests {
             let args: &[&str] = match command.name {
                 "resume" | "cancel" | "discard" => &["7"],
                 "new-channel" => &["ops", "ops"],
+                "instructions" => &["Incidents."],
+                "add-bot" | "remove-bot" => &["qa"],
                 "git" => &["restore", "4"],
                 _ => &[],
             };
+            app.screen = Screen::Files;
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
+            let did = !effects.is_empty() || app.screen != Screen::Files || note.is_some();
+            assert!(did, "{}: does nothing", command.name);
             assert!(
-                !effects.is_empty(),
-                "{}: does nothing ({note:?})",
+                !note.is_some_and(|n| n.starts_with("usage:")),
+                "{}: its own arguments don't fit it",
                 command.name
             );
         }
@@ -293,7 +362,7 @@ mod tests {
     #[test]
     fn what_isnt_listed_doesnt_run() {
         let mut app = App::default();
-        for typed in ["new-card fix it", "help", "approve 3", "Quit", "x"] {
+        for typed in ["new-card fix it", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
         assert_eq!(
@@ -305,8 +374,8 @@ mod tests {
     #[test]
     fn a_command_without_the_arguments_it_needs_says_how_to_write_it() {
         let mut app = App::default();
-        assert!(run(&mut app, "resume").is_empty());
-        assert_eq!(app.entries().last().unwrap().text, "usage: /resume <run>");
+        assert!(run(&mut app, "resume soon").is_empty());
+        assert_eq!(app.entries().last().unwrap().text, "usage: /resume [run]");
         assert!(run(&mut app, "new-channel").is_empty());
         assert_eq!(
             app.entries().last().unwrap().text,
@@ -322,48 +391,11 @@ mod tests {
     }
 
     #[test]
-    fn new_channel_takes_a_name_and_bots_as_you_would_write_them() {
-        let mut app = App::default();
-        assert_eq!(
-            run(&mut app, "new-channel #ops @ops qa"),
-            [Effect::Request(Request::NewChannel {
-                name: "ops".into(),
-                bots: vec!["ops".into(), "qa".into()],
-            })]
-        );
-    }
-
-    #[test]
-    fn a_channel_made_is_listed_and_opened() {
-        let mut app = App::default();
-        let effects = app.update(crate::tui::app::Msg::ChannelMade(
-            forge_proto::ChannelInfo {
-                name: "ops".into(),
-                members: vec!["ops".into(), "qa".into()],
-                default_bot: Some("ops".into()),
-            },
-        ));
-        assert_eq!(app.current, "ops");
-        assert_eq!(app.channels, ["all", "ops"]);
-        assert_eq!(app.routes.get("ops").map(String::as_str), Some("ops"));
-        assert_eq!(
-            effects,
-            [
-                Effect::Request(Request::LoadHistory("ops".into())),
-                Effect::Request(Request::LoadChannels)
-            ]
-        );
-        assert_eq!(
-            app.entries().last().unwrap().text,
-            "you made #ops with ops, qa; it's in channels.toml, to commit with the factory"
-        );
-    }
-
-    #[test]
     fn the_palette_narrows_to_the_commands_a_word_starts() {
         let names = |word: &str| -> Vec<&str> { matching(word).iter().map(|c| c.name).collect() };
         assert_eq!(names("").len(), COMMANDS.len());
-        assert_eq!(names("r"), ["runs", "resume"]);
+        assert_eq!(names("r"), ["runs", "resume", "remove-bot"]);
+        assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
         assert_eq!(names("new"), ["new-channel"]);
         assert!(names("z").is_empty());

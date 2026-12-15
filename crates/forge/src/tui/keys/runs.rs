@@ -1,6 +1,6 @@
 //! The keys of the Runs screen: its runs tab and its log tab (spec §10.4).
 
-use crate::tui::app::{App, Effect, Request, RunsTab, Screen};
+use crate::tui::app::{App, Effect, Request, RunsTab};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -13,9 +13,9 @@ impl App {
         }
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
-            KeyCode::Char('q') => return vec![Effect::Quit],
-            KeyCode::Char('g') => self.pending_g = true,
-            KeyCode::Esc => self.screen = Screen::Chat,
+            KeyCode::Esc => self.step_out(),
+            // Up from the first run is the header again.
+            KeyCode::Char('k') | KeyCode::Up if self.run_cursor == 0 => self.step_out(),
             KeyCode::Char('j') | KeyCode::Down => {
                 self.run_cursor = (self.run_cursor + 1).min(self.runs.len().saturating_sub(1));
                 return self.load_detail();
@@ -37,6 +37,7 @@ impl App {
                     .collect();
             }
             KeyCode::Char('!') => return self.shell_here(),
+            KeyCode::Char('/') => return self.start_command(),
             _ => {}
         }
         Vec::new()
@@ -76,8 +77,6 @@ impl App {
             return Vec::new();
         }
         match key.code {
-            KeyCode::Char('q') => return vec![Effect::Quit],
-            KeyCode::Char('g') => self.pending_g = true,
             KeyCode::Char('j') | KeyCode::Down => self.log.down(),
             KeyCode::Char('k') | KeyCode::Up => self.log.up(),
             KeyCode::Char('f') => self.log.typing = Some(self.log.search.clone()),
@@ -85,8 +84,9 @@ impl App {
                 self.log.search.clear();
                 return vec![Effect::Request(Request::LoadLog(String::new()))];
             }
-            KeyCode::Esc => self.screen = Screen::Chat,
+            KeyCode::Esc => self.step_out(),
             KeyCode::Char('!') => return self.shell_here(),
+            KeyCode::Char('/') => return self.start_command(),
             _ => {}
         }
         Vec::new()
@@ -102,9 +102,9 @@ mod tests {
     #[test]
     fn the_log_tab_loads_once_and_searches() {
         let mut app = with_bots();
-        app.focus = Focus::Browsing;
-        press(&mut app, KeyCode::Char('g'));
-        press(&mut app, KeyCode::Char('r'));
+        type_text(&mut app, "/runs");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus, Focus::Within, "a command lands in the list");
         assert_eq!(
             press(&mut app, KeyCode::Tab),
             [Effect::Request(Request::LoadLog(String::new()))]
@@ -128,13 +128,13 @@ mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "j/k move · f find · esc clear search · tab runs · q quit"
+            "↑/↓ move · f find · esc clear search · tab runs"
         );
         assert_eq!(
             press(&mut app, KeyCode::Esc),
             [Effect::Request(Request::LoadLog(String::new()))]
         );
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.screen, Screen::Chat);
+        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
     }
 }

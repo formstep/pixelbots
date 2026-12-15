@@ -4,7 +4,7 @@
 //! prompt is open, letters are text.
 
 use super::Hint;
-use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use crate::tui::board::{Awaiting, Board, BoardCall, COLUMNS, Form, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -32,7 +32,9 @@ impl App {
             return Vec::new();
         }
         match key.code {
-            KeyCode::Esc => self.screen = Screen::Chat,
+            KeyCode::Esc => self.step_out(),
+            // Up from the top card is the header again.
+            KeyCode::Char('k') | KeyCode::Up if self.board.row() == 0 => self.step_out(),
             KeyCode::Char('h') | KeyCode::Left => self.board.step_column(-1),
             KeyCode::Char('l') | KeyCode::Right => self.board.step_column(1),
             KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
@@ -65,12 +67,8 @@ impl App {
         }
         let card = self.board.current().cloned();
         let effects = match code {
-            KeyCode::Char('q') => vec![Effect::Quit],
-            KeyCode::Char('g') => {
-                self.pending_g = true;
-                Vec::new()
-            }
             KeyCode::Char('!') => self.shell_here(),
+            KeyCode::Char('/') => self.start_command(),
             KeyCode::Char('o') => self.open_run(),
             // Only these: a move into Ready starts a bot, so no key that's
             // pressed in passing moves a card.
@@ -140,6 +138,7 @@ impl App {
             return Vec::new();
         };
         self.screen = Screen::Runs;
+        self.focus = Focus::Within;
         self.runs_tab = crate::tui::app::RunsTab::Runs;
         if let Some(at) = self.runs.iter().position(|r| r.number == n) {
             self.run_cursor = at;
@@ -259,7 +258,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         ],
         Some(Prompt::Assign { .. }) => &[
             ("1–9", "pick"),
-            ("j/k", "move"),
+            ("↑/↓", "move"),
             ("⏎", "assign"),
             ("esc", "cancel"),
         ],
@@ -269,7 +268,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("@", "assign"),
             ("</>", "move"),
             ("o", "open run"),
-            ("j/k", "scroll"),
+            ("↑/↓", "scroll"),
             ("esc", "board"),
         ],
         None => &[
@@ -282,8 +281,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("@", "assign"),
             ("c", "comment"),
             ("o", "open run"),
-            ("esc", "chat"),
-            ("q", "quit"),
+            ("esc", "screens"),
         ],
     };
     pairs
@@ -305,7 +303,8 @@ pub(crate) mod tests {
     pub(crate) fn on_board() -> App {
         let mut app = with_bots();
         press(&mut app, KeyCode::Esc);
-        type_text(&mut app, "gb");
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::Down);
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
         app
     }
@@ -318,15 +317,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn g_b_goes_to_the_board_and_loads_it() {
+    fn right_of_the_chat_is_the_board_and_down_steps_into_its_cards() {
         let mut app = with_bots();
         press(&mut app, KeyCode::Esc);
-        press(&mut app, KeyCode::Char('g'));
-        let loads = press(&mut app, KeyCode::Char('b'));
-        assert_eq!(app.screen, Screen::Board);
+        let loads = press(&mut app, KeyCode::Right);
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
         assert_eq!(call(&loads), Some(&BoardCall::Load));
+        assert_eq!(
+            hint_line(&app),
+            "←/→ screens · ↓ cards · / commands · ! shell · ^q quit"
+        );
+        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        for letter in ['a', 'e', '>', 'q'] {
+            assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
+        }
+        assert_eq!(app.board.prompt, None, "no letter acts from the header");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.focus, Focus::Within);
         assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · </> move"));
+        assert!(hint_line(&app).ends_with("esc screens"));
+        press(&mut app, KeyCode::Right);
+        assert_eq!(
+            app.screen,
+            Screen::Board,
+            "in the cards, → is the next column"
+        );
         press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.board.row(), 0);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.focus, Focus::Navigating, "up from the top card too");
+        press(&mut app, KeyCode::Left);
         assert_eq!(app.screen, Screen::Chat);
     }
 
@@ -337,11 +360,12 @@ pub(crate) mod tests {
         assert_eq!(at(&app), Some(64));
         press(&mut app, KeyCode::Down);
         assert_eq!(at(&app), Some(65));
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Char('j'));
         press(&mut app, KeyCode::Char('l'));
         assert_eq!(at(&app), Some(63));
         press(&mut app, KeyCode::Right);
         assert_eq!(at(&app), Some(61));
-        press(&mut app, KeyCode::Char('k'));
         press(&mut app, KeyCode::Left);
         press(&mut app, KeyCode::Char('h'));
         assert_eq!(at(&app), Some(64));

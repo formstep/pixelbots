@@ -31,11 +31,13 @@ pub fn channels(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ChannelInfo>, 
         name: c.name.to_string(),
         members: c.members.iter().map(ToString::to_string).collect(),
         default_bot: f.default_bot_for(c.name.as_str()).map(ToString::to_string),
+        instructions: c.instructions.clone(),
     });
     let bot_chats = f.bots.keys().map(|b| ChannelInfo {
         name: bot_chat(b.as_str()),
         members: vec![b.to_string()],
         default_bot: Some(b.to_string()),
+        instructions: None,
     });
     Ok(shared.chain(bot_chats).collect())
 }

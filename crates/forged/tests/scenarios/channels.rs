@@ -17,6 +17,7 @@ async fn create(client: &Client, name: &str, bots: &[&str]) -> Result<ChannelInf
         factory: None,
         name: name.into(),
         bots: bots.iter().map(ToString::to_string).collect(),
+        instructions: None,
     };
     client
         .call(method::CHANNEL_CREATE, params)
@@ -147,6 +148,7 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
             name: "launch".into(),
             members: vec!["developer".into(), "product-owner".into()],
             default_bot: Some("developer".into()),
+            instructions: None,
         }
     );
     // Appended: what was there stays as it was.

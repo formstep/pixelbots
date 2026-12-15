@@ -69,7 +69,8 @@ for review 7, plus the live Claude Code test).
   loop or model API client. `forge.toml` may name a model (`sonnet`, `opus`). A fake `claude`
   (`forge-fake-claude`, `FORGE_CLAUDE`) runs the fake model for tests and trying Forge.
 - `forge` TUI: header with screens and the waiting count, sidebar with channels and bot chats
-  (avatar, name and status), streamed replies in every open window, a confirm line before an
+  (a spark per bot that turns while it works, name and status), `esc` then arrows to move
+  between screens and chats, streamed replies in every open window, a confirm line before an
   @mention starts a bot (the daemon's `channel.preview` says who and which model), runs screen
   with resume/discard, `/doctor`, reconnects when forged restarts.
 - `forge` CLI: `status`, `doctor`, `say`, `watch`, `runs`, `run show/resume/cancel/discard`,
@@ -183,8 +184,9 @@ crates/
                  (`local.toml`: projects, personal grants)
   forge/         lib: client.rs, text.rs (escape stripping), asks.rs (asks in words). bin:
                  main.rs, launch.rs, cmd/ (CLI), replies.rs (which reply a streamed piece or
-                 stored message is, for both clients), render.rs, tui.rs + tui/{app,composer,keys,
-                 keys/asks,keys/palette,commands,view,view/palette,theme,log,shell}.rs
+                 stored message is, for both clients), render.rs, tui.rs + tui/{app,screens,channels,
+                 composer,keys,keys/{asks,palette,nav,hints},commands,view,view/{palette,avatar},
+                 theme,log,shell}.rs
   forge-testkit/ factory fixtures
 forge-dev/       the factory whose bots will develop Forge (spec §22): bots, skills, glossary, ADRs
 docs/            spec.md, HANDOFF.md, PROGRESS.md, design/

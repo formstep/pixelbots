@@ -178,7 +178,10 @@ default_bot = "product-owner"
 name = "incidents"
 members = ["ops", "developer", "qa", "reviewer"]
 default_bot = "ops"
+instructions = "Production incidents only: what broke, since when, who is on it."
 ```
+
+`instructions` is optional: one paragraph of plain text, 500 characters at most, saying what the channel is for (§6.1).
 
 Channel *definitions* are shared through Git; channel *messages* are local.
 
@@ -229,7 +232,7 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 Channels and bot chats
 
-The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists, and its default bot is product-owner. A message without an @mention goes to the channel's default bot. `/new-channel <name> <bots…>` creates a channel; the first bot listed becomes its default. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is an automation, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
 
 ### 6.2 Mentions
 
@@ -260,7 +263,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 - **runs and automations:** `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
 - **files and mail:** `/open`, `/reply`, `/send`
-- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/install`, `/connect`, `/doctor`, `/help`
+- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/doctor`, `/help`
 
 `/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text. The palette lists only the commands this version runs, from the same list Enter runs them from.
 
@@ -268,7 +271,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 
 `!` opens a shell prompt from any screen. Your commands run in the TUI client, as you, in the project folder (not in the daemon); the client records the command and its output in the channel.
 - In a bot's chat, the bot sees the output and starts a run to react to it.
-- Anywhere else, `!` opens `#all` in shell mode; the output is hidden from bots until you share it (`s`).
+- Anywhere else, `!` opens `#all` in shell mode; the output is hidden from bots until you share it (`/share`).
 
 ### 6.6 forge messages
 
@@ -711,7 +714,7 @@ Text from outside (tool output, emails, model replies) is stripped of ANSI and O
 
 ### 17.1 Layout
 
-Every screen: a header line with `forge`, the navigation, the **◆ N waiting** count and the factory and project; the screen body; a one-line footer with the keys valid right now and the daemon state. One text size, two weights, one accent color, green and coral for status and diffs only. Every status uses a glyph and a word, never color alone; `NO_COLOR` is honored.
+Every screen: a header line with `forge`, the navigation, the **◆ N waiting** count and the factory and project; the screen body; a one-line footer with the keys valid right now and, in plain words, how Forge's background service is doing (running or not, how many bots are working, what waits on you). One text size, two weights, one accent color, green and coral for status and diffs only. Every status uses a glyph and a word, never color alone; `NO_COLOR` is honored.
 
 ### 17.2 Navigation
 
@@ -728,26 +731,26 @@ A bot's own page has tabs `chat · instructions · permissions · skills · know
 
 ### 17.3 Focus and keys
 
-The TUI has three focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **browsing** a list, and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed). The footer always shows the keys for the current focus.
+The TUI has four focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
 
 | Action | Key | Action | Key |
 |---|---|---|---|
-| go to a screen | `g` then c/b/f/g/r/w | open / confirm | `⏎` |
-| next / previous channel | `^j` / `^k` | open linked run or file | `o` |
+| go to a screen | `esc`, then `←` / `→` | open / confirm | `⏎` |
+| next / previous channel or bot | `esc`, then `↑` / `↓` (`^j` / `^k` anywhere) | open linked run or file | `o` |
 | commands | `/` | view diff or source | `v` |
 | find | `f` | add | `a` |
 | shell | `!` | edit | `e` |
 | ask a bot | `@` | delete (confirms) | `d` |
 | stop a run | `^c` | toggle, pin, pause | `space` |
 | back, cancel, later | `esc` | comment | `c` |
-| help / quit | `?` / `q` | approve, allow, accept | `y` |
+| help / quit | `/help` / `^q` | approve, allow, accept | `y` |
 | pick an option | `1`–`9` | reject, deny | `n` |
 | run, resume | `r` | bot permissions | `p` |
 | commit / push / revert | `C` / `P` / `R` (confirm) | send | `s` |
 
 ### 17.4 States every screen needs
 
-Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Three-line avatars appear beside messages; the sidebar uses one line per avatar so the TUI fits 80×24 and up.
+Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Three-line avatars appear beside messages; the sidebar uses one line per avatar so the TUI fits 80×24 and up. A bot's avatar is a spark the TUI makes from the bot's id: a center glyph and a hue no other bot of the team has. A working bot's spark is in its hue and twinkles (the TUI redraws for it only while something moves); an idle one is grey and still. The shape says the state too, so a still frame without color does: rays for working, `◆` asking you, `■` interrupted, `…` queued. In the chat, your messages have an accent bar down their side and each bot's have its spark and its name in its hue; forge's notices are muted.
 
 ---
 

@@ -6,40 +6,17 @@ use super::activity::Activity;
 use super::board::{Board, BoardCall, BoardMsg};
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
+pub use super::screens::{Focus, RunsTab, Screen};
 use crate::replies::{Replies, Stream};
 use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, ApprovalNotice, BotInfo, ChannelInfo, Check, EventRecord, GrantScope,
-    MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, ApprovalNotice, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord,
+    GrantScope, MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
+    ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-
-/// Which screen is showing (spec §17.2; the others arrive with their milestones).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Screen {
-    Chat,
-    Board,
-    Runs,
-}
-
-/// The Runs screen's tabs (spec §10.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RunsTab {
-    #[default]
-    Runs,
-    Log,
-}
-
-/// What the keys act on (spec §17.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Focus {
-    /// Writing in the composer: letters are text.
-    Typing,
-    /// Moving through lists: letters are commands.
-    Browsing,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Connection {
@@ -120,6 +97,12 @@ pub enum Request {
     NewChannel {
         name: String,
         bots: Vec<String>,
+        instructions: Option<String>,
+    },
+    /// Change a channel: what it's for, or its bots.
+    ChangeChannel {
+        name: String,
+        change: ChannelChange,
     },
     /// Load the newest page of the log for a search.
     LoadLog(String),
@@ -147,6 +130,11 @@ pub enum Msg {
     Channels(Vec<ChannelInfo>),
     /// forged made the channel you asked for.
     ChannelMade(ChannelInfo),
+    /// forged changed a channel as you asked; this is the channel now.
+    ChannelChanged {
+        now: ChannelInfo,
+        change: ChannelChange,
+    },
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
     Run(Box<RunDetail>),
@@ -167,6 +155,8 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
+    /// Time passed while something on screen moves: the next frame.
+    Tick,
     /// forged's reply to your answer to an ask: that it took it, or why it
     /// refused (then the ask is yours to answer again).
     Answered {
@@ -232,15 +222,14 @@ pub struct App {
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
-    /// The bot that gets a channel's messages without an @mention.
-    pub routes: HashMap<String, String>,
+    /// What forged says of each channel: its bots, the one that gets its
+    /// messages without an @mention, and what it's for.
+    pub about: HashMap<String, ChannelInfo>,
     /// The project interactive runs work on, for the header.
     pub project: Option<String>,
     pub bots: Vec<BotInfo>,
     /// The open channel: a shared one, or `@bot` for a bot chat.
     pub current: String,
-    /// Highlighted sidebar row while browsing.
-    pub sidebar: usize,
     pub logs: HashMap<String, ChannelLog>,
     /// Bots' replies being written right now.
     replies: Replies,
@@ -256,8 +245,6 @@ pub struct App {
     pub composer: Composer,
     /// Lines scrolled up from the newest message.
     pub scroll: usize,
-    /// The first key of a two-key command (`g` then a screen letter).
-    pub pending_g: bool,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// Permission asks waiting on you, oldest first.
@@ -276,6 +263,8 @@ pub struct App {
     /// The command you picked in the palette with ↑/↓, while it shows;
     /// none, the first it shows.
     pub picked: Option<&'static str>,
+    /// Which frame what moves on screen is at; a tick is one frame.
+    pub frame: usize,
 }
 
 impl Default for App {
@@ -285,11 +274,10 @@ impl Default for App {
             focus: Focus::Typing,
             connection: Connection::Connecting,
             channels: vec!["all".into()],
-            routes: HashMap::new(),
+            about: HashMap::new(),
             project: None,
             bots: Vec::new(),
             current: "all".into(),
-            sidebar: 0,
             logs: HashMap::new(),
             replies: Replies::default(),
             runs: Vec::new(),
@@ -300,7 +288,6 @@ impl Default for App {
             log: EventLog::default(),
             composer: Composer::default(),
             scroll: 0,
-            pending_g: false,
             last_seq: 0,
             asks: Vec::new(),
             later: HashSet::new(),
@@ -309,6 +296,7 @@ impl Default for App {
             shown: None,
             board: Board::default(),
             picked: None,
+            frame: 0,
         }
     }
 }
@@ -346,11 +334,9 @@ impl App {
                 log.entries.sort_by_key(|e| e.ts_ms);
                 Vec::new()
             }
-            Msg::Channels(list) => {
-                self.take_channels(list);
-                Vec::new()
-            }
-            Msg::ChannelMade(made) => self.channel_made(&made),
+            Msg::Channels(list) => self.take_channels(list),
+            Msg::ChannelMade(made) => self.channel_made(made),
+            Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => {
                 self.bots = bots;
                 Vec::new()
@@ -398,6 +384,10 @@ impl App {
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
                 self.note(&text);
+                Vec::new()
+            }
+            Msg::Tick => {
+                self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
             Msg::Answered { id, reply } => {
@@ -613,6 +603,13 @@ impl App {
         }
     }
 
+    /// Whether anything on screen moves: a bot at work, or a reply being
+    /// written. Only then does the runtime tick.
+    pub fn animating(&self) -> bool {
+        let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
+        self.bots.iter().any(working) || self.replies.writing().next().is_some()
+    }
+
     /// Runs working right now, for the footer.
     pub fn running(&self) -> usize {
         self.runs
@@ -649,39 +646,6 @@ impl App {
             self.composer = Composer::default();
         }
         self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
-    }
-
-    /// The channel you made: listed, and open.
-    fn channel_made(&mut self, made: &ChannelInfo) -> Vec<Effect> {
-        if !self.channels.contains(&made.name) {
-            self.channels.push(made.name.clone());
-        }
-        if let Some(bot) = &made.default_bot {
-            self.routes.insert(made.name.clone(), bot.clone());
-        }
-        let mut effects = self.open(&made.name);
-        if let Some(row) = self.sidebar_rows().iter().position(|r| *r == made.name) {
-            self.sidebar = row;
-        }
-        self.note(&format!(
-            "you made #{} with {}; it's in channels.toml, to commit with the factory",
-            made.name,
-            made.members.join(", ")
-        ));
-        effects.push(Effect::Request(Request::LoadChannels));
-        effects
-    }
-
-    fn take_channels(&mut self, list: Vec<ChannelInfo>) {
-        self.routes = list
-            .iter()
-            .filter_map(|c| Some((c.name.clone(), c.default_bot.clone()?)))
-            .collect();
-        self.channels = list
-            .into_iter()
-            .map(|c| c.name)
-            .filter(|n| !n.starts_with('@'))
-            .collect();
     }
 
     /// What needs you: interrupted runs and permission asks (spec §17.2,

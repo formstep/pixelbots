@@ -133,7 +133,7 @@ pub struct Board {
 }
 
 impl Board {
-    /// `g b`: the board, loaded fresh, and the open card with it.
+    /// Arriving at the board: the board, loaded fresh, and the open card with it.
     pub fn visit(&mut self) -> Vec<BoardCall> {
         self.visited = true;
         self.reload()

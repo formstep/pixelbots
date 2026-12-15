@@ -409,6 +409,7 @@ async fn conversation(
         let seed = context::seed(
             factory,
             bot,
+            Some(&run.channel),
             &history,
             run.project.as_deref(),
             you.as_ref().map(forge_core::Slug::as_str),

@@ -123,14 +123,15 @@ mod tests {
         assert!(app.palette().is_none());
         type_text(&mut app, "/");
         assert_eq!(names(&app).len(), crate::tui::commands::COMMANDS.len());
-        type_text(&mut app, "re");
+        type_text(&mut app, "res");
         assert_eq!(names(&app), ["resume"]);
+        press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
         assert!(app.palette().is_none(), "gone with the slash");
 
-        app.focus = Focus::Browsing;
+        app.focus = Focus::Navigating;
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(app.focus, Focus::Typing);
         assert!(app.palette().is_some(), "from browsing too");
@@ -146,9 +147,9 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Up);
+        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Up] {
+            press(&mut app, key);
+        }
         let picked = app.palette().unwrap();
         assert_eq!(picked.shown[picked.selected].name, "asks");
         assert_eq!(
@@ -182,15 +183,18 @@ mod tests {
             0,
             "opened again at the top"
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::LoadRuns)]
-        );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.screen, Screen::Board, "the first one runs");
 
-        app.screen = Screen::Chat;
-        type_text(&mut app, "/");
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('/'));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Chat, Focus::Typing),
+            "/ opens the palette from any screen"
+        );
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
         type_text(&mut app, "r");
         let narrowed = app.palette().unwrap();
         assert_eq!(
@@ -202,13 +206,13 @@ mod tests {
     #[test]
     fn enter_fills_in_a_command_that_needs_arguments_then_runs_it() {
         let mut app = with_bots();
-        type_text(&mut app, "/res");
+        type_text(&mut app, "/can");
         assert!(press(&mut app, KeyCode::Enter).is_empty());
-        assert_eq!(app.composer.text(), "/resume ");
+        assert_eq!(app.composer.text(), "/cancel ");
         type_text(&mut app, "#12");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::Resume(12))]
+            [Effect::Request(Request::Cancel(12))]
         );
 
         type_text(&mut app, "/new ops-room developer");
@@ -219,6 +223,7 @@ mod tests {
             [Effect::Request(Request::NewChannel {
                 name: "ops-room".into(),
                 bots: vec!["developer".into()],
+                instructions: None,
             })]
         );
     }

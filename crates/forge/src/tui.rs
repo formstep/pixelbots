@@ -6,11 +6,13 @@
 mod activity;
 mod app;
 mod board;
+mod channels;
 mod commands;
 mod composer;
 mod keys;
 mod log;
 mod notices;
+mod screens;
 mod shell;
 mod theme;
 mod view;
@@ -22,11 +24,11 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    ChannelCreateParams, ChannelInfo, Check, CommentInfo, DaemonStatus, EventQueryParams,
-    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo,
-    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult,
-    RunListParams, RunParams, RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams,
-    SubscribeResult, method, notify,
+    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, DaemonStatus,
+    EventQueryParams, EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams,
+    HistoryParams, MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult,
+    ProjectInfo, RestoreResult, RunListParams, RunParams, RunSummary, ShellRecordParams,
+    SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -37,6 +39,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
+
+/// How long a frame of what moves on screen lasts.
+const FRAME: Duration = Duration::from_millis(220);
 
 /// How long to wait before trying to reach forged again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -126,10 +131,18 @@ async fn event_loop(
     let mut calls = JoinSet::new();
     // Your shell commands being recorded: waited for when you quit.
     let mut records = JoinSet::new();
+    // Frames for what moves on screen; it's only waited on while something
+    // does, so a still screen is never drawn again for nothing.
+    let mut frames = tokio::time::interval(FRAME);
+    frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
-        let Some(first_input) = rx.recv().await else {
+        let next = tokio::select! {
+            input = rx.recv() => input,
+            _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
+        };
+        let Some(first_input) = next else {
             return Ok(());
         };
         // Reap what finished, so the sets don't grow.
@@ -280,7 +293,9 @@ async fn record(shot: Shot, session: Arc<Session>, tx: mpsc::UnboundedSender<Inp
         Err(e) => return note(format!("`{}` couldn't run: {e}", shot.command)),
     };
     let Some(client) = session.client() else {
-        return note("forged isn't connected; the command wasn't recorded".into());
+        return note(
+            "Forge's background service isn't connected; the command wasn't recorded".into(),
+        );
     };
     let params = ShellRecordParams {
         factory: session.factory(),
@@ -401,7 +416,7 @@ async fn perform(request: Request, session: Arc<Session>, tx: mpsc::UnboundedSen
 /// What the app hears about a request that never reached forged: an
 /// answer's card comes back to be answered again.
 fn unsent(request: &Request) -> Msg {
-    let why = "forged isn't connected yet".to_string();
+    let why = "Forge's background service isn't connected yet".to_string();
     match request {
         Request::Resolve { id, .. } => Msg::Answered {
             id: *id,
@@ -513,19 +528,7 @@ async fn call(
             };
             return post(client, params).await;
         }
-        Request::Preview { channel, text } => {
-            let preview: PostPreview = client
-                .call(
-                    method::CHANNEL_PREVIEW,
-                    PostParams {
-                        factory,
-                        channel,
-                        text: text.clone(),
-                    },
-                )
-                .await?;
-            Msg::Preview { text, preview }
-        }
+        Request::Preview { channel, text } => preview(client, factory, channel, text).await?,
         Request::LoadHistory(channel) => history(client, factory, channel).await?,
         Request::LoadChannels => Msg::Channels(
             client
@@ -579,17 +582,27 @@ async fn call(
         Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
         Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
-        Request::Doctor => {
-            let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
-            Msg::Doctor(checks)
-        }
+        Request::Doctor => Msg::Doctor(client.call(method::DAEMON_DOCTOR, ()).await?),
         Request::LoadLog(search) => {
             let events = log_page(client, factory, &search).await?;
             Msg::Log { search, events }
         }
         Request::Board(call) => Msg::Board(board(client, factory, call).await),
-        Request::NewChannel { name, bots } => {
-            Msg::ChannelMade(new_channel(client, factory, name, bots).await?)
+        Request::NewChannel {
+            name,
+            bots,
+            instructions,
+        } => {
+            let params = ChannelCreateParams {
+                factory,
+                name,
+                bots,
+                instructions,
+            };
+            Msg::ChannelMade(client.call(method::CHANNEL_CREATE, params).await?)
+        }
+        Request::ChangeChannel { name, change } => {
+            change_channel(client, factory, name, change).await?
         }
         Request::Share(id) => {
             let _: MessageInfo = client
@@ -600,19 +613,37 @@ async fn call(
     }))
 }
 
-/// Make a channel (`/new-channel`).
-async fn new_channel(
+/// Which runs a message would start, before it's sent.
+async fn preview(
+    client: &Client,
+    factory: Option<String>,
+    channel: String,
+    text: String,
+) -> Result<Msg, forge::ClientError> {
+    let params = PostParams {
+        factory,
+        channel,
+        text: text.clone(),
+    };
+    let preview: PostPreview = client.call(method::CHANNEL_PREVIEW, params).await?;
+    Ok(Msg::Preview { text, preview })
+}
+
+/// Change what a channel is for, or its bots (`/instructions`, `/add-bot`,
+/// `/remove-bot`).
+async fn change_channel(
     client: &Client,
     factory: Option<String>,
     name: String,
-    bots: Vec<String>,
-) -> Result<ChannelInfo, forge::ClientError> {
-    let params = ChannelCreateParams {
+    change: ChannelChange,
+) -> Result<Msg, forge::ClientError> {
+    let params = ChannelUpdateParams {
         factory,
         name,
-        bots,
+        change: change.clone(),
     };
-    client.call(method::CHANNEL_CREATE, params).await
+    let now = client.call(method::CHANNEL_UPDATE, params).await?;
+    Ok(Msg::ChannelChanged { now, change })
 }
 
 /// The newest messages of a channel.

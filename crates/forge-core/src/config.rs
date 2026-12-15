@@ -11,7 +11,10 @@ mod guarded;
 mod load;
 mod schema;
 
-pub use channels::{Added, NewChannelError, add_channel};
+pub use channels::{
+    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, add_channel,
+    change_channel,
+};
 pub use duration::parse_duration;
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
 pub use load::{Verified, load_factory, load_factory_with};

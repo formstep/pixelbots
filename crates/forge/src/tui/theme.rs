@@ -1,6 +1,7 @@
 //! The TUI's few styles (spec §17.1, the design canvas in docs/design): one
 //! text color, a muted one, one accent, green and coral for status only, on
 //! the canvas's own background so it looks the same in any terminal theme.
+//! Bots have a hue each, for their sparks and names only.
 //! `NO_COLOR` turns color off, the background included; status always has a
 //! glyph and a word as well.
 
@@ -14,6 +15,16 @@ const MUTED: Color = Color::Rgb(0x8E, 0x92, 0x9B);
 const ACCENT: Color = Color::Rgb(0xD9, 0xA5, 0x5B);
 const GREEN: Color = Color::Rgb(0x86, 0xC7, 0x9A);
 const CORAL: Color = Color::Rgb(0xE3, 0x91, 0x87);
+/// Bots' hues: sky, violet, teal, rose, lime, sand. None is the accent,
+/// the green or the coral, which keep their meanings.
+const HUES: [Color; Theme::BOT_HUES] = [
+    Color::Rgb(0x7F, 0xB4, 0xE0),
+    Color::Rgb(0xB7, 0x9B, 0xE8),
+    Color::Rgb(0x6F, 0xC7, 0xC1),
+    Color::Rgb(0xE5, 0x9B, 0xC0),
+    Color::Rgb(0xB5, 0xC8, 0x6A),
+    Color::Rgb(0xD8, 0xC0, 0x7A),
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
@@ -35,9 +46,14 @@ pub struct Theme {
     pub selected: Style,
     /// The row picked inside a panel, lit against the panel.
     pub picked: Style,
+    /// What tells bots apart: a hue each, for a bot's spark and its name.
+    pub bots: [Style; Self::BOT_HUES],
 }
 
 impl Theme {
+    /// How many hues bots have between them.
+    pub const BOT_HUES: usize = 6;
+
     pub fn from_env() -> Self {
         if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
             Self::plain()
@@ -60,6 +76,7 @@ impl Theme {
             inset: Style::new().bg(CANVAS),
             selected: Style::new().bg(PANEL),
             picked: Style::new().bg(RULE),
+            bots: HUES.map(|hue| Style::new().fg(hue)),
         }
     }
 
@@ -78,6 +95,7 @@ impl Theme {
             inset: none,
             selected: none.add_modifier(Modifier::REVERSED),
             picked: none.add_modifier(Modifier::REVERSED),
+            bots: [none; Self::BOT_HUES],
         }
     }
 }

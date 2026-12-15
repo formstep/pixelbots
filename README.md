@@ -9,12 +9,13 @@ Status: milestone **M0** (daemon and chat) in progress. See [the spec](docs/spec
 ## What works today
 
 - `forged`, the daemon: one per Mac, many factories, a private Unix socket, SQLite with an event
-  log, crash recovery. A run killed mid-reply shows as *interrupted* and resumes with `r`.
+  log, crash recovery. A run killed mid-reply shows as *interrupted* and resumes with `/resume`.
   Started by launchd at login on macOS.
 - The TUI (`forge`): channels and bot chats in a sidebar, replies streamed live to every open
   window, a confirm line before an @mention starts a bot, a runs screen, a command palette
-  (`/`), channels of your own (`/new-channel <name> <bots…>`), and reconnecting by itself when
-  the daemon restarts.
+  (`/`), channels of your own that say what they're for
+  (`/new-channel <name> <bots…> : <purpose>`), and reconnecting by itself when the daemon
+  restarts.
 - Bots run in Claude Code on your own Claude subscription, with Forge's tools only; or a fake
   `claude` for trying Forge without a model.
 - Factory files validated with every problem listed at once.

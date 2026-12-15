@@ -23,7 +23,10 @@ out=${1:?usage: scripts/tui_shots.sh <folder for the shots>}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
-work=$(mktemp -d)
+# FORGE_SHOTS_TMP names the folder the throwaway daemon's home is made in
+# (the system's temporary folder unless set); keep it short, a socket's path
+# has a limit.
+work=$(mktemp -d "${FORGE_SHOTS_TMP:-${TMPDIR:-/tmp}}/shots.XXXXXX")
 export FORGE_HOME="$work/h" FORGE_NO_LAUNCHD=1
 bin=${CARGO_TARGET_DIR:-$root/target}/debug
 export FORGE_CLAUDE="$bin/forge-fake-claude" FORGE_FAKE_MODEL="$work/m.sock"
@@ -75,6 +78,7 @@ model=$!
 
 # One pass through the story at a size; the second pass only looks.
 esc='\x1b'
+left='\x1b[D' right='\x1b[C' down='\x1b[B'
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "show:1-start" "/" "wait:1" "show:0-palette" "$esc" \
   "@developer the add test fails, please fix it" "\r" "wait:1" "show:2-confirm" \
@@ -82,12 +86,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "2" "until:wants to read" "wait:1" "show:4-ask-file" \
   "2" "until:wants to write" "wait:1" "2" \
   "until:passes (1 test)" "wait:2" "show:5-done" \
-  "$esc" "j" "\r" "wait:1" "show:6-bot-chat" \
-  "$esc" "g" "r" "wait:1" "show:7-runs" \
+  "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
+  "$esc" "$right" "$right" "wait:1" "show:17-files-soon" \
+  "$right" "$right" "$down" "wait:1" "show:7-runs" \
   "\t" "wait:1" "show:8-log" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
-  "$esc" "g" "r" "wait:1" "show:7-runs-90x26" \
+  "$esc" "wait:1" "show:16-navigating-90x26" \
+  "$right" "$right" "$right" "$right" "$down" "wait:1" "show:7-runs-90x26" \
   "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
 
 # The board: five cards; moving the export card to Ready starts the developer,
@@ -101,18 +107,20 @@ FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.p
 "$forge" card move 4 ready >/dev/null
 "$forge" card comment 4 "Use the same columns as the orders table." >/dev/null
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
-  "$esc" "g" "b" "until:asks you" "l" "l" "wait:1" "show:9-board" \
+  "$esc" "$right" "$down" "until:asks you" "$right" "$right" "wait:1" "show:9-board" \
   "\r" "wait:1" "show:10-card" "$esc" \
-  "h" "h" "a" "Export button on the orders page" "show:11-new-card" "$esc" \
+  "$left" "$left" "a" "Export button on the orders page" "show:11-new-card" "$esc" \
   "@" "show:12-assign" "$esc" "e" "show:13-edit" >>"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
-  "$esc" "g" "b" "until:asks you" "l" "l" "wait:1" "show:9-board-90x26" \
+  "$esc" "$right" "$down" "until:asks you" "$right" "$right" "wait:1" "show:9-board-90x26" \
   "\r" "wait:1" "show:10-card-90x26" >>"$out/screens.txt"
 
 # The palette narrowed as you type, and a channel made with /new-channel.
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
-  "$esc" "g" "c" "i" "/new" "wait:1" "show:14-palette-narrowed" \
-  " launch developer product-owner" "\r" "until:you made #launch" "wait:1" "show:15-new-channel" \
+  "/new" "wait:1" "show:14-palette-narrowed" \
+  " launch developer product-owner : Launch week only: what ships, what blocks it." "\r" \
+  "until:you made #launch" "wait:1" "show:15-new-channel" \
+  "/remove-bot product-owner" "\r" "until:left #launch" "wait:1" "show:18-channel-bots" \
   >>"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "/" "wait:1" "show:0-palette-90x26" >>"$out/screens.txt"

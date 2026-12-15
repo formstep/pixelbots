@@ -61,3 +61,8 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Card task | What a card's run is asked to do: the card's title and description as they were when it started, with what a bot wrote fenced as untrusted. | `forged::context::card_task` |
 | Card's run | The run a card started; the run names its card and the board shows its status on the card. | `runs.card`, `CardInfo.run` |
 | Trust label | Where content came from: `you`, `factory`, `bot` or `external` (spec §16.1). | `forge_core::chat::Trust` |
+| Channel instructions | What a channel is for: one paragraph of plain text in `channels.toml` (`instructions`, 500 characters at most), shown at the channel's top and given, fenced, to a bot answering in a channel it's in (spec §6.1). They change no rule or permission and schedule nothing. | `ChannelToml.instructions`, `forged::context::channel_purpose` |
+| Channel change | One change to a channel made through Forge: its instructions, bots added, or bots removed. Written through the trust guard like a new channel. | `channel.update`, `forge_core::config::ChannelChange` |
+| Navigating | The TUI focus after `esc` (spec §17.3): `←`/`→` move between screens, `↑`/`↓` between channels and bots; Enter or typing goes back to the composer, and `↓` steps into a screen's own list. | `tui::screens::Focus::Navigating` |
+| Spark | A bot's avatar in the TUI: a centre glyph and a hue picked from its id, so each bot has its own; its rays turn while the bot works and it's grey when idle (spec §17.4). | `tui::view::avatar` |
+| Forge's background service | What the TUI calls forged where people read it (the footer, notices). | `tui::view::chrome::service` |

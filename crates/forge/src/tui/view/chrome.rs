@@ -3,7 +3,7 @@
 //! daemon's state, and the thin rules between the parts of a screen.
 
 use super::Theme;
-use crate::tui::app::{App, Connection, Screen};
+use crate::tui::app::{App, Connection, Focus, Screen};
 use crate::tui::keys::{Hint, SAID_BY_COMPOSER, hints};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -14,20 +14,23 @@ use unicode_width::UnicodeWidthStr;
 const MARGIN: usize = 2;
 
 /// The header, and the rule under it with the current screen underlined.
+/// While you navigate, the current screen stands between `‹` and `›`:
+/// that's what ←/→ move.
 pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, rule: Rect) {
-    let screens = ["chat", "board", "files", "git", "runs"];
-    let current = match app.screen {
-        Screen::Chat => 0,
-        Screen::Board => 1,
-        Screen::Runs => 4,
-    };
+    let names = Screen::ALL.map(Screen::name);
     let mut spans = vec![
         Span::raw(" ".repeat(MARGIN)),
         Span::styled("forge", t.strong),
         Span::raw("   "),
     ];
     let before = MARGIN + "forge".len() + 3;
-    let (tabs, underline) = tabs(&screens, current, t);
+    let (mut tabs, underline) = tabs(&names, app.screen.index(), t);
+    if app.focus == Focus::Navigating {
+        // The spaces around the current tab are its marks' places.
+        spans.pop();
+        spans.push(Span::raw("  "));
+        tabs = marked(tabs, app.screen.index(), t);
+    }
     spans.extend(tabs);
     let width = usize::from(line.width);
     let left: usize = spans.iter().map(Span::width).sum();
@@ -50,6 +53,54 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Span::styled("━".repeat(usize::from(under.width)), t.accent),
         under,
     );
+}
+
+/// `tabs` with `‹` and `›` around the current one, in the last column of
+/// the gap before it and the first of the gap after, so nothing moves.
+/// The caller leaves one column less before the first tab.
+fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme) -> Vec<Span<'static>> {
+    let mut out = Vec::with_capacity(tabs.len() + 2);
+    // `tabs` is name, gap, name, gap, …: the current name is at 2 × current.
+    let at = current * 2;
+    for (i, span) in tabs.into_iter().enumerate() {
+        if i == at {
+            out.push(Span::styled("‹", t.accent));
+            out.push(span.style(t.picked.patch(t.strong)));
+            out.push(Span::styled("›", t.accent));
+        } else if i + 1 == at || i == at + 1 {
+            out.push(Span::raw(" "));
+        } else {
+            out.push(span);
+        }
+    }
+    if at > 0 {
+        // The first tab's left mark took the caller's spare column instead.
+        out.insert(0, Span::raw(" "));
+    }
+    out
+}
+
+/// A screen that isn't built yet says so, and how to leave (spec §17.4).
+pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let what = match app.screen {
+        Screen::Files => "Files (documents, designs, the glossary) aren't in this version yet.",
+        Screen::Git => "Git (branches, pull requests, commits, diffs) isn't in this version yet.",
+        Screen::Chat | Screen::Board | Screen::Runs => return,
+    };
+    let lines = [
+        Line::from(Span::styled(what, t.text)),
+        Line::from(Span::styled(
+            "←/→ go to another screen · / lists what you can do today",
+            t.muted,
+        )),
+    ];
+    for (line, y) in lines
+        .into_iter()
+        .zip(area.y.saturating_add(1)..area.bottom())
+    {
+        let row = Rect::new(area.x + 2, y, area.width.saturating_sub(4), 1);
+        frame.render_widget(line, row);
+    }
 }
 
 /// Tabs side by side: the current one in the text color, the others muted.
@@ -98,27 +149,24 @@ fn place(app: &App) -> String {
 }
 
 /// The rule above the footer, and the footer: keys on the left, losing
-/// their last items first, and the daemon's state on the right, always.
+/// their last items first, and on the right, always, how Forge's
+/// background service is doing: in full where everything fits, else short.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, line: Rect) {
     hrule(frame, t, rule);
-    let mut state = match &app.connection {
-        Connection::Connected { .. } => vec![Span::styled("● forged", t.good)],
-        Connection::Connecting => vec![Span::styled("○ connecting", t.muted)],
-        Connection::Lost => vec![Span::styled("× forged down · retrying", t.bad)],
-        Connection::NoFactory => vec![Span::styled("○ no factory yet", t.muted)],
-        Connection::Refused(_) => vec![Span::styled("× no factory open", t.bad)],
+    let hints = hints(app);
+    let width = usize::from(line.width);
+    let all = hints_width(&hints.iter().collect::<Vec<_>>());
+    let room_beside = |state: &[Span<'_>]| {
+        let state: usize = state.iter().map(Span::width).sum();
+        width.saturating_sub(state + 2 * MARGIN + 2)
     };
-    if matches!(app.connection, Connection::Connected { .. }) {
-        state.push(Span::styled(
-            format!(" · {} running", app.running()),
-            t.muted,
-        ));
+    let mut state = service(app, t, Words::Full);
+    if room_beside(&state) < all {
+        state = service(app, t, Words::Short);
     }
     let state_width: usize = state.iter().map(Span::width).sum();
-    let width = usize::from(line.width);
-    let room = width.saturating_sub(state_width + 2 * MARGIN + 2);
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
-    spans.extend(fit_hints(&hints(app), room, t));
+    spans.extend(fit_hints(&hints, room_beside(&state), t));
     let used: usize = spans.iter().map(Span::width).sum();
     let gap = width.saturating_sub(used + state_width + MARGIN).max(1);
     spans.push(Span::raw(" ".repeat(gap)));
@@ -126,16 +174,68 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     frame.render_widget(Line::from(spans), line);
 }
 
+/// How much the footer's state says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Words {
+    Full,
+    Short,
+}
+
+/// Forge's background service (`forged`) in plain words: whether it's
+/// running, how many bots are at work, and what waits on you.
+fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
+    let full = words == Words::Full;
+    let one = |text: &str, style| vec![Span::styled(text.to_string(), style)];
+    match &app.connection {
+        Connection::Connected { .. } => {
+            let name = if full {
+                "● Forge's background service is running"
+            } else {
+                "● Forge is on"
+            };
+            let work = match app.running() {
+                0 => "no bot working".to_string(),
+                1 => "1 bot working".to_string(),
+                n => format!("{n} bots working"),
+            };
+            let mut spans = vec![
+                Span::styled(name, t.good),
+                Span::styled(format!(" · {work}"), t.muted),
+            ];
+            // The header counts them too; here only where there's room.
+            if full && app.waiting() > 0 {
+                spans.push(Span::styled(" · ", t.muted));
+                spans.push(Span::styled(
+                    format!("◆ {} waiting on you", app.waiting()),
+                    t.accent,
+                ));
+            }
+            spans
+        }
+        Connection::Connecting if full => one("○ starting Forge's background service…", t.muted),
+        Connection::Connecting => one("○ starting Forge…", t.muted),
+        Connection::Lost if full => one(
+            "× Forge's background service isn't running · starting it again…",
+            t.bad,
+        ),
+        Connection::Lost => one("× Forge is off · starting it…", t.bad),
+        Connection::NoFactory => one("○ no factory yet", t.muted),
+        Connection::Refused(_) => one("× no factory open", t.bad),
+    }
+}
+
+/// How wide `hints` are side by side.
+fn hints_width(hints: &[&Hint]) -> usize {
+    let text: usize = hints.iter().map(|(k, l)| k.width() + 1 + l.width()).sum();
+    text + 3 * hints.len().saturating_sub(1)
+}
+
 /// The hints that fit in `room` columns, from the left: each key in the
 /// text color, what it does muted. If they don't all fit, the ones the
 /// composer names go first, then the last ones.
 fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
-    let width = |hints: &[&Hint]| -> usize {
-        let text: usize = hints.iter().map(|(k, l)| k.width() + 1 + l.width()).sum();
-        text + 3 * hints.len().saturating_sub(1)
-    };
     let mut kept: Vec<&Hint> = hints.iter().collect();
-    while width(&kept) > room {
+    while hints_width(&kept) > room {
         let Some(spare) = kept
             .iter()
             .rposition(|(key, _)| SAID_BY_COMPOSER.contains(&key.as_ref()))

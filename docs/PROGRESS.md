@@ -132,7 +132,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 - [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
   (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
-  start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns), `card.search`
+  start rules, `forge card`, the TUI board (`<` `>` move, `@` assigns), `card.search`
   and `board.list` with `forge card search|boards` (66f56c6..179e0f0); bots make cards and
   comment, as themselves, each action under its own `[permissions.board]` rule (cc1890d..).
   Review 12 (of the board, the search and the fixes since review 11) found one blocker, a card
@@ -154,7 +154,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
   tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
   the message that asked it), and `/` shows the palette from the one command table Enter runs
-  from. Visibility itself (shell output hidden until `s` shares it) was there from M1.
+  from. Visibility itself (shell output hidden until `/share` shares it) was there from M1.
+- [x] Channel instructions and changing a channel's bots (`channel.update`; `/instructions`,
+  `/add-bot`, `/remove-bot`): written through the trust guard, given fenced to member bots
+  only, each refusal tested, bots can't call it. What comes next for channels (inbox, tool
+  limit, rituals) is proposed in [design/channels.md](design/channels.md), not built.
+- [x] TUI navigation and look: `esc`, then `←`/`→` between screens and `↑`/`↓` between
+  channels and bots; `/` opens commands from every screen; a spark per bot that turns while
+  it works; the footer says in words whether Forge's background service runs.
 - [ ] Files screen collections; artifacts
 - [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
 - [ ] Trust labels on content and tainted runs (§16.1)
@@ -437,6 +444,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
+- **The TUI's keys changed** (spec §17.3, §17.4, §17.1, §6.5 reworded; accept or reword):
+  `esc` leaves the composer to navigate (arrows; Enter or typing goes back), a screen's own
+  list is one `↓` in and `esc` or `↑` from its top out. Gone: the `g` chords, `q` (now `^q`),
+  `s` and `r` on a message or run in chat (now `/share`, `/resume`). `bot.toml`'s `avatar`
+  isn't shown any more: each bot gets a generated spark. Keep the field, or drop it?
+- **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
+  see [design/channels.md](design/channels.md), which also lists the decisions for what
+  isn't built (inbox, tool limit per channel, rituals).
 - **The concept, distilled** ([docs/design/concept.md](design/concept.md)): two designers' merged
   answer to "how do channels, cards, workflow runs and the bots fit together, and how do bots
   talk to each other". Five nouns (card, channel, bot, run, Waiting), workflows as a card's

@@ -491,6 +491,16 @@ fn check_channels(
                 );
             }
         }
+        if let Some(Err(why)) = ch
+            .instructions
+            .as_deref()
+            .map(super::channels::instructions)
+        {
+            issues.push(
+                "channels.toml",
+                format!("#{}: its instructions {why}", ch.name),
+            );
+        }
         channels.push(ch);
     }
     if !seen.iter().any(|n| n.as_str() == "all") {
@@ -501,6 +511,7 @@ fn check_channels(
                 name: all,
                 members: Vec::new(),
                 default_bot: None,
+                instructions: None,
             },
         );
     }

@@ -342,6 +342,10 @@ pub struct ChannelToml {
     pub members: Vec<Slug>,
     #[serde(default)]
     pub default_bot: Option<Slug>,
+    /// What the channel is for, in a line or two: shown at its top and
+    /// given to its bots (spec §6.1).
+    #[serde(default)]
+    pub instructions: Option<String>,
 }
 
 #[cfg(test)]

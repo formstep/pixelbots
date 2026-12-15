@@ -6,7 +6,6 @@
 use super::Theme;
 use super::chrome::hrule;
 use super::rows::{Row, paint};
-use super::sidebar::short_avatar;
 use super::text::{tail, tail_cut};
 use crate::tui::app::{App, Connection};
 use crate::tui::board::{Board, COLUMNS, Choice, Field, Prompt};
@@ -47,7 +46,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     title_line(frame, app, t, inside(title));
     match (&b.info, &app.connection) {
         (None, Connection::Lost) => {
-            let text = "forged is down; it's retrying, and `forge daemon start` starts it";
+            let text = "Forge's background service isn't running; `forge daemon start` starts it";
             paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
         }
         (None, Connection::NoFactory) => {
@@ -285,16 +284,15 @@ fn card_lines(app: &App, card: &CardInfo, t: &Theme, text: usize, chosen: bool) 
     ]
 }
 
-/// `|>_ | developer · ● run #152`: the name goes first when there's no
+/// `─✻─ developer · ● run #152`: the name goes first when there's no
 /// room for both.
 fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut room = room;
     let name = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            let avatar = avatar(app, id);
-            room = room.saturating_sub(avatar.width());
-            spans.push(Span::styled(avatar, t.muted));
+            spans.extend(avatar(app, t, id));
+            room = room.saturating_sub(AVATAR);
             clean(id)
         }
         Some(Actor::You) => "you".into(),
@@ -314,15 +312,14 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
     spans
 }
 
-/// A bot's one-line avatar as the sidebar draws it, `|>_ | `; `·` for a
-/// bot the factory no longer has.
-fn avatar(app: &App, id: &str) -> String {
-    let face = app
-        .bots
-        .iter()
-        .find(|b| b.id == id)
-        .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar));
-    format!("|{face:<3}| ")
+/// A bot's avatar and the space after it, in columns.
+const AVATAR: usize = 4;
+
+/// A bot's one-line avatar as the sidebar draws it, and a space.
+fn avatar(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
+    let mut spans = super::avatar::line(app, t, id);
+    spans.push(Span::raw(" "));
+    spans
 }
 
 /// A card's state in the color of its kind: green going or done, amber
@@ -523,19 +520,16 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
         } else {
             "  ".into()
         };
-        let avatar = match choice {
-            Choice::Bot(id) => avatar(app, id),
-            Choice::You | Choice::Nobody => "      ".into(),
-        };
-        let row = Row::new(
-            0,
-            vec![
-                Span::styled(if i == at { "› " } else { "  " }, t.accent),
-                Span::styled(key, t.strong),
-                Span::styled(avatar, t.muted),
-                Span::styled(clean(choice.name()), t.text),
-            ],
-        );
+        let mut spans = vec![
+            Span::styled(if i == at { "› " } else { "  " }, t.accent),
+            Span::styled(key, t.strong),
+        ];
+        match choice {
+            Choice::Bot(id) => spans.extend(avatar(app, t, id)),
+            Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(AVATAR))),
+        }
+        spans.push(Span::styled(clean(choice.name()), t.text));
+        let row = Row::new(0, spans);
         rows.push(if i == at {
             row.fill(0, 40, t.selected)
         } else {
@@ -590,10 +584,10 @@ pub(super) mod tests {
         assert!(shown.contains("starts the assigned bot"));
         assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
         assert!(
-            shown.contains("|>_ | waits for #61"),
+            shown.contains("·✢· developer · waits for #61"),
             "the state over the name: {shown}"
         );
-        assert!(shown.contains("|>_ | developer · ● run #152"), "{shown}");
+        assert!(shown.contains("·✢· developer · ● run #152"), "{shown}");
         assert!(shown.contains("nothing in review"));
         assert!(
             shown.contains("about       no description"),
@@ -638,7 +632,7 @@ pub(super) mod tests {
         );
         assert!(!heads.contains("review"), "{heads}");
         assert!(
-            shown.contains("|>_ | waits for #61"),
+            shown.contains("·✢· waits for #61"),
             "the state over the name: {shown}"
         );
         assert!(shown.contains("about       no description"), "{shown}");
@@ -745,9 +739,9 @@ pub(super) mod tests {
         });
         let shown = screen(&app, 90, 26);
         assert!(shown.contains("assign #64 to"), "{shown}");
-        assert!(shown.contains("  1 |>_ | developer"), "{shown}");
-        assert!(shown.contains("› 2 |• •| qa"), "{shown}");
-        assert!(shown.contains("    4       nobody"), "{shown}");
+        assert!(shown.contains("  1 ·✢· developer"), "{shown}");
+        assert!(shown.contains("› 2  ❋  qa"), "{shown}");
+        assert!(shown.contains("    4     nobody"), "{shown}");
     }
 
     #[test]
