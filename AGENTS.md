@@ -35,7 +35,8 @@ crates/
   forge-testkit/  test fixtures
 forge-dev/        the factory whose bots develop Forge (spec §22): bots, skills, glossary, ADRs
 docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
-scripts/          drive_tui.py (drive the TUI in a pseudo-terminal)
+scripts/          drive_tui.py (drive the TUI in a pseudo-terminal), git_options.py (the git
+                  option table in forge-core)
 ```
 
 ## Commands
