@@ -293,6 +293,10 @@ fn permission_hints(ask: &Ask) -> Vec<Hint> {
         .collect()
 }
 
+/// Keys the composer's placeholder names too: the first hints a narrow
+/// footer leaves out, so the keys said nowhere else stay.
+pub const SAID_BY_COMPOSER: [&str; 3] = ["@", "/", "!"];
+
 /// A key and what it does, as the footer shows them.
 pub type Hint = (Cow<'static, str>, Cow<'static, str>);
 

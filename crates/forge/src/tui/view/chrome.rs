@@ -4,7 +4,7 @@
 
 use super::Theme;
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::keys::{Hint, hints};
+use crate::tui::keys::{Hint, SAID_BY_COMPOSER, hints};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
@@ -124,11 +124,26 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
 }
 
 /// The hints that fit in `room` columns, from the left: each key in the
-/// text color, what it does muted.
+/// text color, what it does muted. If they don't all fit, the ones the
+/// composer names go first, then the last ones.
 fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
+    let width = |hints: &[&Hint]| -> usize {
+        let text: usize = hints.iter().map(|(k, l)| k.width() + 1 + l.width()).sum();
+        text + 3 * hints.len().saturating_sub(1)
+    };
+    let mut kept: Vec<&Hint> = hints.iter().collect();
+    while width(&kept) > room {
+        let Some(spare) = kept
+            .iter()
+            .rposition(|(key, _)| SAID_BY_COMPOSER.contains(&key.as_ref()))
+        else {
+            break;
+        };
+        kept.remove(spare);
+    }
     let mut spans = Vec::new();
     let mut used = 0;
-    for (key, label) in hints {
+    for (key, label) in kept {
         let gap = if spans.is_empty() { 0 } else { 3 };
         let needed = gap + key.width() + 1 + label.width();
         if used + needed > room {

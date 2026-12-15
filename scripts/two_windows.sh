@@ -36,7 +36,8 @@ for w in a b; do
   W=$(echo "$w" | tr ab AB)
   section "$work/$w.txt" "$W mid-reply" | grep -q "● run #1" || { echo "window $W didn't show the reply being written" >&2; exit 1; }
 done
-section "$work/a.txt" "A done" | grep "You said" >"$work/a.reply"
-section "$work/b.txt" "B done" | grep "You said" >"$work/b.reply"
+# The reply wraps; its lines start at the one that names the fake model.
+section "$work/a.txt" "A done" | grep -A3 "fake model" >"$work/a.reply"
+section "$work/b.txt" "B done" | grep -A3 "fake model" >"$work/b.reply"
 [ -s "$work/a.reply" ] && cmp -s "$work/a.reply" "$work/b.reply" || { echo "the windows show different replies" >&2; exit 1; }
 echo "ok: both windows streamed the same reply"

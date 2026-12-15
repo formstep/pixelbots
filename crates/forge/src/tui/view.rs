@@ -245,10 +245,14 @@ mod tests {
             "{text}"
         );
         assert!(
-            rows[23].starts_with("  ⏎ send   @ ask a bot   / commands"),
-            "{}",
+            rows[23].starts_with("  ⏎ send   ^j/^k channel   ^c stop run   esc browse"),
+            "a narrow footer keeps the keys the composer doesn't name: {}",
             rows[23]
         );
+        let wide = screen(&app, 164, 40);
+        let all = "  ⏎ send   @ ask a bot   / commands   ! shell   ^j/^k channel   ^c stop run   \
+                   esc browse";
+        assert!(wide.lines().last().unwrap().starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● forged · 1 running"), "{}", rows[23]);
     }
 
@@ -406,7 +410,7 @@ mod tests {
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
         assert!(footer.ends_with("× forged down · retrying"), "{footer}");
-        assert!(footer.starts_with("  ⏎ send   @ ask a bot"), "{footer}");
+        assert!(footer.starts_with("  ⏎ send   ^j/^k channel"), "{footer}");
     }
 
     fn detail(run: &forge_proto::RunSummary) -> RunDetail {
