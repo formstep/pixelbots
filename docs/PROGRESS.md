@@ -437,6 +437,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
+- **The concept, distilled** ([docs/design/concept.md](design/concept.md)): two designers' merged
+  answer to "how do channels, cards, workflow runs and the bots fit together, and how do bots
+  talk to each other". Five nouns (card, channel, bot, run, Waiting), workflows as a card's
+  route, three ways bots talk (question, send-back, Waiting), and five ranked spec changes.
+  Decide: the direction as a whole; send-back only to the stops a workflow file declares; cut
+  `bot.note` for card comments; no bot passes a gate.
 - **`channels.toml` waits for your trust now** (you said guard it; ae8aa96 and the commit
   after it; trust code, never auto-merged). Review the behaviour:
   an edit, a new file or a deletion made outside Forge waits for you, and the version in
