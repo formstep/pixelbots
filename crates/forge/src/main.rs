@@ -4,6 +4,7 @@
 mod cmd;
 mod launch;
 mod render;
+mod replies;
 mod tui;
 
 use clap::{Parser, Subcommand};
