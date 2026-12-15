@@ -4,7 +4,9 @@
 //! ceilings apply: a factory policy's `ask` caps an allow at asking; a
 //! `never` from anywhere (factory policy, the bot, a grant) always wins;
 //! anything not covered is `ask`. Approving a run never adds a permission.
+//! Commands, file actions, git actions and board actions all combine so.
 
+use crate::board::BoardAction;
 use crate::command::{CommandLine, RedirectKind};
 use crate::git;
 use crate::run::FileOp;
@@ -13,8 +15,8 @@ use serde::{Deserialize, Serialize};
 mod rules;
 
 pub use rules::{
-    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name, same_program,
-    suggest_rule,
+    BoardRule, CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name,
+    same_program, suggest_rule,
 };
 
 str_enum!(
@@ -34,24 +36,32 @@ pub enum Capability {
     Command,
     /// `[permissions.files]`, for one file action.
     Files(FileOp),
+    /// `[permissions.board]`, for one board action.
+    Board(BoardAction),
 }
 
 impl Capability {
-    /// `command`, or `files.` and the action: `files.write`.
+    /// `command`, or the kind and the action: `files.write`,
+    /// `board.comment`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Command => "command",
             Self::Files(FileOp::Read) => "files.read",
             Self::Files(FileOp::Write) => "files.write",
             Self::Files(FileOp::Delete) => "files.delete",
+            Self::Board(BoardAction::CreateCard) => "board.create_card",
+            Self::Board(BoardAction::Comment) => "board.comment",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "command" => Some(Self::Command),
-            _ => FileOp::parse(text.strip_prefix("files.")?).map(Self::Files),
+        if text == "command" {
+            return Some(Self::Command);
         }
+        if let Some(action) = text.strip_prefix("board.") {
+            return BoardAction::parse(action).map(Self::Board);
+        }
+        FileOp::parse(text.strip_prefix("files.")?).map(Self::Files)
     }
 }
 
@@ -206,11 +216,29 @@ fn overall(segments: Vec<SegmentDecision>, redirects: Vec<RedirectDecision>) -> 
     }
 }
 
-/// The decision for a file access, and where it came from.
+/// The decision for one action (a file access, a board action), and where
+/// it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileDecision {
+pub struct ActionDecision {
     pub verdict: Verdict,
     pub source: Option<RuleSource>,
+}
+
+impl ActionDecision {
+    /// Combine the modes of the rules for one action.
+    fn of(modes: &[(Mode, RuleSource)]) -> Self {
+        let (verdict, by) = combine(modes);
+        Self {
+            verdict,
+            source: by.map(|i| modes[i].1),
+        }
+    }
+}
+
+/// Whether a factory policy asks each time among these modes, so no grant
+/// can lift them.
+fn capped(mut modes: impl Iterator<Item = (Mode, RuleSource)>) -> bool {
+    modes.any(|(m, s)| s == RuleSource::FactoryPolicy && m == Mode::Ask)
 }
 
 /// Every rule in force for one bot in one run (spec §8.3, §8.5): its team
@@ -223,6 +251,7 @@ pub struct RuleSet {
     pub git: Vec<GitRule>,
     /// Whether git hooks may run (`git.hooks`); off unless `always`.
     pub hooks: Vec<(Mode, RuleSource)>,
+    pub board: Vec<BoardRule>,
 }
 
 /// Whether a bot's git commands run the repo's hooks (`git.hooks`).
@@ -325,14 +354,27 @@ impl RuleSet {
         }
     }
 
-    pub fn decide_file(&self, op: FileOp) -> FileDecision {
-        let matching: Vec<&FileRule> = self.files.iter().filter(|r| r.op == op).collect();
-        let modes: Vec<(Mode, RuleSource)> = matching.iter().map(|r| (r.mode, r.source)).collect();
-        let (verdict, by) = combine(&modes);
-        FileDecision {
-            verdict,
-            source: by.map(|i| matching[i].source),
-        }
+    pub fn decide_file(&self, op: FileOp) -> ActionDecision {
+        ActionDecision::of(&self.file_modes(op).collect::<Vec<_>>())
+    }
+
+    fn file_modes(&self, op: FileOp) -> impl Iterator<Item = (Mode, RuleSource)> + '_ {
+        self.files
+            .iter()
+            .filter(move |r| r.op == op)
+            .map(|r| (r.mode, r.source))
+    }
+
+    /// Decide a board action by its rules (`[permissions.board]`).
+    pub fn decide_board(&self, action: BoardAction) -> ActionDecision {
+        ActionDecision::of(&self.board_modes(action).collect::<Vec<_>>())
+    }
+
+    fn board_modes(&self, action: BoardAction) -> impl Iterator<Item = (Mode, RuleSource)> + '_ {
+        self.board
+            .iter()
+            .filter(move |r| r.action == action)
+            .map(|r| (r.mode, r.source))
     }
 
     /// Whether a factory policy asks each time for this command, so no
@@ -345,9 +387,12 @@ impl RuleSet {
 
     /// Whether a factory policy asks each time for this file action.
     pub fn capped_file(&self, op: FileOp) -> bool {
-        self.files
-            .iter()
-            .any(|r| r.source == RuleSource::FactoryPolicy && r.mode == Mode::Ask && r.op == op)
+        capped(self.file_modes(op))
+    }
+
+    /// Whether a factory policy asks each time for this board action.
+    pub fn capped_board(&self, action: BoardAction) -> bool {
+        capped(self.board_modes(action))
     }
 
     /// Whether a file access is never allowed, so its tool isn't offered.
@@ -355,11 +400,17 @@ impl RuleSet {
         self.decide_file(op).verdict == Verdict::Deny
     }
 
+    /// Whether a board action is never allowed, so its tool isn't offered.
+    pub fn never_board(&self, action: BoardAction) -> bool {
+        self.decide_board(action).verdict == Verdict::Deny
+    }
+
     pub fn extend(&mut self, other: Self) {
         self.commands.extend(other.commands);
         self.files.extend(other.files);
         self.git.extend(other.git);
         self.hooks.extend(other.hooks);
+        self.board.extend(other.board);
     }
 
     /// Rules from grants. One that doesn't parse is an error, never left
@@ -386,7 +437,8 @@ mod tests {
     fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
         let capabilities = [Capability::Command]
             .into_iter()
-            .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)));
+            .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)))
+            .chain(BoardAction::ALL.iter().map(|a| Capability::Board(*a)));
         for c in capabilities {
             assert_eq!(Capability::parse(c.as_str()), Some(c));
         }
@@ -396,7 +448,20 @@ mod tests {
         for d in deciders {
             assert_eq!(DecidedBy::parse(d.as_str()), Some(d));
         }
-        for not in ["", "files", "files.", "files.run", "Command", "commands"] {
+        for not in [
+            "",
+            "files",
+            "files.",
+            "files.run",
+            "Command",
+            "commands",
+            "board",
+            "board.",
+            "board.move",
+            "board.Comment",
+            "files.comment",
+            "board.read",
+        ] {
             assert_eq!(Capability::parse(not), None, "{not}");
         }
         for not in ["", "You", "me", "policy"] {
@@ -769,7 +834,7 @@ mod tests {
         };
         assert_eq!(
             rules.decide_file(FileOp::Write),
-            FileDecision {
+            ActionDecision {
                 verdict: Verdict::Allow,
                 source: Some(RuleSource::PersonalGrant)
             }
@@ -780,6 +845,86 @@ mod tests {
         assert_eq!(
             RuleSet::default().decide_file(FileOp::Read).verdict,
             Verdict::Ask
+        );
+    }
+
+    fn board(rules: &[(BoardAction, Mode, RuleSource)]) -> RuleSet {
+        RuleSet {
+            board: rules
+                .iter()
+                .map(|&(action, mode, source)| BoardRule {
+                    action,
+                    mode,
+                    source,
+                })
+                .collect(),
+            ..RuleSet::default()
+        }
+    }
+
+    #[test]
+    fn board_rules_combine_the_same_way_each_action_on_its_own() {
+        use BoardAction::{Comment, CreateCard};
+        let allows = [
+            RuleSource::Bot,
+            RuleSource::PersonalGrant,
+            RuleSource::RunGrant,
+        ];
+        for allow in allows {
+            let open = board(&[(CreateCard, Mode::Always, allow)]);
+            assert_eq!(open.decide_board(CreateCard).verdict, Verdict::Allow);
+            assert_eq!(
+                open.decide_board(Comment).verdict,
+                Verdict::Ask,
+                "an allow for one action allows no other"
+            );
+            // A `never` from any source beats it.
+            for never in RuleSource::ALL {
+                let rules = board(&[
+                    (CreateCard, Mode::Always, allow),
+                    (CreateCard, Mode::Never, *never),
+                ]);
+                let d = rules.decide_board(CreateCard);
+                assert_eq!(
+                    (d.verdict, d.source),
+                    (Verdict::Deny, Some(*never)),
+                    "{allow:?} {never:?}"
+                );
+                assert!(rules.never_board(CreateCard));
+            }
+            // A policy's `ask` caps it, and no grant lifts the cap.
+            let capped = board(&[
+                (Comment, Mode::Always, allow),
+                (Comment, Mode::Ask, RuleSource::FactoryPolicy),
+            ]);
+            assert_eq!(capped.decide_board(Comment).verdict, Verdict::Ask);
+            assert!(capped.capped_board(Comment) && !capped.capped_board(CreateCard));
+        }
+        // A policy's `always` allows nothing, and a team `ask` is no cap.
+        let policy = board(&[(Comment, Mode::Always, RuleSource::FactoryPolicy)]);
+        assert_eq!(policy.decide_board(Comment).verdict, Verdict::Ask);
+        let team = board(&[(Comment, Mode::Ask, RuleSource::Bot)]);
+        assert!(!team.capped_board(Comment));
+        assert_eq!(
+            RuleSet::default().decide_board(CreateCard).verdict,
+            Verdict::Ask,
+            "anything not covered is asked about"
+        );
+        assert!(!RuleSet::default().never_board(Comment));
+    }
+
+    #[test]
+    fn extending_a_rule_set_keeps_its_board_rules() {
+        let mut rules = board(&[(BoardAction::Comment, Mode::Always, RuleSource::Bot)]);
+        rules.extend(board(&[(
+            BoardAction::Comment,
+            Mode::Never,
+            RuleSource::FactoryPolicy,
+        )]));
+        assert_eq!(
+            rules.decide_board(BoardAction::Comment).verdict,
+            Verdict::Deny,
+            "a policy's `never` added later still wins"
         );
     }
 }

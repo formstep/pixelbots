@@ -1,7 +1,8 @@
 //! Rules as written (spec §8.2): a command rule, a file rule, a git rule,
-//! a grant, and the rule suggested for keeping an answer.
+//! a board rule, a grant, and the rule suggested for keeping an answer.
 
 use super::RuleSet;
+use crate::board::BoardAction;
 use crate::command::{ParseError, parse, quote};
 use crate::git::GitAction;
 use crate::run::FileOp;
@@ -185,6 +186,7 @@ fn is_subcommand(word: &str) -> bool {
 pub enum Grant {
     Command { rule: String, mode: Mode },
     Files { op: FileOp, mode: Mode },
+    Board { action: BoardAction, mode: Mode },
 }
 
 impl Grant {
@@ -203,6 +205,14 @@ impl Grant {
                 }],
                 ..RuleSet::default()
             },
+            Self::Board { action, mode } => RuleSet {
+                board: vec![BoardRule {
+                    action: *action,
+                    mode: *mode,
+                    source,
+                }],
+                ..RuleSet::default()
+            },
         })
     }
 }
@@ -211,6 +221,14 @@ impl Grant {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileRule {
     pub op: FileOp,
+    pub mode: Mode,
+    pub source: RuleSource,
+}
+
+/// A rule for one board action (`board = { create_card, comment }`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoardRule {
+    pub action: BoardAction,
     pub mode: Mode,
     pub source: RuleSource,
 }
@@ -427,6 +445,36 @@ mod tests {
         serde_json::from_str::<Grant>(r#"{"kind":"files","op":"write","mode":"always","x":1}"#)
             .unwrap_err();
         serde_json::from_str::<Grant>(r#"{"kind":"network","mode":"always"}"#).unwrap_err();
+        let board = Grant::Board {
+            action: BoardAction::CreateCard,
+            mode: Mode::Always,
+        };
+        let json = serde_json::to_string(&board).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"board","action":"create_card","mode":"always"}"#
+        );
+        let rules = serde_json::from_str::<Grant>(&json)
+            .unwrap()
+            .to_rules(RuleSource::RunGrant)
+            .unwrap();
+        assert_eq!(
+            rules.board,
+            [BoardRule {
+                action: BoardAction::CreateCard,
+                mode: Mode::Always,
+                source: RuleSource::RunGrant
+            }]
+        );
+        for bad in [
+            r#"{"kind":"board","action":"move","mode":"always"}"#,
+            r#"{"kind":"board","action":"assign","mode":"always"}"#,
+            r#"{"kind":"board","mode":"always"}"#,
+            r#"{"kind":"board","action":"comment","mode":"always","card":3}"#,
+            r#"{"kind":"board","action":"comment","mode":"sometimes"}"#,
+        ] {
+            serde_json::from_str::<Grant>(bad).expect_err(bad);
+        }
         let bad = Grant::Command {
             rule: "a && b".into(),
             mode: Mode::Always,

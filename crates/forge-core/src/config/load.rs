@@ -262,6 +262,11 @@ fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issu
             issues.push(rel, format!("files.{op}: {ONLY_CAPS}"));
         }
     }
+    for &action in crate::board::BoardAction::ALL {
+        if policy.board.get(action) == Some(Mode::Always) {
+            issues.push(rel, format!("board.{action}: {ONLY_CAPS}"));
+        }
+    }
     for bot in &policy.bots {
         if !bots.contains_key(bot) {
             issues.push(rel, format!("bots: `{bot}` isn't a bot in bots/"));
@@ -840,13 +845,17 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ("bots/product-owner/bot.toml", PO),
             ("bots/product-owner/system.md", "Cards."),
             ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
-            ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
+            (
+                "bots/qa/bot.toml",
+                "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions.board]\ncreate_card = \"always\"\n",
+            ),
             ("bots/qa/system.md", "Test."),
             (
                 "policies/safety.toml",
                 r#"description = "No force pushes"
 commands = [{ rule = "git push --force …", mode = "never" }]
 files = { delete = "ask" }
+board = { comment = "never" }
 "#,
             ),
             (
@@ -872,6 +881,16 @@ files = { delete = "ask" }
             po.decide_file(crate::run::FileOp::Delete).verdict,
             crate::permissions::Verdict::Ask
         );
+        let board = |set: &crate::permissions::RuleSet| {
+            crate::board::BoardAction::ALL
+                .iter()
+                .map(|a| set.decide_board(*a).verdict.as_str())
+                .collect::<Vec<_>>()
+        };
+        // create_card, comment: the policy's `never` wins over everything;
+        // what nothing covers is asked about.
+        assert_eq!(board(&qa), ["allow", "deny"]);
+        assert_eq!(board(&po), ["ask", "deny"]);
     }
 
     #[test]
@@ -889,24 +908,26 @@ commands = [
   { rule = "a && b", mode = "never" },
 ]
 files = { write = "always" }
+board = { create_card = "always" }
 "#,
             ),
             ("policies/typo.toml", "comands = []\n"),
         ]);
         let found = messages(&dir);
         assert_eq!(
-            found[..4],
+            found[..5],
             [
                 "policies/loose.toml: commands[0]: a policy can only cap: use `ask` or `never`",
                 "policies/loose.toml: commands[1]: rule `a && b` must be one command, without operators or redirects",
                 "policies/loose.toml: files.write: a policy can only cap: use `ask` or `never`",
+                "policies/loose.toml: board.create_card: a policy can only cap: use `ask` or `never`",
                 "policies/loose.toml: bots: `ghost` isn't a bot in bots/",
             ]
         );
         assert!(
-            found[4].starts_with("policies/typo.toml: unknown field `comands`"),
+            found[5].starts_with("policies/typo.toml: unknown field `comands`"),
             "{found:?}"
         );
-        assert_eq!(found.len(), 5);
+        assert_eq!(found.len(), 6);
     }
 }

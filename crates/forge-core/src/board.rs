@@ -29,6 +29,18 @@ str_enum!(
     }
 );
 
+str_enum!(
+    /// What a bot may do on the board, each decided by its own rule
+    /// (spec §8.1): `[permissions.board]` in `bot.toml`. A bot can't move,
+    /// assign or edit a card; those are yours.
+    BoardAction {
+        /// Make a card, in Backlog of its run's board.
+        CreateCard => "create_card",
+        /// Write a comment on a card of its run's board.
+        Comment => "comment",
+    }
+);
+
 /// A card's due date, a day like `2026-12-15`.
 pub type Due = jiff::civil::Date;
 

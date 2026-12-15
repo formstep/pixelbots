@@ -14,16 +14,19 @@ pub use duration::parse_duration;
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use schema::{
-    AutoMerge, AutomationsSection, BotBudgets, BotSection, BotToml, Budgets, ChannelToml,
-    ChannelsToml, ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection,
-    FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection,
-    PolicyToml, Sandbox, SetupSection,
+    AutoMerge, AutomationsSection, BoardModes, BotBudgets, BotSection, BotToml, Budgets,
+    ChannelToml, ChannelsToml, ChatSection, CommandRuleToml, ContextSection, Defaults,
+    FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
+    PermissionsSection, PolicyToml, Sandbox, SetupSection,
 };
 
+use crate::board::BoardAction;
 use crate::chat::bot_of_chat;
 use crate::git::GitAction;
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, FileRule, GitRule, RuleError, RuleSet, RuleSource};
+use crate::permissions::{
+    BoardRule, CommandRule, FileRule, GitRule, RuleError, RuleSet, RuleSource,
+};
 use crate::run::FileOp;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -119,7 +122,7 @@ impl Factory {
             write: Some(perms.files.write),
             delete: Some(perms.files.delete),
         };
-        let mut set = rule_set(&perms.commands, files, RuleSource::Bot)?;
+        let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
         let git = &perms.git;
         for (action, mode) in [
             (GitAction::Read, git.read),
@@ -138,6 +141,7 @@ impl Factory {
                 set.extend(rule_set(
                     &policy.commands,
                     policy.files,
+                    policy.board,
                     RuleSource::FactoryPolicy,
                 )?);
             }
@@ -150,6 +154,7 @@ impl Factory {
 fn rule_set(
     commands: &[CommandRuleToml],
     files: FileModes,
+    board: BoardModes,
     source: RuleSource,
 ) -> Result<RuleSet, RuleError> {
     Ok(RuleSet {
@@ -160,6 +165,17 @@ fn rule_set(
         files: FileOp::ALL
             .iter()
             .filter_map(|&op| files.get(op).map(|mode| FileRule { op, mode, source }))
+            .collect(),
+        board: BoardAction::ALL
+            .iter()
+            .filter_map(|&action| {
+                let mode = board.get(action)?;
+                Some(BoardRule {
+                    action,
+                    mode,
+                    source,
+                })
+            })
             .collect(),
         ..RuleSet::default()
     })

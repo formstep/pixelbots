@@ -202,6 +202,8 @@ pub struct PermissionsSection {
     pub mcp: Vec<McpRuleToml>,
     pub files: FilePerms,
     pub git: GitPerms,
+    /// What the bot may do on the board; an action left out is asked about.
+    pub board: BoardModes,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -282,6 +284,26 @@ impl FileModes {
     }
 }
 
+/// Board modes, one per action, each may be left out (`bot.toml`,
+/// policies and grants): `board = { create_card = "ask", comment = "always" }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BoardModes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub create_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<Mode>,
+}
+
+impl BoardModes {
+    pub fn get(&self, action: crate::board::BoardAction) -> Option<Mode> {
+        match action {
+            crate::board::BoardAction::CreateCard => self.create_card,
+            crate::board::BoardAction::Comment => self.comment,
+        }
+    }
+}
+
 // ---------------------------------------------------------- policies/*.toml
 
 /// `policies/<name>.toml`: factory-wide ceilings (spec §4, §8.3). A policy
@@ -298,6 +320,8 @@ pub struct PolicyToml {
     pub commands: Vec<CommandRuleToml>,
     #[serde(default)]
     pub files: FileModes,
+    #[serde(default)]
+    pub board: BoardModes,
 }
 
 // ------------------------------------------------------------- channels.toml
@@ -318,4 +342,44 @@ pub struct ChannelToml {
     pub members: Vec<Slug>,
     #[serde(default)]
     pub default_bot: Option<Slug>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bots_board_rules_name_only_the_board_actions() {
+        let bot = |permissions: &str| {
+            toml::from_str::<BotToml>(&format!(
+                "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n{permissions}"
+            ))
+        };
+        let read =
+            bot("board = { create_card = \"never\", comment = \"always\" }").expect("both actions");
+        assert_eq!(
+            read.permissions.board,
+            BoardModes {
+                create_card: Some(Mode::Never),
+                comment: Some(Mode::Always),
+            }
+        );
+        assert_eq!(
+            bot("").expect("none").permissions.board,
+            BoardModes::default(),
+            "left out: asked about"
+        );
+        for refused in [
+            "board = { move = \"always\" }",
+            "board = { assign = \"always\" }",
+            "board = { comment = \"sometimes\" }",
+            "board = { create_card = \"always\", glossary = \"always\" }",
+        ] {
+            let why = bot(refused).expect_err(refused).to_string();
+            assert!(
+                why.contains("unknown field") || why.contains("unknown variant"),
+                "{refused}: {why}"
+            );
+        }
+    }
 }
