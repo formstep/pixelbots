@@ -5,6 +5,8 @@
 mod ask;
 mod chat;
 mod chrome;
+mod log;
+mod rows;
 mod runs;
 mod sidebar;
 mod text;
@@ -13,42 +15,60 @@ use super::app::{App, Screen};
 use super::theme::Theme;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
-use ratatui::widgets::Paragraph;
+
+/// The height from which a screen's parts get blank lines around them, as
+/// on the design canvas; a shorter terminal gets every line for content.
+const ROOMY: u16 = 30;
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    let t = Theme::from_env();
-    let [header, body, footer] = Layout::vertical([
+    draw_in(frame, app, &Theme::from_env());
+}
+
+fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
+    // The TUI's own background, whatever the terminal's theme is.
+    let area = frame.area();
+    frame.buffer_mut().set_style(area, t.canvas);
+    let [header, under, body, over, footer] = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(0),
         Constraint::Length(1),
+        Constraint::Length(1),
     ])
-    .areas(frame.area());
-    frame.render_widget(Paragraph::new(chrome::header_line(app, &t)), header);
+    .areas(area);
+    chrome::header(frame, app, t, header, under);
+    chrome::footer(frame, app, t, over, footer);
     match app.screen {
-        Screen::Chat => chat::chat(frame, app, &t, body),
-        Screen::Runs => runs::runs(frame, app, &t, body),
+        Screen::Chat => chat::chat(frame, app, t, body),
+        Screen::Runs => runs::runs(frame, app, t, body),
     }
-    frame.render_widget(
-        Paragraph::new(chrome::footer_line(app, &t, footer.width)),
-        footer,
-    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::Msg;
-    use crate::tui::app::RunsTab;
+    use crate::tui::activity::tests::called;
     use crate::tui::app::tests::{delta, message, posted};
-    use forge_proto::{Ask, BotInfo, BotStatus, RunStatus, RunSummary};
+    use crate::tui::app::{Focus, Msg, RunsTab};
+    use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
+    use crate::tui::keys::tests::run;
+    use forge_proto::{
+        Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
+        StepStatus,
+    };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::style::Color;
+
+    fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| draw_in(f, app, t)).unwrap();
+        terminal.backend().buffer().clone()
+    }
 
     fn screen(app: &App, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|f| draw(f, app)).unwrap();
-        let buffer = terminal.backend().buffer();
-        buffer
+        buffer(app, &Theme::color(), width, height)
             .content()
             .chunks(usize::from(width))
             .map(|row| {
@@ -62,100 +82,321 @@ mod tests {
             .join("\n")
     }
 
+    /// The words right of the sidebar on one line, however they wrapped.
+    fn flat(text: &str) -> String {
+        let side = text
+            .lines()
+            .nth(1)
+            .and_then(|rule| rule.chars().position(|c| c == '┬'));
+        let words: Vec<&str> = text
+            .lines()
+            .map(
+                |row| match (side, row.char_indices().nth(side.unwrap_or(0))) {
+                    (Some(_), Some((at, _))) => &row[at..],
+                    _ => row,
+                },
+            )
+            .flat_map(|row| row.split(|c: char| c.is_whitespace() || "│├┬┴─━".contains(c)))
+            .filter(|w| !w.is_empty())
+            .collect();
+        words.join(" ")
+    }
+
+    fn bot(id: &str, avatar: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
+        BotInfo {
+            id: id.into(),
+            name: id.into(),
+            description: "writes and fixes the code".into(),
+            avatar: avatar.into(),
+            status,
+            run,
+        }
+    }
+
     fn app() -> App {
         let mut app = App::default();
         app.update(Msg::Connected {
             daemon: "0.1.0".into(),
             factory: "acme".into(),
         });
-        app.update(Msg::Bots(vec![BotInfo {
-            id: "developer".into(),
-            name: "Developer".into(),
-            description: String::new(),
-            avatar: ">_".into(),
-            status: BotStatus::Running,
-            run: Some(3),
+        app.update(Msg::Project(Some("shop".into())));
+        app.update(Msg::Channels(vec![ChannelInfo {
+            name: "all".into(),
+            members: Vec::new(),
+            default_bot: Some("product-owner".into()),
         }]));
+        app.update(Msg::Bots(vec![
+            bot("developer", ">_", BotStatus::Running, Some(3)),
+            bot("qa", "• •", BotStatus::Idle, None),
+        ]));
         app
     }
 
     #[test]
     fn an_ask_shows_in_place_with_its_five_answers() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::ask(
-            7,
-            "all",
-            "npx playwright test web/tests/orders.spec.ts \u{1b}[2J; rm -rf build/cache",
-            &["npx playwright test …"],
-        )]));
-        let text = screen(&app, 80, 24);
-        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(
-            flat.contains("developer wants to run a command it isn't allowed yet"),
-            "{text}"
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+        show(
+            &mut app,
+            vec![ask(
+                7,
+                "all",
+                "npx playwright test web/tests/orders.spec.ts \u{1b}[2J; rm -rf build/cache",
+                &["npx playwright test …"],
+            )],
         );
-        assert!(
-            !text.contains('\u{1b}'),
-            "escapes from a bot never reach the terminal"
-        );
-        assert!(
-            flat.contains("rm -rf build/cache"),
-            "the whole command shows:\n{text}"
-        );
-        assert!(flat.contains("reason: check the fix"), "{text}");
-        for answer in [
-            "1 once",
-            "2 this run: npx playwright test …",
-            "3 always on this Mac: npx playwright test …",
-            "4 share with the team",
-            "n deny",
-            "e edit the command first",
-        ] {
-            assert!(flat.contains(answer), "{answer} missing:\n{text}");
+        for (width, height) in [(80, 24), (90, 26), (164, 40)] {
+            let text = screen(&app, width, height);
+            let flat = flat(&text);
+            assert!(
+                flat.contains("developer wants to run a command it isn't allowed yet"),
+                "{text}"
+            );
+            assert!(
+                !text.contains('\u{1b}'),
+                "escapes from a bot never reach the terminal"
+            );
+            assert!(
+                flat.contains("rm -rf build/cache"),
+                "the whole command shows:\n{text}"
+            );
+            assert!(
+                flat.contains("in /code/shop · as you · reason: check the fix"),
+                "{text}"
+            );
+            for answer in [
+                "1 allow once",
+                "2 allow for this run · recommended",
+                "3 always allow npx playwright test … for developer, on this Mac",
+                "4 always allow, and share with the team · proposes bots/developer/bot.toml",
+                "n deny",
+                "you can edit the command first · e edit",
+            ] {
+                assert!(
+                    flat.contains(answer),
+                    "{answer} missing at {width}x{height}:\n{text}"
+                );
+            }
+            assert!(
+                text.contains("  1–4 allow   y allow for this run"),
+                "{text}"
+            );
+            assert!(
+                flat.contains("› Answer developer's request above"),
+                "{text}"
+            );
         }
-        assert!(flat.contains("1–4 allow"), "{text}");
     }
 
     #[test]
     fn a_capped_ask_offers_only_once_and_deny() {
         let mut app = app();
-        let mut capped = crate::tui::keys::asks::tests::ask(7, "all", "curl x", &["curl …"]);
+        let mut capped = ask(7, "all", "curl x", &["curl …"]);
         if let Ask::Permission(p) = &mut capped.ask {
-            p.keep =
-                forge_proto::Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
+            p.keep = Keep::OnlyOnce("a factory policy asks each time for `curl x`".into());
         }
-        app.update(Msg::Asks(vec![capped]));
-        let flat = screen(&app, 80, 24)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        show(&mut app, vec![capped]);
+        let flat = flat(&screen(&app, 80, 24));
         assert!(
             flat.contains("only once or deny: a factory policy asks each time"),
             "{flat}"
         );
-        assert!(!flat.contains("this run:"), "{flat}");
+        for kept in ["this run", "always allow", "share with the team", "1–4"] {
+            assert!(!flat.contains(kept), "{kept} isn't offered: {flat}");
+        }
     }
 
     #[test]
     fn chat_fits_80_by_24_with_header_sidebar_messages_and_footer() {
         let mut app = app();
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
         app.update(posted(1, &message(1, "all", "you", "you", "fix the build")));
         app.update(delta("On it, looking at"));
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with(" forge   chat · board · files · git · runs"),
+            rows[0].starts_with("  forge   chat  board  files  git  runs"),
             "{}",
             rows[0]
         );
-        assert!(rows[0].ends_with("acme"));
-        assert!(text.contains("▌# all"));
-        assert!(text.contains(">_  developer ● run #3"));
+        assert!(
+            rows[0].ends_with("◆ 0 waiting   acme / shop"),
+            "{}",
+            rows[0]
+        );
+        assert!(
+            rows[1].starts_with("──────────━━━━──"),
+            "the current screen is underlined: {}",
+            rows[1]
+        );
+        assert!(text.contains("  # all"), "{text}");
+        assert!(
+            text.contains("# all   messages without @ go to product-owner"),
+            "{text}"
+        );
+        assert!(text.contains("  |>_ | developer"), "{text}");
+        assert!(text.contains("        ● run #3"), "{text}");
+        assert!(text.contains("  |• •| qa"), "{text}");
         assert!(text.contains("fix the build"));
-        assert!(text.contains("developer  ● writing · run #1"));
+        assert!(text.contains("developer  ● writing · run #1"), "{text}");
         assert!(text.contains("On it, looking at▍"));
-        assert!(rows[23].starts_with(" ⏎ send · esc browse"), "{}", rows[23]);
-        assert!(rows[23].ends_with("● forged 0.1.0"));
+        assert!(
+            text.contains("› Ask for something · @ a bot · / commands"),
+            "{text}"
+        );
+        assert!(
+            rows[23].starts_with("  ⏎ send   @ ask a bot   / commands"),
+            "{}",
+            rows[23]
+        );
+        assert!(rows[23].ends_with("● forged · 1 running"), "{}", rows[23]);
+    }
+
+    #[test]
+    fn the_tui_paints_its_own_background_unless_color_is_off() {
+        let mut chat = app();
+        chat.update(posted(1, &message(1, "all", "you", "you", "fix the build")));
+        show(
+            &mut chat,
+            vec![ask(7, "all", "cargo test", &["cargo test"])],
+        );
+        let mut runs = app();
+        runs.screen = Screen::Runs;
+        runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
+        for app in [&chat, &runs] {
+            let colored = buffer(app, &Theme::color(), 120, 32);
+            assert!(
+                colored.content().iter().all(|c| c.bg != Color::Reset),
+                "no cell is left to the terminal's theme"
+            );
+            let plain = buffer(app, &Theme::plain(), 120, 32);
+            assert!(
+                plain
+                    .content()
+                    .iter()
+                    .all(|c| c.bg == Color::Reset && c.fg == Color::Reset),
+                "NO_COLOR sets no color at all"
+            );
+        }
+    }
+
+    #[test]
+    fn a_narrow_terminal_drops_the_sidebar_and_keeps_the_chat() {
+        let mut app = app();
+        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
+        let text = screen(&app, 60, 20);
+        assert!(!text.contains("channels"), "{text}");
+        assert!(text.contains("# all"), "{text}");
+        assert!(text.contains("developer"), "{text}");
+        assert!(text.contains("Done."), "{text}");
+        assert!(!text.contains("╭───╮"), "no room for avatars: {text}");
+    }
+
+    #[test]
+    fn a_short_sidebar_gives_each_bot_one_line() {
+        let mut app = app();
+        let many = (0..9)
+            .map(|n| bot(&format!("bot-{n}"), "o_o", BotStatus::Waiting, None))
+            .collect();
+        app.update(Msg::Bots(many));
+        let text = screen(&app, 120, 24);
+        assert!(text.contains("  |o_o| bot-8 ◆ asking you"), "{text}");
+        let tall = screen(&app, 120, 40);
+        assert!(tall.contains("        ◆ asking you"), "{tall}");
+    }
+
+    #[test]
+    fn a_bots_message_has_its_avatar_its_run_and_what_it_did() {
+        let mut app = app();
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
+        let mut first = message(10, "all", "developer", "bot", "I'll run the tests.");
+        first.run_id = Some("r1".into());
+        let mut second = message(30, "all", "developer", "bot", "Fixed.");
+        second.run_id = Some("r1".into());
+        app.update(posted(10, &first));
+        app.update(posted(30, &second));
+        app.update(Msg::Activity(vec![
+            called(1, 20, "r1", "run_command", "cargo test"),
+            called(2, 40, "r1", "read_file", "src/lib.rs"),
+        ]));
+        let text = screen(&app, 120, 32);
+        let rows: Vec<&str> = text.lines().collect();
+        let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
+        assert!(text.contains("╭───╮  developer"), "{text}");
+        assert!(text.contains("│>_ │  I'll run the tests."), "{text}");
+        assert!(text.contains(" · run #1"), "{text}");
+        assert!(text.contains("╰───╯  run      cargo test"), "{text}");
+        assert!(
+            at("run      cargo test") < at("Fixed.") && at("Fixed.") < at("read     src/lib.rs"),
+            "each call is under the message before it:\n{text}"
+        );
+    }
+
+    #[test]
+    fn notices_are_one_muted_line_and_a_card_isnt_repeated() {
+        let mut app = app();
+        let asked = "developer asks to run `cargo test` (reason: check the fix). It waits for \
+                     your answer: in the TUI, or `forge approval resolve 7 \
+                     once|run|mac|team|deny`.";
+        let mut notice = message(1, "all", "forge", "forge", asked);
+        notice.run_id = Some("r1".into());
+        app.update(posted(1, &notice));
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        let text = screen(&app, 120, 32);
+        assert!(!text.contains("forge approval resolve"), "{text}");
+        assert!(!text.contains("asks to run"), "the card says it: {text}");
+
+        let mut answer = message(2, "all", "forge", "forge", "You allowed `cargo test` once.");
+        answer.run_id = Some("r1".into());
+        app.update(posted(2, &answer));
+        app.update(Msg::Asks(Vec::new()));
+        app.update(Msg::Answered {
+            id: 7,
+            reply: Ok(()),
+        });
+        let text = screen(&app, 120, 32);
+        assert!(text.contains(" · you allowed `cargo test` once"), "{text}");
+        assert!(
+            !text.contains("asks to run"),
+            "one line for ask and answer:\n{text}"
+        );
+        assert!(!text.contains("is approved"), "{text}");
+    }
+
+    #[test]
+    fn a_shell_command_shows_in_a_block_with_how_it_ended() {
+        let mut app = app();
+        let ran = message(
+            1,
+            "all",
+            "you",
+            "shell",
+            "$ cargo test\nrunning 1 test\n[exit code 101]",
+        );
+        app.update(posted(1, &ran));
+        let text = screen(&app, 120, 32);
+        assert!(text.contains("· ! shell"), "{text}");
+        assert!(text.contains("  $ cargo test"), "{text}");
+        assert!(text.contains("  running 1 test"), "{text}");
+        assert!(text.contains("exit 101"), "{text}");
+        assert!(!text.contains("[exit code"), "{text}");
+    }
+
+    #[test]
+    fn a_bot_chat_says_what_the_bot_does() {
+        let mut app = app();
+        app.open("@developer");
+        app.focus = Focus::Browsing;
+        app.sidebar = 1;
+        let text = screen(&app, 120, 32);
+        assert!(
+            text.contains("developer   writes and fixes the code"),
+            "{text}"
+        );
+        assert!(
+            text.contains("› |>_ | developer"),
+            "the cursor's row is marked: {text}"
+        );
     }
 
     #[test]
@@ -165,64 +406,135 @@ mod tests {
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
         assert!(footer.ends_with("× forged down · retrying"), "{footer}");
-        assert!(footer.starts_with(" ⏎ send · esc browse"), "{footer}");
+        assert!(footer.starts_with("  ⏎ send   @ ask a bot"), "{footer}");
+    }
+
+    fn detail(run: &forge_proto::RunSummary) -> RunDetail {
+        let step = |n, kind, tool: Option<&str>, summary: &str, status| StepInfo {
+            n,
+            kind,
+            tool: tool.map(String::from),
+            status,
+            started_at_ms: 0,
+            finished_at_ms: None,
+            summary: Some(summary.into()),
+        };
+        RunDetail {
+            run: run.clone(),
+            steps: vec![
+                step(
+                    1,
+                    StepKind::ModelCall,
+                    None,
+                    "Claude Code (sonnet)",
+                    StepStatus::Finished,
+                ),
+                step(
+                    2,
+                    StepKind::ToolCall,
+                    Some("run_command"),
+                    "run_command cargo test\u{1b}[2J",
+                    StepStatus::Failed,
+                ),
+                step(
+                    3,
+                    StepKind::ToolCall,
+                    Some("read_file"),
+                    "read_file src/lib.rs",
+                    StepStatus::Finished,
+                ),
+            ],
+            config_snapshot: "a1c4e02".into(),
+            workspace: Some("/code/shop".into()),
+        }
     }
 
     #[test]
-    fn runs_screen_lists_runs_with_glyph_and_word() {
+    fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         let mut app = app();
         app.screen = Screen::Runs;
-        app.update(Msg::Runs(vec![RunSummary {
-            number: 7,
-            id: "r7".into(),
-            bot: "developer".into(),
-            channel: "all".into(),
-            status: RunStatus::Interrupted,
-            wait_reason: None,
-            authorization: "you_confirmed".into(),
-            mode: "interactive".into(),
-            created_at_ms: 0,
-            updated_at_ms: 0,
-            error: None,
-            tokens_in: 10,
-            tokens_out: 2,
-            project: None,
-        }]));
-        let text = screen(&app, 80, 24);
-        assert!(text.contains("#7    ■ interrupted  developer"), "{text}");
-        assert!(text.contains(" runs · log"), "{text}");
-        assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
+        let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
+        interrupted.tokens_in = 2_449;
+        interrupted.project = Some("shop".into());
+        let effects = app.update(Msg::Runs(vec![
+            interrupted.clone(),
+            run(6, "all", RunStatus::Completed),
+        ]));
+        assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
+        for (width, height) in [(164, 40), (90, 26)] {
+            let text = screen(&app, width, height);
+            assert!(
+                text.lines().next().unwrap().contains("◆ 1 waiting"),
+                "{text}"
+            );
+            assert!(text.contains("  runs  log"), "{text}");
+            assert!(
+                text.contains("  ━━━━"),
+                "the open tab is underlined: {text}"
+            );
+            assert!(
+                text.contains("run #7    developer       ■ interrupted"),
+                "{text}"
+            );
+            assert!(text.contains("from developer chat · shop"), "{text}");
+            assert!(
+                text.contains("run #6    developer       ✓ completed"),
+                "{text}"
+            );
+            assert!(text.contains("from #all"), "{text}");
+            assert!(text.contains("run #7 was interrupted"), "{text}");
+            assert!(text.contains("loading its steps…"), "{text}");
+        }
+        app.update(Msg::Run(Box::new(detail(&interrupted))));
+        for (width, height) in [(164, 40), (90, 26)] {
+            let text = screen(&app, width, height);
+            assert!(text.contains("developer · started "), "{text}");
+            assert!(
+                text.contains("in /code/shop · tokens: 2.4k in, 0 out"),
+                "{text}"
+            );
+            assert!(text.contains("steps, saved as they ran"), "{text}");
+            assert!(text.contains("1   model    Claude Code (sonnet)"), "{text}");
+            assert!(text.contains("2   run      cargo test · failed"), "{text}");
+            assert!(text.contains("3   read     src/lib.rs"), "{text}");
+            assert!(
+                text.contains("r resume from the last saved step · d discard"),
+                "{text}"
+            );
+            assert!(
+                !text.contains('\u{1b}'),
+                "escapes from a bot never reach the terminal"
+            );
+        }
     }
 
     #[test]
     fn a_budget_ask_shows_what_going_on_grants() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::budget_ask(
-            5, "all",
-        )]));
+        show(&mut app, vec![budget_ask(5, "all")]);
         let text = screen(&app, 90, 24);
         assert!(
-            text.contains("developer reached its tool-call budget (2 calls) · run #1"),
+            flat(&text).contains("developer reached its tool-call budget (2 calls) · run #1"),
             "{text}"
         );
-        assert!(text.contains(" y go on with 2 more tool calls"), "{text}");
-        assert!(text.contains(" n stop the run"), "{text}");
+        assert!(text.contains("y  go on with 2 more tool calls"), "{text}");
+        assert!(text.contains("n  stop the run"), "{text}");
     }
 
     #[test]
     fn a_trust_ask_says_which_file_and_what_each_key_does() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::trust_ask(
-            6,
-            forge_proto::TrustChange::Deleted,
-        )]));
+        show(
+            &mut app,
+            vec![trust_ask(6, forge_proto::TrustChange::Deleted)],
+        );
         let text = screen(&app, 90, 24);
         assert!(
-            text.contains("bots/developer/bot.toml was deleted outside Forge"),
+            flat(&text).contains("bots/developer/bot.toml was deleted outside Forge"),
             "{text}"
         );
-        assert!(text.contains(" y accept the deletion"), "{text}");
-        assert!(text.contains(" n keep it"), "{text}");
+        assert!(text.contains("y  accept the deletion"), "{text}");
+        assert!(text.contains("n  keep it"), "{text}");
     }
 
     #[test]
@@ -231,23 +543,32 @@ mod tests {
         app.screen = Screen::Runs;
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
-        let tool = forge_proto::EventRecord {
-            seq: 9,
-            factory: "acme".into(),
-            ts_ms: 0,
-            kind: "tool.called".into(),
-            subject: "run:3".into(),
-            data: serde_json::json!({ "summary": "run `cargo test`", "status": "failed" }),
+        let mut tool = called(9, 0, "r3", "run_command", "cargo test");
+        tool.subject = "run:3".into();
+        tool.data["status"] = serde_json::json!("failed");
+        let granted = forge_proto::EventRecord {
+            seq: 10,
+            kind: "run.granted".into(),
+            data: serde_json::json!({
+                "run_id": "r3",
+                "grant": r#"{"kind":"files","op":"read","mode":"always"}"#,
+            }),
+            ..tool.clone()
         };
         app.update(Msg::Log {
             search: String::new(),
-            events: vec![tool],
+            events: vec![tool, granted],
         });
         let text = screen(&app, 90, 24);
         assert!(
-            text.contains("tool.called         run:3           run `cargo test` → failed"),
+            text.contains("tool.called         run #3      run cargo test · failed"),
             "{text}"
         );
+        assert!(
+            text.contains("run.granted         run #3      may read files for the rest of the run"),
+            "{text}"
+        );
+        assert!(!text.contains('{'), "no JSON: {text}");
         app.log.typing = Some("cargo".into());
         assert!(screen(&app, 90, 24).contains("find: cargo▍"));
     }

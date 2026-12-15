@@ -103,8 +103,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::tui::app::{App, CARD_SETTLE, Effect, Msg, Request};
-    use crate::tui::keys::hints;
-    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
     use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
     use std::time::Instant;
@@ -359,6 +358,11 @@ pub(crate) mod tests {
                 "{key} keeps nothing"
             );
         }
+        assert_eq!(
+            hint_line(&app),
+            "1 allow once · n deny · e edit command · esc later",
+            "the footer offers no answer that keeps a rule"
+        );
         assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);
     }
 
@@ -379,7 +383,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
         assert_eq!(
-            hints(&app),
+            hint_line(&app),
             "y trust the change · n keep the old version · esc later"
         );
         assert!(press(&mut app, KeyCode::Char('2')).is_empty());
@@ -390,14 +394,14 @@ pub(crate) mod tests {
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
         show(&mut app, vec![trust_ask(7, TrustChange::New)]);
-        assert_eq!(hints(&app), "y trust it · n leave it out · esc later");
+        assert_eq!(hint_line(&app), "y trust it · n leave it out · esc later");
     }
 
     #[test]
     fn a_budget_ask_goes_on_or_stops() {
         let mut app = with_bots();
         show(&mut app, vec![budget_ask(5, "all")]);
-        assert_eq!(hints(&app), "y go on · n stop the run · esc later");
+        assert_eq!(hint_line(&app), "y go on · n stop the run · esc later");
         assert!(
             press(&mut app, KeyCode::Char('3')).is_empty(),
             "no rule to keep"

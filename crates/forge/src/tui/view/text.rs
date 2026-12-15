@@ -1,7 +1,9 @@
-//! Text fitted to columns: wrapping, cutting, and clock times. Nothing
-//! here knows what the text is about.
+//! Text fitted to columns: wrapping, cutting, clock times and short forms
+//! of paths and counts. Nothing here knows what the text is about.
 
-use unicode_width::UnicodeWidthStr;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// `text` in a column `width` wide, cut to leave a space after it.
 pub(super) fn cell(text: &str, width: usize) -> String {
@@ -89,6 +91,109 @@ pub(super) fn tail(text: &str, width: usize) -> String {
     out.into_iter().rev().collect()
 }
 
+/// The day `ts_ms` falls on, on this Mac's clock.
+pub(super) fn day(ts_ms: i64) -> Option<jiff::civil::Date> {
+    let at = jiff::Timestamp::from_millisecond(ts_ms).ok()?;
+    Some(at.to_zoned(jiff::tz::TimeZone::system()).date())
+}
+
+/// A day as a heading: `today`, `yesterday`, or `dec 12`.
+pub(super) fn day_label(day: jiff::civil::Date, today: jiff::civil::Date) -> String {
+    if day == today {
+        "today".into()
+    } else if today.yesterday().is_ok_and(|y| y == day) {
+        "yesterday".into()
+    } else {
+        day.strftime("%b %-d").to_string().to_lowercase()
+    }
+}
+
+/// `path` with your home folder as `~`.
+pub(super) fn tilde(path: &str, home: Option<&str>) -> String {
+    let home = home.map(|h| h.trim_end_matches('/')).unwrap_or_default();
+    match path.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// `path` with the home folder of whoever runs the TUI as `~`.
+pub(super) fn tilde_home(path: &str) -> String {
+    let home = std::env::var("HOME").ok();
+    tilde(path, home.as_deref())
+}
+
+/// A count in few digits: `96`, `2.4k`, `31k`, `1.2M`.
+pub(super) fn short_count(n: u64) -> String {
+    let (unit, size) = match n {
+        0..1_000 => return n.to_string(),
+        1_000..1_000_000 => ("k", 1_000),
+        _ => ("M", 1_000_000),
+    };
+    let (whole, tenth) = (n / size, n % size * 10 / size);
+    if whole < 10 && tenth > 0 {
+        format!("{whole}.{tenth}{unit}")
+    } else {
+        format!("{whole}{unit}")
+    }
+}
+
+/// Wrap styled text to `width` columns the way [`wrap`] does, keeping each
+/// part's style.
+pub(super) fn wrap_styled(parts: &[(&str, Style)], width: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Vec<(char, Style)>> = vec![Vec::new()];
+    let mut used = 0;
+    let mut word: Vec<(char, Style)> = Vec::new();
+    let mut flush = |word: &mut Vec<(char, Style)>, space: Option<Style>| {
+        let needed: usize = word.iter().map(|(c, _)| c.width().unwrap_or(0)).sum();
+        if used > 0 && used + 1 + needed > width {
+            lines.push(Vec::new());
+            used = 0;
+        } else if used > 0 {
+            let last = lines.last_mut().expect("there is always a line");
+            last.push((' ', space.unwrap_or_default()));
+            used += 1;
+        }
+        for (c, style) in word.drain(..) {
+            let w = c.width().unwrap_or(0);
+            if used + w > width && used > 0 {
+                lines.push(Vec::new());
+                used = 0;
+            }
+            lines
+                .last_mut()
+                .expect("there is always a line")
+                .push((c, style));
+            used += w;
+        }
+    };
+    let mut space = None;
+    for (text, style) in parts {
+        for c in text.chars() {
+            if c == ' ' {
+                flush(&mut word, space);
+                space = Some(*style);
+            } else {
+                word.push((c, *style));
+            }
+        }
+    }
+    flush(&mut word, space);
+    lines.into_iter().map(|chars| spans(&chars)).collect()
+}
+
+/// Characters with the same style in a row, as one span each.
+fn spans(chars: &[(char, Style)]) -> Line<'static> {
+    let mut out: Vec<Span<'static>> = Vec::new();
+    for chunk in chars.chunk_by(|a, b| a.1 == b.1) {
+        let text: String = chunk.iter().map(|(c, _)| c).collect();
+        out.push(Span::styled(text, chunk[0].1));
+    }
+    Line::from(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +204,52 @@ mod tests {
         assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(wrap("a\n\nb", 10), ["a", "", "b"]);
         assert_eq!(tail("hello world", 5), "world");
+    }
+
+    #[test]
+    fn styled_text_wraps_like_plain_text_and_keeps_its_styles() {
+        let bold = Style::new().add_modifier(ratatui::style::Modifier::BOLD);
+        let lines = wrap_styled(&[("always allow ", Style::new()), ("npx test", bold)], 14);
+        let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        assert_eq!(text, ["always allow", "npx test"]);
+        assert_eq!(lines[1].spans[0].style, bold);
+        let split = wrap_styled(&[("abcdefghij", bold)], 4);
+        let text: Vec<String> = split.iter().map(ToString::to_string).collect();
+        assert_eq!(text, ["abcd", "efgh", "ij"], "nothing is cut off");
+    }
+
+    #[test]
+    fn days_read_as_today_yesterday_or_a_date() {
+        let today = jiff::civil::date(2026, 12, 15);
+        assert_eq!(day_label(today, today), "today");
+        assert_eq!(
+            day_label(jiff::civil::date(2026, 12, 14), today),
+            "yesterday"
+        );
+        assert_eq!(day_label(jiff::civil::date(2026, 12, 3), today), "dec 3");
+    }
+
+    #[test]
+    fn home_is_shown_as_a_tilde_only_for_paths_inside_it() {
+        assert_eq!(
+            tilde("/Users/kim/code/shop", Some("/Users/kim")),
+            "~/code/shop"
+        );
+        assert_eq!(tilde("/Users/kim", Some("/Users/kim/")), "~");
+        assert_eq!(
+            tilde("/Users/kimberly/x", Some("/Users/kim")),
+            "/Users/kimberly/x"
+        );
+        assert_eq!(tilde("/tmp/x", None), "/tmp/x");
+        assert_eq!(tilde("/tmp/x", Some("")), "/tmp/x");
+    }
+
+    #[test]
+    fn counts_are_short() {
+        assert_eq!(short_count(96), "96");
+        assert_eq!(short_count(2_449), "2.4k");
+        assert_eq!(short_count(31_900), "31k");
+        assert_eq!(short_count(1_250_000), "1.2M");
+        assert_eq!(short_count(3_000), "3k");
     }
 }

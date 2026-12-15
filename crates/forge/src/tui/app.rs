@@ -2,12 +2,13 @@
 //! in, the state changes, and effects for the runtime to perform come out.
 //! That keeps every behavior testable without a screen or a daemon.
 
+use super::activity::Activity;
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PostPreview,
-    RunDelta, RunStatus, RunSummary,
+    RunDelta, RunDetail, RunStatus, RunSummary,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -76,6 +77,12 @@ pub enum Request {
     LoadChannels,
     LoadBots,
     LoadRuns,
+    /// Load one run with its steps, for the Runs screen's detail.
+    LoadRun(u64),
+    /// Load the project interactive runs work on, for the header.
+    LoadProject,
+    /// Load the tool calls of the log, to show under bots' messages.
+    LoadActivity,
     /// Load the permission asks waiting on you.
     LoadAsks,
     /// Answer an ask, with the command as you edited it.
@@ -115,6 +122,11 @@ pub enum Msg {
     Channels(Vec<ChannelInfo>),
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
+    Run(Box<RunDetail>),
+    /// The factory's default project, if it has one.
+    Project(Option<String>),
+    /// `tool.called` events from the log.
+    Activity(Vec<EventRecord>),
     Asks(Vec<ApprovalInfo>),
     Doctor(Vec<Check>),
     /// A page of the log for a search.
@@ -128,11 +140,11 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
-    /// forged's reply to your answer to an ask: what it did, or why it
+    /// forged's reply to your answer to an ask: that it took it, or why it
     /// refused (then the ask is yours to answer again).
     Answered {
         id: u64,
-        reply: Result<String, String>,
+        reply: Result<(), String>,
     },
 }
 
@@ -158,6 +170,8 @@ pub struct Entry {
     pub kind: Author,
     pub text: String,
     pub ts_ms: i64,
+    /// The run that wrote it, for bot replies and run notices.
+    pub run_id: Option<String>,
     /// Hidden from bots until you share it (spec §6.5).
     pub hidden: bool,
 }
@@ -197,6 +211,10 @@ pub struct App {
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
+    /// The bot that gets a channel's messages without an @mention.
+    pub routes: HashMap<String, String>,
+    /// The project interactive runs work on, for the header.
+    pub project: Option<String>,
     pub bots: Vec<BotInfo>,
     /// The open channel: a shared one, or `@bot` for a bot chat.
     pub current: String,
@@ -206,6 +224,10 @@ pub struct App {
     pub streams: Vec<Stream>,
     pub runs: Vec<RunSummary>,
     pub run_cursor: usize,
+    /// The run last loaded with its steps; shown while it's the selected one.
+    pub detail: Option<RunDetail>,
+    /// What bots did with their tools, by run.
+    pub activity: Activity,
     pub runs_tab: RunsTab,
     /// The log tab: every event, searchable.
     pub log: EventLog,
@@ -236,6 +258,8 @@ impl Default for App {
             focus: Focus::Typing,
             connection: Connection::Connecting,
             channels: vec!["all".into()],
+            routes: HashMap::new(),
+            project: None,
             bots: Vec::new(),
             current: "all".into(),
             sidebar: 0,
@@ -243,6 +267,8 @@ impl Default for App {
             streams: Vec::new(),
             runs: Vec::new(),
             run_cursor: 0,
+            detail: None,
+            activity: Activity::default(),
             runs_tab: RunsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
@@ -273,6 +299,8 @@ impl App {
                     Effect::Request(Request::LoadRuns),
                     Effect::Request(Request::LoadAsks),
                     Effect::Request(Request::LoadHistory(self.current.clone())),
+                    Effect::Request(Request::LoadProject),
+                    Effect::Request(Request::LoadActivity),
                 ]
             }
             Msg::Disconnected => {
@@ -294,11 +322,7 @@ impl App {
                 Vec::new()
             }
             Msg::Channels(list) => {
-                self.channels = list
-                    .into_iter()
-                    .map(|c| c.name)
-                    .filter(|n| !n.starts_with('@'))
-                    .collect();
+                self.take_channels(list);
                 Vec::new()
             }
             Msg::Bots(bots) => {
@@ -308,28 +332,30 @@ impl App {
             Msg::Runs(runs) => {
                 self.runs = runs;
                 self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
+                self.load_detail()
+            }
+            Msg::Run(detail) => {
+                // You may have moved on while it loaded.
+                if self
+                    .selected_run()
+                    .is_some_and(|r| r.number == detail.run.number)
+                {
+                    self.detail = Some(*detail);
+                }
+                Vec::new()
+            }
+            Msg::Project(project) => {
+                self.project = project;
+                Vec::new()
+            }
+            Msg::Activity(events) => {
+                for e in &events {
+                    self.activity.take(e);
+                }
                 Vec::new()
             }
             Msg::Asks(asks) => {
-                self.asks = asks
-                    .into_iter()
-                    // The kinds answered in place so far.
-                    .filter(|a| {
-                        matches!(
-                            a.ask,
-                            forge_proto::Ask::Permission(_)
-                                | forge_proto::Ask::Budget(_)
-                                | forge_proto::Ask::Trust(_)
-                        )
-                    })
-                    .collect();
-                let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
-                self.later.retain(|id| open.contains(id));
-                self.answering.retain(|id| open.contains(id));
-                if matches!(self.composer, Composer::AskEdit { id, .. } if !open.contains(&id)) {
-                    self.composer = Composer::default();
-                }
-                self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
+                self.take_asks(asks);
                 Vec::new()
             }
             Msg::Log { search, events } => {
@@ -350,7 +376,8 @@ impl App {
             }
             Msg::Answered { id, reply } => {
                 match reply {
-                    Ok(done) => self.note(&done),
+                    // forged posts what you answered; nothing to add.
+                    Ok(()) => {}
                     Err(why) => {
                         self.answering.remove(&id);
                         self.note(&format!("ask {id} is still open: {why}"));
@@ -408,7 +435,17 @@ impl App {
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
         self.last_seq = self.last_seq.max(e.seq);
         self.log.take(&e);
+        self.activity.take(&e);
         match e.kind.as_str() {
+            // A step of the run the Runs screen shows.
+            "tool.called" if self.screen == Screen::Runs => {
+                let shown = self.selected_run().map(|r| r.number);
+                if shown.is_some() && shown == e.data["run"].as_u64() {
+                    self.load_detail()
+                } else {
+                    Vec::new()
+                }
+            }
             "message.posted" => {
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
                     if let Some(run) = &m.run_id
@@ -437,6 +474,7 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
+            "project.linked" => vec![Effect::Request(Request::LoadProject)],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             kind if kind.starts_with("run.") => {
                 if kind != "run.queued"
@@ -480,6 +518,7 @@ impl App {
                 kind: Author::Local,
                 text: text.to_string(),
                 ts_ms: jiff::Timestamp::now().as_millisecond(),
+                run_id: None,
                 hidden: false,
             });
     }
@@ -512,6 +551,73 @@ impl App {
 
     pub fn streams_here(&self) -> impl Iterator<Item = &Stream> {
         self.streams.iter().filter(|s| s.channel == self.current)
+    }
+
+    /// The run the Runs screen is on.
+    pub fn selected_run(&self) -> Option<&RunSummary> {
+        self.runs.get(self.run_cursor)
+    }
+
+    /// Ask for the selected run's steps while the Runs screen shows them;
+    /// another run's are dropped at once, so they never show under its name.
+    pub fn load_detail(&mut self) -> Vec<Effect> {
+        let selected = self.selected_run().map(|r| r.number);
+        if self.detail.as_ref().map(|d| d.run.number) != selected {
+            self.detail = None;
+        }
+        match selected {
+            Some(n) if self.screen == Screen::Runs => vec![Effect::Request(Request::LoadRun(n))],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Runs working right now, for the footer.
+    pub fn running(&self) -> usize {
+        self.runs
+            .iter()
+            .filter(|r| r.status == RunStatus::Running)
+            .count()
+    }
+
+    /// The number of the run with this id, as in `run #152`.
+    pub fn run_number(&self, id: &str) -> Option<u64> {
+        self.runs.iter().find(|r| r.id == id).map(|r| r.number)
+    }
+
+    /// The asks waiting on you, as loaded: what you noted about asks that
+    /// are gone goes with them.
+    fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
+        self.asks = asks
+            .into_iter()
+            // The kinds answered in place so far.
+            .filter(|a| {
+                matches!(
+                    a.ask,
+                    forge_proto::Ask::Permission(_)
+                        | forge_proto::Ask::Budget(_)
+                        | forge_proto::Ask::Trust(_)
+                )
+            })
+            .collect();
+        let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
+        self.later.retain(|id| open.contains(id));
+        self.answering.retain(|id| open.contains(id));
+        if matches!(self.composer, Composer::AskEdit { id, .. } if !open.contains(&id)) {
+            self.composer = Composer::default();
+        }
+        self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
+    }
+
+    fn take_channels(&mut self, list: Vec<ChannelInfo>) {
+        self.routes = list
+            .iter()
+            .filter_map(|c| Some((c.name.clone(), c.default_bot.clone()?)))
+            .collect();
+        self.channels = list
+            .into_iter()
+            .map(|c| c.name)
+            .filter(|n| !n.starts_with('@'))
+            .collect();
     }
 
     /// What needs you: interrupted runs and permission asks (spec §17.2,
@@ -570,6 +676,7 @@ fn entry(m: MessageInfo) -> Entry {
         kind,
         text: clean(&m.text),
         ts_ms: m.ts_ms,
+        run_id: m.run_id,
         hidden,
     }
 }
@@ -631,7 +738,9 @@ pub(crate) mod tests {
                 Effect::Request(Request::LoadBots),
                 Effect::Request(Request::LoadRuns),
                 Effect::Request(Request::LoadAsks),
-                Effect::Request(Request::LoadHistory("all".into()))
+                Effect::Request(Request::LoadHistory("all".into())),
+                Effect::Request(Request::LoadProject),
+                Effect::Request(Request::LoadActivity)
             ]
         );
     }
@@ -682,6 +791,94 @@ pub(crate) mod tests {
             ]
         );
         assert!(app.streams.is_empty());
+    }
+
+    #[test]
+    fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
+        use crate::tui::keys::tests::run;
+        let detail = |r: &RunSummary| {
+            Msg::Run(Box::new(RunDetail {
+                run: r.clone(),
+                steps: Vec::new(),
+                config_snapshot: String::new(),
+                workspace: None,
+            }))
+        };
+        let (first, second) = (
+            run(2, "all", RunStatus::Running),
+            run(1, "all", RunStatus::Completed),
+        );
+        let mut app = App::default();
+        let listed = Msg::Runs(vec![first.clone(), second.clone()]);
+        assert!(app.update(listed.clone()).is_empty(), "not while in chat");
+        app.screen = Screen::Runs;
+        let load = |n| vec![Effect::Request(Request::LoadRun(n))];
+        assert_eq!(app.update(listed), load(2));
+        app.update(detail(&second));
+        assert!(app.detail.is_none(), "run #1 isn't the selected one");
+        app.update(detail(&first));
+        assert_eq!(app.detail.as_ref().map(|d| d.run.number), Some(2));
+
+        // A step of the selected run reloads it; another run's doesn't.
+        let step = |run: u64| {
+            Msg::Event(EventRecord {
+                seq: 9,
+                factory: "acme".into(),
+                ts_ms: 9,
+                kind: "tool.called".into(),
+                subject: format!("run:{run}"),
+                data: json!({ "run": run, "run_id": "r", "summary": "ls", "status": "finished" }),
+            })
+        };
+        assert_eq!(app.update(step(2)), load(2));
+        assert!(app.update(step(1)).is_empty());
+
+        app.run_cursor = 1;
+        assert_eq!(app.load_detail(), load(1));
+        assert!(
+            app.detail.is_none(),
+            "run #2's steps never show under run #1"
+        );
+    }
+
+    #[test]
+    fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
+        let mut app = App::default();
+        app.answering.insert(7);
+        app.update(Msg::Answered {
+            id: 7,
+            reply: Ok(()),
+        });
+        assert!(app.entries().is_empty(), "forged posts what you answered");
+        app.update(Msg::Answered {
+            id: 7,
+            reply: Err("it was answered already".into()),
+        });
+        assert_eq!(
+            app.entries()[0].text,
+            "ask 7 is still open: it was answered already"
+        );
+        assert!(!app.answering.contains(&7), "its card comes back");
+    }
+
+    #[test]
+    fn channels_say_which_bot_gets_messages_without_a_mention() {
+        let mut app = App::default();
+        let channel = |name: &str, default_bot: Option<&str>| ChannelInfo {
+            name: name.into(),
+            members: Vec::new(),
+            default_bot: default_bot.map(String::from),
+        };
+        app.update(Msg::Channels(vec![
+            channel("all", Some("product-owner")),
+            channel("@developer", None),
+        ]));
+        assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");
+        assert_eq!(
+            app.routes.get("all").map(String::as_str),
+            Some("product-owner")
+        );
+        assert_eq!(app.running(), 0);
     }
 
     #[test]

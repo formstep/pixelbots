@@ -6,7 +6,7 @@ pub(crate) mod asks;
 mod runs;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, RunsTab, Screen};
-use forge_proto::RunStatus;
+use forge_proto::{Ask, AskTarget, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::borrow::Cow;
 
@@ -272,43 +272,108 @@ impl App {
     }
 }
 
+/// The keys of a permission ask's card: the answers that keep a rule only
+/// if a rule can be kept, editing only for a command.
+fn permission_hints(ask: &Ask) -> Vec<Hint> {
+    let Ask::Permission(p) = ask else {
+        return Vec::new();
+    };
+    let mut keys: Vec<(&str, &str)> = if p.keepable() {
+        vec![("1–4", "allow"), ("y", "allow for this run")]
+    } else {
+        vec![("1", "allow once")]
+    };
+    keys.push(("n", "deny"));
+    if matches!(p.target, AskTarget::Command { .. }) {
+        keys.push(("e", "edit command"));
+    }
+    keys.push(("esc", "later"));
+    keys.into_iter()
+        .map(|(k, l)| (k.into(), l.into()))
+        .collect()
+}
+
+/// A key and what it does, as the footer shows them.
+pub type Hint = (Cow<'static, str>, Cow<'static, str>);
+
 /// The keys valid right now, for the footer.
-pub fn hints(app: &App) -> Cow<'static, str> {
+pub fn hints(app: &App) -> Vec<Hint> {
+    let fixed = |pairs: &[(&'static str, &'static str)]| -> Vec<Hint> {
+        pairs
+            .iter()
+            .map(|(k, l)| ((*k).into(), (*l).into()))
+            .collect()
+    };
     let mode = app.composer_mode();
     if let ComposerMode::AskEdit(_) = mode {
-        return "⏎ keep edit · esc drop edit".into();
+        return fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]);
     }
     if let Some(card) = app.card() {
         if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
-            return format!("y {yes} · n {no} · esc later").into();
+            return fixed(&[("y", yes), ("n", no), ("esc", "later")]);
         }
-        return "1–4 allow · y this run · n deny · e edit · esc later".into();
+        return permission_hints(&card.ask);
     }
-    let fixed = match (app.screen, app.focus, mode) {
-        (Screen::Chat, Focus::Typing, ComposerMode::Shell) => {
-            "⏎ run in your shell · esc browse · ^u clear"
-        }
-        (Screen::Chat, Focus::Typing, ComposerMode::Confirm) => "⏎ start · esc edit",
-        (Screen::Chat, Focus::Typing, _) => {
-            "⏎ send · esc browse · ^j/^k channel · ^c stop run · / commands"
-        }
-        (Screen::Chat, Focus::Browsing, _) => {
-            "j/k move · ⏎ open · i write · @ ask · ! shell · s share · r resume · g r runs · q quit"
-        }
+    fixed(match (app.screen, app.focus, mode) {
+        (Screen::Chat, Focus::Typing, ComposerMode::Shell) => &[
+            ("⏎", "run in your shell"),
+            ("esc", "browse"),
+            ("^u", "clear"),
+        ],
+        (Screen::Chat, Focus::Typing, ComposerMode::Confirm) => &[("⏎", "start"), ("esc", "edit")],
+        (Screen::Chat, Focus::Typing, _) => &[
+            ("⏎", "send"),
+            ("@", "ask a bot"),
+            ("/", "commands"),
+            ("!", "shell"),
+            ("^j/^k", "channel"),
+            ("^c", "stop run"),
+            ("esc", "browse"),
+        ],
+        (Screen::Chat, Focus::Browsing, _) => &[
+            ("j/k", "move"),
+            ("⏎", "open"),
+            ("i", "write"),
+            ("@", "ask a bot"),
+            ("!", "shell"),
+            ("s", "share"),
+            ("r", "resume"),
+            ("g r", "runs"),
+            ("q", "quit"),
+        ],
         (Screen::Runs, _, _) if app.runs_tab == RunsTab::Log => {
             if app.log.typing.is_some() {
-                "⏎ search · esc cancel"
+                &[("⏎", "search"), ("esc", "cancel")]
             } else if app.log.search.is_empty() {
-                "j/k move · f find · tab runs · ! shell · esc chat · q quit"
+                &[
+                    ("j/k", "move"),
+                    ("f", "find"),
+                    ("tab", "runs"),
+                    ("!", "shell"),
+                    ("esc", "chat"),
+                    ("q", "quit"),
+                ]
             } else {
-                "j/k move · f find · esc clear search · tab runs · q quit"
+                &[
+                    ("j/k", "move"),
+                    ("f", "find"),
+                    ("esc", "clear search"),
+                    ("tab", "runs"),
+                    ("q", "quit"),
+                ]
             }
         }
-        (Screen::Runs, _, _) => {
-            "j/k move · r resume · d discard · ^c stop · tab log · ! shell · esc chat · q quit"
-        }
-    };
-    fixed.into()
+        (Screen::Runs, _, _) => &[
+            ("j/k", "run"),
+            ("r", "resume"),
+            ("d", "discard"),
+            ("^c", "stop"),
+            ("tab", "log"),
+            ("!", "shell"),
+            ("esc", "chat"),
+            ("q", "quit"),
+        ],
+    })
 }
 
 #[cfg(test)]
@@ -316,6 +381,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
     use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
+
+    /// The footer's hints on one line, `key label · key label`.
+    pub(crate) fn hint_line(app: &App) -> String {
+        let pairs: Vec<String> = hints(app).iter().map(|(k, l)| format!("{k} {l}")).collect();
+        pairs.join(" · ")
+    }
 
     pub(crate) fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
         app.key(KeyEvent::new(code, KeyModifiers::NONE))

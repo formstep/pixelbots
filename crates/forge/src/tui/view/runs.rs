@@ -1,131 +1,384 @@
-//! The Runs screen (spec §10.4): its tabs, the list of runs and the log.
+//! The Runs screen (spec §10.4, mockup `Runs`): its tabs, the runs by day,
+//! and the selected run with its steps beside them, or under them where the
+//! terminal is narrow. The log tab is drawn by `log`.
 
 use super::Theme;
-use super::text::{cell, clock_seconds, tail_cut};
+use super::chrome::{hrule, tabs, vrule};
+use super::rows::{Row, paint};
+use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
+use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
-use forge_proto::{RunStatus, RunSummary};
+use forge::text::clean;
+use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use std::fmt::Write as _;
+use unicode_width::UnicodeWidthStr;
 
-/// The Runs screen: its tabs, then the open one (spec §10.4).
+/// Blank columns left and right of each pane.
+const MARGIN: u16 = 2;
+/// The list's width when the detail stands beside it.
+const LIST: u16 = 60;
+/// The columns of a run's line: `run #153`, the bot, its status.
+const NUMBER: usize = 10;
+const BOT: usize = 16;
+const STATUS: usize = 15;
+
 pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let [tabs, body] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
-    let tab = |name: &'static str, on: bool| {
-        Span::styled(format!(" {name} "), if on { t.selected } else { t.muted })
-    };
-    let mut line = vec![
-        tab("runs", app.runs_tab == RunsTab::Runs),
-        Span::styled("·", t.muted),
-        tab("log", app.runs_tab == RunsTab::Log),
-    ];
-    if app.runs_tab == RunsTab::Log {
-        match (&app.log.typing, app.log.search.as_str()) {
-            (Some(typed), _) => line.push(Span::styled(format!("   find: {typed}▍"), t.accent)),
-            (None, "") => {}
-            (None, search) => line.push(Span::styled(format!("   find: {search}"), t.muted)),
+    let pad = u16::from(area.height >= super::ROOMY);
+    let [_, head, body] = Layout::vertical([
+        Constraint::Length(pad),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    tab_row(frame, app, t, inside(head));
+    match app.runs_tab {
+        RunsTab::Log => super::log::log(frame, app, t, inside(body)),
+        RunsTab::Runs if area.width >= 110 => {
+            let [list, rule, detail] = Layout::horizontal([
+                Constraint::Length(LIST),
+                Constraint::Length(1),
+                Constraint::Min(0),
+            ])
+            .areas(area);
+            run_list(
+                frame,
+                app,
+                t,
+                Rect {
+                    y: body.y,
+                    height: body.height,
+                    ..list
+                },
+            );
+            vrule(frame, t, rule);
+            let detail = Rect {
+                y: detail.y + pad,
+                height: detail.height.saturating_sub(pad),
+                ..detail
+            };
+            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
+        }
+        RunsTab::Runs => {
+            // The list keeps what it needs, up to half; the run goes below.
+            let wanted = u16::try_from(list_rows(app, t, body.width).0.len()).unwrap_or(u16::MAX);
+            let [list, rule, detail] = Layout::vertical([
+                Constraint::Length(wanted.min(body.height / 2)),
+                Constraint::Length(1),
+                Constraint::Min(0),
+            ])
+            .areas(body);
+            run_list(frame, app, t, list);
+            hrule(frame, t, rule);
+            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
         }
     }
-    frame.render_widget(Paragraph::new(Line::from(line)), tabs);
-    match app.runs_tab {
-        RunsTab::Runs => run_list(frame, app, t, body),
-        RunsTab::Log => log(frame, app, t, body),
+}
+
+/// `area` without its side margins.
+fn inside(area: Rect) -> Rect {
+    Rect {
+        x: area.x + MARGIN.min(area.width),
+        width: area.width.saturating_sub(MARGIN * 2),
+        ..area
     }
 }
 
-/// The log tab: newest at the bottom, the selected event highlighted.
-pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let events = &app.log.events;
-    if events.is_empty() {
-        let empty = if !app.log.loaded {
-            "  Loading the log…"
-        } else if app.log.search.is_empty() {
-            "  Nothing has happened yet."
-        } else {
-            "  Nothing matches. esc shows everything."
-        };
-        frame.render_widget(Paragraph::new(Line::styled(empty, t.muted)), area);
-        return;
+/// The tabs, the current one underlined, and the log's search beside them.
+fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let current = match app.runs_tab {
+        RunsTab::Runs => 0,
+        RunsTab::Log => 1,
+    };
+    let (mut spans, (from, width)) = tabs(&["runs", "log"], current, t);
+    if app.runs_tab == RunsTab::Log {
+        match (&app.log.typing, app.log.search.as_str()) {
+            (Some(typed), _) => {
+                spans.push(Span::styled("   find: ", t.muted));
+                spans.push(Span::styled(format!("{typed}▍"), t.text));
+            }
+            (None, "") => {}
+            (None, search) => spans.push(Span::styled(format!("   find: {search}"), t.muted)),
+        }
     }
-    let height = usize::from(area.height).max(1);
-    let selected = app.log.selected().unwrap_or(events.len() - 1);
-    // The window ends at the selection, or at the newest when it fits.
-    let end = (selected + 1).max(height.min(events.len()));
-    let start = end.saturating_sub(height);
-    let width = usize::from(area.width);
-    let lines: Vec<Line<'static>> = events[start..end]
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let picked = start + i == selected;
-            let what = crate::tui::log::describe(e);
-            let room = width.saturating_sub(10 + 20 + 16);
-            Line::from(vec![
-                Span::styled(
-                    format!(" {:<9}", clock_seconds(e.ts_ms)),
-                    if picked { t.selected } else { t.muted },
-                ),
-                Span::styled(cell(&e.kind, 20), t.accent),
-                Span::styled(cell(&e.subject, 16), t.muted),
-                Span::styled(tail_cut(&what, room), t.text),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-pub(super) fn run_list(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let mut lines = vec![Line::styled(
-        format!(
-            " {:<6}{:<15}{:<17}{:<15}{}",
-            "run", "status", "bot", "where", "tokens"
-        ),
-        t.muted,
-    )];
-    if app.runs.is_empty() {
-        lines.push(Line::styled(
-            "  No runs yet. Ask a bot something in chat (g c).",
-            t.muted,
-        ));
-    }
-    for (i, r) in app.runs.iter().enumerate() {
-        lines.push(run_line(r, i == app.run_cursor, t));
-    }
-    let height = usize::from(area.height);
-    let start = (app.run_cursor + 2).saturating_sub(height);
-    frame.render_widget(
-        Paragraph::new(lines[start.min(lines.len())..].to_vec()),
+    let under = Line::from(vec![
+        Span::raw(" ".repeat(from)),
+        Span::styled("━".repeat(usize::from(width)), t.accent),
+    ]);
+    paint(
+        frame,
         area,
+        &[Row::line(Line::from(spans)), Row::line(under)],
     );
 }
 
-pub(super) fn run_line(r: &RunSummary, selected: bool, t: &Theme) -> Line<'static> {
-    let glyph = forge::glyphs::run(r.status);
-    let style = match r.status {
-        RunStatus::Running | RunStatus::Queued | RunStatus::Waiting => t.accent,
-        RunStatus::Completed => t.good,
-        RunStatus::Interrupted | RunStatus::Suspended | RunStatus::Failed => t.bad,
-        RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => t.muted,
-    };
-    let place = if r.channel.starts_with('@') {
-        r.channel.clone()
+fn run_list(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let (rows, selected) = list_rows(app, t, area.width);
+    // Keep the selected run's two lines in view.
+    let height = usize::from(area.height);
+    let start = (selected + 2).saturating_sub(height).min(rows.len());
+    paint(frame, area, &rows[start..]);
+}
+
+/// The list's rows in a pane `width` wide, and the row the selected run
+/// starts on.
+fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
+    if app.runs.is_empty() {
+        let empty = "No runs yet. Ask a bot something in chat (g c).";
+        return (vec![Row::text(MARGIN, empty, t.muted)], 0);
+    }
+    let today = day(jiff::Timestamp::now().as_millisecond());
+    let inner = usize::from(width.saturating_sub(MARGIN * 2));
+    let mut rows = Vec::new();
+    let mut selected = 0;
+    let mut shown_day = None;
+    for (i, r) in app.runs.iter().enumerate() {
+        let on = day(r.created_at_ms);
+        if shown_day != Some(on) {
+            if !rows.is_empty() {
+                rows.push(Row::blank());
+            }
+            let label = match (on, today) {
+                (Some(on), Some(today)) => day_label(on, today),
+                _ => String::new(),
+            };
+            rows.push(Row::text(MARGIN, label, t.muted));
+            shown_day = Some(on);
+        }
+        let picked = i == app.run_cursor;
+        if picked {
+            selected = rows.len();
+        }
+        for row in [
+            run_line(r, picked, t, inner),
+            Row::text(MARGIN, about(r, inner), t.muted),
+        ] {
+            rows.push(if picked {
+                row.fill(1, width.saturating_sub(2), t.selected)
+            } else {
+                row
+            });
+        }
+    }
+    (rows, selected)
+}
+
+/// `run #153  qa  ● running  11:10`, the time at the right edge.
+fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
+    let (glyph, style) = status_look(r.status, t);
+    let time = clock(r.created_at_ms);
+    let bot = if width >= NUMBER + BOT + STATUS + time.width() {
+        BOT
     } else {
-        format!("#{}", r.channel)
+        10
     };
-    let row = t.text;
     let mut spans = vec![
         Span::styled(
-            format!(" #{:<5}", r.number),
-            if selected { t.selected } else { row },
+            format!("{:<NUMBER$}", format!("run #{}", r.number)),
+            if selected { t.accent } else { t.muted },
         ),
-        Span::styled(format!("{glyph} {:<13}", r.status), style),
-        Span::styled(format!("{:<17}", r.bot), row),
-        Span::styled(format!("{place:<15}"), row),
-        Span::styled(format!("{}/{}", r.tokens_in, r.tokens_out), t.muted),
+        Span::styled(format!("{:<bot$}", tail_cut(&r.bot, bot - 1)), t.strong),
+        Span::styled(format!("{glyph} "), style),
+        Span::styled(r.status.to_string(), t.text),
     ];
-    if let Some(e) = &r.error {
-        spans.push(Span::styled(format!("  {e}"), t.bad));
+    let used: usize = spans.iter().map(Span::width).sum();
+    if used + 1 + time.width() <= width {
+        spans.push(Span::raw(" ".repeat(width - used - time.width())));
+        spans.push(Span::styled(time, t.muted));
     }
-    Line::from(spans)
+    Row::new(MARGIN, spans)
+}
+
+/// A run's second line: where it came from and what holds it up.
+fn about(r: &RunSummary, width: usize) -> String {
+    let mut parts = vec![format!("from {}", place(&r.channel))];
+    parts.extend(r.project.clone());
+    if let Some(why) = r.wait_reason {
+        parts.push(format!("waits: {why}"));
+    }
+    if let Some(error) = &r.error {
+        parts.push(clean(error).replace('\n', " "));
+    }
+    let indent = " ".repeat(NUMBER);
+    format!(
+        "{indent}{}",
+        tail_cut(&parts.join(" · "), width.saturating_sub(NUMBER))
+    )
+}
+
+fn place(channel: &str) -> String {
+    match channel.strip_prefix('@') {
+        Some(bot) => format!("{bot} chat"),
+        None => format!("#{channel}"),
+    }
+}
+
+/// A status's glyph and the color it has; the word is always beside it
+/// (spec §17.1).
+fn status_look(status: RunStatus, t: &Theme) -> (&'static str, Style) {
+    let style = match status {
+        RunStatus::Running | RunStatus::Queued => t.good,
+        RunStatus::Waiting => t.accent,
+        RunStatus::Interrupted | RunStatus::Suspended | RunStatus::Failed => t.bad,
+        RunStatus::Completed | RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => {
+            t.muted
+        }
+    };
+    (forge::glyphs::run(status), style)
+}
+
+/// The selected run: what became of it, who and when, its steps, and what
+/// you can do with it.
+fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
+    let Some(r) = app.selected_run() else {
+        return Vec::new();
+    };
+    let width = usize::from(area.width).max(10);
+    let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
+    // The loaded run is the newer word on its status.
+    let r = detail.map_or(r, |d| &d.run);
+    let mut rows = vec![Row::text(
+        0,
+        format!("run #{} {}", r.number, became(r.status)),
+        t.strong,
+    )];
+    for line in wrap(&who(r), width) {
+        rows.push(Row::text(0, line, t.muted));
+    }
+    for line in wrap(&spent(r, detail), width) {
+        rows.push(Row::text(0, line, t.muted));
+    }
+    if let Some(error) = &r.error {
+        for line in wrap(&clean(error), width) {
+            rows.push(Row::text(0, line, t.bad));
+        }
+    }
+    rows.push(Row::blank());
+    match detail {
+        None => rows.push(Row::text(0, "loading its steps…", t.muted)),
+        Some(d) if d.steps.is_empty() => rows.push(Row::text(0, "no steps yet", t.muted)),
+        Some(d) => {
+            rows.push(Row::text(0, "steps, saved as they ran", t.muted));
+            // The newest steps, if they don't all fit.
+            let hint = if r.status.is_active() || r.status == RunStatus::Interrupted {
+                2
+            } else {
+                0
+            };
+            let room = usize::from(area.height)
+                .saturating_sub(rows.len() + hint)
+                .max(1);
+            let hidden = d.steps.len().saturating_sub(room.saturating_sub(1));
+            if hidden > 0 && d.steps.len() > room {
+                rows.push(Row::text(0, format!("… {hidden} earlier steps"), t.muted));
+                rows.extend(d.steps[hidden..].iter().map(|s| step(s, t, width)));
+            } else {
+                rows.extend(d.steps.iter().map(|s| step(s, t, width)));
+            }
+        }
+    }
+    let keys: &[(&str, &str)] = match r.status {
+        RunStatus::Interrupted => &[
+            ("r", " resume from the last saved step · "),
+            ("d", " discard"),
+        ],
+        status if status.is_active() => &[("^c", " stop")],
+        _ => &[],
+    };
+    if !keys.is_empty() {
+        rows.push(Row::blank());
+        let spans = keys
+            .iter()
+            .flat_map(|(key, what)| [Span::styled(*key, t.strong), Span::styled(*what, t.muted)]);
+        rows.push(Row::new(0, spans.collect()));
+    }
+    rows
+}
+
+/// What became of a run, after `run #N`.
+fn became(status: RunStatus) -> &'static str {
+    match status {
+        RunStatus::Proposed => "is proposed",
+        RunStatus::Queued => "is queued",
+        RunStatus::Running => "is running",
+        RunStatus::Waiting => "is waiting",
+        RunStatus::Completed => "completed",
+        RunStatus::Failed => "failed",
+        RunStatus::Cancelled => "was cancelled",
+        RunStatus::Rejected => "was rejected",
+        RunStatus::Suspended => "is suspended",
+        RunStatus::Interrupted => "was interrupted",
+    }
+}
+
+/// `developer · started 23:12 from developer chat · stopped 23:41`.
+fn who(r: &RunSummary) -> String {
+    let mut line = format!(
+        "{} · started {} from {}",
+        clean(&r.bot),
+        clock(r.created_at_ms),
+        place(&r.channel)
+    );
+    let ended = match r.status {
+        RunStatus::Completed => Some("finished"),
+        RunStatus::Failed
+        | RunStatus::Cancelled
+        | RunStatus::Rejected
+        | RunStatus::Suspended
+        | RunStatus::Interrupted => Some("stopped"),
+        RunStatus::Waiting => Some("waiting since"),
+        RunStatus::Proposed | RunStatus::Queued | RunStatus::Running => None,
+    };
+    if let Some(ended) = ended {
+        let _ = write!(line, " · {ended} {}", clock(r.updated_at_ms));
+    }
+    if let Some(why) = r.wait_reason {
+        let _ = write!(line, " for: {why}");
+    }
+    line
+}
+
+/// Where the run works and what it has used.
+fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
+    let mut parts = Vec::new();
+    if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
+        parts.push(format!("in {}", tilde_home(folder)));
+    }
+    parts.push(format!(
+        "tokens: {} in, {} out",
+        short_count(r.tokens_in),
+        short_count(r.tokens_out)
+    ));
+    parts.join(" · ")
+}
+
+/// A step: its number, what kind of thing it did, and to what.
+fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
+    let summary = s.summary.as_deref().unwrap_or_default();
+    let (verb, target, style) = match s.kind {
+        StepKind::ToolCall => {
+            let (verb, target) = words(s.tool.as_deref().unwrap_or_default(), summary);
+            (verb, target, t.text)
+        }
+        StepKind::ModelCall => ("model".into(), clean(summary).replace('\n', " "), t.muted),
+    };
+    let (status, status_style) = match s.status {
+        StepStatus::Finished => ("", t.muted),
+        StepStatus::Started => (" · ● running", t.good),
+        StepStatus::Failed => (" · failed", t.bad),
+        StepStatus::Unknown => (" · outcome unknown", t.bad),
+    };
+    let room = width.saturating_sub(4 + 9 + status.width());
+    Row::new(
+        0,
+        vec![
+            Span::styled(format!("{:<4}", s.n), t.muted),
+            Span::styled(format!("{:<9}", tail_cut(&verb, 8)), t.muted),
+            Span::styled(tail_cut(&target, room), style),
+            Span::styled(status, status_style),
+        ],
+    )
 }

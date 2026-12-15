@@ -18,8 +18,12 @@ impl App {
             KeyCode::Esc => self.screen = Screen::Chat,
             KeyCode::Char('j') | KeyCode::Down => {
                 self.run_cursor = (self.run_cursor + 1).min(self.runs.len().saturating_sub(1));
+                return self.load_detail();
             }
-            KeyCode::Char('k') | KeyCode::Up => self.run_cursor = self.run_cursor.saturating_sub(1),
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.run_cursor = self.run_cursor.saturating_sub(1);
+                return self.load_detail();
+            }
             KeyCode::Char('r') => {
                 return selected
                     .map(|n| Effect::Request(Request::Resume(n)))
@@ -92,8 +96,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{Effect, Focus, Msg, Request, RunsTab, Screen};
-    use crate::tui::keys::hints;
-    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
 
     #[test]
@@ -124,7 +127,7 @@ mod tests {
             [Effect::Request(Request::LoadLog("cargo".into()))]
         );
         assert_eq!(
-            hints(&app),
+            hint_line(&app),
             "j/k move · f find · esc clear search · tab runs · q quit"
         );
         assert_eq!(

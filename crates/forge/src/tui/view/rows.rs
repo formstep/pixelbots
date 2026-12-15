@@ -1,0 +1,75 @@
+//! Lines with painted stretches behind them: how a card, a block of output
+//! or the row a list is on gets its background. A paragraph can't do it,
+//! because a background must reach past the text to the block's edge.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+
+/// One line on screen and the stretches painted behind it.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Row {
+    pub line: Line<'static>,
+    /// Column where a stretch starts, its width and its style, in order:
+    /// a later one paints over an earlier one.
+    fills: Vec<(u16, u16, Style)>,
+}
+
+impl Row {
+    pub fn blank() -> Self {
+        Self::default()
+    }
+
+    /// `spans` after `indent` blank columns.
+    pub fn new(indent: u16, spans: Vec<Span<'static>>) -> Self {
+        let mut all = vec![Span::raw(" ".repeat(usize::from(indent)))];
+        all.extend(spans);
+        Self {
+            line: Line::from(all),
+            fills: Vec::new(),
+        }
+    }
+
+    /// One span of text after `indent` blank columns.
+    /// A line as it is.
+    pub fn line(line: Line<'static>) -> Self {
+        Self {
+            line,
+            fills: Vec::new(),
+        }
+    }
+
+    pub fn text(indent: u16, text: impl Into<String>, style: Style) -> Self {
+        Self::new(indent, vec![Span::styled(text.into(), style)])
+    }
+
+    #[must_use]
+    pub fn fill(mut self, from: u16, width: u16, style: Style) -> Self {
+        self.fills.push((from, width, style));
+        self
+    }
+}
+
+/// Draw `rows` from the top of `area`; what doesn't fit isn't drawn.
+pub(super) fn paint(frame: &mut Frame<'_>, area: Rect, rows: &[Row]) {
+    for (y, row) in (area.y..area.bottom()).zip(rows) {
+        for (from, width, style) in &row.fills {
+            let x = area.x.saturating_add(*from).min(area.right());
+            let width = (*width).min(area.right() - x);
+            frame
+                .buffer_mut()
+                .set_style(Rect::new(x, y, width, 1), *style);
+        }
+        frame.render_widget(&row.line, Rect::new(area.x, y, area.width, 1));
+    }
+}
+
+/// The rows of `all` that show in `height` lines when `scroll` lines are
+/// scrolled up from the newest.
+pub(super) fn window(all: &[Row], height: usize, scroll: usize) -> &[Row] {
+    let end = all
+        .len()
+        .saturating_sub(scroll.min(all.len().saturating_sub(height)));
+    &all[end.saturating_sub(height)..end]
+}

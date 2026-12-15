@@ -3,10 +3,12 @@
 //! asks for. What the TUI shows and how keys behave live in `app`, `keys` and
 //! `view`, which don't touch the terminal or the socket.
 
+mod activity;
 mod app;
 mod composer;
 mod keys;
 mod log;
+mod notices;
 mod shell;
 mod theme;
 mod view;
@@ -417,20 +419,7 @@ async fn call(
                 .await?;
             Msg::Preview { text, preview }
         }
-        Request::LoadHistory(channel) => {
-            let messages: Vec<MessageInfo> = client
-                .call(
-                    method::CHANNEL_HISTORY,
-                    HistoryParams {
-                        factory,
-                        channel: channel.clone(),
-                        before: None,
-                        limit: 200,
-                    },
-                )
-                .await?;
-            Msg::History { channel, messages }
-        }
+        Request::LoadHistory(channel) => history(client, factory, channel).await?,
         Request::LoadChannels => Msg::Channels(
             client
                 .call(method::CHANNEL_LIST, FactoryParams { factory })
@@ -452,6 +441,9 @@ async fn call(
                 )
                 .await?,
         ),
+        Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
+        Request::LoadProject => project(client, factory).await?,
+        Request::LoadActivity => Msg::Activity(log_page(client, factory, "tool.called").await?),
         Request::LoadAsks => return load_asks(client, factory).await.map(Some),
         Request::Resolve {
             id,
@@ -480,7 +472,10 @@ async fn call(
             let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
             Msg::Doctor(checks)
         }
-        Request::LoadLog(search) => log_page(client, factory, search).await?,
+        Request::LoadLog(search) => {
+            let events = log_page(client, factory, &search).await?;
+            Msg::Log { search, events }
+        }
         Request::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
@@ -490,25 +485,49 @@ async fn call(
     }))
 }
 
+/// The newest messages of a channel.
+async fn history(
+    client: &Client,
+    factory: Option<String>,
+    channel: String,
+) -> Result<Msg, forge::ClientError> {
+    let params = HistoryParams {
+        factory,
+        channel: channel.clone(),
+        before: None,
+        limit: 200,
+    };
+    let messages: Vec<MessageInfo> = client.call(method::CHANNEL_HISTORY, params).await?;
+    Ok(Msg::History { channel, messages })
+}
+
+/// The project interactive runs work on, if the factory has one.
+async fn project(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
+    let projects: Vec<ProjectInfo> = client
+        .call(method::PROJECT_LIST, FactoryParams { factory })
+        .await?;
+    let default = projects.into_iter().find(|p| p.default);
+    Ok(Msg::Project(default.map(|p| p.id)))
+}
+
 /// The newest page of the log matching `search` (spec §10.4).
 async fn log_page(
     client: &Client,
     factory: Option<String>,
-    search: String,
-) -> Result<Msg, forge::ClientError> {
-    let events: Vec<EventRecord> = client
+    search: &str,
+) -> Result<Vec<EventRecord>, forge::ClientError> {
+    client
         .call(
             method::EVENT_QUERY,
             EventQueryParams {
                 factory,
                 after_seq: None,
                 before_seq: None,
-                text: Some(search.clone()).filter(|s| !s.trim().is_empty()),
+                text: Some(search.to_string()).filter(|s| !s.trim().is_empty()),
                 limit: 500,
             },
         )
-        .await?;
-    Ok(Msg::Log { search, events })
+        .await
 }
 
 /// Post a message; a note only if it @mentions no bot by that name.
@@ -550,9 +569,7 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
     let answered: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
     Msg::Answered {
         id,
-        reply: answered
-            .map(|a| format!("ask {} is {}", a.id, a.status))
-            .map_err(|e| e.to_string()),
+        reply: answered.map(|_taken| ()).map_err(|e| e.to_string()),
     }
 }
 

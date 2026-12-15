@@ -84,24 +84,84 @@ pub fn describe(e: &EventRecord) -> String {
     let text = match e.kind.as_str() {
         "message.posted" | "message.shared" => {
             let first = s("text").lines().next().unwrap_or_default();
-            format!("#{} {}: {first}", s("channel"), s("author"))
+            format!("{}: {first}", s("author"))
         }
-        "tool.called" => format!("{} → {}", s("summary"), s("status")),
-        "permission.decided" => format!("{} {} `{}`", s("outcome"), s("capability"), s("target")),
-        "run.granted" => format!("granted {}", s("grant")),
+        "tool.called" => {
+            let (verb, target) = super::activity::words(s("tool"), s("summary"));
+            let did = format!("{verb} {target}");
+            match s("status") {
+                "finished" => did.trim().to_string(),
+                status => format!("{} · {status}", did.trim()),
+            }
+        }
+        "permission.decided" => {
+            let outcome = match s("outcome") {
+                "allow" => "allowed",
+                "deny" => "denied",
+                "ask" => "asks you about",
+                other => other,
+            };
+            format!("{outcome} {} `{}`", s("capability"), s("target"))
+        }
+        "run.granted" => granted(s("grant")),
         "file.written" | "file.deleted" => s("path").to_string(),
-        "git.snapshot" => format!("{} before `{}`", s("git_ref"), s("command")),
+        "git.snapshot" => format!("{} saved before `{}`", s("git_ref"), s("command")),
+        "git.restored" => format!("snapshot {} put back", d["id"]),
+        "factory.trusted" if d["deleted"] == true => format!("{} is gone", s("path")),
+        "factory.trusted" => format!("{} is trusted", s("path")),
+        "channel.created" => format!("#{} was created", s("name")),
         kind if kind.starts_with("run.") => {
             let error = d["error"]
                 .as_str()
                 .map(|e| format!(": {e}"))
                 .unwrap_or_default();
-            format!("{} in {}{error}", s("bot"), place(s("channel")))
+            let waits = d["wait_reason"]
+                .as_str()
+                .map(|w| format!(" · waits: {w}"))
+                .unwrap_or_default();
+            format!("{} in {}{waits}{error}", s("bot"), place(s("channel")))
         }
-        kind if kind.starts_with("approval.") => format!("{} by {}", s("kind"), s("requested_by")),
-        _ => compact(d),
+        "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
+        kind if kind.starts_with("approval.") => {
+            format!(
+                "{}'s {} ask is {}",
+                s("requested_by"),
+                s("kind"),
+                s("status")
+            )
+        }
+        _ => plain(d),
     };
     clean(&text).replace('\n', " ")
+}
+
+/// What an event is about, as chat says it: `run #3`, `#all`, `ask 7`.
+pub fn subject(e: &EventRecord) -> String {
+    let text = match e.subject.split_once(':') {
+        Some(("run", n)) => format!("run #{n}"),
+        Some(("channel", name)) => place(name),
+        Some(("approval", id)) => format!("ask {id}"),
+        Some(("git_snapshot", id)) => format!("snapshot {id}"),
+        Some(("file", path)) => path.to_string(),
+        _ => e.subject.clone(),
+    };
+    clean(&text)
+}
+
+/// A grant kept for a run (`run.granted` carries it as JSON) in words.
+fn granted(grant: &str) -> String {
+    let g: Value = serde_json::from_str(grant).unwrap_or_default();
+    let s = |key: &str| g[key].as_str().unwrap_or_default();
+    let what = match s("kind") {
+        "files" => format!("{} files", s("op")),
+        "command" => format!("run `{}`", s("rule")),
+        _ => return format!("granted {}", plain(&g)),
+    };
+    match s("mode") {
+        "always" => format!("may {what} for the rest of the run"),
+        "never" => format!("may not {what} for the rest of the run"),
+        mode => format!("{mode}: {what} for the rest of the run"),
+    }
 }
 
 fn place(channel: &str) -> String {
@@ -112,12 +172,22 @@ fn place(channel: &str) -> String {
     }
 }
 
-/// The data itself, for kinds without words of their own.
-fn compact(d: &Value) -> String {
-    match d {
-        Value::Object(map) if map.is_empty() => String::new(),
-        Value::Null => String::new(),
+/// The data of a kind without words of its own, as `key value` pairs
+/// rather than JSON.
+fn plain(d: &Value) -> String {
+    let scalar = |v: &Value| match v {
+        Value::String(s) => s.clone(),
         other => other.to_string(),
+    };
+    match d {
+        Value::Null => String::new(),
+        Value::Object(map) => map
+            .iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| format!("{} {}", k.replace('_', " "), scalar(v)))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        other => scalar(other),
     }
 }
 
@@ -142,12 +212,12 @@ mod tests {
         let tool = json!({ "summary": "run `cargo test`", "status": "failed" });
         assert_eq!(
             describe(&event(1, "tool.called", tool)),
-            "run `cargo test` → failed"
+            "run `cargo test` · failed"
         );
         let decided = json!({ "outcome": "deny", "capability": "command", "target": "rm -rf x" });
         assert_eq!(
             describe(&event(2, "permission.decided", decided)),
-            "deny command `rm -rf x`"
+            "denied command `rm -rf x`"
         );
         let failed = json!({ "bot": "developer", "channel": "all", "error": "out of tokens" });
         assert_eq!(
@@ -155,15 +225,44 @@ mod tests {
             "developer in #all: out of tokens"
         );
         let posted = json!({ "channel": "all", "author": "you", "text": "hi\nthere" });
-        assert_eq!(
-            describe(&event(4, "message.posted", posted)),
-            "#all you: hi"
-        );
+        assert_eq!(describe(&event(4, "message.posted", posted)), "you: hi");
         let odd = json!({ "x": "\u{1b}]0;title\u{7}y" });
         let shown = describe(&event(5, "daemon.odd", odd));
         assert!(!shown.contains('\u{1b}'), "never a raw escape: {shown:?}");
         let quoted = json!({ "summary": "\u{1b}]0;title\u{7}ls", "status": "ok" });
-        assert_eq!(describe(&event(6, "tool.called", quoted)), "ls → ok");
+        assert_eq!(describe(&event(6, "tool.called", quoted)), "ls · ok");
+    }
+
+    #[test]
+    fn no_event_shows_as_json() {
+        let files =
+            json!({ "run_id": "r1", "grant": r#"{"kind":"files","op":"read","mode":"always"}"# });
+        assert_eq!(
+            describe(&event(1, "run.granted", files)),
+            "may read files for the rest of the run"
+        );
+        let command =
+            json!({ "grant": r#"{"kind":"command","rule":"cargo test","mode":"always"}"# });
+        assert_eq!(
+            describe(&event(2, "run.granted", command)),
+            "may run `cargo test` for the rest of the run"
+        );
+        let asked = json!({ "id": 2, "kind": "permission", "status": "pending", "requested_by": "developer" });
+        assert_eq!(
+            describe(&event(3, "approval.requested", asked)),
+            "developer asks: permission"
+        );
+        let answered =
+            json!({ "kind": "permission", "status": "approved", "requested_by": "developer" });
+        assert_eq!(
+            describe(&event(4, "approval.resolved", answered)),
+            "developer's permission ask is approved"
+        );
+        let odd =
+            json!({ "project": "demo", "path": "/code/demo", "nested": { "a": 1 }, "none": null });
+        let shown = describe(&event(5, "project.linked", odd));
+        assert_eq!(shown, r#"nested {"a":1} · path /code/demo · project demo"#);
+        assert_eq!(subject(&event(6, "run.queued", json!({}))), "run #1");
     }
 
     #[test]

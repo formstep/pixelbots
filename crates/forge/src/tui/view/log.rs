@@ -1,0 +1,60 @@
+//! The log tab of the Runs screen (spec §10.4): every event on a line, in
+//! words, newest at the bottom, the selected one on a highlighted row.
+
+use super::Theme;
+use super::rows::{Row, paint};
+use super::text::{cell, clock_seconds, tail_cut};
+use crate::tui::app::App;
+use crate::tui::log::{describe, subject};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::text::Span;
+
+/// The columns before what happened: the time, the event's kind, its subject.
+const TIME: usize = 10;
+const KIND: usize = 20;
+const SUBJECT: usize = 12;
+
+pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let events = &app.log.events;
+    if events.is_empty() {
+        let empty = if !app.log.loaded {
+            "Loading the log…"
+        } else if app.log.search.is_empty() {
+            "Nothing has happened yet."
+        } else {
+            "Nothing matches. esc shows everything."
+        };
+        paint(frame, area, &[Row::text(0, empty, t.muted)]);
+        return;
+    }
+    let height = usize::from(area.height).max(1);
+    let selected = app.log.selected().unwrap_or(events.len() - 1);
+    // The window ends at the selection, or at the newest when it fits.
+    let end = (selected + 1).max(height.min(events.len()));
+    let start = end.saturating_sub(height);
+    let width = usize::from(area.width);
+    // On a narrow terminal the kind's column gives way to the words.
+    let kind = if width >= 80 { KIND } else { 0 };
+    let room = width.saturating_sub(TIME + kind + SUBJECT);
+    let rows: Vec<Row> = events[start..end]
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let mut spans = vec![Span::styled(cell(&clock_seconds(e.ts_ms), TIME), t.muted)];
+            if kind > 0 {
+                spans.push(Span::styled(cell(&e.kind, kind), t.muted));
+            }
+            spans.push(Span::styled(cell(&subject(e), SUBJECT), t.muted));
+            spans.push(Span::styled(tail_cut(&describe(e), room), t.text));
+            let row = Row::new(0, spans);
+            if start + i == selected {
+                // One column wider on each side, like a list's row.
+                row.fill(0, area.width, t.selected)
+            } else {
+                row
+            }
+        })
+        .collect();
+    paint(frame, area, &rows);
+}

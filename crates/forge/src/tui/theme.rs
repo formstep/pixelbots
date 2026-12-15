@@ -1,17 +1,37 @@
-//! The TUI's few styles (spec §17.1): one text color, a muted one, one accent,
-//! green and coral for status only. `NO_COLOR` turns color off; status always
-//! has a glyph and a word as well.
+//! The TUI's few styles (spec §17.1, the design canvas in docs/design): one
+//! text color, a muted one, one accent, green and coral for status only, on
+//! the canvas's own background so it looks the same in any terminal theme.
+//! `NO_COLOR` turns color off, the background included; status always has a
+//! glyph and a word as well.
 
 use ratatui::style::{Color, Modifier, Style};
 
+const CANVAS: Color = Color::Rgb(0x10, 0x11, 0x14);
+const PANEL: Color = Color::Rgb(0x1B, 0x1D, 0x22);
+const RULE: Color = Color::Rgb(0x24, 0x27, 0x2D);
+const TEXT: Color = Color::Rgb(0xD9, 0xDB, 0xE0);
+const MUTED: Color = Color::Rgb(0x8E, 0x92, 0x9B);
+const ACCENT: Color = Color::Rgb(0xD9, 0xA5, 0x5B);
+const GREEN: Color = Color::Rgb(0x86, 0xC7, 0x9A);
+const CORAL: Color = Color::Rgb(0xE3, 0x91, 0x87);
+
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
+    /// What the whole screen is painted with before anything is drawn.
+    pub canvas: Style,
     pub text: Style,
     pub muted: Style,
     pub accent: Style,
     pub good: Style,
     pub bad: Style,
     pub strong: Style,
+    /// The thin lines between the parts of a screen.
+    pub rule: Style,
+    /// The background of a card or a block of output.
+    pub panel: Style,
+    /// A box inside a panel, back on the canvas's color.
+    pub inset: Style,
+    /// The background of the row a list is on.
     pub selected: Style,
 }
 
@@ -24,30 +44,35 @@ impl Theme {
         }
     }
 
-    fn color() -> Self {
-        let text = Color::Rgb(0xD9, 0xDB, 0xE0);
+    pub(super) fn color() -> Self {
         Self {
-            text: Style::new().fg(text),
-            muted: Style::new().fg(Color::Rgb(0x8E, 0x92, 0x9B)),
-            accent: Style::new().fg(Color::Rgb(0xD9, 0xA5, 0x5B)),
-            good: Style::new().fg(Color::Rgb(0x86, 0xC7, 0x9A)),
-            bad: Style::new().fg(Color::Rgb(0xE3, 0x91, 0x87)),
-            strong: Style::new().fg(text).add_modifier(Modifier::BOLD),
-            selected: Style::new()
-                .fg(Color::Rgb(0x10, 0x11, 0x14))
-                .bg(Color::Rgb(0xD9, 0xA5, 0x5B)),
+            canvas: Style::new().fg(TEXT).bg(CANVAS),
+            text: Style::new().fg(TEXT),
+            muted: Style::new().fg(MUTED),
+            accent: Style::new().fg(ACCENT),
+            good: Style::new().fg(GREEN),
+            bad: Style::new().fg(CORAL),
+            strong: Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
+            rule: Style::new().fg(RULE),
+            panel: Style::new().bg(PANEL),
+            inset: Style::new().bg(CANVAS),
+            selected: Style::new().bg(PANEL),
         }
     }
 
-    fn plain() -> Self {
+    pub(super) fn plain() -> Self {
         let none = Style::new();
         Self {
+            canvas: none,
             text: none,
             muted: none,
             accent: none,
             good: none,
             bad: none,
             strong: none.add_modifier(Modifier::BOLD),
+            rule: none,
+            panel: none,
+            inset: none,
             selected: none.add_modifier(Modifier::REVERSED),
         }
     }
