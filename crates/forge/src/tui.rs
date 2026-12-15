@@ -360,7 +360,7 @@ async fn stay_connected(
 /// Do what the app asked and report back as a message.
 async fn perform(request: Request, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
     let Some(client) = session.client() else {
-        let _ = tx.send(Input::App(Msg::Note("forged isn't connected yet".into())));
+        let _ = tx.send(Input::App(unsent(&request)));
         return;
     };
     let factory = session.factory();
@@ -371,6 +371,19 @@ async fn perform(request: Request, session: Arc<Session>, tx: mpsc::UnboundedSen
     };
     // The TUI may have quit meanwhile; then nobody needs the answer.
     let _ = tx.send(Input::App(reply));
+}
+
+/// What the app hears about a request that never reached forged: an
+/// answer's card comes back to be answered again.
+fn unsent(request: &Request) -> Msg {
+    let why = "forged isn't connected yet".to_string();
+    match request {
+        Request::Resolve { id, .. } => Msg::Answered {
+            id: *id,
+            reply: Err(why),
+        },
+        _ => Msg::Note(why),
+    }
 }
 
 async fn call(
@@ -564,4 +577,27 @@ async fn snapshots(client: &Client, factory: Option<String>) -> Result<Msg, forg
 
 fn changed(run: &RunSummary) -> Msg {
     Msg::Note(format!("run #{} is {}", run.number, run.status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::GrantScope;
+
+    #[test]
+    fn an_answer_that_never_left_gives_its_card_back() {
+        let answer = Request::Resolve {
+            id: 7,
+            answer: GrantScope::Run,
+            command: None,
+        };
+        assert!(matches!(
+            unsent(&answer),
+            Msg::Answered {
+                id: 7,
+                reply: Err(_)
+            }
+        ));
+        assert!(matches!(unsent(&Request::LoadAsks), Msg::Note(_)));
+    }
 }

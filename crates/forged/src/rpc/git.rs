@@ -80,7 +80,7 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
 
     let base = login_env::for_command(&*daemon.login_env().await, &[]);
     let repo = Path::new(&snap.repo);
-    let env = git::safe_env(repo, &base, false).await;
+    let env = git::safe_env(repo, &base, forge_core::permissions::Hooks::Off).await;
     let name = format!("restore-{}-{}", snap.id, daemon.now_ms());
     let before = git::restore(&Snapshot::from_store(&snap), &name, &env)
         .await

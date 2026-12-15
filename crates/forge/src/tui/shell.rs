@@ -31,7 +31,7 @@ pub fn on_your_terminal(command: &str, cwd: &Path) -> io::Result<Ran> {
     let mut out = io::stdout();
     writeln!(out, "{}$ {command}", cwd.display())?;
     out.flush()?;
-    let ran = run(command, cwd, true);
+    let ran = run(command, cwd, Stdio::inherit);
     let ending = match &ran {
         Ok(Ran {
             exit_code: Some(code),
@@ -47,16 +47,9 @@ pub fn on_your_terminal(command: &str, cwd: &Path) -> io::Result<Ran> {
     ran
 }
 
-/// Run `command` through your shell under `script`, keeping what it printed.
-/// Off `terminal`, nothing is read from or shown on yours.
-pub fn run(command: &str, cwd: &Path, terminal: bool) -> io::Result<Ran> {
-    let io = || {
-        if terminal {
-            Stdio::inherit()
-        } else {
-            Stdio::null()
-        }
-    };
+/// Run `command` through your shell under `script`, keeping what it
+/// printed; `io` is what it reads and writes besides the transcript.
+fn run(command: &str, cwd: &Path, io: fn() -> Stdio) -> io::Result<Ran> {
     let log = Transcript::new()?;
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
     let status = script(&log.path, &shell, command)
@@ -142,7 +135,7 @@ mod tests {
     use super::*;
 
     fn quietly(command: &str, cwd: &Path) -> Ran {
-        run(command, cwd, false).expect("script runs")
+        run(command, cwd, Stdio::null).expect("script runs")
     }
 
     #[test]

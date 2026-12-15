@@ -364,6 +364,14 @@ pub struct RuleSet {
     pub hooks: Vec<(Mode, RuleSource)>,
 }
 
+/// Whether a bot's git commands run the repo's hooks (`git.hooks`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hooks {
+    Run,
+    /// Hooks point at nothing: the default.
+    Off,
+}
+
 impl RuleSet {
     /// Decide a command line. A git command is checked for the forms Forge
     /// refuses (spec §8.6), then decided by its command rules and the
@@ -415,8 +423,12 @@ impl RuleSet {
     }
 
     /// Whether git hooks may run for this bot: only when `always`.
-    pub fn hooks_on(&self) -> bool {
-        combine(&self.hooks).0 == Verdict::Allow
+    pub fn hooks(&self) -> Hooks {
+        if combine(&self.hooks).0 == Verdict::Allow {
+            Hooks::Run
+        } else {
+            Hooks::Off
+        }
     }
 
     pub fn decide_file(&self, op: FileOp) -> FileDecision {
@@ -722,18 +734,18 @@ mod tests {
 
     #[test]
     fn hooks_run_only_when_always() {
-        for (mode, on) in [
-            (Mode::Always, true),
-            (Mode::Ask, false),
-            (Mode::Never, false),
+        for (mode, hooks) in [
+            (Mode::Always, Hooks::Run),
+            (Mode::Ask, Hooks::Off),
+            (Mode::Never, Hooks::Off),
         ] {
             let rules = RuleSet {
                 hooks: vec![(mode, RuleSource::Bot)],
                 ..RuleSet::default()
             };
-            assert_eq!(rules.hooks_on(), on, "{mode:?}");
+            assert_eq!(rules.hooks(), hooks, "{mode:?}");
         }
-        assert!(!RuleSet::default().hooks_on(), "off when not set");
+        assert_eq!(RuleSet::default().hooks(), Hooks::Off, "off when not set");
     }
 
     #[test]

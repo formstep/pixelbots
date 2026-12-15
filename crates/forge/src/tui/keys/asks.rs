@@ -269,6 +269,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_answer_without_a_reply_gives_its_card_back_on_reconnect_or_asks() {
+        let mut app = App::default();
+        show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
+        press(&mut app, KeyCode::Char('1'));
+        assert!(app.card().is_none());
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        assert_eq!(app.card().map(|a| a.id), Some(7), "after a reconnect");
+
+        settle(&mut app);
+        press(&mut app, KeyCode::Char('1'));
+        app.focus = crate::tui::app::Focus::Typing;
+        type_text(&mut app, "/asks");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.card().map(|a| a.id), Some(7), "after /asks");
+    }
+
+    #[test]
     fn the_next_ask_waits_to_be_seen() {
         let mut app = App::default();
         show(

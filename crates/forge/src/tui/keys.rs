@@ -193,8 +193,10 @@ impl App {
                 vec![Effect::Request(Request::LoadRuns)]
             }
             Some("asks") => {
-                // Bring back the asks you put off.
+                // Bring back the asks you put off, and any answer still
+                // without a reply (forged refuses a second answer).
                 self.later.clear();
+                self.answering.clear();
                 if self.asks.is_empty() {
                     self.note("nothing waits on you");
                 }

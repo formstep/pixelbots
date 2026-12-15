@@ -23,7 +23,7 @@ use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, PermissionAsk};
 use forge_core::budget::{Next, RunBudget};
 use forge_core::config::Bot;
-use forge_core::permissions::{Capability, DecidedBy, RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
@@ -94,7 +94,7 @@ struct Go {
     edited: bool,
     decision: permission_decisions::Decision,
     /// Whether git hooks may run for it.
-    hooks: bool,
+    hooks: Hooks,
 }
 
 /// A call checked where it would act and decided by the rules.
@@ -331,7 +331,7 @@ impl Agent {
                 ready: decided.ready.clone(),
                 edited,
                 decision,
-                hooks: rules.hooks_on(),
+                hooks: rules.hooks(),
             })))
         };
         // A `never` refuses even after an answer, and your denial of this

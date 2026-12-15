@@ -10,7 +10,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
-use forge_core::chat::{bot_chat, bot_of_chat, mentions};
+use forge_core::chat::{Visibility, bot_chat, bot_of_chat, mentions};
 use forge_core::config::Factory;
 use forge_core::run::RunStatus;
 use forge_proto::{
@@ -72,9 +72,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let new = Posted {
         channel: &p.channel,
         text: &text,
-        author_kind: "you",
-        trust: "you",
-        visibility: forge_core::chat::Visibility::All,
+        from: Origin::You,
     };
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
@@ -88,11 +86,40 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
 struct Posted<'a> {
     channel: &'a str,
     text: &'a str,
-    /// `you`, or `shell` for a command you ran.
-    author_kind: &'a str,
-    /// `you`, or `external` for what a command printed (spec §16.1).
-    trust: &'a str,
-    visibility: forge_core::chat::Visibility,
+    from: Origin,
+}
+
+/// What a message of yours is: words you wrote, or a command you ran with
+/// what it printed.
+#[derive(Clone, Copy)]
+enum Origin {
+    You,
+    /// Who sees it: bots only in a bot chat.
+    Shell(Visibility),
+}
+
+impl Origin {
+    fn author_kind(self) -> &'static str {
+        match self {
+            Self::You => "you",
+            Self::Shell(_) => "shell",
+        }
+    }
+
+    /// What a program printed is a log, whoever ran it (spec §16.1).
+    fn trust(self) -> &'static str {
+        match self {
+            Self::You => "you",
+            Self::Shell(_) => "external",
+        }
+    }
+
+    fn visibility(self) -> Visibility {
+        match self {
+            Self::You => Visibility::All,
+            Self::Shell(visibility) => visibility,
+        }
+    }
 }
 
 /// Store a message of yours and start a run for each of `targets`, with
@@ -105,8 +132,8 @@ async fn publish(
 ) -> Result<(messages::Message, Vec<forge_proto::RunSummary>), Failure> {
     let id = daemon.ids.new_uuid().to_string();
     let (channel, text) = (new.channel.to_string(), new.text.to_string());
-    let (author_kind, trust) = (new.author_kind.to_string(), new.trust.to_string());
-    let visibility = new.visibility;
+    let (author_kind, trust) = (new.from.author_kind(), new.from.trust());
+    let visibility = new.from.visibility();
     let message = host
         .write(daemon.now_ms(), move |tx| {
             messages::insert(
@@ -115,8 +142,8 @@ async fn publish(
                     id: &id,
                     channel: &channel,
                     author: "you",
-                    author_kind: &author_kind,
-                    trust: &trust,
+                    author_kind,
+                    trust,
                     text: &text,
                     run_id: None,
                     visibility,
@@ -171,16 +198,13 @@ pub async fn shell_record(
     let text = secrets.redact(&text).into_owned();
     let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
     let (visibility, targets) = match bot {
-        Some(bot) => (forge_core::chat::Visibility::All, vec![bot.to_string()]),
-        None => (forge_core::chat::Visibility::Humans, Vec::new()),
+        Some(bot) => (Visibility::All, vec![bot.to_string()]),
+        None => (Visibility::Humans, Vec::new()),
     };
     let new = Posted {
         channel: &p.channel,
         text: &text,
-        author_kind: "shell",
-        // What a program printed is a log, whoever ran it (spec §16.1).
-        trust: "external",
-        visibility,
+        from: Origin::Shell(visibility),
     };
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {

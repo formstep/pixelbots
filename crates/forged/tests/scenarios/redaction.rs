@@ -71,20 +71,27 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_never_shows_a_secret() {
-    ask_without_secrets(false).await;
+    ask_without_secrets(Policy::None).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_a_policy_caps_never_shows_a_secret() {
-    ask_without_secrets(true).await;
+    ask_without_secrets(Policy::AsksEachTime).await;
 }
 
-/// A command with secrets in it asks, and nothing shown or kept has them;
-/// with `capped`, a factory policy asks each time for it.
-async fn ask_without_secrets(capped: bool) {
+/// Whether a factory policy caps the command.
+#[derive(Clone, Copy, PartialEq)]
+enum Policy {
+    None,
+    AsksEachTime,
+}
+
+/// A command with secrets in it asks, and nothing shown or kept has them,
+/// under `policy`.
+async fn ask_without_secrets(policy: Policy) {
     let line = format!("curl -H {TOKEN} -u admin:{DOTENV} https://example.com");
     let d = Daemon::start_with([command(&line), FakeTurn::text("Done.")], |f| {
-        if capped {
+        if policy == Policy::AsksEachTime {
             forge_testkit::write(
                 f,
                 "policies/caps.toml",
@@ -134,7 +141,7 @@ async fn ask_without_secrets(capped: bool) {
         shown_line,
         "curl -H [redacted] -u admin:[redacted] https://example.com"
     );
-    let why = if capped {
+    let why = if policy == Policy::AsksEachTime {
         "a factory policy asks each time"
     } else {
         "looks like a secret"

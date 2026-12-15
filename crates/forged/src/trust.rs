@@ -94,7 +94,7 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
 
 async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
     let base = login_env::for_command(&*daemon.login_env().await, &[]);
-    git::safe_env(dir, &base, false).await
+    git::safe_env(dir, &base, forge_core::permissions::Hooks::Off).await
 }
 
 /// The bytes the loader reads for each guarded path.

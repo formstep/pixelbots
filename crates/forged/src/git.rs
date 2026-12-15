@@ -11,6 +11,7 @@
 //! under `refs/forge/snapshots/`, which bots can't change.
 
 use forge_core::git::{RefAtRisk, SnapshotKind};
+use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ const DRIVERS: &str = r"^(diff|filter|merge)\..+\.(command|textconv|clean|smudge
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
-pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: bool) -> Vec<(String, String)> {
+pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = env
         .iter()
         .filter(|(name, _)| !name.starts_with("GIT_"))
@@ -50,7 +51,7 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: bool) -> Vec<
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect();
-    if !hooks {
+    if hooks == Hooks::Off {
         config.push(("core.hooksPath".into(), "/dev/null".into()));
     }
     for key in drivers(cwd, &out).await {
@@ -408,7 +409,7 @@ mod tests {
                 "'core.fsmonitor'='x'".to_string(),
             ),
         ];
-        let safe = safe_env(&dir, &env, false).await;
+        let safe = safe_env(&dir, &env, Hooks::Off).await;
         assert!(
             safe.iter()
                 .all(|(k, _)| k != "GIT_DIR" && k != "GIT_CONFIG_PARAMETERS")
@@ -416,7 +417,7 @@ mod tests {
         assert_eq!(value(&safe, "core.fsmonitor"), Some("false"));
         assert_eq!(value(&safe, "core.hooksPath"), Some("/dev/null"));
         assert_eq!(value(&safe, "credential.helper"), Some(""));
-        let hooks_on = safe_env(&dir, &env, true).await;
+        let hooks_on = safe_env(&dir, &env, Hooks::Run).await;
         assert_eq!(value(&hooks_on, "core.hooksPath"), None);
     }
 
@@ -440,7 +441,7 @@ mod tests {
         std::fs::write(factory.join("forge.toml"), "one\r\n").unwrap();
         std::fs::write(factory.join("policies/*.toml"), "star").unwrap();
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
-        let env = safe_env(&factory, &env, false).await;
+        let env = safe_env(&factory, &env, Hooks::Off).await;
         assert_eq!(
             committed(&factory, &env, "forge.toml").await,
             Committed::Unknown,
@@ -496,7 +497,7 @@ mod tests {
             run_git(dir, &["stash", "-q"]);
         }
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
-        let env = safe_env(dir, &env, false).await;
+        let env = safe_env(dir, &env, Hooks::Off).await;
         let saved = |line: &'static str| {
             let env = env.clone();
             async move {

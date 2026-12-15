@@ -7,7 +7,7 @@ use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{CommandDecision, RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{CommandDecision, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -96,7 +96,7 @@ pub struct Context<'a> {
     pub timeout: Duration,
     pub stop: CancellationToken,
     /// Whether git hooks may run (`git.hooks = "always"`).
-    pub hooks: bool,
+    pub hooks: Hooks,
     /// Names of snapshots saved before destructive git commands start so.
     pub snapshot_prefix: String,
     /// Removed from the whole output before it's shortened (spec §16.2).
@@ -219,7 +219,7 @@ mod tests {
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
             timeout: Duration::from_secs(20),
             stop: CancellationToken::new(),
-            hooks: false,
+            hooks: Hooks::Off,
             snapshot_prefix: "t".into(),
             secrets: Redactor::default(),
         };

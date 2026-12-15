@@ -263,8 +263,10 @@ impl App {
         match msg {
             Msg::Connected { daemon, factory } => {
                 self.connection = Connection::Connected { daemon, factory };
-                // Replies cut off by a restart end with the run's events.
+                // Replies cut off by a restart end with the run's events;
+                // the asks are loaded again, unanswered ones with cards.
                 self.streams.clear();
+                self.answering.clear();
                 vec![
                     Effect::Request(Request::LoadChannels),
                     Effect::Request(Request::LoadBots),
