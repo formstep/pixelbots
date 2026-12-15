@@ -125,7 +125,7 @@ impl Following {
                 self.open.remove(&run);
             }
         } else if let Ok(run) = serde_json::from_value::<RunChanged>(e.data.clone())
-            && ended(run.status)
+            && stops_writing(run.status)
         {
             self.open.remove(&run.id);
         }
@@ -195,9 +195,10 @@ fn report_unknown(result: &PostResult, printer: &mut Printer<impl Write>) -> io:
     Ok(())
 }
 
-/// A run that won't write more while `say` waits: it's done, or it stopped
-/// with forged.
-fn ended(status: RunStatus) -> bool {
+/// A run that won't write more while `say` waits: it's over, or it stopped
+/// with forged. Not [`forge::cards::ended`], which a run that stopped with
+/// forged isn't: it goes on when forged starts.
+fn stops_writing(status: RunStatus) -> bool {
     matches!(
         status,
         RunStatus::Completed

@@ -19,19 +19,6 @@ str_enum!(
     }
 );
 
-impl Column {
-    /// As the board shows it: `in progress`.
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Backlog => "backlog",
-            Self::Ready => "ready",
-            Self::InProgress => "in progress",
-            Self::Review => "review",
-            Self::Done => "done",
-        }
-    }
-}
-
 str_enum!(
     /// How soon a card matters.
     Priority {
