@@ -27,7 +27,10 @@ chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
 model=
 stop() {
   "$forge" daemon stop >/dev/null 2>&1 || true
-  [ -z "$model" ] || kill "$model" 2>/dev/null || true
+  if [ -n "$model" ]; then
+    kill "$model" 2>/dev/null || true
+    wait "$model" 2>/dev/null || true
+  fi
   rm -rf "$work"
 }
 trap stop EXIT
