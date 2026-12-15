@@ -41,7 +41,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 |---|---|
 | **Factory** | A Git repo with bot definitions, skills, knowledge, automations, workflows, channels and templates. One daemon can serve many factories. |
 | **Project** | A product codebase the factory works on, mapped to a local repo path in daemon config (paths differ per person, so they are not in Git). |
-| **Bot** | A configured AI worker: ID, name, avatar, model, instructions, skills, knowledge, permissions, memory. |
+| **Bot** | A configured AI worker: ID, name, model, instructions, skills, knowledge, permissions, memory. |
 | **Channel** | A shared conversation. `#all` always exists. A channel may have a *default bot* that answers messages without an @mention. |
 | **Bot chat** | A one-to-one conversation with a bot. |
 | **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |

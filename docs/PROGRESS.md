@@ -450,7 +450,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `s` and `r` on a message or run in chat (now `/share`, `/resume`). `bot.toml`'s `avatar`
   is gone, as you asked: each bot gets a generated spark, an old `avatar` key is read and
   ignored, and `BotInfo` lost the field (protocol 7, which older clients refuse); a card on
-  the board shows its bot's state only while the bot works on that card (spec §5.1, §17.4).
+  the board shows its bot's state only while the bot works on that card (spec §5.1, §17.4;
+  f2b8b7b and the commit after it).
 - **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
   see [design/channels.md](design/channels.md), which also lists the decisions for what
   isn't built (inbox, tool limit per channel, rituals).

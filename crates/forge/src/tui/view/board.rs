@@ -619,6 +619,15 @@ pub(super) mod tests {
             under.trim_end().ends_with("   ✢  developer"),
             "a done card (the last column) is still while its bot works on another: {under}"
         );
+        // Its run asking you, the card says so too.
+        for bot in &mut app.bots {
+            if bot.id == "developer" {
+                bot.status = BotStatus::Waiting;
+            }
+        }
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains(" ✢◆ developer · "), "{shown}");
+        assert!(shown.contains(" ✢  developer · waits for #61"), "{shown}");
         assert!(shown.contains("nothing in review"));
         assert!(
             shown.contains("about       no description"),

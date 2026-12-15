@@ -7,7 +7,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 |---|---|---|
 | Factory | A Git folder with bot definitions, skills, knowledge, channels, automations and workflows. One daemon serves many. | `forge_core::config::Factory` |
 | Project | A codebase a factory works on, mapped to a local path on each Mac. | `local.toml` `[projects]`, `forged::local` |
-| Bot | A configured AI worker: id, name, avatar, model, instructions, skills, knowledge, permissions. | `bots/<id>/bot.toml`, `config::Bot` |
+| Bot | A configured AI worker: id, name, model, instructions, skills, knowledge, permissions. | `bots/<id>/bot.toml`, `config::Bot` |
 | Channel | A shared conversation. `#all` always exists. Defined in the factory's `channels.toml` (`/new-channel` appends one); its messages stay on your Mac. | `channels` table, `config::ChannelToml`, `channel.create` |
 | Member (of a channel) | A bot in a channel: listed in its `members`, or any bot when none are listed; a bot chat's only member is its bot. Members read the channel's messages; a bot asked there that isn't one reads only the message that asked it (spec §6.2). | `Factory::is_member`, `runs::conversation` |
 | Default bot | The bot that answers a message without an @mention in a channel: the first bot `/new-channel` lists, `default_bot` in `channels.toml`. | `Factory::default_bot_for` |
