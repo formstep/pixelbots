@@ -337,13 +337,17 @@ pub async fn restore(
     Ok(saved)
 }
 
-/// The top folder of the repo `dir` is in, as git resolves it; `None` if
-/// it isn't in one. `env` must come from [`safe_env`].
-pub async fn toplevel(dir: &Path, env: &[(String, String)]) -> Option<PathBuf> {
-    git(dir, env, &["rev-parse", "--show-toplevel"])
-        .await
-        .ok()
-        .map(PathBuf::from)
+/// The real path of the repository `dir` is in, shared by all its
+/// worktrees; `None` if it isn't in one. `env` must come from [`safe_env`].
+pub async fn common_dir(dir: &Path, env: &[(String, String)]) -> Option<PathBuf> {
+    let found = git(
+        dir,
+        env,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .await
+    .ok()?;
+    PathBuf::from(found).canonicalize().ok()
 }
 
 /// What HEAD holds at `rel`, a path relative to `dir`, a folder anywhere

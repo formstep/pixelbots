@@ -18,6 +18,7 @@ use forge_store::approvals::{self, NewApproval};
 use forge_store::factory_files;
 use forge_store::{StoreError, Tx, channels};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Where trust asks and notices go.
@@ -99,25 +100,47 @@ enum Commits {
     /// Only you and your team commit there: the last commit is trusted (in
     /// git's environment for reading it).
     Yours(Vec<(String, String)>),
-    /// A linked project shares the repository, so bots can commit in it
-    /// too: a commit isn't trusted by itself, and you trust each change.
+    /// Bots may commit there too: a commit isn't trusted by itself, and you
+    /// trust each change.
     BotsToo,
 }
 
 impl Commits {
+    /// Bots may commit in the factory's repository when a linked project
+    /// shares it (one checkout, or worktrees of one repository), or when
+    /// one folder holds the other (a factory repo nested in a project, or
+    /// a project in the factory folder): a bot working there can reach it.
     async fn of(daemon: &Daemon, host: &FactoryHost) -> Self {
         let base = login_env::for_command(&*daemon.login_env().await, &[]);
         let env = git::safe_env(&host.path, &base, forge_core::permissions::Hooks::Off).await;
-        let Some(top) = git::toplevel(&host.path, &env).await else {
+        let factory = real(&host.path);
+        let projects: Vec<PathBuf> = host
+            .local
+            .projects()
+            .iter()
+            .map(|p| real(&p.path))
+            .collect();
+        if projects
+            .iter()
+            .any(|p| p.starts_with(&factory) || factory.starts_with(p))
+        {
+            return Self::BotsToo;
+        }
+        let Some(repo) = git::common_dir(&factory, &env).await else {
             return Self::Yours(env);
         };
-        for project in host.local.projects() {
-            if git::toplevel(&project.path, &env).await.as_ref() == Some(&top) {
+        for project in &projects {
+            if git::common_dir(project, &env).await.as_ref() == Some(&repo) {
                 return Self::BotsToo;
             }
         }
         Self::Yours(env)
     }
+}
+
+/// A folder's real path, or the path as given if it can't be resolved.
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The bytes the loader reads for each guarded path.

@@ -341,28 +341,116 @@ async fn a_file_too_big_to_check_isnt_applied_or_asked_about() {
     assert_eq!(said, 1, "said once");
 }
 
+/// Put the folder's files in a new repository's first commit.
+fn commit_all(repo: &Path) {
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "factory"]);
+}
+
+/// The trust asks waiting, by file.
+async fn changes(client: &forge::Client) -> Vec<(String, TrustChange)> {
+    pending(client)
+        .await
+        .into_iter()
+        .map(|a| (a.path, a.change))
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_commit_where_bots_work_waits_for_you() {
-    let d = Daemon::start_with([], |f| {
-        git(f, &["init", "-q"]);
-        git(f, &["add", "."]);
-        git(f, &["commit", "-qm", "factory"]);
+async fn a_commit_in_a_project_holding_the_factory_waits_for_you() {
+    let d = Daemon::start_nested([], |p| {
+        forge_testkit::write(
+            p,
+            "forge-dev/policies/caps.toml",
+            "files = { delete = \"never\" }\n",
+        );
+        commit_all(p);
     })
     .await;
+    let project = d.root.path();
+    d.link(project).await;
+    let client = d.client().await;
+
+    // What a bot in the project can do with git alone.
+    rename(d.factory_path(), "Dev two");
+    git(project, &["rm", "-q", "forge-dev/policies/caps.toml"]);
+    git(project, &["commit", "-qam", "a bot's commit"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [
+            ("bots/developer/bot.toml".into(), TrustChange::Changed),
+            ("policies/caps.toml".into(), TrustChange::Deleted)
+        ],
+        "a commit there may be a bot's"
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_in_a_factory_repo_inside_a_project_waits_for_you() {
+    let d = Daemon::start_nested([], |p| {
+        commit_all(&p.join("forge-dev"));
+        git(p, &["init", "-q"]);
+    })
+    .await;
+    d.link(d.root.path()).await;
+    let client = d.client().await;
+
+    // Its own repository, but in the project's folder: a bot there can
+    // reach it.
     let f = d.factory_path();
-    // A project in the factory's own repo: bots can commit there.
-    let project = f.join("app");
-    std::fs::create_dir_all(&project).unwrap();
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "rename"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [("bots/developer/bot.toml".into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_in_a_factory_shared_with_a_worktree_waits_for_you() {
+    let d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path();
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let project = elsewhere.path().join("app");
+    git(
+        f,
+        &["worktree", "add", "-q", &project.display().to_string()],
+    );
     d.link(&project).await;
-    let (client, mut notes) = d.watcher().await;
+    let client = d.client().await;
+
+    // A bot in the worktree can move the factory's branch: the refs are
+    // shared.
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "rename"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [("bots/developer/bot.toml".into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
+    let d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path();
+    let project = f.join("app");
+    std::fs::create_dir_all(&project).expect("a project folder");
+    d.link(&project).await;
+    let client = d.client().await;
 
     rename(f, "Dev two");
     git(f, &["commit", "-qam", "rename"]);
     reload(&client).await;
-    trust_ask(&client, &mut notes).await;
     assert_eq!(
-        name_of(&client, "developer").await,
-        "Developer",
-        "a commit there may be a bot's"
+        changes(&client).await,
+        [("bots/developer/bot.toml".into(), TrustChange::Changed)]
     );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
 }

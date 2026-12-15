@@ -20,7 +20,10 @@ pub const WAIT: Duration = Duration::from_secs(30);
 
 pub struct Daemon {
     pub home: tempfile::TempDir,
-    pub factory: tempfile::TempDir,
+    /// The folder holding the factory: the factory itself, or a project
+    /// with the factory in `forge-dev/` (see [`Daemon::start_nested`]).
+    pub root: tempfile::TempDir,
+    factory: PathBuf,
     pub fake: Arc<FakeProvider>,
     socket: PathBuf,
     stop: CancellationToken,
@@ -38,13 +41,37 @@ impl Daemon {
         turns: impl IntoIterator<Item = FakeTurn>,
         setup: impl FnOnce(&Path),
     ) -> Self {
+        let root = forge_testkit::temp_factory();
+        let factory = root.path().to_path_buf();
+        setup(&factory);
+        Self::serve(turns, root, factory).await
+    }
+
+    /// A daemon serving the testkit factory in the `forge-dev/` folder of a
+    /// project, as Forge's own repository holds its factory; `setup` gets
+    /// the project's folder.
+    pub async fn start_nested(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        setup: impl FnOnce(&Path),
+    ) -> Self {
+        let root = tempfile::tempdir().expect("a project");
+        let factory = root.path().join("forge-dev");
+        forge_testkit::write_factory(&factory);
+        setup(root.path());
+        Self::serve(turns, root, factory).await
+    }
+
+    async fn serve(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        root: tempfile::TempDir,
+        factory: PathBuf,
+    ) -> Self {
         let home = tempfile::tempdir().expect("temp home");
-        let factory = forge_testkit::temp_factory();
-        setup(factory.path());
         let fake = Arc::new(FakeProvider::scripted(turns, Duration::ZERO));
         let mut d = Self {
             socket: home.path().join("forged.sock"),
             home,
+            root,
             factory,
             fake,
             stop: CancellationToken::new(),
@@ -56,7 +83,7 @@ impl Daemon {
             .call(
                 method::FACTORY_REGISTER,
                 PathParams {
-                    path: d.factory.path().display().to_string(),
+                    path: d.factory.display().to_string(),
                 },
             )
             .await
@@ -86,7 +113,7 @@ impl Daemon {
     }
 
     pub fn factory_path(&self) -> &Path {
-        self.factory.path()
+        &self.factory
     }
 
     /// Stop the daemon cleanly and wait until it has.
