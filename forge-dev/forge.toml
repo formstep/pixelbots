@@ -8,11 +8,9 @@ schema_version = 2
 minimum_forge_version = "0.1.0"
 
 [defaults]
-provider = "openrouter"
-# Name the model before registering this factory (docs/PROGRESS.md, "Needs you"),
-# e.g. an id from openrouter.ai/models. Forge never picks one you pay for.
-model = ""
-temperature = 0.2
+# Bots run in Claude Code on your subscription (ADR 0006). Without a model named
+# here, Claude Code's own default is used; e.g. "sonnet" or "opus".
+# model = "sonnet"
 
 [budgets]
 max_concurrent_runs = 3
@@ -38,6 +36,10 @@ never_paths = [
   "crates/forge-core/src/command.rs", "crates/forge-core/src/command/**",
   "crates/forged/src/platform.rs", "crates/forged/src/platform/**",
   "crates/forged/src/trust.rs", "crates/forged/src/trust/**",
+  "crates/forge-core/src/git.rs", "crates/forge-core/src/git/**",
+  "crates/forged/src/git.rs", "crates/forged/src/runner.rs",
+  "crates/forged/src/server.rs", "crates/forged/src/sessions.rs",
+  "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",
   "crates/forge-proto/**",
   # The rules the bots are reviewed against.
   "forge-dev/skills/**",

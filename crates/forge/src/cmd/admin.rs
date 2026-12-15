@@ -19,11 +19,8 @@ pub enum FactoryCommand {
         id: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        /// `openrouter`, `openai`, `deepseek`, `xai`, `ollama`, `llamacpp`, or
-        /// `fake` (no model calls).
-        #[arg(long, default_value = "openrouter")]
-        provider: String,
-        /// The model it runs, e.g. one from openrouter.ai/models.
+        /// The model its bots run in Claude Code, e.g. `sonnet`. Defaults to
+        /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
     },
@@ -39,7 +36,7 @@ pub enum FactoryCommand {
 
 #[derive(Subcommand)]
 pub enum SecretCommand {
-    /// Store a secret, e.g. `forge secret set xai`. The value is read hidden.
+    /// Store a secret. The value is read hidden.
     Set {
         name: String,
     },
@@ -104,7 +101,6 @@ pub async fn factory(
             folder,
             id,
             name,
-            provider,
             model,
         } => {
             let path = absolute(&folder)?;
@@ -115,18 +111,14 @@ pub async fn factory(
             let params = InitParams {
                 id: id.unwrap_or_else(|| base.clone()),
                 name: name.unwrap_or(base),
-                provider: provider.clone(),
                 model,
                 path: path.display().to_string(),
             };
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
-            match provider.as_str() {
-                "fake" | "ollama" | "llamacpp" => println!("next: `forge chat`"),
-                keyed => {
-                    println!("next: `forge secret set {keyed}` for its API key, then `forge chat`");
-                }
-            }
+            println!(
+                "next: `forge chat`; its bots run in Claude Code, so log in once with `claude`"
+            );
         }
         FactoryCommand::Register { folder } => {
             let path = absolute(&folder)?.display().to_string();
@@ -172,7 +164,7 @@ pub async fn factory(
 pub async fn secret(client: &Client, command: SecretCommand) -> anyhow::Result<()> {
     match command {
         SecretCommand::Set { name } => {
-            let value = rpassword::prompt_password(format!("{name} API key: "))?;
+            let value = rpassword::prompt_password(format!("{name}: "))?;
             let s: SecretInfo = client
                 .call(method::SECRET_SET, SecretSetParams { name, value })
                 .await?;

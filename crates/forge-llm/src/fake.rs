@@ -1,4 +1,4 @@
-//! A provider for tests and for trying Forge without an API key.
+//! The fake model: for tests, and for trying Forge without a model.
 
 use crate::{
     ChatMessage, ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage,
@@ -131,8 +131,9 @@ impl FakeProvider {
             .unwrap_or_default();
         let quoted: String = last.chars().take(120).collect();
         format!(
-            "Hi, I'm {who} (fake provider, no model was called). You said: \"{quoted}\". \
-             Set provider and model in forge.toml (e.g. openrouter) and its API key to talk to a model."
+            "Hi, I'm {who} (fake model, no model was called). You said: \"{quoted}\". \
+             Start forged without FORGE_CLAUDE, with Claude Code installed and logged in, to \
+             talk to Claude."
         )
     }
 }
@@ -227,8 +228,6 @@ mod tests {
                 ChatMessage::user("you: run the tests"),
             ],
             tools: Vec::new(),
-            temperature: None,
-            max_output_tokens: None,
         }
     }
 
@@ -238,7 +237,7 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let done = p.stream(req(), tx).await.unwrap();
         assert!(
-            done.text.starts_with("Hi, I'm QA (fake provider"),
+            done.text.starts_with("Hi, I'm QA (fake model"),
             "{}",
             done.text
         );

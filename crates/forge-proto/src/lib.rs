@@ -7,6 +7,7 @@ mod board;
 mod methods;
 pub mod paths;
 mod status;
+mod tools;
 mod wire;
 
 pub use board::{
@@ -30,13 +31,16 @@ pub use status::{
     FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust,
     TrustChange, Visibility, WaitReason,
 };
+pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 3;
-/// The oldest protocol this build still speaks. 3: a permission ask is a
-/// command or a file action, and keeps rules or says why it can't.
-pub const MIN_PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
+/// The oldest protocol this build still speaks.
+///
+/// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
+/// or a planned run names a model, no provider.
+pub const MIN_PROTOCOL_VERSION: u32 = 4;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {
@@ -56,4 +60,7 @@ pub mod code {
     pub const HELLO_REQUIRED: i64 = 5;
     /// The daemon is shutting down and not admitting new work.
     pub const SHUTTING_DOWN: i64 = 6;
+    /// Not allowed on this connection: a bot's session calls tools and
+    /// nothing else, and only a bot's session calls tools.
+    pub const FORBIDDEN: i64 = 7;
 }

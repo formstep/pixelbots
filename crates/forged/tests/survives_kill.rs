@@ -1,6 +1,7 @@
 //! M0's "usable when" (spec §19), with the real binary and the real client:
 //! two clients stream the same reply; `kill -9` mid-reply leaves the run
-//! interrupted with its step unknown; resuming completes it.
+//! interrupted with its step unknown; resuming completes it. And a bot's
+//! session never outlives a killed daemon.
 
 use forge::Client;
 use forge_proto::{
@@ -23,8 +24,15 @@ struct Forged {
 
 impl Forged {
     async fn start(home: &Path) -> Self {
+        Self::start_with(home, &[]).await
+    }
+
+    /// Start forged with these variables set too.
+    async fn start_with(home: &Path, vars: &[(&str, &str)]) -> Self {
         let child = Command::new(env!("CARGO_BIN_EXE_forged"))
+            .envs(vars.iter().copied())
             .env("FORGE_HOME", home)
+            .env("FORGE_CLAUDE", env!("CARGO_BIN_EXE_forge-fake-claude"))
             .env("FORGE_FAKE_DELAY_MS", "60")
             .env("FORGE_LOG", "warn")
             .stdout(Stdio::null())
@@ -230,4 +238,87 @@ async fn clients_must_say_hello_and_speak_a_known_protocol() {
 
     let garbage = ask("not json\n").await;
     assert_eq!(garbage["error"]["code"], forge_proto::code::PARSE_ERROR);
+}
+
+/// While a bot's session waits on a call you're asked about, `kill -9`
+/// forged: the session's bridge sees forged gone and takes the session down
+/// with it, so no `claude` is left waiting on a call nobody will answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_dies_with_a_killed_daemon() {
+    use forge_llm::{FakeProvider, FakeTurn};
+    let home = tempfile::tempdir().unwrap();
+    let factory = forge_testkit::temp_factory();
+    let model = home.path().join("model.sock");
+    let fake = std::sync::Arc::new(FakeProvider::scripted(
+        [FakeTurn::call(
+            "",
+            "run_command",
+            &serde_json::json!({ "command": "echo hi" }),
+        )],
+        Duration::ZERO,
+    ));
+    let listener = tokio::net::UnixListener::bind(&model).expect("the model's socket");
+    tokio::spawn(forge_llm::serve(fake, listener));
+    let socket = model.display().to_string();
+    let forged = Forged::start_with(home.path(), &[("FORGE_FAKE_MODEL", &socket)]).await;
+    let mut you = forged.client().await;
+    let _: serde_json::Value = you
+        .call(
+            method::FACTORY_REGISTER,
+            PathParams {
+                path: factory.path().display().to_string(),
+            },
+        )
+        .await
+        .expect("register");
+    let project = tempfile::tempdir().unwrap();
+    let _: serde_json::Value = you
+        .call(
+            method::PROJECT_LINK,
+            forge_proto::ProjectLinkParams {
+                factory: None,
+                project: "app".into(),
+                path: project.path().display().to_string(),
+            },
+        )
+        .await
+        .expect("link a project");
+    let mut notes = subscribe(&mut you).await;
+    let posted: PostResult = you
+        .call(
+            method::CHANNEL_POST,
+            PostParams {
+                factory: None,
+                channel: "all".into(),
+                text: "@developer say hi".into(),
+            },
+        )
+        .await
+        .expect("post");
+    event(&mut notes, "approval.requested").await;
+    let run = run_detail(&you, posted.runs[0].number).await.run.id;
+    let pid = std::fs::read_to_string(
+        home.path()
+            .join("sessions")
+            .join(run)
+            .join("fake-claude.pid"),
+    )
+    .expect("the session's pid");
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    assert!(alive(), "the session waits on its call");
+
+    forged.kill();
+    timeout(WAIT, async {
+        while alive() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the session ends with forged");
 }

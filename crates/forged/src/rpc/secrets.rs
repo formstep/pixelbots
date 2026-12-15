@@ -1,4 +1,4 @@
-//! `secret.*`: store and remove API keys. Values come in, never go out.
+//! `secret.*`: store and remove secrets. Values come in, never go out.
 
 use super::Failure;
 use crate::daemon::Daemon;
@@ -17,18 +17,10 @@ pub fn set(daemon: &Daemon, p: SecretSetParams) -> Result<SecretInfo, Failure> {
 }
 
 /// Which known secrets are present, and where from. Never the values.
-pub fn list(daemon: &Daemon) -> Vec<SecretInfo> {
-    crate::providers::keyed()
-        .iter()
-        .map(|name| {
-            let found = secrets::get(&daemon.cfg.data_dir, name);
-            SecretInfo {
-                name: (*name).to_string(),
-                present: found.is_some(),
-                source: found.map(|(_, s)| s.as_str().to_string()),
-            }
-        })
-        .collect()
+/// None is known by name yet: bots run on your Claude subscription, which
+/// Claude Code keeps (ADR 0006); MCP servers' credentials come in M3.
+pub fn list(_daemon: &Daemon) -> Vec<SecretInfo> {
+    Vec::new()
 }
 
 pub fn delete(daemon: &Daemon, p: SecretNameParams) -> Result<SecretInfo, Failure> {

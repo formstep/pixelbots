@@ -74,6 +74,7 @@ impl Client {
                 HelloParams {
                     client: concat!("forge ", env!("CARGO_PKG_VERSION")).into(),
                     protocol: PROTOCOL_VERSION,
+                    session: None,
                 },
             )
             .await?;

@@ -5,6 +5,7 @@
 //! socket that only your user can open.
 
 mod asks;
+pub mod bridge;
 mod context;
 mod daemon;
 mod git;
@@ -12,12 +13,12 @@ mod host;
 mod local;
 mod permits;
 mod platform;
-mod providers;
 mod redaction;
 mod rpc;
 mod runner;
 mod runs;
 mod server;
+mod sessions;
 mod starter;
 mod tools;
 mod trust;

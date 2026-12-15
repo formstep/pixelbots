@@ -44,7 +44,7 @@ pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary,
     let written = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || {
-            starter::write(&path, &p.id, &p.name, &p.provider, p.model.as_deref())
+            starter::write(&path, &p.id, &p.name, p.model.as_deref())
         })
         .await
         .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?

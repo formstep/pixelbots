@@ -3,7 +3,7 @@
 
 use crate::harness::{
     Daemon, bot_toml, event, events, last_results, next_ask, next_ask_of, permission, post, reload,
-    resolve, run_answering, run_detail,
+    resolve, resume_note, run_answering, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -19,6 +19,13 @@ fn command(line: &str) -> FakeTurn {
         "run_command",
         &json!({ "command": line, "reason": "to check" }),
     )
+}
+
+/// The line of a resume note for the command `line`, which a stopped
+/// session asked about: what became of it.
+fn ran(line: &str, result: &str) -> String {
+    let call = json!({ "command": line, "reason": "to check" });
+    format!("- `run_command` {call}:\n{result}")
 }
 
 const DENIED: &str =
@@ -342,7 +349,7 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
         .await
         .unwrap();
     event(&mut notes, "run.completed", "run:1").await;
-    assert_eq!(last_results(&d), ["$ echo later\nlater\n[exit code 0]"]);
+    assert!(resume_note(&d).ends_with(&ran("echo later", "$ echo later\nlater\n[exit code 0]")));
 
     post(&client, "all", "@developer two").await;
     let second = next_ask(&mut notes).await;
@@ -408,7 +415,7 @@ async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
     d.restart().await;
     let (client, mut notes) = d.watcher_after(0).await;
     event(&mut notes, "run.completed", "run:1").await;
-    assert_eq!(last_results(&d), ["$ echo later\nlater\n[exit code 0]"]);
+    assert!(resume_note(&d).ends_with(&ran("echo later", "$ echo later\nlater\n[exit code 0]")));
     let ran = events(&client)
         .await
         .into_iter()
@@ -501,10 +508,10 @@ async fn an_ask_closed_without_an_answer_runs_nothing() {
     d.restart().await;
     let (client, mut notes) = d.watcher_after(0).await;
     event(&mut notes, "run.completed", "run:1").await;
-    assert_eq!(
-        last_results(&d),
-        ["This ask was closed without an answer; nothing was run."]
-    );
+    assert!(resume_note(&d).ends_with(&ran(
+        "echo never",
+        "This ask was closed without an answer; nothing was run."
+    )));
     let ran = events(&client)
         .await
         .into_iter()

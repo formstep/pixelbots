@@ -1,22 +1,24 @@
 //! What a bot sees (spec §5.2): its instructions, then the channel's recent
-//! conversation. A run starts from these seed messages and adds its own
-//! turns and tool results. Skills, knowledge and memories join in M2.
+//! conversation. A run's journal starts from these seed messages; its
+//! session gets the first as its system prompt and the rest as its first
+//! message. Skills, knowledge and memories join in M2.
 
 use forge_core::config::{Bot, Factory};
-use forge_llm::{ChatMessage, ChatRequest, ToolSpec};
+use forge_llm::ChatMessage;
 use forge_store::messages::Message;
 use std::fmt::Write as _;
 
 /// How many recent messages of the channel a turn includes.
 pub const HISTORY_LIMIT: u32 = 30;
 
-/// The provider name for a bot: its own setting, else the factory default.
-pub fn provider_name<'f>(factory: &'f Factory, bot: &'f Bot) -> &'f str {
+/// The model a bot runs: its own, else the factory's; `None` is Claude
+/// Code's default.
+pub fn model(factory: &Factory, bot: &Bot) -> Option<String> {
     bot.config
         .model
-        .provider
-        .as_deref()
-        .unwrap_or(&factory.forge.defaults.provider)
+        .model
+        .clone()
+        .or_else(|| factory.forge.defaults.model.clone())
 }
 
 /// The messages a run of `bot` in a channel starts from. `project` is the
@@ -44,27 +46,6 @@ pub fn seed(
             }),
     );
     messages
-}
-
-/// The request for the next model turn of a run.
-pub fn request(
-    factory: &Factory,
-    bot: &Bot,
-    messages: Vec<ChatMessage>,
-    tools: Vec<ToolSpec>,
-) -> ChatRequest {
-    let model = &bot.config.model;
-    let defaults = &factory.forge.defaults;
-    ChatRequest {
-        model: model
-            .model
-            .clone()
-            .unwrap_or_else(|| defaults.model.clone()),
-        messages,
-        tools,
-        temperature: Some(model.temperature.unwrap_or(defaults.temperature)),
-        max_output_tokens: None,
-    }
 }
 
 fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String {
@@ -123,24 +104,14 @@ mod tests {
             message("developer", "bot", "on it"),
             message("forge", "forge", "run #1 was interrupted"),
         ];
-        let req = request(
-            &factory,
-            bot,
-            seed(&factory, bot, &history, None),
-            Vec::new(),
-        );
-        let roles: Vec<Role> = req.messages.iter().map(|m| m.role).collect();
+        let messages = seed(&factory, bot, &history, None);
+        let roles: Vec<Role> = messages.iter().map(|m| m.role).collect();
         assert_eq!(roles, [Role::System, Role::User, Role::Assistant]);
-        assert_eq!(req.messages[1].content, "you: fix the build");
-        assert!(
-            req.messages[0]
-                .content
-                .starts_with("You are Developer, a bot")
-        );
-        assert!(req.messages[0].content.ends_with("Write and fix code."));
-        assert_eq!(req.model, "fake");
-        assert_eq!(provider_name(&factory, bot), "fake");
-        assert!(!req.messages[0].content.contains("project"));
+        assert_eq!(messages[1].content, "you: fix the build");
+        assert!(messages[0].content.starts_with("You are Developer, a bot"));
+        assert!(messages[0].content.ends_with("Write and fix code."));
+        assert_eq!(model(&factory, bot).as_deref(), Some("fake"));
+        assert!(!messages[0].content.contains("project"));
 
         let seeded = seed(&factory, bot, &history, Some("shop"));
         assert!(

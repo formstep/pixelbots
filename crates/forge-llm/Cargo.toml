@@ -1,6 +1,6 @@
 [package]
 name = "forge-llm"
-description = "Model providers for Forge: the provider trait, an OpenAI-compatible adapter (OpenRouter and others) and a fake provider."
+description = "The model side of Forge's tests: chat types and the fake model a fake `claude` runs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,10 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-reqwest = { workspace = true, features = ["rustls-tls", "json", "http2"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["sync", "time", "rt", "net", "io-util"] }
 tracing.workspace = true
 
 [dev-dependencies]

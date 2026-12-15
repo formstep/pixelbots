@@ -65,6 +65,9 @@ pub async fn serve(daemon: Arc<Daemon>, listener: UnixListener) {
 struct Connection {
     daemon: Arc<Daemon>,
     hello: bool,
+    /// A bot's session: its token. Such a connection calls `tool.*` and
+    /// nothing else.
+    session: Option<String>,
     /// Subscriptions; aborted when the connection ends.
     subscriptions: JoinSet<()>,
 }
@@ -74,6 +77,7 @@ impl Connection {
         Self {
             daemon,
             hello: false,
+            session: None,
             subscriptions: JoinSet::new(),
         }
     }
@@ -123,6 +127,27 @@ impl Connection {
                 code::HELLO_REQUIRED,
                 "say session.hello first",
             )),
+            method::TOOL_LIST | method::TOOL_CALL => {
+                let Some(token) = self.session.clone() else {
+                    let only = "only a bot's session calls tools";
+                    send(
+                        out,
+                        &respond(req.id, Err(RpcError::new(code::FORBIDDEN, only))),
+                    );
+                    return;
+                };
+                let daemon = Arc::clone(&self.daemon);
+                let out = out.clone();
+                tokio::spawn(async move {
+                    let result = tools(&daemon, &token, &req.method, req.params).await;
+                    send(&out, &respond(req.id, result.map_err(Failure::into_rpc)));
+                });
+                return;
+            }
+            _ if self.session.is_some() => Err(RpcError::new(
+                code::FORBIDDEN,
+                "a bot's session calls its tools and nothing else",
+            )),
             method::SUBSCRIBE => match self.subscribe(&req, out).await {
                 // The subscription sent its own reply before its first event.
                 Ok(()) => return,
@@ -159,6 +184,26 @@ impl Connection {
                 ),
             ));
         }
+        if let Some(token) = &params.session {
+            if self.hello {
+                return Err(RpcError::new(
+                    code::FORBIDDEN,
+                    "a session says hello once, before anything else",
+                ));
+            }
+            if self.daemon.sessions.get(token).is_none() {
+                return Err(RpcError::new(
+                    code::FORBIDDEN,
+                    "that isn't a session forged is running",
+                ));
+            }
+        } else if self.session.is_some() {
+            return Err(RpcError::new(
+                code::FORBIDDEN,
+                "a session says hello once, before anything else",
+            ));
+        }
+        self.session.clone_from(&params.session);
         self.hello = true;
         tracing::debug!(client = %params.client, "client connected");
         Ok(serde_json::to_value(HelloResult {
@@ -267,6 +312,23 @@ async fn next_delta(deltas: &mut Option<broadcast::Receiver<RunDelta>>) -> Optio
 }
 
 /// Queue a line for the client; false once the client has gone.
+/// A session's `tool.*` request.
+async fn tools(
+    daemon: &Daemon,
+    token: &str,
+    name: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, Failure> {
+    let value = |v: Result<_, serde_json::Error>| {
+        v.map_err(|e| Failure::new(code::INTERNAL, e.to_string()))
+    };
+    if name == method::TOOL_LIST {
+        return value(serde_json::to_value(rpc::tools::list(daemon, token).await?));
+    }
+    let call = rpc::tools::call(daemon, token, rpc::params(params)?).await?;
+    value(serde_json::to_value(call))
+}
+
 fn send(out: &mpsc::UnboundedSender<String>, msg: &impl serde::Serialize) -> bool {
     out.send(encode(msg)).is_ok()
 }

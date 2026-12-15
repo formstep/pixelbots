@@ -56,6 +56,11 @@ pub mod method {
     pub const CARD_MOVE: &str = "card.move";
     pub const CARD_COMMENT: &str = "card.comment";
 
+    /// Only for a bot's session, on a connection that said hello with its
+    /// token.
+    pub const TOOL_LIST: &str = "tool.list";
+    pub const TOOL_CALL: &str = "tool.call";
+
     pub const GIT_SNAPSHOTS: &str = "git.snapshots";
     pub const GIT_RESTORE: &str = "git.restore";
 
@@ -79,6 +84,10 @@ pub struct HelloParams {
     /// e.g. `forge 0.1.0`
     pub client: String,
     pub protocol: u32,
+    /// A bot's session: the token forged made for it. The connection may
+    /// then call `tool.*` and nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,10 +177,8 @@ pub struct InitParams {
     pub path: String,
     pub id: String,
     pub name: String,
-    /// A provider Forge knows, e.g. `openrouter`, or `fake`.
-    pub provider: String,
-    /// The model it runs, e.g. one from openrouter.ai/models; `fake` needs
-    /// none.
+    /// The model its bots run in Claude Code, e.g. `sonnet`; none is
+    /// Claude Code's default.
     #[serde(default)]
     pub model: Option<String>,
 }
@@ -310,8 +317,9 @@ pub struct PostPreview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedRun {
     pub bot: String,
-    pub provider: String,
-    pub model: String,
+    /// The model it runs in Claude Code; none is Claude Code's default.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

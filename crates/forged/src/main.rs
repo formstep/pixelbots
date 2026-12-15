@@ -1,6 +1,5 @@
 use clap::Parser;
 use std::path::PathBuf;
-use std::time::Duration;
 
 /// The Forge daemon. Normally started by launchd; `forge` installs and
 /// starts it for you.
@@ -12,13 +11,31 @@ struct Args {
     #[arg(long, env = "FORGE_HOME")]
     data_dir: Option<PathBuf>,
 
-    /// Delay between words from the fake provider, in milliseconds.
-    #[arg(long, env = "FORGE_FAKE_DELAY_MS", default_value_t = 40)]
-    fake_delay_ms: u64,
+    /// `claude`, or a stand-in such as `forge-fake-claude` to try Forge
+    /// without a model. Default: `claude` on your login PATH.
+    #[arg(long, env = "FORGE_CLAUDE")]
+    claude: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Forge's tools as an MCP server, for a bot's Claude Code session.
+    /// Claude Code starts it; it isn't for running by hand.
+    #[command(hide = true)]
+    Mcp,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    if let Some(Command::Mcp) = args.command {
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(forged::bridge::serve());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("FORGE_LOG")
@@ -30,7 +47,11 @@ fn main() -> anyhow::Result<()> {
 
     let data_dir = args.data_dir.unwrap_or_else(forge_proto::paths::data_dir);
     let cfg = forged::DaemonConfig {
-        fake_delay: Duration::from_millis(args.fake_delay_ms),
+        claude: args.claude,
+        // The fake `claude`'s settings, for a development daemon.
+        session_env: std::env::vars()
+            .filter(|(name, _)| name.starts_with("FORGE_FAKE_"))
+            .collect(),
         ..forged::DaemonConfig::in_dir(data_dir)
     };
 

@@ -1,13 +1,13 @@
-//! The agent loop (spec §7.4): a model turn, then each tool it called, then
-//! the next turn, until the bot answers without calling a tool.
+//! A run's tool calls (spec §7.4): each one journaled, decided by the
+//! rules, asked about, run and redacted. The model is Claude Code's, in the
+//! run's session (see `session`); its calls arrive here.
 //!
-//! Every model call and every tool call is a journaled step: written as
-//! started before it runs, and finished in the same transaction as the
-//! message it adds to the run's conversation. So after a crash every call
-//! the model made either has its result stored, or has a step left `unknown`
-//! (it was running), or has no step (it never started). A resumed run runs
-//! the last kind, and tells the model about the second instead of running
-//! it again.
+//! Every tool call is a journaled step: written as started before it runs,
+//! and finished in the same transaction as the result it adds to the run's
+//! journal. So after a crash every call the session made either has its
+//! result stored, or has a step left `unknown` (it was running), or has no
+//! step (it never started). The next drive runs the last kind, and tells the
+//! session about the second instead of running it again.
 
 use super::{RunControl, StopKind, journal};
 use crate::asks::{self, Asking};
@@ -21,20 +21,18 @@ use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, PermissionAsk};
-use forge_core::budget::{Next, RunBudget};
+use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
-use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
-use forge_proto::RunDelta;
+use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_store::file_changes::{self, NewFileChange};
-use forge_store::messages::{self, NewMessage};
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, approvals, git_snapshots, permission_decisions};
+use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::mpsc;
 
 /// What the model is told about a call that was running when Forge stopped.
 pub const UNKNOWN_OUTCOME: &str =
@@ -58,6 +56,14 @@ pub enum End {
     /// The run asked you something and waits; its status is set. Your
     /// answer starts it again.
     Waiting,
+}
+
+/// What became of a call.
+pub enum Settled {
+    /// It has its result: what the model is told, and whether it worked.
+    Answered { text: String, ok: bool },
+    /// It waits for your answer.
+    Asked,
 }
 
 /// What the gate decided for a call.
@@ -123,10 +129,13 @@ pub struct Agent {
     pub run: Run,
     pub control: Arc<RunControl>,
     pub loaded: Arc<Loaded>,
-    pub provider: Arc<dyn Provider>,
+    /// `claude`, or a stand-in for it.
+    pub claude: PathBuf,
+    /// Whether the run's session was started before, so it's resumed.
+    pub resumes: bool,
     /// Where the tools work; without one, no tools are offered.
     pub workspace: Option<Workspace>,
-    /// The run's conversation, as stored: message `i` has number `i + 1`.
+    /// The run's journal, as stored: message `i` has number `i + 1`.
     pub conversation: Vec<ChatMessage>,
     pub memory: FileMemory,
     /// Tool calls taken so far.
@@ -135,6 +144,10 @@ pub struct Agent {
     pub budget: RunBudget,
     /// Tokens spent so far, in and out.
     pub tokens_used: u64,
+    /// The run's slots, given back while it waits for you.
+    pub slots: Option<super::Slots>,
+    /// Time this drive spent waiting for you, which isn't running time.
+    pub held: std::time::Duration,
     /// Time spent running before this drive.
     pub running_before_ms: i64,
     pub drive_started: std::time::Instant,
@@ -143,38 +156,9 @@ pub struct Agent {
 impl Agent {
     /// Drive the run to its end, or until it waits.
     pub async fn run(mut self) -> Result<End, StoreError> {
-        let end = loop {
-            match self.step().await {
-                Ok(Some(end)) => break Ok(end),
-                Ok(None) => {}
-                Err(e) => break Err(e),
-            }
-        };
+        let end = self.drive().await;
         self.save_running_time().await?;
         end
-    }
-
-    /// One step: settle the next call the model made, or take a model turn.
-    async fn step(&mut self) -> Result<Option<End>, StoreError> {
-        if self.control.is_stopped() {
-            return Ok(Some(End::Stopped {
-                kind: self.control.stop_kind(),
-                step: None,
-            }));
-        }
-        let next = self.next_unanswered();
-        let spends = if next.is_some() {
-            Next::ToolCall
-        } else {
-            Next::ModelTurn
-        };
-        if let Some(end) = self.check_budget(spends).await? {
-            return Ok(Some(end));
-        }
-        match next {
-            Some((key, call)) => self.settle(key, call).await,
-            None => self.model_turn().await,
-        }
     }
 
     fn bot(&self) -> Result<&Bot, StoreError> {
@@ -189,7 +173,7 @@ impl Agent {
     /// its idempotency key: the run, the turn's message number and the
     /// call's place in it. Forge makes the key, so a provider that reuses
     /// call ids can't make two calls look like one.
-    fn next_unanswered(&self) -> Option<(String, ToolCall)> {
+    pub(super) fn next_unanswered(&self) -> Option<(String, ToolCall)> {
         let (i, turn) = self
             .conversation
             .iter()
@@ -204,7 +188,11 @@ impl Agent {
 
     /// Give one tool call its result: run it, refuse it, ask you about it,
     /// or after a crash, say what happened to it.
-    async fn settle(&mut self, key: String, call: ToolCall) -> Result<Option<End>, StoreError> {
+    pub(super) async fn settle(
+        &mut self,
+        key: String,
+        call: ToolCall,
+    ) -> Result<Settled, StoreError> {
         let (run_id, k) = (self.run.id.clone(), key.clone());
         let journaled = self
             .host
@@ -217,8 +205,8 @@ impl Agent {
                 StepStatus::Started | StepStatus::Unknown => UNKNOWN_OUTCOME.to_string(),
                 StepStatus::Finished | StepStatus::Failed => step.output.unwrap_or_default(),
             };
-            self.answer(None, &call, Outcome::refused(text)).await?;
-            return Ok(None);
+            let (text, ok) = self.answer(None, &call, Outcome::refused(text)).await?;
+            return Ok(Settled::Answered { text, ok });
         }
 
         let gate = match Call::parse(&call.name, &call.arguments) {
@@ -229,7 +217,7 @@ impl Agent {
             },
         };
         let (args, summary, side_effect, decision) = match &gate {
-            Gate::Wait => return Ok(Some(End::Waiting)),
+            Gate::Wait => return Ok(Settled::Asked),
             Gate::Go(go) => (
                 go.args.clone(),
                 go.call.summary(),
@@ -275,8 +263,8 @@ impl Agent {
             Gate::Refuse { text, .. } => Outcome::refused(text),
             Gate::Wait => unreachable!("returned above"),
         };
-        self.answer(Some(step), &call, outcome).await?;
-        Ok(None)
+        let (text, ok) = self.answer(Some(step), &call, outcome).await?;
+        Ok(Settled::Answered { text, ok })
     }
 
     /// Decide a checked call: by the rules in force, or by your answer to
@@ -588,7 +576,7 @@ impl Agent {
         step: Option<i64>,
         call: &ToolCall,
         outcome: Outcome,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(String, bool), StoreError> {
         // Nothing a tool returns reaches the model, the journal or the log
         // before secrets are removed from it (spec §16.2).
         let secrets = self.secrets().await;
@@ -651,8 +639,9 @@ impl Agent {
         if let Some(c) = &outcome.change {
             self.memory.remember(c);
         }
+        let text = result.content.clone();
         self.conversation.push(result);
-        Ok(())
+        Ok((text, outcome.ok))
     }
 
     /// What to remove from text this run shows: secrets forged knows and
@@ -664,7 +653,7 @@ impl Agent {
 
     /// The tools offered: none without a workspace, and none the bot may
     /// never use.
-    async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
+    pub(super) async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
         if self.workspace.is_none() {
             return Ok(Vec::new());
         }
@@ -679,149 +668,11 @@ impl Agent {
             .collect())
     }
 
-    /// Ask the model for its next turn and store it.
-    async fn model_turn(&mut self) -> Result<Option<End>, StoreError> {
-        let tools = self.tool_specs().await?;
-        let bot = self.bot()?;
-        let request = context::request(&self.loaded.factory, bot, self.conversation.clone(), tools);
-        let (run_id, model) = (self.run.id.clone(), request.model.clone());
-        let step = self
-            .host
-            .write(self.daemon.now_ms(), move |tx| {
-                steps::start(
-                    tx,
-                    NewStep {
-                        run_id: &run_id,
-                        kind: StepKind::ModelCall,
-                        tool: None,
-                        args: None,
-                        side_effect: false,
-                        idempotency_key: None,
-                        summary: Some(&model),
-                    },
-                )
-            })
-            .await?;
-        match self.stream(request).await {
-            Turn::Done(completion) => self.record_turn(step, completion).await,
-            Turn::Failed(e) => Ok(Some(End::Failed {
-                step: Some(step),
-                why: e.to_string(),
-            })),
-            Turn::Stopped(kind) => Ok(Some(End::Stopped {
-                kind,
-                step: Some(step),
-            })),
-        }
+    /// The model the bot runs; `None` is Claude Code's default.
+    pub(super) fn model(&self) -> Option<String> {
+        let bot = self.bot().ok()?;
+        context::model(&self.loaded.factory, bot)
     }
-
-    /// Store a model turn: its message, its usage and what it said in the
-    /// channel. A turn without tool calls completes the run.
-    async fn record_turn(
-        &mut self,
-        step: i64,
-        completion: Completion,
-    ) -> Result<Option<End>, StoreError> {
-        let turn = ChatMessage::assistant_calling(completion.text.clone(), completion.tool_calls);
-        let done = turn.tool_calls.is_empty();
-        let summary = match turn.tool_calls.len() {
-            0 => format!("{} characters", completion.text.chars().count()),
-            n => format!(
-                "{} characters, {n} tool call{}",
-                completion.text.chars().count(),
-                if n == 1 { "" } else { "s" }
-            ),
-        };
-        self.tokens_used = self
-            .tokens_used
-            .saturating_add(completion.usage.input_tokens)
-            .saturating_add(completion.usage.output_tokens);
-        let usage = runs::Usage {
-            tokens_in: count(completion.usage.input_tokens),
-            tokens_cached: count(completion.usage.cached_tokens),
-            tokens_out: count(completion.usage.output_tokens),
-        };
-        let said = completion.text.trim().to_string();
-        let message_id = self.daemon.ids.new_uuid().to_string();
-        let (run_id, bot, channel) = (
-            self.run.id.clone(),
-            self.run.bot.clone(),
-            self.run.channel.clone(),
-        );
-        let stored = turn.clone();
-        self.host
-            .write(self.daemon.now_ms(), move |tx| {
-                steps::finish(tx, &run_id, step, StepStatus::Finished, Some(&summary))?;
-                journal::append(tx, &run_id, &stored)?;
-                runs::add_usage(tx, &run_id, usage)?;
-                if !said.is_empty() {
-                    messages::insert(
-                        tx,
-                        NewMessage {
-                            id: &message_id,
-                            channel: &channel,
-                            author: &bot,
-                            author_kind: "bot",
-                            trust: "bot",
-                            text: &said,
-                            run_id: Some(&run_id),
-                            visibility: forge_core::chat::Visibility::All,
-                        },
-                    )?;
-                }
-                if done {
-                    runs::set_status(tx, &run_id, RunStatus::Completed, None, None)?;
-                }
-                Ok(())
-            })
-            .await?;
-        self.conversation.push(turn);
-        tracing::debug!(run = self.run.number, done, "model turn stored");
-        Ok(done.then_some(End::Completed))
-    }
-
-    /// Stream one model turn, forwarding deltas to subscribers as they arrive.
-    async fn stream(&self, request: forge_llm::ChatRequest) -> Turn {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let host = &self.host;
-        let run = &self.run;
-        let forward = |text: String| {
-            // No subscriber is fine: deltas are ephemeral; the reply is stored.
-            let _ = host.deltas.send(RunDelta {
-                factory: host.id.clone(),
-                run: u64::try_from(run.number).unwrap_or_default(),
-                run_id: run.id.clone(),
-                bot: run.bot.clone(),
-                channel: run.channel.clone(),
-                text,
-            });
-        };
-        let turn = self.provider.stream(request, tx);
-        tokio::pin!(turn);
-        loop {
-            tokio::select! {
-                biased;
-                () = self.control.cancelled() => return Turn::Stopped(self.control.stop_kind()),
-                Some(delta) = rx.recv() => forward(delta),
-                result = &mut turn => {
-                    while let Ok(delta) = rx.try_recv() {
-                        forward(delta);
-                    }
-                    return match result {
-                        Ok(c) => Turn::Done(c),
-                        Err(e) => Turn::Failed(e),
-                    };
-                }
-            }
-        }
-    }
-}
-
-/// How a model turn ended.
-enum Turn {
-    Done(Completion),
-    Failed(LlmError),
-    Stopped(StopKind),
 }
 
 /// Check and decide one call. Blocking: file system work.
@@ -892,10 +743,6 @@ fn edited_args(original: &str, command: &str) -> String {
     args["command"] = serde_json::Value::String(command.to_string());
     args["edited_by_you"] = serde_json::Value::Bool(true);
     args.to_string()
-}
-
-fn count(tokens: u64) -> i64 {
-    i64::try_from(tokens).unwrap_or(i64::MAX)
 }
 
 /// At most `max` characters of a name the model gave.

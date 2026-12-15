@@ -2,8 +2,8 @@
 //! results back to the model, and what happens to a call cut off by a crash.
 
 use crate::harness::{
-    Daemon, event, events, file_permissions, post, resolve, run_answering, run_detail, run_to_end,
-    tool_results,
+    Daemon, event, events, file_permissions, post, resolve, resume_note, run_answering, run_detail,
+    run_to_end, tool_results,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
@@ -241,7 +241,7 @@ async fn the_tool_call_budget_stops_a_runaway_run() {
 }
 
 /// After a crash, a call that was running isn't run again: the model is told
-/// to check. A call that never started runs on resume.
+/// to check. A call its session never made is the model's to make again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
     let mut d = Daemon::start_with(
@@ -269,10 +269,18 @@ async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
     // call's step started and never finished, the second never started, and
     // neither file was written.
     let (run_id, last_seq) = crash_during_first_call(&d.store()).await;
+    crash_session_during_first_call(d.home.path(), &run_id);
     std::fs::remove_file(dir.path().join("a.txt")).unwrap();
     std::fs::remove_file(dir.path().join("b.txt")).unwrap();
 
-    d.fake.push([FakeTurn::text("I checked a.txt; all done.")]);
+    d.fake.push([
+        FakeTurn::call(
+            "",
+            "write_file",
+            &json!({ "path": "b.txt", "content": "b" }),
+        ),
+        FakeTurn::text("I checked a.txt; all done."),
+    ]);
     d.restart().await;
     let (client, mut notes) = d.watcher_after(last_seq).await;
     let interrupted = run_detail(&client, 1).await;
@@ -299,14 +307,38 @@ async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
         std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
         "b"
     );
+    let first_write = json!({ "path": "a.txt", "content": "a" });
+    assert!(
+        resume_note(&d).ends_with(&format!("- `write_file` {first_write}:\n{UNKNOWN_OUTCOME}")),
+        "{}",
+        resume_note(&d)
+    );
     let last = d.fake.requests().pop().unwrap();
     assert_eq!(
-        tool_results(&last.messages),
-        [UNKNOWN_OUTCOME, "Created `b.txt` (1 lines)."]
+        tool_results(&last.messages).last().map(String::as_str),
+        Some("Created `b.txt` (1 lines).")
     );
     let resumed = run_detail(&client, 1).await;
     assert_eq!(resumed.run.status, forge_proto::RunStatus::Completed);
     assert_eq!(resumed.run.id, run_id);
+}
+
+/// Rewind the run's session as a crash in its first call leaves it: the
+/// model's message making both calls, and no result yet.
+fn crash_session_during_first_call(home: &Path, run_id: &str) {
+    let kept = home
+        .join("sessions")
+        .join(run_id)
+        .join(format!("fake-claude-{run_id}.json"));
+    let text = std::fs::read_to_string(&kept).expect("the session as kept");
+    let mut session: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    let messages = session["messages"].as_array_mut().expect("its messages");
+    let calls = messages
+        .iter()
+        .position(|m| m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()))
+        .expect("the message making the calls");
+    messages.truncate(calls + 1);
+    std::fs::write(&kept, session.to_string()).expect("rewind the session");
 }
 
 /// Rewind run #1 to the moment its first `write_file` step had started:

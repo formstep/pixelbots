@@ -1,17 +1,17 @@
-//! Model providers (spec §12).
+//! The model side of Forge's tests (spec §12, §18).
 //!
-//! A provider streams one model turn: it sends text deltas as they arrive and
-//! returns the whole turn, with any tool calls and its usage, at the end.
-//! Cancelling is dropping the future. Provider-specific wire types stay
-//! inside each adapter; these are Forge's own.
+//! Bots run in Claude Code, which runs the model; Forge calls no model API.
+//! Tests and a try-out without a model use a fake `claude` whose model is
+//! here: a [`Provider`] streams one model turn, sending text deltas as they
+//! come and returning the whole turn, with its tool calls and usage, at the
+//! end. [`FakeProvider`] scripts the turns; [`serve`] and [`RemoteFake`] let
+//! a test's script reach the fake `claude` over a socket.
 
 mod fake;
-mod openai;
-pub mod sse;
-mod tool_calls;
+mod remote;
 
 pub use fake::{FakeProvider, FakeTurn};
-pub use openai::{Auth, ENDPOINTS, Endpoint, OpenAiCompat, endpoint};
+pub use remote::{RemoteFake, Streamed, serve};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,14 +97,12 @@ impl ChatMessage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,
     /// The tools the model may call this turn; empty for none.
     pub tools: Vec<ToolSpec>,
-    pub temperature: Option<f32>,
-    pub max_output_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -134,30 +132,13 @@ pub struct Completion {
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum LlmError {
-    #[error("the provider rejected the API key; set it again with `forge secret set {0}`")]
-    Auth(String),
-    #[error("rate limited by the provider")]
+    /// The subscription's usage limit is reached.
+    #[error("your usage limit is reached")]
     RateLimited { retry_after: Option<Duration> },
-    #[error("the provider failed: {0}")]
+    #[error("the model failed: {0}")]
     Provider(String),
-    #[error("couldn't reach the provider: {0}")]
+    #[error("couldn't reach the model: {0}")]
     Network(String),
-    #[error("the provider sent something unexpected: {0}")]
-    BadResponse(String),
-    #[error(
-        "no API key for {0}; set one with `forge secret set {0}` or the {1} environment variable"
-    )]
-    MissingKey(String, String),
-}
-
-impl LlmError {
-    /// Worth retrying if nothing was streamed yet.
-    pub fn is_transient(&self) -> bool {
-        matches!(
-            self,
-            Self::RateLimited { .. } | Self::Provider(_) | Self::Network(_)
-        )
-    }
 }
 
 /// Where deltas go while a turn streams. Sending never blocks the provider
@@ -166,14 +147,8 @@ pub type DeltaSender = mpsc::UnboundedSender<String>;
 
 #[async_trait::async_trait]
 pub trait Provider: Send + Sync + std::fmt::Debug {
-    /// Short name, e.g. `openrouter` or `fake`.
+    /// Short name, e.g. `fake`.
     fn name(&self) -> &str;
-
-    /// The model id sent to the API for a configured name, e.g. `grok` →
-    /// `grok-latest`.
-    fn resolve_model(&self, configured: &str) -> String {
-        configured.to_string()
-    }
 
     async fn stream(&self, req: ChatRequest, deltas: DeltaSender) -> Result<Completion, LlmError>;
 }

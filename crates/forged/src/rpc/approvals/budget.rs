@@ -60,7 +60,12 @@ pub(super) async fn answer(
         })
         .await?;
     if yes == YesNo::Yes {
-        crate::runs::spawn(Arc::clone(daemon), Arc::clone(host), waiting.clone());
+        if !host.deliver(&run.id) {
+            crate::runs::spawn(Arc::clone(daemon), Arc::clone(host), waiting.clone());
+        }
+    } else {
+        // A session holding its call open ends with the run.
+        host.stop(&run.id, crate::runs::StopKind::Cancel);
     }
     let secrets = redactor_for(daemon, Some(&waiting)).await;
     Ok(info(&answered, Some(&waiting), &secrets))

@@ -69,9 +69,11 @@ pub(super) async fn answer(
     } else {
         Ok(())
     };
-    // Always a new task: the one that asked may still be ending, and its
-    // untrack won't remove this one.
-    crate::runs::spawn(Arc::clone(daemon), Arc::clone(host), waiting.clone());
+    // To the session holding the call open, else a new task: the one that
+    // asked may still be ending, and its untrack won't remove this one.
+    if !host.deliver(&run.id) {
+        crate::runs::spawn(Arc::clone(daemon), Arc::clone(host), waiting.clone());
+    }
     kept.map_err(|e| {
         Failure::new(
             code::INTERNAL,

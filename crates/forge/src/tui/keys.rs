@@ -370,8 +370,7 @@ pub(crate) mod tests {
     pub(crate) fn planned(bot: &str) -> PlannedRun {
         PlannedRun {
             bot: bot.into(),
-            provider: "xai".into(),
-            model: "grok".into(),
+            model: Some("sonnet".into()),
         }
     }
 

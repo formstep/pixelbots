@@ -138,7 +138,10 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if let Some(runs) = app.composer.runs() {
         let who: Vec<String> = runs
             .iter()
-            .map(|r| format!("{} ({} {})", r.bot, r.provider, r.model))
+            .map(|r| match &r.model {
+                Some(model) => format!("{} ({model})", r.bot),
+                None => r.bot.clone(),
+            })
             .collect();
         let line = Line::from(vec![
             Span::styled("starts ", t.muted),

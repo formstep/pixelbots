@@ -1,7 +1,8 @@
 //! Test helpers shared by Forge's crates (spec §18).
 //!
-//! Today: factory fixtures. Next: scripted fake-provider runs, a fake MCP
-//! server, git fixtures, and GitHub and Sentry fakes.
+//! Today: factory fixtures. Next: a fake MCP server, git fixtures, and
+//! GitHub and Sentry fakes. (The fake `claude` runs are forged's:
+//! `forge-fake-claude`.)
 
 use std::fs;
 use std::path::Path;
@@ -12,7 +13,6 @@ name = "Test factory"
 schema_version = 2
 
 [defaults]
-provider = "fake"
 model = "fake"
 
 [chat]

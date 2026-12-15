@@ -258,13 +258,7 @@ pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> 
         .filter_map(|id| f.bots.get(id.as_str()))
         .map(|bot| PlannedRun {
             bot: bot.config.bot.id.to_string(),
-            provider: crate::context::provider_name(f, bot).to_string(),
-            model: bot
-                .config
-                .model
-                .model
-                .clone()
-                .unwrap_or_else(|| f.forge.defaults.model.clone()),
+            model: crate::context::model(f, bot),
         })
         .collect();
     Ok(PostPreview {

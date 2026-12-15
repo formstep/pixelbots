@@ -2,7 +2,6 @@
 
 use super::{Reply, ok};
 use crate::daemon::Daemon;
-use crate::platform::secrets;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -54,21 +53,31 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
             ),
             Some(why) => check(&format!("factory {}", summary.id), CheckStatus::Fail, why),
         });
-        if let Ok(loaded) = host.loaded() {
-            let mut used: Vec<&str> = loaded
-                .factory
-                .bots
-                .values()
-                .map(|b| crate::context::provider_name(&loaded.factory, b))
-                .collect();
-            used.sort_unstable();
-            used.dedup();
-            for name in used {
-                checks.push(provider(&daemon.cfg.data_dir, name));
-            }
-        }
     }
+    checks.push(claude(daemon).await);
     checks
+}
+
+/// Bots run in Claude Code on your subscription (ADR 0006): is it there,
+/// and are you logged in?
+async fn claude(daemon: &Daemon) -> Check {
+    let login = daemon.login_env().await;
+    let program = daemon
+        .cfg
+        .claude
+        .clone()
+        .or_else(|| crate::runs::claude::find_claude(&login));
+    let Some(program) = program else {
+        return check(
+            "Claude Code",
+            CheckStatus::Fail,
+            "not installed: there's no `claude` on your PATH",
+        );
+    };
+    match crate::runs::claude::auth_status(&program, &login).await {
+        Ok(how) => check("Claude Code", CheckStatus::Ok, how),
+        Err(why) => check("Claude Code", CheckStatus::Fail, why),
+    }
 }
 
 /// The login environment was just captured again; say what commands get.
@@ -134,35 +143,6 @@ fn launchd() -> Check {
             "launchd",
             CheckStatus::Ok,
             "not on macOS; start forged yourself",
-        ),
-    }
-}
-
-fn provider(data_dir: &Path, name: &str) -> Check {
-    let label = format!("provider {name}");
-    if name == "fake" {
-        return check(&label, CheckStatus::Ok, "fake replies, no model is called");
-    }
-    let Some(endpoint) = forge_llm::endpoint(name) else {
-        return check(&label, CheckStatus::Fail, "unknown provider");
-    };
-    if endpoint.auth == forge_llm::Auth::Local {
-        return check(
-            &label,
-            CheckStatus::Ok,
-            format!("a server on this Mac at {}; no key", endpoint.base_url),
-        );
-    }
-    match secrets::get(data_dir, name) {
-        Some((_, source)) => check(
-            &label,
-            CheckStatus::Ok,
-            format!("API key found ({})", source.as_str()),
-        ),
-        None => check(
-            &label,
-            CheckStatus::Fail,
-            format!("no API key; run `forge secret set {name}`"),
         ),
     }
 }

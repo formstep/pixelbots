@@ -1,7 +1,7 @@
 //! Secrets (spec §16.2). On macOS they live in the Keychain under the
 //! service `forge`. Elsewhere (Linux development, CI) they're files in
 //! `<data>/secrets/` readable only by you. An environment variable such as
-//! `OPENROUTER_API_KEY` is used when nothing is stored, which helps when running
+//! `GITHUB_API_KEY` is used when nothing is stored, which helps when running
 //! forged by hand; launchd doesn't see your shell's variables.
 //!
 //! Values never leave forged: not into model context, chat, logs or replies.

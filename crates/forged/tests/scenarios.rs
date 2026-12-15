@@ -24,6 +24,8 @@ mod milestones;
 mod projects;
 #[path = "scenarios/redaction.rs"]
 mod redaction;
+#[path = "scenarios/sessions.rs"]
+mod sessions;
 #[path = "scenarios/shell.rs"]
 mod shell;
 #[path = "scenarios/trust.rs"]

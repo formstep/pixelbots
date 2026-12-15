@@ -193,17 +193,19 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
             "budgets.max_concurrent_runs must be at least 1",
         );
     }
-    if !(0.0..=2.0).contains(&f.defaults.temperature) {
-        issues.push("forge.toml", "defaults.temperature must be between 0 and 2");
+    if let Some(model) = &f.defaults.model {
+        check_model("forge.toml", "defaults.model", model, issues);
     }
-    // Forge never picks a model you pay for: you name it.
-    if f.defaults.provider != "fake" && f.defaults.model.trim().is_empty() {
+}
+
+/// A model name is passed to Claude Code as an argument: a name, never
+/// something it could read as an option.
+fn check_model(rel: &str, key: &str, model: &str, issues: &mut Issues) {
+    let fits = |c: char| c.is_ascii_alphanumeric() || "._:/[]-".contains(c);
+    if model.is_empty() || model.starts_with('-') || !model.chars().all(fits) {
         issues.push(
-            "forge.toml",
-            format!(
-                "defaults.model is empty; name the model {} should run",
-                f.defaults.provider
-            ),
+            rel,
+            format!("{key} `{model}` isn't a model name; use one Claude Code knows, e.g. `sonnet`"),
         );
     }
 }
@@ -367,10 +369,8 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
             );
         }
     }
-    if let Some(t) = config.model.temperature
-        && !(0.0..=2.0).contains(&t)
-    {
-        issues.push(rel, "model.temperature must be between 0 and 2");
+    if let Some(model) = &config.model.model {
+        check_model(rel, "model.model", model, issues);
     }
     check_budgets(rel, &config.budgets, issues);
 }
@@ -531,9 +531,6 @@ id = "acme"
 name = "ACME"
 schema_version = 2
 
-[defaults]
-provider = "fake"
-
 [chat]
 default_bot = "product-owner"
 "#;
@@ -636,16 +633,33 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
-    fn a_real_provider_needs_a_model_named() {
-        let forge = FORGE.replace("provider = \"fake\"", "provider = \"openrouter\"");
+    fn a_model_is_a_name_never_an_option() {
+        for bad in [
+            "--dangerously-skip-permissions",
+            "-p",
+            "",
+            "son net",
+            "a;b",
+            "$(x)",
+        ] {
+            let forge = format!("{FORGE}\n[defaults]\nmodel = {bad:?}\n");
+            let dir = factory(&[("forge.toml", &forge)]);
+            let msgs = messages(&dir).join("\n");
+            assert!(msgs.contains("isn't a model name"), "{bad}: {msgs}");
+        }
+        for good in ["sonnet", "opus", "claude-sonnet-5-5", "claude-opus-5-5[1m]"] {
+            let forge = format!("{FORGE}\n[defaults]\nmodel = {good:?}\n");
+            let dir = factory(&[("forge.toml", &forge)]);
+            assert!(!messages(&dir).join("\n").contains("model"), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_provider_is_no_setting_any_more() {
+        let forge = format!("{FORGE}\n[defaults]\nprovider = \"openrouter\"\n");
         let dir = factory(&[("forge.toml", &forge)]);
         let msgs = messages(&dir).join("\n");
-        assert!(
-            msgs.contains(
-                "forge.toml: defaults.model is empty; name the model openrouter should run"
-            ),
-            "{msgs}"
-        );
+        assert!(msgs.contains("provider"), "{msgs}");
     }
 
     #[test]

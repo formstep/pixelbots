@@ -45,40 +45,27 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 /// Write a starter factory into `dir`, which must not hold a factory yet.
-pub fn write(
-    dir: &Path,
-    id: &str,
-    name: &str,
-    provider: &str,
-    model: Option<&str>,
-) -> anyhow::Result<()> {
+/// Its bots run in Claude Code, with `model` or Claude Code's default.
+pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::Result<()> {
     Slug::new(id)?;
     ensure!(!name.trim().is_empty(), "the factory needs a name");
-    let known = crate::providers::known();
-    ensure!(
-        known.contains(&provider),
-        "provider must be one of: {}",
-        known.join(", ")
-    );
-    let model = match (provider, model.map(str::trim)) {
-        ("fake", _) => "fake",
-        (_, Some(model)) if !model.is_empty() => model,
-        (provider, _) => bail!("name the model {provider} should run with --model"),
-    };
+    let model = model.map(str::trim).filter(|m| !m.is_empty());
     if dir.join("forge.toml").exists() {
         bail!("{} already holds a factory", dir.display());
     }
     std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
 
     let name_toml = toml::Value::String(name.trim().to_string());
-    let model = toml::Value::String(model.to_string());
+    let defaults = model.map_or_else(
+        || "# model = \"sonnet\"   # else Claude Code's default\n".to_string(),
+        |m| format!("model = {}\n", toml::Value::String(m.to_string())),
+    );
     put(
         dir,
         "forge.toml",
         &format!(
             "[factory]\nid = \"{id}\"\nname = {name_toml}\nschema_version = 2\n\n\
-             [defaults]\nprovider = \"{provider}\"\nmodel = {model}\ntemperature = 0.2\n\n\
-             [chat]\ndefault_bot = \"product-owner\"\n"
+             [defaults]\n{defaults}\n[chat]\ndefault_bot = \"product-owner\"\n"
         ),
     )?;
     put(
@@ -123,9 +110,10 @@ mod tests {
     #[test]
     fn writes_a_factory_that_validates() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "acme", "ACME \"Software\"", "fake", None).unwrap();
+        write(dir.path(), "acme", "ACME \"Software\"", None).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
+        assert_eq!(f.forge.defaults.model, None);
         assert_eq!(f.bots.len(), BOTS.len());
         assert_eq!(
             f.default_bot_for("all").map(Slug::as_str),
@@ -136,23 +124,13 @@ mod tests {
     #[test]
     fn refuses_to_overwrite_or_take_bad_input() {
         let dir = tempfile::tempdir().unwrap();
-        let model = Some("deepseek/deepseek-chat");
-        write(dir.path(), "acme", "ACME", "openrouter", model).unwrap();
+        write(dir.path(), "acme", "ACME", Some("sonnet")).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
-        assert_eq!(
-            (
-                f.forge.defaults.provider.as_str(),
-                f.forge.defaults.model.as_str()
-            ),
-            ("openrouter", "deepseek/deepseek-chat")
-        );
-        write(dir.path(), "acme", "ACME", "openrouter", model).expect_err("a factory is there");
+        assert_eq!(f.forge.defaults.model.as_deref(), Some("sonnet"));
+        write(dir.path(), "acme", "ACME", None).expect_err("a factory is there");
         let other = tempfile::tempdir().unwrap();
-        write(other.path(), "Acme", "ACME", "openrouter", model).expect_err("not a slug");
-        write(other.path(), "acme", " ", "openrouter", model).expect_err("no name");
-        write(other.path(), "acme", "ACME", "grok", model).expect_err("no such provider");
-        write(other.path(), "acme", "ACME", "openrouter", None).expect_err("no model");
-        write(other.path(), "acme", "ACME", "ollama", Some(" ")).expect_err("no model");
+        write(other.path(), "Acme", "ACME", None).expect_err("not a slug");
+        write(other.path(), "acme", " ", None).expect_err("no name");
         assert!(!other.path().join("forge.toml").exists());
     }
 }

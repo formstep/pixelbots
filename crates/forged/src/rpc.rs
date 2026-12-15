@@ -12,6 +12,7 @@ mod git;
 mod projects;
 mod runs;
 mod secrets;
+pub mod tools;
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;

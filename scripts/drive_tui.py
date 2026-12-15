@@ -11,7 +11,8 @@ Steps, in order:
 
 Example (with a development daemon, never your real one):
     export FORGE_HOME=$(mktemp -d) FORGE_NO_LAUNCHD=1 FORGE_FAKE_DELAY_MS=50
-    target/debug/forge factory init /tmp/acme --provider fake
+    export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
+    target/debug/forge factory init /tmp/acme
     python3 scripts/drive_tui.py target/debug/forge "@developer hi" "\\r" "\\r" "wait:3" "show:reply"
 
 Needs pyte (pip install pyte). The size is 90x26 unless FORGE_TUI_SIZE=WxH is set.

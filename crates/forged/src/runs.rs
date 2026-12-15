@@ -7,12 +7,13 @@
 
 mod agent;
 pub mod budgets;
+pub mod claude;
 mod journal;
+mod session;
 
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
-use crate::providers;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use agent::{Agent, End};
@@ -34,14 +35,73 @@ pub enum StopKind {
     Suspend,
 }
 
+/// Whether a live run takes your answers itself: while its session makes
+/// a call, an ask or a budget holds the call open, and your answer goes to
+/// the run instead of starting it again.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    /// The run isn't taking a call: an answer starts it again.
+    #[default]
+    Off,
+    /// The run is taking a call and takes the answer to any ask it makes.
+    Taken,
+    /// An answer was handed over and not yet picked up.
+    Given,
+}
+
 /// The handle the host keeps for each live run.
 #[derive(Debug, Default)]
 pub struct RunControl {
     token: CancellationToken,
     kind: Mutex<Option<StopKind>>,
+    answers: Mutex<Answers>,
+    answered: tokio::sync::Notify,
 }
 
 impl RunControl {
+    /// From now on, until [`RunControl::close`], your answers go to the
+    /// run. Set before an ask can exist, so no answer misses the run.
+    fn take_answers(&self) {
+        *self.answers() = Answers::Taken;
+    }
+
+    /// Answers start the run again from now on; true if one was handed
+    /// over and not picked up, which the run must then act on itself.
+    fn close(&self) -> bool {
+        std::mem::take(&mut *self.answers()) == Answers::Given
+    }
+
+    /// Hand your answer to the run if it takes answers itself; false if it
+    /// doesn't, so a new task must take the run on.
+    pub fn deliver(&self) -> bool {
+        let mut answers = self.answers();
+        if *answers == Answers::Taken {
+            *answers = Answers::Given;
+            self.answered.notify_one();
+            return true;
+        }
+        false
+    }
+
+    /// Wait for an answer and pick it up; the run still takes the next.
+    async fn answer(&self) {
+        loop {
+            let given = self.answered.notified();
+            {
+                let mut answers = self.answers();
+                if *answers == Answers::Given {
+                    *answers = Answers::Taken;
+                    return;
+                }
+            }
+            given.await;
+        }
+    }
+
+    fn answers(&self) -> std::sync::MutexGuard<'_, Answers> {
+        self.answers.lock().expect("run control lock poisoned")
+    }
+
     /// Ask the run to stop; the first reason given wins.
     pub fn stop(&self, kind: StopKind) {
         self.kind
@@ -170,7 +230,7 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
-    let Some(_permits) = acquire_slots(&daemon, &host, &control).await else {
+    let Some(slots) = acquire_slots(&daemon, &host, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
     // Read again: a run handed over by your answer may have been cancelled
@@ -182,7 +242,7 @@ async fn drive(
     if run.status.is_terminal() {
         return Ok(());
     }
-    let agent = match prepare(&daemon, &host, &run, &control).await? {
+    let agent = match prepare(&daemon, &host, &run, &control, slots).await? {
         Ok(agent) => agent,
         Err(why) => return fail(&daemon, &host, &run, None, &why).await,
     };
@@ -212,7 +272,7 @@ async fn drive(
     }
 }
 
-/// Set a queued run up to be driven: its bot, provider and workspace, and
+/// Set a queued run up to be driven: its bot, `claude` and workspace, and
 /// its conversation, seeded from the channel on its first start and read
 /// back from the journal on a resume. The inner error says why it can't run.
 async fn prepare(
@@ -220,6 +280,7 @@ async fn prepare(
     host: &Arc<FactoryHost>,
     run: &Run,
     control: &Arc<RunControl>,
+    slots: Slots,
 ) -> Result<Result<Agent, String>, StoreError> {
     let loaded = match host.loaded() {
         Ok(l) => l,
@@ -231,10 +292,18 @@ async fn prepare(
             run.bot
         )));
     };
-    let provider = match providers::build(context::provider_name(&loaded.factory, bot), &daemon.cfg)
-    {
-        Ok(p) => p,
-        Err(e) => return Ok(Err(e.to_string())),
+    let claude = match daemon.cfg.claude.clone() {
+        Some(path) => path,
+        None => match claude::find_claude(&*daemon.login_env().await) {
+            Some(path) => path,
+            None => {
+                return Ok(Err(
+                    "Claude Code isn't installed: there's no `claude` on your PATH. Install it, \
+                     log in once with `claude`, then resume the run"
+                        .into(),
+                ));
+            }
+        },
     };
     let workspace = match run.workspace_path.as_deref() {
         None => None,
@@ -282,12 +351,13 @@ async fn prepare(
             .collect::<Result<_, _>>()?
     };
     let run_id = run.id.clone();
-    let (seen, tool_calls) = host
+    let (seen, tool_calls, sessions) = host
         .store
         .read(move |c| {
             Ok((
                 file_changes::last_seen(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ToolCall)?,
+                steps::count(c, &run_id, StepKind::ModelCall)?,
             ))
         })
         .await?;
@@ -298,24 +368,27 @@ async fn prepare(
         run: run.clone(),
         control: Arc::clone(control),
         loaded,
-        provider,
+        claude,
+        resumes: sessions > 0,
         workspace,
         conversation,
         memory: FileMemory::from_seen(seen),
         tool_calls,
         budget,
         tokens_used: u64::try_from(run.tokens_in + run.tokens_out).unwrap_or_default(),
+        slots: Some(slots),
+        held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,
         drive_started: std::time::Instant::now(),
     }))
 }
 
+/// A run's place among those running at once: in all of forged, and in
+/// its factory.
+pub type Slots = (OwnedSemaphorePermit, OwnedSemaphorePermit);
+
 /// Wait for a global and a factory slot, unless the run is stopped first.
-async fn acquire_slots(
-    daemon: &Daemon,
-    host: &FactoryHost,
-    control: &RunControl,
-) -> Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
+async fn acquire_slots(daemon: &Daemon, host: &FactoryHost, control: &RunControl) -> Option<Slots> {
     let both = async {
         let global = Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?;
         let local = Arc::clone(&host.slots).acquire_owned().await.ok()?;

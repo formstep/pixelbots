@@ -62,7 +62,7 @@ enum Command {
     /// Create, register and check factories.
     #[command(subcommand)]
     Factory(cmd::admin::FactoryCommand),
-    /// Store API keys in the Keychain.
+    /// Store secrets in the Keychain.
     #[command(subcommand)]
     Secret(cmd::admin::SecretCommand),
     /// Start, stop and install the daemon.

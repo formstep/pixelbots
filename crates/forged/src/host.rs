@@ -302,6 +302,12 @@ impl FactoryHost {
         self.active_runs().len()
     }
 
+    /// Hand your answer to a live run holding its call open for it; false
+    /// if there's none, so the caller starts a task for the run.
+    pub fn deliver(&self, run_id: &str) -> bool {
+        self.active_runs().get(run_id).is_some_and(|c| c.deliver())
+    }
+
     /// Stop a live run; returns false if it isn't running in this daemon.
     pub fn stop(&self, run_id: &str, kind: StopKind) -> bool {
         self.active_runs().get(run_id).is_some_and(|c| {

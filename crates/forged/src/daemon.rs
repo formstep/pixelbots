@@ -20,11 +20,15 @@ pub const GLOBAL_RUN_LIMIT: usize = 6;
 pub struct DaemonConfig {
     pub data_dir: PathBuf,
     pub socket: PathBuf,
-    /// Delay between words from the fake provider.
-    pub fake_delay: Duration,
-    /// A scripted fake provider to use for `provider = "fake"` instead of
-    /// the echoing one. Tests script model turns with it.
-    pub fake: Option<Arc<forge_llm::FakeProvider>>,
+    /// `claude`, or a stand-in for it; `None` finds `claude` on your
+    /// `PATH`.
+    pub claude: Option<PathBuf>,
+    /// forged's own binary, which serves Forge's tools to a session as
+    /// `forged mcp`.
+    pub bridge: PathBuf,
+    /// Variables every session gets on top of your login environment (the
+    /// fake `claude`'s settings in tests).
+    pub session_env: Vec<(String, String)>,
     /// The login environment commands take their variables from. `None`
     /// captures it from your login shell the first time a command runs.
     pub login_env: Option<Env>,
@@ -36,8 +40,9 @@ impl DaemonConfig {
         Self {
             socket: data_dir.join(forge_proto::paths::SOCKET_FILE),
             data_dir,
-            fake_delay: Duration::ZERO,
-            fake: None,
+            claude: None,
+            bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),
+            session_env: Vec::new(),
             login_env: None,
         }
     }
@@ -69,6 +74,8 @@ pub struct Daemon {
     draining: AtomicBool,
     stop: CancellationToken,
     login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
+    /// Bots' sessions running now, by token.
+    pub sessions: Arc<crate::sessions::Sessions>,
 }
 
 impl Daemon {
@@ -83,6 +90,7 @@ impl Daemon {
             draining: AtomicBool::new(false),
             stop: CancellationToken::new(),
             login_env: tokio::sync::Mutex::new(None),
+            sessions: Arc::default(),
             cfg,
         });
         for reg in daemon.read_registry()?.factories {

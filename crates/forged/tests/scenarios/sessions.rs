@@ -1,0 +1,432 @@
+//! Bots' Claude Code sessions (ADR 0006): a session reaches its own run's
+//! tools through its token and nothing else; one that isn't limited to
+//! Forge's tools, or would use an API key, is stopped; your usage limit
+//! makes the run wait; a session that dies while a call waits for you goes
+//! on in a new one once you answer.
+
+use crate::harness::{Daemon, event, events, next_ask, post, resolve, resume_note, run_detail};
+use forge_llm::{FakeTurn, LlmError};
+use forge_proto::{
+    GrantScope, MessageInfo, RunParams, RunStatus, RunSummary, StepKind, WaitReason, code, method,
+};
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+
+/// The developer runs `echo hi`, which it must ask about, then is done.
+fn asks_then_done() -> [FakeTurn; 2] {
+    [
+        FakeTurn::call("", "run_command", &json!({ "command": "echo hi" })),
+        FakeTurn::text("Done."),
+    ]
+}
+
+/// A connection to forged that says what it likes.
+struct Raw {
+    lines: Lines<BufReader<OwnedReadHalf>>,
+    write: OwnedWriteHalf,
+    id: u64,
+}
+
+impl Raw {
+    async fn connect(socket: &Path) -> Self {
+        let stream = tokio::net::UnixStream::connect(socket)
+            .await
+            .expect("connect");
+        let (read, write) = stream.into_split();
+        Self {
+            lines: BufReader::new(read).lines(),
+            write,
+            id: 0,
+        }
+    }
+
+    /// Call `method`; the whole reply.
+    async fn call(&mut self, method: &str, params: Value) -> Value {
+        self.id += 1;
+        let line = json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params });
+        self.write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("send");
+        loop {
+            let reply = self
+                .lines
+                .next_line()
+                .await
+                .expect("read")
+                .expect("a reply");
+            let reply: Value = serde_json::from_str(&reply).expect("JSON");
+            if reply["id"] == self.id {
+                return reply;
+            }
+        }
+    }
+
+    /// Say hello, as a session if `token` is given.
+    async fn hello(&mut self, token: Option<&str>) -> Value {
+        let mut params = json!({ "client": "test", "protocol": forge_proto::PROTOCOL_VERSION });
+        if let Some(token) = token {
+            params["session"] = json!(token);
+        }
+        self.call(method::HELLO, params).await
+    }
+}
+
+/// The error a reply carries: its code and message.
+fn refused(reply: &Value) -> (i64, &str) {
+    (
+        reply["error"]["code"].as_i64().expect("an error"),
+        reply["error"]["message"].as_str().expect("its message"),
+    )
+}
+
+const NOT_A_SESSION: (i64, &str) = (code::FORBIDDEN, "that isn't a session forged is running");
+const ONCE: (i64, &str) = (
+    code::FORBIDDEN,
+    "a session says hello once, before anything else",
+);
+const TOOLS_ONLY: (i64, &str) = (
+    code::FORBIDDEN,
+    "a bot's session calls its tools and nothing else",
+);
+const SESSIONS_ONLY: (i64, &str) = (code::FORBIDDEN, "only a bot's session calls tools");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
+    let d = Daemon::start(asks_then_done()).await;
+    let project = tempfile::tempdir().unwrap();
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer say hi").await;
+    let ask = next_ask(&mut notes).await;
+
+    // The session's folder and config are yours alone; the token is in the
+    // config, never on a command line.
+    let run_id = run_detail(&client, 1).await.run.id;
+    let dir = d.session_dir(&run_id);
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir), 0o700);
+    let config = dir.join("mcp.json");
+    assert_eq!(mode(&config), 0o600);
+    let config: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    let server = &config["mcpServers"]["forge"];
+    assert_eq!(server["args"], json!(["mcp"]));
+    let token = server["env"]["FORGE_SESSION_TOKEN"]
+        .as_str()
+        .expect("the token")
+        .to_string();
+
+    // A client isn't a session: it can't call tools, or become one.
+    let mut you = Raw::connect(d.socket()).await;
+    assert!(you.hello(None).await["result"].is_object());
+    for tools in [method::TOOL_LIST, method::TOOL_CALL] {
+        let call = json!({ "name": "run_command", "arguments": { "command": "echo x" } });
+        assert_eq!(refused(&you.call(tools, call).await), SESSIONS_ONLY);
+    }
+    assert_eq!(refused(&you.hello(Some(&token)).await), ONCE);
+
+    // A made-up token is no session.
+    let mut stranger = Raw::connect(d.socket()).await;
+    assert_eq!(
+        refused(&stranger.hello(Some(&"0".repeat(64))).await),
+        NOT_A_SESSION
+    );
+    let early = stranger.call(method::TOOL_LIST, Value::Null).await;
+    assert_eq!(refused(&early).0, code::HELLO_REQUIRED);
+
+    // The session's token: its tools, and nothing else.
+    let mut session = Raw::connect(d.socket()).await;
+    assert!(session.hello(Some(&token)).await["result"].is_object());
+    let listed = session.call(method::TOOL_LIST, Value::Null).await;
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"run_command"), "{names:?}");
+    let not_tools = [
+        (method::DAEMON_STATUS, Value::Null),
+        (
+            method::CHANNEL_POST,
+            json!({ "channel": "all", "text": "@developer more" }),
+        ),
+        (
+            method::APPROVAL_RESOLVE,
+            json!({ "id": ask, "answer": "once" }),
+        ),
+        (method::SUBSCRIBE, json!({ "deltas": true })),
+    ];
+    for (name, params) in not_tools {
+        assert_eq!(
+            refused(&session.call(name, params).await),
+            TOOLS_ONLY,
+            "{name}"
+        );
+    }
+    assert_eq!(refused(&session.hello(None).await), ONCE);
+    assert_eq!(refused(&session.hello(Some(&token)).await), ONCE);
+    // The run holds a call for your answer; another waits its turn.
+    let second = session
+        .call(
+            method::TOOL_CALL,
+            json!({ "name": "run_command", "arguments": { "command": "echo two" } }),
+        )
+        .await;
+    assert_eq!(second["result"]["is_error"], true);
+    assert!(
+        second["result"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Not run: another call of yours waits"),
+        "{second}"
+    );
+
+    // Once the session is over, its token is nothing.
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let after = session.call(method::TOOL_LIST, Value::Null).await;
+    assert_eq!(
+        refused(&after),
+        (
+            code::FORBIDDEN,
+            "this session has ended; its tools can't be called"
+        )
+    );
+    let mut late = Raw::connect(d.socket()).await;
+    assert_eq!(refused(&late.hello(Some(&token)).await), NOT_A_SESSION);
+    assert!(!dir.join("mcp.json").exists(), "its config is gone");
+
+    // Nothing the token was refused ran: one command, the one you allowed.
+    let commands = run_detail(&client, 1)
+        .await
+        .steps
+        .iter()
+        .filter(|s| s.kind == StepKind::ToolCall)
+        .count();
+    assert_eq!(commands, 1);
+}
+
+/// Claude Code reports a message's output tokens in full only at its end;
+/// the run counts every token its model turns used.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_token_a_session_spends_is_counted() {
+    let long = "word ".repeat(40);
+    let d = Daemon::start([
+        FakeTurn::call(&long, "run_command", &json!({ "command": "echo hi" })),
+        FakeTurn::text(&long),
+    ])
+    .await;
+    let project = tempfile::tempdir().unwrap();
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer say hi").await;
+    let ask = next_ask(&mut notes).await;
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    // The fake model counts a turn's output as its text's length / 4 + 1.
+    let per_turn = u64::try_from(long.len() / 4 + 1).unwrap();
+    let run = run_detail(&client, 1).await.run;
+    assert_eq!(run.tokens_out, 2 * per_turn);
+    assert!(run.tokens_in > 0);
+}
+
+/// A session that would reach past Forge is stopped before any call runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_with_more_than_forges_tools_or_an_api_key_is_stopped() {
+    let cases = [
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "Bash",
+            "Claude Code offered tools that aren't Forge's (Bash), so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_API_KEY_SOURCE",
+            "ANTHROPIC_API_KEY",
+            "Claude Code would use an API key (ANTHROPIC_API_KEY), not your subscription, so \
+             Forge stopped it; remove the key from your login environment or Claude Code's \
+             settings",
+        ),
+    ];
+    for (setting, value, why) in cases {
+        let mut d = Daemon::start(asks_then_done()).await;
+        d.session_env.push((setting.into(), value.into()));
+        d.restart().await;
+        let project = tempfile::tempdir().unwrap();
+        d.link(project.path()).await;
+        let (client, mut notes) = d.watcher().await;
+        post(&client, "all", "@developer say hi").await;
+        event(&mut notes, "run.failed", "run:1").await;
+        let run = run_detail(&client, 1).await;
+        assert_eq!(run.run.error.as_deref(), Some(why));
+        assert!(
+            run.steps.iter().all(|s| s.kind != StepKind::ToolCall),
+            "nothing ran"
+        );
+        let asked = events(&client)
+            .await
+            .into_iter()
+            .any(|e| e.kind.starts_with("permission.") || e.kind == "approval.requested");
+        assert!(!asked, "nothing was even asked");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn your_usage_limit_makes_the_run_wait_and_it_goes_on_later() {
+    let mut d = Daemon::start([
+        FakeTurn::Fail(LlmError::RateLimited { retry_after: None }),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer hi").await;
+    event(&mut notes, "run.waiting", "run:1").await;
+    let run = run_detail(&client, 1).await;
+    assert_eq!(run.run.status, RunStatus::Waiting);
+    assert_eq!(run.run.wait_reason, Some(WaitReason::Provider));
+    let history: Vec<MessageInfo> = client
+        .call(
+            method::CHANNEL_HISTORY,
+            json!({ "channel": "all", "limit": 10 }),
+        )
+        .await
+        .unwrap();
+    let notice = &history.last().expect("a notice").text;
+    assert!(
+        notice.starts_with(
+            "Run #1 reached your Claude usage limit; it goes on by itself when it resets, in \
+             about "
+        ),
+        "{notice}"
+    );
+    drop((client, notes));
+
+    // It goes on by itself when the limit resets. forged stopping first
+    // interrupts it, and resuming its session finishes it.
+    d.restart().await;
+    let (client, mut notes) = d.watcher_after(0).await;
+    assert_eq!(
+        run_detail(&client, 1).await.run.status,
+        RunStatus::Interrupted
+    );
+    let _: RunSummary = client
+        .call(
+            method::RUN_RESUME,
+            RunParams {
+                factory: None,
+                run: 1,
+            },
+        )
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let last = d.fake.requests().pop().expect("a request");
+    assert!(
+        last.messages
+            .iter()
+            .any(|m| m.content.starts_with("Forge paused this session")),
+        "the session went on"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_dies_while_you_decide_goes_on_in_a_new_one() {
+    let d = Daemon::start(asks_then_done()).await;
+    let project = tempfile::tempdir().unwrap();
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer say hi").await;
+    let ask = next_ask(&mut notes).await;
+
+    let dir = d.session_dir(&run_detail(&client, 1).await.run.id);
+    let pid = std::fs::read_to_string(dir.join("fake-claude.pid")).unwrap();
+    let killed = std::process::Command::new("kill")
+        .args(["-9", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    // forged sees it's gone: the session's config is removed.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while dir.join("mcp.json").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("forged sees the session end");
+    let waiting = run_detail(&client, 1).await;
+    assert_eq!(
+        waiting.run.status,
+        RunStatus::Waiting,
+        "still yours to answer"
+    );
+
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let call = json!({ "command": "echo hi" });
+    assert!(
+        resume_note(&d).ends_with(&format!(
+            "- `run_command` {call}:\n$ echo hi\nhi\n[exit code 0]"
+        )),
+        "{}",
+        resume_note(&d)
+    );
+}
+
+/// With the real Claude Code on your subscription, so opt-in
+/// (`FORGE_LIVE_CLAUDE=1`) and never part of the gate: a bot's call waits
+/// for your answer (`FORGE_LIVE_HOLD_S` seconds, 150 by default), then runs,
+/// and the session finishes.
+#[tokio::test(flavor = "multi_thread")]
+async fn live_claude_code_holds_a_call_while_you_decide() {
+    if std::env::var_os("FORGE_LIVE_CLAUDE").is_none() {
+        eprintln!("skipped: set FORGE_LIVE_CLAUDE=1 to run it with your Claude Code");
+        return;
+    }
+    let hold = std::env::var("FORGE_LIVE_HOLD_S")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(150);
+    let mut d = Daemon::start_with([], |f| {
+        let toml = f.join("forge.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        std::fs::write(&toml, text.replace("model = \"fake\"", "model = \"haiku\"")).unwrap();
+    })
+    .await;
+    d.real_claude = true;
+    d.restart().await;
+    let project = tempfile::tempdir().unwrap();
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(
+        &client,
+        "all",
+        "@developer Run the command `echo forge-live` with your run_command tool, then reply \
+         with the one word: done",
+    )
+    .await;
+    let ask = next_ask(&mut notes).await;
+    tokio::time::sleep(Duration::from_secs(hold)).await;
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let run = run_detail(&client, 1).await;
+    eprintln!(
+        "tokens in {} out {}; steps {:?}",
+        run.run.tokens_in,
+        run.run.tokens_out,
+        run.steps
+            .iter()
+            .map(|s| (s.kind, s.status))
+            .collect::<Vec<_>>()
+    );
+    let ran = run
+        .steps
+        .iter()
+        .filter(|s| s.kind == StepKind::ToolCall)
+        .count();
+    assert_eq!(ran, 1);
+    assert!(run.run.tokens_in > 0 && run.run.tokens_out > 0);
+}

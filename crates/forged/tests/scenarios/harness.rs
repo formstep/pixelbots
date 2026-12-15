@@ -1,5 +1,7 @@
 //! An in-process daemon on a temporary socket, driven through the real
-//! client (spec §18), with a scripted fake provider.
+//! client (spec §18). Its bots' sessions are the fake `claude`
+//! (`forge-fake-claude`), served Forge's tools by the real `forged mcp`;
+//! their model is the test's scripted [`FakeProvider`], on a socket.
 
 use forge::Client;
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
@@ -26,6 +28,11 @@ pub struct Daemon {
     factory: PathBuf,
     pub fake: Arc<FakeProvider>,
     socket: PathBuf,
+    /// Settings for the fake `claude`, taken at the next (re)start.
+    pub session_env: Vec<(String, String)>,
+    /// Run bots in the real Claude Code with your login environment, from
+    /// the next (re)start: only for tests you opt in to.
+    pub real_claude: bool,
     stop: CancellationToken,
     task: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
 }
@@ -68,12 +75,18 @@ impl Daemon {
     ) -> Self {
         let home = tempfile::tempdir().expect("temp home");
         let fake = Arc::new(FakeProvider::scripted(turns, Duration::ZERO));
+        let model = tokio::net::UnixListener::bind(home.path().join("model.sock"))
+            .expect("the fake model's socket");
+        // Lives as long as the test's runtime, across restarts.
+        tokio::spawn(forge_llm::serve(Arc::clone(&fake), model));
         let mut d = Self {
             socket: home.path().join("forged.sock"),
             home,
             root,
             factory,
             fake,
+            session_env: Vec::new(),
+            real_claude: false,
             stop: CancellationToken::new(),
             task: None,
         };
@@ -92,10 +105,23 @@ impl Daemon {
     }
 
     async fn boot(&mut self) {
-        let cfg = forged::DaemonConfig {
-            fake: Some(Arc::clone(&self.fake)),
-            login_env: Some(login_env(self.home.path())),
-            ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
+        let model = self.home.path().join("model.sock");
+        let cfg = if self.real_claude {
+            forged::DaemonConfig {
+                bridge: env!("CARGO_BIN_EXE_forged").into(),
+                ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
+            }
+        } else {
+            forged::DaemonConfig {
+                claude: Some(env!("CARGO_BIN_EXE_forge-fake-claude").into()),
+                bridge: env!("CARGO_BIN_EXE_forged").into(),
+                session_env: [("FORGE_FAKE_MODEL".into(), model.display().to_string())]
+                    .into_iter()
+                    .chain(self.session_env.iter().cloned())
+                    .collect(),
+                login_env: Some(login_env(self.home.path())),
+                ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
+            }
         };
         self.stop = CancellationToken::new();
         let stop = self.stop.clone();
@@ -116,6 +142,16 @@ impl Daemon {
         &self.factory
     }
 
+    /// forged's socket.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// The folder a run's session runs in.
+    pub fn session_dir(&self, run_id: &str) -> PathBuf {
+        self.home.path().join("sessions").join(run_id)
+    }
+
     /// Stop the daemon cleanly and wait until it has.
     pub async fn stop(&mut self) {
         self.stop.cancel();
@@ -128,7 +164,7 @@ impl Daemon {
         }
     }
 
-    /// Start the daemon again on the same home, with the same fake provider.
+    /// Start the daemon again on the same home, with the same fake model.
     pub async fn restart(&mut self) {
         self.stop().await;
         self.boot().await;
@@ -302,6 +338,22 @@ pub fn tool_results(messages: &[ChatMessage]) -> Vec<String> {
         .filter(|m| m.role == Role::Tool)
         .map(|m| m.content.clone())
         .collect()
+}
+
+/// Forge's note to the model when its session went on after a stop: what
+/// became of the calls it was stopped at. Claude Code's own result for such
+/// a call only says it was cut off.
+pub fn resume_note(d: &Daemon) -> String {
+    d.fake
+        .requests()
+        .pop()
+        .expect("a request")
+        .messages
+        .into_iter()
+        .rev()
+        .find(|m| m.role == Role::User && m.content.starts_with("Forge paused this session"))
+        .expect("a resume note")
+        .content
 }
 
 /// The tool results the model was sent last, in order.

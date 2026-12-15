@@ -36,23 +36,14 @@ pub struct FactorySection {
     pub minimum_forge_version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What bots run with unless they say otherwise. Bots run in Claude Code
+/// on your subscription (ADR 0006); without a model named, Claude Code's
+/// own default is used.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Defaults {
-    pub provider: String,
-    pub model: String,
-    pub temperature: f32,
-}
-
-impl Default for Defaults {
-    fn default() -> Self {
-        Self {
-            provider: "openrouter".into(),
-            // Named by you: Forge never picks a model you pay for.
-            model: String::new(),
-            temperature: 0.2,
-        }
-    }
+    /// A model Claude Code knows, e.g. `sonnet`, `opus` or a full model id.
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,9 +154,8 @@ pub struct BotSection {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ModelSection {
-    pub provider: Option<String>,
+    /// A model Claude Code knows; else the factory's default.
     pub model: Option<String>,
-    pub temperature: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

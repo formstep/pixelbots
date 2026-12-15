@@ -35,8 +35,8 @@ pub fn ask(what: Exhausted, budget: &RunBudget) -> BudgetAsk {
 impl Agent {
     /// What the run has used so far.
     pub(super) fn used(&self) -> Used {
-        let this_drive =
-            u64::try_from(self.drive_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let ran = self.drive_started.elapsed().saturating_sub(self.held);
+        let this_drive = u64::try_from(ran.as_millis()).unwrap_or(u64::MAX);
         Used {
             tokens: self.tokens_used,
             tool_calls: self.tool_calls,
@@ -101,7 +101,8 @@ impl Agent {
 
     /// Count the time this drive ran towards the run's time budget.
     pub(super) async fn save_running_time(&self) -> Result<(), StoreError> {
-        let ms = i64::try_from(self.drive_started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let ran = self.drive_started.elapsed().saturating_sub(self.held);
+        let ms = i64::try_from(ran.as_millis()).unwrap_or(i64::MAX);
         let run_id = self.run.id.clone();
         self.host
             .write(self.daemon.now_ms(), move |tx| {
