@@ -297,6 +297,18 @@ async fn you_mentioning_yourself_starts_no_run_of_its_own() {
     let d = Daemon::start([FakeTurn::text("Noted.")]).await;
     let client = d.client().await;
     set(&client, Some("onur")).await.expect("set");
+    let preview: forge_proto::PostPreview = client
+        .call(
+            method::CHANNEL_PREVIEW,
+            forge_proto::PostParams {
+                factory: None,
+                channel: "all".into(),
+                text: "@you and @onur: remember the export".into(),
+            },
+        )
+        .await
+        .expect("channel.preview");
+    assert!(!preview.mentioned, "nothing to confirm");
     let posted = post(&client, "all", "@you and @onur: remember the export").await;
     assert!(posted.unknown_mentions.is_empty(), "you aren't a stranger");
     let bots: Vec<&str> = posted.runs.iter().map(|r| r.bot.as_str()).collect();

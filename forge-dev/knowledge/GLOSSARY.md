@@ -13,6 +13,8 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Default bot | The bot that answers a message without an @mention in a channel: the first bot `/new-channel` lists, `default_bot` in `channels.toml`. | `Factory::default_bot_for` |
 | Command palette | What `/` shows in the TUI's composer: the slash commands that work today, grouped as spec §6.4 lists them, narrowed as you type; Enter runs the picked one. Only your typing reaches it. | `forge::tui::commands::COMMANDS`, `tui::keys::palette` |
 | Bot chat | A one-to-one conversation with a bot, the channel `@<bot-id>`. | `chat::bot_chat` |
+| Handle | Your name for bots to mention, beside `@you`: a slug kept on this Mac (`forge me <handle>`), never in a factory, so each teammate has their own. It can't be `you`, `forge` or a bot's id (spec §6.2). | `forged::me`, `me.get`, `me.set` |
+| Mention (of you) | A bot writing `@you` or your handle: what it said goes to Waiting, once per run, and starts nothing; answering marks it seen or dismisses it. | `ApprovalKind::Mention`, `forged::me::mentioned` |
 | Run | One execution of one bot for one request. | `runs` table, `RunStatus` |
 | Step | One saved unit inside a run: a model call (one message of the run's session) or a tool call. | `run_steps` table, `StepKind` |
 | Reply number | A bot's reply's place in its run: 0 for the first, one more for each next, a whitespace-only reply (never stored) included. A run driven again numbers on from its last stored reply, so a stored reply's number is never given again. Every streamed piece of a reply (`run.delta`) and its stored message carry it, so clients tell replies apart without reading their text. | `RunDelta::reply`, `MessageInfo::reply`, `forged::runs::replies` |

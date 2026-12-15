@@ -443,8 +443,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   route, three ways bots talk (question, send-back, Waiting), and five ranked spec changes.
   Decide: the direction as a whole; send-back only to the stops a workflow file declares; cut
   `bot.note` for card comments; no bot passes a gate.
-- **`@you` and your handle** (you said build it; the commit "feat: a bot that mentions you
-  puts it in Waiting"): spec §6.2's new paragraph; protocol 6 (`mention` asks, `me.get`,
+- **`@you` and your handle** (you said build it; ff4483a and the commit after it; it changes
+  the protocol and what a bot's session may call, so review it before any merge): spec §6.2's new paragraph; protocol 6 (`mention` asks, `me.get`,
   `me.set`, `MeInfo`, `MeSetParams`, `MentionAsk`), so an older client can't connect.
   There's no desktop notification yet (none of Waiting has one; §8.4's is unbuilt), and the
   TUI doesn't ask for your handle at first launch yet (it comes with the TUI work in

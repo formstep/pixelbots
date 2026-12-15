@@ -380,6 +380,35 @@ pub(crate) mod tests {
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
     }
 
+    /// developer mentioned you in #all, in two lines, with an escape.
+    pub(crate) fn mention_ask(id: u64) -> ApprovalInfo {
+        ApprovalInfo {
+            requested_by: "developer".into(),
+            ask: Ask::Mention(forge_proto::MentionAsk {
+                bot: "developer".into(),
+                channel: "all".into(),
+                run: 3,
+                text: "@you which format?\nCSV or \u{1b}[2JExcel".into(),
+            }),
+            ..ask(id, "all", "", &[])
+        }
+    }
+
+    #[test]
+    fn a_mention_is_seen_or_dismissed() {
+        let mut app = with_bots();
+        show(&mut app, vec![mention_ask(8)]);
+        assert_eq!(hint_line(&app), "y seen · n dismiss it · esc later");
+        assert!(press(&mut app, KeyCode::Char('3')).is_empty(), "no rule");
+        assert!(press(&mut app, KeyCode::Char('e')).is_empty(), "no command");
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![mention_ask(8)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(8, answer)]);
+            assert!(app.card().is_none(), "answered: its card goes");
+        }
+    }
+
     #[test]
     fn a_trust_ask_applies_or_keeps() {
         let mut app = with_bots();

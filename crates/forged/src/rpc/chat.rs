@@ -257,6 +257,11 @@ pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> 
     check_channel(f, &p.channel)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     let (bots, unknown_mentions) = targets(f, &p.channel, &p.text, you);
+    // A message that mentions only you is one with no mention: nothing to
+    // confirm.
+    let mentioned = mentions(&p.text)
+        .iter()
+        .any(|m| f.bots.contains_key(m.as_str()) || !you(m));
     let runs = bots
         .iter()
         .filter_map(|id| f.bots.get(id.as_str()))
@@ -266,7 +271,7 @@ pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> 
         })
         .collect();
     Ok(PostPreview {
-        mentioned: !mentions(&p.text).is_empty(),
+        mentioned,
         runs,
         unknown_mentions,
     })

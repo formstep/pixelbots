@@ -255,6 +255,31 @@ mod tests {
     }
 
     #[test]
+    fn a_mention_shows_what_the_bot_said_without_escapes() {
+        let mut app = app();
+        show(
+            &mut app,
+            vec![crate::tui::keys::asks::tests::mention_ask(8)],
+        );
+        let text = screen(&app, 100, 30);
+        let flat = flat(&text);
+        for said in [
+            "developer mentioned you in #all",
+            "@you which format?",
+            "CSV or Excel",
+            "y seen",
+            "n dismiss it",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
+        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
+        assert!(
+            flat.contains("@you which format? CSV or Excel"),
+            "its lines wrap as one paragraph:\n{text}"
+        );
+    }
+
+    #[test]
     fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         let card = board_ask(AskTarget::Card {
             project: None,
