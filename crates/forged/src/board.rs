@@ -15,16 +15,20 @@ use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::runs;
-use forge_core::IdGen;
 use forge_core::authz::Authorization;
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::run::{RunMode, WorkspaceKind};
+use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
 use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx};
 use std::sync::Arc;
+
+/// `#all`, which always exists: where a ready card that can't start says
+/// why, when no change of yours to it could be refused.
+const ALL: &str = "all";
 
 /// What starting a card needs from outside the store: the factory's
 /// config, the projects linked on this Mac, and ids. Taken before the
@@ -50,6 +54,11 @@ impl Starter {
     /// In the transaction of a change to a card (`before` as it was, `None`
     /// for a new card): start the cards the change starts. Returns their
     /// runs, for [`drive`] once the transaction is in.
+    ///
+    /// A card that would start but can't (its bot left the factory, or its
+    /// project isn't linked on this Mac) says why: the change is refused
+    /// if it's the card changed, else (released by a card it waited for)
+    /// it stays in Ready and `#all` is told.
     pub fn after(
         &self,
         tx: &mut Tx<'_>,
@@ -58,13 +67,46 @@ impl Starter {
     ) -> Result<Vec<Run>, StoreError> {
         let mut started = Vec::new();
         for (card, bot) in cards::starting(tx.conn(), before, after)? {
-            let Some(bot) = self.loaded.factory.bots.get(bot.as_str()) else {
-                tracing::warn!(card = card.number, bot = %bot, "a card's bot isn't in the factory");
-                continue;
-            };
-            started.push(self.work(tx, &card, bot)?);
+            match self.place(&card, &bot) {
+                Ok((bot, project)) => started.push(self.work(tx, &card, bot, project)?),
+                Err(why) if card.number == after.number => {
+                    return Err(StoreError::Conflict(format!(
+                        "card #{} can't start: {why}",
+                        card.number
+                    )));
+                }
+                Err(why) => {
+                    let text = format!(
+                        "card #{} is ready but can't start: {why}; then move it into Ready again.",
+                        card.number
+                    );
+                    let id = self.ids.new_uuid().to_string();
+                    post_notice(tx, &id, ALL, &text, None)?;
+                    tracing::warn!(card = card.number, %why, "a ready card can't start");
+                }
+            }
         }
         Ok(started)
+    }
+
+    /// The bot a card starts and the linked project it works in (`None`
+    /// for the factory's own board), or why it can't start here.
+    fn place(&self, card: &Card, bot: &Slug) -> Result<(&Bot, Option<&Project>), String> {
+        let Some(found) = self.loaded.factory.bots.get(bot.as_str()) else {
+            return Err(format!(
+                "its bot `{bot}` isn't in the factory; assign another"
+            ));
+        };
+        let Some(id) = card.project.as_deref() else {
+            return Ok((found, None));
+        };
+        match self.projects.iter().find(|linked| linked.id.as_str() == id) {
+            Some(project) => Ok((found, Some(project))),
+            None => Err(format!(
+                "it's on `{id}`, which isn't linked on this Mac; link it with `forge project \
+                 link {id} <folder>`"
+            )),
+        }
     }
 
     /// What a card in Ready starts: the one place M5 changes. Spec §9.3
@@ -73,13 +115,15 @@ impl Starter {
     /// run of the assigned bot with the card as its task, in your checkout
     /// of the card's project, under your authorization: only you put a
     /// card in Ready (spec §7.5, [`forge_core::board::check_change`]).
-    fn work(&self, tx: &mut Tx<'_>, card: &Card, bot: &Bot) -> Result<Run, StoreError> {
+    fn work(
+        &self,
+        tx: &mut Tx<'_>,
+        card: &Card,
+        bot: &Bot,
+        project: Option<&Project>,
+    ) -> Result<Run, StoreError> {
         let factory = &self.loaded.factory;
         let id = bot.config.bot.id.as_str();
-        let project = card
-            .project
-            .as_deref()
-            .and_then(|p| self.projects.iter().find(|linked| linked.id.as_str() == p));
         let mut seed = context::seed(factory, bot, &[], project.map(|p| p.id.as_str()));
         let authors = cards::authors(tx.conn(), card.number)?;
         seed.push(ChatMessage::user(context::card_task(card, &authors)));

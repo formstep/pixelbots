@@ -8,8 +8,8 @@ use forge::client::{Client, ClientError};
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    CardColumn, CardDetail, CardInfo, GrantScope, RunListParams, RunStatus, RunSummary, code,
-    method,
+    CardColumn, CardDetail, CardInfo, GrantScope, MessageInfo, RunListParams, RunStatus,
+    RunSummary, code, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -307,4 +307,86 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_run_fenced() {
         "{task}"
     );
     assert_eq!(task.matches("</untrusted>").count(), 2, "{task}");
+}
+
+/// A card that would start but can't here says why (review 12): one you
+/// bring into Ready is refused; one released by the card it waited for
+/// stays in Ready, and `#all` is told. Nothing runs without its project.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_cant_start_here_says_why() {
+    let mut d = Daemon::start([]).await;
+    // Cards from when `legacy` was linked, and one for a bot since gone.
+    d.stop().await;
+    d.store()
+        .write(0, |tx| {
+            let dev = Who::Bot(forge_core::Slug::new("developer").expect("a bot id"));
+            let ghost = Who::Bot(forge_core::Slug::new("ghost").expect("a bot id"));
+            let card = |project, column, title, assignee, blocked_by| forge_store::cards::NewCard {
+                project,
+                column,
+                title,
+                description: "",
+                priority: Priority::Normal,
+                labels: &[],
+                assignee,
+                due: None,
+                blocked_by,
+            };
+            for new in [
+                card(Some("legacy"), Column::Review, "Old blocker", None, &[]),
+                card(Some("legacy"), Column::Ready, "Old work", Some(&dev), &[1]),
+                card(None, Column::Backlog, "Ghost work", Some(&ghost), &[]),
+            ] {
+                forge_store::cards::create(tx, &new, &Who::You)?;
+            }
+            Ok(())
+        })
+        .await
+        .expect("the cards");
+    d.restart().await;
+    let client = d.client().await;
+    let show = |n: u64| {
+        let client = &client;
+        async move {
+            let detail: CardDetail = call(client, method::CARD_SHOW, json!({ "number": n })).await;
+            detail.card
+        }
+    };
+
+    // Released by #1 reaching Done: #2 stays in Ready and says why.
+    let done = move_to(&client, &show(1).await, "done").await;
+    assert_eq!(done.column, CardColumn::Done);
+    assert_eq!(show(2).await.column, CardColumn::Ready);
+    let told: Vec<MessageInfo> = call(
+        &client,
+        method::CHANNEL_HISTORY,
+        json!({ "channel": "all" }),
+    )
+    .await;
+    assert!(
+        told.iter()
+            .any(|m| m.text.contains("card #2 is ready but can't start")
+                && m.text.contains("`legacy`, which isn't linked on this Mac")),
+        "{told:?}"
+    );
+
+    // Brought into Ready by you: refused, and the card stays put.
+    let out = move_to(&client, &show(2).await, "backlog").await;
+    for (card, why) in [
+        (out, "`legacy`, which isn't linked on this Mac"),
+        (show(3).await, "its bot `ghost` isn't in the factory"),
+    ] {
+        let params = json!({ "number": card.number, "version": card.version, "column": "ready" });
+        let refused = client
+            .call::<_, CardInfo>(method::CARD_MOVE, params)
+            .await
+            .expect_err("it can't start here");
+        let ClientError::Rpc(e) = &refused else {
+            panic!("{refused}")
+        };
+        assert_eq!(e.code, code::CONFLICT, "{refused}");
+        assert!(e.message.contains(why), "{refused}");
+        assert_eq!(show(card.number).await.column, CardColumn::Backlog);
+    }
+    assert!(runs(&client).await.is_empty(), "nothing runs");
 }
