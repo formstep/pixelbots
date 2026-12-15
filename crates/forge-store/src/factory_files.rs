@@ -17,11 +17,21 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<FactoryFile> {
     let content: Option<Vec<u8>> = r.get(2)?;
     let source: Option<String> = r.get(3)?;
     let refused: Option<String> = r.get(4)?;
+    let corrupt = |why: String| {
+        rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, why.into())
+    };
+    let trusted = match (sha256, content) {
+        (Some(sha256), Some(content)) => Some(Version::stored(&sha256, content).map_err(corrupt)?),
+        (None, None) => None,
+        _ => {
+            return Err(corrupt(
+                "a trusted version with only half of it stored".into(),
+            ));
+        }
+    };
     Ok(FactoryFile {
         path: r.get(0)?,
-        trusted: sha256
-            .zip(content)
-            .map(|(sha256, content)| Version { sha256, content }),
+        trusted,
         source: source
             .map(|s| TrustSource::parse(&s).ok_or_else(|| unknown("trust source", &s)))
             .transpose()?,
@@ -59,8 +69,8 @@ pub fn trust(tx: &mut Tx<'_>, path: &str, version: &Version, source: TrustSource
              changed_at = ?5, refused_sha = NULL",
         params![
             path,
-            version.sha256,
-            version.content,
+            version.sha256(),
+            version.content(),
             source.as_str(),
             tx.now_ms()
         ],
@@ -68,7 +78,7 @@ pub fn trust(tx: &mut Tx<'_>, path: &str, version: &Version, source: TrustSource
     tx.event(
         "factory.trusted",
         &format!("file:{path}"),
-        json!({ "path": path, "sha256": version.sha256, "source": source.as_str() }),
+        json!({ "path": path, "sha256": version.sha256(), "source": source.as_str() }),
     )?;
     Ok(())
 }
@@ -180,14 +190,26 @@ mod tests {
     #[tokio::test]
     async fn a_row_that_doesnt_read_is_corrupt_not_empty() {
         let (_dir, store) = store().await;
-        for (column, value) in [("source", "someone"), ("refused_sha", "abc")] {
-            let path = format!("policies/{column}.toml");
+        let hash_of_a = forge_core::digest::sha256_hex(b"a");
+        for (columns, values) in [
+            ("source", vec!["someone".to_string()]),
+            ("refused_sha", vec!["abc".into()]),
+            ("sha256", vec![hash_of_a.clone()]),
+            ("sha256, content", vec![hash_of_a, "b".into()]),
+        ] {
+            let path = format!("policies/{}.toml", values.len());
+            let marks = (0..values.len())
+                .map(|i| format!("?{}", i + 2))
+                .collect::<Vec<_>>()
+                .join(", ");
             let sql = format!(
-                "INSERT INTO factory_files (path, changed_at, {column}) VALUES (?1, 0, ?2)"
+                "INSERT INTO factory_files (path, changed_at, {columns}) VALUES (?1, 0, {marks})"
             );
             store
                 .write(1, move |tx| {
-                    tx.conn().execute(&sql, params![path, value])?;
+                    let mut params: Vec<&dyn rusqlite::ToSql> = vec![&path];
+                    params.extend(values.iter().map(|v| v as &dyn rusqlite::ToSql));
+                    tx.conn().execute(&sql, params.as_slice())?;
                     Ok(())
                 })
                 .await
@@ -195,7 +217,7 @@ mod tests {
             store
                 .read(all)
                 .await
-                .expect_err(&format!("an unknown {column} is refused"));
+                .expect_err(&format!("a row with bad {columns} is refused"));
             store
                 .write(2, |tx| {
                     tx.conn().execute("DELETE FROM factory_files", [])?;

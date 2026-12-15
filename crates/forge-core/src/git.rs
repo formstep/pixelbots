@@ -119,6 +119,8 @@ pub enum GitRefusal {
     Missing,
     #[error("`{0}` is refused: `refs/forge/` holds Forge's snapshots")]
     ForgeRefs(String),
+    #[error("`git {0}` is refused: it reads or writes files Forge doesn't check")]
+    OtherFiles(String),
 }
 
 /// Whether a command runs git: its program is `git`, by name or path.
@@ -230,6 +232,9 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if let Some(what) = runs_programs(sub, &rest) {
         return Err(GitRefusal::RunsPrograms(what));
     }
+    if let Some(what) = other_files(sub, &rest) {
+        return Err(GitRefusal::OtherFiles(what));
+    }
 
     let action = if sub == "push" {
         GitAction::Push
@@ -240,7 +245,11 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     } else {
         return Err(GitRefusal::Unknown(sub.into()));
     };
-    if action != GitAction::Read && rest.iter().any(|a| a.contains("refs/forge")) {
+    // Lowercase: on a Mac's disk `refs/Forge/` is the same folder.
+    let names_forge_refs = rest
+        .iter()
+        .any(|a| a.to_ascii_lowercase().contains("refs/forge"));
+    if action != GitAction::Read && names_forge_refs {
         return Err(GitRefusal::ForgeRefs(format!("git {sub}")));
     }
     let destructive = destructive(sub, &rest);
@@ -249,6 +258,27 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         destructive,
         at_risk: destructive.map(|_| at_risk(sub, &rest)).unwrap_or_default(),
     })
+}
+
+/// The forms that make git read or write a file it names itself, which the
+/// file permissions and the runner's path checks never see: a diff, log or
+/// archive written to `--output`, `format-patch -o`, a diff of files
+/// outside the repo (`--no-index`), `blame --contents`, and ref updates
+/// read from stdin (a redirect), which the `refs/forge` check can't read.
+fn other_files(sub: &str, args: &[&str]) -> Option<String> {
+    let long = ["--output", "--output-directory", "--no-index", "--contents"]
+        .into_iter()
+        .find(|option| has_long(args, option));
+    if let Some(option) = long {
+        return Some(format!("{sub} {option}"));
+    }
+    if matches!(sub, "format-patch" | "archive") && has_short(args, 'o') {
+        return Some(format!("{sub} -o"));
+    }
+    if matches!(sub, "update-ref" | "fetch" | "push") && has_long(args, "--stdin") {
+        return Some(format!("{sub} --stdin"));
+    }
+    None
 }
 
 /// The forms that make git run another program: `rebase --exec`,
@@ -631,9 +661,45 @@ mod tests {
     }
 
     #[test]
+    fn refuses_files_git_would_name_itself() {
+        for cmd in [
+            "git log --output=/Users/me/.zshrc --format=x",
+            "git diff --output /tmp/x",
+            "git show --outp=/tmp/x HEAD",
+            "git diff --no-index /Users/me/.ssh/id_rsa /dev/null",
+            "git grep --no-index secret",
+            "git blame --contents=/etc/passwd src/lib.rs",
+            "git archive --output=/tmp/a.tar HEAD",
+            "git archive -o /tmp/a.tar HEAD",
+            "git archive -vo /tmp/a.tar HEAD",
+            "git format-patch -o /tmp/patches HEAD~1",
+            "git format-patch --output-directory=/tmp/p HEAD~1",
+            "git update-ref --stdin",
+            "git fetch --stdin origin",
+            "git push --stdin origin",
+        ] {
+            assert!(
+                matches!(git(cmd), Err(GitRefusal::OtherFiles(_))),
+                "{cmd}: {:?}",
+                git(cmd)
+            );
+        }
+        // Their look-alikes still work.
+        assert_eq!(action("git log --oneline"), GitAction::Read);
+        assert_eq!(
+            action("git diff --output-indicator-new=+ HEAD"),
+            GitAction::Read
+        );
+        assert_eq!(action("git format-patch HEAD~1"), GitAction::Write);
+        assert_eq!(action("git checkout --ours src/lib.rs"), GitAction::Write);
+    }
+
+    #[test]
     fn refuses_changing_forges_snapshots() {
         for cmd in [
             "git update-ref -d refs/forge/snapshots/1",
+            "git update-ref -d refs/Forge/snapshots/1",
+            "git update-ref -d REFS/FORGE/snapshots/1",
             "git push origin refs/forge/snapshots/1",
             "git tag -d refs/forge/snapshots/1",
         ] {

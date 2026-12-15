@@ -96,12 +96,12 @@ pub struct FactoryFile {
     pub refused: Option<DiskState>,
 }
 
-/// A trusted version of a file.
+/// A trusted version of a file: its bytes and their hash, which always
+/// match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
-    /// The SHA-256 of `content`, as lowercase hex.
-    pub sha256: String,
-    pub content: Vec<u8>,
+    sha256: String,
+    content: Vec<u8>,
 }
 
 impl Version {
@@ -112,9 +112,38 @@ impl Version {
         }
     }
 
+    /// A version as stored; refused unless the hash is its content's.
+    pub fn stored(sha256: &str, content: Vec<u8>) -> Result<Self, String> {
+        let version = Self::new(content);
+        if version.sha256 != sha256 {
+            return Err(format!(
+                "the stored hash {sha256} isn't its content's ({})",
+                version.sha256
+            ));
+        }
+        Ok(version)
+    }
+
+    /// The SHA-256 of its content, as lowercase hex.
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    pub fn content(&self) -> &[u8] {
+        &self.content
+    }
+
     pub fn state(&self) -> DiskState {
         DiskState::Sha256(self.sha256.clone())
     }
+}
+
+/// Whether the factory was checked before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Load {
+    /// Never: what is there is what you registered.
+    First,
+    Again,
 }
 
 /// What the last commit holds at a path.
@@ -154,19 +183,18 @@ pub enum Hold {
 }
 
 /// Decide one path from what's on disk, what's trusted and what the last
-/// commit holds. `first_load`: the factory has never been checked, so what
-/// is there is what you registered.
+/// commit holds.
 pub fn decide(
     disk: Option<&Found>,
     known: Option<&FactoryFile>,
     head: &Committed,
-    first_load: bool,
+    load: Load,
 ) -> Verdict {
     let matches_head = |bytes: &[u8]| matches!(head, Committed::Present(h) if h == bytes);
     let state = DiskState::of(disk);
     let trusted = known.and_then(|k| k.trusted.as_ref());
     match (disk, trusted) {
-        (Some(Found::Bytes(b)), _) if first_load => Verdict::Trust(if matches_head(b) {
+        (Some(Found::Bytes(b)), _) if load == Load::First => Verdict::Trust(if matches_head(b) {
             TrustSource::Commit
         } else {
             TrustSource::FirstLoad
@@ -284,14 +312,30 @@ mod tests {
                 "too big to read",
             ),
         ] {
-            assert_eq!(decide(disk, known, &head, false), held, "{why}");
+            assert_eq!(decide(disk, known, &head, Load::Again), held, "{why}");
         }
         let forge_trusted = known("old", TrustSource::You);
         assert_eq!(
-            decide(None, Some(&forge_trusted), &Committed::Absent, false),
+            decide(None, Some(&forge_trusted), &Committed::Absent, Load::Again),
             deleted,
             "a file you trusted, gone with the last commit"
         );
+        // A file that came from a commit is forgotten only when the last
+        // commit removed it too.
+        let committed_file = known("old", TrustSource::Commit);
+        for (head, why) in [
+            (
+                Committed::Present(b"old".to_vec()),
+                "still in the last commit",
+            ),
+            (Committed::Unknown, "no answer from git"),
+        ] {
+            assert_eq!(
+                decide(None, Some(&committed_file), &head, Load::Again),
+                deleted,
+                "a committed file deleted, {why}"
+            );
+        }
     }
 
     #[test]
@@ -299,18 +343,28 @@ mod tests {
         let mut old = known("old", TrustSource::Commit);
         old.refused = Some(DiskState::of(Some(&bytes("new"))));
         assert_eq!(
-            decide(Some(&bytes("new")), Some(&old), &Committed::Absent, false),
+            decide(
+                Some(&bytes("new")),
+                Some(&old),
+                &Committed::Absent,
+                Load::Again
+            ),
             QUIET
         );
         assert_eq!(
-            decide(Some(&bytes("newer")), Some(&old), &Committed::Absent, false),
+            decide(
+                Some(&bytes("newer")),
+                Some(&old),
+                &Committed::Absent,
+                Load::Again
+            ),
             asks(TrustChange::Changed),
             "another change asks again"
         );
         let mut deletion = known("old", TrustSource::You);
         deletion.refused = Some(DiskState::Deleted);
         assert_eq!(
-            decide(None, Some(&deletion), &Committed::Absent, false),
+            decide(None, Some(&deletion), &Committed::Absent, Load::Again),
             QUIET
         );
         let refused_new = FactoryFile {
@@ -324,7 +378,7 @@ mod tests {
                 Some(&bytes("new")),
                 Some(&refused_new),
                 &Committed::Unknown,
-                false
+                Load::Again
             ),
             QUIET
         );
@@ -335,7 +389,7 @@ mod tests {
                 Some(&Found::TooBig(MAX_GUARDED + 1)),
                 Some(&too_big),
                 &Committed::Unknown,
-                false
+                Load::Again
             ),
             QUIET,
             "a file too big to read is said once"
@@ -346,7 +400,12 @@ mod tests {
     fn trusted_and_committed_versions_apply() {
         let old = known("old", TrustSource::FirstLoad);
         assert_eq!(
-            decide(Some(&bytes("old")), Some(&old), &Committed::Unknown, false),
+            decide(
+                Some(&bytes("old")),
+                Some(&old),
+                &Committed::Unknown,
+                Load::Again
+            ),
             Verdict::Apply
         );
         assert_eq!(
@@ -354,7 +413,7 @@ mod tests {
                 Some(&bytes("new")),
                 Some(&old),
                 &Committed::Present(b"new".to_vec()),
-                false
+                Load::Again
             ),
             Verdict::Trust(TrustSource::Commit)
         );
@@ -363,7 +422,7 @@ mod tests {
                 Some(&bytes("new")),
                 None,
                 &Committed::Present(b"new".to_vec()),
-                false
+                Load::Again
             ),
             Verdict::Trust(TrustSource::Commit),
             "a new file in the last commit"
@@ -373,13 +432,13 @@ mod tests {
                 None,
                 Some(&known("old", TrustSource::Commit)),
                 &Committed::Absent,
-                false
+                Load::Again
             ),
             Verdict::Forget,
             "deleted by the last commit"
         );
         assert_eq!(
-            decide(None, None, &Committed::Unknown, false),
+            decide(None, None, &Committed::Unknown, Load::Again),
             Verdict::Apply
         );
     }
@@ -387,7 +446,7 @@ mod tests {
     #[test]
     fn the_first_load_trusts_what_you_registered() {
         assert_eq!(
-            decide(Some(&bytes("a")), None, &Committed::Unknown, true),
+            decide(Some(&bytes("a")), None, &Committed::Unknown, Load::First),
             Verdict::Trust(TrustSource::FirstLoad)
         );
         assert_eq!(
@@ -395,7 +454,7 @@ mod tests {
                 Some(&bytes("a")),
                 None,
                 &Committed::Present(b"a".to_vec()),
-                true
+                Load::First
             ),
             Verdict::Trust(TrustSource::Commit)
         );
@@ -404,7 +463,7 @@ mod tests {
                 Some(&Found::TooBig(MAX_GUARDED + 1)),
                 None,
                 &Committed::Unknown,
-                true
+                Load::First
             ),
             Verdict::Hold(Hold::TooBig),
             "never a file too big to read"
@@ -429,5 +488,13 @@ mod tests {
                 "{not}"
             );
         }
+    }
+
+    #[test]
+    fn a_stored_version_must_be_its_contents() {
+        let v = Version::new(b"a".to_vec());
+        assert_eq!(Version::stored(v.sha256(), b"a".to_vec()), Ok(v.clone()));
+        Version::stored(v.sha256(), b"b".to_vec()).expect_err("another content");
+        Version::stored("deleted", Vec::new()).expect_err("not a hash");
     }
 }

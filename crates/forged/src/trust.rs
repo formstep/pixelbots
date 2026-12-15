@@ -12,7 +12,7 @@ use crate::platform::login_env;
 use forge_core::approval::{ApprovalStatus, Ask, Closed, TrustAsk, TrustChange};
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_core::trust::{
-    Committed, DiskState, FactoryFile, Hold, TrustSource, Verdict, Version, decide,
+    Committed, DiskState, FactoryFile, Hold, Load, TrustSource, Verdict, Version, decide,
 };
 use forge_store::approvals::{self, NewApproval};
 use forge_store::factory_files;
@@ -42,7 +42,11 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
         .await
         .map_err(|e| StoreError::Conflict(format!("reading the factory failed: {e}")))?;
     let mut known = host.store.read(factory_files::all).await?;
-    let first_load = !known.contains_key("forge.toml");
+    let load = if known.contains_key("forge.toml") {
+        Load::Again
+    } else {
+        Load::First
+    };
 
     let paths: BTreeSet<String> = disk
         .keys()
@@ -60,16 +64,17 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
         let found = disk.get(&path).cloned();
         let file = known.remove(&path);
         let trusted = file.as_ref().and_then(|f| f.trusted.as_ref());
-        let head =
-            if first_load || trusted.map(Version::state) != Some(DiskState::of(found.as_ref())) {
-                if env.is_none() {
-                    env = Some(git_env(daemon, &host.path).await);
-                }
-                git::committed(&host.path, env.as_deref().unwrap_or_default(), &path).await
-            } else {
-                Committed::Unknown
-            };
-        let verdict = decide(found.as_ref(), file.as_ref(), &head, first_load);
+        let head = if load == Load::First
+            || trusted.map(Version::state) != Some(DiskState::of(found.as_ref()))
+        {
+            if env.is_none() {
+                env = Some(git_env(daemon, &host.path).await);
+            }
+            git::committed(&host.path, env.as_deref().unwrap_or_default(), &path).await
+        } else {
+            Committed::Unknown
+        };
+        let verdict = decide(found.as_ref(), file.as_ref(), &head, load);
         checked.push(Checked {
             path,
             disk: found,
@@ -99,7 +104,7 @@ fn in_force(checked: &[Checked]) -> Verified {
         .filter_map(|c| {
             let bytes = match (c.verdict, &c.disk) {
                 (Verdict::Apply | Verdict::Trust(_), Some(Found::Bytes(b))) => b.clone(),
-                (Verdict::Hold { .. }, _) => c.known.as_ref()?.trusted.as_ref()?.content.clone(),
+                (Verdict::Hold(_), _) => c.known.as_ref()?.trusted.as_ref()?.content().to_vec(),
                 _ => return None,
             };
             Some((c.path.clone(), bytes))
