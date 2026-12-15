@@ -232,11 +232,29 @@ async fn going_on_without_a_kept_budget_needs_the_bot() {
         "channels.toml",
         "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n",
     );
-    reload(&client).await;
-    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
-    resolve(&client, trust.id, GrantScope::Once, None)
+    // Both changes wait for you (channels.toml is guarded too), and until
+    // you trust the new channels.toml the one in force names a bot that's
+    // gone, so this load fails.
+    client
+        .call::<_, forge_proto::FactorySummary>(
+            forge_proto::method::FACTORY_RELOAD,
+            forge_proto::FactoryParams { factory: None },
+        )
         .await
-        .expect("trusted");
+        .expect_err("the channels in force name a bot that's gone");
+    let mut asked = Vec::new();
+    for _ in 0..2 {
+        let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+        let forge_proto::Ask::Trust(file) = &trust.ask else {
+            panic!("a trust ask: {:?}", trust.ask);
+        };
+        asked.push(file.path.clone());
+        resolve(&client, trust.id, GrantScope::Once, None)
+            .await
+            .expect("trusted");
+    }
+    asked.sort();
+    assert_eq!(asked, ["bots/developer/bot.toml", "channels.toml"]);
     let gone = resolve(&client, ask.id, GrantScope::Once, None)
         .await
         .expect_err("no bot");

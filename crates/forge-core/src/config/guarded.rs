@@ -1,5 +1,6 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
-//! each bot's bot.toml, policies, automations, workflows and MCP servers.
+//! each bot's bot.toml, policies, automations, workflows, MCP servers, and
+//! channels.toml, which decides which bots read a channel.
 //! A change to one applies only once it's trusted: forged reads them here,
 //! decides which version is in force and hands those bytes to
 //! [`super::load_factory_with`], which reads no guarded file from disk.
@@ -23,7 +24,7 @@ pub enum Found {
 pub fn is_guarded(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     match parts.as_slice() {
-        ["forge.toml"]
+        ["forge.toml" | "channels.toml"]
         | ["mcp", "servers.toml"]
         | ["bots", _, "bot.toml"]
         | ["automations" | "workflows", _, ..] => true,
@@ -36,7 +37,11 @@ pub fn is_guarded(rel: &str) -> bool {
 /// reads it at. Files that resolve outside the factory are left out (the
 /// loader refuses them).
 pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
-    let mut paths = vec!["forge.toml".to_string(), "mcp/servers.toml".to_string()];
+    let mut paths = vec![
+        "forge.toml".to_string(),
+        "channels.toml".to_string(),
+        "mcp/servers.toml".to_string(),
+    ];
     paths.extend(names(&root.join("bots")).map(|b| format!("bots/{b}/bot.toml")));
     paths.extend(
         names(&root.join("policies"))
@@ -143,6 +148,7 @@ mod tests {
             [
                 "automations/review.toml",
                 "bots/developer/bot.toml",
+                "channels.toml",
                 "forge.toml",
                 "mcp/servers.toml",
                 "policies/Upper.TOML",
@@ -153,7 +159,6 @@ mod tests {
         assert!(paths.iter().all(|p| is_guarded(p)), "found means guarded");
         assert_eq!(found["forge.toml"], Found::Bytes(b"forge.toml".to_vec()));
         for unguarded in [
-            "channels.toml",
             "bots/developer/system.md",
             "policies/README.md",
             "skills/grill-me/SKILL.md",

@@ -1,12 +1,12 @@
 //! Channels (spec §6.1, §6.2): a bot reads only the channels it's in, and
 //! a channel you make with `/new-channel` is written to `channels.toml`.
 
-use crate::harness::{Daemon, bot_toml, chat_seen, event, events, post, reload};
+use crate::harness::{Daemon, bot_toml, chat_seen, event, events, git, post, reload, resolve};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, Ask, BotInfo, ChannelCreateParams, ChannelInfo,
-    FactoryParams, Notification, RpcError, code, method,
+    FactoryParams, GrantScope, Notification, RpcError, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -206,56 +206,214 @@ async fn a_channel_forge_writes_asks_no_trust_and_launders_no_held_change() {
     assert_ne!(developer.description, "untrusted", "still held");
 }
 
+/// The trust ask waiting on you about `channels.toml`, if one is.
+async fn channels_toml_ask(client: &Client) -> Option<u64> {
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    asks.into_iter()
+        .find(|a| matches!(&a.ask, Ask::Trust(t) if t.path == "channels.toml"))
+        .map(|a| a.id)
+}
+
+/// `channels.toml` decides which bots read a channel, so an edit made
+/// outside Forge waits for you (spec §8.6), and Forge writes nothing over
+/// it meanwhile: that would trust it unseen.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_edit_to_channels_toml_outside_forge_is_read_and_checked() {
+async fn an_edit_to_channels_toml_outside_forge_waits_for_you() {
     let d = Daemon::start([]).await;
     let client = d.client().await;
     let path = d.factory_path().join("channels.toml");
-    let good = format!(
+    let edited = format!(
         "{}\n[[channel]]\nname = \"night\"\nmembers = [\"developer\"]\n",
         channels_toml(d.factory_path())
     );
-    std::fs::write(&path, &good).expect("write");
+    std::fs::write(&path, &edited).expect("write");
     reload(&client).await;
-    assert!(
-        channel(&client, "night").await.is_some(),
-        "read at the next load"
-    );
-    assert!(trust_asks(&client).await.is_empty());
+    assert!(channel(&client, "night").await.is_none(), "held");
+    assert_eq!(trust_asks(&client).await, ["channels.toml"]);
 
-    // An edit that doesn't load: a channel is made only in a factory that
-    // loads as it is now, so the factory can't be used until the file is
-    // fixed, as at any load, and Forge adds nothing to it.
-    let broken = format!("{good}\n[[channel]]\nname = \"day\"\nmembers = [\"ghost\"]\n");
-    std::fs::write(&path, &broken).expect("write");
     let refused = create(&client, "dusk", &["developer"])
         .await
-        .expect_err("not on a broken file");
+        .expect_err("not over a held change");
     assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
     assert!(
-        refused.message.starts_with("the factory can't be used")
-            && refused.message.contains("member `ghost` isn't a bot"),
+        refused.message.contains("waits for your answer"),
         "{}",
         refused.message
     );
-    assert_eq!(channels_toml(d.factory_path()), broken, "unchanged");
-    let _: RpcError = client
-        .call::<_, forge_proto::FactorySummary>(
-            method::FACTORY_RELOAD,
-            FactoryParams { factory: None },
-        )
-        .await
-        .map_err(|e| match e {
-            forge::ClientError::Rpc(rpc) => rpc,
-            other => panic!("forged went away: {other}"),
-        })
-        .expect_err("the factory doesn't load");
+    assert_eq!(channels_toml(d.factory_path()), edited, "unchanged");
 
-    // Fixed, it loads again and takes the channel.
-    std::fs::write(&path, &good).expect("write");
+    // Trusted, it applies, and Forge writes on it again.
+    let ask = channels_toml_ask(&client).await.expect("the ask");
+    resolve(&client, ask, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    reload(&client).await;
+    assert!(channel(&client, "night").await.is_some(), "applied");
     create(&client, "dusk", &["developer"])
         .await
-        .expect("made once the file loads");
+        .expect("made once the change is trusted");
+    assert!(
+        trust_asks(&client).await.is_empty(),
+        "Forge's write asks nothing"
+    );
+
+    // An edit that wouldn't load waits too: the factory goes on with the
+    // version in force instead of breaking.
+    let in_force = channels_toml(d.factory_path());
+    let broken = format!("{in_force}\n[[channel]]\nname = \"day\"\nmembers = [\"ghost\"]\n");
+    std::fs::write(&path, &broken).expect("write");
+    reload(&client).await;
+    assert_eq!(trust_asks(&client).await, ["channels.toml"]);
+    assert!(channel(&client, "dusk").await.is_some());
+    assert!(channel(&client, "day").await.is_none());
+    let refused = create(&client, "dawn", &["developer"])
+        .await
+        .expect_err("held");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+
+    // Put back as Forge wrote it, nothing waits on it any more.
+    std::fs::write(&path, &in_force).expect("write");
+    reload(&client).await;
+    assert!(trust_asks(&client).await.is_empty(), "the ask is settled");
+    create(&client, "dawn", &["developer"])
+        .await
+        .expect("made on the version in force");
+}
+
+/// A change you refused stays on disk, refused: Forge says to put the
+/// version in force back rather than write over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_to_channels_toml_you_refused_is_put_back_before_forge_writes() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let path = d.factory_path().join("channels.toml");
+    let in_force = channels_toml(d.factory_path());
+    let edited = format!("{in_force}\n[[channel]]\nname = \"night\"\n");
+    std::fs::write(&path, &edited).expect("write");
+    reload(&client).await;
+    let ask = channels_toml_ask(&client).await.expect("the ask");
+    resolve(&client, ask, GrantScope::Deny, None)
+        .await
+        .expect("refused");
+
+    let refused = create(&client, "dusk", &["developer"])
+        .await
+        .expect_err("not over a refused change");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+    assert!(
+        refused.message.contains("you refused that change"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(channels_toml(d.factory_path()), edited, "unchanged");
+    assert!(channel(&client, "night").await.is_none());
+
+    std::fs::write(&path, &in_force).expect("write");
+    create(&client, "dusk", &["developer"])
+        .await
+        .expect("made once it's put back");
+}
+
+/// A `channels.toml` that appears or goes outside Forge waits for you too:
+/// Forge writes neither over a new file nobody trusted nor in place of one
+/// that was deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channels_toml_made_or_deleted_outside_forge_waits_for_you() {
+    let d = Daemon::start_with([], |f| {
+        std::fs::remove_file(f.join("channels.toml")).expect("remove");
+    })
+    .await;
+    let client = d.client().await;
+    let path = d.factory_path().join("channels.toml");
+    let made = "[[channel]]\nname = \"night\"\nmembers = [\"developer\"]\n";
+    std::fs::write(&path, made).expect("write");
+    reload(&client).await;
+    assert_eq!(trust_asks(&client).await, ["channels.toml"]);
+    assert!(channel(&client, "night").await.is_none(), "held");
+    let refused = create(&client, "dusk", &["developer"])
+        .await
+        .expect_err("not over a new file");
+    assert!(
+        refused.message.contains("waits for your answer"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(channels_toml(d.factory_path()), made, "unchanged");
+
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    std::fs::remove_file(d.factory_path().join("channels.toml")).expect("remove");
+    reload(&client).await;
+    assert_eq!(trust_asks(&client).await, ["channels.toml"]);
+    assert!(
+        channel(&client, "incidents").await.is_some(),
+        "the version in force stays"
+    );
+    let refused = create(&client, "dusk", &["developer"])
+        .await
+        .expect_err("not in place of a deleted file");
+    assert!(
+        refused.message.contains("waits for your answer"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        !d.factory_path().join("channels.toml").exists(),
+        "unwritten"
+    );
+}
+
+/// A factory from before `channels.toml` was guarded has no trusted
+/// version of it: the next load asks once about a file that isn't the
+/// last commit's, and takes a committed one by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_from_before_channels_toml_was_guarded_asks_once_unless_committed() {
+    for committed in [false, true] {
+        let d = Daemon::start_with([], |f| {
+            let text = format!(
+                "{}\n[[channel]]\nname = \"night\"\nmembers = [\"developer\"]\n",
+                channels_toml(f)
+            );
+            std::fs::write(f.join("channels.toml"), text).expect("write");
+            if committed {
+                git(f, &["init", "-q"]);
+                git(f, &["add", "."]);
+                git(f, &["commit", "-qm", "factory"]);
+            }
+        })
+        .await;
+        let client = d.client().await;
+        d.store()
+            .write(0, |tx| {
+                tx.conn()
+                    .execute("DELETE FROM factory_files WHERE path = 'channels.toml'", [])?;
+                Ok(())
+            })
+            .await
+            .expect("forget channels.toml, as before it was guarded");
+        reload(&client).await;
+        if committed {
+            assert!(trust_asks(&client).await.is_empty(), "the last commit's");
+            assert!(channel(&client, "night").await.is_some());
+        } else {
+            assert_eq!(trust_asks(&client).await, ["channels.toml"]);
+            assert!(channel(&client, "night").await.is_none(), "held");
+            assert!(
+                channel(&client, "all").await.is_some(),
+                "#all is there anyway"
+            );
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

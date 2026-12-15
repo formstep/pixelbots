@@ -236,8 +236,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   it in, with a test that a command is never posted); `channel_made` asks for the channel
   list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
   `channels.toml` gets the default mode, not the old file's. The loader reads files trust
-  doesn't guard (`channels.toml`, `system.md`) with a plain read, so a pipe put there hangs
-  a reload (`channel.create` reads it safely first and refuses).
+  doesn't guard (`system.md`) with a plain read, so a pipe put there hangs a reload.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
@@ -438,16 +437,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
-- **`channels.toml` now decides which bots read a channel, but trust doesn't guard it**
-  (spec §8.6 lists permission, automation, workflow and MCP files; `is_guarded` leaves
-  `channels.toml` out). So what `/new-channel` writes asks nothing, and an edit made outside
-  Forge applies at the next load: checked by the loader (a broken one degrades the factory),
-  but not held for you. Before this, every bot read any channel it was asked in, so nothing
-  got looser. Bots' file tools can't reach the factory folder; a command a bot may run isn't
-  sandboxed (§16.9), so it could edit the file like any other. Guard it too? Then a
-  hand edit asks once, `/new-channel` must refuse while the file has a held change (or it
-  would launder it), and a factory upgraded from now asks once about its `channels.toml`
-  unless it's committed.
+- **`channels.toml` waits for your trust now** (you said guard it; commit "feat(forged):
+  channels.toml waits for your trust"; trust code, never auto-merged). Review the behaviour:
+  an edit, a new file or a deletion made outside Forge waits for you, and the version in
+  force stays; `/new-channel` writes as you and asks nothing, but refuses while a change
+  waits (`/asks`) or after you refused one (put the version in force back); a factory from
+  before asks once about a `channels.toml` that isn't its last commit's, its custom channels
+  hidden until you answer; deleting a bot that a channel names leaves the factory unusable
+  until you answer both asks (the bot's and `channels.toml`'s). Spec §6.1 and §8.6 say so.
 - **Spec sentences added with custom channels** (8641ecd..1da7fc8); accept or reword: who is
   in a channel and that a bot asked in a channel it isn't in reads only that message (§6.2);
   what `/new-channel` refuses and that it writes `channels.toml` uncommitted (§6.1); the

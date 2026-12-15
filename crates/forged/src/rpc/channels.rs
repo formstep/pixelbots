@@ -3,18 +3,21 @@
 //! it, and the factory is loaded again so the channel shows at once.
 //!
 //! Only you make channels: a bot's session calls its tools and nothing else
-//! (`server`), and no tool makes one. `channels.toml` isn't among the files
-//! whose changes wait for your trust (spec §8.6), so what Forge writes there
-//! asks nothing, and a change made outside Forge is read at the next load,
-//! checked like any other.
+//! (`server`), and no tool makes one. `channels.toml` decides which bots
+//! read a channel, so it's among the files whose changes wait for your trust
+//! (spec §8.6): a change made outside Forge applies only once you confirm
+//! it, and while one waits Forge writes nothing there, which would trust it
+//! unseen. What Forge writes is trusted as yours, so it asks nothing.
+//! Every change Forge makes there goes through [`change`].
 
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
+use crate::host::FactoryHost;
 use crate::platform::realpath;
-use forge_core::config::{Bot, ChannelToml, Issue, MAX_GUARDED, NewChannelError, add_channel};
-use forge_core::ids::Slug;
+use forge_core::config::{Factory, Found, Issue, MAX_GUARDED, NewChannelError, add_channel};
+use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ChannelCreateParams, ChannelInfo, code};
-use std::collections::BTreeMap;
+use forge_store::factory_files;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -27,36 +30,56 @@ const NEXT: &str = ".channels.toml.forge-new";
 pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<ChannelInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
+    let channel = change(daemon, &host, |text, factory| {
+        let added = add_channel(text, &factory.bots, &p.name, &p.bots).map_err(|e| refused(&e))?;
+        Ok((added.text, added.channel))
+    })
+    .await?;
+    Ok(ChannelInfo {
+        name: channel.name.to_string(),
+        members: channel.members.iter().map(ToString::to_string).collect(),
+        default_bot: channel.default_bot.as_ref().map(ToString::to_string),
+    })
+}
+
+/// Change `channels.toml` the one way Forge does. One change at a time
+/// (each reads the file and writes it back), to a file read only if it's a
+/// plain one, in a factory that loads as it is now (a bot removed since
+/// forged last read it would leave a file the factory can't load with),
+/// and only while the file is the version in force (see [`in_force`]).
+/// `edit` gets the text in force (empty if there's none) and the factory,
+/// and gives the new text and what to answer; the new text is written and
+/// trusted as yours, so the load after asks nothing.
+pub async fn change<T>(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    edit: impl FnOnce(&str, &Factory) -> Result<(String, T), Failure>,
+) -> Result<T, Failure> {
     let _one_at_a_time = host.channels_file.lock().await;
     let path = host.path.join(FILE);
     let text = blocking(move || read(&path)).await?;
-    // The channel is checked against the factory as it is now, not as
-    // forged last read it: a bot removed since would leave a channels.toml
-    // the factory can't load with. The file was read first, so the load
-    // never reads one Forge won't.
+    // Read first, so the load never reads a file Forge won't; loaded
+    // before the check, so a change made outside Forge is asked about by
+    // the time it's refused.
     let loaded = host.reload(daemon).await.map_err(|issues| {
         Failure::new(
             code::CONFLICT,
             format!("the factory can't be used: {}", first(&issues)),
         )
     })?;
-    let (root, bots) = (host.path.clone(), loaded.factory.bots.clone());
-    let channel = blocking(move || write(&root, &text, &bots, &p.name, &p.bots)).await?;
+    in_force(host, text.as_deref()).await?;
+    let (new, answer) = edit(text.as_deref().unwrap_or_default(), &loaded.factory)?;
+    write_trusted(daemon, host, new.into_bytes()).await?;
     if let Err(issues) = host.reload(daemon).await {
         return Err(Failure::new(
             code::CONFLICT,
             format!(
-                "#{} is in {FILE}, but the factory doesn't load now: {}",
-                channel.name,
+                "{FILE} is changed, but the factory doesn't load now: {}",
                 first(&issues)
             ),
         ));
     }
-    Ok(ChannelInfo {
-        name: channel.name.to_string(),
-        members: channel.members.iter().map(ToString::to_string).collect(),
-        default_bot: channel.default_bot.as_ref().map(ToString::to_string),
-    })
+    Ok(answer)
 }
 
 /// The first of a load's issues, to say why it failed.
@@ -73,27 +96,56 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| Failure::new(code::INTERNAL, format!("changing {FILE} failed: {e}")))?
 }
 
-/// Add the channel to `text`, the factory's `channels.toml`, and write it.
-fn write(
-    root: &Path,
-    text: &str,
-    bots: &BTreeMap<Slug, Bot>,
-    name: &str,
-    listed: &[String],
-) -> Result<ChannelToml, Failure> {
-    let added = add_channel(text, bots, name, listed).map_err(|e| refused(&e))?;
-    replace(root, added.text.as_bytes()).map_err(|e| {
-        Failure::new(
-            code::INTERNAL,
-            format!("can't write {FILE} in the factory folder: {e}"),
-        )
-    })?;
-    Ok(added.channel)
+/// Refuse to change `channels.toml` while what's on disk (`None`: no file)
+/// isn't the version in force: a change made outside Forge waits for your
+/// answer, or you refused it (spec §8.6), and writing over it would trust
+/// it unseen.
+async fn in_force(host: &FactoryHost, disk: Option<&str>) -> Result<(), Failure> {
+    let known = host.store.read(|c| factory_files::get(c, FILE)).await?;
+    let found = disk.map(|text| Found::Bytes(text.as_bytes().to_vec()));
+    let state = DiskState::of(found.as_ref());
+    let trusted = known.as_ref().and_then(|k| k.trusted.as_ref());
+    if trusted.map_or(disk.is_none(), |v| v.state() == state) {
+        return Ok(());
+    }
+    let why = if known.and_then(|k| k.refused) == Some(state) {
+        "you refused that change: put back the version in force (with git, if it's committed), \
+         then try again"
+    } else {
+        "the change waits for your answer (`/asks`): answer it, then try again"
+    };
+    Err(Failure::new(
+        code::CONFLICT,
+        format!("{FILE} was changed outside Forge, and {why}"),
+    ))
 }
 
-/// `channels.toml` as it is, empty if there's none. Read only if it's a
+/// Write `bytes` as `channels.toml` and trust them as yours (you asked for
+/// the change). Written first: if forged stops before the trust, the next
+/// load asks you about Forge's own text, never applies one unseen; a load
+/// in between asks too, and the load after the trust settles that ask.
+async fn write_trusted(daemon: &Daemon, host: &FactoryHost, bytes: Vec<u8>) -> Result<(), Failure> {
+    let (root, written) = (host.path.clone(), bytes.clone());
+    blocking(move || {
+        replace(&root, &written).map_err(|e| {
+            Failure::new(
+                code::INTERNAL,
+                format!("can't write {FILE} in the factory folder: {e}"),
+            )
+        })
+    })
+    .await?;
+    let version = Version::new(bytes);
+    host.write(daemon.now_ms(), move |tx| {
+        factory_files::trust(tx, FILE, &version, TrustSource::You)
+    })
+    .await?;
+    Ok(())
+}
+
+/// `channels.toml` as it is; `None` if there's none. Read only if it's a
 /// plain file: never through a link, which could lead out of the factory.
-fn read(path: &Path) -> Result<String, Failure> {
+fn read(path: &Path) -> Result<Option<String>, Failure> {
     let not_plain = || {
         Failure::new(
             code::CONFLICT,
@@ -102,7 +154,7 @@ fn read(path: &Path) -> Result<String, Failure> {
     };
     let file = match realpath::open_read(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         // A link (`O_NOFOLLOW` fails with ELOOP), a pipe or a device.
         Err(e)
             if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32)
@@ -133,7 +185,7 @@ fn read(path: &Path) -> Result<String, Failure> {
     file.take(MAX_GUARDED)
         .read_to_string(&mut text)
         .map_err(|e| Failure::new(code::CONFLICT, format!("can't read {FILE}: {e}")))?;
-    Ok(text)
+    Ok(Some(text))
 }
 
 /// Write `bytes` beside `channels.toml`, then rename it over the file: a
