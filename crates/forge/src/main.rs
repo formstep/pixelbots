@@ -51,7 +51,7 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
-    /// The board's cards: make, change, move and comment on them.
+    /// The board's cards: make, change, move, comment on and find them.
     #[command(subcommand)]
     Card(cmd::cards::CardCommand),
     /// What waits on you: permission asks and other approvals.

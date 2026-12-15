@@ -43,8 +43,9 @@ pub enum CardCommand {
         #[arg(required = true, num_args = 1..)]
         text: Vec<String>,
     },
-    /// Find cards by what they say: their title, description, labels or
-    /// comments. Newest first, at most 50.
+    /// Find cards by what they say: title, description, labels or comments.
+    ///
+    /// Every board, or one project's; newest first, at most 50.
     Search {
         /// What to look for, in words; capitals don't matter.
         #[arg(required = true, num_args = 1..)]
