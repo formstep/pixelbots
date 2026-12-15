@@ -3,23 +3,16 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, bot_toml, command, git, next_ask_of, resolve, run_answering, run_to_end, tool_results,
-    trust,
+    Daemon, bot_toml, command, git, next_ask_of, reload, resolve, run_answering, run_to_end,
+    tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, Ask, BotInfo, FactoryParams,
-    FactorySummary, GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-async fn reload(client: &forge::Client) -> FactorySummary {
-    client
-        .call(method::FACTORY_RELOAD, FactoryParams { factory: None })
-        .await
-        .expect("factory.reload")
-}
 
 /// Wait for the next trust ask; its id and what it's about.
 async fn trust_ask(

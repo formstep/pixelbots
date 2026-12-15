@@ -207,7 +207,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         path: p.path.as_deref().map(clear),
         cwd: p.cwd.clone(),
         reason: p.reason.as_deref().map(clear),
-        rules: p.rules.clone(),
-        only_once: p.only_once.clone(),
+        rules: p.rules.iter().map(|r| clear(r)).collect(),
+        only_once: p.only_once.as_deref().map(clear),
     }
 }

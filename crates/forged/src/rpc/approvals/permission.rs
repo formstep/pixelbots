@@ -187,15 +187,22 @@ async fn check_answer(
         None => Vec::new(),
         Some(line) => match command::check(line, &in_force) {
             (Check::Deny(_), decision) if answer.allows() => {
-                return Err(Failure::new(
-                    code::CONFLICT,
-                    format!("{}; it can't be allowed.", command::refusal(&decision)),
-                ));
+                let why = format!("{}; it can't be allowed.", command::refusal(&decision));
+                return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
             }
             (Check::Ask(asking), _) => asking,
             (Check::Allow | Check::Deny(_), _) => Vec::new(),
         },
     };
+    // A rule you keep is one you were shown: the card shows the rules of
+    // the command as asked, so an edited command is allowed only once.
+    if answer.keeps() && edited.is_some() {
+        return Err(Failure::new(
+            code::CONFLICT,
+            "an edited command can be allowed once or denied; to keep a rule, \
+             answer the command as it was asked",
+        ));
+    }
     let rules = if answer.keeps() {
         asks::keepable(line.as_ref(), ask.file_op, &asking, &in_force, secrets).map_err(|why| {
             Failure::new(code::CONFLICT, format!("{why}; allow it once or deny it"))
@@ -203,6 +210,12 @@ async fn check_answer(
     } else {
         Vec::new()
     };
+    if answer.keeps() && rules.is_empty() {
+        return Err(Failure::new(
+            code::CONFLICT,
+            "nothing in it needs a rule now; allow it once or deny it",
+        ));
+    }
     Ok(Resolution {
         answer,
         command: edited.map(String::from),

@@ -224,6 +224,17 @@ pub fn login_env(home: &Path) -> BTreeMap<String, String> {
     ])
 }
 
+/// Load the factory again, as after an edit outside Forge.
+pub async fn reload(client: &Client) -> forge_proto::FactorySummary {
+    client
+        .call(
+            method::FACTORY_RELOAD,
+            forge_proto::FactoryParams { factory: None },
+        )
+        .await
+        .expect("factory.reload")
+}
+
 /// Append TOML to a testkit bot's `bot.toml`.
 pub fn bot_toml(factory: &Path, bot: &str, toml: &str) {
     let path = factory.join(format!("bots/{bot}/bot.toml"));

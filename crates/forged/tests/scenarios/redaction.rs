@@ -68,10 +68,30 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ask_never_shows_or_keeps_a_secret() {
+async fn an_ask_never_shows_a_secret() {
+    ask_without_secrets(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_a_policy_caps_never_shows_a_secret() {
+    ask_without_secrets(true).await;
+}
+
+/// A command with secrets in it asks, and nothing shown or kept has them;
+/// with `capped`, a factory policy asks each time for it.
+async fn ask_without_secrets(capped: bool) {
     let line = format!("curl -H {TOKEN} -u admin:{DOTENV} https://example.com");
-    let d = Daemon::start([command(&line), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
+    let d = Daemon::start_with([command(&line), FakeTurn::text("Done.")], |f| {
+        if capped {
+            forge_testkit::write(
+                f,
+                "policies/caps.toml",
+                "commands = [{ rule = \"curl …\", mode = \"ask\" }]\n",
+            );
+        }
+    })
+    .await;
+    let dir = tempfile::tempdir().expect("the call");
     forge_testkit::write(dir.path(), ".env", &format!("DB_PASSWORD={DOTENV}\n"));
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
@@ -87,7 +107,7 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
             },
         )
         .await
-        .unwrap();
+        .expect("the call");
     let listed: Vec<ApprovalInfo> = client
         .call(
             method::APPROVAL_LIST,
@@ -98,7 +118,7 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
             },
         )
         .await
-        .unwrap();
+        .expect("the call");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].ask, shown.ask, "listed as shown");
     let ask = permission(&shown);
@@ -107,15 +127,24 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
         Some("curl -H [redacted] -u admin:[redacted] https://example.com")
     );
     assert!(ask.rules.is_empty());
+    let why = if capped {
+        "a factory policy asks each time"
+    } else {
+        "looks like a secret"
+    };
     assert!(
-        ask.only_once
-            .as_deref()
-            .is_some_and(|why| why.contains("looks like a secret")),
+        ask.only_once.as_deref().is_some_and(|w| w.contains(why)),
         "{:?}",
         ask.only_once
     );
+    for secret in [TOKEN, DOTENV] {
+        let shown = format!("{:?}", shown.ask);
+        assert!(!shown.contains(secret), "the ask shows {secret}: {shown}");
+    }
     for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
-        let refused = resolve(&client, asked, keep, None).await.unwrap_err();
+        let refused = resolve(&client, asked, keep, None)
+            .await
+            .expect_err("refused");
         assert_eq!(refused.code, code::CONFLICT);
         for secret in [TOKEN, DOTENV] {
             assert!(!refused.message.contains(secret), "{}", refused.message);
@@ -123,7 +152,7 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
     }
     resolve(&client, asked, GrantScope::Deny, None)
         .await
-        .unwrap();
+        .expect("the call");
     crate::harness::event(&mut notes, "run.completed", "run:1").await;
     let leaks: Vec<String> = events(&client)
         .await

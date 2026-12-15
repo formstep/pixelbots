@@ -29,10 +29,12 @@ pub fn keepable(
     }
     let mut kept = Vec::new();
     for seg in line.map_or(&[][..], |l| l.segments.as_slice()) {
-        let shown = seg.argv.join(" ");
-        if !asking.contains(&shown) {
+        let words = seg.argv.join(" ");
+        if !asking.contains(&words) {
             continue;
         }
+        // What is said is kept and shown: never with a secret in it.
+        let shown = secrets.redact(&words);
         if rules.capped_command(&seg.argv) {
             return Err(format!("a factory policy asks each time for `{shown}`"));
         }
@@ -40,8 +42,7 @@ pub fn keepable(
             // A rule is kept in files and shown: never with a secret in it.
             Some(rule) if secrets.redact(&rule) != rule => {
                 return Err(format!(
-                    "`{}` holds what looks like a secret; it can't be kept as a rule",
-                    secrets.redact(&shown)
+                    "`{shown}` holds what looks like a secret; it can't be kept as a rule"
                 ));
             }
             Some(rule) if !kept.contains(&rule) => kept.push(rule),

@@ -2,8 +2,8 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, bot_toml, event, events, last_results, next_ask, permission, post, resolve,
-    run_answering, run_detail,
+    Daemon, bot_toml, event, events, last_results, next_ask, next_ask_of, permission, post, reload,
+    resolve, run_answering, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -630,4 +630,54 @@ async fn a_team_proposal_isnt_answered_as_an_ask() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, code::CONFLICT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keep_answer_keeps_only_rules_you_were_shown() {
+    let d = Daemon::start([command("echo same"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask(&mut notes).await;
+
+    // The card shows the rules of the command as asked: an edit is allowed
+    // once only.
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let kept = resolve(&client, asked, keep, Some("echo other"))
+            .await
+            .expect_err("an edit can't keep a rule");
+        assert_eq!(kept.code, code::CONFLICT);
+        assert!(
+            kept.message
+                .contains("an edited command can be allowed once"),
+            "{}",
+            kept.message
+        );
+    }
+
+    // Meanwhile the bot's own rules come to allow it.
+    bot_toml(
+        d.factory_path(),
+        "developer",
+        "[permissions]\ncommands = [{ rule = \"echo …\", mode = \"always\" }]",
+    );
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, asked, keep, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert!(
+            refused.message.contains("nothing in it needs a rule"),
+            "{}",
+            refused.message
+        );
+    }
+    resolve(&client, asked, GrantScope::Once, None)
+        .await
+        .unwrap();
 }
