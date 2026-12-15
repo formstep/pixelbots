@@ -5,7 +5,7 @@
 //! refs move in one transaction, the stash entries come back, and the
 //! files.
 
-use super::refs::{list, stash_entries};
+use super::refs::{list, refuse_broken, stash_entries};
 use super::snapshot::{Snapshot, snapshot};
 use super::{git, git_input, lines};
 use forge_core::git::{RefName, Saved, SnapshotKind};
@@ -62,15 +62,10 @@ pub async fn check_restore<'a>(
             .filter(|_| snap.files)
             .map(|b| RefName::from(format!("refs/heads/{b}"))),
     );
-    // Nothing is saved, so nothing changes, beside a ref that leads to an
-    // object that's gone.
-    if !moved.is_empty()
-        && let Some(broken) = listed.iter().find(|r| r.broken)
-    {
-        return Err(format!(
-            "{} leads to an object that isn't in the repository (`git for-each-ref` lists it)",
-            broken.name
-        ));
+    // The refs it moves are saved first, which can't be done beside a ref
+    // that leads to an object that's gone.
+    if !moved.is_empty() {
+        refuse_broken(&listed)?;
     }
     let before: Vec<Saved> = listed
         .iter()

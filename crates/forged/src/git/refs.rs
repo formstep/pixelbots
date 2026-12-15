@@ -22,6 +22,19 @@ pub struct Listed {
     pub broken: bool,
 }
 
+/// Nothing a snapshot would keep changes beside a ref that leads to an
+/// object that's gone (spec §8.6): the first such ref git lists, any ref,
+/// as the refusal.
+pub fn refuse_broken(listed: &[Listed]) -> Result<(), String> {
+    match listed.iter().find(|r| r.broken) {
+        Some(broken) => Err(format!(
+            "{} leads to an object that isn't in the repository (`git for-each-ref` lists it)",
+            broken.name
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Every ref git lists, loose or packed. Neither `for-each-ref` nor
 /// `cat-file` stops at a ref to an object that's gone, which is listed as
 /// broken.

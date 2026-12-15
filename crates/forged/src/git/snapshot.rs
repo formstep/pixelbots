@@ -237,28 +237,24 @@ mod tests {
     use super::*;
     use crate::git::refs::{list, stash_entries};
     use crate::git::safe_env;
-    use crate::git::state::Plan;
     use crate::git::tests::run_git;
     use forge_core::permissions::Hooks;
 
-    /// The refs `line`'s words name, as listed, each with its commit; and
-    /// whether they name the stash, whose entries are all recorded.
+    /// The refs `line`'s words name, as listed, each with its commit. (The
+    /// stash's entries are all recorded: `state`.)
     async fn named_by(
         dir: &Path,
         env: &[(String, String)],
         line: &str,
-    ) -> (Vec<(String, Option<String>)>, bool) {
+    ) -> Vec<(String, Option<String>)> {
         let argv: Vec<String> = line.split(' ').map(String::from).collect();
         let cmd = forge_core::git::classify(&argv).unwrap();
         let listed = list(dir, env).await.unwrap();
         let (_, branch) = head(dir, env).await;
-        let found = named(&listed, &cmd.at_risk, branch.as_deref())
+        named(&listed, &cmd.at_risk, branch.as_deref())
             .into_iter()
             .map(|r| (r.name.clone(), r.commit.clone()))
-            .collect();
-        let mut plan = Plan::default();
-        plan.add(line.into(), cmd.destructive.map(|d| (d, cmd.at_risk)));
-        (found, plan.names_stash())
+            .collect()
     }
 
     fn rev(dir: &Path, name: &str) -> String {
@@ -290,7 +286,7 @@ mod tests {
         let names = |line: &'static str| {
             let env = env.clone();
             async move {
-                let (found, _) = named_by(dir, &env, line).await;
+                let found = named_by(dir, &env, line).await;
                 found.into_iter().map(|(name, _)| name).collect::<Vec<_>>()
             }
         };
@@ -298,13 +294,6 @@ mod tests {
             names("git branch -D topic gone").await,
             ["refs/heads/topic"]
         );
-        for line in [
-            "git stash drop stash@{1}",
-            "git stash drop 1",
-            "git stash clear",
-        ] {
-            assert!(named_by(dir, &env, line).await.1, "{line}");
-        }
         assert_eq!(
             names("git push -f -o ci.skip origin main").await,
             ["refs/remotes/origin/main"]
@@ -314,7 +303,7 @@ mod tests {
             ["refs/remotes/origin/main"],
             "the current branch's"
         );
-        let (tag, _) = named_by(dir, &env, "git tag -d v1 gone").await;
+        let tag = named_by(dir, &env, "git tag -d v1 gone").await;
         assert_eq!(
             tag,
             [("refs/tags/v1".to_string(), Some(rev(dir, "v1^{commit}")))],
@@ -355,13 +344,7 @@ mod tests {
             "git update-ref -d refs/tags/V1",
             "git tag -d v1 V1",
         ] {
-            assert_eq!(named_by(dir, &env, line).await.0, v1, "{line}");
-        }
-        for line in [
-            "git update-ref -d refs/Stash",
-            "git update-ref -d refs/STASH",
-        ] {
-            assert!(named_by(dir, &env, line).await.1, "{line}");
+            assert_eq!(named_by(dir, &env, line).await, v1, "{line}");
         }
         // A stash without its reflog still holds its newest entry.
         let newest = rev(dir, "stash@{0}");

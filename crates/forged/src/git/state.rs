@@ -9,7 +9,7 @@
 //! classifier misses loses nothing; what the classifier says still names
 //! the snapshot's kind and keeps one that holds the files.
 
-use super::refs::{Listed, list, stash_entries};
+use super::refs::{Listed, list, refuse_broken, stash_entries};
 use super::snapshot::{Snapshot, empty_tree, head, named, tree, write_commit};
 use super::{SNAPSHOT_REFS, git, git_input, is_clean, lines};
 use forge_core::git::{Destructive, RefAtRisk, RefName, Saved, SnapshotKind};
@@ -50,17 +50,6 @@ impl Plan {
 
     fn has(&self, kind: Destructive) -> bool {
         self.kinds.contains(&kind)
-    }
-
-    /// Whether a command names the stash.
-    pub(super) fn names_stash(&self) -> bool {
-        let stash = RefName::from("refs/stash");
-        self.at_risk.iter().any(|r| match r {
-            RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => true,
-            RefAtRisk::Ref(name) => stash.is(name.as_str()),
-            RefAtRisk::RefsUnder(prefix) => prefix.starts(stash.as_str()),
-            RefAtRisk::Branch(_) | RefAtRisk::RemoteBranch { .. } => false,
-        })
     }
 }
 
@@ -107,9 +96,10 @@ impl Pending {
     /// Record the refs and stash of the repository `cwd` is in, and keep
     /// their commits reachable as the snapshot `name`, before the
     /// commands in `plan` run. Nothing to keep outside a repository. A ref
-    /// that leads to an object that's gone can't be kept: it's skipped
-    /// with a note, unless a command names it, which fails, as does a
-    /// stash that can't be read when a command names the stash.
+    /// that leads to an object that's gone can't be kept: beside one, a
+    /// command whose words put refs at risk fails ([`refuse_broken`]), and
+    /// any other write goes on with a note. A stash that can't be read
+    /// fails every write.
     pub async fn before(
         cwd: &Path,
         env: &[(String, String)],
@@ -123,21 +113,9 @@ impl Pending {
         let listed = list(&repo, env).await?;
         let mut notes = Vec::new();
         let named = named(&listed, &plan.at_risk, branch.as_deref());
-        // A command whose words put refs at risk waits until no ref is
-        // broken, as it did before snapshots were read from the
-        // repository; any other write goes on with a note.
-        let destructive = !plan.kinds.is_empty() && !plan.at_risk.is_empty();
-        let refused = |r: &&Listed| r.broken && destructive && local(&r.name);
-        if let Some(broken) = named
-            .iter()
-            .copied()
-            .find(|r| r.broken)
-            .or_else(|| listed.iter().find(refused))
-        {
-            return Err(format!(
-                "{} leads to an object that isn't in the repository (`git for-each-ref` lists it)",
-                broken.name
-            ));
+        // As before snapshots were read from the repository.
+        if !plan.at_risk.is_empty() {
+            refuse_broken(&listed)?;
         }
         for broken in listed.iter().filter(|r| r.broken && local(&r.name)) {
             notes.push(format!(
@@ -150,12 +128,6 @@ impl Pending {
             .find(|r| RefName::from("refs/stash").is(&r.name))
         {
             // Its entries can't be read: noted with the other broken refs.
-            Some(top) if top.broken && plan.names_stash() => {
-                return Err(format!(
-                    "{} leads to an object that isn't in the repository",
-                    top.name
-                ));
-            }
             Some(top) if top.broken => Vec::new(),
             // A stash that's there but can't be read (`git log` refuses
             // the config) can't be kept: nothing runs that could drop it.
@@ -562,7 +534,7 @@ mod tests {
 
     /// The stash's entries can't be found if git can't read its reflog
     /// (`git log` refuses the config), and a command whose words put refs
-    /// at risk doesn't run beside a ref that leads to an object that's
+    /// at risk doesn't run beside any ref that leads to an object that's
     /// gone: nothing could be saved. A command that puts no ref at risk
     /// runs.
     #[tokio::test]
@@ -585,6 +557,12 @@ mod tests {
             assert!(failed.contains("refs/tags/gone"), "{line}: {failed}");
         }
         assert!(ready(dir, &env, "git reset --hard").await.unwrap());
+        // Any ref git lists, a remote's or Forge's own too.
+        std::fs::remove_file(dir.join(".git/refs/tags/gone")).unwrap();
+        std::fs::create_dir_all(dir.join(".git/refs/remotes/origin")).unwrap();
+        std::fs::write(dir.join(".git/refs/remotes/origin/gone"), gone).unwrap();
+        let failed = ready(dir, &env, "git tag -d v1").await.unwrap_err();
+        assert!(failed.contains("refs/remotes/origin/gone"), "{failed}");
     }
 
     /// Each command of a pipeline counts: a worktree is saved if any of
@@ -698,7 +676,7 @@ mod tests {
     /// A stash whose newest entry is gone is skipped with a note, like any
     /// broken ref: only a command that names the stash is refused.
     #[tokio::test]
-    async fn a_broken_stash_stops_only_a_command_that_names_it() {
+    async fn a_broken_stash_stops_a_command_that_puts_refs_at_risk() {
         let repo = repo();
         let dir = repo.path();
         for edit in ["two\n", "three\n"] {
@@ -719,14 +697,20 @@ mod tests {
             "{:?}",
             pending.notes
         );
-        let mut plan = Plan::default();
-        let entry = vec![RefAtRisk::StashEntry("1".into())];
-        plan.add(
-            "git stash drop 1".into(),
-            Some((Destructive::DropStash, entry)),
-        );
-        let failed = Pending::before(dir, &env, &plan, "d").await.unwrap_err();
-        assert!(failed.contains("refs/stash leads to an object"), "{failed}");
+        // However a command names the stash, in any case.
+        for line in [
+            "git stash drop stash@{1}",
+            "git stash drop 1",
+            "git stash clear",
+            "git update-ref -d refs/Stash",
+            "git update-ref -d refs/STASH",
+        ] {
+            let failed = ready(dir, &env, line).await.unwrap_err();
+            assert!(
+                failed.contains("refs/stash leads to an object"),
+                "{line}: {failed}"
+            );
+        }
     }
 
     /// Run from inside the `.git` folder, where git has no worktree, the
