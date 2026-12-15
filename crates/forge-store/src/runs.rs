@@ -8,6 +8,7 @@ use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
@@ -42,6 +43,8 @@ pub struct Run {
     pub budget: Option<RunBudget>,
     /// Time spent running so far; waiting for you doesn't count.
     pub running_ms: i64,
+    /// The card it works on: the one whose Ready started it (spec §10.1).
+    pub card: Option<i64>,
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -61,12 +64,14 @@ pub struct NewRun<'a> {
     pub workspace_path: Option<&'a str>,
     /// The budgets it starts with.
     pub budget: Option<&'a RunBudget>,
+    /// The card it works on, when a card in Ready starts it.
+    pub card: Option<i64>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path, tokens_cached, budget, running_ms";
+    project, workspace_path, tokens_cached, budget, running_ms, card";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -119,6 +124,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
             })
             .transpose()?,
         running_ms: r.get(26)?,
+        card: r.get(27)?,
     })
 }
 
@@ -133,6 +139,7 @@ fn event_data(run: &Run) -> Value {
         "wait_reason": run.wait_reason.map(WaitReason::as_str),
         "authorization": run.authorization.as_str(),
         "error": run.error,
+        "card": run.card,
     })
 }
 
@@ -154,7 +161,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19)"
         ),
         params![
             new.id,
@@ -174,7 +181,8 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             tx.now_ms(),
             new.project,
             new.workspace_path,
-            new.budget.map(budget_json).transpose()?
+            new.budget.map(budget_json).transpose()?,
+            new.card,
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -209,6 +217,27 @@ pub fn list(conn: &Connection, limit: u32) -> Result<Vec<Run>> {
     ))?;
     let rows = st.query_map([limit], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The runs a card started, oldest first.
+pub fn of_card(conn: &Connection, card: i64) -> Result<Vec<Run>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs WHERE card = ?1 ORDER BY number"
+    ))?;
+    let rows = st.query_map([card], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The newest run each card started, by card.
+pub fn newest_by_card(conn: &Connection) -> Result<HashMap<i64, Run>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs WHERE number IN
+             (SELECT MAX(number) FROM runs WHERE card IS NOT NULL GROUP BY card)"
+    ))?;
+    let rows = st.query_map([], from_row)?;
+    rows.map(|r| r.map(|run| (run.card.unwrap_or_default(), run)))
+        .collect::<rusqlite::Result<_>>()
+        .map_err(Into::into)
 }
 
 /// Runs in any of `statuses`, oldest first.
@@ -362,6 +391,7 @@ mod tests {
             project: None,
             workspace_path: None,
             budget: None,
+            card: None,
         }
     }
 
@@ -431,6 +461,31 @@ mod tests {
             (events[0].kind.as_str(), events[0].subject.as_str()),
             ("run.queued", "run:2")
         );
+    }
+
+    #[tokio::test]
+    async fn a_run_knows_the_card_that_started_it() {
+        let (_dir, store) = store().await;
+        let ((of_three, newest), _) = store
+            .write(5, |tx| {
+                let card = |id, card| NewRun {
+                    card,
+                    ..new_run(id)
+                };
+                insert(tx, card("a", Some(3)))?;
+                insert(tx, card("b", None))?;
+                insert(tx, card("c", Some(4)))?;
+                let last = insert(tx, card("d", Some(3)))?;
+                assert_eq!(last.card, Some(3));
+                Ok((of_card(tx.conn(), 3)?, newest_by_card(tx.conn())?))
+            })
+            .await
+            .unwrap();
+        let numbers: Vec<i64> = of_three.iter().map(|r| r.number).collect();
+        assert_eq!(numbers, [1, 4]);
+        let mut newest: Vec<(i64, i64)> = newest.iter().map(|(c, r)| (*c, r.number)).collect();
+        newest.sort_unstable();
+        assert_eq!(newest, [(3, 4), (4, 3)]);
     }
 
     #[tokio::test]

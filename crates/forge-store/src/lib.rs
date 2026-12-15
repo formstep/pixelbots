@@ -221,6 +221,7 @@ pub(crate) mod testing {
                 project: Some("shop"),
                 workspace_path: Some("/p"),
                 budget: None,
+                card: None,
             },
         )
     }

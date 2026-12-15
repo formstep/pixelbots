@@ -8,9 +8,13 @@
 //! refused, so two edits never silently overwrite each other. Every change
 //! also passes [`board::check_change`] here, the one place cards are
 //! written, so no caller can put a card in Ready for a bot.
+//!
+//! Which cards a change starts is read here too ([`starting`]); starting
+//! them is the daemon's.
 
-use crate::{Result, StoreError, Tx, counters, unknown};
-use forge_core::board::{self, Change, Column, Due, Priority, Who};
+use crate::{Result, StoreError, Tx, counters, runs, unknown};
+use forge_core::Slug;
+use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use forge_core::chat::Trust;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -237,26 +241,146 @@ pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
     Ok(cards)
 }
 
-/// The cards that start their bot now (spec §10.1): in Ready, with a bot
-/// responsible and every card they wait for done. Oldest first.
-pub fn ready_to_start(conn: &Connection) -> Result<Vec<Card>> {
+impl Card {
+    fn readiness(&self) -> Readiness<'_> {
+        Readiness {
+            column: self.column,
+            assignee: self.assignee.as_ref(),
+            blocked_by: &self.blocked_by,
+        }
+    }
+}
+
+/// The cards a card waits for that aren't done yet, in the order named.
+pub fn waiting_for(conn: &Connection, card: &Card) -> Result<Vec<i64>> {
+    let mut waiting = Vec::new();
+    for &other in &card.blocked_by {
+        if !get(conn, other)?.is_some_and(|c| c.column == Column::Done) {
+            waiting.push(other);
+        }
+    }
+    Ok(waiting)
+}
+
+/// The cards in Ready that wait for `number`, oldest first.
+fn waiting_on(conn: &Connection, number: i64) -> Result<Vec<Card>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM cards WHERE column_key = ?1 ORDER BY number"
     ))?;
     let ready = stmt
         .query_map([Column::Ready.as_str()], from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ready
+        .into_iter()
+        .filter(|c| c.blocked_by.contains(&number))
+        .collect())
+}
+
+/// The bot a card starts now (spec §10.1), if any.
+///
+/// It's in Ready, a bot is responsible for it, every card it waits for is
+/// done, and no run it started is still going, so moving it back and forth
+/// never starts a second one beside it.
+pub fn starts(conn: &Connection, card: &Card) -> Result<Option<Slug>> {
+    let live = runs::of_card(conn, card.number)?
+        .last()
+        .is_some_and(|r| !r.status.is_terminal());
+    if live {
+        return Ok(None);
+    }
+    let done = waiting_for(conn, card)?.is_empty();
+    Ok(board::starts(card.column, card.assignee.as_ref(), done).cloned())
+}
+
+/// The cards a change to a card starts, each with its bot, oldest first.
+///
+/// That's the card itself if the change brought it into Ready
+/// ([`board::arrives`]), and the cards in Ready waiting for it if it
+/// reached Done ([`board::finishes`]); each only if it [`starts`] now.
+/// `before` is the card as it was, `None` for a new one.
+pub fn starting(
+    conn: &Connection,
+    before: Option<&Card>,
+    after: &Card,
+) -> Result<Vec<(Card, Slug)>> {
+    let mut candidates = Vec::new();
+    if board::arrives(before.map(Card::readiness), after.readiness()) {
+        candidates.push(after.clone());
+    }
+    if board::finishes(before.map(|b| b.column), after.column) {
+        candidates.extend(waiting_on(conn, after.number)?);
+    }
     let mut starting = Vec::new();
-    for card in ready {
-        let mut done = true;
-        for &other in &card.blocked_by {
-            done &= get(conn, other)?.is_some_and(|c| c.column == Column::Done);
-        }
-        if board::starts(card.column, card.assignee.as_ref(), done).is_some() {
-            starting.push(card);
+    for card in candidates {
+        if let Some(bot) = starts(conn, &card)? {
+            starting.push((card, bot));
         }
     }
     Ok(starting)
+}
+
+/// forged started `run` for a card: it moves to In progress, and its
+/// activity says which run works on it.
+pub fn started(tx: &mut Tx<'_>, card: &Card, run: i64, bot: &Slug) -> Result<Card> {
+    let moved = move_to(
+        tx,
+        card.number,
+        card.version,
+        Column::InProgress,
+        &Who::Forge,
+    )?;
+    tx.event(
+        "card.started",
+        &subject(card.number),
+        json!({
+            "number": card.number,
+            "run": run,
+            "bot": bot.as_str(),
+            "by": Who::Forge.to_text(),
+        }),
+    )?;
+    Ok(moved)
+}
+
+/// Who last wrote a card's title and its description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authors {
+    pub title: Who,
+    pub description: Who,
+}
+
+/// Who last wrote a card's title and description, read from its events
+/// (every change is one): the trust of what a card asks for (spec §16.1).
+pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
+    let card = found(conn, number)?;
+    let mut authors = Authors {
+        title: card.created_by.clone(),
+        description: card.created_by,
+    };
+    let mut stmt = conn.prepare(
+        "SELECT data FROM events WHERE subject = ?1 AND kind = 'card.changed' ORDER BY seq",
+    )?;
+    let rows = stmt.query_map([subject(number)], |r| r.get::<_, String>(0))?;
+    for data in rows {
+        let data: serde_json::Value = serde_json::from_str(&data?)
+            .map_err(|e| StoreError::Corrupt(format!("card #{number}'s change: {e}")))?;
+        let by = data["by"]
+            .as_str()
+            .and_then(Who::parse)
+            .ok_or_else(|| StoreError::Corrupt(format!("card #{number}'s change names nobody")))?;
+        let changed = |field: &str| {
+            data["changed"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|f| f == field))
+        };
+        if changed("title") {
+            authors.title = by.clone();
+        }
+        if changed("description") {
+            authors.description = by;
+        }
+    }
+    Ok(authors)
 }
 
 /// Whether an edit gives a field a new value.
@@ -442,7 +566,6 @@ fn current(conn: &Connection, number: i64, version: i64) -> Result<Card> {
 mod tests {
     use super::*;
     use crate::testing::store;
-    use forge_core::Slug;
 
     fn bot(id: &str) -> Who {
         Who::Bot(Slug::new(id).unwrap())
@@ -676,42 +799,120 @@ mod tests {
         }
     }
 
+    /// The numbers of the cards a change starts, and their bots.
+    fn started_by(
+        tx: &mut Tx<'_>,
+        before: Option<&Card>,
+        after: &Card,
+    ) -> Result<Vec<(i64, String)>> {
+        Ok(starting(tx.conn(), before, after)?
+            .into_iter()
+            .map(|(card, bot)| (card.number, bot.to_string()))
+            .collect())
+    }
+
     #[tokio::test]
-    async fn a_card_in_ready_starts_once_what_it_waits_for_is_done() {
+    async fn a_card_starts_when_it_comes_into_ready_and_nothing_holds_it() {
         let (_dir, store) = store().await;
-        let ((first, second, _), _) = store
+        let (outcomes, _) = store
             .write(1, |tx| {
                 let dev = bot("developer");
+                let mut seen = Vec::new();
+                // Made in Ready for a bot: it starts.
                 let first = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
-                let second = create(
-                    tx,
-                    &NewCard {
-                        blocked_by: &[first.number],
-                        ..new("Docs", Column::Ready, Some(&dev))
-                    },
-                    &Who::You,
-                )?;
+                seen.push(started_by(tx, None, &first)?);
+                // Waiting for #1, which isn't done: it doesn't.
+                let waits = NewCard {
+                    blocked_by: &[first.number],
+                    ..new("Docs", Column::Ready, Some(&dev))
+                };
+                let second = create(tx, &waits, &Who::You)?;
+                seen.push(started_by(tx, None, &second)?);
+                // Yours, or nobody's: there's no bot to start.
                 let yours = create(tx, &new("Yours", Column::Ready, Some(&Who::You)), &Who::You)?;
-                make(tx, "Nobody's", Column::Ready)?;
-                Ok((first.number, second.number, yours.number))
+                seen.push(started_by(tx, None, &yours)?);
+                // #1 reaches Done: #2, which waited for it, starts.
+                let card = move_to(tx, first.number, 1, Column::InProgress, &Who::Forge)?;
+                let done = move_to(tx, first.number, card.version, Column::Done, &Who::You)?;
+                seen.push(started_by(tx, Some(&card), &done)?);
+                // A title changed in Ready starts nothing.
+                let renamed = Edit {
+                    title: Some("Document the CSV".into()),
+                    ..Edit::default()
+                };
+                let after = edit(tx, second.number, 1, &renamed, &Who::You)?;
+                seen.push(started_by(tx, Some(&second), &after)?);
+                Ok(seen)
             })
             .await
             .unwrap();
-        let numbers = |cards: Vec<Card>| cards.iter().map(|c| c.number).collect::<Vec<_>>();
-        let (starting, _) = store
-            .write(2, |tx| ready_to_start(tx.conn()))
-            .await
-            .unwrap();
-        assert_eq!(numbers(starting), [first]);
-        let (starting, _) = store
-            .write(3, move |tx| {
-                let card = move_to(tx, first, 1, Column::InProgress, &Who::Forge)?;
-                move_to(tx, first, card.version, Column::Done, &bot("developer"))?;
-                ready_to_start(tx.conn())
+        let dev = |n: i64| vec![(n, "developer".to_string())];
+        assert_eq!(outcomes, [dev(1), vec![], vec![], dev(2), vec![]]);
+    }
+
+    #[tokio::test]
+    async fn a_card_never_starts_beside_a_run_it_started_that_still_goes() {
+        let (_dir, store) = store().await;
+        let ((while_live, once_ended), _) = store
+            .write(1, |tx| {
+                let dev = bot("developer");
+                let card = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
+                let run = crate::testing::insert_run(tx, "r1")?;
+                tx.conn()
+                    .execute("UPDATE runs SET card = ?1", [card.number])?;
+                let card = started(tx, &card, run.number, &Slug::new("developer").unwrap())?;
+                assert_eq!(card.column, Column::InProgress);
+                // You move it back to Ready while its run goes on.
+                let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;
+                let while_live = started_by(tx, Some(&card), &back)?;
+                runs::set_status(tx, "r1", forge_core::run::RunStatus::Cancelled, None, None)?;
+                // Moving it out and back once the run ended starts it again.
+                let out = move_to(tx, back.number, back.version, Column::Backlog, &Who::You)?;
+                let again = move_to(tx, out.number, out.version, Column::Ready, &Who::You)?;
+                Ok((while_live, started_by(tx, Some(&out), &again)?))
             })
             .await
             .unwrap();
-        assert_eq!(numbers(starting), [second]);
+        assert_eq!(while_live, []);
+        assert_eq!(once_ended, [(1, "developer".to_string())]);
+    }
+
+    #[tokio::test]
+    async fn the_author_of_a_cards_text_is_who_last_wrote_it() {
+        let (_dir, store) = store().await;
+        let (authors, _) = store
+            .write(1, |tx| {
+                let qa = bot("qa");
+                let card = create(tx, &new("Flaky test", Column::Backlog, None), &qa)?;
+                let mut seen = vec![authors(tx.conn(), card.number)?];
+                let retitled = Edit {
+                    title: Some("Fix the flaky test".into()),
+                    priority: Some(Priority::High),
+                    ..Edit::default()
+                };
+                let card = edit(tx, card.number, 1, &retitled, &Who::You)?;
+                seen.push(authors(tx.conn(), card.number)?);
+                let described = Edit {
+                    description: Some("It fails on Mondays.".into()),
+                    ..Edit::default()
+                };
+                edit(tx, card.number, card.version, &described, &bot("developer"))?;
+                seen.push(authors(tx.conn(), card.number)?);
+                Ok(seen)
+            })
+            .await
+            .unwrap();
+        let pair = |a: &Authors| (a.title.name().to_string(), a.description.name().to_string());
+        let shown: Vec<(String, String)> = authors.iter().map(pair).collect();
+        let pairs = |t: &str, d: &str| (t.to_string(), d.to_string());
+        assert_eq!(
+            shown,
+            [
+                pairs("qa", "qa"),
+                pairs("you", "qa"),
+                pairs("you", "developer")
+            ]
+        );
     }
 
     #[tokio::test]

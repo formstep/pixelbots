@@ -180,6 +180,7 @@ pub async fn start(
                     budget: budget.as_ref(),
                     project: project.as_ref().map(|p| p.id.as_str()),
                     workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
+                    card: None,
                 },
             )
         })

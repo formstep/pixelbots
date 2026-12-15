@@ -254,10 +254,16 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE git_snapshots ADD COLUMN files INTEGER NOT NULL DEFAULT 1;
     ",
+    // 14: M2 — a card in Ready starts its bot: the card a run works on.
+    // Runs from before worked on none.
+    r"
+    ALTER TABLE runs ADD COLUMN card INTEGER;  -- the card whose Ready started it
+    CREATE INDEX runs_by_card ON runs(card, number);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -329,6 +335,31 @@ mod tests {
             .unwrap();
         assert_eq!(kind, "model_call");
         assert!(dir.path().join("backups/before-schema-4.db").exists());
+    }
+
+    #[test]
+    fn runs_from_before_cards_worked_on_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..13] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 13).unwrap();
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute(
+            "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                 workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at)
+             VALUES ('r', 1, 'qa', 'all', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'r', 's', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let card: Option<i64> = conn
+            .query_row("SELECT card FROM runs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(card, None);
+        assert!(dir.path().join("backups/before-schema-14.db").exists());
     }
 
     #[test]
