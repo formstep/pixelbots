@@ -82,6 +82,8 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         "fetch" | "pull" if !forced_moves(sub, args).is_empty() => Some(Destructive::DeleteRef),
         // It can delete or move any ref, a tag or `refs/stash` too.
         "update-ref" => Some(Destructive::DeleteRef),
+        // Setting one replaces the ref that was there, a tag too.
+        "symbolic-ref" if args.words.len() > 1 => Some(Destructive::DeleteRef),
         "stash" if matches!(first, Some("drop" | "clear")) => Some(Destructive::DropStash),
         _ => None,
     };
@@ -122,7 +124,7 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
             .iter()
             .map(|t| RefAtRisk::Ref(format!("refs/tags/{t}").into()))
             .collect(),
-        ("update-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
+        ("update-ref" | "symbolic-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
         ("fetch" | "pull", _) => forced_moves(sub, args),
         ("push", [remote, specs @ ..]) if !specs.is_empty() => specs
             .iter()
@@ -303,8 +305,18 @@ mod tests {
             "git update-ref -d refs/heads/topic",
             "git update-ref refs/tags/v1 main",
             "git update-ref -d refs/stash",
+            "git symbolic-ref refs/tags/v1 refs/heads/main",
+            "git symbolic-ref HEAD refs/heads/topic",
         ] {
             assert_eq!(destroys(cmd), Some(Destructive::DeleteRef), "{cmd}");
+        }
+        // Reading or deleting a symbolic ref leaves its target alone.
+        for cmd in [
+            "git symbolic-ref HEAD",
+            "git symbolic-ref --short HEAD",
+            "git symbolic-ref -d refs/remotes/origin/HEAD",
+        ] {
+            assert_eq!(destroys(cmd), None, "{cmd}");
         }
         // A branch's reflog keeps what it pointed at.
         for cmd in [
@@ -317,6 +329,10 @@ mod tests {
             assert_eq!(destroys(cmd), None, "{cmd}");
         }
         let tag = |t: &str| RefAtRisk::Ref(format!("refs/tags/{t}").into());
+        assert_eq!(
+            refs_at_risk("git symbolic-ref refs/tags/v1 refs/heads/main"),
+            [tag("v1")]
+        );
         assert_eq!(
             refs_at_risk("git branch -M old new"),
             [

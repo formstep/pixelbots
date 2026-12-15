@@ -121,6 +121,38 @@ async fn a_fetch_that_moves_tags_by_force_keeps_their_commits() {
     assert_eq!(kinds, ["delete_ref"; 4]);
 }
 
+/// `symbolic-ref` replaces the ref it sets, a tag too, which keeps no
+/// reflog: a snapshot keeps the commit it pointed at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ref_made_symbolic_keeps_its_commit() {
+    let d = Daemon::start_with(
+        [
+            command("git symbolic-ref refs/tags/v1 refs/heads/main"),
+            command("git gc -q --prune=now"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let lost = only(dir.path(), "v1");
+    git(dir.path(), &["tag", "v1", &lost]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    assert!(
+        results[0].contains("forge: saved your work as refs/forge/snapshots/"),
+        "{results:#?}"
+    );
+    assert_eq!(
+        git(&root, &["rev-parse", "v1"]),
+        git(&root, &["rev-parse", "main"])
+    );
+    assert!(kept(&root, &lost), "v1's commit is gone: {results:#?}");
+}
+
 /// git follows the refspecs in your config (`remote.<name>.fetch`) on
 /// every fetch, and fetches every tag if it says so
 /// (`remote.<name>.tagOpt`): Forge checks them as it checks those a
