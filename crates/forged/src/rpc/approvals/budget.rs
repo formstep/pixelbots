@@ -6,7 +6,6 @@ use super::info;
 use crate::asks::Resolution;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
-use crate::redaction;
 use crate::runs::budgets;
 use forge_core::approval::ApprovalStatus;
 use forge_core::budget::RunBudget;
@@ -88,8 +87,8 @@ pub(super) async fn resolve(
     if go_on {
         crate::runs::spawn(Arc::clone(daemon), Arc::clone(host), waiting.clone());
     }
-    let secrets = redaction::redactor(daemon, None).await;
-    Ok(info(&answered, Some(waiting.number), &secrets))
+    let secrets = super::redactor_for(daemon, Some(&waiting)).await;
+    Ok(info(&answered, Some(&waiting), &secrets))
 }
 
 /// The budgets in force for the run.

@@ -4,7 +4,7 @@
 
 use crate::harness::{Daemon, bot_toml, events, next_ask, post, resolve, run_to_end};
 use forge_llm::{FakeTurn, Role};
-use forge_proto::{ApprovalInfo, ApprovalParams, GrantScope, code, method};
+use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, GrantScope, code, method};
 use serde_json::json;
 
 const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -76,9 +76,10 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_never_shows_or_keeps_a_secret() {
-    let line = format!("curl -H {TOKEN} https://example.com");
+    let line = format!("curl -H {TOKEN} -u admin:{DOTENV} https://example.com");
     let d = Daemon::start([command(&line), FakeTurn::text("Done.")]).await;
     let dir = tempfile::tempdir().unwrap();
+    forge_testkit::write(dir.path(), ".env", &format!("DB_PASSWORD={DOTENV}\n"));
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer fetch").await;
@@ -94,10 +95,23 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
         )
         .await
         .unwrap();
+    let listed: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: true,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].permission, shown.permission, "listed as shown");
     let ask = shown.permission.unwrap();
     assert_eq!(
         ask.command.as_deref(),
-        Some("curl -H [redacted] https://example.com")
+        Some("curl -H [redacted] -u admin:[redacted] https://example.com")
     );
     assert!(ask.rules.is_empty());
     assert!(
@@ -110,7 +124,9 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
     for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
         let refused = resolve(&client, asked, keep, None).await.unwrap_err();
         assert_eq!(refused.code, code::CONFLICT);
-        assert!(!refused.message.contains(TOKEN), "{}", refused.message);
+        for secret in [TOKEN, DOTENV] {
+            assert!(!refused.message.contains(secret), "{}", refused.message);
+        }
     }
     resolve(&client, asked, GrantScope::Deny, None)
         .await
@@ -119,7 +135,11 @@ async fn an_ask_never_shows_or_keeps_a_secret() {
     let leaks: Vec<String> = events(&client)
         .await
         .into_iter()
-        .filter(|e| e.data.to_string().contains(TOKEN))
+        .filter(|e| {
+            [TOKEN, DOTENV]
+                .iter()
+                .any(|s| e.data.to_string().contains(s))
+        })
         .map(|e| format!("{} {}", e.kind, e.data))
         .collect();
     assert!(leaks.is_empty(), "the log has the token: {leaks:#?}");

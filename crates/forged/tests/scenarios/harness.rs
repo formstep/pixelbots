@@ -114,6 +114,25 @@ impl Daemon {
         forge_store::Store::open(&db).expect("open the store")
     }
 
+    /// Take run `number` out of waiting (suspended), as if something other
+    /// than your answer had moved it on.
+    pub async fn stop_waiting(&self, number: u64) {
+        let number = i64::try_from(number).expect("a run number");
+        self.store()
+            .write(0, move |tx| {
+                let run = forge_store::runs::by_number(tx.conn(), number)?.expect("the run");
+                forge_store::runs::set_status(
+                    tx,
+                    &run.id,
+                    forge_core::run::RunStatus::Suspended,
+                    None,
+                    None,
+                )
+            })
+            .await
+            .expect("suspend the run");
+    }
+
     /// Link `dir` as the project `app`; returns its real path.
     pub async fn link(&self, dir: &Path) -> PathBuf {
         let linked: ProjectInfo = self

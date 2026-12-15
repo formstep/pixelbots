@@ -453,6 +453,33 @@ async fn a_mac_answer_that_loses_the_race_grants_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_answer_for_a_run_that_stopped_waiting_is_refused() {
+    let d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let number = post(&client, "all", "@developer one").await.runs[0].number;
+    let asked = next_ask(&mut notes).await;
+    d.stop_waiting(number).await;
+    for answer in [GrantScope::Once, GrantScope::Mac, GrantScope::Deny] {
+        let refused = resolve(&client, asked, answer, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert_eq!(
+            refused.message,
+            format!("the run that asked approval {asked} isn't waiting anymore")
+        );
+    }
+    let local = d.home.path().join("factories/test-factory/local.toml");
+    let kept = std::fs::read_to_string(local).unwrap_or_default();
+    assert!(!kept.contains("echo"), "nothing kept on this Mac: {kept}");
+    assert_eq!(
+        run_detail(&client, number).await.run.status,
+        RunStatus::Suspended,
+        "and nothing ran"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ask_closed_without_an_answer_runs_nothing() {
     let mut d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
     let dir = tempfile::tempdir().unwrap();

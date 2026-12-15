@@ -193,6 +193,7 @@ pub async fn shell_record(
 /// Share shell output with the channel's bots. It starts nothing: they see
 /// it the next time they run there.
 pub async fn share(daemon: &Daemon, p: MessageShareParams) -> Result<MessageInfo, Failure> {
+    admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let id = p.id.clone();
     let shared = host

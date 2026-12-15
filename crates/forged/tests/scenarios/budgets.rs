@@ -108,6 +108,30 @@ async fn a_run_at_its_tool_call_budget_asks_and_goes_on() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn going_on_for_a_run_that_stopped_waiting_is_refused() {
+    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let (d, _project) = daemon(turns, "tool_calls = 1").await;
+    let (client, mut notes) = d.watcher().await;
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    let ask = budget_ask(&client, &mut notes).await;
+    d.stop_waiting(number).await;
+    for answer in [GrantScope::Once, GrantScope::Deny] {
+        let refused = resolve(&client, ask.id, answer, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert_eq!(
+            refused.message,
+            format!(
+                "the run that asked approval {} isn't waiting anymore",
+                ask.id
+            )
+        );
+    }
+    let run = run_detail(&client, number).await;
+    assert_eq!(run.run.status, RunStatus::Suspended);
+    assert_eq!(run.steps.iter().filter(|s| s.tool.is_some()).count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stopping_at_a_budget_cancels_the_run() {
     let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
     let (d, _project) = daemon(turns, "tool_calls = 1").await;

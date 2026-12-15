@@ -7,7 +7,6 @@ use super::info;
 use crate::asks::Resolution;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
-use crate::redaction;
 use crate::trust::state_of;
 use forge_core::approval::ApprovalStatus;
 use forge_core::config::{Found, read_guarded};
@@ -100,7 +99,7 @@ pub(super) async fn resolve(
     if apply && let Err(issues) = host.reload(daemon).await {
         tracing::warn!(factory = %host.id, issues = issues.len(), "a trusted change doesn't load");
     }
-    let secrets = redaction::redactor(daemon, None).await;
+    let secrets = super::redactor_for(daemon, None).await;
     Ok(info(&answered, None, &secrets))
 }
 

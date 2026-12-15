@@ -28,6 +28,8 @@ use forge_proto::{
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{run_grants, runs};
 use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<ApprovalInfo>, Failure> {
@@ -45,20 +47,37 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
                 .into_iter()
                 .map(|a| {
                     let run = a.run_id.as_deref().map(|id| runs::get(c, id)).transpose()?;
-                    Ok((a, run.flatten().map(|r| r.number)))
+                    Ok((a, run.flatten()))
                 })
                 .collect::<forge_store::Result<Vec<_>>>()
         })
         .await?;
-    let secrets = redaction::redactor(daemon, None).await;
-    Ok(found.iter().map(|(a, n)| info(a, *n, &secrets)).collect())
+    // One redactor per project the asks' runs work in.
+    let mut redactors: BTreeMap<Option<String>, Redactor> = BTreeMap::new();
+    let mut shown = Vec::with_capacity(found.len());
+    for (a, run) in &found {
+        let root = run.as_ref().and_then(|r| r.workspace_path.clone());
+        if !redactors.contains_key(&root) {
+            let secrets = redactor_for(daemon, run.as_ref()).await;
+            redactors.insert(root.clone(), secrets);
+        }
+        shown.push(info(a, run.as_ref(), &redactors[&root]));
+    }
+    Ok(shown)
 }
 
 pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let (a, run) = find(&host, p.id).await?;
-    let secrets = redaction::redactor(daemon, None).await;
-    Ok(info(&a, run.map(|r| r.number), &secrets))
+    let secrets = redactor_for(daemon, run.as_ref()).await;
+    Ok(info(&a, run.as_ref(), &secrets))
+}
+
+/// The redactor for what a run's ask shows: with the `.env` values of the
+/// project it works in (spec §16.2), like its notices.
+pub(super) async fn redactor_for(daemon: &Daemon, run: Option<&runs::Run>) -> Redactor {
+    let root = run.and_then(|r| r.workspace_path.as_deref()).map(Path::new);
+    redaction::redactor(daemon, root).await
 }
 
 /// Answer an ask. The run that waits for it goes on by itself.
@@ -104,7 +123,8 @@ pub async fn resolve(
     let bot = Slug::new(&run.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the run's bot: {e}")))?;
 
-    let resolution = check_answer(daemon, &host, &run, &ask, &p).await?;
+    let secrets = redactor_for(daemon, Some(&run)).await;
+    let resolution = check_answer(&host, &run, &ask, &p, &secrets).await?;
     let grants = grants(&ask, &resolution)?;
 
     let stored = serde_json::to_string(&resolution)
@@ -134,8 +154,6 @@ pub async fn resolve(
         .to_string()
     });
     // It quotes the bot's command: shown without secrets, with bot trust.
-    let root = run.workspace_path.as_deref().map(std::path::Path::new);
-    let secrets = redaction::redactor(daemon, root).await;
     let notice = secrets
         .redact(&asks::answered(&run.bot, &ask, &resolution))
         .into_owned();
@@ -169,8 +187,7 @@ pub async fn resolve(
             ),
         )
     })?;
-    let secrets = redaction::redactor(daemon, None).await;
-    Ok(info(&answered, Some(waiting.number), &secrets))
+    Ok(info(&answered, Some(&waiting), &secrets))
 }
 
 /// An answer ready to store.
@@ -246,11 +263,11 @@ async fn store_answer(
 
 /// Check an answer against what was asked and the rules in force now.
 async fn check_answer(
-    daemon: &Daemon,
     host: &Arc<FactoryHost>,
     run: &runs::Run,
     ask: &PermissionAsk,
     p: &ApprovalResolveParams,
+    secrets: &Redactor,
 ) -> Result<Resolution, Failure> {
     let edited = p
         .command
@@ -304,9 +321,7 @@ async fn check_answer(
         GrantScope::Run | GrantScope::Mac | GrantScope::Team
     );
     let rules = if keeps {
-        let root = run.workspace_path.as_deref().map(std::path::Path::new);
-        let secrets = redaction::redactor(daemon, root).await;
-        asks::keepable(line.as_ref(), file_op, &asking, &in_force, &secrets).map_err(|why| {
+        asks::keepable(line.as_ref(), file_op, &asking, &in_force, secrets).map_err(|why| {
             Failure::new(code::CONFLICT, format!("{why}; allow it once or deny it"))
         })?
     } else {
@@ -364,7 +379,7 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 
 /// An approval as clients see it: what a bot wrote is shown with secrets
 /// removed (spec §16.2).
-fn info(a: &Approval, run: Option<i64>, secrets: &Redactor) -> ApprovalInfo {
+fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalInfo {
     let answer = a
         .resolution
         .as_deref()
@@ -374,7 +389,7 @@ fn info(a: &Approval, run: Option<i64>, secrets: &Redactor) -> ApprovalInfo {
         id: u64::try_from(a.id).unwrap_or_default(),
         kind: super::approval_kind(a.kind),
         status: super::approval_status(a.status),
-        run: run.and_then(|n| u64::try_from(n).ok()),
+        run: run.and_then(|r| u64::try_from(r.number).ok()),
         requested_by: a.requested_by.clone(),
         channel: a.channel.clone(),
         permission: (a.kind == ApprovalKind::Permission)
