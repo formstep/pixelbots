@@ -423,3 +423,152 @@ fn flags_destructive_commands() {
     assert_eq!(destroys("git stash drop"), Some(Destructive::DropStash));
     assert_eq!(destroys("git commit -am x"), None);
 }
+
+#[test]
+fn every_option_git_lists_reads() {
+    let mut names: Vec<&str> = options::SUBCOMMANDS.iter().map(|s| s.name).collect();
+    let all = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), all, "a command listed twice");
+    for sub in options::SUBCOMMANDS {
+        for token in sub.options.split_whitespace() {
+            assert!(
+                token == "#" || args::Spec::parse(token).is_some(),
+                "git {}: `{token}`",
+                sub.name
+            );
+        }
+    }
+}
+
+#[test]
+fn refuses_options_in_any_spelling() {
+    for cmd in [
+        // A value attached in a cluster is checked like any other.
+        "git commit -qF../outside/secret",
+        "git commit -qF/etc/hosts",
+        "git commit -qt../tmpl",
+        "git diff -RO../order",
+        // Files outside, and files git reads or writes unchecked.
+        "git apply --unsafe-paths p.diff",
+        "git apply --unsafe p.diff",
+        "git hash-object -w --stdin-paths",
+        "git hash-object -w --stdin-p",
+        "git init --template=tmpl sub",
+        "git init --temp=tmpl sub",
+        "git clone --template=tmpl . sub",
+        "git gc --expire-to=old",
+        "git maintenance register",
+        "git maintenance start",
+        "git maintenance unregister",
+        "git maintenance stop",
+        // `refs/forge/` by pattern, mirror or pushing to the repo itself.
+        "git push --prune . refs/heads/*:refs/*",
+        "git push -f . refs/heads/*:refs/*",
+        "git push origin refs/*:refs/*",
+        "git push origin refs/*",
+        "git push origin +refs/heads/*:refs/*",
+        "git push --mirror origin",
+        "git push --mirr origin",
+        "git push --mirror .",
+        "git push . HEAD:main",
+        "git push ./ main",
+        "git push --repo=. main",
+        "git remote add --mirr=fetch backup sub.git",
+        // Ignored files a snapshot can't save.
+        "git clean -f -e !.env",
+        "git clean -f --exclude=!.env",
+        "git clean -f --excl=x",
+        "git clean -fe!.env",
+        // An abbreviation that could mean a refused option.
+        "git log --out=x",
+        // Programs a browser or an info reader would run.
+        "git help -w commit",
+        "git help --web commit",
+    ] {
+        assert!(git(cmd).is_err(), "{cmd}: {:?}", git(cmd));
+    }
+}
+
+#[test]
+fn an_option_forge_doesnt_know_is_named() {
+    let unknown = |cmd: &str| git(cmd).expect(cmd).unknown;
+    for (cmd, option) in [
+        ("git commit --frobnicate", "--frobnicate"),
+        ("git status --no-such-thing", "--no-such-thing"),
+        ("git commit -qQ", "-qQ"),
+        // Could mean `--all`, `--amend` or `--author`.
+        ("git commit --a", "--a"),
+        // A value git refuses for an option that takes none.
+        ("git commit --amend=x", "--amend=x"),
+    ] {
+        assert_eq!(unknown(cmd).as_deref(), Some(option), "{cmd}");
+    }
+    for cmd in [
+        "git commit -am fix",
+        "git commit --amend --no-edit",
+        "git commit --no-verify -m x",
+        "git log --oneline -3",
+        "git log -n 3 --format=%h",
+        "git push -u origin main",
+        "git status -sb",
+        "git diff --stat HEAD~1",
+        "git tag -l -n3",
+        "git checkout -b topic",
+        "git stash push -m wip",
+    ] {
+        assert_eq!(unknown(cmd), None, "{cmd}");
+    }
+}
+
+#[test]
+fn names_the_files_git_opens_itself() {
+    let files = |cmd: &str| git(cmd).expect(cmd).files;
+    for (cmd, named) in [
+        ("git commit -F msg.txt", &["msg.txt"][..]),
+        ("git commit -qFmsg.txt", &["msg.txt"]),
+        ("git commit --file=msg.txt", &["msg.txt"]),
+        ("git commit -t tmpl.txt", &["tmpl.txt"]),
+        ("git add --pathspec-from-file=list", &["list"]),
+        ("git hash-object -w link/secret", &["link/secret"]),
+        ("git apply p.diff q.diff", &["p.diff", "q.diff"]),
+        ("git am series.mbox", &["series.mbox"]),
+        ("git init sub", &["sub"]),
+        ("git clone https://example.com/x.git copy", &["copy"]),
+        ("git clone sub.git copy", &["sub.git", "copy"]),
+        ("git worktree add wt main", &["wt", "main"]),
+        ("git grep -f patterns main", &["patterns"]),
+        // Stdin, and words git resolves in the repository.
+        ("git commit -F -", &[]),
+        ("git commit -m msg.txt", &[]),
+        ("git add src/a.rs", &[]),
+        ("git worktree list", &[]),
+    ] {
+        assert_eq!(files(cmd), named, "{cmd}");
+    }
+}
+
+#[test]
+fn abbreviated_options_count_for_the_safety_net() {
+    for (cmd, kind) in [
+        ("git reset --har", Destructive::ResetHard),
+        ("git reset --ha HEAD~1", Destructive::ResetHard),
+        ("git switch --discard main", Destructive::DiscardChanges),
+        ("git clean --forc", Destructive::Clean),
+        (
+            "git restore --staged --work src/a.rs",
+            Destructive::DiscardChanges,
+        ),
+        ("git push --forc origin main", Destructive::ForcePush),
+        ("git push --force-with origin main", Destructive::ForcePush),
+        ("git branch --del --forc topic", Destructive::DeleteBranch),
+        // An option Forge doesn't know may be the one that loses work.
+        ("git reset --frobnicate", Destructive::ResetHard),
+        ("git switch --frobnicate main", Destructive::DiscardChanges),
+    ] {
+        assert_eq!(destroys(cmd), Some(kind), "{cmd}");
+    }
+    assert_eq!(destroys("git reset --soft HEAD~1"), None);
+    assert_eq!(destroys("git restore --staged src/a.rs"), None);
+}

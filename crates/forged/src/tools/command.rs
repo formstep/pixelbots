@@ -69,6 +69,26 @@ pub fn check_redirect_writes(
     Ok(())
 }
 
+/// The files and folders a git command opens itself (`commit -F msg`,
+/// `apply p.diff`, `init sub`) are checked on disk as a file tool's path
+/// is: a symlink can't lead outside the workspace, into `.git` or into the
+/// factory. Refused before any ask.
+pub fn check_git_files(line: &CommandLine, ws: &Workspace) -> Result<(), String> {
+    for seg in &line.segments {
+        if !forge_core::git::is_git(&seg.argv) {
+            continue;
+        }
+        let Ok(git) = forge_core::git::classify(&seg.argv) else {
+            continue;
+        };
+        for file in &git.files {
+            ws.resolve_new(file)
+                .map_err(|why| format!("`{}`: {why}; nothing was run.", seg.argv.join(" ")))?;
+        }
+    }
+    Ok(())
+}
+
 /// What the rules say about a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {

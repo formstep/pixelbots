@@ -1,6 +1,31 @@
-//! The forms of git commands Forge refuses whatever the rules say.
+//! The forms of git commands Forge refuses whatever the rules say, besides
+//! the options its table refuses.
 
-use super::args::{has_long, has_short};
+use super::GitRefusal;
+use super::args::Args;
+
+/// The commands refused by what they are, not by an option: the filter,
+/// merge and diff tools and `submodule foreach` and `bisect run` run other
+/// programs; `maintenance register` and `start` write your git config and
+/// schedule git with launchd, outside the project.
+pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
+    if matches!(
+        sub,
+        "filter-branch" | "filter-repo" | "mergetool" | "difftool"
+    ) || (sub == "submodule" && rest.contains(&"foreach"))
+        || (sub == "bisect" && rest.contains(&"run"))
+    {
+        return Some(GitRefusal::RunsPrograms(sub.into()));
+    }
+    if sub == "maintenance"
+        && let Some(what) = rest
+            .iter()
+            .find(|w| matches!(**w, "register" | "unregister" | "start" | "stop"))
+    {
+        return Some(GitRefusal::OtherFiles(format!("maintenance {what}")));
+    }
+    None
+}
 
 /// Whether a word, or an option's value, names a path that may be outside
 /// the project: absolute, from home, a `file:` URL, or through `..`. Git
@@ -27,75 +52,37 @@ pub(super) fn names_outside(word: &str) -> bool {
     })
 }
 
-/// Whether a fetch could delete `refs/forge/` without naming it: a refspec
-/// whose destination is a pattern covering it (`+refs/*:refs/*` with
-/// `--prune`), or a mirror remote that fetches that way.
-pub(super) fn may_prune_forge_refs(sub: &str, word: &str) -> bool {
-    if !matches!(sub, "fetch" | "pull" | "remote" | "clone") {
-        return false;
-    }
-    if word.starts_with("--mirror") {
-        return true;
-    }
-    word.split_once(':').is_some_and(|(_, dest)| {
-        let dest = dest.to_ascii_lowercase();
-        dest.split_once('*')
+/// Whether a refspec could change or publish `refs/forge/` without naming
+/// it: a pattern covering it where refs are written (a fetch's
+/// destination, deleted too with `--prune`), and for a push on either side
+/// (the source is published, the destination overwritten or pruned).
+pub(super) fn may_touch_forge_refs(sub: &str, word: &str) -> bool {
+    let sides = match (sub, word.split_once(':')) {
+        ("fetch" | "pull" | "remote" | "clone", Some((_, dst))) => [dst, ""],
+        ("push", Some((src, dst))) => [src, dst],
+        ("push", None) => [word, ""],
+        _ => return false,
+    };
+    sides.into_iter().any(|side| {
+        let side = side.trim_start_matches('+').to_ascii_lowercase();
+        side.split_once('*')
             .is_some_and(|(prefix, _)| "refs/forge/".starts_with(prefix))
     })
 }
 
-/// The forms that make git read or write a file it names itself, which the
-/// file permissions and the runner's path checks never see: a diff, log or
-/// archive written to `--output`, `format-patch -o`, a diff of files
-/// outside the repo (`--no-index`), `blame --contents`, and ref updates
-/// read from stdin (a redirect), which the `refs/forge` check can't read.
-pub(super) fn other_files(sub: &str, args: &[&str]) -> Option<String> {
-    let long = ["--output", "--output-directory", "--no-index", "--contents"]
-        .into_iter()
-        .find(|option| has_long(args, option));
-    if let Some(option) = long {
-        return Some(format!("{sub} {option}"));
-    }
-    if matches!(sub, "format-patch" | "archive") && has_short(args, 'o') {
-        return Some(format!("{sub} -o"));
-    }
-    if matches!(sub, "update-ref" | "fetch" | "push") && has_long(args, "--stdin") {
-        return Some(format!("{sub} --stdin"));
-    }
-    None
-}
-
-/// The forms that make git run another program: `rebase --exec`,
-/// `filter-branch`, the merge and diff tools, `--upload-pack` and its
-/// kin, and a pager for `grep`'s matches.
-pub(super) fn runs_programs(sub: &str, args: &[&str]) -> Option<String> {
-    let has = |word: &str| args.contains(&word);
-    if sub == "rebase" && (has_short(args, 'x') || has_long(args, "--exec")) {
-        return Some("rebase --exec".into());
-    }
-    if matches!(
-        sub,
-        "filter-branch" | "filter-repo" | "mergetool" | "difftool"
-    ) || (sub == "submodule" && has("foreach"))
-        || (sub == "bisect" && has("run"))
-    {
-        return Some(sub.to_string());
-    }
-    for option in [
-        "--upload-pack",
-        "--receive-pack",
-        "--exec",
-        "--open-files-in-pager",
-    ] {
-        if has_long(args, option) {
-            return Some(format!("{sub} {option}"));
-        }
-    }
-    if sub == "clone" && has_short(args, 'u') {
-        return Some("clone -u".into());
-    }
-    if sub == "grep" && has_short(args, 'O') {
-        return Some("grep -O".into());
-    }
-    None
+/// Whether a push goes to this repository itself (`git push . a:b`), which
+/// changes its refs by refspec: the `refs/forge` checks are made for the
+/// commands that name refs, not for this.
+pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
+    let repo = args
+        .options
+        .iter()
+        .find(|o| o.spec.long == "repo")
+        .and_then(|o| o.value)
+        .or_else(|| args.words.first().copied());
+    sub == "push"
+        && repo.is_some_and(|r| {
+            let r = r.trim_end_matches('/');
+            matches!(r.strip_prefix("./").unwrap_or(r), "." | ".git")
+        })
 }

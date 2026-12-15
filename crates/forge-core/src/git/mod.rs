@@ -8,13 +8,14 @@
 
 mod args;
 mod destructive;
+mod options;
 mod refusals;
 #[cfg(test)]
 mod tests;
 
-use args::{has_long, has_short};
+use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
-use refusals::{may_prune_forge_refs, names_outside, other_files, runs_programs};
+use refusals::{may_touch_forge_refs, names_outside, pushes_to_itself, refused_command};
 
 str_enum!(
     /// What a git command needs permission for (`git = { read, write, push }`).
@@ -112,6 +113,14 @@ pub struct GitCommand {
     pub destructive: Option<Destructive>,
     /// The refs besides `HEAD` it can lose; empty unless destructive.
     pub at_risk: Vec<RefAtRisk>,
+    /// The files and folders git opens itself, as given (`commit -F msg`,
+    /// `apply p.diff`, `init sub`): the daemon checks each on disk, as the
+    /// file tools would, since a symlink can lead anywhere.
+    pub files: Vec<String>,
+    /// The first option Forge can't tell the meaning of: git's own rule for
+    /// the command doesn't allow it, so it's asked about unless a command
+    /// rule allows it.
+    pub unknown: Option<String>,
 }
 
 /// Why a git command is refused, whatever the bot's permissions.
@@ -131,6 +140,11 @@ pub enum GitRefusal {
     ForgeRefs(String),
     #[error("`git {0}` is refused: it reads or writes files Forge doesn't check")]
     OtherFiles(String),
+    #[error(
+        "`git push .` is refused: it changes this repository's refs without naming \
+         them; use `git branch` or `git update-ref`"
+    )]
+    PushToItself,
     #[error(
         "`git {0}` is refused: git works inside the project; name paths from \
          the project's folder, without `..` or `/` at the start"
@@ -175,81 +189,6 @@ const HARMLESS_GLOBAL: &[&str] = &[
     "--literal-pathspecs",
 ];
 
-const READS: &[&str] = &[
-    "status",
-    "log",
-    "diff",
-    "show",
-    "blame",
-    "grep",
-    "ls-files",
-    "ls-tree",
-    "rev-parse",
-    "describe",
-    "shortlog",
-    "cat-file",
-    "show-ref",
-    "merge-base",
-    "name-rev",
-    "for-each-ref",
-    "count-objects",
-    "rev-list",
-    "diff-tree",
-    "diff-index",
-    "diff-files",
-    "whatchanged",
-    "check-ignore",
-    "check-attr",
-    "version",
-    "help",
-    "range-diff",
-];
-
-const WRITES: &[&str] = &[
-    "add",
-    "commit",
-    "checkout",
-    "switch",
-    "restore",
-    "reset",
-    "rm",
-    "mv",
-    "merge",
-    "rebase",
-    "cherry-pick",
-    "revert",
-    "clean",
-    "fetch",
-    "pull",
-    "am",
-    "apply",
-    "init",
-    "clone",
-    "worktree",
-    "notes",
-    "gc",
-    "prune",
-    "format-patch",
-    "remote",
-    "branch",
-    "tag",
-    "stash",
-    "submodule",
-    "bisect",
-    "sparse-checkout",
-    "update-ref",
-    "update-index",
-    "read-tree",
-    "write-tree",
-    "commit-tree",
-    "hash-object",
-    "symbolic-ref",
-    "pack-refs",
-    "maintenance",
-    "archive",
-    "reflog",
-];
-
 /// Classify `argv`, a command that runs git (see [`is_git`]).
 pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     // `git-commit -m x` is `git commit -m x`.
@@ -272,38 +211,39 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     };
     let rest: Vec<&str> = words.collect();
 
-    if sub == "config" || (sub == "clone" && (has_short(&rest, 'c') || has_long(&rest, "--config")))
-    {
+    if sub == "config" {
         return Err(GitRefusal::Config);
     }
-    if let Some(what) = runs_programs(sub, &rest) {
-        return Err(GitRefusal::RunsPrograms(what));
+    if let Some(refused) = refused_command(sub, &rest) {
+        return Err(refused);
     }
-    if let Some(what) = other_files(sub, &rest) {
-        return Err(GitRefusal::OtherFiles(what));
+    let found = Sub::find(sub);
+    let given = found.map(|s| s.read(&rest)).unwrap_or_default();
+    if let Some((why, option)) = given.refused() {
+        return Err(refusal(why, &format!("{sub} {option}")));
     }
+    // Every word and every value, whatever the option: a table that's
+    // wrong about one never lets a path through.
     if let Some(word) = rest.iter().find(|w| names_outside(w)) {
         return Err(GitRefusal::Outside(format!("{sub} {word}")));
     }
-    if let Some(word) = rest.iter().find(|w| may_prune_forge_refs(sub, w)) {
+    if let Some((option, value)) = given.values().find(|(_, v)| names_outside(v)) {
+        return Err(GitRefusal::Outside(format!("{sub} {option} {value}")));
+    }
+    if let Some(word) = rest.iter().find(|w| may_touch_forge_refs(sub, w)) {
         return Err(GitRefusal::ForgeRefs(format!("git {sub} {word}")));
     }
-    // A snapshot holds what git tracks or could: ignored files can't be
-    // brought back by `/git restore`.
-    if let Some(flag) = ['x', 'X'].into_iter().find(|f| has_short(&rest, *f))
-        && sub == "clean"
-    {
-        return Err(GitRefusal::Unrecoverable(format!("clean -{flag}")));
+    if pushes_to_itself(sub, &given) {
+        return Err(GitRefusal::PushToItself);
     }
-
-    let action = if sub == "push" {
-        GitAction::Push
-    } else if READS.contains(&sub) || lists_only(sub, &rest) {
-        GitAction::Read
-    } else if WRITES.contains(&sub) {
-        GitAction::Write
-    } else {
+    let Some(found) = found else {
         return Err(GitRefusal::Unknown(sub.into()));
+    };
+
+    let action = if lists_only(sub, &given) {
+        GitAction::Read
+    } else {
+        found.action
     };
     // Lowercase: on a Mac's disk `refs/Forge/` is the same folder.
     let names_forge_refs = rest
@@ -312,10 +252,52 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if action != GitAction::Read && names_forge_refs {
         return Err(GitRefusal::ForgeRefs(format!("git {sub}")));
     }
-    let destructive = destructive(sub, &rest);
+    let destructive = destructive(sub, &given);
     Ok(GitCommand {
         action,
         destructive,
-        at_risk: destructive.map(|_| at_risk(sub, &rest)).unwrap_or_default(),
+        at_risk: destructive
+            .map(|_| at_risk(sub, &given))
+            .unwrap_or_default(),
+        files: files(found, &given),
+        unknown: given.unknown.map(String::from),
     })
+}
+
+/// The refusal for an option the table refuses; `shown` is the command and
+/// the option (`clean -x`).
+fn refusal(why: Refused, shown: &str) -> GitRefusal {
+    match why {
+        Refused::OtherFiles => GitRefusal::OtherFiles(shown.into()),
+        Refused::RunsPrograms => GitRefusal::RunsPrograms(shown.into()),
+        Refused::Config => GitRefusal::Config,
+        Refused::ForgeRefs => GitRefusal::ForgeRefs(format!("git {shown}")),
+        // A snapshot holds what git tracks or could: ignored files can't be
+        // brought back by `/git restore`.
+        Refused::Unrecoverable => GitRefusal::Unrecoverable(shown.into()),
+    }
+}
+
+/// The files and folders git opens itself: the values of the options that
+/// name one, and the command's words when they're files (`apply`) or
+/// folders (`init`). `-` is stdin; the repository `clone` copies can be a
+/// URL instead of a folder.
+fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
+    let values = args
+        .options
+        .iter()
+        .filter(|o| o.spec.kind == Kind::File)
+        .filter_map(|o| o.value);
+    let words: &[&str] = match (sub.positionals, sub.name) {
+        (Positionals::Pathspecs, _) => &[],
+        // `git worktree add <path>`: the first word is what to do.
+        (Positionals::Folders, "worktree") => args.words.get(1..).unwrap_or_default(),
+        (Positionals::Files | Positionals::Folders, _) => &args.words,
+    };
+    let url = |w: &str| sub.name == "clone" && is_url(w);
+    values
+        .chain(words.iter().copied())
+        .filter(|w| *w != "-" && !url(w))
+        .map(String::from)
+        .collect()
 }

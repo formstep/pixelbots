@@ -333,3 +333,41 @@ async fn a_snapshot_never_names_a_secret() {
     assert!(!message.contains(TOKEN), "{message}");
     assert!(message.contains("[redacted]"), "{message}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_git_opens_is_checked_like_a_file_tools() {
+    let turns = [
+        command("git hash-object -w link/secret"),
+        command("git commit -F link/secret"),
+        command("git hash-object a.txt"),
+        FakeTurn::text("Done."),
+    ];
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let outside = tempfile::tempdir().unwrap();
+    forge_testkit::write(outside.path(), "secret", "TOPSECRET\n");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+    let root = d.link(dir.path()).await;
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let (client, mut notes) = d.watcher().await;
+
+    // A symlink in the project leads outside it: git would read the file.
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(
+        results[..2],
+        [
+            "`git hash-object -w link/secret`: `link/secret` is outside the workspace; nothing \
+             was run.",
+            "`git commit -F link/secret`: `link/secret` is outside the workspace; nothing was \
+             run.",
+        ]
+    );
+    assert!(results[2].contains("[exit code 0]"), "{}", results[2]);
+    assert_eq!(
+        git(&root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing committed"
+    );
+}

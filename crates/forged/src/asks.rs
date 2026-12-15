@@ -54,6 +54,12 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
         if rules.capped_command(&seg.argv) {
             return Keep::OnlyOnce(format!("a factory policy asks each time for `{shown}`"));
         }
+        if let Some(option) = unknown_git_option(&seg.argv) {
+            let option = secrets.redact(&option);
+            return Keep::OnlyOnce(format!(
+                "`{shown}` has an option Forge doesn't know (`{option}`); it can't be kept as a rule"
+            ));
+        }
         match suggest_rule(&seg.argv) {
             Some(rule) if secrets.redact(&rule) != rule => {
                 return Keep::OnlyOnce(format!(
@@ -66,6 +72,15 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
         }
     }
     Keep::rules(kept)
+}
+
+/// The option of a git command Forge can't tell the meaning of, if any: a
+/// rule kept for the command would allow whatever it does.
+fn unknown_git_option(argv: &[String]) -> Option<String> {
+    if !forge_core::git::is_git(argv) {
+        return None;
+    }
+    forge_core::git::classify(argv).ok()?.unknown
 }
 
 /// The notice posted where the run asks.
@@ -165,6 +180,24 @@ mod tests {
         assert_eq!(
             keepable(Asking::File(FileOp::Delete), &none, &secrets),
             Keep::Rules(vec!["files.delete".into()])
+        );
+    }
+
+    #[test]
+    fn a_git_option_forge_doesnt_know_is_never_kept() {
+        let line = forge_core::command::parse("git commit --frobnicate").unwrap();
+        let asking = vec![line.segments[0].argv.join(" ")];
+        let command = Asking::Command {
+            line: &line,
+            asking: &asking,
+        };
+        assert_eq!(
+            keepable(command, &RuleSet::default(), &Redactor::default()),
+            Keep::OnlyOnce(
+                "`git commit --frobnicate` has an option Forge doesn't know (`--frobnicate`); \
+                 it can't be kept as a rule"
+                    .into()
+            )
         );
     }
 

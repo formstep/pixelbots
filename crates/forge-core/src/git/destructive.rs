@@ -1,74 +1,96 @@
 //! Which git commands can lose work, and what they'd lose.
 
-use super::args::{has_short, positionals};
+use super::args::Args;
 use super::{Destructive, RefAtRisk};
 
 /// `git branch`, `git tag`, `git stash list`, `git remote -v` and the like
 /// only list things.
-pub(super) fn lists_only(sub: &str, args: &[&str]) -> bool {
-    let only_flags = args.iter().all(|a| a.starts_with('-'));
-    match sub {
-        // Only flags known to list: `--set-upstream-to=x` and
-        // `--edit-description` are flags too, and change things.
-        "branch" => args.iter().all(|a| lists(a, "arvl")),
-        "tag" => args.iter().all(|a| lists(a, "ln0123456789")),
-        "remote" => {
-            only_flags
-                || args
-                    .first()
-                    .is_some_and(|a| matches!(*a, "show" | "get-url"))
+pub(super) fn lists_only(sub: &str, args: &Args<'_>) -> bool {
+    // Only options known to list: `--set-upstream-to=x` and
+    // `--edit-description` are options too, and change things.
+    const LISTING: &[&str] = &[
+        "list",
+        "all",
+        "remotes",
+        "verbose",
+        "show-current",
+        "ignore-case",
+        "omit-empty",
+        "color",
+        "column",
+        "abbrev",
+        "sort",
+        "format",
+    ];
+    let listing = |short: Option<char>| {
+        args.options.iter().all(|o| {
+            LISTING.contains(&o.spec.long) || (o.spec.short.is_some() && o.spec.short == short)
+        })
+    };
+    let first = args.words.first().copied();
+    args.unknown.is_none()
+        && match sub {
+            "branch" => args.words.is_empty() && listing(None),
+            // `-n<lines>`: how much of each tag's message to show.
+            "tag" => args.words.is_empty() && listing(Some('n')),
+            "remote" => first.is_none_or(|w| matches!(w, "show" | "get-url")),
+            "stash" | "notes" => matches!(first, Some("list" | "show")),
+            "worktree" => first == Some("list"),
+            "reflog" => first.is_none_or(|w| matches!(w, "show" | "exists")),
+            _ => false,
         }
-        "stash" => args.first().is_some_and(|a| matches!(*a, "list" | "show")),
-        "worktree" => args.first() == Some(&"list"),
-        "notes" => args.first().is_some_and(|a| matches!(*a, "list" | "show")),
-        "reflog" => args
-            .first()
-            .is_none_or(|a| a.starts_with('-') || matches!(*a, "show" | "exists")),
-        _ => false,
-    }
 }
 
-pub(super) fn destructive(sub: &str, args: &[&str]) -> Option<Destructive> {
-    let long = |flag: &str| args.contains(&flag);
-    let flag = |short: char, long_form: &str| has_short(args, short) || long(long_form);
-    let first = positionals(sub, args).first().copied();
-    match sub {
-        "reset" if long("--hard") || long("--merge") || long("--keep") => {
-            Some(Destructive::ResetHard)
-        }
-        "clean" if flag('f', "--force") => Some(Destructive::Clean),
+/// Whether a command can lose work, and how.
+pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
+    let has = |long: &str| args.has(long);
+    let first = args.words.first().copied();
+    let known = match sub {
+        "reset" if has("hard") || has("merge") || has("keep") => Some(Destructive::ResetHard),
+        "clean" if has("force") => Some(Destructive::Clean),
         // `git checkout x` discards your edits to `x` when it names a
         // file, which can't be told from a branch here: any checkout with
         // a target may discard, and the snapshot is skipped when nothing
         // is uncommitted.
-        "checkout" if first.is_some() || flag('f', "--force") => Some(Destructive::DiscardChanges),
-        "switch" if flag('f', "--force") || long("--discard-changes") => {
-            Some(Destructive::DiscardChanges)
-        }
-        "rm" if flag('f', "--force") => Some(Destructive::DiscardChanges),
+        "checkout" if first.is_some() || has("force") => Some(Destructive::DiscardChanges),
+        "switch" if has("force") || has("discard-changes") => Some(Destructive::DiscardChanges),
+        "rm" if has("force") => Some(Destructive::DiscardChanges),
         "reflog" if matches!(first, Some("expire" | "delete")) => Some(Destructive::DropReflog),
-        "restore" if !flag('S', "--staged") || flag('W', "--worktree") => {
-            Some(Destructive::DiscardChanges)
-        }
+        "restore" if !has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
         "push"
-            if flag('f', "--force")
-                || args.iter().any(|a| a.starts_with("--force-with-lease"))
-                || positionals(sub, args).iter().any(|p| p.starts_with('+')) =>
+            if has("force")
+                || has("force-with-lease")
+                || args.words.iter().any(|w| w.starts_with('+')) =>
         {
             Some(Destructive::ForcePush)
         }
-        "branch" if has_short(args, 'D') || (flag('d', "--delete") && flag('f', "--force")) => {
+        "branch" if args.has_short('D') || (has("delete") && has("force")) => {
             Some(Destructive::DeleteBranch)
         }
         "stash" if matches!(first, Some("drop" | "clear")) => Some(Destructive::DropStash),
+        _ => None,
+    };
+    // An option Forge doesn't know may be the one that loses work.
+    known.or_else(|| args.unknown.and_then(|_| at_worst(sub)))
+}
+
+/// The most a command can lose.
+fn at_worst(sub: &str) -> Option<Destructive> {
+    match sub {
+        "reset" => Some(Destructive::ResetHard),
+        "clean" => Some(Destructive::Clean),
+        "checkout" | "switch" | "rm" | "restore" => Some(Destructive::DiscardChanges),
+        "push" => Some(Destructive::ForcePush),
+        "branch" => Some(Destructive::DeleteBranch),
+        "stash" => Some(Destructive::DropStash),
+        "reflog" => Some(Destructive::DropReflog),
         _ => None,
     }
 }
 
 /// The refs besides `HEAD` that a destructive `sub` loses.
-pub(super) fn at_risk(sub: &str, args: &[&str]) -> Vec<RefAtRisk> {
-    let plain = positionals(sub, args);
-    match (sub, plain.as_slice()) {
+pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
+    match (sub, args.words.as_slice()) {
         ("branch", names) => names
             .iter()
             .map(|b| RefAtRisk::Branch((*b).into()))
@@ -93,31 +115,4 @@ pub(super) fn at_risk(sub: &str, args: &[&str]) -> Vec<RefAtRisk> {
         }],
         _ => Vec::new(),
     }
-}
-
-/// A `branch` or `tag` argument that only changes how things are listed:
-/// short flags from `letters`, or a long listing option.
-fn lists(arg: &str, letters: &str) -> bool {
-    const LONG: &[&str] = &[
-        "--list",
-        "--all",
-        "--remotes",
-        "--verbose",
-        "--show-current",
-        "--ignore-case",
-        "--omit-empty",
-        "--color",
-        "--no-color",
-        "--column",
-        "--no-column",
-        "--abbrev",
-        "--no-abbrev",
-        "--sort",
-        "--format",
-    ];
-    let name = arg.split('=').next().unwrap_or(arg);
-    LONG.contains(&name)
-        || arg
-            .strip_prefix('-')
-            .is_some_and(|r| !r.is_empty() && r.chars().all(|c| letters.contains(c)))
 }

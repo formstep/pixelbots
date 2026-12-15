@@ -430,7 +430,8 @@ impl RuleSet {
     /// Decide a command line. A git command is checked for the forms Forge
     /// refuses (spec §8.6), then decided by its command rules and the
     /// bot's rule for its git action together: allows add up and a `never`
-    /// wins, as everywhere.
+    /// wins, as everywhere. A git option Forge doesn't know is asked about
+    /// unless a command rule allows it.
     pub fn decide_command(&self, line: &CommandLine) -> CommandDecision {
         let segments = line
             .segments
@@ -454,10 +455,13 @@ impl RuleSet {
                                 refused: Some(why.to_string()),
                             };
                         }
+                        // With an option Forge doesn't know, the bot's git
+                        // rule can't allow it: only a command rule can.
                         Ok(cmd) => modes.extend(
                             self.git
                                 .iter()
                                 .filter(|r| r.action == cmd.action)
+                                .filter(|r| cmd.unknown.is_none() || r.mode != Mode::Always)
                                 .map(|r| (r.mode, r.source, format!("git.{}", r.action))),
                         ),
                     }
@@ -810,6 +814,31 @@ mod tests {
                 .verdict,
             Verdict::Deny
         );
+    }
+
+    #[test]
+    fn a_git_option_forge_doesnt_know_is_asked_about() {
+        let rules = git_rules(Mode::Always, Mode::Always, Mode::Always);
+        let verdict =
+            |rules: &RuleSet, cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+        for cmd in [
+            "git commit --frobnicate",
+            "git status --no-such-thing",
+            "git commit --a",
+            "git push --frobnicate origin main",
+        ] {
+            assert_eq!(verdict(&rules, cmd), Verdict::Ask, "{cmd}");
+        }
+        // A command rule can allow it; a `never` still refuses it.
+        let mut open = rules.clone();
+        open.commands.push(sourced(
+            "git commit --frobnicate",
+            Mode::Always,
+            RuleSource::PersonalGrant,
+        ));
+        assert_eq!(verdict(&open, "git commit --frobnicate"), Verdict::Allow);
+        let closed = git_rules(Mode::Always, Mode::Never, Mode::Always);
+        assert_eq!(verdict(&closed, "git commit --frobnicate"), Verdict::Deny);
     }
 
     #[test]
