@@ -99,8 +99,8 @@ pub fn check_line(ws: &Workspace, line: &CommandLine) -> Result<(), PathError> {
 }
 
 /// Check the files and folders the line's git commands open themselves,
-/// before anything runs (see [`check_files`]): from the folder they run
-/// in. Just before each pipeline runs, they're checked again, from the
+/// before anything runs (see `check_files`): from the folder they run in.
+/// Just before each pipeline runs, they're checked again, from the
 /// repository's top folder too.
 pub fn check_git_files(line: &CommandLine, ws: &Workspace, cwd: &Path) -> Result<(), String> {
     pipelines(line)
