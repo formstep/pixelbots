@@ -9,6 +9,7 @@ use crate::local::Local;
 use crate::platform::lock::create_private_dir;
 use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
+use forge_core::approval::Notice;
 use forge_core::chat::bot_chat;
 use forge_core::config::{Factory, Issue, load_factory_with};
 use forge_core::digest::sha256_hex;
@@ -335,33 +336,49 @@ pub fn post_notice(
     text: &str,
     run_id: Option<&str>,
 ) -> Result<(), StoreError> {
-    post_notice_as(tx, id, channel, text, run_id, "factory")
+    messages::insert(tx, notice(id, channel, text, run_id))?;
+    Ok(())
 }
 
-/// A notice from Forge that quotes untrusted text (a bot's command or
-/// reason), labelled with that text's trust.
-pub fn post_notice_as(
+/// Forge's notice about an approval (spec §8.4): the ask, posted where it
+/// arose, or your answer to it, saying which beside its words. `trust` is
+/// `bot` when it quotes a bot's command or reason.
+pub fn post_approval_notice(
     tx: &mut Tx<'_>,
     id: &str,
     channel: &str,
     text: &str,
     run_id: Option<&str>,
     trust: &str,
+    about: &Notice,
 ) -> Result<(), StoreError> {
-    messages::insert(
-        tx,
-        NewMessage {
-            id,
-            channel,
-            author: "forge",
-            author_kind: "forge",
-            trust,
-            text,
-            run_id,
-            visibility: forge_core::chat::Visibility::All,
-        },
-    )?;
+    let message = NewMessage {
+        trust,
+        approval: Some(about),
+        ..notice(id, channel, text, run_id)
+    };
+    messages::insert(tx, message)?;
     Ok(())
+}
+
+/// A notice from forge, with the factory's trust and about no approval.
+fn notice<'a>(
+    id: &'a str,
+    channel: &'a str,
+    text: &'a str,
+    run_id: Option<&'a str>,
+) -> NewMessage<'a> {
+    NewMessage {
+        id,
+        channel,
+        author: "forge",
+        author_kind: "forge",
+        trust: "factory",
+        text,
+        run_id,
+        visibility: forge_core::chat::Visibility::All,
+        approval: None,
+    }
 }
 
 fn issue(file: &str, message: impl Into<String>) -> Issue {

@@ -6,6 +6,7 @@
 mod board;
 mod events;
 mod methods;
+mod notices;
 pub mod paths;
 mod status;
 mod tools;
@@ -27,6 +28,7 @@ pub use methods::{
     SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
 };
 pub use methods::{method, notify};
+pub use notices::ApprovalNotice;
 pub use status::{
     ApprovalKind, ApprovalStatus, BotStatus, Budget, CardColumn, CardPriority, CheckStatus,
     FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust,

@@ -4,8 +4,8 @@
 //! what ran out.
 
 use super::agent::{Agent, End};
-use crate::host::post_notice;
-use forge_core::approval::{Ask, BudgetAsk};
+use crate::host::post_approval_notice;
+use forge_core::approval::{Ask, BudgetAsk, Notice};
 use forge_core::budget::{Exhausted, Limits, Next, RunBudget, Used};
 use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunStatus, WaitReason};
@@ -82,12 +82,16 @@ impl Agent {
                     Some(WaitReason::Budget),
                     None,
                 )?;
-                let text = format!(
-                    "Run #{number} of @{bot} reached {}. Continue with {}, or stop it \
-                     (approval {}).",
-                    reached, more, approval.id
+                let what = format!(
+                    "Run #{number} of @{bot} reached {reached}. Continue with {more}, or stop it"
                 );
-                post_notice(tx, &notice_id, &channel, &text, Some(&run_id))?;
+                let text = format!("{what} (approval {}).", approval.id);
+                let about = Notice::Asks {
+                    id: approval.id,
+                    what,
+                };
+                let run = Some(run_id.as_str());
+                post_approval_notice(tx, &notice_id, &channel, &text, run, "factory", &about)?;
                 Ok(approval)
             })
             .await?;

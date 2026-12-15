@@ -265,10 +265,15 @@ const MIGRATIONS: &[&str] = &[
     r"
     CREATE INDEX events_by_kind ON events(kind, seq);
     ",
+    // 16: what a notice from Forge is about: the approval it asks or
+    // answers. Messages from before say none.
+    r"
+    ALTER TABLE messages ADD COLUMN approval TEXT;  -- JSON forge_core::approval::Notice
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 15;
+pub const SCHEMA_VERSION: u32 = 16;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -365,6 +370,31 @@ mod tests {
             .unwrap();
         assert_eq!(card, None);
         assert!(dir.path().join("backups/before-schema-14.db").exists());
+    }
+
+    #[test]
+    fn messages_from_before_notices_said_so_are_about_no_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..15] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 15).unwrap();
+        conn.execute(
+            "INSERT INTO channels (name, source, created_at) VALUES ('all', 'factory', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (id, channel, author, author_kind, trust, text, created_at)
+             VALUES ('m', 'all', 'forge', 'forge', 'factory', 'developer asks …', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let old = crate::messages::history(&conn, "all", None, 10).unwrap();
+        assert_eq!(old[0].approval, None);
+        assert!(dir.path().join("backups/before-schema-16.db").exists());
     }
 
     #[test]

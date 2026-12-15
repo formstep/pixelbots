@@ -4,9 +4,9 @@
 use super::super::Failure;
 use super::{info, redactor_for};
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, post_approval_notice};
 use crate::runs::budgets;
-use forge_core::approval::{BudgetAsk, Resolution, YesNo};
+use forge_core::approval::{BudgetAsk, Notice, Resolution, YesNo};
 use forge_core::budget::RunBudget;
 use forge_core::run::RunStatus;
 use forge_proto::{ApprovalInfo, code};
@@ -55,7 +55,9 @@ pub(super) async fn answer(
                     runs::set_status(tx, &run_id, RunStatus::Cancelled, None, Some(why))?;
                 }
             }
-            post_notice(tx, &notice_id, &channel, &notice, Some(&run_id))?;
+            let about = Notice::Answers { id };
+            let run = Some(run_id.as_str());
+            post_approval_notice(tx, &notice_id, &channel, &notice, run, "factory", &about)?;
             Ok((answered, waiting))
         })
         .await?;

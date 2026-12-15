@@ -1,6 +1,7 @@
 //! Chat messages, in channel order. Posting one appends `message.posted`.
 
 use crate::{Result, StoreError, Tx, channels, unknown};
+use forge_core::approval::Notice;
 use forge_core::chat::Visibility;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -21,6 +22,9 @@ pub struct Message {
     pub run_id: Option<String>,
     pub ts_ms: i64,
     pub visibility: Visibility,
+    /// For a notice from Forge about an approval: the one it asks or
+    /// answers.
+    pub approval: Option<Notice>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,10 +37,11 @@ pub struct NewMessage<'a> {
     pub text: &'a str,
     pub run_id: Option<&'a str>,
     pub visibility: Visibility,
+    pub approval: Option<&'a Notice>,
 }
 
 const COLUMNS: &str =
-    "seq, id, channel, author, author_kind, trust, text, run_id, created_at, visibility";
+    "seq, id, channel, author, author_kind, trust, text, run_id, created_at, visibility, approval";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
     let visibility: String = r.get(9)?;
@@ -52,6 +57,10 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
         ts_ms: r.get(8)?,
         visibility: Visibility::parse(&visibility)
             .ok_or_else(|| unknown("visibility", &visibility))?,
+        approval: r
+            .get::<_, Option<String>>(10)?
+            .map(|json| serde_json::from_str(&json).map_err(|_bad| unknown("approval", &json)))
+            .transpose()?,
     })
 }
 
@@ -62,10 +71,16 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
             m.channel
         )));
     }
+    let approval = m
+        .approval
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| StoreError::Corrupt(format!("a notice's approval: {e}")))?;
     tx.conn().execute(
         "INSERT INTO messages
-             (id, channel, author, author_kind, trust, text, run_id, created_at, visibility)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
+              approval)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             m.id,
             m.channel,
@@ -75,7 +90,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
             m.text,
             m.run_id,
             tx.now_ms(),
-            m.visibility.as_str()
+            m.visibility.as_str(),
+            approval
         ],
     )?;
     let message = Message {
@@ -89,6 +105,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         run_id: m.run_id.map(Into::into),
         ts_ms: tx.now_ms(),
         visibility: m.visibility,
+        approval: m.approval.cloned(),
     };
     let data = serde_json::to_value(&message).unwrap_or_default();
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;
@@ -172,6 +189,7 @@ mod tests {
             text,
             run_id: None,
             visibility: Visibility::All,
+            approval: None,
         }
     }
 
@@ -243,6 +261,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(older.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_notice_keeps_the_approval_it_is_about_in_history_and_its_event() {
+        let (_dir, store) = store().await;
+        let asks = Notice::Asks {
+            id: 7,
+            what: "developer asks to run `ls`".into(),
+        };
+        let (posted, events) = store
+            .write(1, move |tx| {
+                insert(tx, post("plain", "all", "hi"))?;
+                insert(
+                    tx,
+                    NewMessage {
+                        author: "forge",
+                        author_kind: "forge",
+                        approval: Some(&asks),
+                        ..post("asked", "all", "developer asks to run `ls`. It waits …")
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        let expected = Notice::Asks {
+            id: 7,
+            what: "developer asks to run `ls`".into(),
+        };
+        assert_eq!(posted.approval.as_ref(), Some(&expected));
+        let event = events.last().unwrap();
+        assert_eq!(
+            event.data["approval"],
+            serde_json::json!({ "asks": { "id": 7, "what": "developer asks to run `ls`" } })
+        );
+        let history = store.read(|c| history(c, "all", None, 10)).await.unwrap();
+        let about: Vec<_> = history.iter().map(|m| m.approval.clone()).collect();
+        assert_eq!(about, [None, Some(expected)]);
+
+        store
+            .write(2, |tx| {
+                tx.conn()
+                    .execute("UPDATE messages SET approval = '{\"closes\":7}'", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        store
+            .read(|c| get(c, "asked"))
+            .await
+            .expect_err("an approval that doesn't read is refused");
     }
 
     #[tokio::test]

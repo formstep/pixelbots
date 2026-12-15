@@ -1,5 +1,6 @@
 //! Method names, their params and results, and notifications.
 
+use crate::notices::ApprovalNotice;
 use crate::status::{
     ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
     RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
@@ -263,6 +264,10 @@ pub struct MessageInfo {
     pub run_id: Option<String>,
     #[serde(default = "everyone")]
     pub visibility: Visibility,
+    /// For a notice from Forge about an approval: the one it asks or
+    /// answers. Messages from before forged said so have none.
+    #[serde(default)]
+    pub approval: Option<ApprovalNotice>,
 }
 
 fn everyone() -> Visibility {

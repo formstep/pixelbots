@@ -348,6 +348,10 @@ mod tests {
                      once|run|mac|team|deny`.";
         let mut notice = message(1, "all", "forge", "forge", asked);
         notice.run_id = Some("r1".into());
+        notice.approval = Some(forge_proto::ApprovalNotice::Asks {
+            id: 7,
+            what: "developer asks to run `cargo test`".into(),
+        });
         app.update(posted(1, &notice));
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         let text = screen(&app, 120, 32);
@@ -356,6 +360,7 @@ mod tests {
 
         let mut answer = message(2, "all", "forge", "forge", "You allowed `cargo test` once.");
         answer.run_id = Some("r1".into());
+        answer.approval = Some(forge_proto::ApprovalNotice::Answers { id: 7 });
         app.update(posted(2, &answer));
         app.update(Msg::Asks(Vec::new()));
         app.update(Msg::Answered {

@@ -7,9 +7,9 @@
 
 use crate::daemon::Daemon;
 use crate::git;
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use crate::platform::login_env;
-use forge_core::approval::{ApprovalStatus, Ask, Closed, TrustAsk, TrustChange};
+use forge_core::approval::{ApprovalStatus, Ask, Closed, Notice, TrustAsk, TrustChange};
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_core::trust::{
     Committed, DiskState, FactoryFile, Hold, Load, TrustSource, Verdict, Version, decide,
@@ -246,21 +246,23 @@ fn ask(
             channel: Some(CHANNEL),
         },
     )?;
-    let id = approval.id;
-    let text = match change {
+    let what = match change {
         TrustChange::New => format!(
             "`{path}` appeared outside Forge and isn't in the factory's last commit, so it \
-             doesn't apply. Trust it, or leave it out (approval {id})."
+             doesn't apply. Trust it, or leave it out"
         ),
         TrustChange::Deleted => format!(
             "`{path}` was deleted outside Forge, so the version you trusted still applies. \
-             Accept the deletion, or keep it (approval {id})."
+             Accept the deletion, or keep it"
         ),
         TrustChange::Changed => format!(
             "`{path}` changed outside Forge and the change isn't in the factory's last \
              commit, so the version you trusted still applies. Trust the change, or keep \
-             the old version (approval {id})."
+             the old version"
         ),
     };
-    post_notice(tx, notice_id, CHANNEL, &text, None)
+    let id = approval.id;
+    let text = format!("{what} (approval {id}).");
+    let about = Notice::Asks { id, what };
+    post_approval_notice(tx, notice_id, CHANNEL, &text, None, "factory", &about)
 }

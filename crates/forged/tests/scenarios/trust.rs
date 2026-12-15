@@ -3,13 +3,13 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, bot_toml, command, events, git, next_ask_of, reload, resolve, run_answering,
-    run_to_end, tool_results, trust,
+    Daemon, approval_notices, bot_toml, command, events, git, next_ask_of, reload, resolve,
+    run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, Ask, BotInfo, FactoryParams,
-    GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
+    FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -258,11 +258,22 @@ async fn a_change_you_refuse_keeps_the_old_version_and_isnt_asked_again() {
 
     rename(f, "Root two");
     reload(&client).await;
-    let (_, ask) = trust_ask(&client, &mut notes).await;
+    let (again, ask) = trust_ask(&client, &mut notes).await;
     assert_eq!(
         ask.change,
         TrustChange::Changed,
         "another change is asked about"
+    );
+    let asks = |id| ApprovalNotice::Asks {
+        id,
+        what: "`bots/developer/bot.toml` changed outside Forge and the change isn't in the \
+               factory's last commit, so the version you trusted still applies. Trust the \
+               change, or keep the old version"
+            .into(),
+    };
+    assert_eq!(
+        approval_notices(&client, "all").await,
+        [asks(id), ApprovalNotice::Answers { id }, asks(again)]
     );
 }
 

@@ -3,11 +3,13 @@
 //! it. A tool call that runs too long is stopped.
 
 use crate::harness::{
-    Daemon, bot_toml, budget, event, next_ask_of, post, reload, resolve, run_detail,
+    Daemon, approval_notices, bot_toml, budget, event, next_ask_of, post, reload, resolve,
+    run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, Budget, GrantScope, Notification, RunStatus, WaitReason, code,
+    ApprovalInfo, ApprovalKind, ApprovalNotice, Budget, GrantScope, Notification, RunStatus,
+    WaitReason, code,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -88,6 +90,19 @@ async fn a_run_at_its_tool_call_budget_asks_and_goes_on() {
         .await
         .unwrap_err();
     assert_eq!(again.code, code::CONFLICT, "answered once");
+    assert_eq!(
+        approval_notices(&client, "all").await,
+        [
+            ApprovalNotice::Asks {
+                id: ask.id,
+                what: format!(
+                    "Run #{number} of @developer reached its tool-call budget (2 calls). \
+                     Continue with 2 more tool calls, or stop it"
+                ),
+            },
+            ApprovalNotice::Answers { id: ask.id }
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -131,6 +146,12 @@ async fn stopping_at_a_budget_cancels_the_run() {
         stopped.run.error.as_deref(),
         Some("stopped at its tool-call budget (1 call)")
     );
+    let about: Vec<u64> = approval_notices(&client, "all")
+        .await
+        .iter()
+        .map(ApprovalNotice::id)
+        .collect();
+    assert_eq!(about, [ask.id, ask.id], "the ask, then your answer");
 }
 
 #[tokio::test(flavor = "multi_thread")]

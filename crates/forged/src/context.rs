@@ -141,6 +141,7 @@ mod tests {
             run_id: None,
             ts_ms: 0,
             visibility: forge_core::chat::Visibility::All,
+            approval: None,
         }
     }
 

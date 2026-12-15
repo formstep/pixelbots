@@ -13,7 +13,7 @@ use super::{RunControl, StopKind, journal};
 use crate::asks::{self, Asking};
 use crate::context;
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, Loaded, post_notice_as};
+use crate::host::{FactoryHost, Loaded, post_approval_notice};
 use crate::permits;
 use crate::platform::login_env;
 use crate::redaction;
@@ -22,7 +22,7 @@ use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, PermissionAsk};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
@@ -518,10 +518,16 @@ impl Agent {
                     None,
                 )?;
                 // It quotes the bot's command and reason: bot trust.
+                let what = asks::asking(&bot, &ask);
                 let text = secrets
-                    .redact(&asks::asked(&bot, approval.id, &ask))
+                    .redact(&asks::asked(&what, approval.id, &ask))
                     .into_owned();
-                post_notice_as(tx, &notice_id, &channel, &text, Some(&run_id), "bot")?;
+                let about = Notice::Asks {
+                    id: approval.id,
+                    what: secrets.redact(&what).into_owned(),
+                };
+                let run = Some(run_id.as_str());
+                post_approval_notice(tx, &notice_id, &channel, &text, run, "bot", &about)?;
                 Ok(approval)
             })
             .await?;

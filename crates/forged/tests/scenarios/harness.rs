@@ -6,9 +6,10 @@
 use forge::Client;
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalParams, ApprovalResolveParams, EventQueryParams,
-    EventRecord, GrantScope, Notification, PathParams, PostParams, PostResult, ProjectInfo,
-    ProjectLinkParams, RunDetail, RunParams, SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalKind, ApprovalNotice, ApprovalParams, ApprovalResolveParams,
+    EventQueryParams, EventRecord, GrantScope, HistoryParams, MessageInfo, Notification,
+    PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RunDetail, RunParams,
+    SubscribeParams, SubscribeResult, method, notify,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -273,6 +274,37 @@ pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
         )
         .await
         .expect("post")
+}
+
+/// What Forge's notices in `channel` say about approvals, oldest first, as
+/// its history has them. The `message.posted` events that brought them
+/// live say the same: that's checked here.
+pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNotice> {
+    let history: Vec<MessageInfo> = client
+        .call(
+            method::CHANNEL_HISTORY,
+            HistoryParams {
+                factory: None,
+                channel: channel.into(),
+                before: None,
+                limit: 200,
+            },
+        )
+        .await
+        .expect("channel.history");
+    let posted: Vec<MessageInfo> = events(client)
+        .await
+        .into_iter()
+        .filter(|e| e.kind == "message.posted")
+        .map(|e| serde_json::from_value(e.data).expect("a message"))
+        .filter(|m: &MessageInfo| m.channel == channel)
+        .collect();
+    let about = |messages: Vec<MessageInfo>| -> Vec<ApprovalNotice> {
+        messages.into_iter().filter_map(|m| m.approval).collect()
+    };
+    let (history, posted) = (about(history), about(posted));
+    assert_eq!(history, posted, "history and the events say the same");
+    history
 }
 
 pub async fn run_detail(client: &Client, run: u64) -> RunDetail {

@@ -286,6 +286,21 @@ impl Resolution {
     }
 }
 
+/// The approval one of Forge's notices in chat asks, or the one it answers.
+///
+/// An ask is posted where it arose (spec §8.4). This is stored with the
+/// message, beside its words; clients key on it, never on the text. On the
+/// wire it is `forge_proto::ApprovalNotice`, the same JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    /// It asks approval `id`; `what` is what it asks in a line, without
+    /// the bot's reason or how to answer: ``developer asks to run `ls` ``.
+    Asks { id: i64, what: String },
+    /// It is your answer to approval `id`.
+    Answers { id: i64 },
+}
+
 /// The answer to an ask that is only yes or no (a budget, a trust ask).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum YesNo {
@@ -429,6 +444,30 @@ mod tests {
             json!({ "tool": "t", "command": "ls", "rules": ["ls"], "granted": true }),
         ] {
             serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_notice_says_which_approval_it_asks_or_answers() {
+        use serde_json::json;
+        let asks = Notice::Asks {
+            id: 7,
+            what: "developer asks to run `ls`".into(),
+        };
+        let stored = json!({ "asks": { "id": 7, "what": "developer asks to run `ls`" } });
+        assert_eq!(serde_json::to_value(&asks).unwrap(), stored);
+        assert_eq!(serde_json::from_value::<Notice>(stored).unwrap(), asks);
+        let answers = json!({ "answers": { "id": 7 } });
+        assert_eq!(
+            serde_json::from_value::<Notice>(answers).unwrap(),
+            Notice::Answers { id: 7 }
+        );
+        for bad in [
+            json!({ "closes": { "id": 7 } }),
+            json!({ "asks": { "id": 7 } }),
+            json!({ "answers": 7 }),
+        ] {
+            serde_json::from_value::<Notice>(bad.clone()).expect_err(&bad.to_string());
         }
     }
 

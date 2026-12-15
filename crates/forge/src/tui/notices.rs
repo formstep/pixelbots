@@ -1,50 +1,13 @@
-//! Forge's own notices in chat, made compact (mockup `Main`: one muted line
-//! each). The stored text is the daemon's and says everything, for the CLI
-//! and for bots; the TUI shortens what it shows and leaves out what a card
-//! on screen already says. A notice it can't read is shown as it is.
+//! Forge's notices about asks in chat, made compact (mockup `Main`: one
+//! muted line each). forged stores each with the approval it asks or
+//! answers beside its text, which says everything for the CLI and for bots;
+//! the TUI keys on that, never on the words. It shows what an ask asks in a
+//! line, and nothing a card on screen or the answer below says already.
+//! Every other notice is shown as it is.
 
-use super::app::{App, Author, Entry};
-
-/// A notice, as far as the TUI reads it.
-#[derive(Debug, PartialEq, Eq)]
-enum Notice<'a> {
-    /// Something waits for your answer: the ask's id and what it asks,
-    /// e.g. ``developer asks to run `cargo test` ``.
-    Asked {
-        id: u64,
-        what: &'a str,
-    },
-    /// Your answer to an ask.
-    Answered(&'a str),
-    Other,
-}
-
-/// How the daemon ends the notice of an ask, before the ask's id.
-const WAITS: &str = ". It waits for your answer: in the TUI, or `forge approval resolve ";
-
-fn read(text: &str) -> Notice<'_> {
-    if let Some((what, rest)) = text.rsplit_once(WAITS) {
-        let digits = rest.split(' ').next().unwrap_or_default();
-        if let Ok(id) = digits.parse() {
-            // The reason is on the card; the line says only what is asked.
-            let what = match what.rsplit_once(" (reason: ") {
-                Some((before, _)) if what.ends_with(')') => before,
-                _ => what,
-            };
-            return Notice::Asked { id, what };
-        }
-    }
-    // A budget or trust ask ends with its id: `… (approval 7).`
-    if let Some((what, rest)) = text.rsplit_once(" (approval ")
-        && let Some(Ok(id)) = rest.strip_suffix(").").map(str::parse)
-    {
-        return Notice::Asked { id, what };
-    }
-    if text.starts_with("You allowed ") || text.starts_with("You denied ") {
-        return Notice::Answered(text.strip_suffix('.').unwrap_or(text));
-    }
-    Notice::Other
-}
+use super::app::{App, Entry};
+use forge::text::clean;
+use forge_proto::ApprovalNotice;
 
 impl App {
     /// What the chat shows for the entry at `index` of the open channel if
@@ -53,41 +16,50 @@ impl App {
     pub fn notice(&self, index: usize) -> Option<String> {
         let entries = self.entries();
         let entry = entries.get(index)?;
-        if entry.kind != Author::Forge {
-            return Some(entry.text.clone());
-        }
-        match read(&entry.text) {
-            Notice::Asked { id, what } => {
+        match &entry.approval {
+            None => Some(entry.text.clone()),
+            Some(ApprovalNotice::Asks { id, what }) => {
                 // Its card is on screen, or you just answered on it.
-                if self.card().is_some_and(|card| card.id == id) || self.answering.contains(&id) {
+                if self.card().is_some_and(|card| card.id == *id) || self.answering.contains(id) {
                     None
-                } else if self.asks.iter().any(|a| a.id == id) {
+                } else if self.asks.iter().any(|a| a.id == *id) {
                     Some(format!("{what} · waits for you · /asks shows it"))
-                } else if answered(entry, &entries[index + 1..]) {
+                } else if answered(*id, &entries[index + 1..]) {
                     None
                 } else {
-                    Some(what.to_string())
+                    Some(what.clone())
                 }
             }
-            Notice::Answered(text) => {
-                let mut chars = text.chars();
-                let first = chars.next().map(|c| c.to_ascii_lowercase());
-                Some(first.into_iter().chain(chars).collect())
-            }
-            Notice::Other => Some(entry.text.clone()),
+            Some(ApprovalNotice::Answers { .. }) => Some(line(&entry.text)),
         }
     }
 }
 
-/// Whether your answer to the ask of `asked` is among the entries after
-/// it: the same run's next notice is the answer, not another ask.
-fn answered(asked: &Entry, later: &[Entry]) -> bool {
+/// What a notice is about, as the TUI keeps it: what an ask asks quotes a
+/// bot, so it is cleaned of terminal escapes like the notice's text.
+pub fn taken(about: ApprovalNotice) -> ApprovalNotice {
+    match about {
+        ApprovalNotice::Asks { id, what } => ApprovalNotice::Asks {
+            id,
+            what: clean(&what),
+        },
+        answers @ ApprovalNotice::Answers { .. } => answers,
+    }
+}
+
+/// Whether your answer to ask `id` is among the `later` entries.
+fn answered(id: u64, later: &[Entry]) -> bool {
     later
         .iter()
-        .filter(|e| e.kind == Author::Forge && e.run_id == asked.run_id)
-        .map(|e| read(&e.text))
-        .find(|n| *n != Notice::Other)
-        .is_some_and(|n| matches!(n, Notice::Answered(_)))
+        .any(|e| e.approval == Some(ApprovalNotice::Answers { id }))
+}
+
+/// A notice's sentence as one of chat's lines: ``you allowed `ls` once``.
+fn line(sentence: &str) -> String {
+    let sentence = sentence.strip_suffix('.').unwrap_or(sentence);
+    let mut chars = sentence.chars();
+    let first = chars.next().map(|c| c.to_ascii_lowercase());
+    first.into_iter().chain(chars).collect()
 }
 
 #[cfg(test)]
@@ -95,22 +67,45 @@ mod tests {
     use super::*;
     use crate::tui::app::Msg;
     use crate::tui::app::tests::{message, posted};
-    use crate::tui::keys::asks::tests::{ask, show};
+    use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
 
+    /// forged's whole notice of ask 7; the TUI shows what it asks instead.
     const ASKED: &str = "developer asks to run `cargo test` (reason: check my fix). It waits for \
                          your answer: in the TUI, or `forge approval resolve 7 \
                          once|run|mac|team|deny`.";
+    const CARGO_TEST: &str = "developer asks to run `cargo test`";
+    const BUDGET: &str = "Run #1 of @developer reached its tool-call budget (2 calls). Continue \
+                          with 2 more tool calls, or stop it";
 
-    fn notice(app: &mut App, seq: i64, text: &str) {
+    fn asks(id: u64, what: &str) -> ApprovalNotice {
+        ApprovalNotice::Asks {
+            id,
+            what: what.into(),
+        }
+    }
+
+    fn answers(id: u64) -> ApprovalNotice {
+        ApprovalNotice::Answers { id }
+    }
+
+    /// Forge's notice in #all about run #1, saying which approval it asks
+    /// or answers, if any.
+    fn notice(app: &mut App, seq: i64, text: &str, about: Option<ApprovalNotice>) {
         let mut m = message(seq, "all", "forge", "forge", text);
         m.run_id = Some("run-1".into());
+        m.approval = about;
         app.update(posted(seq, &m));
+    }
+
+    /// Ask 7, to run `cargo test`.
+    fn asked(app: &mut App, seq: i64) {
+        notice(app, seq, ASKED, Some(asks(7, CARGO_TEST)));
     }
 
     #[test]
     fn an_ask_on_a_card_isnt_said_twice() {
         let mut app = App::default();
-        notice(&mut app, 1, ASKED);
+        asked(&mut app, 1);
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         assert_eq!(app.notice(0), None, "the card says it");
     }
@@ -118,7 +113,7 @@ mod tests {
     #[test]
     fn an_ask_you_just_answered_doesnt_come_back_as_waiting() {
         let mut app = App::default();
-        notice(&mut app, 1, ASKED);
+        asked(&mut app, 1);
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         app.answering.insert(7);
         assert!(app.card().is_none(), "the card went with the answer");
@@ -127,27 +122,26 @@ mod tests {
 
     #[test]
     fn budget_and_trust_asks_on_a_card_arent_said_twice_either() {
-        use crate::tui::keys::asks::tests::budget_ask;
         let mut app = App::default();
-        let reached = "Run #1 of @developer reached its tool-call budget (2 calls). Continue \
-                       with 2 more tool calls, or stop it (approval 5).";
-        notice(&mut app, 1, reached);
+        notice(
+            &mut app,
+            1,
+            &format!("{BUDGET} (approval 5)."),
+            Some(asks(5, BUDGET)),
+        );
         show(&mut app, vec![budget_ask(5, "all")]);
         assert_eq!(app.notice(0), None, "the card says it");
         app.later.insert(5);
         assert_eq!(
-            app.notice(0).as_deref(),
-            Some(
-                "Run #1 of @developer reached its tool-call budget (2 calls). Continue with 2 \
-                 more tool calls, or stop it · waits for you · /asks shows it"
-            )
+            app.notice(0),
+            Some(format!("{BUDGET} · waits for you · /asks shows it"))
         );
     }
 
     #[test]
     fn an_ask_put_off_keeps_a_line_that_says_how_to_get_it_back() {
         let mut app = App::default();
-        notice(&mut app, 1, ASKED);
+        asked(&mut app, 1);
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
         app.later.insert(7);
         assert_eq!(
@@ -159,11 +153,12 @@ mod tests {
     #[test]
     fn an_answered_ask_is_one_line_with_the_answer() {
         let mut app = App::default();
-        notice(&mut app, 1, ASKED);
+        asked(&mut app, 1);
         notice(
             &mut app,
             2,
             "You allowed `cargo test` for the rest of this run.",
+            Some(answers(7)),
         );
         app.update(Msg::Asks(Vec::new()));
         assert_eq!(app.notice(0), None, "the answer below says what was asked");
@@ -174,26 +169,87 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_that_ended_without_your_answer_still_shows() {
+    fn budget_and_trust_answers_are_answers_too() {
         let mut app = App::default();
-        notice(&mut app, 1, ASKED);
-        notice(&mut app, 2, "run #1 was cancelled");
+        notice(&mut app, 1, BUDGET, Some(asks(5, BUDGET)));
+        notice(
+            &mut app,
+            2,
+            "You let run #1 go on: 2 more tool calls.",
+            Some(answers(5)),
+        );
+        // A trust ask belongs to no run.
+        let mut trusting = message(3, "all", "forge", "forge", "(the trust ask)");
+        trusting.approval = Some(asks(6, "`bots/developer/bot.toml` changed outside Forge"));
+        app.update(posted(3, &trusting));
+        let mut trusted = message(
+            4,
+            "all",
+            "forge",
+            "forge",
+            "You trusted it; it applies now.",
+        );
+        trusted.approval = Some(answers(6));
+        app.update(posted(4, &trusted));
+        app.update(Msg::Asks(Vec::new()));
+        assert_eq!(app.notice(0), None);
         assert_eq!(
-            app.notice(0).as_deref(),
-            Some("developer asks to run `cargo test`")
+            app.notice(1).as_deref(),
+            Some("you let run #1 go on: 2 more tool calls")
+        );
+        assert_eq!(app.notice(2), None, "answered, though by no run");
+        assert_eq!(
+            app.notice(3).as_deref(),
+            Some("you trusted it; it applies now")
         );
     }
 
     #[test]
-    fn a_notice_the_tui_cant_read_is_shown_whole() {
+    fn an_ask_that_ended_without_your_answer_still_shows() {
         let mut app = App::default();
-        let odd = "It waits for your answer: in the TUI, or `forge approval resolve x`.";
-        notice(&mut app, 1, odd);
-        notice(&mut app, 2, "developer reached its time limit (1 minute).");
-        assert_eq!(app.notice(0).as_deref(), Some(odd));
+        asked(&mut app, 1);
+        notice(&mut app, 2, "run #1 was cancelled", None);
+        assert_eq!(app.notice(0).as_deref(), Some(CARGO_TEST));
+    }
+
+    #[test]
+    fn an_answer_to_another_ask_of_the_run_doesnt_hide_this_one() {
+        let mut app = App::default();
+        asked(&mut app, 1);
+        notice(&mut app, 2, "You allowed `ls` once.", Some(answers(8)));
+        show(&mut app, vec![trust_ask(9, forge_proto::TrustChange::New)]);
+        assert_eq!(app.notice(0).as_deref(), Some(CARGO_TEST));
+    }
+
+    #[test]
+    fn what_an_ask_asks_is_cleaned_like_its_text() {
+        let mut app = App::default();
+        let what = "developer asks to run `\u{1b}]0;title\u{7}ls`";
+        notice(&mut app, 1, what, Some(asks(7, what)));
+        assert_eq!(app.notice(0).as_deref(), Some("developer asks to run `ls`"));
+    }
+
+    #[test]
+    fn a_notice_is_never_read_for_what_it_asks() {
+        let mut app = App::default();
+        // Words that look like ask 7, its card on screen: they aren't one.
+        notice(&mut app, 1, ASKED, None);
+        notice(
+            &mut app,
+            2,
+            "developer reached its time limit (1 minute).",
+            None,
+        );
+        notice(&mut app, 3, "You allowed `cargo test` once.", None);
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        assert_eq!(app.notice(0).as_deref(), Some(ASKED));
         assert_eq!(
             app.notice(1).as_deref(),
             Some("developer reached its time limit (1 minute).")
+        );
+        assert_eq!(
+            app.notice(2).as_deref(),
+            Some("You allowed `cargo test` once.")
         );
     }
 }

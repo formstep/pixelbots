@@ -693,6 +693,7 @@ impl Agent {
                         text: &said,
                         run_id: Some(&run_id),
                         visibility: forge_core::chat::Visibility::All,
+                        approval: None,
                     },
                 )
                 .map(drop)

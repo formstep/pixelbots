@@ -5,8 +5,8 @@
 use super::super::Failure;
 use super::{info, redactor_for};
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice};
-use forge_core::approval::{Resolution, TrustAsk, TrustChange, YesNo};
+use crate::host::{FactoryHost, post_approval_notice};
+use forge_core::approval::{Notice, Resolution, TrustAsk, TrustChange, YesNo};
 use forge_core::config::{Found, read_guarded};
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ApprovalInfo, code};
@@ -59,7 +59,8 @@ pub(super) async fn answer(
                 (YesNo::Yes, None) => factory_files::forget(tx, &path, TrustSource::You)?,
                 (YesNo::No, _) => factory_files::refuse(tx, &path, &state)?,
             }
-            post_notice(tx, &notice_id, &channel, &text, None)?;
+            let about = Notice::Answers { id };
+            post_approval_notice(tx, &notice_id, &channel, &text, None, "factory", &about)?;
             Ok::<_, StoreError>(answered)
         })
         .await?;

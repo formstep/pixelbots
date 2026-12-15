@@ -8,8 +8,8 @@ pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PostPreview,
-    RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, ApprovalNotice, BotInfo, ChannelInfo, Check, EventRecord, GrantScope,
+    MessageInfo, PostPreview, RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -178,6 +178,9 @@ pub struct Entry {
     pub run_id: Option<String>,
     /// Hidden from bots until you share it (spec §6.5).
     pub hidden: bool,
+    /// For a notice from Forge about an approval: the one it asks or
+    /// answers.
+    pub approval: Option<ApprovalNotice>,
 }
 
 /// A reply being written right now.
@@ -532,6 +535,7 @@ impl App {
                 ts_ms: jiff::Timestamp::now().as_millisecond(),
                 run_id: None,
                 hidden: false,
+                approval: None,
             });
     }
 
@@ -703,6 +707,7 @@ fn entry(m: MessageInfo) -> Entry {
         ts_ms: m.ts_ms,
         run_id: m.run_id,
         hidden,
+        approval: m.approval.map(super::notices::taken),
     }
 }
 
@@ -722,6 +727,7 @@ pub(crate) mod tests {
             ts_ms: seq,
             run_id: (kind == "bot").then(|| "run-1".to_string()),
             visibility: forge_proto::Visibility::All,
+            approval: None,
         }
     }
 

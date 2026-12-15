@@ -7,12 +7,12 @@ use super::super::Failure;
 use super::{info, redactor_for};
 use crate::asks::{self, Asking};
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice_as};
+use crate::host::{FactoryHost, post_approval_notice};
 use crate::permits;
 use crate::tools::command::{self, Check};
 use forge_core::Slug;
 use forge_core::approval::{
-    Ask, AskTarget, GrantScope, Keep, PermissionAsk, ProposalAsk, Resolution,
+    Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
 };
 use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{Grant, Mode};
@@ -140,7 +140,9 @@ async fn store(
                     },
                 )?;
             }
-            post_notice_as(tx, &notice_id, &channel, &notice, Some(&run_id), "bot")?;
+            let about = Notice::Answers { id };
+            let run = Some(run_id.as_str());
+            post_approval_notice(tx, &notice_id, &channel, &notice, run, "bot", &about)?;
             Ok((answered, waiting))
         })
         .await?)

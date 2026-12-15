@@ -184,6 +184,19 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
             forge_core::chat::Visibility::All => forge_proto::Visibility::All,
             forge_core::chat::Visibility::Humans => forge_proto::Visibility::Humans,
         },
+        approval: m.approval.map(approval_notice),
+    }
+}
+
+/// The wire form of what a notice is about: the same JSON as the store's
+/// `message.posted` event carries.
+fn approval_notice(n: forge_core::approval::Notice) -> forge_proto::ApprovalNotice {
+    use forge_core::approval::Notice as D;
+    use forge_proto::ApprovalNotice as W;
+    let id = |id: i64| u64::try_from(id).unwrap_or_default();
+    match n {
+        D::Asks { id: n, what } => W::Asks { id: id(n), what },
+        D::Answers { id: n } => W::Answers { id: id(n) },
     }
 }
 

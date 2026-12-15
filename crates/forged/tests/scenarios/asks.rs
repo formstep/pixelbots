@@ -2,13 +2,13 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, bot_toml, event, events, last_results, next_ask, next_ask_of, permission, post, reload,
-    resolve, resume_note, run_answering, run_detail,
+    Daemon, approval_notices, bot_toml, event, events, last_results, next_ask, next_ask_of,
+    permission, post, reload, resolve, resume_note, run_answering, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalStatus, GrantScope,
-    Keep, RunParams, RunStatus, RunSummary, code, method,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams, ApprovalStatus,
+    GrantScope, Keep, RunParams, RunStatus, RunSummary, code, method,
 };
 use serde_json::json;
 
@@ -142,6 +142,46 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
             "deny \"you\"",
             "ask null",
             "allow \"you\""
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_and_your_answer_say_which_ask_they_are_about() {
+    let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let d = Daemon::start([
+        command(&format!("echo {token}")),
+        command("echo two"),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer look").await;
+    let first = next_ask(&mut notes).await;
+    resolve(&client, first, GrantScope::Once, None)
+        .await
+        .unwrap();
+    let second = next_ask(&mut notes).await;
+    resolve(&client, second, GrantScope::Deny, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+
+    // What each ask asks is said in a line, without its reason, how to
+    // answer or a secret.
+    let asks = |id, line: &str| ApprovalNotice::Asks {
+        id,
+        what: format!("developer asks to run `{line}`"),
+    };
+    assert_eq!(
+        approval_notices(&client, "all").await,
+        [
+            asks(first, "echo [redacted]"),
+            ApprovalNotice::Answers { id: first },
+            asks(second, "echo two"),
+            ApprovalNotice::Answers { id: second },
         ]
     );
 }

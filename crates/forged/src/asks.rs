@@ -83,12 +83,18 @@ fn unknown_git_option(argv: &[String]) -> Option<String> {
     forge_core::git::classify(argv).ok()?.unknown
 }
 
-/// The notice posted where the run asks.
-pub fn asked(bot: &str, id: i64, ask: &PermissionAsk) -> String {
-    let mut text = match &ask.target {
+/// What a run asks, in a line: ``developer asks to run `cargo test` ``.
+pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
+    match &ask.target {
         AskTarget::Command { line, .. } => format!("{bot} asks to run `{line}`"),
         AskTarget::File { op, path } => format!("{bot} asks to {op} `{path}`"),
-    };
+    }
+}
+
+/// The notice posted where the run asks: what it asks (its [`asking`]
+/// line), the bot's reason and how to answer.
+pub fn asked(what: &str, id: i64, ask: &PermissionAsk) -> String {
+    let mut text = what.to_string();
     if let Some(reason) = ask.reason.as_deref().filter(|r| !r.trim().is_empty()) {
         let _ = write!(text, " (reason: {})", reason.trim());
     }
@@ -236,8 +242,10 @@ mod tests {
 
     #[test]
     fn notices_say_what_was_asked_and_answered() {
+        let what = asking("developer", &ask());
+        assert_eq!(what, "developer asks to run `cargo test`");
         assert_eq!(
-            asked("developer", 3, &ask()),
+            asked(&what, 3, &ask()),
             "developer asks to run `cargo test` (reason: check my fix). It waits for your \
              answer: in the TUI, or `forge approval resolve 3 once|run|mac|team|deny`."
         );

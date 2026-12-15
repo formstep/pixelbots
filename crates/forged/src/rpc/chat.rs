@@ -147,6 +147,7 @@ async fn publish(
                     text: &text,
                     run_id: None,
                     visibility,
+                    approval: None,
                 },
             )
         })
