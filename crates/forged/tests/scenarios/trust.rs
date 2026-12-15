@@ -340,3 +340,29 @@ async fn a_file_too_big_to_check_isnt_applied_or_asked_about() {
         .count();
     assert_eq!(said, 1, "said once");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_where_bots_work_waits_for_you() {
+    let d = Daemon::start_with([], |f| {
+        git(f, &["init", "-q"]);
+        git(f, &["add", "."]);
+        git(f, &["commit", "-qm", "factory"]);
+    })
+    .await;
+    let f = d.factory_path();
+    // A project in the factory's own repo: bots can commit there.
+    let project = f.join("app");
+    std::fs::create_dir_all(&project).unwrap();
+    d.link(&project).await;
+    let (client, mut notes) = d.watcher().await;
+
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "rename"]);
+    reload(&client).await;
+    trust_ask(&client, &mut notes).await;
+    assert_eq!(
+        name_of(&client, "developer").await,
+        "Developer",
+        "a commit there may be a bot's"
+    );
+}

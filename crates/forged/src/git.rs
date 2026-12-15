@@ -337,6 +337,15 @@ pub async fn restore(
     Ok(saved)
 }
 
+/// The top folder of the repo `dir` is in, as git resolves it; `None` if
+/// it isn't in one. `env` must come from [`safe_env`].
+pub async fn toplevel(dir: &Path, env: &[(String, String)]) -> Option<PathBuf> {
+    git(dir, env, &["rev-parse", "--show-toplevel"])
+        .await
+        .ok()
+        .map(PathBuf::from)
+}
+
 /// What HEAD holds at `rel`, a path relative to `dir`, a folder anywhere
 /// inside a repo (a factory can be a subfolder). `env` must come from
 /// [`safe_env`].

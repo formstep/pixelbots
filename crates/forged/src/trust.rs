@@ -18,7 +18,6 @@ use forge_store::approvals::{self, NewApproval};
 use forge_store::factory_files;
 use forge_store::{StoreError, Tx, channels};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::sync::Arc;
 
 /// Where trust asks and notices go.
@@ -58,7 +57,7 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
         )
         .cloned()
         .collect();
-    let mut env = None;
+    let mut commits: Option<Commits> = None;
     let mut checked = Vec::new();
     for path in paths {
         let found = disk.get(&path).cloned();
@@ -67,10 +66,13 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
         let head = if load == Load::First
             || trusted.map(Version::state) != Some(DiskState::of(found.as_ref()))
         {
-            if env.is_none() {
-                env = Some(git_env(daemon, &host.path).await);
+            if commits.is_none() {
+                commits = Some(Commits::of(daemon, host).await);
             }
-            git::committed(&host.path, env.as_deref().unwrap_or_default(), &path).await
+            match &commits {
+                Some(Commits::Yours(env)) => git::committed(&host.path, env, &path).await,
+                Some(Commits::BotsToo) | None => Committed::Unknown,
+            }
         } else {
             Committed::Unknown
         };
@@ -92,9 +94,30 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
     Ok(verified)
 }
 
-async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
-    let base = login_env::for_command(&*daemon.login_env().await, &[]);
-    git::safe_env(dir, &base, forge_core::permissions::Hooks::Off).await
+/// Whose the commits in the factory's repository are.
+enum Commits {
+    /// Only you and your team commit there: the last commit is trusted (in
+    /// git's environment for reading it).
+    Yours(Vec<(String, String)>),
+    /// A linked project shares the repository, so bots can commit in it
+    /// too: a commit isn't trusted by itself, and you trust each change.
+    BotsToo,
+}
+
+impl Commits {
+    async fn of(daemon: &Daemon, host: &FactoryHost) -> Self {
+        let base = login_env::for_command(&*daemon.login_env().await, &[]);
+        let env = git::safe_env(&host.path, &base, forge_core::permissions::Hooks::Off).await;
+        let Some(top) = git::toplevel(&host.path, &env).await else {
+            return Self::Yours(env);
+        };
+        for project in host.local.projects() {
+            if git::toplevel(&project.path, &env).await.as_ref() == Some(&top) {
+                return Self::BotsToo;
+            }
+        }
+        Self::Yours(env)
+    }
 }
 
 /// The bytes the loader reads for each guarded path.
