@@ -69,24 +69,14 @@ pub fn check_redirect_writes(
     Ok(())
 }
 
-/// The files and folders a git command opens itself (`commit -F msg`,
-/// `apply p.diff`, `init sub`), from the folder it runs in, are checked on
-/// disk as a file tool's path is: a symlink can't lead outside the
-/// workspace, into `.git` or into the factory. Refused before any ask.
+/// The files git opens itself, checked before any ask (see
+/// [`runner::check_git_files`]); the runner checks them again just before
+/// each pipeline runs.
 pub fn check_git_files(line: &CommandLine, ws: &Workspace, cwd: &Path) -> Result<(), String> {
-    for seg in &line.segments {
-        if !forge_core::git::is_git(&seg.argv) {
-            continue;
-        }
-        let Ok(git) = forge_core::git::classify(&seg.argv) else {
-            continue;
-        };
-        for file in &git.files {
-            ws.resolve_new(&ws.relative(&cwd.join(file)))
-                .map_err(|why| format!("`{}`: {why}; nothing was run.", seg.argv.join(" ")))?;
-        }
-    }
-    Ok(())
+    runner::pipelines(line)
+        .into_iter()
+        .try_for_each(|(_, pipeline)| runner::check_git_files(&pipeline, ws, cwd))
+        .map_err(|why| format!("{why}; nothing was run."))
 }
 
 /// What the rules say about a line.

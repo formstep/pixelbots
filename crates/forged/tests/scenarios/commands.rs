@@ -298,3 +298,35 @@ async fn a_redirect_the_file_rules_ask_about_is_allowed_once() {
         "new\n"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_never_covers_its_program_in_every_spelling_the_disk_takes() {
+    // APFS takes `ſ` (U+017F) for `s`: `ſh` runs `/bin/sh`.
+    let d = Daemon::start_with(
+        [
+            command("SH -c 'echo a > a.txt'"),
+            command("\u{17F}h -c 'echo b > b.txt'"),
+            command("/bin/\u{17F}H -c 'echo c > c.txt'"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                r#"[permissions]
+commands = [{ rule = "sh …", mode = "never" }]"#,
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    // Refused without asking: the run goes to its end by itself.
+    crate::harness::run_to_end(&client, &mut notes, "@developer go", "completed").await;
+    let results = last_results(&d);
+    for (result, file) in results.iter().zip(["a.txt", "b.txt", "c.txt"]) {
+        assert!(result.contains("never"), "{result}");
+        assert!(!root.join(file).exists(), "{file}");
+    }
+}

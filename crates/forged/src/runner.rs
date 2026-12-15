@@ -23,7 +23,7 @@ use std::fs::File;
 use std::io::{PipeReader, PipeWriter};
 use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -123,6 +123,14 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         if !runs {
             continue;
         }
+        // Again just before it runs: an earlier command of the line can
+        // have made a symlink since the line was checked.
+        if let Err(why) = check_git_files(&segments, job.workspace, &job.cwd) {
+            note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
+            status = 1;
+            ending = None;
+            continue;
+        }
         if let Err(why) = save_snapshots(&job, &segments, &writer, &mut snapshots).await {
             note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
             status = 1;
@@ -207,6 +215,34 @@ async fn save_snapshots(
     Ok(())
 }
 
+/// The files and folders git commands open themselves (`commit -F msg`,
+/// `hash-object -w x`, `apply p.diff`, `init sub`), from the folder they run
+/// in, checked on disk as a file tool's path is: a symlink can't lead
+/// outside the workspace, into `.git` or into the factory. A git command
+/// that opens files runs on its own: a pipeline's commands start together,
+/// so another of them could make a symlink after the check.
+pub fn check_git_files(pipeline: &[&Segment], ws: &Workspace, cwd: &Path) -> Result<(), String> {
+    for seg in pipeline {
+        if !is_git(&seg.argv) {
+            continue;
+        }
+        let Ok(git) = classify(&seg.argv) else {
+            continue;
+        };
+        let shown = seg.argv.join(" ");
+        if !git.files.is_empty() && pipeline.len() > 1 {
+            return Err(format!(
+                "`{shown}` opens files itself, so it runs on its own, not in a pipeline"
+            ));
+        }
+        for file in &git.files {
+            ws.resolve_new(&ws.relative(&cwd.join(file)))
+                .map_err(|why| format!("`{shown}`: {why}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// How one pipeline ended.
 enum Exit {
     Code(i32),
@@ -214,7 +250,7 @@ enum Exit {
 }
 
 /// Split a command line into pipelines, each with the operator before it.
-fn pipelines(line: &CommandLine) -> Vec<(Option<Op>, Vec<&Segment>)> {
+pub fn pipelines(line: &CommandLine) -> Vec<(Option<Op>, Vec<&Segment>)> {
     let mut out: Vec<(Option<Op>, Vec<&Segment>)> = Vec::new();
     let mut before = None;
     let mut current = Vec::new();

@@ -64,6 +64,8 @@ pub enum RuleError {
     MisplacedEllipsis(String),
     #[error("rule `{rule}`: {reason}")]
     Parse { rule: String, reason: ParseError },
+    #[error("`{0}` isn't a bot of this factory, so its rules aren't known")]
+    UnknownBot(String),
 }
 
 fn is_ellipsis(w: &str) -> bool {
@@ -129,9 +131,22 @@ impl CommandRule {
 }
 
 /// Whether two program words name the same program: the same file name,
-/// in any case.
+/// as the disk compares names.
 pub fn same_program(a: &str, b: &str) -> bool {
-    program_name(a).eq_ignore_ascii_case(program_name(b))
+    folded(program_name(a)) == folded(program_name(b))
+}
+
+/// A name as a Mac's disk compares it, for the letters a program's name is
+/// made of: any case, and `ſ` (U+017F) and `K` (U+212A), which APFS takes
+/// for `s` and `k`, so `/bin/ſh` runs `/bin/sh`.
+pub fn folded(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '\u{17F}' => 's',
+            '\u{212A}' => 'k',
+            c => c.to_ascii_lowercase(),
+        })
+        .collect()
 }
 
 /// A program word's file name: `rm` for `/bin/rm`.
@@ -295,6 +310,34 @@ mod tests {
         assert_eq!(verdict("ls -la"), Verdict::Allow);
         assert_eq!(verdict("/bin/ls -la"), Verdict::Ask);
         assert_eq!(verdict("LS -la"), Verdict::Ask);
+    }
+
+    #[test]
+    fn a_never_covers_its_program_in_every_spelling_the_disk_takes() {
+        // APFS takes `ſ` (U+017F) for `s` and `K` (U+212A) for `k`:
+        // `/bin/ſh` runs `/bin/sh`.
+        let rules = RuleSet {
+            commands: vec![
+                sourced("sh …", Mode::Never, RuleSource::FactoryPolicy),
+                sourced("kill …", Mode::Never, RuleSource::Bot),
+                sourced("ssh …", Mode::Ask, RuleSource::FactoryPolicy),
+                sourced("\u{17F}h …", Mode::Always, RuleSource::PersonalGrant),
+                sourced("\u{17F}\u{17F}h …", Mode::Always, RuleSource::PersonalGrant),
+            ],
+            ..RuleSet::default()
+        };
+        let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+        for never in [
+            "\u{17F}h -c x",
+            "/bin/\u{17F}h -c x",
+            "\u{212A}ill 1",
+            "/bin/\u{212A}ILL 1",
+        ] {
+            assert_eq!(verdict(never), Verdict::Deny, "{never}");
+        }
+        assert_eq!(verdict("\u{17F}\u{17F}h host"), Verdict::Ask, "capped");
+        assert!(same_program("/bin/\u{17F}h", "SH"));
+        assert!(!same_program("\u{17F}h", "sh2"));
     }
 
     #[test]

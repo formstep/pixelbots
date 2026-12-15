@@ -13,7 +13,9 @@ mod refusals;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
-use refusals::{may_touch_forge_refs, names_outside, pushes_to_itself, refused_command};
+use refusals::{
+    loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, refused_command,
+};
 
 str_enum!(
     /// What a git command needs permission for (`git = { read, write, push }`).
@@ -149,15 +151,19 @@ pub enum GitRefusal {
     )]
     Outside(String),
     #[error(
-        "`git {0}` is refused: it deletes ignored files (like `.env`), which \
-         Forge's snapshot can't save; delete them by name instead"
+        "`git {0}` is refused: it deletes what Forge's snapshot can't save \
+         (ignored files like `.env`, nested repositories, another worktree, \
+         local branches or tags with their history); do it by name instead"
     )]
     Unrecoverable(String),
+    #[error("`{0}` is refused: run git by its name, `git`, so it's the git on your PATH")]
+    ByPath(String),
 }
 
-/// Whether a command runs git: its program is `git` or one of git's own
-/// `git-<command>` programs, by name or path, in any case (`GIT` runs git
-/// on a Mac's disk).
+/// Whether a command runs git: `git` or one of git's own `git-<command>`
+/// programs, by name or path, in any spelling a Mac's disk takes (`GIT`).
+///
+/// Run by a path, it's refused: `./git` may be a script a bot wrote.
 pub fn is_git(argv: &[String]) -> bool {
     argv.first().is_some_and(|p| git_program(p).is_some())
 }
@@ -171,7 +177,7 @@ enum GitProgram {
 }
 
 fn git_program(word: &str) -> Option<GitProgram> {
-    let name = crate::permissions::program_name(word).to_ascii_lowercase();
+    let name = crate::permissions::folded(crate::permissions::program_name(word));
     if name == "git" {
         return Some(GitProgram::Git);
     }
@@ -189,6 +195,9 @@ const HARMLESS_GLOBAL: &[&str] = &[
 
 /// Classify `argv`, a command that runs git (see [`is_git`]).
 pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
+    if let Some(program) = argv.first().filter(|p| p.contains('/')) {
+        return Err(GitRefusal::ByPath(program.clone()));
+    }
     // `git-commit -m x` is `git commit -m x`.
     let named = match argv.first().and_then(|p| git_program(p)) {
         Some(GitProgram::Command(sub)) => Some(sub),
@@ -234,6 +243,9 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if pushes_to_itself(sub, &given) {
         return Err(GitRefusal::PushToItself);
     }
+    if let Some(form) = loses_unrecoverably(sub, &given) {
+        return Err(GitRefusal::Unrecoverable(form));
+    }
     let Some(found) = found else {
         return Err(GitRefusal::Unknown(sub.into()));
     };
@@ -277,9 +289,10 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
 }
 
 /// The files and folders git opens itself: the values of the options that
-/// name one, and the command's words when they're files (`apply`), folders
-/// (`init`) or may be a repository's folder (`fetch`, `remote add`). `-`
-/// is stdin; a repository can be a URL instead.
+/// name one, and the command's words when they're files (`apply`,
+/// `bisect replay`), folders (`init`) or may be a repository's folder
+/// (`fetch`, `remote add`). `-` is stdin; a repository can be a URL
+/// instead.
 fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
     let values = args
         .options
@@ -287,6 +300,10 @@ fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
         .filter(|o| o.spec.kind == Kind::File)
         .filter_map(|o| o.value);
     let words: &[&str] = match (sub.positionals, sub.name) {
+        // `git bisect replay <log>` reads its log.
+        (_, "bisect") if args.words.first() == Some(&"replay") => {
+            args.words.get(1..).unwrap_or_default()
+        }
         (Positionals::Pathspecs, _) => &[],
         // `git worktree add <path>`, `git remote add <name> <url>`: the
         // first word is what to do.
@@ -371,6 +388,30 @@ mod tests {
     }
 
     #[test]
+    fn git_run_by_a_path_is_refused() {
+        let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        // `./git` may be a script a bot wrote.
+        for cmd in [
+            "./git status",
+            "/usr/bin/git status",
+            "sub/git-log",
+            "../GIT status",
+            "/opt/homebrew/bin/git config a b",
+        ] {
+            let program = cmd.split(' ').next().unwrap_or_default();
+            assert_eq!(
+                classify(&argv(cmd)),
+                Err(GitRefusal::ByPath(program.into())),
+                "{cmd}"
+            );
+        }
+        assert_eq!(
+            classify(&argv("git status")).map(|c| c.action),
+            Ok(GitAction::Read)
+        );
+    }
+
+    #[test]
     fn classifies_reads_writes_and_pushes() {
         for cmd in [
             "git status",
@@ -445,5 +486,13 @@ mod tests {
         ] {
             assert_eq!(files(cmd), named, "{cmd}");
         }
+    }
+
+    #[test]
+    fn a_bisect_log_replayed_is_a_file_git_opens() {
+        assert_eq!(
+            git("git bisect replay link/log").map(|c| c.files),
+            Ok(vec!["link/log".to_string()])
+        );
     }
 }

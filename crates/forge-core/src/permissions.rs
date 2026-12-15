@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 mod rules;
 
 pub use rules::{
-    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name, same_program,
-    suggest_rule,
+    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, folded, program_name,
+    same_program, suggest_rule,
 };
 
 str_enum!(

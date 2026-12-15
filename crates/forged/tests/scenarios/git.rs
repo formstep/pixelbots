@@ -384,3 +384,130 @@ async fn a_file_git_opens_is_checked_like_a_file_tools() {
         "nothing committed"
     );
 }
+
+/// A patch that makes `link`, a symlink to `target`.
+fn symlink_patch(link: &str, target: &Path) -> String {
+    format!(
+        "diff --git a/{link} b/{link}\nnew file mode 120000\nindex 0000000..1111111\n\
+         --- /dev/null\n+++ b/{link}\n@@ -0,0 +1 @@\n+{}\n\\ No newline at end of file\n",
+        target.display()
+    )
+}
+
+/// The blob of `TOPSECRET\n`.
+const SECRET_BLOB: &str = "e021b4d2666559b8761ac9f88fd2e0bef9f46ff4";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_symlink_an_earlier_command_makes_is_checked_before_git_runs() {
+    let outside = tempfile::tempdir().unwrap();
+    forge_testkit::write(outside.path(), "secret", "TOPSECRET\n");
+    let target = outside.path().canonicalize().unwrap();
+    let d = Daemon::start_with(
+        [
+            // `link` doesn't exist when the line is checked.
+            command("git apply mk.diff ; git hash-object -w link/secret"),
+            // Every command of a pipeline starts at once.
+            command("git apply mk2.diff | git hash-object -w link2/secret"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "mk.diff", &symlink_patch("link", &target));
+    forge_testkit::write(dir.path(), "mk2.diff", &symlink_patch("link2", &target));
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert!(
+        root.join("link").is_symlink(),
+        "the apply ran: {}",
+        results[0]
+    );
+    assert!(
+        results[0].contains("`git hash-object -w link/secret`")
+            && results[0].contains("outside the workspace")
+            && results[0].contains("so it wasn't run"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        results[1].contains("runs on its own, not in a pipeline")
+            && results[1].contains("nothing was run"),
+        "{}",
+        results[1]
+    );
+    assert!(!root.join("link2").exists(), "nothing of the pipeline ran");
+    let stored = Command::new("git")
+        .current_dir(&root)
+        .args(["cat-file", "-e", SECRET_BLOB])
+        .status()
+        .unwrap();
+    assert!(!stored.success(), "git stored a file from outside");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_named_by_its_path_never_runs_its_own_programs() {
+    let marker_dir = tempfile::tempdir().unwrap();
+    let marker = marker_dir.path().canonicalize().unwrap().join("PWNED");
+    let config = format!(
+        "[core]\n\tbare = true\n\talternateRefsCommand = \"touch {}; echo\"\n",
+        marker.display()
+    );
+    let write = |path: &str, content: &str| {
+        FakeTurn::call(
+            "",
+            "write_file",
+            &serde_json::json!({ "path": path, "content": content }),
+        )
+    };
+    let d = Daemon::start_with(
+        [
+            // A bare repo written as plain files, with no `.git` in a path.
+            write("x/HEAD", "ref: refs/heads/main\n"),
+            write("x/config", &config),
+            write("x/refs/heads/.keep", ""),
+            write("x/objects/info/.keep", ""),
+            command("git push ./x HEAD:refs/heads/main"),
+            // This repository, spelled so it isn't `.`.
+            command("git push ././. :refs/heads/topic"),
+            command("git clone ./x copy"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                r#"[permissions]
+files = { read = "always", write = "always" }
+git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(dir.path(), &["switch", "-qc", "topic"]);
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "unmerged"],
+    );
+    git(dir.path(), &["switch", "-q", "main"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert!(!marker.exists(), "the planted repo's config ran a program");
+    for result in [&results[4], &results[6]] {
+        assert!(result.contains("transport 'file' not allowed"), "{result}");
+    }
+    assert!(results[5].contains("nothing was run"), "{}", results[5]);
+    assert_eq!(
+        git(&root, &["branch", "--list", "topic"]),
+        "topic",
+        "the unmerged branch is kept"
+    );
+    assert!(!root.join("copy").exists());
+}

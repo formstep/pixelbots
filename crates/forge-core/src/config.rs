@@ -107,10 +107,11 @@ impl Factory {
     /// every policy that applies to it. Personal and run grants are added by
     /// the daemon. A rule that doesn't parse is an error, never left out: a
     /// dropped `never` would allow what it forbids (loading reports them
-    /// first, so this is a factory that wasn't loaded).
+    /// first, so this is a factory that wasn't loaded). So is a bot the
+    /// factory no longer has: no rules at all would drop its policies.
     pub fn rules_for(&self, bot: &Slug) -> Result<RuleSet, RuleError> {
         let Some(b) = self.bots.get(bot) else {
-            return Ok(RuleSet::default());
+            return Err(RuleError::UnknownBot(bot.to_string()));
         };
         let perms = &b.config.permissions;
         let files = FileModes {

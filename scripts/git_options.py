@@ -186,6 +186,8 @@ OVERRIDES = {
     # A template folder holds hooks and a config git copies in.
     ("init", "template"): "!o",
     ("clone", "template"): "!o",
+    # A bundle is read from where it's named, a path included.
+    ("clone", "bundle-uri"): "!o",
     ("submodule", "reference"): "!o",
     ("clone", "reference"): "!o",
     ("clone", "reference-if-able"): "!o",
@@ -213,6 +215,8 @@ OVERRIDES = {
     # Forge's refs: mirrors fetch and push every ref.
     ("*", "mirror"): "!r",
     # Ignored files a snapshot can't save.
+    # Prunes local tags the remote doesn't have; tags keep no reflog.
+    ("fetch", "prune-tags"): "!u",
     ("clean", "x"): "!u",
     ("clean", "X"): "!u",
     ("clean", "e"): "!u",

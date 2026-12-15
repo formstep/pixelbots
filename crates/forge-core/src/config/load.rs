@@ -601,6 +601,12 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             mode: crate::permissions::Mode::Never,
         });
         bad.rules_for(&po).expect_err("a bad never is an error");
+        let gone = Slug::new("gone").unwrap();
+        assert_eq!(
+            f.rules_for(&gone),
+            Err(crate::permissions::RuleError::UnknownBot("gone".into())),
+            "a bot the factory doesn't have has no rules to drop"
+        );
     }
 
     #[test]

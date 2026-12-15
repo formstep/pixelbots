@@ -30,7 +30,9 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// when named: files a bot writes can look like one (`HEAD`, `objects/`,
 /// `config`) without any `.git` in their paths, and its config would be
 /// git's. The programs a config can name run as git's own, so they are
-/// pinned to the usual ones, and nothing is signed.
+/// pinned to the usual ones, and nothing is signed. A repository named by
+/// its path is refused: git starts the other end's git without these
+/// settings, under that repository's own config and hooks.
 const FORCED: &[(&str, &str)] = &[
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -45,6 +47,7 @@ const FORCED: &[(&str, &str)] = &[
     ("gpg.program", "gpg"),
     ("gpg.ssh.program", "ssh-keygen"),
     ("gpg.x509.program", "gpgsm"),
+    ("protocol.file.allow", "never"),
 ];
 
 /// The config keys that name a program for a diff, filter or merge driver,

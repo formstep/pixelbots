@@ -87,6 +87,48 @@ pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
         })
 }
 
+/// The forms that lose what a snapshot can't bring back, beyond the
+/// options the table refuses: `clean` forced twice also deletes nested
+/// repositories; `worktree remove --force` deletes another worktree's
+/// uncommitted work; a fetch with `--prune` into anywhere but
+/// `refs/remotes/` deletes local branches or tags, reflogs and all.
+pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> {
+    let forced = args
+        .options
+        .iter()
+        .filter(|o| o.spec.long == "force")
+        .count();
+    let first = args.words.first().copied();
+    match sub {
+        "clean" if forced >= 2 => Some("clean -ff".into()),
+        "worktree" if first == Some("remove") && forced >= 1 => {
+            Some("worktree remove --force".into())
+        }
+        "fetch" | "pull" if args.has("prune") => {
+            let refmaps = args
+                .options
+                .iter()
+                .filter(|o| o.spec.long == "refmap")
+                .filter_map(|o| o.value);
+            // The first word is the repository; refspecs follow it.
+            let specs = args.words.iter().skip(1).copied();
+            refmaps
+                .chain(specs)
+                .find(|spec| writes_local_refs(spec))
+                .map(|spec| format!("{sub} --prune {spec}"))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a fetch refspec writes anywhere but remote-tracking refs: a
+/// destination like `main` or `refs/heads/*` is a local branch.
+fn writes_local_refs(spec: &str) -> bool {
+    spec.trim_start_matches('+')
+        .split_once(':')
+        .is_some_and(|(_, dst)| !dst.is_empty() && !dst.starts_with("refs/remotes/"))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::git::testing::*;
@@ -257,6 +299,59 @@ mod tests {
         assert_eq!(
             git("git clean -fd").map(|c| c.destructive),
             Ok(Some(Destructive::Clean))
+        );
+    }
+
+    #[test]
+    fn refuses_what_a_snapshot_cant_bring_back() {
+        for cmd in [
+            // Forced twice, clean deletes nested repositories too.
+            "git clean -ff",
+            "git clean -fdf",
+            "git clean -f -f -d",
+            "git clean --force --force",
+            // Another worktree's uncommitted work.
+            "git worktree remove --force wt",
+            "git worktree remove -f wt",
+            // Pruning into local branches or tags deletes them, reflogs
+            // and all.
+            "git fetch --prune origin refs/heads/*:refs/heads/*",
+            "git fetch -p . refs/heads/nomatch*:refs/heads/*",
+            "git fetch --prune origin main:main",
+            "git fetch --prune origin +refs/tags/*:refs/tags/*",
+            "git fetch --prune --refmap=+refs/heads/*:refs/heads/* origin",
+            "git pull --prune origin topic:topic",
+            "git fetch --prune-tags origin",
+            "git fetch -P origin",
+        ] {
+            assert!(
+                matches!(git(cmd), Err(GitRefusal::Unrecoverable(_))),
+                "{cmd}: {:?}",
+                git(cmd)
+            );
+        }
+        for cmd in [
+            "git fetch --prune origin",
+            "git fetch --prune origin main",
+            "git fetch --prune origin +refs/heads/*:refs/remotes/origin/*",
+            "git fetch origin main:main",
+            "git worktree remove wt",
+            "git worktree add -f wt topic",
+            "git clean -fd",
+        ] {
+            assert!(git(cmd).is_ok(), "{cmd}: {:?}", git(cmd));
+        }
+    }
+
+    #[test]
+    fn refuses_a_bundle_read_from_a_path() {
+        assert!(
+            matches!(
+                git("git clone --bundle-uri=lnk/secret.bundle ./src.git d"),
+                Err(GitRefusal::OtherFiles(_))
+            ),
+            "{:?}",
+            git("git clone --bundle-uri=lnk/secret.bundle ./src.git d")
         );
     }
 

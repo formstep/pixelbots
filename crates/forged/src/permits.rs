@@ -24,7 +24,7 @@ pub async fn for_run(
         .await?;
     let rules = factory
         .rules_for(&bot)
-        .map_err(|e| StoreError::Corrupt(format!("a rule of the factory is bad: {e}")))?;
+        .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
     in_force(rules, &host.local.grants(&bot), &stored)
 }
 

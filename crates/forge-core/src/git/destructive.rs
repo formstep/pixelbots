@@ -55,7 +55,11 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         "checkout" if first.is_some() || has("force") => Some(Destructive::DiscardChanges),
         "switch" if has("force") || has("discard-changes") => Some(Destructive::DiscardChanges),
         "rm" if has("force") => Some(Destructive::DiscardChanges),
-        "reflog" if matches!(first, Some("expire" | "delete")) => Some(Destructive::DropReflog),
+        "reflog" if matches!(first, Some("expire" | "delete" | "drop")) => {
+            Some(Destructive::DropReflog)
+        }
+        // `--reset -u` overwrites the worktree with the tree read.
+        "read-tree" if has("reset") && args.has_short('u') => Some(Destructive::DiscardChanges),
         "restore" if !has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
         "push"
             if has("force")
@@ -79,7 +83,7 @@ fn at_worst(sub: &str) -> Option<Destructive> {
     match sub {
         "reset" => Some(Destructive::ResetHard),
         "clean" => Some(Destructive::Clean),
-        "checkout" | "switch" | "rm" | "restore" => Some(Destructive::DiscardChanges),
+        "checkout" | "switch" | "rm" | "restore" | "read-tree" => Some(Destructive::DiscardChanges),
         "push" => Some(Destructive::ForcePush),
         "branch" => Some(Destructive::DeleteBranch),
         "stash" => Some(Destructive::DropStash),
@@ -250,5 +254,18 @@ mod tests {
         );
         assert_eq!(destroys("git stash drop"), Some(Destructive::DropStash));
         assert_eq!(destroys("git commit -am x"), None);
+    }
+
+    #[test]
+    fn flags_dropped_reflogs_and_a_reset_read_tree() {
+        assert_eq!(
+            destroys("git reflog drop main"),
+            Some(Destructive::DropReflog)
+        );
+        assert_eq!(
+            destroys("git read-tree --reset -u HEAD"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git read-tree HEAD"), None, "the index only");
     }
 }
