@@ -64,8 +64,8 @@ Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
 - [x] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4) (4e64b8f)
 - [x] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
   continue (§7.3) (a5132cc)
-- [ ] Factory-file trust: permission, automation, workflow and MCP files apply only if they
-  match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6)
+- [x] Factory-file trust: permission, automation, workflow and MCP files apply only if they
+  match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6) (11903b2)
 - [ ] Usable when (§19): developer fixes a failing test in your checkout after one ask for
   `cargo test`; `cargo test && rm -rf x` is refused; a `bot.toml` edited by a command isn't
   applied until you confirm; a bot's `reset --hard` can be restored
