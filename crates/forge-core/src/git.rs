@@ -35,17 +35,31 @@ str_enum!(
     }
 );
 
-/// The git subcommand and its arguments, after global options.
-pub fn subcommand(argv: &[String]) -> Option<(&str, Vec<&str>)> {
-    let mut words = argv.iter().skip(1).map(String::as_str);
-    let sub = words.find(|w| !w.starts_with('-'))?;
-    Some((sub, words.collect()))
+/// A ref besides `HEAD` that a destructive command can lose; its snapshot
+/// keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefAtRisk {
+    /// A local branch it deletes.
+    Branch(String),
+    /// One stash entry it drops, like `stash@{0}`.
+    StashEntry(String),
+    /// Every stash entry (`stash clear`).
+    AllStashes,
+    /// The remote-tracking branch a force push overwrites; `None` for the
+    /// current branch's.
+    RemoteBranch {
+        remote: String,
+        branch: Option<String>,
+    },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a git command does, as far as permissions and the safety net care.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommand {
     pub action: GitAction,
     pub destructive: Option<Destructive>,
+    /// The refs besides `HEAD` it can lose; empty unless destructive.
+    pub at_risk: Vec<RefAtRisk>,
 }
 
 /// Why a git command is refused, whatever the bot's permissions.
@@ -188,9 +202,11 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if action != GitAction::Read && rest.iter().any(|a| a.contains("refs/forge")) {
         return Err(GitRefusal::ForgeRefs(format!("git {sub}")));
     }
+    let destructive = destructive(sub, &rest);
     Ok(GitCommand {
         action,
-        destructive: destructive(sub, &rest),
+        destructive,
+        at_risk: destructive.map(|_| at_risk(sub, &rest)).unwrap_or_default(),
     })
 }
 
@@ -261,57 +277,102 @@ fn lists_only(sub: &str, args: &[&str]) -> bool {
 }
 
 fn destructive(sub: &str, args: &[&str]) -> Option<Destructive> {
-    let has = |flag: &str| args.contains(&flag);
+    let long = |flag: &str| args.contains(&flag);
+    let flag = |short: char, long_form: &str| has_short(args, short) || long(long_form);
+    let first = positionals(sub, args).first().copied();
     match sub {
-        "reset" if has("--hard") || has("--merge") || has("--keep") => Some(Destructive::ResetHard),
-        "clean"
-            if args
-                .iter()
-                .any(|a| is_short_flag(a, 'f') || *a == "--force") =>
-        {
-            Some(Destructive::Clean)
+        "reset" if long("--hard") || long("--merge") || long("--keep") => {
+            Some(Destructive::ResetHard)
         }
+        "clean" if flag('f', "--force") => Some(Destructive::Clean),
         // `git checkout x` discards your edits to `x` when it names a
         // file, which can't be told from a branch here: any checkout with
         // a target may discard, and the snapshot is skipped when nothing
         // is uncommitted.
-        "checkout" if args.iter().any(|a| !a.starts_with('-')) || has("-f") || has("--force") => {
+        "checkout" if first.is_some() || flag('f', "--force") => Some(Destructive::DiscardChanges),
+        "switch" if flag('f', "--force") || long("--discard-changes") => {
             Some(Destructive::DiscardChanges)
         }
-        "switch" if has("-f") || has("--force") || has("--discard-changes") => {
-            Some(Destructive::DiscardChanges)
-        }
-        "rm" if args
-            .iter()
-            .any(|a| is_short_flag(a, 'f') || *a == "--force") =>
-        {
-            Some(Destructive::DiscardChanges)
-        }
-        "reflog"
-            if args
-                .first()
-                .is_some_and(|a| matches!(*a, "expire" | "delete")) =>
-        {
-            Some(Destructive::DropReflog)
-        }
-        "restore" if !has("--staged") || has("--worktree") || has("-W") => {
+        "rm" if flag('f', "--force") => Some(Destructive::DiscardChanges),
+        "reflog" if matches!(first, Some("expire" | "delete")) => Some(Destructive::DropReflog),
+        "restore" if !flag('S', "--staged") || flag('W', "--worktree") => {
             Some(Destructive::DiscardChanges)
         }
         "push"
-            if has("-f")
-                || has("--force")
-                || args
-                    .iter()
-                    .any(|a| a.starts_with("--force-with-lease") || a.starts_with('+')) =>
+            if flag('f', "--force")
+                || args.iter().any(|a| a.starts_with("--force-with-lease"))
+                || positionals(sub, args).iter().any(|p| p.starts_with('+')) =>
         {
             Some(Destructive::ForcePush)
         }
-        "branch" if has("-D") || (has("-d") && has("--force")) => Some(Destructive::DeleteBranch),
-        "stash" if args.first().is_some_and(|a| matches!(*a, "drop" | "clear")) => {
-            Some(Destructive::DropStash)
+        "branch" if has_short(args, 'D') || (flag('d', "--delete") && flag('f', "--force")) => {
+            Some(Destructive::DeleteBranch)
         }
+        "stash" if matches!(first, Some("drop" | "clear")) => Some(Destructive::DropStash),
         _ => None,
     }
+}
+
+/// The refs besides `HEAD` that a destructive `sub` loses.
+fn at_risk(sub: &str, args: &[&str]) -> Vec<RefAtRisk> {
+    let plain = positionals(sub, args);
+    match (sub, plain.as_slice()) {
+        ("branch", names) => names
+            .iter()
+            .map(|b| RefAtRisk::Branch((*b).into()))
+            .collect(),
+        ("stash", ["clear", ..]) => vec![RefAtRisk::AllStashes],
+        ("stash", [_drop, entry, ..]) => vec![RefAtRisk::StashEntry((*entry).into())],
+        ("stash", _) => vec![RefAtRisk::StashEntry("stash@{0}".into())],
+        ("push", [remote, specs @ ..]) if !specs.is_empty() => specs
+            .iter()
+            .map(|spec| {
+                let spec = spec.trim_start_matches('+');
+                let dst = spec.rsplit(':').next().unwrap_or(spec);
+                RefAtRisk::RemoteBranch {
+                    remote: (*remote).into(),
+                    branch: Some(dst.strip_prefix("refs/heads/").unwrap_or(dst).into()),
+                }
+            })
+            .collect(),
+        ("push", remote) => vec![RefAtRisk::RemoteBranch {
+            remote: remote.first().map_or("origin", |r| *r).into(),
+            branch: None,
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// The words of `sub`'s arguments that aren't options or option values.
+fn positionals<'a>(sub: &str, args: &[&'a str]) -> Vec<&'a str> {
+    // Options whose value is the next word.
+    let takes_value: &[&str] = match sub {
+        "push" => &["-o", "--push-option", "--repo"],
+        "branch" => &["-u", "--set-upstream-to"],
+        "stash" => &["-m", "--message"],
+        _ => &[],
+    };
+    let mut out = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if *word == "--" {
+            out.extend(words.copied());
+            break;
+        }
+        if takes_value.contains(word) {
+            words.next();
+        } else if !word.starts_with('-') {
+            out.push(*word);
+        }
+    }
+    out
+}
+
+/// Whether a short flag is set, alone (`-f`) or in a cluster (`-fd`). A
+/// short option with its value attached (`-ofoo`) can read as a flag: that
+/// only ever saves a snapshot too many.
+fn has_short(args: &[&str], flag: char) -> bool {
+    args.iter().any(|a| is_short_flag(a, flag))
 }
 
 /// `-f`, or a cluster of short flags containing it like `-fd`.
@@ -335,6 +396,78 @@ mod tests {
 
     fn destroys(cmd: &str) -> Option<Destructive> {
         git(cmd).unwrap().destructive
+    }
+
+    fn at_risk(cmd: &str) -> Vec<RefAtRisk> {
+        git(cmd).unwrap().at_risk
+    }
+
+    #[test]
+    fn short_flags_count_in_clusters() {
+        for cmd in [
+            "git push -fu origin main",
+            "git push -uf origin main",
+            "git push origin main -f",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::ForcePush), "{cmd}");
+        }
+        for cmd in [
+            "git branch -df topic",
+            "git branch -Dq topic",
+            "git branch --delete -f topic",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DeleteBranch), "{cmd}");
+        }
+        assert_eq!(
+            destroys("git branch -d topic"),
+            None,
+            "merged only: git refuses to lose it"
+        );
+        assert_eq!(
+            destroys("git switch -fc topic"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git restore -S src/a.rs"), None, "the index only");
+        assert_eq!(
+            destroys("git restore -SW src/a.rs"),
+            Some(Destructive::DiscardChanges)
+        );
+    }
+
+    #[test]
+    fn the_refs_a_destructive_command_can_lose() {
+        let remote = |remote: &str, branch: Option<&str>| RefAtRisk::RemoteBranch {
+            remote: remote.into(),
+            branch: branch.map(String::from),
+        };
+        assert_eq!(
+            at_risk("git push -f -o ci.skip origin main"),
+            [remote("origin", Some("main"))],
+            "an option's value isn't the remote"
+        );
+        assert_eq!(
+            at_risk("git push origin +topic:refs/heads/main next"),
+            [
+                remote("origin", Some("main")),
+                remote("origin", Some("next"))
+            ]
+        );
+        assert_eq!(at_risk("git push --force"), [remote("origin", None)]);
+        assert_eq!(
+            at_risk("git branch -D a b"),
+            [RefAtRisk::Branch("a".into()), RefAtRisk::Branch("b".into())]
+        );
+        assert_eq!(
+            at_risk("git stash drop -q stash@{2}"),
+            [RefAtRisk::StashEntry("stash@{2}".into())]
+        );
+        assert_eq!(
+            at_risk("git stash drop"),
+            [RefAtRisk::StashEntry("stash@{0}".into())]
+        );
+        assert_eq!(at_risk("git stash clear"), [RefAtRisk::AllStashes]);
+        assert_eq!(at_risk("git reset --hard"), []);
+        assert_eq!(at_risk("git push origin main"), [], "not destructive");
     }
 
     #[test]

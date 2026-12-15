@@ -10,7 +10,7 @@
 //! whose parents are `HEAD` and any ref the command could lose; it lives
 //! under `refs/forge/snapshots/`, which bots can't change.
 
-use forge_core::git::subcommand;
+use forge_core::git::{Destructive, RefAtRisk};
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -18,6 +18,25 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
+
+/// Why a snapshot is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotKind {
+    /// Before a destructive command.
+    Before(Destructive),
+    /// Before a restore, so the restore can be undone.
+    Restore,
+}
+
+impl SnapshotKind {
+    /// The name the store and the protocol use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Before(d) => d.as_str(),
+            Self::Restore => "restore",
+        }
+    }
+}
 
 /// Where snapshots live in a repo.
 pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
@@ -171,11 +190,12 @@ pub async fn is_clean(cwd: &Path, env: &[(String, String)]) -> bool {
         .is_ok_and(|out| out.is_empty())
 }
 
-/// Save the worktree and every ref `argv` could lose, as `name`.
+/// Save the worktree and the refs `command` could lose, as `name`.
 pub async fn snapshot(
     cwd: &Path,
-    argv: &[String],
-    kind: &str,
+    command: &str,
+    kind: SnapshotKind,
+    refs: &[RefAtRisk],
     name: &str,
     env: &[(String, String)],
 ) -> Result<Snapshot, String> {
@@ -191,12 +211,11 @@ pub async fn snapshot(
     let tree = worktree_tree(&repo, env, head.as_deref(), &index).await;
     let _ = std::fs::remove_file(&index);
     let tree = tree?;
-    let saved = at_risk(&repo, env, argv).await;
+    let saved = at_risk(&repo, env, refs, branch.as_deref()).await;
     let mut commit_tree: Vec<String> = vec!["commit-tree".into(), tree];
     for parent in head.iter().chain(saved.iter().map(|(_, sha)| sha)) {
         commit_tree.extend(["-p".into(), parent.clone()]);
     }
-    let command = argv.join(" ");
     commit_tree.extend(["-m".into(), format!("Forge snapshot before `{command}`")]);
     let mut env = env.to_vec();
     for (name, value) in [
@@ -217,8 +236,8 @@ pub async fn snapshot(
         commit,
         head,
         branch,
-        kind: kind.to_string(),
-        command,
+        kind: kind.as_str().to_string(),
+        command: command.to_string(),
         saved,
     })
 }
@@ -240,53 +259,38 @@ async fn worktree_tree(
     git(repo, &env, &["write-tree"]).await
 }
 
-/// Refs a destructive command could lose besides `HEAD`: the branches it
-/// deletes, the stash entries it drops, the remote branch it overwrites.
-async fn at_risk(repo: &Path, env: &[(String, String)], argv: &[String]) -> Vec<(String, String)> {
-    let Some((sub, rest)) = subcommand(argv) else {
-        return Vec::new();
-    };
-    let plain: Vec<&str> = rest
-        .iter()
-        .copied()
-        .filter(|a| !a.starts_with('-'))
-        .collect();
-    let names: Vec<String> = match sub {
-        "branch" => plain.iter().map(|b| format!("refs/heads/{b}")).collect(),
-        "stash" if plain.first() == Some(&"clear") => {
-            let list = git(repo, env, &["log", "-g", "--format=%H", "refs/stash"])
-                .await
-                .unwrap_or_default();
-            return list
-                .lines()
-                .enumerate()
-                .map(|(i, sha)| (format!("stash@{{{i}}}"), sha.to_string()))
-                .collect();
-        }
-        "stash" => vec![plain.get(1).map_or("stash@{0}", |s| *s).to_string()],
-        "push" => {
-            let remote = plain.first().copied().unwrap_or("origin");
-            let branch = git(repo, env, &["symbolic-ref", "-q", "--short", "HEAD"])
-                .await
-                .unwrap_or_default();
-            let specs: Vec<&str> = if plain.len() > 1 {
-                plain[1..].to_vec()
-            } else {
-                vec![branch.as_str()]
-            };
-            specs
-                .iter()
-                .map(|spec| {
-                    let spec = spec.trim_start_matches('+');
-                    let dst = spec.rsplit(':').next().unwrap_or(spec);
-                    let dst = dst.strip_prefix("refs/heads/").unwrap_or(dst);
-                    format!("refs/remotes/{remote}/{dst}")
-                })
-                .collect()
-        }
-        _ => Vec::new(),
-    };
+/// What the refs a command could lose point at now: the branches it
+/// deletes, the stash entries it drops, the remote branch it overwrites
+/// (`branch` is the current one). Refs that don't exist are left out.
+async fn at_risk(
+    repo: &Path,
+    env: &[(String, String)],
+    refs: &[RefAtRisk],
+    branch: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut names = Vec::new();
     let mut saved = Vec::new();
+    for r in refs {
+        match r {
+            RefAtRisk::Branch(b) => names.push(format!("refs/heads/{b}")),
+            RefAtRisk::StashEntry(entry) => names.push(entry.clone()),
+            RefAtRisk::AllStashes => {
+                let list = git(repo, env, &["log", "-g", "--format=%H", "refs/stash"])
+                    .await
+                    .unwrap_or_default();
+                saved.extend(
+                    list.lines()
+                        .enumerate()
+                        .map(|(i, sha)| (format!("stash@{{{i}}}"), sha.to_string())),
+                );
+            }
+            RefAtRisk::RemoteBranch { remote, branch: b } => {
+                if let Some(b) = b.as_deref().or(branch) {
+                    names.push(format!("refs/remotes/{remote}/{b}"));
+                }
+            }
+        }
+    }
     for name in names {
         if let Ok(sha) = git(repo, env, &["rev-parse", "--verify", "-q", &name]).await {
             saved.push((name, sha));
@@ -305,8 +309,7 @@ pub async fn restore(
     env: &[(String, String)],
 ) -> Result<Snapshot, String> {
     let repo = &snap.repo;
-    let argv = ["git".to_string(), "restore".to_string()];
-    let saved = snapshot(repo, &argv, "restore", before, env).await?;
+    let saved = snapshot(repo, "git restore", SnapshotKind::Restore, &[], before, env).await?;
     match (&snap.branch, &snap.head) {
         (Some(branch), Some(head)) => {
             git(repo, env, &["checkout", "-q", "-f", "-B", branch, head]).await?;
@@ -505,6 +508,52 @@ mod tests {
             committed(&factory, &env, "policies").await,
             Committed::Unknown,
             "a folder is no file"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_keeps_the_refs_the_command_would_lose() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "one").unwrap();
+        run_git(dir, &["add", "."]);
+        run_git(dir, &["commit", "-qm", "one"]);
+        run_git(dir, &["branch", "topic"]);
+        run_git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        for text in ["two", "three"] {
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            run_git(dir, &["stash", "-q"]);
+        }
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(dir, &env, false).await;
+        let saved = |line: &'static str| {
+            let env = env.clone();
+            async move {
+                let argv: Vec<String> = line.split(' ').map(String::from).collect();
+                let cmd = forge_core::git::classify(&argv).unwrap();
+                let kind = SnapshotKind::Before(cmd.destructive.unwrap());
+                let name = line.replace([' ', '@', '{', '}'], "-");
+                let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env)
+                    .await
+                    .unwrap();
+                snap.saved.into_iter().map(|(r, _)| r).collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(
+            saved("git branch -D topic gone").await,
+            ["refs/heads/topic"]
+        );
+        assert_eq!(saved("git stash drop stash@{1}").await, ["stash@{1}"]);
+        assert_eq!(saved("git stash clear").await, ["stash@{0}", "stash@{1}"]);
+        assert_eq!(
+            saved("git push -f -o ci.skip origin main").await,
+            ["refs/remotes/origin/main"]
+        );
+        assert_eq!(
+            saved("git push -fu").await,
+            ["refs/remotes/origin/main"],
+            "the current branch's"
         );
     }
 

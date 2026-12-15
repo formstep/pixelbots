@@ -168,7 +168,10 @@ async fn save_snapshots(
         if !is_git(&seg.argv) {
             continue;
         }
-        let Some(kind) = classify(&seg.argv).ok().and_then(|c| c.destructive) else {
+        let Some((kind, refs)) = classify(&seg.argv)
+            .ok()
+            .and_then(|c| Some((c.destructive?, c.at_risk)))
+        else {
             continue;
         };
         if kind == Destructive::DiscardChanges && git::is_clean(&job.cwd, &job.env).await {
@@ -177,7 +180,8 @@ async fn save_snapshots(
         }
         let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
         let shown = seg.argv.join(" ");
-        let snap = git::snapshot(&job.cwd, &seg.argv, kind.as_str(), &name, &job.env)
+        let kind = git::SnapshotKind::Before(kind);
+        let snap = git::snapshot(&job.cwd, &shown, kind, &refs, &name, &job.env)
             .await
             .map_err(|e| format!("no snapshot could be saved before `{shown}` ({e})"))?;
         note(
