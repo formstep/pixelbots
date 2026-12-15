@@ -7,7 +7,9 @@ Usage:
 Steps, in order:
     "text"       type the text (escapes like "\\r" for Enter and "\\x1b" for Esc work)
     "wait:1.5"   let the screen update for 1.5 seconds
-    "show:name"  print the screen under a heading
+    "show:name"  print the screen under a heading; with FORGE_TUI_SHOTS=<folder> also
+                 write it there as <name>.html, in the colors the TUI painted
+    "until:text" let the screen update until it shows the text (at most 60 seconds)
 
 Example (with a development daemon, never your real one):
     export FORGE_HOME=$(mktemp -d) FORGE_NO_LAUNCHD=1 FORGE_FAKE_DELAY_MS=50
@@ -16,9 +18,15 @@ Example (with a development daemon, never your real one):
     python3 scripts/drive_tui.py target/debug/forge "@developer hi" "\\r" "\\r" "wait:3" "show:reply"
 
 Needs pyte (pip install pyte). The size is 90x26 unless FORGE_TUI_SIZE=WxH is set.
+
+The HTML uses the design canvas's type (JetBrains Mono, else Menlo, 13px on 20px lines), so
+it can be put beside docs/design/*.html. A cell the TUI didn't color gets the terminal's
+own colors, which the TUI doesn't choose: FORGE_TUI_TERM_FG and FORGE_TUI_TERM_BG stand in
+for them (set the background to something loud to find cells the TUI left unpainted).
 """
 
 import fcntl
+import html
 import os
 import pty
 import select
@@ -31,11 +39,81 @@ import time
 import pyte
 
 
+# The sixteen named colors, for the few cells that use them.
+NAMED = {
+    "black": "#1b1d23", "red": "#e06c75", "green": "#98c379", "brown": "#e5c07b",
+    "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#d7dae0",
+    "brightblack": "#5c6370", "brightred": "#ef8a92", "brightgreen": "#b5e890",
+    "brightbrown": "#f0d197", "brightblue": "#86c3f5", "brightmagenta": "#d99ee8",
+    "brightcyan": "#7fd0db", "brightwhite": "#ffffff",
+}
+PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{{margin:0;background:{bg}}}
+pre{{margin:0;font:13px/20px 'JetBrains Mono',Menlo,monospace;color:{fg};background:{bg}}}
+pre div{{height:20px;white-space:pre;overflow:hidden}}
+pre span{{display:inline-block;height:20px;vertical-align:top}}
+</style></head><body><pre>{rows}</pre></body></html>
+"""
+
+
+def css_color(name: str, default: str) -> str:
+    if name == "default":
+        return default
+    if name in NAMED:
+        return NAMED[name]
+    return "#" + name if len(name) == 6 else default
+
+
+def write_html(screen: "pyte.Screen", path: str) -> None:
+    """The screen as a page: one span per run of cells with the same look."""
+    term_fg = os.environ.get("FORGE_TUI_TERM_FG", "#d7dae0")
+    term_bg = os.environ.get("FORGE_TUI_TERM_BG", "#1b1d23")
+    rows = []
+    for y in range(screen.lines):
+        line = screen.buffer[y]
+        spans: list[tuple[tuple, str]] = []
+        for x in range(screen.columns):
+            cell = line[x]
+            fg, bg = css_color(cell.fg, term_fg), css_color(cell.bg, term_bg)
+            if cell.reverse:
+                fg, bg = bg, fg
+            look = (fg, bg, cell.bold, cell.underscore)
+            text = cell.data or " "
+            # A terminal joins vertical rules from row to row; a font on a
+            # taller line doesn't, so the rule is drawn as a line instead.
+            if text == "│":
+                look = look + ("rule",)
+            if spans and spans[-1][0] == look:
+                spans[-1] = (look, spans[-1][1] + text)
+            else:
+                spans.append((look, text))
+        cells = []
+        for look, text in spans:
+            fg, bg, bold, underline = look[:4]
+            style = f"color:{fg};background:{bg}"
+            if bold:
+                style += ";font-weight:600"
+            if underline:
+                style += ";text-decoration:underline"
+            if len(look) > 4:
+                style = (
+                    f"color:transparent;background:linear-gradient(to right,{bg} calc(50% - 0.5px),"
+                    f"{fg} calc(50% - 0.5px),{fg} calc(50% + 0.5px),{bg} calc(50% + 0.5px))"
+                )
+            cells.append(f'<span style="{style}">{html.escape(text)}</span>')
+        rows.append("<div>" + "".join(cells) + "</div>")
+    with open(path, "w", encoding="utf-8") as page:
+        page.write(PAGE.format(fg=term_fg, bg=term_bg, rows="".join(rows)))
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     width, height = (int(n) for n in os.environ.get("FORGE_TUI_SIZE", "90x26").split("x"))
-    env = dict(os.environ, TERM="xterm-256color")
+    env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
+    shots = os.environ.get("FORGE_TUI_SHOTS")
 
     pid, fd = pty.fork()
     if pid == 0:
@@ -62,6 +140,14 @@ def main() -> None:
             print(f"===== {step[5:]}")
             for line in screen.display:
                 print(line.rstrip())
+            if shots:
+                write_html(screen, os.path.join(shots, step[5:] + ".html"))
+        elif step.startswith("until:"):
+            end = time.time() + 60
+            while step[6:] not in "\n".join(screen.display):
+                if time.time() > end:
+                    sys.exit(f"the screen never showed {step[6:]!r}")
+                pump(0.1)
         elif step.startswith("wait:"):
             pump(float(step[5:]))
         else:

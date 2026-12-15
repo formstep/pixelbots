@@ -1,0 +1,95 @@
+#!/bin/sh
+# Screenshots of the TUI, to put beside the design canvas (docs/design/*.html).
+#
+# Starts a throwaway daemon with the fake `claude` and a scripted model
+# (scripts/tui_shots/model.py): the developer fixes a failing test in a small
+# cargo project, asking before each new thing it does. Drives the TUI through
+# it in a pseudo-terminal and writes each screen as HTML, and as PNG when
+# Google Chrome is installed: the confirm, the ask card, the finished chat, a
+# bot's chat, the runs and the log. The canvas mockups are 1280x800 at 13px on
+# 20px lines, which is 164x40 cells; a second pass at 90x26 shows the small
+# layout. Needs pyte (`pip install pyte`); set PYTHON to an interpreter that
+# has it.
+#
+#   cargo build --bins && scripts/tui_shots.sh <folder for the shots>
+set -eu
+
+out=${1:?usage: scripts/tui_shots.sh <folder for the shots>}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+export FORGE_HOME="$work/h" FORGE_NO_LAUNCHD=1
+export FORGE_CLAUDE="$root/target/debug/forge-fake-claude" FORGE_FAKE_MODEL="$work/m.sock"
+forge="$root/target/debug/forge"
+python=${PYTHON:-python3}
+chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
+model=
+stop() {
+  "$forge" daemon stop >/dev/null 2>&1 || true
+  [ -z "$model" ] || kill "$model" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap stop EXIT
+
+# The project the developer works on: one function with a bug, one test.
+mkdir -p "$work/demo/src"
+cat >"$work/demo/Cargo.toml" <<'TOML'
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2021"
+TOML
+cat >"$work/demo/src/lib.rs" <<'RUST'
+pub fn add(a: i32, b: i32) -> i32 {
+    a + b + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_two() {
+        assert_eq!(add(2, 2), 4);
+    }
+}
+RUST
+git -C "$work/demo" init -q
+git -C "$work/demo" add .
+git -C "$work/demo" -c user.name=shots -c user.email=shots@example.invalid commit -qm "a failing test"
+
+"$forge" factory init "$work/acme" >/dev/null
+"$forge" project link demo "$work/demo" >/dev/null
+"$python" "$root/scripts/tui_shots/model.py" "$FORGE_FAKE_MODEL" &
+model=$!
+
+# One pass through the story at a size; the second pass only looks.
+esc='\x1b'
+FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "show:1-start" \
+  "@developer the add test fails, please fix it" "\r" "wait:1" "show:2-confirm" \
+  "\r" "until:wants to run" "wait:1" "show:3-ask" \
+  "2" "until:wants to read" "wait:1" "show:4-ask-file" \
+  "2" "until:wants to write" "wait:1" "2" \
+  "until:passes (1 test)" "wait:2" "show:5-done" \
+  "$esc" "j" "\r" "wait:1" "show:6-bot-chat" \
+  "$esc" "g" "r" "wait:1" "show:7-runs" \
+  "\t" "wait:1" "show:8-log" >"$out/screens.txt"
+FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
+  "wait:1" "show:5-done-90x26" \
+  "$esc" "g" "r" "wait:1" "show:7-runs-90x26" \
+  "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
+
+if [ -x "$chrome" ]; then
+  for page in "$out"/*.html; do
+    case $page in
+      *-90x26.html) size=702,520 ;;
+      *) size=1280,800 ;;
+    esac
+    "$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$work/chrome" \
+      --force-device-scale-factor=2 --window-size="$size" \
+      --screenshot="${page%.html}.png" "file://$page" >/dev/null 2>&1
+  done
+fi
+echo "screens are in $out"
