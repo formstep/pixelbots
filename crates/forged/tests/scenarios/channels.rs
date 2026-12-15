@@ -427,6 +427,40 @@ async fn what_is_left_where_forge_writes_first_isnt_written_through() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bot_gone_since_the_last_load_is_refused_and_the_factory_still_loads() {
+    // A bot whose folder was removed since forged last read the factory is
+    // checked against the folder as it is, not as forged last saw it.
+    let d = Daemon::start_with([], |f| {
+        std::fs::create_dir_all(f.join("bots/qa")).expect("qa");
+        std::fs::write(
+            f.join("bots/qa/bot.toml"),
+            "[bot]\nid = \"qa\"\nname = \"QA\"\navatar = \"(o_o)\"\n",
+        )
+        .expect("bot.toml");
+        std::fs::write(f.join("bots/qa/system.md"), "Test it.").expect("system.md");
+    })
+    .await;
+    let client = d.client().await;
+    assert!(channel(&client, "@qa").await.is_some(), "qa is a bot");
+    std::fs::remove_dir_all(d.factory_path().join("bots/qa")).expect("remove qa");
+    let before = channels_toml(d.factory_path());
+
+    let refused = create(&client, "launch", &["qa"])
+        .await
+        .expect_err("qa is gone");
+    assert_eq!(refused.code, code::INVALID_PARAMS, "{}", refused.message);
+    assert!(
+        refused.message.contains("no bot `qa`"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
+    create(&client, "ops", &["developer"])
+        .await
+        .expect("the factory still loads");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_factory_without_channels_toml_gets_one() {
     let d = Daemon::start_with([], |f| {
         std::fs::remove_file(f.join("channels.toml")).expect("remove");

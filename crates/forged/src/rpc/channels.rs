@@ -11,7 +11,7 @@
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::platform::realpath;
-use forge_core::config::{Bot, ChannelToml, MAX_GUARDED, NewChannelError, add_channel};
+use forge_core::config::{Bot, ChannelToml, Issue, MAX_GUARDED, NewChannelError, add_channel};
 use forge_core::ids::Slug;
 use forge_proto::{ChannelCreateParams, ChannelInfo, code};
 use std::collections::BTreeMap;
@@ -27,21 +27,28 @@ const NEXT: &str = ".channels.toml.forge-new";
 pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<ChannelInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
     let _one_at_a_time = host.channels_file.lock().await;
+    let path = host.path.join(FILE);
+    let text = blocking(move || read(&path)).await?;
+    // The channel is checked against the factory as it is now, not as
+    // forged last read it: a bot removed since would leave a channels.toml
+    // the factory can't load with. The file was read first, so the load
+    // never reads one Forge won't.
+    let loaded = host.reload(daemon).await.map_err(|issues| {
+        Failure::new(
+            code::CONFLICT,
+            format!("the factory can't be used: {}", first(&issues)),
+        )
+    })?;
     let (root, bots) = (host.path.clone(), loaded.factory.bots.clone());
-    let channel = tokio::task::spawn_blocking(move || write(&root, &bots, &p.name, &p.bots))
-        .await
-        .map_err(|e| Failure::new(code::INTERNAL, format!("writing {FILE} failed: {e}")))??;
+    let channel = blocking(move || write(&root, &text, &bots, &p.name, &p.bots)).await?;
     if let Err(issues) = host.reload(daemon).await {
-        let why = issues.first().map(ToString::to_string).unwrap_or_default();
         return Err(Failure::new(
             code::CONFLICT,
             format!(
-                "#{} is in {FILE}, but the factory doesn't load now: {why}",
-                channel.name
+                "#{} is in {FILE}, but the factory doesn't load now: {}",
+                channel.name,
+                first(&issues)
             ),
         ));
     }
@@ -52,15 +59,29 @@ pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<Chan
     })
 }
 
-/// Add the channel to the factory's `channels.toml` and write it.
+/// The first of a load's issues, to say why it failed.
+fn first(issues: &[Issue]) -> String {
+    issues.first().map(ToString::to_string).unwrap_or_default()
+}
+
+/// File work off the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Failure::new(code::INTERNAL, format!("changing {FILE} failed: {e}")))?
+}
+
+/// Add the channel to `text`, the factory's `channels.toml`, and write it.
 fn write(
     root: &Path,
+    text: &str,
     bots: &BTreeMap<Slug, Bot>,
     name: &str,
     listed: &[String],
 ) -> Result<ChannelToml, Failure> {
-    let text = read(&root.join(FILE))?;
-    let added = add_channel(&text, bots, name, listed).map_err(|e| refused(&e))?;
+    let added = add_channel(text, bots, name, listed).map_err(|e| refused(&e))?;
     replace(root, added.text.as_bytes()).map_err(|e| {
         Failure::new(
             code::INTERNAL,
