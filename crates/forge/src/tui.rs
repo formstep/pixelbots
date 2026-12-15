@@ -4,6 +4,7 @@
 //! `view`, which don't touch the terminal or the socket.
 
 mod app;
+mod composer;
 mod keys;
 mod log;
 mod shell;

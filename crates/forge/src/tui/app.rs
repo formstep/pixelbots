@@ -2,11 +2,12 @@
 //! in, the state changes, and effects for the runtime to perform come out.
 //! That keeps every behavior testable without a screen or a daemon.
 
+pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PlannedRun,
-    PostPreview, RunDelta, RunStatus, RunSummary,
+    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PostPreview,
+    RunDelta, RunStatus, RunSummary,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -43,20 +44,6 @@ pub enum Connection {
     },
     /// forged went away; the runtime keeps trying.
     Lost,
-}
-
-/// What the composer holds, and so what keys and Enter do with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ComposerMode {
-    Empty,
-    /// A message, or a `/` command.
-    Message,
-    /// A message whose runs are shown, waiting for a second Enter.
-    Confirm,
-    /// A `!` command for your shell (spec §6.5).
-    Shell,
-    /// The command of the ask you are editing (spec §8.4).
-    AskEdit(u64),
 }
 
 /// Something the runtime should do for the app.
@@ -211,9 +198,7 @@ pub struct App {
     pub runs_tab: RunsTab,
     /// The log tab: every event, searchable.
     pub log: EventLog,
-    pub composer: String,
-    /// Runs your @mention will start, waiting for a second Enter.
-    pub confirm: Option<Vec<PlannedRun>>,
+    pub composer: Composer,
     /// Lines scrolled up from the newest message.
     pub scroll: usize,
     /// The first key of a two-key command (`g` then a screen letter).
@@ -224,8 +209,6 @@ pub struct App {
     pub asks: Vec<ApprovalInfo>,
     /// Asks you put off with esc; they stay under waiting.
     pub later: HashSet<u64>,
-    /// The ask whose command you are editing in the composer.
-    pub editing: Option<u64>,
     /// Your edited command for an ask, used by the answer you pick next.
     pub edited: Option<(u64, String)>,
 }
@@ -246,14 +229,12 @@ impl Default for App {
             run_cursor: 0,
             runs_tab: RunsTab::default(),
             log: EventLog::default(),
-            composer: String::new(),
-            confirm: None,
+            composer: Composer::default(),
             scroll: 0,
             pending_g: false,
             last_seq: 0,
             asks: Vec::new(),
             later: HashSet::new(),
-            editing: None,
             edited: None,
         }
     }
@@ -324,9 +305,8 @@ impl App {
                     .collect();
                 let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
                 self.later.retain(|id| open.contains(id));
-                if self.editing.is_some_and(|id| !open.contains(&id)) {
-                    self.editing = None;
-                    self.composer.clear();
+                if matches!(self.composer, Composer::AskEdit { id, .. } if !open.contains(&id)) {
+                    self.composer = Composer::default();
                 }
                 self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
                 Vec::new()
@@ -353,11 +333,11 @@ impl App {
     /// The daemon said what a message would start: confirm @mentions first,
     /// send anything else now. Ignored if you edited the text meanwhile.
     fn previewed(&mut self, text: &str, preview: PostPreview) -> Vec<Effect> {
-        if self.composer.trim() != text {
+        if self.composer.text().trim() != text {
             return Vec::new();
         }
         if preview.mentioned && !preview.runs.is_empty() {
-            self.confirm = Some(preview.runs);
+            self.composer.confirm(preview.runs);
             return Vec::new();
         }
         self.send()
@@ -365,9 +345,7 @@ impl App {
 
     /// Post the composer's text to the open channel.
     pub fn send(&mut self) -> Vec<Effect> {
-        let text = self.composer.trim().to_string();
-        self.confirm = None;
-        self.composer.clear();
+        let text = self.composer.take().trim().to_string();
         self.scroll = 0;
         vec![Effect::Request(Request::Post {
             channel: self.current.clone(),
@@ -458,7 +436,7 @@ impl App {
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.current = channel.to_string();
         self.scroll = 0;
-        self.confirm = None;
+        self.composer.unconfirm();
         let loaded = self.logs.get(channel).is_some_and(|l| l.loaded);
         if loaded {
             Vec::new()
@@ -510,19 +488,9 @@ impl App {
         })
     }
 
-    /// What the composer holds: the one place that says it.
+    /// What the composer holds.
     pub fn composer_mode(&self) -> ComposerMode {
-        if let Some(id) = self.editing {
-            ComposerMode::AskEdit(id)
-        } else if self.composer.starts_with('!') {
-            ComposerMode::Shell
-        } else if self.confirm.is_some() {
-            ComposerMode::Confirm
-        } else if self.composer.is_empty() {
-            ComposerMode::Empty
-        } else {
-            ComposerMode::Message
-        }
+        self.composer.mode()
     }
 
     /// Your edit of the card's command, if you made one.
@@ -556,21 +524,6 @@ fn entry(m: MessageInfo) -> Entry {
 pub(crate) mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn the_composer_has_one_mode_and_an_ask_edit_wins() {
-        let mut app = App::default();
-        assert_eq!(app.composer_mode(), ComposerMode::Empty);
-        app.composer = "hi @developer".into();
-        assert_eq!(app.composer_mode(), ComposerMode::Message);
-        app.confirm = Some(Vec::new());
-        assert_eq!(app.composer_mode(), ComposerMode::Confirm);
-        app.confirm = None;
-        app.composer = "!ls".into();
-        assert_eq!(app.composer_mode(), ComposerMode::Shell);
-        app.editing = Some(4);
-        assert_eq!(app.composer_mode(), ComposerMode::AskEdit(4));
-    }
 
     pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
         MessageInfo {

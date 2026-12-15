@@ -1,7 +1,7 @@
 //! The keys of an ask shown in place: a permission ask (spec §8.4), a
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
-use crate::tui::app::{App, Effect, Focus, Request};
+use crate::tui::app::{App, Composer, Effect, Focus, Request};
 use forge_proto::{Ask, AskTarget, GrantScope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -28,8 +28,7 @@ impl App {
                 if let Some(command) =
                     asked.map(|line| self.edit_for(id).map_or(line, String::from))
                 {
-                    self.editing = Some(id);
-                    self.composer = command;
+                    self.composer = Composer::AskEdit { id, text: command };
                     self.focus = Focus::Typing;
                 }
                 return Vec::new();
@@ -81,15 +80,10 @@ impl App {
     pub(super) fn editing_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         match key.code {
             KeyCode::Enter => {
-                let command = self.composer.trim().to_string();
+                let command = self.composer.take().trim().to_string();
                 self.edited = (!command.is_empty()).then_some((id, command));
-                self.editing = None;
-                self.composer.clear();
             }
-            KeyCode::Esc => {
-                self.editing = None;
-                self.composer.clear();
-            }
+            KeyCode::Esc => self.composer = Composer::default(),
             KeyCode::Backspace => {
                 self.composer.pop();
             }
@@ -203,7 +197,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.card().is_none(), "put off");
         type_text(&mut app, "hi");
-        assert_eq!(app.composer, "hi");
+        assert_eq!(app.composer.text(), "hi");
         app.composer.clear();
         type_text(&mut app, "/asks");
         assert_eq!(
@@ -223,7 +217,7 @@ pub(crate) mod tests {
             &["cargo test"],
         )]));
         press(&mut app, KeyCode::Char('e'));
-        assert_eq!(app.composer, "cargo test");
+        assert_eq!(app.composer.text(), "cargo test");
         type_text(&mut app, " -p shop");
         press(&mut app, KeyCode::Enter);
         assert!(app.composer.is_empty());
@@ -271,7 +265,7 @@ pub(crate) mod tests {
         type_text(&mut app, "ok");
         app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
         type_text(&mut app, "y");
-        assert_eq!(app.composer, "oky", "a typed y answers nothing");
+        assert_eq!(app.composer.text(), "oky", "a typed y answers nothing");
         assert!(
             press(&mut app, KeyCode::Enter)
                 .iter()
@@ -307,7 +301,7 @@ pub(crate) mod tests {
             &["cargo test"],
         )]));
         type_text(&mut app, "y");
-        assert_eq!(app.composer, "y");
+        assert_eq!(app.composer.text(), "y");
         assert_eq!(app.waiting(), 1, "it still counts as waiting");
     }
 

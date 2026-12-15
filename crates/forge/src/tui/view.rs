@@ -116,7 +116,7 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         .map(|a| card_lines(app, a, t, main.width))
         .unwrap_or_default();
     let card_height = u16::try_from(card.len()).unwrap_or(0);
-    let confirm_height = u16::from(app.confirm.is_some());
+    let confirm_height = u16::from(app.composer.runs().is_some());
     let [messages, card_area, confirm, composer] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(card_height),
@@ -135,7 +135,7 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let start = end.saturating_sub(height);
     frame.render_widget(Paragraph::new(lines[start..end].to_vec()), messages);
 
-    if let Some(runs) = &app.confirm {
+    if let Some(runs) = app.composer.runs() {
         let who: Vec<String> = runs
             .iter()
             .map(|r| format!("{} ({} {})", r.bot, r.provider, r.model))
@@ -162,7 +162,10 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         Span::styled(format!("message {place}"), t.muted)
     } else {
         Span::styled(
-            tail(&app.composer, usize::from(composer.width).saturating_sub(3)),
+            tail(
+                app.composer.text(),
+                usize::from(composer.width).saturating_sub(3),
+            ),
             t.text,
         )
     };
@@ -171,7 +174,11 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         composer,
     );
     if app.focus == Focus::Typing {
-        let typed = tail(&app.composer, usize::from(composer.width).saturating_sub(3)).width();
+        let typed = tail(
+            app.composer.text(),
+            usize::from(composer.width).saturating_sub(3),
+        )
+        .width();
         let x = composer.x + 2 + u16::try_from(typed).unwrap_or(u16::MAX);
         frame.set_cursor_position((x.min(composer.right().saturating_sub(1)), composer.y));
     }

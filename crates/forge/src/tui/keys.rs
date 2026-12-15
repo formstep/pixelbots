@@ -47,20 +47,17 @@ impl App {
 
     fn typing(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
-            KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => self.confirm = None,
+            KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
+                self.composer.unconfirm();
+            }
             KeyCode::Esc => self.focus = Focus::Browsing,
             KeyCode::Enter => return self.submit(),
-            KeyCode::Backspace => {
-                self.confirm = None;
-                self.composer.pop();
-            }
+            KeyCode::Backspace => self.composer.pop(),
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.confirm = None;
                 self.composer.clear();
             }
             KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.confirm = None;
                 self.composer.push(c);
             }
             _ => {}
@@ -112,13 +109,20 @@ impl App {
             self.note("the composer holds a draft; ^u clears it");
             return Vec::new();
         }
-        let effects = if self.current.starts_with('@') {
+        let effects = self.open_shell_channel();
+        self.composer = "!".into();
+        effects
+    }
+
+    /// Where a shell command is recorded (spec §6.5): a bot's chat, where
+    /// the bot sees it, or else `#all`, hidden from bots; opened if it
+    /// isn't open.
+    fn open_shell_channel(&mut self) -> Vec<Effect> {
+        if self.current.starts_with('@') || self.current == "all" {
             Vec::new()
         } else {
             self.open("all")
-        };
-        self.composer = "!".into();
-        effects
+        }
     }
 
     /// Share the newest output here that bots can't see yet.
@@ -146,26 +150,28 @@ impl App {
 
     /// Enter in the composer: a command, a confirm, or a message.
     fn submit(&mut self) -> Vec<Effect> {
-        let text = self.composer.trim().to_string();
+        let text = self.composer.text().trim().to_string();
         if text.is_empty() {
             return Vec::new();
         }
-        if let Some(command) = text.strip_prefix('!') {
-            let command = command.trim().to_string();
+        if self.composer_mode() == ComposerMode::Shell {
+            let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
                 return Vec::new();
             }
             self.composer.clear();
-            return vec![Effect::Shell {
+            let mut effects = self.open_shell_channel();
+            effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
-            }];
+            });
+            return effects;
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
             return self.command(command);
         }
-        if self.confirm.is_some() || !text.contains('@') {
+        if self.composer_mode() == ComposerMode::Confirm || !text.contains('@') {
             return self.send();
         }
         // It may @mention bots: let the daemon say which runs it starts.
@@ -387,7 +393,7 @@ pub(crate) mod tests {
                 unknown_mentions: Vec::new(),
             },
         });
-        assert_eq!(app.confirm, Some(vec![planned("developer")]));
+        assert_eq!(app.composer.runs(), Some(&[planned("developer")][..]));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Post {
@@ -395,16 +401,16 @@ pub(crate) mod tests {
                 text: "@developer fix it".into()
             })]
         );
-        assert!(app.composer.is_empty() && app.confirm.is_none());
+        assert!(app.composer.is_empty() && app.composer.runs().is_none());
     }
 
     #[test]
     fn esc_cancels_the_confirm_and_then_leaves_typing() {
         let mut app = with_bots();
         type_text(&mut app, "@developer x");
-        app.confirm = Some(vec![planned("developer")]);
+        app.composer.confirm(vec![planned("developer")]);
         press(&mut app, KeyCode::Esc);
-        assert!(app.confirm.is_none());
+        assert!(app.composer.runs().is_none());
         assert_eq!(app.focus, Focus::Typing);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.focus, Focus::Browsing);
@@ -446,7 +452,7 @@ pub(crate) mod tests {
                 unknown_mentions: Vec::new(),
             },
         });
-        assert!(effects.is_empty() && app.confirm.is_none());
+        assert!(effects.is_empty() && app.composer.runs().is_none());
     }
 
     #[test]
@@ -517,7 +523,7 @@ pub(crate) mod tests {
     fn g_r_opens_runs_and_q_quits_only_while_browsing() {
         let mut app = App::default();
         type_text(&mut app, "q");
-        assert_eq!(app.composer, "q", "q is text while typing");
+        assert_eq!(app.composer.text(), "q", "q is text while typing");
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('g'));
         assert_eq!(
@@ -534,7 +540,7 @@ pub(crate) mod tests {
         app.open("general");
         app.focus = Focus::Browsing;
         press(&mut app, KeyCode::Char('!'));
-        assert_eq!((app.current.as_str(), app.composer.as_str()), ("all", "!"));
+        assert_eq!((app.current.as_str(), app.composer.text()), ("all", "!"));
         assert_eq!(app.focus, Focus::Typing);
         type_text(&mut app, "cargo test");
         assert_eq!(
@@ -561,14 +567,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_shell_command_after_spaces_is_one_too() {
+        let mut app = with_bots();
+        app.open("general");
+        type_text(&mut app, " !ls");
+        assert_eq!(app.composer_mode(), ComposerMode::Shell, "its hints too");
+        let effects = press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            effects.last(),
+            Some(&Effect::Shell {
+                channel: "all".into(),
+                command: "ls".into()
+            }),
+            "recorded in #all, hidden from bots, as `!` there would be"
+        );
+        assert_eq!(app.current, "all");
+        assert!(app.composer.is_empty());
+    }
+
+    #[test]
     fn bang_never_drops_a_draft() {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         app.focus = Focus::Browsing;
         press(&mut app, KeyCode::Char('!'));
-        assert_eq!(app.composer, "half a thought");
+        assert_eq!(app.composer.text(), "half a thought");
         type_text(&mut app, "!");
-        assert_eq!(app.composer, "half a thought!", "typed mid-draft it's text");
+        assert_eq!(
+            app.composer.text(),
+            "half a thought!",
+            "typed mid-draft it's text"
+        );
     }
 
     #[test]
