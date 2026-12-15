@@ -14,10 +14,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// Variables every command gets from your login environment, on top of the
-/// ones its bot lists: enough for tools to find themselves and a home.
-pub const BASE_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"];
-
 /// A command line that can run: parsed, its folder found inside the
 /// workspace and every redirect target allowed.
 #[derive(Debug, Clone)]

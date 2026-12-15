@@ -10,7 +10,7 @@
 use crate::daemon::Daemon;
 use crate::git::{self, Committed};
 use crate::host::{FactoryHost, post_notice};
-use crate::tools::command::BASE_ENV;
+use crate::platform::login_env;
 use forge_core::approval::{ApprovalKind, ApprovalStatus};
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_proto::TrustAsk;
@@ -177,12 +177,7 @@ pub async fn check(daemon: &Daemon, host: &FactoryHost) -> Result<Verified, Stor
 }
 
 async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
-    let login = daemon.login_env().await;
-    let base: Vec<(String, String)> = login
-        .iter()
-        .filter(|(name, _)| BASE_ENV.contains(&name.as_str()))
-        .map(|(n, v)| (n.clone(), v.clone()))
-        .collect();
+    let base = login_env::for_command(&*daemon.login_env().await, &[]);
     git::safe_env(dir, &base, false).await
 }
 

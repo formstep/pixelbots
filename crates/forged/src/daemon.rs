@@ -123,10 +123,7 @@ impl Daemon {
             return Arc::new(env.clone());
         }
         let shell = login_env::default_shell();
-        let captured = tokio::task::spawn_blocking(move || login_env::capture(&shell))
-            .await
-            .unwrap_or_else(|_| std::env::vars().collect());
-        Arc::new(captured)
+        Arc::new(login_env::capture(&shell).await)
     }
 
     pub fn now_ms(&self) -> i64 {

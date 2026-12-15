@@ -15,6 +15,7 @@ use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
+use crate::platform::login_env;
 use crate::redaction;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
@@ -574,14 +575,7 @@ impl Agent {
     /// bot lists, taken from your login environment. Nothing else.
     async fn command_env(&self, bot: &Bot) -> Vec<(String, String)> {
         let login = self.daemon.login_env().await;
-        let listed = &bot.config.permissions.env;
-        login
-            .iter()
-            .filter(|(name, _)| {
-                tools::command::BASE_ENV.contains(&name.as_str()) || listed.contains(name)
-            })
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect()
+        login_env::for_command(&login, &bot.config.permissions.env)
     }
 
     /// Store a call's result: finish its step, record the file it touched,

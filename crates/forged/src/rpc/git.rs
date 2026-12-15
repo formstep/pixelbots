@@ -7,7 +7,7 @@
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::git::{self, Snapshot};
-use crate::tools::command::BASE_ENV;
+use crate::platform::login_env;
 use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
@@ -65,12 +65,7 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
         ));
     }
 
-    let login = daemon.login_env().await;
-    let base: Vec<(String, String)> = login
-        .iter()
-        .filter(|(name, _)| BASE_ENV.contains(&name.as_str()))
-        .map(|(n, v)| (n.clone(), v.clone()))
-        .collect();
+    let base = login_env::for_command(&*daemon.login_env().await, &[]);
     let repo = Path::new(&snap.repo);
     let env = git::safe_env(repo, &base, false).await;
     let name = format!("restore-{}-{}", snap.id, daemon.now_ms());

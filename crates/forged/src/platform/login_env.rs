@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
 
 /// How long a login shell may take to start before forged gives up on it.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -16,10 +17,24 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Variables by name.
 pub type Env = BTreeMap<String, String>;
 
+/// Variables every command and every git call of Forge's gets from your
+/// login environment: enough for tools to find themselves and a home.
+pub const BASE: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"];
+
+/// The environment for a command: the [`BASE`] variables and the ones in
+/// `listed`, taken from your login environment. Nothing else.
+pub fn for_command(login: &Env, listed: &[String]) -> Vec<(String, String)> {
+    login
+        .iter()
+        .filter(|(name, _)| BASE.contains(&name.as_str()) || listed.contains(name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
 /// Start `shell` as a login shell and read the environment it sets up.
 /// Falls back to forged's own environment if that fails.
-pub fn capture(shell: &Path) -> Env {
-    match run_env(shell, &["-l", "-c", "/usr/bin/env -0"]) {
+pub async fn capture(shell: &Path) -> Env {
+    match run_env(shell, &["-l", "-c", "/usr/bin/env -0"]).await {
         Ok(env) if env.contains_key("PATH") => env,
         Ok(_) => {
             tracing::warn!(shell = %shell.display(), "the login shell set no PATH; using forged's environment");
@@ -37,30 +52,25 @@ pub fn default_shell() -> std::path::PathBuf {
     std::env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), Into::into)
 }
 
-/// Run a program that prints `NAME=value` pairs separated by NUL bytes.
-fn run_env(program: &Path, args: &[&str]) -> io::Result<Env> {
-    let mut child = Command::new(program)
+/// Run a program that prints `NAME=value` pairs separated by NUL bytes,
+/// reading its output while it runs (an environment can be bigger than a
+/// pipe holds).
+async fn run_env(program: &Path, args: &[&str]) -> io::Result<Env> {
+    let output = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()?;
-    let started = Instant::now();
-    loop {
-        if child.try_wait()?.is_some() {
-            break;
-        }
-        if started.elapsed() > CAPTURE_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(io::Error::new(
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(CAPTURE_TIMEOUT, output)
+        .await
+        .map_err(|_slow| {
+            io::Error::new(
                 io::ErrorKind::TimedOut,
                 "the login shell didn't finish starting",
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let output = child.wait_with_output()?;
+            )
+        })??;
     Ok(parse(&output.stdout))
 }
 
@@ -88,13 +98,41 @@ mod tests {
         assert_eq!(env["MULTI"], "a\nb=c");
     }
 
-    #[test]
-    fn reads_what_a_program_prints() {
+    #[tokio::test]
+    async fn reads_what_a_program_prints_however_much() {
         let env = run_env(
             Path::new("/usr/bin/env"),
             &["-i", "A=1", "/usr/bin/env", "-0"],
         )
+        .await
         .unwrap();
         assert_eq!(env, Env::from([("A".to_string(), "1".to_string())]));
+
+        // More than a pipe holds before anyone reads it.
+        let big = format!("BIG={}", "x".repeat(200 * 1024));
+        let env = run_env(
+            Path::new("/usr/bin/env"),
+            &["-i", &big, "/usr/bin/env", "-0"],
+        )
+        .await
+        .unwrap();
+        assert_eq!(env["BIG"].len(), 200 * 1024);
+    }
+
+    #[test]
+    fn a_command_gets_the_base_and_what_its_bot_lists() {
+        let login = Env::from([
+            ("PATH".to_string(), "/bin".to_string()),
+            ("CARGO_HOME".to_string(), "/c".to_string()),
+            ("XAI_API_KEY".to_string(), "key".to_string()),
+        ]);
+        let names = |env: Vec<(String, String)>| -> Vec<String> {
+            env.into_iter().map(|(n, _)| n).collect()
+        };
+        assert_eq!(names(for_command(&login, &[])), ["PATH"]);
+        assert_eq!(
+            names(for_command(&login, &["CARGO_HOME".to_string()])),
+            ["CARGO_HOME", "PATH"]
+        );
     }
 }
