@@ -418,6 +418,45 @@ async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_ask_closed_without_an_answer_runs_nothing() {
+    let mut d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer one").await;
+    let asked = next_ask(&mut notes).await;
+    drop((client, notes));
+    d.stop().await;
+
+    // Closed by something other than an answer while forged was down.
+    let id = i64::try_from(asked).unwrap();
+    d.store()
+        .write(0, move |tx| {
+            forge_store::approvals::resolve(
+                tx,
+                id,
+                forge_core::approval::ApprovalStatus::Superseded,
+                "{}",
+                "forge",
+            )
+        })
+        .await
+        .unwrap();
+    d.restart().await;
+    let (client, mut notes) = d.watcher_after(0).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(
+        last_results(&d),
+        ["This ask was closed without an answer; nothing was run."]
+    );
+    let ran = events(&client)
+        .await
+        .into_iter()
+        .any(|e| e.kind == "permission.decided" && e.data["outcome"] == "allow");
+    assert!(!ran, "nothing was allowed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn answers_that_cant_be_taken_are_refused() {
     let d = Daemon::start_with(
         [

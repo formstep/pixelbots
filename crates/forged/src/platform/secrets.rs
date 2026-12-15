@@ -15,17 +15,20 @@ use std::sync::Mutex;
 /// reads it (spec §16.2).
 static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
+/// The set, even if a thread panicked holding it: an insert either happened
+/// or didn't, so it's whole, and redaction must never see it empty.
+fn seen_set() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    SEEN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn remember(value: &str) {
-    if let Ok(mut seen) = SEEN.lock() {
-        seen.insert(value.trim().to_string());
-    }
+    seen_set().insert(value.trim().to_string());
 }
 
 /// The secret values forged has read or stored, for redaction.
 pub fn seen() -> Vec<String> {
-    SEEN.lock()
-        .map(|seen| seen.iter().cloned().collect())
-        .unwrap_or_default()
+    seen_set().iter().cloned().collect()
 }
 
 #[cfg_attr(
@@ -174,5 +177,25 @@ mod tests {
         delete(dir.path(), "xai").unwrap();
         assert!(store_get(dir.path(), "xai").is_none());
         set(dir.path(), "../x", "v").unwrap_err();
+    }
+}
+
+#[cfg(test)]
+mod seen_tests {
+    use super::*;
+
+    #[test]
+    fn redaction_still_sees_every_secret_after_a_panic_holding_the_set() {
+        remember("seen-before-the-panic");
+        let panicked = std::thread::spawn(|| {
+            let _held = seen_set();
+            panic!("a panic while holding the set");
+        })
+        .join();
+        assert!(panicked.is_err());
+        remember("seen-after-the-panic");
+        let seen = seen();
+        assert!(seen.contains(&"seen-before-the-panic".to_string()));
+        assert!(seen.contains(&"seen-after-the-panic".to_string()));
     }
 }
