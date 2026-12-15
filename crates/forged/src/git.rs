@@ -5,8 +5,8 @@
 //! The settings go through git's environment (`GIT_CONFIG_COUNT`), which
 //! beats every config file: no fsmonitor, no hooks unless the bot has
 //! `hooks = "always"`, no credential helpers, no external diff, no pruning
-//! a fetch isn't asked for, and the diff, filter and merge drivers the
-//! repo's config names made harmless.
+//! a fetch isn't asked for, reflogs kept, and the diff, filter and merge
+//! drivers the repo's config names made harmless.
 //! A snapshot is a commit of the whole worktree, untracked files included,
 //! whose parents are `HEAD` and any ref the command could lose; it lives
 //! under `refs/forge/snapshots/`, which bots can't change.
@@ -36,7 +36,9 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// settings, under that repository's own config and hooks. A fetch prunes
 /// only when told to (`--prune`, checked by `forge_core::git`): pruning
 /// turned on in a config can delete local branches and tags, which no
-/// snapshot saves.
+/// snapshot saves. Every branch keeps a reflog, as git's default is: a
+/// branch moved by `branch -f`, a rebase or a fetch keeps its old commits
+/// in it.
 const FORCED: &[(&str, &str)] = &[
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -54,13 +56,16 @@ const FORCED: &[(&str, &str)] = &[
     ("protocol.file.allow", "never"),
     ("fetch.prune", "false"),
     ("fetch.pruneTags", "false"),
+    ("core.logAllRefUpdates", "true"),
 ];
 
-/// The config keys, named for a driver or a remote, that Forge makes
-/// harmless when a config sets them: the programs of a diff, filter or
-/// merge driver or of the other end of a fetch or push, and a remote's
-/// pruning. git lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags))$";
+/// The config keys, named for a driver, a remote or refs, that Forge
+/// makes harmless when a config sets them: the programs of a diff, filter
+/// or merge driver or of the other end of a fetch or push, a remote's
+/// pruning, and how soon `gc` and `maintenance` expire reflog entries, for
+/// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`). git
+/// lists a key with its last part in lowercase.
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable))$";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -115,7 +120,10 @@ async fn armed(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
 
 /// What makes one key harmless: filters and external diffs do nothing, a
 /// textconv shows the file as it is, a merge driver always conflicts, a
-/// remote's other end is git's own, and a remote prunes only when told to.
+/// remote's other end is git's own, a remote prunes only when told to, and
+/// reflog entries never expire. Not git's defaults (90 days, 30 for
+/// commits the ref no longer reaches, never for `refs/stash`): a pattern
+/// may match the stash, and a config may keep entries longer.
 fn disarm(key: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
@@ -128,6 +136,7 @@ fn disarm(key: &str) -> Vec<(String, String)> {
         "textconv" => vec![(key.to_string(), "cat".into())],
         // The program `false` for a merge driver; no for pruning.
         "driver" | "prune" | "prunetags" => vec![(key.to_string(), "false".into())],
+        "reflogexpire" | "reflogexpireunreachable" => vec![(key.to_string(), "never".into())],
         "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
         "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
         _ => vec![(key.to_string(), String::new())],
@@ -610,6 +619,34 @@ mod tests {
         ] {
             assert_eq!(value(&env, key), Some("false"), "{key}");
         }
+    }
+
+    #[tokio::test]
+    async fn reflogs_keep_their_entries_whatever_the_config_says() {
+        let repo = tempfile::tempdir().unwrap();
+        run_git(repo.path(), &["init", "-q"]);
+        for (key, value) in [
+            ("gc.reflogExpire", "now"),
+            ("gc.reflogExpireUnreachable", "now"),
+            ("gc.refs/heads/*.reflogExpire", "now"),
+            ("gc.*.reflogExpireUnreachable", "now"),
+            ("gc.refs/stash.reflogExpire", "now"),
+            ("core.logAllRefUpdates", "false"),
+        ] {
+            run_git(repo.path(), &["config", key, value]);
+        }
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(repo.path(), &env, Hooks::Off).await;
+        for key in [
+            "gc.reflogexpire",
+            "gc.reflogexpireunreachable",
+            "gc.refs/heads/*.reflogexpire",
+            "gc.*.reflogexpireunreachable",
+            "gc.refs/stash.reflogexpire",
+        ] {
+            assert_eq!(value(&env, key), Some("never"), "{key}");
+        }
+        assert_eq!(value(&env, "core.logAllRefUpdates"), Some("true"));
     }
 
     fn run_git(dir: &Path, args: &[&str]) {

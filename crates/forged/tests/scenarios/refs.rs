@@ -1,5 +1,6 @@
-//! The refs that keep commits (spec §8.6): what a fetch moves by force or
-//! prunes, by the refspecs it's given or those in your git config.
+//! The refs and reflogs that keep commits (spec §8.6): what a fetch moves
+//! by force or prunes, by the refspecs it's given or those in your git
+//! config, and the reflog entries a config can't have `gc` expire.
 
 use crate::git::{GIT_OPEN, GitServer, repo};
 use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
@@ -244,4 +245,89 @@ async fn a_fetch_by_the_refspecs_in_your_config_is_checked_too() {
         &["for-each-ref", "--format=%(refname)", "refs/forge"],
     );
     assert_eq!(forge_refs, "refs/forge/snapshots/mine", "{results:#?}");
+}
+
+/// A reflog keeps the commits a branch or `HEAD` no longer reaches, and
+/// the stash's entries. A config that expires its entries at once
+/// (`gc.reflogExpire`, `gc.<pattern>.reflogExpire`) or keeps none
+/// (`core.logAllRefUpdates`) would let `gc` and `maintenance` take them:
+/// for a bot, entries never expire and every branch keeps a reflog.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reflog_keeps_its_commits_whatever_your_config_says() {
+    let d = Daemon::start_with(
+        [
+            in_dir("expire", "git gc -q --prune=now"),
+            in_dir("patterns", "git maintenance run --task=reflog-expire"),
+            in_dir("patterns", "git gc -q --prune=now"),
+            in_dir("unlogged", "git branch -f topic main"),
+            in_dir("unlogged", "git gc -q --prune=now"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    // Yours, for every repository.
+    forge_testkit::write(
+        d.home.path(),
+        ".gitconfig",
+        "[gc]\n\treflogExpire = now\n\treflogExpireUnreachable = now\n",
+    );
+    let top = tempfile::tempdir().unwrap();
+    let made = |name: &str, config: &[(&str, &str)]| {
+        let dir = top.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        repo(&dir);
+        for (key, value) in config {
+            git(&dir, &["config", key, value]);
+        }
+        dir
+    };
+    // A commit only reflogs reach: made, then reset away.
+    let reset_away = |dir: &Path| {
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        let commit = git(dir, &["rev-parse", "HEAD"]);
+        git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+        commit
+    };
+    let expire = made("expire", &[]);
+    let patterns = made(
+        "patterns",
+        &[
+            ("gc.*.reflogExpire", "now"),
+            ("gc.*.reflogExpireUnreachable", "now"),
+            ("gc.refs/stash.reflogExpire", "now"),
+        ],
+    );
+    let unlogged = made("unlogged", &[("core.logAllRefUpdates", "false")]);
+    let mut lost = vec![
+        ("expire", reset_away(&expire)),
+        ("patterns", reset_away(&patterns)),
+    ];
+    // Two stash entries: the older is in the stash's reflog only.
+    for text in ["two", "three"] {
+        forge_testkit::write(&patterns, "a.txt", text);
+        git(&patterns, &["stash", "-q"]);
+    }
+    lost.push(("patterns", git(&patterns, &["rev-parse", "stash@{1}"])));
+    // A branch without a reflog, which `branch -f` moves off its commit.
+    git(&unlogged, &["switch", "-qc", "topic"]);
+    git(&unlogged, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    lost.push(("unlogged", git(&unlogged, &["rev-parse", "HEAD"])));
+    git(&unlogged, &["switch", "-q", "main"]);
+    std::fs::remove_dir_all(unlogged.join(".git/logs")).unwrap();
+    let root = d.link(top.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    for result in &results {
+        assert!(result.ends_with("[exit code 0]"), "{result}");
+    }
+    for (name, commit) in &lost {
+        assert!(
+            kept(&root.join(name), commit),
+            "{name}: {commit} is gone: {results:#?}"
+        );
+    }
+    let stashes = git(&root.join("patterns"), &["stash", "list"]);
+    assert_eq!(stashes.lines().count(), 2, "{stashes}");
 }
