@@ -3,7 +3,7 @@
 
 use crate::harness::{Daemon, bot_toml, command, events, last_results, run_answering};
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, StepKind, StepStatus};
+use forge_proto::{ApprovalKind, GrantScope, Keep, StepKind, StepStatus};
 use std::fmt::Write as _;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,5 +200,101 @@ files = { delete = "never" }
         granted,
         [r#"{"kind":"command","rule":"cat src/lib.rs","mode":"always"}"#],
         "allow for this run keeps a run grant"
+    );
+}
+
+/// A project with `src/lib.rs`, linked; the bot has `echo …` always and
+/// these file modes.
+async fn echoing(turns: Vec<FakeTurn>, files: &str) -> (Daemon, tempfile::TempDir) {
+    let files = files.to_string();
+    let d = Daemon::start_with(turns, move |f| {
+        bot_toml(
+            f,
+            "developer",
+            &format!("[permissions]\ncommands = [{{ rule = \"echo …\", mode = \"always\" }}]\nfiles = {files}"),
+        );
+    })
+    .await;
+    let dir = tempfile::tempdir().expect("a folder");
+    forge_testkit::write(dir.path(), "src/lib.rs", "fn mine() {}\n");
+    d.link(dir.path()).await;
+    (d, dir)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_writes_only_as_the_file_rules_say() {
+    let (d, dir) = echoing(
+        vec![command("echo gone > src/lib.rs"), FakeTurn::text("Done.")],
+        "{ read = \"always\", write = \"never\" }",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    run_answering(&client, &mut notes, "@developer go", &[], "completed").await;
+    assert_eq!(
+        last_results(&d)[0],
+        "`> src/lib.rs` writes a file, and this bot may never write files \
+         (set in the bot's bot.toml); nothing was run."
+    );
+    let kept = std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+    assert_eq!(kept, "fn mine() {}\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_never_overwrites_a_file_the_bot_hasnt_read() {
+    let (d, dir) = echoing(
+        vec![
+            command("echo gone > src/lib.rs"),
+            command("echo gone >> src/lib.rs"),
+            command("echo new > notes.txt"),
+            FakeTurn::text("Done."),
+        ],
+        "{ read = \"always\", write = \"always\" }",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    run_answering(&client, &mut notes, "@developer go", &[], "completed").await;
+    let results = last_results(&d);
+    for (i, arrow) in [">", ">>"].into_iter().enumerate() {
+        assert_eq!(
+            results[i],
+            format!(
+                "`> src/lib.rs`: `src/lib.rs` exists and you haven't read it; read it first. \
+                 Nothing was run."
+            ),
+            "{arrow}"
+        );
+    }
+    let kept = std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+    assert_eq!(kept, "fn mine() {}\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "new\n",
+        "a new file is written"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_the_file_rules_ask_about_is_allowed_once() {
+    let (d, dir) = echoing(
+        vec![command("echo new > notes.txt"), FakeTurn::text("Done.")],
+        "{ read = \"always\", write = \"ask\" }",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::post(&client, "all", "@developer go").await;
+    let shown = crate::harness::next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(
+        crate::harness::permission(&shown).keep,
+        Keep::OnlyOnce(
+            "`> notes.txt` writes a file, which this bot's file rules ask about each time".into()
+        )
+    );
+    crate::harness::resolve(&client, shown.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "new\n"
     );
 }

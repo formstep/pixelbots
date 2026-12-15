@@ -5,7 +5,7 @@
 //! `never` from anywhere (factory policy, the bot, a grant) always wins;
 //! anything not covered is `ask`. Approving a run never adds a permission.
 
-use crate::command::{CommandLine, ParseError, parse, quote};
+use crate::command::{CommandLine, ParseError, RedirectKind, parse, quote};
 use crate::git::{self, GitAction};
 use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
@@ -246,11 +246,33 @@ pub struct SegmentDecision {
     pub refused: Option<String>,
 }
 
+/// The decision for a redirect: a file Forge opens for a command (`< in`,
+/// `> out`), decided by the bot's file rules like the file tools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedirectDecision {
+    pub op: FileOp,
+    /// The file as written.
+    pub target: String,
+    pub verdict: Verdict,
+    /// Where the deciding rule came from.
+    pub source: Option<RuleSource>,
+}
+
+impl RedirectDecision {
+    /// How the redirect reads, e.g. `> out.txt`.
+    pub fn shown(&self) -> String {
+        let arrow = if self.op == FileOp::Read { "<" } else { ">" };
+        format!("{arrow} {}", self.target)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandDecision {
-    /// `Deny` if any command is denied, else `Ask` if any needs asking, else `Allow`.
+    /// `Deny` if any command or redirect is denied, else `Ask` if any needs
+    /// asking, else `Allow`.
     pub verdict: Verdict,
     pub segments: Vec<SegmentDecision>,
+    pub redirects: Vec<RedirectDecision>,
 }
 
 /// Combine the rules that apply to one thing.
@@ -273,17 +295,27 @@ fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
     }
 }
 
-/// A command line is denied if any command is, asked about if any needs
-/// asking, and allowed otherwise.
-fn overall(segments: Vec<SegmentDecision>) -> CommandDecision {
-    let verdict = if segments.iter().any(|s| s.verdict == Verdict::Deny) {
+/// A command line is denied if any command or redirect is, asked about if
+/// any needs asking, and allowed otherwise.
+fn overall(segments: Vec<SegmentDecision>, redirects: Vec<RedirectDecision>) -> CommandDecision {
+    let verdicts = || {
+        segments
+            .iter()
+            .map(|s| s.verdict)
+            .chain(redirects.iter().map(|r| r.verdict))
+    };
+    let verdict = if verdicts().any(|v| v == Verdict::Deny) {
         Verdict::Deny
-    } else if segments.iter().any(|s| s.verdict == Verdict::Ask) {
+    } else if verdicts().any(|v| v == Verdict::Ask) {
         Verdict::Ask
     } else {
         Verdict::Allow
     };
-    CommandDecision { verdict, segments }
+    CommandDecision {
+        verdict,
+        segments,
+        redirects,
+    }
 }
 
 /// The rule an `always` answer to an ask suggests (spec §8.4).
@@ -441,7 +473,33 @@ impl RuleSet {
                 }
             })
             .collect();
-        overall(segments)
+        overall(segments, self.decide_redirects(line))
+    }
+
+    /// The line's redirects, each decided by the file rules: `<` reads,
+    /// `>` and `>>` (of either stream) write. `2>&1` opens no file.
+    pub fn decide_redirects(&self, line: &CommandLine) -> Vec<RedirectDecision> {
+        line.segments
+            .iter()
+            .flat_map(|seg| &seg.redirects)
+            .filter_map(|r| {
+                let op = match r.kind {
+                    RedirectKind::In => FileOp::Read,
+                    RedirectKind::Out
+                    | RedirectKind::Append
+                    | RedirectKind::Err
+                    | RedirectKind::ErrAppend => FileOp::Write,
+                    RedirectKind::ErrToOut => return None,
+                };
+                let decided = self.decide_file(op);
+                Some(RedirectDecision {
+                    op,
+                    target: r.target.clone(),
+                    verdict: decided.verdict,
+                    source: decided.source,
+                })
+            })
+            .collect()
     }
 
     /// Whether git hooks may run for this bot: only when `always`.
@@ -791,6 +849,46 @@ mod tests {
         );
         assert!(rules.capped_file(FileOp::Delete));
         assert!(!rules.capped_file(FileOp::Write));
+    }
+
+    #[test]
+    fn a_redirect_is_decided_by_the_file_rules() {
+        let rules = |read: Mode, write: Mode| RuleSet {
+            commands: vec![sourced("echo …", Mode::Always, RuleSource::Bot)],
+            files: vec![
+                FileRule {
+                    op: FileOp::Read,
+                    mode: read,
+                    source: RuleSource::Bot,
+                },
+                FileRule {
+                    op: FileOp::Write,
+                    mode: write,
+                    source: RuleSource::Bot,
+                },
+            ],
+            ..RuleSet::default()
+        };
+        let decide = |rules: &RuleSet, cmd: &str| rules.decide_command(&parse(cmd).unwrap());
+        let never = rules(Mode::Always, Mode::Never);
+        for written in [
+            "echo x > src/lib.rs",
+            "echo x >> src/lib.rs",
+            "echo x 2> log",
+            "echo x 2>> log",
+        ] {
+            let d = decide(&never, written);
+            assert_eq!(d.verdict, Verdict::Deny, "{written}");
+            assert_eq!(d.redirects[0].op, FileOp::Write, "{written}");
+        }
+        assert_eq!(decide(&never, "echo x < in.txt").verdict, Verdict::Allow);
+        assert_eq!(decide(&never, "echo x 2>&1").verdict, Verdict::Allow);
+        let ask = rules(Mode::Ask, Mode::Always);
+        let d = decide(&ask, "echo x < in.txt > out.txt");
+        assert_eq!(d.verdict, Verdict::Ask);
+        assert_eq!(d.redirects[0].shown(), "< in.txt");
+        assert_eq!(d.redirects[1].verdict, Verdict::Allow);
+        assert_eq!(decide(&ask, "echo x").verdict, Verdict::Allow);
     }
 
     #[test]

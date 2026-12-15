@@ -5,7 +5,7 @@
 
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::command::CommandLine;
-use forge_core::permissions::{RuleSet, suggest_rule};
+use forge_core::permissions::{RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use std::fmt::Write as _;
@@ -34,6 +34,15 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
         Asking::File(op) => return Keep::Rules(vec![format!("files.{op}")]),
         Asking::Command { line, asking } => (line, asking),
     };
+    // A redirect is a file action: the file rules decide it each time.
+    let file_asks = rules.decide_redirects(line);
+    if let Some(r) = file_asks.iter().find(|r| r.verdict == Verdict::Ask) {
+        let shown = secrets.redact(&r.shown()).into_owned();
+        return Keep::OnlyOnce(format!(
+            "`{shown}` {}s a file, which this bot's file rules ask about each time",
+            r.op
+        ));
+    }
     let mut kept = Vec::new();
     for seg in &line.segments {
         let words = seg.argv.join(" ");

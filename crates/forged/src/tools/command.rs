@@ -3,11 +3,14 @@
 //! by the command runner. Deciding and running are separate, so a line the
 //! rules ask about can wait for your answer before it starts.
 
+use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
-use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{CommandDecision, Hooks, RuleSet, RuleSource, Verdict};
+use forge_core::command::{CommandLine, RedirectKind, parse};
+use forge_core::permissions::{
+    CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,
+};
 use forge_core::redact::Redactor;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -38,6 +41,34 @@ pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
     Ok(Prepared { line, cwd })
 }
 
+/// A `>` or `>>` changes a file like `write_file` does, so the same
+/// stale-write check applies: an existing file must be as the bot last read
+/// it. Refused before any ask.
+pub fn check_redirect_writes(
+    line: &CommandLine,
+    ws: &Workspace,
+    memory: &FileMemory,
+) -> Result<(), String> {
+    let writes = line
+        .segments
+        .iter()
+        .flat_map(|seg| &seg.redirects)
+        .filter(|r| {
+            matches!(
+                r.kind,
+                RedirectKind::Out
+                    | RedirectKind::Append
+                    | RedirectKind::Err
+                    | RedirectKind::ErrAppend
+            )
+        });
+    for r in writes {
+        super::files::check_write(ws, memory, &r.target)
+            .map_err(|why| format!("`> {}`: {why} Nothing was run.", r.target))?;
+    }
+    Ok(())
+}
+
 /// What the rules say about a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {
@@ -61,6 +92,13 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
                 .iter()
                 .filter(|s| s.verdict == Verdict::Ask)
                 .map(|s| s.argv.join(" "))
+                .chain(
+                    decision
+                        .redirects
+                        .iter()
+                        .filter(|r| r.verdict == Verdict::Ask)
+                        .map(RedirectDecision::shown),
+                )
                 .collect(),
         ),
     };
@@ -70,6 +108,19 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
 /// Why a refused line is refused, for whoever is told: which command and
 /// which rule.
 pub fn refusal(decision: &CommandDecision) -> String {
+    let redirect = decision
+        .redirects
+        .iter()
+        .find(|r| r.verdict == Verdict::Deny);
+    if let Some(r) = redirect {
+        return format!(
+            "`{}` {}s a file, and this bot may never {} files (set in {})",
+            r.shown(),
+            r.op,
+            r.op,
+            r.source.map_or("its rules", RuleSource::place)
+        );
+    }
     let seg = decision
         .segments
         .iter()
@@ -242,8 +293,8 @@ mod tests {
         );
         let out = go(&ws, "echo hi > x.txt ; ls ; cat a ; ls -l", None).await;
         assert_eq!(
-            out.text, "ask: ls, ls -l",
-            "only the commands not allowed are asked"
+            out.text, "ask: ls, ls -l, > x.txt",
+            "only what isn't allowed is asked: the redirect's write too"
         );
         let out = go(&ws, "ls && rm -rf sub", None).await;
         assert!(

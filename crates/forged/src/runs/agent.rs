@@ -835,6 +835,10 @@ fn decide_call(
         Call::Command(args) => {
             let prepared = tools::command::prepare(args, ws)?;
             let (check, decision) = tools::command::check(&prepared.line, rules);
+            // Like a file tool: a `never` first, then the stale-write check.
+            if !matches!(check, Check::Deny(_)) {
+                tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
+            }
             // The rule that decided: the refusing one, else the first.
             let deciding = decision
                 .segments
