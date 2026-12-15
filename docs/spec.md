@@ -452,6 +452,8 @@ Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tel
 
 Native Kanban: boards, columns, cards (title, description, priority, labels, assignee, due date, blocked-by, version), comments, activity. Columns: backlog · ready · in progress · review · done. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by product-owner for cards it creates from your request (§9.3). Every change is an event. In v1 the board lives on your daemon only.
 
+A card starts when a change brings it into Ready (it's made there, moved there, or its assignee or blocked-by changes while it's there) or when the last card it's blocked by reaches Done, and only if its assignee is a bot, every card it's blocked by is done, and no run it started is still going; so moving it out and back while its run goes starts nothing, and a card left in Ready after its run ended stays put until you move it again. A card that can't start says why (`waits for #61`, `assign a bot to start it`). Starting is decided in the same transaction as the change, so two racing changes start it once; a change names the card's version and a stale one is refused. Until workflows (M5), starting is one run of the assignee in its own chat (`@bot`), under your confirmation (moving the card is it), in the card's project checkout; its task is the card's title and description, taken when it starts, and what a bot wrote there is marked untrusted (§16.1). Forge then moves the card to In progress. When the run ends, the card stays where it is and shows how the run ended; moving it on is yours.
+
 ### 10.2 Files
 
 Grouped by what things are, not by folder: pinned; knowledge (glossary, decisions, specs); made by runs (reports, designs); brought in (attachments, uploads); code (a link to today's changes in Git). Each item shows who made it, in which run, and when. The raw folder tree is one key away.
@@ -707,7 +709,7 @@ Every screen: a header line with `forge`, the navigation, the **◆ N waiting** 
 `chat · board · files · git · runs`, plus **◆ waiting** in the header on every screen.
 
 - **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and status. Bot statuses: `idle`, `● run #N`, `◆ asking you`, `■ interrupted`, `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`.
-- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done.
+- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started. `<` / `>` move a card a column (no other key does, since a move into Ready starts a bot), `@` assigns it.
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
 - **runs:** tabs `runs · automations · log`.

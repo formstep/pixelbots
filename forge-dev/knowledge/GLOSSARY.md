@@ -48,5 +48,8 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | forged | The daemon. | `crates/forged` |
 | Card | A piece of work on the board: title, description, priority, labels, assignee, due date, the cards it waits for, comments and its activity (its `card.*` events). Every change names the version it was made from. | `forge_store::cards`, `card.*` |
 | Board | The cards of one project, in five fixed columns: backlog · ready · in progress · review · done (spec §10.1). | `board.show`, `forge_core::board::Column` |
-| Ready (column) | A card here starts its bot once every card it waits for is done. Only you put a card here, or change what a card here is about. | `forge_core::board::{check_change, starts}`, `cards::ready_to_start` |
+| Ready (column) | A card here starts its bot once every card it waits for is done. Only you put a card here, or change what a card here is about. | `forge_core::board::{check_change, starts}`, `cards::starting` |
+| Card start | A card arriving in Ready (or its last blocker reaching Done) with a bot as assignee, nothing to wait for and no run of its own still going: Forge starts that bot on it, once, and moves the card to In progress (spec §10.1). | `forge_core::board::arrives`, `forged::board::Starter` |
+| Card task | What a card's run is asked to do: the card's title and description as they were when it started, with what a bot wrote fenced as untrusted. | `forged::context::card_task` |
+| Card's run | The run a card started; the run names its card and the board shows its status on the card. | `runs.card`, `CardInfo.run` |
 | Trust label | Where content came from: `you`, `factory`, `bot` or `external` (spec §16.1). | `forge_core::chat::Trust` |
