@@ -418,6 +418,41 @@ async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_mac_answer_that_loses_the_race_grants_nothing() {
+    // Distinct programs, so a grant for one never covers the next.
+    const PROGRAMS: [&str; 6] = ["pwd", "date", "uname", "whoami", "hostname", "id"];
+    let mut turns: Vec<FakeTurn> = PROGRAMS.iter().map(|p| command(p)).collect();
+    turns.push(FakeTurn::text("Done."));
+    let d = Daemon::start(turns).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let other = d.client().await;
+    let local = d.home.path().join("factories/test-factory/local.toml");
+    post(&client, "all", "@developer go").await;
+    for program in PROGRAMS {
+        let id = next_ask(&mut notes).await;
+        let (deny, mac) = tokio::join!(
+            resolve(&client, id, GrantScope::Deny, None),
+            resolve(&other, id, GrantScope::Mac, None),
+        );
+        assert!(
+            deny.is_ok() != mac.is_ok(),
+            "one answer is taken: {program}"
+        );
+        let granted = std::fs::read_to_string(&local)
+            .unwrap_or_default()
+            .contains(&format!("\"{program}"));
+        assert_eq!(
+            granted,
+            mac.is_ok(),
+            "`{program}` is kept on this Mac only if that answer was taken"
+        );
+    }
+    event(&mut notes, "run.completed", "run:1").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ask_closed_without_an_answer_runs_nothing() {
     let mut d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
     let dir = tempfile::tempdir().unwrap();

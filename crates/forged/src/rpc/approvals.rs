@@ -107,15 +107,6 @@ pub async fn resolve(
     let resolution = check_answer(daemon, &host, &run, &ask, &p).await?;
     let grants = grants(&ask, &resolution)?;
 
-    // Your grants on this Mac go to local.toml first: if storing the answer
-    // then fails, you answer again and nothing is lost.
-    if resolution.answer == GrantScope::Mac {
-        for g in &grants {
-            host.local
-                .grant(&bot, g.clone())
-                .map_err(|e| Failure::new(code::INTERNAL, format!("local.toml: {e}")))?;
-        }
-    }
     let stored = serde_json::to_string(&resolution)
         .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?;
     let status = if resolution.answer == GrantScope::Deny {
@@ -156,9 +147,28 @@ pub async fn resolve(
         notice,
     };
     let (answered, waiting) = store_answer(daemon, &host, &approval, &run, answer).await?;
+    // Your grants on this Mac are kept only once the answer is: one that
+    // was refused (another answer came first) must grant nothing.
+    let kept = if resolution.answer == GrantScope::Mac {
+        grants
+            .iter()
+            .try_for_each(|g| host.local.grant(&bot, g.clone()))
+    } else {
+        Ok(())
+    };
     // Always a new task: the one that asked may still be ending, and its
     // untrack won't remove this one.
     crate::runs::spawn(Arc::clone(daemon), Arc::clone(&host), waiting.clone());
+    kept.map_err(|e| {
+        Failure::new(
+            code::INTERNAL,
+            format!(
+                "approval {} is answered, but the grant on this Mac couldn't be saved \
+                 (local.toml: {e}); the run will ask again next time",
+                p.id
+            ),
+        )
+    })?;
     let secrets = redaction::redactor(daemon, None).await;
     Ok(info(&answered, Some(waiting.number), &secrets))
 }
