@@ -1,5 +1,15 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+str_enum!(
+    /// Who sees a message (spec §6.2, §6.5).
+    Visibility {
+        /// Everyone, bots included.
+        All => "all",
+        /// You only, until you share it: your shell output.
+        Humans => "humans",
+    }
+);
+
 /// The `@bot-id` mentions in a message, in order, without duplicates.
 ///
 /// A mention starts at the beginning or after whitespace or `(`, and is made

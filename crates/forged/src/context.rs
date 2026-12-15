@@ -109,7 +109,7 @@ mod tests {
             text: text.into(),
             run_id: None,
             ts_ms: 0,
-            visibility: "all".into(),
+            visibility: forge_core::chat::Visibility::All,
         }
     }
 

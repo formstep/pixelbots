@@ -114,7 +114,7 @@ fn number(c: &forge_store::Connection, s: &GitSnapshot) -> forge_store::Result<O
 fn info(s: &GitSnapshot, run: Option<u64>) -> SnapshotInfo {
     SnapshotInfo {
         id: u64::try_from(s.id).unwrap_or(0),
-        kind: s.kind.clone(),
+        kind: crate::rpc::snapshot_kind(s.kind),
         command: s.command.clone(),
         repo: s.repo.clone(),
         branch: s.branch.clone(),

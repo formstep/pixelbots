@@ -555,14 +555,14 @@ pub(crate) mod tests {
         );
 
         let mut shot = crate::tui::app::tests::message(1, "all", "you", "shell", "$ ls");
-        shot.visibility = "humans".into();
+        shot.visibility = forge_proto::Visibility::Humans;
         app.update(crate::tui::app::tests::posted(1, &shot));
         assert!(app.entries().last().unwrap().hidden);
         assert_eq!(
             press(&mut app, KeyCode::Char('s')),
             [Effect::Share("m1".into())]
         );
-        shot.visibility = "all".into();
+        shot.visibility = forge_proto::Visibility::All;
         app.update(Msg::Event(forge_proto::EventRecord {
             kind: "message.shared".into(),
             ..match crate::tui::app::tests::posted(2, &shot) {

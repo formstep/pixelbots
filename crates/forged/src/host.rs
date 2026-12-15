@@ -352,7 +352,7 @@ pub fn post_notice_as(
             trust,
             text,
             run_id,
-            visibility: messages::VISIBLE,
+            visibility: forge_core::chat::Visibility::All,
         },
     )?;
     Ok(())

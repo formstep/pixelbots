@@ -2,7 +2,8 @@
 //! ref is, what it saved and whether you restored it. Each one is announced
 //! as `git.snapshot`, each restore as `git.restored`.
 
-use crate::{Result, StoreError, Tx};
+use crate::{Result, StoreError, Tx, unknown};
+use forge_core::git::SnapshotKind;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
@@ -15,7 +16,7 @@ pub struct GitSnapshot {
     pub commit: String,
     pub head: Option<String>,
     pub branch: Option<String>,
-    pub kind: String,
+    pub kind: SnapshotKind,
     pub command: String,
     /// Other refs it saved: `[ref, sha]` pairs.
     pub saved: Vec<(String, String)>,
@@ -33,7 +34,7 @@ pub struct NewGitSnapshot<'a> {
     pub commit: &'a str,
     pub head: Option<&'a str>,
     pub branch: Option<&'a str>,
-    pub kind: &'a str,
+    pub kind: SnapshotKind,
     pub command: &'a str,
     pub saved: &'a [(String, String)],
     pub run_id: Option<&'a str>,
@@ -41,7 +42,7 @@ pub struct NewGitSnapshot<'a> {
 }
 
 pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
-    let saved = serde_json::to_string(s.saved).unwrap_or_else(|_| "[]".into());
+    let saved = json!(s.saved).to_string();
     tx.conn().execute(
         "INSERT INTO git_snapshots
              (git_ref, repo, commit_sha, head_sha, branch, kind, command, saved_refs,
@@ -53,7 +54,7 @@ pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
             s.commit,
             s.head,
             s.branch,
-            s.kind,
+            s.kind.as_str(),
             s.command,
             saved,
             s.run_id,
@@ -67,7 +68,7 @@ pub fn record(tx: &mut Tx<'_>, s: &NewGitSnapshot<'_>) -> Result<i64> {
         &format!("git_snapshot:{id}"),
         json!({
             "id": id,
-            "kind": s.kind,
+            "kind": s.kind.as_str(),
             "command": s.command,
             "git_ref": s.git_ref,
             "run_id": s.run_id,
@@ -81,6 +82,7 @@ const COLUMNS: &str = "id, git_ref, repo, commit_sha, head_sha, branch, kind, co
                        run_id, project, restored_at, created_at";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
+    let kind: String = r.get(6)?;
     let saved: String = r.get(8)?;
     Ok(GitSnapshot {
         id: r.get(0)?,
@@ -89,9 +91,11 @@ fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
         commit: r.get(3)?,
         head: r.get(4)?,
         branch: r.get(5)?,
-        kind: r.get(6)?,
+        kind: SnapshotKind::parse(&kind).ok_or_else(|| unknown("snapshot kind", &kind))?,
         command: r.get(7)?,
-        saved: serde_json::from_str(&saved).unwrap_or_default(),
+        saved: serde_json::from_str(&saved).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, e.into())
+        })?,
         run_id: r.get(9)?,
         project: r.get(10)?,
         restored_at: r.get(11)?,
@@ -149,7 +153,7 @@ mod tests {
                         commit: "c0ffee",
                         head: Some("abc"),
                         branch: Some("main"),
-                        kind: "reset_hard",
+                        kind: SnapshotKind::Before(forge_core::git::Destructive::ResetHard),
                         command: "git reset --hard HEAD~1",
                         saved: &saved,
                         run_id: None,
@@ -174,5 +178,35 @@ mod tests {
             .write(9, |tx| restored(tx, 99, 1))
             .await
             .expect_err("no such snapshot");
+    }
+
+    #[tokio::test]
+    async fn a_row_that_doesnt_read_is_corrupt_not_empty() {
+        let (_dir, store) = store().await;
+        for (kind, saved) in [("reset-hard", "[]"), ("restore", "{not json")] {
+            store
+                .write(1, move |tx| {
+                    tx.conn().execute(
+                        "INSERT INTO git_snapshots
+                             (git_ref, repo, commit_sha, kind, command, saved_refs, created_at)
+                         VALUES ('refs/forge/snapshots/x', '/r', 'c', ?1, 'git x', ?2, 0)",
+                        params![kind, saved],
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .read(|c| recent(c, 10))
+                .await
+                .expect_err(&format!("kind {kind}, saved {saved}"));
+            store
+                .write(2, |tx| {
+                    tx.conn().execute("DELETE FROM git_snapshots", [])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
     }
 }

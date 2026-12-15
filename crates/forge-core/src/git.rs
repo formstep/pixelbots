@@ -35,6 +35,48 @@ str_enum!(
     }
 );
 
+/// Why a snapshot is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "String", try_from = "String")]
+pub enum SnapshotKind {
+    /// Before a destructive command.
+    Before(Destructive),
+    /// Before a restore, so the restore can be undone.
+    Restore,
+}
+
+impl SnapshotKind {
+    /// The name the store and the protocol use: the destructive command's
+    /// kind, or `restore`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Before(d) => d.as_str(),
+            Self::Restore => "restore",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "restore" => Some(Self::Restore),
+            _ => Destructive::parse(text).map(Self::Before),
+        }
+    }
+}
+
+impl From<SnapshotKind> for String {
+    fn from(kind: SnapshotKind) -> Self {
+        kind.as_str().into()
+    }
+}
+
+impl TryFrom<String> for SnapshotKind {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Self::parse(&text).ok_or_else(|| format!("not a snapshot kind: {text:?}"))
+    }
+}
+
 /// A ref besides `HEAD` that a destructive command can lose; its snapshot
 /// keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,6 +457,20 @@ fn is_short_flag(arg: &str, flag: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_kind_reads_back_as_written() {
+        let kinds = Destructive::ALL
+            .iter()
+            .map(|d| SnapshotKind::Before(*d))
+            .chain([SnapshotKind::Restore]);
+        for kind in kinds {
+            assert_eq!(SnapshotKind::parse(kind.as_str()), Some(kind));
+        }
+        for not in ["", "Restore", "reset-hard", "before"] {
+            assert_eq!(SnapshotKind::parse(not), None, "{not}");
+        }
+    }
 
     fn git(cmd: &str) -> Result<GitCommand, GitRefusal> {
         let argv: Vec<String> = cmd.split_whitespace().map(String::from).collect();

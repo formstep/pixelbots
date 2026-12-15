@@ -174,6 +174,31 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// Who sees a message (spec §6.2, §6.5).
+    Visibility {
+        /// Everyone, bots included.
+        All => "all",
+        /// You only, until you share it: your shell output.
+        Humans => "humans",
+    }
+);
+
+wire_enum!(
+    /// Why a git snapshot was saved: before a destructive command of this
+    /// kind, or before a restore (spec §8.6).
+    SnapshotKind {
+        ResetHard => "reset_hard",
+        Clean => "clean",
+        DiscardChanges => "discard_changes",
+        ForcePush => "force_push",
+        DeleteBranch => "delete_branch",
+        DropStash => "drop_stash",
+        DropReflog => "drop_reflog",
+        Restore => "restore",
+    }
+);
+
+wire_enum!(
     /// Which of a run's budgets ran out (spec §7.3).
     Budget {
         Tokens => "tokens",
@@ -268,6 +293,20 @@ mod tests {
             wire_strings(TrustChange::ALL),
             ["changed", "new", "deleted"]
         );
+        assert_eq!(wire_strings(Visibility::ALL), ["all", "humans"]);
+        assert_eq!(
+            wire_strings(SnapshotKind::ALL),
+            [
+                "reset_hard",
+                "clean",
+                "discard_changes",
+                "force_push",
+                "delete_branch",
+                "drop_stash",
+                "drop_reflog",
+                "restore"
+            ]
+        );
     }
 
     /// Every wire type refuses unknown words and the wrong case.
@@ -283,6 +322,8 @@ mod tests {
     #[test]
     fn unknown_strings_are_refused() {
         refuses::<RunStatus>("interrupted");
+        refuses::<SnapshotKind>("reset_hard");
+        refuses::<Visibility>("humans");
         refuses::<WaitReason>("permission");
         refuses::<StepStatus>("unknown");
         refuses::<StepKind>("tool_call");

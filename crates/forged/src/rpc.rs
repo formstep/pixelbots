@@ -172,7 +172,10 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
         text: m.text,
         ts_ms: m.ts_ms,
         run_id: m.run_id,
-        visibility: m.visibility,
+        visibility: match m.visibility {
+            forge_core::chat::Visibility::All => forge_proto::Visibility::All,
+            forge_core::chat::Visibility::Humans => forge_proto::Visibility::Humans,
+        },
     }
 }
 
@@ -259,6 +262,21 @@ fn budget(b: forge_core::budget::Exhausted) -> forge_proto::Budget {
         D::Tokens => W::Tokens,
         D::ToolCalls => W::ToolCalls,
         D::WallTime => W::WallTime,
+    }
+}
+
+pub(crate) fn snapshot_kind(k: forge_core::git::SnapshotKind) -> forge_proto::SnapshotKind {
+    use forge_core::git::{Destructive as D, SnapshotKind as K};
+    use forge_proto::SnapshotKind as W;
+    match k {
+        K::Before(D::ResetHard) => W::ResetHard,
+        K::Before(D::Clean) => W::Clean,
+        K::Before(D::DiscardChanges) => W::DiscardChanges,
+        K::Before(D::ForcePush) => W::ForcePush,
+        K::Before(D::DeleteBranch) => W::DeleteBranch,
+        K::Before(D::DropStash) => W::DropStash,
+        K::Before(D::DropReflog) => W::DropReflog,
+        K::Restore => W::Restore,
     }
 }
 

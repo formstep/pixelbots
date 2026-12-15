@@ -10,7 +10,7 @@
 //! whose parents are `HEAD` and any ref the command could lose; it lives
 //! under `refs/forge/snapshots/`, which bots can't change.
 
-use forge_core::git::{Destructive, RefAtRisk};
+use forge_core::git::{RefAtRisk, SnapshotKind};
 use forge_core::trust::Committed;
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
@@ -19,25 +19,6 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
-
-/// Why a snapshot is saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotKind {
-    /// Before a destructive command.
-    Before(Destructive),
-    /// Before a restore, so the restore can be undone.
-    Restore,
-}
-
-impl SnapshotKind {
-    /// The name the store and the protocol use.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Before(d) => d.as_str(),
-            Self::Restore => "restore",
-        }
-    }
-}
 
 /// Where snapshots live in a repo.
 pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
@@ -137,8 +118,8 @@ pub struct Snapshot {
     pub head: Option<String>,
     /// The branch checked out then, if any.
     pub branch: Option<String>,
-    /// Why it was saved: the kind of destructive command, or `restore`.
-    pub kind: String,
+    /// Why it was saved.
+    pub kind: SnapshotKind,
     /// The command it was saved before, as Forge shows it.
     pub command: String,
     /// Other refs the command could lose, with what they pointed at.
@@ -159,7 +140,7 @@ impl Snapshot {
             commit: &self.commit,
             head: self.head.as_deref(),
             branch: self.branch.as_deref(),
-            kind: &self.kind,
+            kind: self.kind,
             command: &self.command,
             saved: &self.saved,
             run_id,
@@ -175,7 +156,7 @@ impl Snapshot {
             commit: s.commit.clone(),
             head: s.head.clone(),
             branch: s.branch.clone(),
-            kind: s.kind.clone(),
+            kind: s.kind,
             command: s.command.clone(),
             saved: s.saved.clone(),
         }
@@ -237,7 +218,7 @@ pub async fn snapshot(
         commit,
         head,
         branch,
-        kind: kind.as_str().to_string(),
+        kind,
         command: command.to_string(),
         saved,
     })

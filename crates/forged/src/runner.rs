@@ -186,7 +186,7 @@ async fn save_snapshots(
         }
         let name = format!("{}-{}", job.snapshot_prefix, saved.len() + 1);
         let shown = seg.argv.join(" ");
-        let kind = git::SnapshotKind::Before(kind);
+        let kind = forge_core::git::SnapshotKind::Before(kind);
         let snap = git::snapshot(&job.cwd, &shown, kind, &refs, &name, &job.env)
             .await
             .map_err(|e| format!("no snapshot could be saved before `{shown}` ({e})"))?;

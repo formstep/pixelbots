@@ -93,7 +93,7 @@ async fn a_bots_reset_hard_and_clean_can_be_restored() {
         "M a.txt\n?? new.txt",
         "back as unstaged changes"
     );
-    assert_eq!(done.before.kind, "restore");
+    assert_eq!(done.before.kind, forge_proto::SnapshotKind::Restore);
 
     // The restore can be undone the same way.
     let _: RestoreResult = client

@@ -762,7 +762,7 @@ impl Agent {
                             trust: "bot",
                             text: &said,
                             run_id: Some(&run_id),
-                            visibility: messages::VISIBLE,
+                            visibility: forge_core::chat::Visibility::All,
                         },
                     )?;
                 }

@@ -21,7 +21,7 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use status::{
     ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
-    RunStatus, StepKind, StepStatus, TrustChange, WaitReason,
+    RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
 };
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 

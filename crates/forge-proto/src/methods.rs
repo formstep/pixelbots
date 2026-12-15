@@ -2,7 +2,7 @@
 
 use crate::status::{
     ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
-    RunStatus, StepKind, StepStatus, TrustChange, WaitReason,
+    RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -244,20 +244,18 @@ pub struct MessageInfo {
     /// The run that wrote it, for bot replies and run notices.
     #[serde(default)]
     pub run_id: Option<String>,
-    /// `all`, or `humans` for your shell output that bots don't see until
-    /// you share it (spec §6.2, §6.5).
     #[serde(default = "everyone")]
-    pub visibility: String,
+    pub visibility: Visibility,
 }
 
-fn everyone() -> String {
-    "all".into()
+fn everyone() -> Visibility {
+    Visibility::All
 }
 
 impl MessageInfo {
     /// Hidden from bots until you share it.
     pub fn hidden(&self) -> bool {
-        self.visibility == "humans"
+        self.visibility == Visibility::Humans
     }
 }
 
@@ -623,9 +621,7 @@ pub struct GitRestoreParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnapshotInfo {
     pub id: u64,
-    /// `reset_hard`, `clean`, `discard_changes`, `force_push`,
-    /// `delete_branch`, `drop_stash`, or `restore` (saved before one).
-    pub kind: String,
+    pub kind: SnapshotKind,
     /// The command it was saved before.
     pub command: String,
     pub repo: String,

@@ -7,7 +7,8 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, method,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, SnapshotKind,
+    method,
 };
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -186,7 +187,7 @@ async fn m1_bots_change_code_safely() {
         )
         .await
         .expect("git.snapshots");
-    assert_eq!(snaps[0].kind, "reset_hard");
+    assert_eq!(snaps[0].kind, SnapshotKind::ResetHard);
     let _: RestoreResult = client
         .call(
             method::GIT_RESTORE,

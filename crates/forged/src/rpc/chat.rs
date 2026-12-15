@@ -74,7 +74,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         text: &text,
         author_kind: "you",
         trust: "you",
-        visibility: messages::VISIBLE,
+        visibility: forge_core::chat::Visibility::All,
     };
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
@@ -92,7 +92,7 @@ struct Posted<'a> {
     author_kind: &'a str,
     /// `you`, or `external` for what a command printed (spec §16.1).
     trust: &'a str,
-    visibility: &'a str,
+    visibility: forge_core::chat::Visibility,
 }
 
 /// Store a message of yours and start a run for each of `targets`, with
@@ -106,7 +106,7 @@ async fn publish(
     let id = daemon.ids.new_uuid().to_string();
     let (channel, text) = (new.channel.to_string(), new.text.to_string());
     let (author_kind, trust) = (new.author_kind.to_string(), new.trust.to_string());
-    let visibility = new.visibility.to_string();
+    let visibility = new.visibility;
     let message = host
         .write(daemon.now_ms(), move |tx| {
             messages::insert(
@@ -119,7 +119,7 @@ async fn publish(
                     trust: &trust,
                     text: &text,
                     run_id: None,
-                    visibility: &visibility,
+                    visibility,
                 },
             )
         })
@@ -171,8 +171,8 @@ pub async fn shell_record(
     let text = secrets.redact(&text).into_owned();
     let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
     let (visibility, targets) = match bot {
-        Some(bot) => (messages::VISIBLE, vec![bot.to_string()]),
-        None => (messages::HUMANS_ONLY, Vec::new()),
+        Some(bot) => (forge_core::chat::Visibility::All, vec![bot.to_string()]),
+        None => (forge_core::chat::Visibility::Humans, Vec::new()),
     };
     let new = Posted {
         channel: &p.channel,

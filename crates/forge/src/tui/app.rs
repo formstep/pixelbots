@@ -521,7 +521,7 @@ pub(crate) mod tests {
             text: text.into(),
             ts_ms: seq,
             run_id: (kind == "bot").then(|| "run-1".to_string()),
-            visibility: "all".into(),
+            visibility: forge_proto::Visibility::All,
         }
     }
 
