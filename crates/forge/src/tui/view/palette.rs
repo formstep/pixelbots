@@ -144,7 +144,7 @@ fn lines(groups: &Groups, p: &Palette, t: &Theme, width: u16) -> Vec<Slot> {
 /// `/name args   what it does`, the args and words muted unless picked.
 fn command_line(c: &Command, picked: bool, t: &Theme, width: u16) -> Slot {
     let name = format!("/{}", c.name);
-    let args = c.args.replace(['<', '>'], "");
+    let args = c.args.shown();
     let head = if args.is_empty() {
         name.clone()
     } else {

@@ -27,17 +27,50 @@ impl Group {
     }
 }
 
+/// The words a command takes after its name, by what they stand for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Args {
+    None,
+    /// Words it can't run without: `name bots…`.
+    Needs(&'static str),
+    /// Words it may take: `restore snapshot`.
+    May(&'static str),
+}
+
+impl Args {
+    /// As the palette shows them: `name bots…`, `[restore snapshot]`.
+    pub fn shown(self) -> String {
+        match self {
+            Self::None => String::new(),
+            Self::Needs(words) => words.to_string(),
+            Self::May(words) => format!("[{words}]"),
+        }
+    }
+
+    /// As a usage line writes them: `<name> <bots…>`, `[restore snapshot]`.
+    fn usage(self) -> String {
+        match self {
+            Self::Needs(words) => words
+                .split(' ')
+                .map(|w| format!("<{w}>"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            Self::None | Self::May(_) => self.shown(),
+        }
+    }
+}
+
 /// One slash command: what the palette says about it, and what it does.
 pub struct Command {
     pub name: &'static str,
     /// Other names it answers to.
     pub also: &'static [&'static str],
-    /// Its arguments as the palette shows them: `<…>` must be given, `[…]`
-    /// may be.
-    pub args: &'static str,
+    pub args: Args,
     pub about: &'static str,
     pub group: Group,
-    run: fn(&mut App, &[&str]) -> Vec<Effect>,
+    /// What it does with the words after its name; `None` if they don't
+    /// fit it.
+    run: fn(&mut App, &[&str]) -> Option<Vec<Effect>>,
 }
 
 impl std::fmt::Debug for Command {
@@ -46,35 +79,27 @@ impl std::fmt::Debug for Command {
     }
 }
 
-impl PartialEq for Command {
-    fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
-    }
-}
-
 impl Command {
     /// Whether it can't run without arguments.
     pub fn needs_args(&self) -> bool {
-        self.args.starts_with('<')
+        matches!(self.args, Args::Needs(_))
     }
 
     /// How to write it: `/resume <run>`.
     pub fn usage(&self) -> String {
-        if self.args.is_empty() {
-            format!("/{}", self.name)
-        } else {
-            format!("/{} {}", self.name, self.args)
+        match self.args {
+            Args::None => format!("/{}", self.name),
+            args => format!("/{} {}", self.name, args.usage()),
         }
     }
 
-    /// Run it with `args`; without the arguments it needs, say how to
-    /// write it instead.
+    /// Run it with `args`; with words that don't fit it, say how to write
+    /// it instead.
     pub fn run(&self, app: &mut App, args: &[&str]) -> Vec<Effect> {
-        if self.needs_args() && args.is_empty() {
+        (self.run)(app, args).unwrap_or_else(|| {
             app.note(&format!("usage: {}", self.usage()));
-            return Vec::new();
-        }
-        (self.run)(app, args)
+            Vec::new()
+        })
     }
 }
 
@@ -83,50 +108,50 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "runs",
         also: &[],
-        args: "",
+        args: Args::None,
         about: "open runs",
         group: Group::Runs,
         run: |app, _| {
             app.screen = Screen::Runs;
-            vec![Effect::Request(Request::LoadRuns)]
+            Some(vec![Effect::Request(Request::LoadRuns)])
         },
     },
     Command {
         name: "asks",
         also: &[],
-        args: "",
+        args: Args::None,
         about: "show the asks you put off",
         group: Group::Runs,
-        run: asks,
+        run: |app, _| Some(asks(app)),
     },
     Command {
         name: "resume",
         also: &[],
-        args: "<run>",
+        args: Args::Needs("run"),
         about: "resume a stopped run",
         group: Group::Runs,
-        run: |app, args| on_run(app, args, "resume", Request::Resume),
+        run: |_, args| on_run(args, Request::Resume),
     },
     Command {
         name: "cancel",
         also: &[],
-        args: "<run>",
+        args: Args::Needs("run"),
         about: "stop a run",
         group: Group::Runs,
-        run: |app, args| on_run(app, args, "cancel", Request::Cancel),
+        run: |_, args| on_run(args, Request::Cancel),
     },
     Command {
         name: "discard",
         also: &[],
-        args: "<run>",
+        args: Args::Needs("run"),
         about: "discard an interrupted run",
         group: Group::Runs,
-        run: |app, args| on_run(app, args, "discard", Request::Discard),
+        run: |_, args| on_run(args, Request::Discard),
     },
     Command {
         name: "git",
         also: &[],
-        args: "[restore <snapshot>]",
+        args: Args::May("restore snapshot"),
         about: "list or restore snapshots",
         group: Group::Git,
         run: git,
@@ -134,7 +159,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "new-channel",
         also: &[],
-        args: "<name> <bots…>",
+        args: Args::Needs("name bots…"),
         about: "add a channel",
         group: Group::Forge,
         run: new_channel,
@@ -142,18 +167,18 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "doctor",
         also: &[],
-        args: "",
+        args: Args::None,
         about: "check forged and this Mac",
         group: Group::Forge,
-        run: |_, _| vec![Effect::Request(Request::Doctor)],
+        run: |_, _| Some(vec![Effect::Request(Request::Doctor)]),
     },
     Command {
         name: "quit",
         also: &["q"],
-        args: "",
+        args: Args::None,
         about: "leave forge",
         group: Group::Forge,
-        run: |_, _| vec![Effect::Quit],
+        run: |_, _| Some(vec![Effect::Quit]),
     },
 ];
 
@@ -189,7 +214,7 @@ pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
 
 /// Bring back the asks you put off, and any answer still without a reply
 /// (forged refuses a second answer).
-fn asks(app: &mut App, _: &[&str]) -> Vec<Effect> {
+fn asks(app: &mut App) -> Vec<Effect> {
     app.later.clear();
     app.answering.clear();
     if app.asks.is_empty() {
@@ -198,44 +223,33 @@ fn asks(app: &mut App, _: &[&str]) -> Vec<Effect> {
     vec![Effect::Request(Request::LoadAsks)]
 }
 
-/// `request` for the run `args` names (`7` or `#7`), or how to write it.
-fn on_run(app: &mut App, args: &[&str], verb: &str, request: fn(u64) -> Request) -> Vec<Effect> {
-    let number = args
-        .first()
-        .and_then(|n| n.trim_start_matches('#').parse().ok());
-    if let Some(n) = number {
-        return vec![Effect::Request(request(n))];
-    }
-    app.note(&format!("usage: /{verb} <run>"));
-    Vec::new()
+/// `request` for the run `args` names: `7` or `#7`.
+fn on_run(args: &[&str], request: fn(u64) -> Request) -> Option<Vec<Effect>> {
+    let number = args.first()?.trim_start_matches('#').parse().ok()?;
+    Some(vec![Effect::Request(request(number))])
 }
 
 /// `/git` lists the snapshots; `/git restore <n>` puts one back.
-fn git(app: &mut App, args: &[&str]) -> Vec<Effect> {
+fn git(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     let number = |w: Option<&&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
     match (args.first().copied(), number(args.get(1))) {
-        (Some("restore"), Some(n)) => vec![Effect::Request(Request::GitRestore(n))],
-        (Some("restore") | None, None) => vec![Effect::Request(Request::GitSnapshots)],
-        _ => {
-            app.note("usage: /git restore <snapshot number> · /git lists them");
-            Vec::new()
-        }
+        (Some("restore"), Some(n)) => Some(vec![Effect::Request(Request::GitRestore(n))]),
+        (Some("restore") | None, None) => Some(vec![Effect::Request(Request::GitSnapshots)]),
+        _ => None,
     }
 }
 
 /// `/new-channel <name> <bots…>` (spec §6.1). forged checks the name and
 /// the bots; `#` and `@` as you'd write them in chat are fine.
-fn new_channel(_: &mut App, args: &[&str]) -> Vec<Effect> {
-    let Some((name, bots)) = args.split_first() else {
-        return Vec::new();
-    };
-    vec![Effect::Request(Request::NewChannel {
+fn new_channel(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let (name, bots) = args.split_first()?;
+    Some(vec![Effect::Request(Request::NewChannel {
         name: name.trim_start_matches('#').to_string(),
         bots: bots
             .iter()
             .map(|b| b.trim_start_matches('@').to_string())
             .collect(),
-    })]
+    })])
 }
 
 #[cfg(test)]
@@ -260,11 +274,11 @@ mod tests {
     fn every_listed_command_runs() {
         for command in COMMANDS {
             let mut app = App::default();
-            let args: &[&str] = match command.args {
-                "" => &[],
-                "<run>" => &["7"],
-                "<name> <bots…>" => &["ops", "ops"],
-                _ => &["restore", "4"],
+            let args: &[&str] = match command.name {
+                "resume" | "cancel" | "discard" => &["7"],
+                "new-channel" => &["ops", "ops"],
+                "git" => &["restore", "4"],
+                _ => &[],
             };
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
@@ -300,6 +314,11 @@ mod tests {
         );
         assert!(run(&mut app, "cancel soon").is_empty());
         assert_eq!(app.entries().last().unwrap().text, "usage: /cancel <run>");
+        assert!(run(&mut app, "git undo 3").is_empty());
+        assert_eq!(
+            app.entries().last().unwrap().text,
+            "usage: /git [restore snapshot]"
+        );
     }
 
     #[test]

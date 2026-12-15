@@ -8,7 +8,7 @@ use crate::tui::commands::{self, Command};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// What the palette shows.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Palette {
     /// The word typed after `/`.
     pub word: String,
