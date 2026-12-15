@@ -105,6 +105,8 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         Connection::Connected { .. } => vec![Span::styled("● forged", t.good)],
         Connection::Connecting => vec![Span::styled("○ connecting", t.muted)],
         Connection::Lost => vec![Span::styled("× forged down · retrying", t.bad)],
+        Connection::NoFactory => vec![Span::styled("○ no factory yet", t.muted)],
+        Connection::Refused(_) => vec![Span::styled("× no factory open", t.bad)],
     };
     if matches!(app.connection, Connection::Connected { .. }) {
         state.push(Span::styled(

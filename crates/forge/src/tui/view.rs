@@ -413,6 +413,15 @@ mod tests {
     }
 
     #[test]
+    fn no_factory_yet_isnt_shown_as_a_lost_daemon() {
+        let mut app = App::default();
+        app.update(Msg::NoFactory);
+        let text = screen(&app, 80, 24);
+        let footer = text.lines().last().unwrap();
+        assert!(footer.ends_with("○ no factory yet"), "{footer}");
+    }
+
+    #[test]
     fn a_lost_daemon_is_shown_in_the_footer() {
         let mut app = app();
         app.update(Msg::Disconnected);

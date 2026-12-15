@@ -50,7 +50,18 @@ pub enum Connection {
     },
     /// forged went away; the runtime keeps trying.
     Lost,
+    /// forged answers, but no factory is registered yet; the runtime keeps
+    /// trying, so one made meanwhile opens here.
+    NoFactory,
+    /// forged answers, but won't serve a factory here, for this reason
+    /// (several are registered and none was named, or the one named isn't).
+    Refused(String),
 }
+
+/// What a first launch with no factory says, once.
+pub const WELCOME: &str = "Welcome to Forge. Its bots work in a factory: a folder that says \
+    who they are and what they may do, kept apart from your code. To make one, run `forge \
+    factory init ~/factories/<name>` in a terminal; it opens here.";
 
 /// Something the runtime should do for the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +129,10 @@ pub enum Msg {
         factory: String,
     },
     Disconnected,
+    /// forged answers, but no factory is registered.
+    NoFactory,
+    /// forged answers, but won't serve a factory here, and says why.
+    Refused(String),
     Event(EventRecord),
     Delta(RunDelta),
     History {
@@ -295,6 +310,11 @@ impl App {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
+            Msg::NoFactory => self.unserved(Connection::NoFactory, WELCOME),
+            Msg::Refused(why) => {
+                let text = format!("forge: {why}");
+                self.unserved(Connection::Refused(why), &text)
+            }
             Msg::Event(e) => {
                 let mut effects = board(self.board.heard(&e));
                 effects.extend(self.event(e));
@@ -380,6 +400,16 @@ impl App {
                 Vec::new()
             }
         }
+    }
+
+    /// forged answers but serves no factory here: say why once, not at
+    /// every retry.
+    fn unserved(&mut self, connection: Connection, why: &str) -> Vec<Effect> {
+        if self.connection != connection {
+            self.note(why);
+        }
+        self.connection = connection;
+        Vec::new()
     }
 
     /// forged answered: load everything that shows.

@@ -50,6 +50,13 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             let text = "forged is down; it's retrying, and `forge daemon start` starts it";
             paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
         }
+        (None, Connection::NoFactory) => {
+            let text = "no factory yet; `forge factory init ~/factories/<name>` makes one";
+            paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
+        }
+        (None, Connection::Refused(why)) => {
+            paint(frame, inside(body), &[Row::text(0, why, t.muted)]);
+        }
         (None, _) => paint(
             frame,
             inside(body),

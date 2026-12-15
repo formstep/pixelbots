@@ -21,7 +21,7 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, Check,
-    CommentInfo, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
+    CommentInfo, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
     GitSnapshotsParams, HistoryParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
     PostResult, ProjectInfo, RestoreResult, RunListParams, RunParams, RunSummary,
     ShellRecordParams, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
@@ -307,6 +307,8 @@ async fn stay_connected(
             Some(c) => Ok(c),
             None => launch::connect().await,
         };
+        // Whether forged is down, rather than up but serving no factory here.
+        let mut down = true;
         if let Ok(mut c) = connected {
             let mut notes = c.notifications();
             let since = session.last_seq.load(Ordering::Relaxed);
@@ -347,6 +349,13 @@ async fn stay_connected(
                         }
                     }
                 }
+                Err(forge::ClientError::Rpc(refused)) => {
+                    down = false;
+                    let status = c.call(method::DAEMON_STATUS, ()).await.ok();
+                    if !send(unserved(refused.message, status.as_ref())) {
+                        return;
+                    }
+                }
                 Err(e) => {
                     if !send(Msg::Note(format!("can't subscribe: {e}"))) {
                         return;
@@ -355,10 +364,19 @@ async fn stay_connected(
             }
         }
         *session.client.lock().expect("session lock poisoned") = None;
-        if !send(Msg::Disconnected) {
+        if down && !send(Msg::Disconnected) {
             return;
         }
         tokio::time::sleep(RETRY).await;
+    }
+}
+
+/// forged refused to serve a factory here, saying `why`: none is
+/// registered yet (its status lists none), or it can't tell which.
+fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
+    match status {
+        Some(s) if s.factories.is_empty() => Msg::NoFactory,
+        _ => Msg::Refused(why),
     }
 }
 
@@ -693,6 +711,30 @@ fn changed(run: &RunSummary) -> Msg {
 mod tests {
     use super::*;
     use forge_proto::GrantScope;
+
+    /// forged refusing to subscribe is no factory yet only when its status
+    /// lists none; else its reason is shown.
+    #[test]
+    fn a_refusal_with_no_factory_registered_is_a_first_launch() {
+        let status = |factories: serde_json::Value| -> DaemonStatus {
+            serde_json::from_value(serde_json::json!({ "version": "1", "protocol": 1,
+                "pid": 1, "started_at_ms": 0, "data_dir": "/d", "socket": "/s",
+                "factories": factories, "active_runs": 0 }))
+            .expect("a status")
+        };
+        let none = status(serde_json::json!([]));
+        assert!(matches!(
+            unserved("why".into(), Some(&none)),
+            Msg::NoFactory
+        ));
+        let one = status(
+            serde_json::json!([{ "id": "acme", "name": "acme", "path": "/f",
+            "state": "ok", "bots": 4, "channels": 1 }]),
+        );
+        for given in [Some(&one), None] {
+            assert!(matches!(unserved("why".into(), given), Msg::Refused(w) if w == "why"));
+        }
+    }
 
     #[test]
     fn an_answer_that_never_left_gives_its_card_back() {
