@@ -330,8 +330,9 @@ impl Agent {
         if let Some(end) = self.within_budget(held, Next::ToolCall).await? {
             return Ok(Some(end));
         }
+        let id = format!("call_{}", self.conversation.len() + 1);
         let call = ToolCall {
-            id: format!("call_{}", self.conversation.len() + 1),
+            id: id.clone(),
             name,
             arguments: match arguments {
                 Value::Null => "{}".into(),
@@ -343,8 +344,11 @@ impl Agent {
         };
         self.journal(ChatMessage::assistant_calling("", vec![call]))
             .await?;
-        let Some((key, call)) = self.next_unanswered() else {
-            return Err(StoreError::Corrupt("a journaled call went missing".into()));
+        // Every earlier call was settled before the session made this one.
+        let Some((key, call)) = self.next_unanswered().filter(|(_, c)| c.id == id) else {
+            return Err(StoreError::Corrupt(format!(
+                "the call just journaled ({id}) isn't the first without a result"
+            )));
         };
         let (text, ok) = loop {
             match self.settle(key.clone(), call.clone()).await? {
@@ -486,7 +490,7 @@ impl Agent {
                 api_key_source,
             } => {
                 if let Err(why) = claude::check_init(&tools, &servers, &api_key_source)
-                    .and_then(|()| claude::check_plugins(&plugins))
+                    .and_then(|()| claude::check_plugins(plugins.as_deref()))
                 {
                     return Ok(Some(End::Failed {
                         step: seen.turn,

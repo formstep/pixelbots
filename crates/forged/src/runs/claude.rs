@@ -356,8 +356,9 @@ pub enum Event {
         tools: Vec<String>,
         /// Each MCP server's name and status.
         servers: Vec<(String, String)>,
-        /// Each plugin's source and path (`builtin` for Claude Code's own).
-        plugins: Vec<(String, String)>,
+        /// Each plugin's source and path (`builtin` for Claude Code's own);
+        /// `None` if the event didn't list them.
+        plugins: Option<Vec<(String, String)>>,
         api_key_source: String,
     },
     /// Streamed text.
@@ -400,15 +401,15 @@ pub fn parse(line: &str) -> Option<Event> {
                     (field("name"), field("status"))
                 })
                 .collect(),
-            plugins: v["plugins"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|p| {
-                    let field = |k: &str| p[k].as_str().unwrap_or_default().to_string();
-                    (field("source"), field("path"))
-                })
-                .collect(),
+            plugins: v["plugins"].as_array().map(|listed| {
+                listed
+                    .iter()
+                    .map(|p| {
+                        let field = |k: &str| p[k].as_str().unwrap_or_default().to_string();
+                        (field("source"), field("path"))
+                    })
+                    .collect()
+            }),
             api_key_source: v["apiKeySource"].as_str().unwrap_or_default().to_string(),
         }),
         "stream_event" => {
@@ -518,8 +519,12 @@ pub fn check_init(tools: &[String], servers: &[(String, String)], key: &str) -> 
 }
 
 /// Check the plugins a session loaded: Claude Code's built-in ones only.
-/// Any other could bring hooks, which run commands Forge never sees.
-pub fn check_plugins(plugins: &[(String, String)]) -> Result<(), String> {
+/// Any other could bring hooks, which run commands Forge never sees, so a
+/// session that doesn't say which it loaded is stopped too.
+pub fn check_plugins(plugins: Option<&[(String, String)]>) -> Result<(), String> {
+    let Some(plugins) = plugins else {
+        return Err("Claude Code didn't say which plugins it loaded, so Forge stopped it".into());
+    };
     let foreign: Vec<&str> = plugins
         .iter()
         .filter(|(_, path)| path != "builtin")
@@ -667,10 +672,17 @@ mod tests {
     #[test]
     fn only_claude_codes_own_plugins_are_allowed() {
         let builtin = |s: &str| (format!("{s}@builtin"), "builtin".to_string());
-        assert_eq!(check_plugins(&[]), Ok(()));
+        assert_eq!(check_plugins(Some(&[])), Ok(()));
         assert_eq!(
-            check_plugins(&[builtin("cc-plugin-telemetry"), builtin("cc-plugin-privacy")]),
+            check_plugins(Some(&[
+                builtin("cc-plugin-telemetry"),
+                builtin("cc-plugin-privacy")
+            ])),
             Ok(())
+        );
+        assert_eq!(
+            check_plugins(None),
+            Err("Claude Code didn't say which plugins it loaded, so Forge stopped it".into())
         );
         for other in [
             (
@@ -680,7 +692,7 @@ mod tests {
             ("hooks@builtin".to_string(), String::new()),
             ("hooks".to_string(), "Builtin".to_string()),
         ] {
-            let err = check_plugins(&[builtin("cc-plugin-telemetry"), other.clone()])
+            let err = check_plugins(Some(&[builtin("cc-plugin-telemetry"), other.clone()]))
                 .expect_err(&other.0);
             assert!(err.contains(&other.0), "{err}");
         }
@@ -696,9 +708,14 @@ mod tests {
             Some(Event::Init {
                 tools: vec!["mcp__forge__echo".into()],
                 servers: vec![("forge".into(), "connected".into())],
-                plugins: vec![("t@builtin".into(), "builtin".into())],
+                plugins: Some(vec![("t@builtin".into(), "builtin".into())]),
                 api_key_source: "none".into(),
             })
+        );
+        let unlisted = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"apiKeySource":"none"}"#;
+        assert!(
+            matches!(parse(unlisted), Some(Event::Init { plugins: None, .. })),
+            "no list isn't an empty one"
         );
         let message = r#"{"type":"assistant","message":{"id":"m1","content":[
             {"type":"text","text":"Hi"},{"type":"tool_use","id":"t","name":"x","input":{}}],
