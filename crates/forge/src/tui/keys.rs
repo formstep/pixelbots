@@ -15,6 +15,16 @@ use std::borrow::Cow;
 
 impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let effects = self.handle(key);
+        // A pick lasts while the palette shows; opened again, it starts at
+        // the top.
+        if self.palette().is_none() {
+            self.picked = None;
+        }
+        effects
+    }
+
+    fn handle(&mut self, key: KeyEvent) -> Vec<Effect> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         // Keys that work everywhere.
         match key.code {
@@ -59,17 +69,13 @@ impl App {
             }
             KeyCode::Esc => self.focus = Focus::Browsing,
             KeyCode::Enter => return self.submit(),
-            KeyCode::Backspace => {
-                self.composer.pop();
-                self.palette = 0;
-            }
+            KeyCode::Backspace => self.composer.pop(),
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.composer.clear();
             }
             KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.composer.push(c);
-                self.palette = 0;
             }
             _ => {}
         }

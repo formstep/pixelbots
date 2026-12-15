@@ -14,7 +14,8 @@ pub struct Palette {
     pub word: String,
     /// The commands it starts, in the palette's order.
     pub shown: Vec<&'static Command>,
-    /// The one Enter runs, an index into `shown`.
+    /// The one Enter runs, an index into `shown`: the one you picked while
+    /// it shows, else the first.
     pub selected: usize,
 }
 
@@ -25,7 +26,10 @@ impl App {
         let typed = self.command_typed()?;
         let word = typed.split_whitespace().next().unwrap_or_default();
         let shown = commands::matching(word);
-        let selected = self.palette.min(shown.len().saturating_sub(1));
+        let selected = shown
+            .iter()
+            .position(|c| Some(c.name) == self.picked)
+            .unwrap_or(0);
         Some(Palette {
             word: word.to_string(),
             shown,
@@ -48,16 +52,12 @@ impl App {
     /// composer (letters, backspace).
     pub(super) fn palette_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
         let palette = self.palette()?;
+        let pick = |at: usize| palette.shown.get(at).map(|c| c.name);
         match key.code {
-            KeyCode::Up => self.palette = palette.selected.saturating_sub(1),
-            KeyCode::Down => {
-                self.palette = (palette.selected + 1).min(palette.shown.len().saturating_sub(1));
-            }
+            KeyCode::Up => self.picked = pick(palette.selected.saturating_sub(1)),
+            KeyCode::Down => self.picked = pick(palette.selected + 1).or(self.picked),
             KeyCode::Tab => self.fill_in(&palette),
-            KeyCode::Esc => {
-                self.composer.clear();
-                self.palette = 0;
-            }
+            KeyCode::Esc => self.composer.clear(),
             KeyCode::Enter => return Some(self.run_selected(&palette)),
             _ => return None,
         }
@@ -72,7 +72,6 @@ impl App {
         };
         let rest = self.typed_args().to_string();
         self.composer = Composer::Draft(format!("/{} {rest}", command.name));
-        self.palette = 0;
     }
 
     /// Enter: run the selected command with what you typed after it; one
@@ -80,7 +79,6 @@ impl App {
     fn run_selected(&mut self, palette: &Palette) -> Vec<Effect> {
         let Some(command) = palette.shown.get(palette.selected) else {
             let typed = self.composer.take();
-            self.palette = 0;
             let typed = typed.trim_start().trim_start_matches('/').to_string();
             return commands::run(self, &typed);
         };
@@ -94,7 +92,6 @@ impl App {
             return Vec::new();
         }
         self.composer.take();
-        self.palette = 0;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         command.run(self, &args)
     }
@@ -111,7 +108,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{App, Effect, Focus, Request, Screen};
-    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
 
     fn names(app: &App) -> Vec<&'static str> {
@@ -163,6 +160,43 @@ mod tests {
         type_text(&mut app, "/ru");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.screen, Screen::Runs, "a word it starts is enough");
+    }
+
+    #[test]
+    fn a_pick_lasts_only_while_the_palette_shows() {
+        let mut app = with_bots();
+        type_text(&mut app, "/");
+        for _ in 0..crate::tui::commands::COMMANDS.len() {
+            press(&mut app, KeyCode::Down);
+        }
+        let last = app.palette().unwrap();
+        assert_eq!(
+            last.shown[last.selected].name, "quit",
+            "down stops at the end"
+        );
+        ctrl(&mut app, 'u');
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('/'));
+        assert_eq!(
+            app.palette().unwrap().selected,
+            0,
+            "opened again at the top"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::LoadRuns)]
+        );
+
+        app.screen = Screen::Chat;
+        type_text(&mut app, "/");
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        type_text(&mut app, "r");
+        let narrowed = app.palette().unwrap();
+        assert_eq!(
+            narrowed.shown[narrowed.selected].name, "resume",
+            "a pick still shown stays picked as you type"
+        );
     }
 
     #[test]

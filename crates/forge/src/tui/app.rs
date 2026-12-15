@@ -273,8 +273,9 @@ pub struct App {
     pub shown: Option<(u64, Instant)>,
     /// The Board screen.
     pub board: Board,
-    /// The command the palette has picked, while it shows.
-    pub palette: usize,
+    /// The command you picked in the palette with ↑/↓, while it shows;
+    /// none, the first it shows.
+    pub picked: Option<&'static str>,
 }
 
 impl Default for App {
@@ -307,7 +308,7 @@ impl Default for App {
             answering: HashSet::new(),
             shown: None,
             board: Board::default(),
-            palette: 0,
+            picked: None,
         }
     }
 }
