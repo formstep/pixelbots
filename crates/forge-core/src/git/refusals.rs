@@ -119,14 +119,32 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
                 .filter(|o| o.spec.long == "refmap")
                 .filter_map(|o| o.value);
             // The first word is the repository; refspecs follow it.
-            let specs = args.words.iter().skip(1).copied();
+            let specs = refspecs(args.words.get(1..).unwrap_or_default());
             refmaps
+                .map(String::from)
                 .chain(specs)
                 .find(|spec| writes_local_refs(spec))
                 .map(|spec| format!("{sub} --prune {spec}"))
         }
         _ => None,
     }
+}
+
+/// A fetch's refspecs as git reads them: `tag <name>` is short for
+/// `refs/tags/<name>:refs/tags/<name>`.
+fn refspecs(words: &[&str]) -> Vec<String> {
+    let mut specs = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match (*word, words.as_slice().first()) {
+            ("tag", Some(name)) => {
+                specs.push(format!("refs/tags/{name}:refs/tags/{name}"));
+                words.next();
+            }
+            _ => specs.push((*word).to_string()),
+        }
+    }
+    specs
 }
 
 /// Whether a fetch refspec writes anywhere but remote-tracking refs: a
@@ -331,6 +349,12 @@ mod tests {
             "git pull --prune origin topic:topic",
             "git fetch --prune-tags origin",
             "git fetch -P origin",
+            // `tag <name>` is the refspec `refs/tags/<name>:refs/tags/<name>`.
+            "git fetch --prune origin tag v*",
+            "git fetch -p origin tag v1",
+            "git pull --prune origin tag v*",
+            "git fetch --prune origin main tag v*",
+            "git fetch --prune origin tag v* main",
             // Commits only a reflog reaches go with the next `gc`.
             "git reflog expire --expire=now --all",
             "git reflog expire --expire-unreachable=now refs/heads/main",
@@ -350,6 +374,8 @@ mod tests {
             "git fetch --prune origin main",
             "git fetch --prune origin +refs/heads/*:refs/remotes/origin/*",
             "git fetch origin main:main",
+            "git fetch origin tag v1",
+            "git fetch --prune origin main tag",
             "git worktree remove wt",
             "git worktree add -f wt topic",
             "git clean -fd",

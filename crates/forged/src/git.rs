@@ -4,8 +4,9 @@
 //!
 //! The settings go through git's environment (`GIT_CONFIG_COUNT`), which
 //! beats every config file: no fsmonitor, no hooks unless the bot has
-//! `hooks = "always"`, no credential helpers, no external diff, and the
-//! diff, filter and merge drivers the repo's config names made harmless.
+//! `hooks = "always"`, no credential helpers, no external diff, no pruning
+//! a fetch isn't asked for, and the diff, filter and merge drivers the
+//! repo's config names made harmless.
 //! A snapshot is a commit of the whole worktree, untracked files included,
 //! whose parents are `HEAD` and any ref the command could lose; it lives
 //! under `refs/forge/snapshots/`, which bots can't change.
@@ -32,7 +33,10 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// git's. The programs a config can name run as git's own, so they are
 /// pinned to the usual ones, and nothing is signed. A repository named by
 /// its path is refused: git starts the other end's git without these
-/// settings, under that repository's own config and hooks.
+/// settings, under that repository's own config and hooks. A fetch prunes
+/// only when told to (`--prune`, checked by `forge_core::git`): pruning
+/// turned on in a config can delete local branches and tags, which no
+/// snapshot saves.
 const FORCED: &[(&str, &str)] = &[
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -48,11 +52,15 @@ const FORCED: &[(&str, &str)] = &[
     ("gpg.ssh.program", "ssh-keygen"),
     ("gpg.x509.program", "gpgsm"),
     ("protocol.file.allow", "never"),
+    ("fetch.prune", "false"),
+    ("fetch.pruneTags", "false"),
 ];
 
-/// The config keys that name a program for a diff, filter or merge driver,
-/// or for the other end of a fetch or push.
-const DRIVERS: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack))$";
+/// The config keys, named for a driver or a remote, that Forge makes
+/// harmless when a config sets them: the programs of a diff, filter or
+/// merge driver or of the other end of a fetch or push, and a remote's
+/// pruning. git lists a key with its last part in lowercase.
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags))$";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -69,7 +77,7 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     if hooks == Hooks::Off {
         config.push(("core.hooksPath".into(), "/dev/null".into()));
     }
-    for key in drivers(cwd, &out).await {
+    for key in armed(cwd, &out).await {
         config.extend(disarm(&key));
     }
     out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
@@ -88,12 +96,13 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     out
 }
 
-/// The driver keys set in the config git would read in `cwd`.
-async fn drivers(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
+/// The keys [`DISARMED`] covers that are set in the config git would read
+/// in `cwd`.
+async fn armed(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
     let listed = git(
         cwd,
         env,
-        &["config", "--null", "--name-only", "--get-regexp", DRIVERS],
+        &["config", "--null", "--name-only", "--get-regexp", DISARMED],
     )
     .await
     .unwrap_or_default();
@@ -104,9 +113,9 @@ async fn drivers(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// What makes one driver harmless: filters and external diffs do nothing,
-/// a textconv shows the file as it is, a merge driver always conflicts, and
-/// a remote's other end is git's own.
+/// What makes one key harmless: filters and external diffs do nothing, a
+/// textconv shows the file as it is, a merge driver always conflicts, a
+/// remote's other end is git's own, and a remote prunes only when told to.
 fn disarm(key: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
@@ -117,7 +126,8 @@ fn disarm(key: &str) -> Vec<(String, String)> {
             (format!("{driver}.required"), "false".into()),
         ],
         "textconv" => vec![(key.to_string(), "cat".into())],
-        "driver" => vec![(key.to_string(), "false".into())],
+        // The program `false` for a merge driver; no for pruning.
+        "driver" | "prune" | "prunetags" => vec![(key.to_string(), "false".into())],
         "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
         "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
         _ => vec![(key.to_string(), String::new())],
@@ -499,6 +509,30 @@ mod tests {
             value(&env, "remote.origin.uploadpack"),
             Some("git-upload-pack")
         );
+    }
+
+    #[tokio::test]
+    async fn a_fetch_prunes_only_when_told_to() {
+        let repo = tempfile::tempdir().unwrap();
+        run_git(repo.path(), &["init", "-q"]);
+        for (key, value) in [
+            ("remote.origin.prune", "true"),
+            ("remote.origin.pruneTags", "true"),
+            ("remote.my.fork.prune", "true"),
+        ] {
+            run_git(repo.path(), &["config", key, value]);
+        }
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(repo.path(), &env, Hooks::Off).await;
+        for key in [
+            "fetch.prune",
+            "fetch.pruneTags",
+            "remote.origin.prune",
+            "remote.origin.prunetags",
+            "remote.my.fork.prune",
+        ] {
+            assert_eq!(value(&env, key), Some("false"), "{key}");
+        }
     }
 
     fn run_git(dir: &Path, args: &[&str]) {

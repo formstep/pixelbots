@@ -10,8 +10,12 @@ use forge_proto::{
     GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, RunStatus, SnapshotInfo, code,
     method,
 };
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::OwnedFd;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const GIT_OPEN: &str = r#"[permissions]
 git = { read = "always", write = "always", push = "always", hooks = "never" }"#;
@@ -617,4 +621,146 @@ async fn a_remote_or_a_ref_can_share_a_pipeline() {
         head,
         "nothing committed"
     );
+}
+
+/// A git server on this Mac for the repositories in a folder: `git daemon
+/// --inetd` serves each connection, so no port is let go of and waited
+/// for. Dropped, it stops.
+struct GitServer {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    accepting: Option<std::thread::JoinHandle<()>>,
+}
+
+impl GitServer {
+    fn start(base: &Path) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("its address").port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let base = base.to_path_buf();
+        let accepting = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if stopping.load(Ordering::SeqCst) {
+                    return;
+                }
+                let Ok(stream) = stream else { continue };
+                let Ok(input) = stream.try_clone() else {
+                    continue;
+                };
+                // A connection it fails to serve fails the fetch, which
+                // the test sees.
+                let _ = Command::new("git")
+                    .args(["daemon", "--inetd", "--export-all"])
+                    .arg(format!("--base-path={}", base.display()))
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .stdin(Stdio::from(OwnedFd::from(input)))
+                    .stdout(Stdio::from(OwnedFd::from(stream)))
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        });
+        Self {
+            port,
+            stop,
+            accepting: Some(accepting),
+        }
+    }
+
+    fn url(&self, repo: &str) -> String {
+        format!("git://127.0.0.1:{}/{repo}", self.port)
+    }
+}
+
+impl Drop for GitServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // One more connection wakes the thread to see `stop`.
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        if let Some(accepting) = self.accepting.take() {
+            let _ = accepting.join();
+        }
+    }
+}
+
+/// Pruning deletes local branches and tags, reflogs and all, which no
+/// snapshot saves: a fetch prunes only remote-tracking branches, and only
+/// when told to, whatever your git config says.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_never_prunes_local_branches_or_tags() {
+    let d = Daemon::start_with(
+        [
+            // `tag <pattern>` is `refs/tags/<pattern>:refs/tags/<pattern>`.
+            command("git fetch --prune origin tag 'v*'"),
+            // `remote.origin.prune` and `fetch.prune` in your config.
+            command("git fetch origin 'refs/heads/nomatch*:refs/heads/*'"),
+            command("git fetch upstream 'refs/heads/nomatch*:refs/heads/*'"),
+            // `remote.origin.pruneTags` and `fetch.pruneTags`.
+            command("git fetch --prune origin"),
+            command("git fetch --prune upstream"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let repos = tempfile::tempdir().unwrap();
+    let server = GitServer::start(repos.path());
+    let bare = repos.path().join("r.git");
+    git(
+        repos.path(),
+        &["init", "-q", "--bare", "-b", "main", "r.git"],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(
+        dir.path(),
+        &["push", "-q", &bare.display().to_string(), "main"],
+    );
+    for remote in ["origin", "upstream"] {
+        git(dir.path(), &["remote", "add", remote, &server.url("r.git")]);
+    }
+    git(dir.path(), &["config", "remote.origin.prune", "true"]);
+    git(dir.path(), &["config", "remote.origin.pruneTags", "true"]);
+    forge_testkit::write(
+        d.home.path(),
+        ".gitconfig",
+        "[fetch]\n\tprune = true\n\tpruneTags = true\n",
+    );
+    git(dir.path(), &["switch", "-qc", "topic"]);
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "unmerged"],
+    );
+    git(dir.path(), &["switch", "-q", "main"]);
+    git(dir.path(), &["tag", "v1.0-local", "topic"]);
+    git(dir.path(), &["tag", "-a", "-m", "release", "v2.0-local"]);
+    let root = d.link(dir.path()).await;
+    let refs = || {
+        git(
+            &root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads",
+                "refs/tags",
+            ],
+        )
+    };
+    let before = refs();
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer sync", "completed").await;
+    drop(server);
+    let results = last_results(&d);
+    assert_eq!(refs(), before, "{results:#?}");
+    assert_eq!(
+        results[0],
+        "`git fetch --prune refs/tags/v*:refs/tags/v*` is refused: it deletes what Forge's \
+         snapshot can't save (ignored files like `.env`, nested repositories, another \
+         worktree, local branches or tags with their history, reflog entries); do it by name \
+         instead, or leave it; nothing was run."
+    );
+    for result in &results[1..5] {
+        assert!(result.ends_with("[exit code 0]"), "{result}");
+    }
 }
