@@ -72,6 +72,7 @@ mod tests {
             id: "c1".into(),
             name: "read_file".into(),
             arguments: r#"{"path":"a"}"#.into(),
+            message: Some("msg_1".into()),
         }];
         for m in [
             ChatMessage::system("s"),

@@ -60,7 +60,7 @@ cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one 
 `FORGE_CLAUDE` makes its bots run in the fake `claude`. Always set all three when developing,
 never touch the real Forge data, login item or Keychain entries, and don't run bots in the real
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
-the real Claude Code are opt-in: `FORGE_LIVE_CLAUDE=1`.
+the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
 
 ## Conventions
 

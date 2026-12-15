@@ -123,7 +123,7 @@ pub fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
 }
 
 /// The MCP config: Forge's server alone, with the session's token in its
-/// environment.
+/// environment, and no time limit on its calls: an ask waits for you.
 pub fn mcp_config(bridge: &Path, socket: &Path, token: &str) -> Value {
     json!({
         "mcpServers": {
@@ -134,14 +134,18 @@ pub fn mcp_config(bridge: &Path, socket: &Path, token: &str) -> Value {
                 "env": {
                     bridge::SOCKET_VAR: socket,
                     bridge::TOKEN_VAR: token,
-                    // An ask waits for you; Forge, not Claude Code, times calls out.
-                    "MCP_TOOL_TIMEOUT": "2147483647",
                 },
-                "timeout": 2_147_483_647_u64,
+                // Claude Code's longest; it lifts both its call and its
+                // idle time limits for the server.
+                "timeout": HELD_FOR,
             }
         }
     })
 }
+
+/// How long Claude Code waits for a Forge tool call, in milliseconds: as
+/// long as it can.
+const HELD_FOR: u64 = 2_147_483_647;
 
 /// `claude` on your `PATH`, from your login environment.
 pub fn find_claude(login: &BTreeMap<String, String>) -> Option<PathBuf> {
@@ -240,7 +244,11 @@ impl Session {
         .to_string()
             + "\n";
         stdin.write_all(line.as_bytes()).await?;
-        // One message per session: closing stdin lets it end after it.
+        // One message per session: closing stdin lets it end after it. It
+        // also keeps a held call in the foreground: Claude Code moves a long
+        // MCP call to the background only while its input is open (or with
+        // `CLAUDE_AUTO_BACKGROUND_TASKS`, which `env` removes), and a call
+        // in the background would let the model go on without its result.
         drop(stdin);
         let stdout = child
             .stdout
@@ -348,6 +356,8 @@ pub enum Event {
         tools: Vec<String>,
         /// Each MCP server's name and status.
         servers: Vec<(String, String)>,
+        /// Each plugin's source and path (`builtin` for Claude Code's own).
+        plugins: Vec<(String, String)>,
         api_key_source: String,
     },
     /// Streamed text.
@@ -388,6 +398,15 @@ pub fn parse(line: &str) -> Option<Event> {
                 .map(|s| {
                     let field = |k: &str| s[k].as_str().unwrap_or_default().to_string();
                     (field("name"), field("status"))
+                })
+                .collect(),
+            plugins: v["plugins"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    let field = |k: &str| p[k].as_str().unwrap_or_default().to_string();
+                    (field("source"), field("path"))
                 })
                 .collect(),
             api_key_source: v["apiKeySource"].as_str().unwrap_or_default().to_string(),
@@ -498,6 +517,24 @@ pub fn check_init(tools: &[String], servers: &[(String, String)], key: &str) -> 
     Ok(())
 }
 
+/// Check the plugins a session loaded: Claude Code's built-in ones only.
+/// Any other could bring hooks, which run commands Forge never sees.
+pub fn check_plugins(plugins: &[(String, String)]) -> Result<(), String> {
+    let foreign: Vec<&str> = plugins
+        .iter()
+        .filter(|(_, path)| path != "builtin")
+        .map(|(source, _)| source.as_str())
+        .collect();
+    if foreign.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "Claude Code loaded plugins that aren't built in ({}), so Forge stopped it: their hooks \
+         could run commands Forge doesn't see",
+        foreign.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +607,8 @@ mod tests {
             ("CLAUDE_CODE_USE_BEDROCK", "1"),
             ("CLAUDECODE", "1"),
             ("Claude_Config_Dir", "/x"),
+            // It would move a held call to the background.
+            ("CLAUDE_AUTO_BACKGROUND_TASKS", "1"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -588,6 +627,8 @@ mod tests {
         assert_eq!(forge["args"], json!(["mcp"]));
         assert_eq!(forge["env"]["FORGE_SESSION_TOKEN"], "t0k");
         assert_eq!(forge["env"]["FORGE_SOCKET"], "/s.sock");
+        // A held call isn't timed out while you decide.
+        assert_eq!(forge["timeout"], json!(2_147_483_647_u64));
     }
 
     #[test]
@@ -624,14 +665,38 @@ mod tests {
     }
 
     #[test]
+    fn only_claude_codes_own_plugins_are_allowed() {
+        let builtin = |s: &str| (format!("{s}@builtin"), "builtin".to_string());
+        assert_eq!(check_plugins(&[]), Ok(()));
+        assert_eq!(
+            check_plugins(&[builtin("cc-plugin-telemetry"), builtin("cc-plugin-privacy")]),
+            Ok(())
+        );
+        for other in [
+            (
+                "hooks@market".to_string(),
+                "/Users/x/.claude/plugins/hooks".to_string(),
+            ),
+            ("hooks@builtin".to_string(), String::new()),
+            ("hooks".to_string(), "Builtin".to_string()),
+        ] {
+            let err = check_plugins(&[builtin("cc-plugin-telemetry"), other.clone()])
+                .expect_err(&other.0);
+            assert!(err.contains(&other.0), "{err}");
+        }
+    }
+
+    #[test]
     fn reads_what_claude_code_reports() {
         let init = r#"{"type":"system","subtype":"init","tools":["mcp__forge__echo"],
-            "mcp_servers":[{"name":"forge","status":"connected"}],"apiKeySource":"none"}"#;
+            "mcp_servers":[{"name":"forge","status":"connected"}],"apiKeySource":"none",
+            "plugins":[{"name":"t","path":"builtin","source":"t@builtin"}]}"#;
         assert_eq!(
             parse(&init.replace('\n', "")),
             Some(Event::Init {
                 tools: vec!["mcp__forge__echo".into()],
                 servers: vec![("forge".into(), "connected".into())],
+                plugins: vec![("t@builtin".into(), "builtin".into())],
                 api_key_source: "none".into(),
             })
         );

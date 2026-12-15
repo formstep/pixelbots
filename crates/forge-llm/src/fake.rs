@@ -46,6 +46,7 @@ impl FakeTurn {
                     id: format!("call_{}_{n}", next_call_id()),
                     name: (*name).to_string(),
                     arguments: args.to_string(),
+                    message: None,
                 })
                 .collect(),
         }
@@ -289,6 +290,7 @@ mod tests {
             id: "c1".into(),
             name: "read_file".into(),
             arguments: "{}".into(),
+            message: None,
         };
         let mut unanswered = req();
         unanswered

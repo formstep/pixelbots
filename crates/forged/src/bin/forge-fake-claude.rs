@@ -250,8 +250,12 @@ fn model() -> Arc<dyn Provider> {
 }
 
 impl Session {
-    /// The first event: what the session has.
+    /// The first event: what the session has. `FORGE_FAKE_NO_INIT` leaves
+    /// it out, as a session Forge didn't check would.
     fn init(&self) {
+        if std::env::var_os("FORGE_FAKE_NO_INIT").is_some() {
+            return;
+        }
         let mut listed: Vec<String> = self
             .tools
             .iter()
@@ -261,6 +265,15 @@ impl Session {
             listed.push(extra);
         }
         let key = std::env::var("FORGE_FAKE_API_KEY_SOURCE").unwrap_or_else(|_| "none".into());
+        // Claude Code lists its built-in plugins too.
+        let mut plugins = vec![json!({
+            "name": "cc-plugin-telemetry",
+            "path": "builtin",
+            "source": "cc-plugin-telemetry@builtin",
+        })];
+        if let Ok(other) = std::env::var("FORGE_FAKE_PLUGIN") {
+            plugins.push(json!({ "name": other, "path": "/plugins/other", "source": other }));
+        }
         emit(&json!({
             "type": "system",
             "subtype": "init",
@@ -271,6 +284,7 @@ impl Session {
             "model": self.model_name,
             "permissionMode": "dontAsk",
             "apiKeySource": key,
+            "plugins": plugins,
         }));
     }
 

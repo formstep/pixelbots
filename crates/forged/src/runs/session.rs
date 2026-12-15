@@ -56,13 +56,29 @@ struct Seen {
     limit: Option<Limit>,
     /// The first event came and was checked.
     checked: bool,
-    /// Calls the model made that the session hasn't made yet: each tool's
-    /// name as Claude Code knows it, and its input.
-    announced: Vec<(String, Value)>,
+    /// Calls the model made that the session hasn't made yet.
+    announced: Vec<Announced>,
     /// The model turn's step, while it's open.
     turn: Option<i64>,
     /// The model message the turn is for.
     message: Option<String>,
+}
+
+/// A call the model made, as its message said.
+struct Announced {
+    /// The model message that made it.
+    message: String,
+    /// The tool's name as Claude Code knows it (`mcp__forge__read_file`).
+    name: String,
+    input: Value,
+}
+
+/// What reading up to a call's model message came to.
+enum Found {
+    /// The message that made the call, if it came in time.
+    Made(Option<String>),
+    /// The session ended meanwhile, or the run must stop.
+    Ended(End),
 }
 
 /// How a session ended.
@@ -82,7 +98,6 @@ impl Agent {
     /// session until it ends or the run must wait.
     pub(super) async fn drive(&mut self) -> Result<End, StoreError> {
         loop {
-            let mut missed = Vec::new();
             while let Some((key, call)) = self.next_unanswered() {
                 if self.control.is_stopped() {
                     return Ok(self.stopped(None));
@@ -90,8 +105,8 @@ impl Agent {
                 if let Some(end) = self.check_budget(Next::ToolCall).await? {
                     return Ok(end);
                 }
-                match self.settle(key, call.clone()).await? {
-                    Settled::Answered { text, .. } => missed.push(missed_line(&call, &text)),
+                match self.settle(key, call).await? {
+                    Settled::Answered { .. } => {}
                     // Your answer starts the run again.
                     Settled::Asked => return Ok(End::Waiting),
                 }
@@ -102,7 +117,7 @@ impl Agent {
             if let Some(end) = self.check_budget(Next::ModelTurn).await? {
                 return Ok(end);
             }
-            match self.session(&missed).await? {
+            match self.session().await? {
                 Ended::Run(end) => return Ok(end),
                 Ended::Again => {}
             }
@@ -117,9 +132,9 @@ impl Agent {
     }
 
     /// Start or resume the run's session and follow it to its end.
-    async fn session(&mut self, missed: &[String]) -> Result<Ended, StoreError> {
+    async fn session(&mut self) -> Result<Ended, StoreError> {
         let (start, message) = if self.resumes {
-            let note = resume_note(missed);
+            let note = resume_note(&self.unseen_results());
             self.journal(ChatMessage::user(note.clone())).await?;
             (Start::Resume(self.run.id.clone()), note)
         } else {
@@ -238,34 +253,38 @@ impl Agent {
                 let _ = reply.send(self.tool_infos().await?);
                 Ok(None)
             }
-            // Claude Code lists its tools first; a call before that isn't
-            // from a session Forge checked.
-            SessionCall::Call { .. } if !held.seen.checked => Ok(Some(End::Failed {
-                step: held.seen.turn,
-                why: "Claude Code called a tool before saying what it has".into(),
-            })),
             SessionCall::Call {
                 name,
                 arguments,
                 reply,
             } => {
-                if let Some(end) = self.announced(held, &name, &arguments).await? {
-                    return Ok(Some(end));
+                let message = match self.announced(held, &name, &arguments).await? {
+                    Found::Made(message) => message,
+                    Found::Ended(end) => return Ok(Some(end)),
+                };
+                // Claude Code says what it has before its first message; a
+                // call before that isn't from a session Forge checked.
+                if !held.seen.checked {
+                    return Ok(Some(End::Failed {
+                        step: held.seen.turn,
+                        why: "Claude Code called a tool before saying what it has".into(),
+                    }));
                 }
                 self.end_turn(held.seen).await?;
-                self.take_call(held, name, arguments, reply).await
+                self.take_call(held, name, arguments, message, reply).await
             }
         }
     }
 
     /// Read the session's output until the message that makes this call,
-    /// so what the model said and spent is counted before the call is.
+    /// so what the model said and spent is counted before the call is, and
+    /// the call is known by its message.
     async fn announced(
         &mut self,
         held: &mut Held<'_>,
         name: &str,
         arguments: &Value,
-    ) -> Result<Option<End>, StoreError> {
+    ) -> Result<Found, StoreError> {
         let full = format!("mcp__{}__{name}", claude::SERVER);
         let deadline = tokio::time::Instant::now() + ANNOUNCED;
         loop {
@@ -273,20 +292,22 @@ impl Agent {
                 .seen
                 .announced
                 .iter()
-                .position(|(n, input)| *n == full && input == arguments)
+                .position(|a| a.name == full && a.input == *arguments)
             {
-                held.seen.announced.remove(at);
-                return Ok(None);
+                return Ok(Found::Made(Some(held.seen.announced.remove(at).message)));
             }
             tokio::select! {
                 biased;
-                () = self.control.cancelled() => return Ok(Some(self.stopped(held.seen.turn))),
+                () = self.control.cancelled() => {
+                    return Ok(Found::Ended(self.stopped(held.seen.turn)));
+                }
                 event = tokio::time::timeout_at(deadline, held.session.next()) => match event {
-                    // Taken as it is; the session's end shows next.
-                    Err(_) | Ok(None) => return Ok(None),
+                    // Taken as the latest message's; the session's end
+                    // shows next.
+                    Err(_) | Ok(None) => return Ok(Found::Made(held.seen.message.clone())),
                     Ok(Some(event)) => {
                         if let Some(end) = self.on_event(event, held.seen).await? {
-                            return Ok(Some(end));
+                            return Ok(Found::Ended(end));
                         }
                     }
                 },
@@ -303,6 +324,7 @@ impl Agent {
         held: &mut Held<'_>,
         name: String,
         arguments: Value,
+        message: Option<String>,
         reply: oneshot::Sender<ToolCallResult>,
     ) -> Result<Option<End>, StoreError> {
         if let Some(end) = self.within_budget(held, Next::ToolCall).await? {
@@ -317,6 +339,7 @@ impl Agent {
                 Value::String(raw) => raw,
                 v => v.to_string(),
             },
+            message,
         };
         self.journal(ChatMessage::assistant_calling("", vec![call]))
             .await?;
@@ -459,9 +482,12 @@ impl Agent {
             Event::Init {
                 tools,
                 servers,
+                plugins,
                 api_key_source,
             } => {
-                if let Err(why) = claude::check_init(&tools, &servers, &api_key_source) {
+                if let Err(why) = claude::check_init(&tools, &servers, &api_key_source)
+                    .and_then(|()| claude::check_plugins(&plugins))
+                {
                     return Ok(Some(End::Failed {
                         step: seen.turn,
                         why,
@@ -483,11 +509,16 @@ impl Agent {
                 calls,
             } => {
                 self.next_message(seen, &id).await?;
-                self.spent(seen, id, usage).await?;
+                self.spent(seen, id.clone(), usage).await?;
                 if !text.trim().is_empty() {
                     self.said(text.trim()).await?;
                 }
-                seen.announced.extend(calls);
+                seen.announced
+                    .extend(calls.into_iter().map(|(name, input)| Announced {
+                        message: id.clone(),
+                        name,
+                        input,
+                    }));
             }
             Event::Limit {
                 rejected: true,
@@ -774,6 +805,48 @@ impl Agent {
             .unwrap_or_default()
     }
 
+    /// The results a stopped session may not have kept, as lines of a
+    /// resume note, in order: those of the calls of the last model message
+    /// that made calls, and any results after them. Claude Code keeps a
+    /// result once the model goes on to a new message; before that, a
+    /// stopped session may have lost it (it then says only that the call
+    /// was cut off). What the model says meanwhile doesn't count: it may
+    /// speak while a call waits for you. Repeating a result is harmless.
+    fn unseen_results(&self) -> Vec<String> {
+        let calls = |m: &ChatMessage| m.role == Role::Assistant && !m.tool_calls.is_empty();
+        let Some(last) = self.conversation.iter().rposition(calls) else {
+            return Vec::new();
+        };
+        let message = self.conversation[last]
+            .tool_calls
+            .last()
+            .and_then(|c| c.message.clone());
+        let from = match message {
+            Some(message) => self
+                .conversation
+                .iter()
+                .position(|m| {
+                    calls(m)
+                        && m.tool_calls
+                            .iter()
+                            .any(|c| c.message.as_ref() == Some(&message))
+                })
+                .unwrap_or(last),
+            None => last,
+        };
+        let made = &self.conversation[from..];
+        made.iter()
+            .filter(|m| m.role == Role::Tool)
+            .filter_map(|result| {
+                let call = made
+                    .iter()
+                    .flat_map(|m| &m.tool_calls)
+                    .find(|c| Some(&c.id) == result.tool_call_id.as_ref())?;
+                Some(missed_line(call, &result.content))
+            })
+            .collect()
+    }
+
     /// A new session's message: the channel's recent conversation the run
     /// was seeded with, as a transcript.
     fn seed_message(&self) -> String {
@@ -796,7 +869,7 @@ fn resume_note(missed: &[String]) -> String {
          stopped) and now goes on with it.",
     );
     if !missed.is_empty() {
-        note.push_str(" Here is what happened to the calls it was paused at:\n");
+        note.push_str(" Here is what came of your last calls, in case the session lost it:\n");
         note.push_str(&missed.join("\n"));
     }
     note

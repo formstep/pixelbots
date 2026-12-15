@@ -211,6 +211,69 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
     assert_eq!(commands, 1);
 }
 
+/// `forged mcp` speaks MCP's tool methods and nothing else: what isn't
+/// JSON, or a method it doesn't serve, is refused, and the line after it
+/// is still read.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bridge_serves_tools_and_refuses_the_rest() {
+    let d = Daemon::start(asks_then_done()).await;
+    let project = tempfile::tempdir().expect("a project folder");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer say hi").await;
+    let ask = next_ask(&mut notes).await;
+    let run_id = run_detail(&client, 1).await.run.id;
+    let config: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.session_dir(&run_id).join("mcp.json")).expect("the config"),
+    )
+    .expect("JSON");
+    let token = config["mcpServers"]["forge"]["env"]["FORGE_SESSION_TOKEN"]
+        .as_str()
+        .expect("the token");
+
+    // A group of its own: a bridge ends its session's group when forged
+    // goes, and this one's session is the test.
+    let mut bridge = tokio::process::Command::new(env!("CARGO_BIN_EXE_forged"))
+        .arg("mcp")
+        .env("FORGE_SOCKET", d.socket())
+        .env("FORGE_SESSION_TOKEN", token)
+        .process_group(0)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("forged mcp");
+    let mut stdin = bridge.stdin.take().expect("stdin");
+    let mut replies = BufReader::new(bridge.stdout.take().expect("stdout")).lines();
+    let mut reply = async |line: &str| -> Value {
+        stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("written");
+        let read = tokio::time::timeout(Duration::from_secs(10), replies.next_line());
+        serde_json::from_str(&read.await.expect("a reply").expect("read").expect("a line"))
+            .expect("JSON")
+    };
+    let not_json = reply("not json").await;
+    assert_eq!(not_json["error"]["code"], -32700, "{not_json}");
+    assert_eq!(not_json["id"], Value::Null);
+    let unknown = reply(r#"{"jsonrpc":"2.0","id":7,"method":"resources/list"}"#).await;
+    assert_eq!(unknown["error"]["code"], -32601, "{unknown}");
+    assert_eq!(unknown["id"], 7);
+    let listed = reply(r#"{"jsonrpc":"2.0","id":8,"method":"tools/list"}"#).await;
+    assert!(
+        listed["result"]["tools"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|t| t["name"] == "run_command")),
+        "{listed}"
+    );
+
+    resolve(&client, ask, GrantScope::Once, None)
+        .await
+        .expect("allow");
+    event(&mut notes, "run.completed", "run:1").await;
+}
+
 /// Claude Code reports a message's output tokens in full only at its end;
 /// the run counts every token its model turns used.
 #[tokio::test(flavor = "multi_thread")]
@@ -237,7 +300,7 @@ async fn every_token_a_session_spends_is_counted() {
 
 /// A session that would reach past Forge is stopped before any call runs.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_session_with_more_than_forges_tools_or_an_api_key_is_stopped() {
+async fn a_session_that_would_reach_past_forge_is_stopped() {
     let cases = [
         (
             "FORGE_FAKE_EXTRA_TOOL",
@@ -250,6 +313,17 @@ async fn a_session_with_more_than_forges_tools_or_an_api_key_is_stopped() {
             "Claude Code would use an API key (ANTHROPIC_API_KEY), not your subscription, so \
              Forge stopped it; remove the key from your login environment or Claude Code's \
              settings",
+        ),
+        (
+            "FORGE_FAKE_PLUGIN",
+            "hooks@market",
+            "Claude Code loaded plugins that aren't built in (hooks@market), so Forge stopped it: \
+             their hooks could run commands Forge doesn't see",
+        ),
+        (
+            "FORGE_FAKE_NO_INIT",
+            "1",
+            "Claude Code called a tool before saying what it has",
         ),
     ];
     for (setting, value, why) in cases {
@@ -376,11 +450,13 @@ async fn a_session_that_dies_while_you_decide_goes_on_in_a_new_one() {
     );
 }
 
-/// With the real Claude Code on your subscription, so opt-in
-/// (`FORGE_LIVE_CLAUDE=1`) and never part of the gate: a bot's call waits
-/// for your answer (`FORGE_LIVE_HOLD_S` seconds, 150 by default), then runs,
-/// and the session finishes.
+/// With the real Claude Code on your subscription, so opt-in and never part
+/// of the gate (`FORGE_LIVE_CLAUDE=1 cargo test -p forged --test scenarios
+/// -- --ignored live_`): a bot's call waits for your answer
+/// (`FORGE_LIVE_HOLD_S` seconds, 150 by default), then runs, and the
+/// session finishes.
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "uses your Claude subscription; see its doc comment"]
 async fn live_claude_code_holds_a_call_while_you_decide() {
     if std::env::var_os("FORGE_LIVE_CLAUDE").is_none() {
         eprintln!("skipped: set FORGE_LIVE_CLAUDE=1 to run it with your Claude Code");

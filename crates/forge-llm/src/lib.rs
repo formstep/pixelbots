@@ -35,6 +35,10 @@ pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: String,
+    /// The model message that made the call, when the model said (a Claude
+    /// Code session's message id): calls made together share it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// A tool the model may call: its name, what it does, and a JSON Schema for

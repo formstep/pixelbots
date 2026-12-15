@@ -170,21 +170,29 @@ impl Agent {
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{}` is gone", self.run.bot)))
     }
 
-    /// The first call of the last model turn that has no result yet, with
-    /// its idempotency key: the run, the turn's message number and the
-    /// call's place in it. Forge makes the key, so a provider that reuses
-    /// call ids can't make two calls look like one.
+    /// The first call in the run's journal that has no result yet, with its
+    /// idempotency key: the run, the number of the message that made the
+    /// call and the call's place in it. A call is matched to the first
+    /// result with its id after it, not by position: the model may speak
+    /// while a call waits for you. Forge makes the key, so a provider that
+    /// reuses call ids can't make two calls look like one.
     pub(super) fn next_unanswered(&self) -> Option<(String, ToolCall)> {
-        let (i, turn) = self
-            .conversation
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, m)| m.role == forge_llm::Role::Assistant)?;
-        let answered = self.conversation.len() - i - 1;
-        let call = turn.tool_calls.get(answered)?;
-        let key = format!("{}/{}/{answered}", self.run.id, i + 1);
-        Some((key, call.clone()))
+        let mut open: Vec<(usize, usize, &ToolCall)> = Vec::new();
+        for (i, m) in self.conversation.iter().enumerate() {
+            match (&m.role, &m.tool_call_id) {
+                (forge_llm::Role::Assistant, _) => {
+                    open.extend(m.tool_calls.iter().enumerate().map(|(j, c)| (i, j, c)));
+                }
+                (forge_llm::Role::Tool, Some(id)) => {
+                    if let Some(at) = open.iter().position(|(_, _, c)| c.id == *id) {
+                        open.remove(at);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (i, j, call) = open.first()?;
+        Some((format!("{}/{}/{j}", self.run.id, i + 1), (*call).clone()))
     }
 
     /// Give one tool call its result: run it, refuse it, ask you about it,

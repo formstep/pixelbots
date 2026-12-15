@@ -240,38 +240,32 @@ async fn clients_must_say_hello_and_speak_a_known_protocol() {
     assert_eq!(garbage["error"]["code"], forge_proto::code::PARSE_ERROR);
 }
 
-/// While a bot's session waits on a call you're asked about, `kill -9`
-/// forged: the session's bridge sees forged gone and takes the session down
-/// with it, so no `claude` is left waiting on a call nobody will answer.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_session_dies_with_a_killed_daemon() {
-    use forge_llm::{FakeProvider, FakeTurn};
-    let home = tempfile::tempdir().unwrap();
-    let factory = forge_testkit::temp_factory();
-    let model = home.path().join("model.sock");
-    let fake = std::sync::Arc::new(FakeProvider::scripted(
-        [FakeTurn::call(
-            "",
-            "run_command",
-            &serde_json::json!({ "command": "echo hi" }),
-        )],
-        Duration::ZERO,
-    ));
+/// A model the test scripts, on a socket in `home`, for the fake `claude`
+/// that `forged` starts: `FORGE_FAKE_MODEL` names it.
+fn scripted_model(
+    home: &Path,
+    turns: Vec<forge_llm::FakeTurn>,
+) -> (std::sync::Arc<forge_llm::FakeProvider>, String) {
+    let model = home.join("model.sock");
+    let fake = std::sync::Arc::new(forge_llm::FakeProvider::scripted(turns, Duration::ZERO));
     let listener = tokio::net::UnixListener::bind(&model).expect("the model's socket");
-    tokio::spawn(forge_llm::serve(fake, listener));
-    let socket = model.display().to_string();
-    let forged = Forged::start_with(home.path(), &[("FORGE_FAKE_MODEL", &socket)]).await;
-    let mut you = forged.client().await;
+    tokio::spawn(forge_llm::serve(std::sync::Arc::clone(&fake), listener));
+    (fake, model.display().to_string())
+}
+
+/// Register the factory and link a project to it, which a bot's commands
+/// run in.
+async fn register_and_link(you: &Client, factory: &Path) -> tempfile::TempDir {
     let _: serde_json::Value = you
         .call(
             method::FACTORY_REGISTER,
             PathParams {
-                path: factory.path().display().to_string(),
+                path: factory.display().to_string(),
             },
         )
         .await
         .expect("register");
-    let project = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().expect("a project folder");
     let _: serde_json::Value = you
         .call(
             method::PROJECT_LINK,
@@ -283,20 +277,48 @@ async fn a_session_dies_with_a_killed_daemon() {
         )
         .await
         .expect("link a project");
-    let mut notes = subscribe(&mut you).await;
+    project
+}
+
+/// Post in `#all`; the number of the run it starts.
+async fn post(you: &Client, text: &str) -> u64 {
     let posted: PostResult = you
         .call(
             method::CHANNEL_POST,
             PostParams {
                 factory: None,
                 channel: "all".into(),
-                text: "@developer say hi".into(),
+                text: text.into(),
             },
         )
         .await
         .expect("post");
+    posted.runs[0].number
+}
+
+/// While a bot's session waits on a call you're asked about, `kill -9`
+/// forged: the session's bridge sees forged gone and takes the session down
+/// with it, so no `claude` is left waiting on a call nobody will answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_dies_with_a_killed_daemon() {
+    use forge_llm::FakeTurn;
+    let home = tempfile::tempdir().expect("a home");
+    let factory = forge_testkit::temp_factory();
+    let (_model, socket) = scripted_model(
+        home.path(),
+        vec![FakeTurn::call(
+            "",
+            "run_command",
+            &serde_json::json!({ "command": "echo hi" }),
+        )],
+    );
+    let forged = Forged::start_with(home.path(), &[("FORGE_FAKE_MODEL", &socket)]).await;
+    let mut you = forged.client().await;
+    let _project = register_and_link(&you, factory.path()).await;
+    let mut notes = subscribe(&mut you).await;
+    let number = post(&you, "@developer say hi").await;
     event(&mut notes, "approval.requested").await;
-    let run = run_detail(&you, posted.runs[0].number).await.run.id;
+    let run = run_detail(&you, number).await.run.id;
     let pid = std::fs::read_to_string(
         home.path()
             .join("sessions")
@@ -321,4 +343,103 @@ async fn a_session_dies_with_a_killed_daemon() {
     })
     .await
     .expect("the session ends with forged");
+}
+
+/// Say yes to an ask, and to each budget ask after it, until the run ends.
+async fn go_on_until_done(you: &Client, notes: &mut UnboundedReceiver<Notification>, ask: u64) {
+    let mut id = ask;
+    loop {
+        let _: serde_json::Value = you
+            .call(
+                method::APPROVAL_RESOLVE,
+                forge_proto::ApprovalResolveParams {
+                    factory: None,
+                    id,
+                    answer: forge_proto::GrantScope::Once,
+                    command: None,
+                },
+            )
+            .await
+            .expect("go on");
+        let next = timeout(WAIT, async {
+            loop {
+                let n = notes.recv().await.expect("notification");
+                if n.method == notify::EVENT {
+                    let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+                    if (e.kind == "approval.requested" && e.data["id"].as_u64() != Some(id))
+                        || e.kind == "run.completed"
+                        || e.kind == "run.failed"
+                    {
+                        return e;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("an ask or the end");
+        if next.kind != "approval.requested" {
+            assert_eq!(next.kind, "run.completed");
+            return;
+        }
+        id = next.data["id"].as_u64().expect("an ask's id");
+    }
+}
+
+/// forged is killed while a call that ran is held at the token budget,
+/// before its result went back: after a restart you go on, and the resumed
+/// session hears the result, not only Claude Code's "cut off".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_held_at_the_budget_survives_a_killed_daemon() {
+    use forge_llm::{FakeTurn, Role};
+    let home = tempfile::tempdir().expect("a home");
+    let factory = forge_testkit::temp_factory();
+    let bot = factory.path().join("bots/developer/bot.toml");
+    let mut toml = std::fs::read_to_string(&bot).expect("bot.toml");
+    toml.push_str(
+        "\n[permissions]\ncommands = [{ rule = \"echo …\", mode = \"always\" }]\n\
+         [budgets]\ntokens = 10\n",
+    );
+    std::fs::write(&bot, toml).expect("bot.toml written");
+    let (fake, socket) = scripted_model(
+        home.path(),
+        vec![
+            FakeTurn::call(
+                "",
+                "run_command",
+                &serde_json::json!({ "command": "echo held-result" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+    );
+    let forged = Forged::start_with(home.path(), &[("FORGE_FAKE_MODEL", &socket)]).await;
+    let mut you = forged.client().await;
+    let _project = register_and_link(&you, factory.path()).await;
+    let mut notes = subscribe(&mut you).await;
+    let number = post(&you, "@developer echo").await;
+    let asked = event(&mut notes, "approval.requested").await;
+    assert_eq!(asked.data["kind"], "budget");
+    let detail = run_detail(&you, number).await;
+    assert_eq!(
+        detail.steps.iter().filter(|s| s.tool.is_some()).count(),
+        1,
+        "the call ran"
+    );
+    drop((you, notes));
+    forged.kill();
+
+    let forged = Forged::start_with(home.path(), &[("FORGE_FAKE_MODEL", &socket)]).await;
+    let mut you = forged.client().await;
+    let mut notes = subscribe(&mut you).await;
+    assert_eq!(
+        run_detail(&you, number).await.run.status,
+        RunStatus::Waiting
+    );
+    let ask = asked.data["id"].as_u64().expect("an ask's id");
+    go_on_until_done(&you, &mut notes, ask).await;
+    let last = fake.requests().pop().expect("a request");
+    let told = last
+        .messages
+        .iter()
+        .any(|m| m.role == Role::User && m.content.contains("held-result\n[exit code 0]"));
+    assert!(told, "the call's result reached the resumed session");
 }
