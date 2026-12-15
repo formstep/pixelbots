@@ -139,8 +139,11 @@ impl Replies {
     }
 
     /// A run's state changed: one that ended or waits isn't writing
-    /// anymore, and its streams end. Its stored replies stay known, so
-    /// their late pieces still show nothing.
+    /// anymore, and its streams end. They must not outlive it: driven
+    /// again, the run numbers on from its last stored reply, so a reply it
+    /// didn't store (cut off, or only whitespace) gives its number to the
+    /// next. Its stored replies stay known, so their late pieces still
+    /// show nothing.
     pub fn run_changed(&mut self, run: &RunChanged) {
         if !matches!(run.status, RunStatus::Queued | RunStatus::Running) {
             self.writing.retain(|s| s.reply.run_id != run.id);

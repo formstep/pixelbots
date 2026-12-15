@@ -11,13 +11,11 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// How following forged's notifications ended.
+/// Whether forged stayed until there was nothing more to print.
 #[derive(Debug, PartialEq, Eq)]
-enum Followed {
-    /// Everything there was to print is printed, or nobody reads it anymore.
-    Done,
-    /// forged went away first.
-    Gone,
+enum Forged {
+    Stayed,
+    Left,
 }
 
 /// Post one message, print the replies, return when every run it started
@@ -38,8 +36,8 @@ pub async fn say(
         .call(method::CHANNEL_POST, post(factory, &channel, &text))
         .await?;
     match printed(replies(&mut printer, &mut notes, &result).await)? {
-        Followed::Done => Ok(()),
-        Followed::Gone => anyhow::bail!("forged went away"),
+        Some(Forged::Left) => anyhow::bail!("forged went away"),
+        Some(Forged::Stayed) | None => Ok(()),
     }
 }
 
@@ -49,13 +47,13 @@ async fn replies(
     printer: &mut Printer<impl Write>,
     notes: &mut UnboundedReceiver<Notification>,
     result: &PostResult,
-) -> io::Result<Followed> {
+) -> io::Result<Forged> {
     report_unknown(result, printer)?;
     let mut open: HashSet<u64> = result.runs.iter().map(|r| r.number).collect();
-    let mut followed = Followed::Done;
+    let mut forged = Forged::Stayed;
     while !open.is_empty() {
         let Some(note) = notes.recv().await else {
-            followed = Followed::Gone;
+            forged = Forged::Left;
             break;
         };
         if let Seen::Event(e) = printer.notification(note)?
@@ -66,7 +64,7 @@ async fn replies(
         }
     }
     printer.finish()?;
-    Ok(followed)
+    Ok(forged)
 }
 
 /// Print everything that happens: stored events and live model output.
@@ -83,7 +81,8 @@ pub async fn watch(
     let from = since.unwrap_or(sub.last_seq);
     let heading = format!("watching {} from event {from}", sub.factory);
     // Watching ends when forged goes away, and that's no error.
-    printed(everything(&mut printer, &mut notes, &heading).await).map(drop)
+    printed(everything(&mut printer, &mut notes, &heading).await)?;
+    Ok(())
 }
 
 /// Print `heading`, then every notification until forged goes away; the
@@ -92,7 +91,7 @@ async fn everything(
     printer: &mut Printer<impl Write>,
     notes: &mut UnboundedReceiver<Notification>,
     heading: &str,
-) -> io::Result<Followed> {
+) -> io::Result<()> {
     printer.note(heading)?;
     while let Some(note) = notes.recv().await {
         if let Seen::Event(e) = printer.notification(note)?
@@ -101,16 +100,15 @@ async fn everything(
             printer.note(&format!("[{}] {} {}", e.seq, e.kind, e.subject))?;
         }
     }
-    printer.finish()?;
-    Ok(Followed::Gone)
+    printer.finish()
 }
 
-/// Printing came to `result`: a closed pipe means nobody reads anymore,
-/// which ends the command without an error.
-fn printed(result: io::Result<Followed>) -> anyhow::Result<Followed> {
+/// Printing came to `result`. A closed pipe means nobody reads anymore,
+/// which ends the command without an error, and with nothing (`None`).
+fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
     match result {
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(Followed::Done),
-        result => result.context("can't print"),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(None),
+        result => result.map(Some).context("can't print"),
     }
 }
 
@@ -202,17 +200,17 @@ mod tests {
             &posted,
         )
         .await;
-        assert_eq!(followed.unwrap(), Followed::Gone);
+        assert_eq!(followed.unwrap(), Forged::Left);
         assert_eq!(String::from_utf8(out).unwrap(), "developer › Hel\n");
 
         let mut out = Vec::new();
-        let followed = everything(
+        everything(
             &mut Printer::to(&mut out),
             &mut going_away(vec![half()]),
             "watching acme",
         )
-        .await;
-        assert_eq!(followed.unwrap(), Followed::Gone);
+        .await
+        .unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "watching acme\ndeveloper › Hel\n"
@@ -233,10 +231,10 @@ mod tests {
     #[test]
     fn a_closed_pipe_ends_the_command_quietly_and_other_errors_dont() {
         let closed = io::Error::from(io::ErrorKind::BrokenPipe);
-        assert_eq!(printed(Err(closed)).unwrap(), Followed::Done);
+        assert_eq!(printed::<Forged>(Err(closed)).unwrap(), None);
         let full = io::Error::from(io::ErrorKind::StorageFull);
-        printed(Err(full)).expect_err("a full disk is the command's error");
-        assert_eq!(printed(Ok(Followed::Gone)).unwrap(), Followed::Gone);
+        printed::<Forged>(Err(full)).expect_err("a full disk is the command's error");
+        assert_eq!(printed(Ok(Forged::Left)).unwrap(), Some(Forged::Left));
     }
 
     #[test]

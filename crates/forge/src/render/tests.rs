@@ -287,6 +287,25 @@ fn notifications_print_what_they_carry() {
     );
 }
 
+/// A run that stops writing in the middle of a reply (here it waits for
+/// the subscription's limit) and is driven again later writes the reply
+/// it didn't store again, under the same number: on a line of its own.
+#[test]
+fn a_reply_written_again_after_its_run_waited_starts_a_line() {
+    let waiting = serde_json::json!({ "seq": 2, "factory": "acme", "ts_ms": 0,
+        "kind": "run.waiting", "subject": "run:1", "data": { "run": 1, "id": "r1",
+        "bot": "developer", "channel": "all", "status": "waiting",
+        "wait_reason": "provider", "authorization": "you_confirmed" } });
+    let mut p = Printer::to(Vec::new());
+    p.delta(piece("r1", 0, "Hel")).unwrap();
+    p.notification(Notification::new(notify::EVENT, waiting))
+        .unwrap();
+    p.delta(piece("r1", 0, "Hello")).unwrap();
+    p.message(&reply("r1", Some(0), "Hello")).unwrap();
+    p.finish().unwrap();
+    assert_eq!(on_screen(&p), "developer › Hel\ndeveloper › Hello\n");
+}
+
 /// A pipe closed on the other end (`forge watch | head`): every write
 /// says so, for the command to end.
 #[test]

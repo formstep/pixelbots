@@ -140,7 +140,10 @@ impl<W: Write> Printer<W> {
         let Some(piece) = self.replies.piece(d) else {
             return Ok(());
         };
-        if self.line.as_ref() != Some(&piece.reply) {
+        // A piece that starts what shows of its reply starts a line, also
+        // when the reply on the line had its number: a run driven again
+        // may give the number of a reply it didn't store to its next one.
+        if !piece.continues || self.line.as_ref() != Some(&piece.reply) {
             self.end_line()?;
             let mark = if piece.continues { CONTINUED } else { "" };
             write!(self.out, "{} › {mark}", piece.bot)?;
