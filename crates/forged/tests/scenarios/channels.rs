@@ -1,11 +1,67 @@
 //! Channels (spec §6.1, §6.2): a bot reads only the channels it's in, and
 //! a channel you make with `/new-channel` is written to `channels.toml`.
 
-use crate::harness::{Daemon, chat_seen, event, post};
+use crate::harness::{Daemon, bot_toml, chat_seen, event, events, post, reload};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::Notification;
+use forge_proto::{
+    ApprovalInfo, ApprovalListParams, Ask, BotInfo, ChannelCreateParams, ChannelInfo,
+    FactoryParams, Notification, RpcError, code, method,
+};
+use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Make a channel, as `/new-channel` does.
+async fn create(client: &Client, name: &str, bots: &[&str]) -> Result<ChannelInfo, RpcError> {
+    let params = ChannelCreateParams {
+        factory: None,
+        name: name.into(),
+        bots: bots.iter().map(ToString::to_string).collect(),
+    };
+    client
+        .call(method::CHANNEL_CREATE, params)
+        .await
+        .map_err(|e| match e {
+            forge::ClientError::Rpc(rpc) => rpc,
+            other => panic!("forged went away: {other}"),
+        })
+}
+
+async fn channels(client: &Client) -> Vec<ChannelInfo> {
+    client
+        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
+        .await
+        .expect("channel.list")
+}
+
+async fn channel(client: &Client, name: &str) -> Option<ChannelInfo> {
+    channels(client).await.into_iter().find(|c| c.name == name)
+}
+
+/// The paths of the trust asks waiting on you.
+async fn trust_asks(client: &Client) -> Vec<String> {
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    asks.into_iter()
+        .filter_map(|a| match a.ask {
+            Ask::Trust(t) => Some(t.path),
+            _ => None,
+        })
+        .collect()
+}
+
+fn channels_toml(factory: &Path) -> String {
+    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
+}
 
 /// Post `text` in `channel` and wait for the one run it starts to end.
 async fn asked(
@@ -74,4 +130,296 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
         !seen.contains("ship friday"),
         "a stranger read a bot's chat:\n{seen}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
+    let d = Daemon::start([FakeTurn::text("Launch it is.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    let before = channels_toml(d.factory_path());
+
+    let made = create(&client, "launch", &["developer", "product-owner"])
+        .await
+        .expect("made");
+    assert_eq!(
+        made,
+        ChannelInfo {
+            name: "launch".into(),
+            members: vec!["developer".into(), "product-owner".into()],
+            default_bot: Some("developer".into()),
+        }
+    );
+    // Appended: what was there stays as it was.
+    let after = channels_toml(d.factory_path());
+    assert_eq!(
+        after,
+        format!(
+            "{before}\n[[channel]]\nname = \"launch\"\n\
+             members = [\"developer\", \"product-owner\"]\ndefault_bot = \"developer\"\n"
+        )
+    );
+    assert_eq!(channel(&client, "launch").await, Some(made));
+    let created = events(&client)
+        .await
+        .into_iter()
+        .any(|e| e.kind == "channel.created" && e.subject == "channel:launch");
+    assert!(created, "clients hear of it");
+
+    // Its first bot answers what you write there without a mention.
+    let posted = post(&client, "launch", "ready when you are").await;
+    assert_eq!(posted.runs.len(), 1);
+    assert_eq!(posted.runs[0].bot, "developer");
+    event(
+        &mut notes,
+        "run.completed",
+        &format!("run:{}", posted.runs[0].number),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_forge_writes_asks_no_trust_and_launders_no_held_change() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    // A change to the developer's bot.toml made outside Forge waits for you.
+    bot_toml(d.factory_path(), "developer", "description = \"untrusted\"");
+    reload(&client).await;
+    assert_eq!(trust_asks(&client).await, ["bots/developer/bot.toml"]);
+
+    create(&client, "night", &["developer"])
+        .await
+        .expect("made");
+    reload(&client).await;
+    assert_eq!(
+        trust_asks(&client).await,
+        ["bots/developer/bot.toml"],
+        "nothing new to trust, and the held change still waits"
+    );
+    let bots: Vec<BotInfo> = client
+        .call(method::BOT_LIST, FactoryParams { factory: None })
+        .await
+        .expect("bot.list");
+    let developer = bots
+        .iter()
+        .find(|b| b.id == "developer")
+        .expect("developer");
+    assert_ne!(developer.description, "untrusted", "still held");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_to_channels_toml_outside_forge_is_read_and_checked() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let path = d.factory_path().join("channels.toml");
+    let good = format!(
+        "{}\n[[channel]]\nname = \"night\"\nmembers = [\"developer\"]\n",
+        channels_toml(d.factory_path())
+    );
+    std::fs::write(&path, &good).expect("write");
+    reload(&client).await;
+    assert!(
+        channel(&client, "night").await.is_some(),
+        "read at the next load"
+    );
+    assert!(trust_asks(&client).await.is_empty());
+
+    // An edit that doesn't load: Forge adds nothing to it...
+    let broken = format!("{good}\n[[channel]]\nname = \"day\"\nmembers = [\"ghost\"]\n");
+    std::fs::write(&path, &broken).expect("write");
+    let refused = create(&client, "dusk", &["developer"])
+        .await
+        .expect_err("not on a broken file");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+    assert!(
+        refused.message.contains("member `ghost` isn't a bot"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(channels_toml(d.factory_path()), broken, "unchanged");
+    // ...and the next load refuses it whole.
+    let _: RpcError = client
+        .call::<_, forge_proto::FactorySummary>(
+            method::FACTORY_RELOAD,
+            FactoryParams { factory: None },
+        )
+        .await
+        .map_err(|e| match e {
+            forge::ClientError::Rpc(rpc) => rpc,
+            other => panic!("forged went away: {other}"),
+        })
+        .expect_err("the factory doesn't load");
+    let degraded = create(&client, "dusk", &["developer"])
+        .await
+        .expect_err("not in a factory that can't be used");
+    assert_eq!(degraded.code, code::CONFLICT);
+    assert!(
+        degraded.message.starts_with("the factory can't be used"),
+        "{}",
+        degraded.message
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn channels_that_cant_be_made_are_refused_and_nothing_is_written() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let before = channels_toml(d.factory_path());
+    let cases: &[(&str, &[&str], i64, &str)] = &[
+        (
+            "Launch",
+            &["developer"],
+            code::INVALID_PARAMS,
+            "can't be a channel's name",
+        ),
+        (
+            "#launch",
+            &["developer"],
+            code::INVALID_PARAMS,
+            "can't be a channel's name",
+        ),
+        (
+            "@developer",
+            &["developer"],
+            code::INVALID_PARAMS,
+            "can't be a channel's name",
+        ),
+        (
+            "../launch",
+            &["developer"],
+            code::INVALID_PARAMS,
+            "can't be a channel's name",
+        ),
+        ("all", &["developer"], code::CONFLICT, "#all already exists"),
+        (
+            "incidents",
+            &["developer"],
+            code::CONFLICT,
+            "#incidents already exists",
+        ),
+        ("launch", &[], code::INVALID_PARAMS, "name its bots too"),
+        (
+            "launch",
+            &["ghost"],
+            code::INVALID_PARAMS,
+            "there's no bot `ghost`",
+        ),
+        (
+            "launch",
+            &["developer", "developer"],
+            code::INVALID_PARAMS,
+            "listed twice",
+        ),
+    ];
+    for (name, bots, code, says) in cases {
+        let refused = create(&client, name, bots).await.expect_err(name);
+        assert_eq!(refused.code, *code, "{name}: {}", refused.message);
+        assert!(
+            refused.message.contains(says),
+            "{name}: {}",
+            refused.message
+        );
+    }
+    assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
+    assert!(channel(&client, "launch").await.is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channels_toml_that_isnt_a_plain_file_isnt_written_through() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let outside = tempfile::tempdir().expect("outside");
+    let target = outside.path().join("elsewhere.toml");
+    std::fs::write(&target, "").expect("write");
+    let path = d.factory_path().join("channels.toml");
+    std::fs::remove_file(&path).expect("remove");
+    std::os::unix::fs::symlink(&target, &path).expect("link");
+
+    let refused = create(&client, "launch", &["developer"])
+        .await
+        .expect_err("not through a link");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+    assert!(
+        refused.message.contains("isn't a plain file"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "", "untouched");
+    assert!(
+        std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+
+    std::fs::remove_file(&path).expect("remove");
+    std::fs::create_dir(&path).expect("a folder");
+    let refused = create(&client, "launch", &["developer"])
+        .await
+        .expect_err("not a folder");
+    assert!(
+        refused.message.contains("isn't a plain file"),
+        "{}",
+        refused.message
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_without_channels_toml_gets_one() {
+    let d = Daemon::start_with([], |f| {
+        std::fs::remove_file(f.join("channels.toml")).expect("remove");
+    })
+    .await;
+    let client = d.client().await;
+    create(&client, "launch", &["developer"])
+        .await
+        .expect("made");
+    assert_eq!(
+        channels_toml(d.factory_path()),
+        "[[channel]]\nname = \"launch\"\nmembers = [\"developer\"]\ndefault_bot = \"developer\"\n"
+    );
+    assert!(
+        channel(&client, "all").await.is_some(),
+        "#all is there anyway"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn channels_made_at_once_are_all_kept() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let made = tokio::join!(
+        create(&client, "one", &["developer"]),
+        create(&client, "two", &["developer"]),
+        create(&client, "three", &["developer"]),
+        create(&client, "four", &["developer"]),
+    );
+    for result in [made.0, made.1, made.2, made.3] {
+        result.expect("made");
+    }
+    let text = channels_toml(d.factory_path());
+    for name in ["one", "two", "three", "four"] {
+        assert!(
+            text.contains(&format!("name = \"{name}\"")),
+            "{name} lost:\n{text}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_that_look_like_a_command_make_no_channel() {
+    // A bot's reply that reads as a command is just text, and so is yours
+    // posted as a message: commands are your TUI's, never the chat's.
+    let d = Daemon::start([FakeTurn::text("/new-channel heist developer")]).await;
+    let (client, mut notes) = d.watcher().await;
+    let before = channels_toml(d.factory_path());
+    let posted = post(&client, "all", "/new-channel heist developer").await;
+    event(
+        &mut notes,
+        "run.completed",
+        &format!("run:{}", posted.runs[0].number),
+    )
+    .await;
+    assert!(channel(&client, "heist").await.is_none());
+    assert_eq!(channels_toml(d.factory_path()), before);
 }

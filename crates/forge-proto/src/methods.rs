@@ -69,6 +69,10 @@ pub mod method {
     pub const SECRET_SET: &str = "secret.set";
     pub const SECRET_LIST: &str = "secret.list";
     pub const SECRET_DELETE: &str = "secret.delete";
+
+    /// Make a channel (`/new-channel`): written to the factory's
+    /// `channels.toml`. Yours alone; a bot's session can't call it.
+    pub const CHANNEL_CREATE: &str = "channel.create";
 }
 
 /// Notification names.
@@ -213,6 +217,19 @@ pub struct ChannelInfo {
     pub members: Vec<String>,
     #[serde(default)]
     pub default_bot: Option<String>,
+}
+
+/// A channel to make (spec §6.1); the answer is its [`ChannelInfo`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelCreateParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// Lowercase letters, digits and `-`, starting with a letter.
+    pub name: String,
+    /// Its bots, each once; the first answers messages without an
+    /// @mention.
+    pub bots: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -699,6 +716,22 @@ pub struct SecretInfo {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_channel_to_make_has_a_name_and_bots_and_nothing_else() {
+        let ok: ChannelCreateParams =
+            serde_json::from_value(json!({ "name": "ops", "bots": ["ops", "qa"] })).unwrap();
+        assert_eq!((ok.name.as_str(), ok.bots.len()), ("ops", 2));
+        for bad in [
+            json!({ "name": "ops" }),
+            json!({ "bots": ["ops"] }),
+            json!({ "name": "ops", "bots": "ops" }),
+            json!({ "name": "ops", "bots": ["ops"], "members": ["qa"] }),
+            json!({ "name": "ops", "bots": ["ops"], "default_bot": "qa" }),
+        ] {
+            serde_json::from_value::<ChannelCreateParams>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
 
     #[test]
     fn an_answer_is_one_of_the_five_and_nothing_else() {

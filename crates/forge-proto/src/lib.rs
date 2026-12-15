@@ -18,6 +18,7 @@ pub use board::{
     CommentInfo, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
+pub use methods::ChannelCreateParams;
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,

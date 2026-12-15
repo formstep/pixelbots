@@ -5,6 +5,7 @@
 
 mod approvals;
 mod board;
+mod channels;
 mod chat;
 mod daemon;
 mod factory;
@@ -90,6 +91,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?)?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
+        method::CHANNEL_CREATE => ok(channels::create(daemon, params(p)?).await?),
 
         method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
         method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),

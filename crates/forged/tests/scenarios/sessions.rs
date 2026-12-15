@@ -95,6 +95,32 @@ const TOOLS_ONLY: (i64, &str) = (
 );
 const SESSIONS_ONLY: (i64, &str) = (code::FORBIDDEN, "only a bot's session calls tools");
 
+/// Methods a bot's session is refused, with params that would work for
+/// you: what it could do to the chat, your asks and the factory.
+fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
+    vec![
+        (method::DAEMON_STATUS, Value::Null),
+        (
+            method::CHANNEL_POST,
+            json!({ "channel": "all", "text": "@developer more" }),
+        ),
+        (
+            method::CHANNEL_CREATE,
+            json!({ "name": "heist", "bots": ["developer"] }),
+        ),
+        (method::MESSAGE_SHARE, json!({ "id": "m" })),
+        (
+            method::SHELL_RECORD,
+            json!({ "channel": "all", "command": "ls", "cwd": "/", "output": "" }),
+        ),
+        (
+            method::APPROVAL_RESOLVE,
+            json!({ "id": ask, "answer": "once" }),
+        ),
+        (method::SUBSCRIBE, json!({ "deltas": true })),
+    ]
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
     let d = Daemon::start(asks_then_done()).await;
@@ -149,18 +175,11 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
         .filter_map(|t| t["name"].as_str())
         .collect();
     assert!(names.contains(&"run_command"), "{names:?}");
-    let not_tools = [
-        (method::DAEMON_STATUS, Value::Null),
-        (
-            method::CHANNEL_POST,
-            json!({ "channel": "all", "text": "@developer more" }),
-        ),
-        (
-            method::APPROVAL_RESOLVE,
-            json!({ "id": ask, "answer": "once" }),
-        ),
-        (method::SUBSCRIBE, json!({ "deltas": true })),
-    ];
+    assert!(
+        !names.iter().any(|n| n.contains("channel")),
+        "no tool makes a channel: {names:?}"
+    );
+    let not_tools = not_tools(ask);
     for (name, params) in not_tools {
         assert_eq!(
             refused(&session.call(name, params).await),
