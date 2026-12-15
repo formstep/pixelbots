@@ -1,7 +1,7 @@
 //! Which git commands can lose work, and what they'd lose.
 
 use super::args::Args;
-use super::fetch::forced_moves;
+use super::fetch::moves;
 use super::{Destructive, RefAtRisk, RefName};
 
 /// `git branch`, `git tag`, `git stash list`, `git remote -v` and the like
@@ -78,8 +78,9 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         }
         // A tag keeps no reflog: a commit only it reached goes with `gc`.
         "tag" if has("delete") || has("force") => Some(Destructive::DeleteRef),
-        // A fetch can move a tag by force too: a `+` refspec, or `--force`.
-        "fetch" | "pull" if !forced_moves(sub, args).is_empty() => Some(Destructive::DeleteRef),
+        // A fetch can move a tag by force too: a `+` refspec, or `--force`;
+        // or hide one by naming it in another case.
+        "fetch" | "pull" if !moves(sub, args).is_empty() => Some(Destructive::DeleteRef),
         // It can delete or move any ref, a tag or `refs/stash` too.
         "update-ref" => Some(Destructive::DeleteRef),
         // Setting one replaces the ref that was there, a tag too.
@@ -125,7 +126,7 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
             .map(|t| RefAtRisk::Ref(format!("refs/tags/{t}").into()))
             .collect(),
         ("update-ref" | "symbolic-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
-        ("fetch" | "pull", _) => forced_moves(sub, args),
+        ("fetch" | "pull", _) => moves(sub, args),
         ("push", [remote, specs @ ..]) if !specs.is_empty() => specs
             .iter()
             .map(|spec| {

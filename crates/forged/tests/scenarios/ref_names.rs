@@ -22,15 +22,16 @@ fn two_stashes(dir: &Path) -> [String; 2] {
 
 /// A packed ref named in another case: git finds no `refs/TAGS/v1` among
 /// the packed refs, so it writes the file `refs/tags/v1`, which hides the
-/// packed `v1`, and `gc` takes the commit only `v1` reached. The snapshot
-/// finds it among all the refs, in any case. `refs/Stash` is the stash,
-/// and every entry is saved.
+/// packed `v1`, and `gc` takes the commit only `v1` reached; a fetch does
+/// so with or without force. The snapshot finds it among all the refs, in
+/// any case. `refs/Stash` is the stash, and every entry is saved.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_ref_named_in_another_case_keeps_its_commit() {
     let d = Daemon::start_with(
         [
             command("git fetch origin +main:refs/TAGS/v1"),
             command("git update-ref refs/Tags/v2 main"),
+            command("git fetch origin main:refs/TAGS/v3"),
             command("git update-ref -d refs/Stash"),
             command("git gc -q --prune=now"),
             FakeTurn::text("Done."),
@@ -52,7 +53,7 @@ async fn a_ref_named_in_another_case_keeps_its_commit() {
         dir.path(),
         &["remote", "add", "origin", &server.url("r.git")],
     );
-    let tags = ["v1", "v2"].map(|tag| {
+    let tags = ["v1", "v2", "v3"].map(|tag| {
         let commit = only(dir.path(), tag);
         git(dir.path(), &["tag", tag, &commit]);
         commit
@@ -64,14 +65,14 @@ async fn a_ref_named_in_another_case_keeps_its_commit() {
     run_to_end(&client, &mut notes, "@developer sync", "completed").await;
     drop(server);
     let results = last_results(&d);
-    for result in &results[..3] {
+    for result in &results[..4] {
         assert!(
             result.contains("forge: saved your work as refs/forge/snapshots/"),
             "{result}"
         );
     }
     let main = git(&root, &["rev-parse", "main"]);
-    for tag in ["v1", "v2"] {
+    for tag in ["v1", "v2", "v3"] {
         assert_eq!(git(&root, &["rev-parse", tag]), main, "{tag} was moved");
     }
     assert!(

@@ -1,5 +1,5 @@
 //! What a fetch can lose: the refs its refspecs, given or in your config,
-//! move by force, and the local refs `--prune` deletes.
+//! move by force or name, and the local refs `--prune` deletes.
 
 use super::args::Args;
 use super::{GitRefusal, RefAtRisk, RefName};
@@ -28,7 +28,7 @@ impl Fetch {
     /// others are left out). Refused if a refspec writes into
     /// `refs/forge/`, or the command prunes and a refspec writes local
     /// refs, which no snapshot keeps: git deletes them with their reflogs.
-    /// Otherwise the refs it moves by force, for a snapshot.
+    /// Otherwise the refs it may lose ([`moved`]), for a snapshot.
     pub fn configured(&self, config: &[(String, String)]) -> Result<Vec<RefAtRisk>, GitRefusal> {
         let mut moves = Vec::new();
         for (key, value) in config {
@@ -91,9 +91,9 @@ pub(super) fn fetch(sub: &str, args: &Args<'_>) -> Option<Fetch> {
     })
 }
 
-/// The refs a fetch or pull moves by force as its command line says (see
+/// The refs a fetch or pull may lose as its command line says (see
 /// [`moved`]); `--tags` adds `refs/tags/*:refs/tags/*`.
-pub(super) fn forced_moves(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
+pub(super) fn moves(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
     if !matches!(sub, "fetch" | "pull") {
         return Vec::new();
     }
@@ -166,29 +166,33 @@ fn writes_forge_refs(spec: &str) -> bool {
             .is_some_and(|(prefix, _)| RefName::from(prefix).starts("refs/forge/"))
 }
 
-/// The ref a fetch refspec moves by force, with a `+` or when `forced`
-/// (`--force`): its destination, unless that's a remote-tracking ref,
-/// whose reflog keeps where it was. A tag keeps no reflog, so a commit
-/// only it reached goes with `gc`; a branch does, and is kept as well.
-/// A pattern moves every ref under its prefix. Only `refs/remotes/` in
-/// its own case is left out: git keeps a reflog for that spelling only.
+/// The refs a fetch refspec may lose: those it writes, unless they're
+/// remote-tracking refs, whose reflogs keep where they were (only
+/// `refs/remotes/` in its own case: git keeps a reflog for that spelling
+/// only). With a `+`, or when `forced` (`--force`), it moves them: a tag
+/// keeps no reflog, so a commit only it reached goes with `gc`; a branch
+/// does, and is kept as well. A pattern moves every ref under its prefix.
+/// A named destination is at risk without force too: git looks for it
+/// among the packed refs by its bytes, so on a Mac's disk a fetch into
+/// `refs/TAGS/v1` writes the file `refs/tags/v1`, which hides a packed
+/// `v1`.
 fn moved(spec: &str, forced: bool) -> Option<RefAtRisk> {
     let (plus, spec) = match spec.strip_prefix('+') {
         Some(spec) => (true, spec),
         None => (false, spec),
     };
     let (_, dst) = spec.split_once(':')?;
-    if !(plus || forced) || dst.is_empty() {
+    if dst.is_empty() {
         return None;
     }
     let dst = local_ref(dst);
     if dst.starts_with("refs/remotes/") {
         return None;
     }
-    Some(match dst.split_once('*') {
-        Some((prefix, _)) => RefAtRisk::RefsUnder(prefix.into()),
-        None => RefAtRisk::Ref(dst.into()),
-    })
+    match dst.split_once('*') {
+        Some((prefix, _)) => (plus || forced).then(|| RefAtRisk::RefsUnder(prefix.into())),
+        None => Some(RefAtRisk::Ref(dst.into())),
+    }
 }
 
 /// The ref git writes for a fetch destination: a full name as it is,
@@ -251,7 +255,20 @@ mod tests {
             ("git fetch -f origin tag v1", vec![tag("v1")]),
             (
                 "git fetch origin +main:refs/heads/topic main:other",
+                vec![
+                    RefAtRisk::Ref("refs/heads/topic".into()),
+                    RefAtRisk::Ref("refs/heads/other".into()),
+                ],
+            ),
+            // Named, it may hide a packed ref spelled in another case.
+            ("git fetch origin tag v1", vec![tag("v1")]),
+            (
+                "git fetch origin main:topic",
                 vec![RefAtRisk::Ref("refs/heads/topic".into())],
+            ),
+            (
+                "git pull origin main:refs/TAGS/v1",
+                vec![RefAtRisk::Ref("refs/TAGS/v1".into())],
             ),
             (
                 "git fetch --refmap=+refs/heads/*:refs/tags/* origin main",
@@ -278,8 +295,6 @@ mod tests {
             // git refuses to move a tag that exists without force.
             "git fetch --tags origin",
             "git fetch origin refs/tags/*:refs/tags/*",
-            "git fetch origin tag v1",
-            "git fetch origin main:topic",
             // A remote-tracking ref keeps a reflog.
             "git fetch origin +refs/heads/*:refs/remotes/origin/*",
             "git fetch -f origin main:refs/remotes/origin/main",
@@ -421,6 +436,11 @@ mod tests {
                 "git fetch origin",
                 vec![("remote.origin.fetch", "refs/tags/*:refs/tags/*")],
                 vec![],
+            ),
+            (
+                "git fetch origin",
+                vec![("remote.origin.fetch", "refs/heads/main:refs/TAGS/v1")],
+                vec![RefAtRisk::Ref("refs/TAGS/v1".into())],
             ),
             (
                 "git fetch -f origin",
