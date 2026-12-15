@@ -20,33 +20,104 @@ pub type Verified = BTreeMap<String, Vec<u8>>;
 /// Load and validate the factory at `root`, every file as it is on disk.
 /// For checking a folder; forged runs on [`load_factory_with`].
 pub fn load_factory(root: &Path) -> Result<Factory, Vec<Issue>> {
-    load(root, None)
+    load(root, Files::Disk)
 }
 
 /// Load and validate the factory at `root`, reading every guarded file from
 /// `verified` and never from disk: a guarded file not in it is absent.
 pub fn load_factory_with(root: &Path, verified: &Verified) -> Result<Factory, Vec<Issue>> {
-    load(root, Some(verified))
+    load(root, Files::Trusted(verified))
 }
 
-fn load(root: &Path, held: Option<&Verified>) -> Result<Factory, Vec<Issue>> {
+/// Where the loader reads the factory's files from.
+#[derive(Debug, Clone, Copy)]
+enum Files<'a> {
+    /// Every file as it is on disk.
+    Disk,
+    /// Guarded files only in the versions in force, never from disk; the
+    /// rest from disk.
+    Trusted(&'a Verified),
+}
+
+impl Files<'_> {
+    /// Is `rel` there to load? A guarded file is there only if trusted.
+    fn has(self, root: &Path, rel: &str) -> bool {
+        match self {
+            Self::Trusted(verified) if is_guarded(rel) => verified.contains_key(rel),
+            _ => root.join(rel).exists(),
+        }
+    }
+
+    /// The names of the policy files to load (`caps.toml`), unsorted.
+    fn policies(self, root: &Path) -> Vec<String> {
+        match self {
+            // Every policy is guarded: the ones in force are the verified
+            // ones, even if deleted from disk since.
+            Self::Trusted(verified) => verified
+                .keys()
+                .filter_map(|path| path.strip_prefix("policies/"))
+                .map(String::from)
+                .collect(),
+            Self::Disk => std::fs::read_dir(root.join("policies"))
+                .map(|entries| {
+                    entries
+                        .filter_map(Result::ok)
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The text of `rel`; `None` if it isn't there or can't be read (an
+    /// issue, recorded).
+    fn text(self, root: &Path, rel: &str, issues: &mut Issues) -> Option<String> {
+        if let Self::Trusted(verified) = self
+            && is_guarded(rel)
+        {
+            return match String::from_utf8(verified.get(rel)?.clone()) {
+                Ok(text) => Some(text),
+                Err(e) => {
+                    issues.push(rel, format!("can't be read: {}", e.utf8_error()));
+                    None
+                }
+            };
+        }
+        let path = root.join(rel);
+        if !path.exists() {
+            return None;
+        }
+        if !resolves_inside(root, &path) {
+            issues.push(rel, "points outside the factory folder");
+            return None;
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(e) => {
+                issues.push(rel, format!("can't be read: {e}"));
+                None
+            }
+        }
+    }
+}
+
+fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     let mut issues = Issues::default();
 
-    let forge_toml = held.map(|v| v.contains_key("forge.toml"));
-    if !forge_toml.unwrap_or_else(|| root.join("forge.toml").exists()) {
+    if !files.has(root, "forge.toml") {
         issues.push("forge.toml", "is missing; is this a factory folder?");
         return Err(issues.0);
     }
-    let forge: Option<ForgeToml> = read_toml(root, held, "forge.toml", &mut issues);
+    let forge: Option<ForgeToml> = read_toml(root, files, "forge.toml", &mut issues);
     if let Some(f) = &forge {
         check_forge_toml(f, &mut issues);
     }
 
-    let bots = load_bots(root, held, &mut issues);
+    let bots = load_bots(root, files, &mut issues);
     let channels_file: ChannelsToml =
-        read_toml(root, held, "channels.toml", &mut issues).unwrap_or_default();
+        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default();
     let channels = check_channels(channels_file, &bots, &mut issues);
-    let policies = load_policies(root, held, &bots, &mut issues);
+    let policies = load_policies(root, files, &bots, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -130,33 +201,17 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
 /// `policies/*.toml`, by file name without `.toml`.
 fn load_policies(
     root: &Path,
-    held: Option<&Verified>,
+    files: Files<'_>,
     bots: &BTreeMap<Slug, Bot>,
     issues: &mut Issues,
 ) -> BTreeMap<String, PolicyToml> {
-    let mut names: Vec<String> = match held {
-        // Every policy is guarded: the ones in force are the verified ones,
-        // even if deleted from disk since.
-        Some(v) => v
-            .keys()
-            .filter_map(|path| path.strip_prefix("policies/"))
-            .map(String::from)
-            .collect(),
-        None => std::fs::read_dir(root.join("policies"))
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default(),
-    };
+    let mut names = files.policies(root);
     names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
     names.sort();
     let mut policies = BTreeMap::new();
     for name in names {
         let rel = format!("policies/{name}");
-        let Some(policy) = read_toml::<PolicyToml>(root, held, &rel, issues) else {
+        let Some(policy) = read_toml::<PolicyToml>(root, files, &rel, issues) else {
             continue;
         };
         let before = issues.0.len();
@@ -202,7 +257,7 @@ fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issu
     }
 }
 
-fn load_bots(root: &Path, held: Option<&Verified>, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
+fn load_bots(root: &Path, files: Files<'_>, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
     let Ok(entries) = std::fs::read_dir(root.join("bots")) else {
         return BTreeMap::new();
     };
@@ -216,18 +271,13 @@ fn load_bots(root: &Path, held: Option<&Verified>, issues: &mut Issues) -> BTree
 
     names
         .into_iter()
-        .filter_map(|name| load_bot(root, held, &name, issues))
+        .filter_map(|name| load_bot(root, files, &name, issues))
         .map(|bot| (bot.config.bot.id.clone(), bot))
         .collect()
 }
 
 /// Load one bot folder; `None` if it has any issue (all of them recorded).
-fn load_bot(
-    root: &Path,
-    held: Option<&Verified>,
-    folder: &str,
-    issues: &mut Issues,
-) -> Option<Bot> {
+fn load_bot(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) -> Option<Bot> {
     let rel_dir = format!("bots/{folder}");
     let bot_dir = root.join(&rel_dir);
     if !resolves_inside(root, &bot_dir) {
@@ -235,15 +285,14 @@ fn load_bot(
         return None;
     }
     let rel = format!("{rel_dir}/bot.toml");
-    let on_disk = root.join(&rel).exists();
-    if !held.map_or(on_disk, |v| v.contains_key(&rel)) {
+    if !files.has(root, &rel) {
         // On disk but not trusted: not a bot until you trust it.
-        if !on_disk {
+        if !root.join(&rel).exists() {
             issues.push(&rel, "is missing");
         }
         return None;
     }
-    let config: BotToml = read_toml(root, held, &rel, issues)?;
+    let config: BotToml = read_toml(root, files, &rel, issues)?;
 
     let before = issues.0.len();
     check_bot(root, folder, &rel, &config, issues);
@@ -412,37 +461,11 @@ fn check_channels(
 
 fn read_toml<T: DeserializeOwned>(
     root: &Path,
-    held: Option<&Verified>,
+    files: Files<'_>,
     rel: &str,
     issues: &mut Issues,
 ) -> Option<T> {
-    if let Some(verified) = held
-        && is_guarded(rel)
-    {
-        let text = match std::str::from_utf8(verified.get(rel)?) {
-            Ok(t) => t,
-            Err(e) => {
-                issues.push(rel, format!("can't be read: {e}"));
-                return None;
-            }
-        };
-        return parse(rel, text, issues);
-    }
-    let path = root.join(rel);
-    if !path.exists() {
-        return None;
-    }
-    if !resolves_inside(root, &path) {
-        issues.push(rel, "points outside the factory folder");
-        return None;
-    }
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) => {
-            issues.push(rel, format!("can't be read: {e}"));
-            return None;
-        }
-    };
+    let text = files.text(root, rel, issues)?;
     parse(rel, &text, issues)
 }
 
