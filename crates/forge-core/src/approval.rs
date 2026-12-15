@@ -57,6 +57,14 @@ str_enum!(
     }
 );
 
+impl ApprovalKind {
+    /// Whether an open ask of this kind stays open when the run that made
+    /// it ends: a proposal is about a file, not about the run.
+    pub fn outlives_its_run(self) -> bool {
+        self == Self::Proposal
+    }
+}
+
 impl ApprovalStatus {
     pub fn is_open(self) -> bool {
         self == Self::Pending

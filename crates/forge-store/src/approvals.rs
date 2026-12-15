@@ -125,11 +125,24 @@ pub fn by_call(conn: &Connection, call_key: &str) -> Result<Option<Approval>> {
         .optional()?)
 }
 
+/// The kinds of ask that end with their run, as a SQL list.
+fn ending_with_run() -> String {
+    ApprovalKind::ALL
+        .iter()
+        .filter(|k| !k.outlives_its_run())
+        .map(|k| format!("'{}'", k.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Whether a run has an ask still waiting for an answer.
 pub fn has_pending(conn: &Connection, run_id: &str) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM approvals
-                        WHERE run_id = ?1 AND status = 'pending' AND kind != 'proposal')",
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM approvals
+                            WHERE run_id = ?1 AND status = 'pending' AND kind IN ({}))",
+            ending_with_run()
+        ),
         [run_id],
         |r| r.get(0),
     )?)
@@ -191,10 +204,11 @@ pub fn resolve(
 /// made outlive it.
 pub fn expire_for_run(tx: &mut Tx<'_>, run_id: &str) -> Result<()> {
     let open: Vec<i64> = {
-        let mut st = tx.conn().prepare_cached(
+        let mut st = tx.conn().prepare_cached(&format!(
             "SELECT id FROM approvals
-             WHERE run_id = ?1 AND status = 'pending' AND kind != 'proposal'",
-        )?;
+             WHERE run_id = ?1 AND status = 'pending' AND kind IN ({})",
+            ending_with_run()
+        ))?;
         let rows = st.query_map([run_id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };

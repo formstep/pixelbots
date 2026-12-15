@@ -88,6 +88,14 @@ str_enum!(
     }
 );
 
+impl WaitReason {
+    /// Whether this waits for your answer, which outlives forged, rather
+    /// than for something only a live run waits on (a provider).
+    pub fn is_for_you(self) -> bool {
+        matches!(self, Self::Permission | Self::Budget | Self::Gate)
+    }
+}
+
 impl RunStatus {
     pub fn is_terminal(self) -> bool {
         matches!(

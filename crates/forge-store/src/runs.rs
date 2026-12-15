@@ -294,7 +294,9 @@ pub fn add_running_ms(tx: &mut Tx<'_>, id: &str, ms: i64) -> Result<()> {
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
-        .filter(|r| r.status == RunStatus::Running || !waits_for_you(r.wait_reason))
+        .filter(|r| {
+            r.status == RunStatus::Running || !r.wait_reason.is_some_and(WaitReason::is_for_you)
+        })
         .collect();
     let mut recovered = Vec::with_capacity(stuck.len());
     for run in stuck {
@@ -310,15 +312,6 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         recovered.push(run);
     }
     Ok(recovered)
-}
-
-/// Whether a run waiting for this reason waits for your answer, which
-/// outlives forged, rather than for something a live run waits on.
-pub fn waits_for_you(reason: Option<WaitReason>) -> bool {
-    matches!(
-        reason,
-        Some(WaitReason::Permission | WaitReason::Budget | WaitReason::Gate)
-    )
 }
 
 #[cfg(test)]
