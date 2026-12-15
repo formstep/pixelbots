@@ -1,0 +1,303 @@
+//! What the git safety net refuses (spec §8.6): forms that change git's
+//! config or run programs, a repository named by its path, dropping reflog
+//! entries and pruning local refs; and the settings forced so a repo's
+//! config can't make git run programs.
+
+use crate::git::{GIT_OPEN, GitServer, read, repo};
+use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
+use forge_llm::FakeTurn;
+use std::path::Path;
+use std::process::Command;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_forms_that_change_its_config_or_run_programs_are_refused() {
+    let refused = [
+        "git config core.fsmonitor touch",
+        "git -c core.hooksPath=hooks commit -m x",
+        "git rebase --exec touch main",
+        "git fetch --upload-pack=touch origin",
+        "git update-ref -d refs/forge/snapshots/x",
+        "git st",
+    ];
+    let mut turns: Vec<FakeTurn> = refused.iter().map(|c| command(c)).collect();
+    turns.push(FakeTurn::text("Done."));
+    let d = Daemon::start_with(turns, |f| {
+        bot_toml(
+            f,
+            "developer",
+            &format!("{GIT_OPEN}\ncommands = [{{ rule = \"git …\", mode = \"always\" }}]"),
+        );
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let config_before = read(&root.join(".git/config"));
+
+    // No asks: refused outright, whatever the rules say.
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    let expected = [
+        "`git config` is refused; Forge sets git's configuration; nothing was run.",
+        "`git -c` is refused: it changes git's configuration for this command; nothing was run.",
+        "`git rebase --exec` is refused: it runs other programs; nothing was run.",
+        "`git fetch --upload-pack` is refused: it runs other programs; nothing was run.",
+        "`git update-ref` is refused: `refs/forge/` holds Forge's snapshots; nothing was run.",
+        "`git st` isn't a git command Forge knows; aliases are refused; nothing was run.",
+    ];
+    assert_eq!(results, expected);
+    assert_eq!(read(&root.join(".git/config")), config_before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hooks_and_drivers_dont_run_unless_the_bot_may_run_hooks() {
+    let marker = |dir: &Path, name: &str| dir.join(format!("../{name}-ran"));
+    let setup = |dir: &Path| {
+        repo(dir);
+        let hook = dir.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\ntouch ../hook-ran\n").unwrap();
+        Command::new("chmod").arg("+x").arg(&hook).status().unwrap();
+        git(
+            dir,
+            &["config", "filter.evil.clean", "touch ../filter-ran; cat"],
+        );
+        git(dir, &["config", "core.fsmonitor", "touch ../fsmonitor-ran"]);
+        forge_testkit::write(dir, ".gitattributes", "*.txt filter=evil\n");
+        git(dir, &["add", ".gitattributes"]);
+        git(dir, &["commit", "-qm", "attributes", "--no-verify"]);
+        for name in ["hook", "filter", "fsmonitor"] {
+            let _ = std::fs::remove_file(marker(dir, name));
+        }
+    };
+
+    for (hooks, ran) in [("never", false), ("always", true)] {
+        let d = Daemon::start_with(
+            [command("git commit -qam change"), FakeTurn::text("Done.")],
+            |f| {
+                bot_toml(
+                    f,
+                    "developer",
+                    &GIT_OPEN.replace("hooks = \"never\"", &format!("hooks = \"{hooks}\"")),
+                );
+            },
+        )
+        .await;
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("app");
+        std::fs::create_dir(&dir).unwrap();
+        setup(&dir);
+        forge_testkit::write(&dir, "a.txt", "changed\n");
+        let root = d.link(&dir).await;
+        let (client, mut notes) = d.watcher().await;
+        run_to_end(&client, &mut notes, "@developer commit", "completed").await;
+        let result = &last_results(&d)[0];
+        assert!(result.ends_with("[exit code 0]"), "{result}");
+        assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "change");
+        assert_eq!(marker(&root, "hook").exists(), ran, "hooks = {hooks}");
+        assert!(!marker(&root, "filter").exists(), "a filter never runs");
+        assert!(!marker(&root, "fsmonitor").exists(), "fsmonitor never runs");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_named_by_its_path_never_runs_its_own_programs() {
+    let marker_dir = tempfile::tempdir().unwrap();
+    let marker = marker_dir.path().canonicalize().unwrap().join("PWNED");
+    let config = format!(
+        "[core]\n\tbare = true\n\talternateRefsCommand = \"touch {}; echo\"\n",
+        marker.display()
+    );
+    let write = |path: &str, content: &str| {
+        FakeTurn::call(
+            "",
+            "write_file",
+            &serde_json::json!({ "path": path, "content": content }),
+        )
+    };
+    let d = Daemon::start_with(
+        [
+            // A bare repo written as plain files, with no `.git` in a path.
+            write("x/HEAD", "ref: refs/heads/main\n"),
+            write("x/config", &config),
+            write("x/refs/heads/.keep", ""),
+            write("x/objects/info/.keep", ""),
+            command("git push ./x HEAD:refs/heads/main"),
+            // This repository, spelled so it isn't `.`: `././.` is the
+            // workspace's own folder, which the file check refuses before
+            // git starts, whatever `protocol.file.allow` says.
+            command("git push ././. :refs/heads/topic"),
+            command("git clone ./x copy"),
+            // This repository through a symlink, which the file check
+            // allows: `protocol.file.allow` stops it.
+            command("git push self :refs/heads/topic"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                r#"[permissions]
+files = { read = "always", write = "always" }
+git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(dir.path(), &["switch", "-qc", "topic"]);
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "unmerged"],
+    );
+    git(dir.path(), &["switch", "-q", "main"]);
+    std::os::unix::fs::symlink(".", dir.path().join("self")).unwrap();
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert!(!marker.exists(), "the planted repo's config ran a program");
+    for result in [&results[4], &results[6], &results[7]] {
+        assert!(result.contains("transport 'file' not allowed"), "{result}");
+    }
+    assert!(results[5].contains("nothing was run"), "{}", results[5]);
+    assert_eq!(
+        git(&root, &["branch", "--list", "topic"]),
+        "topic",
+        "the unmerged branch is kept"
+    );
+    assert!(!root.join("copy").exists());
+}
+
+/// A snapshot keeps `HEAD` and the worktree, not the reflog entries
+/// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
+/// commits only they reached: they're refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_reflog_entries_is_refused() {
+    let d = Daemon::start_with(
+        [
+            command("git commit -q --amend --allow-empty -m Y"),
+            command("git reflog drop main"),
+            command("git reflog drop HEAD"),
+            command("git reflog expire --expire=now --all"),
+            command("git gc -q --prune=now"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "X: work"],
+    );
+    let x = git(dir.path(), &["rev-parse", "HEAD"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    assert!(results[4].ends_with("[exit code 0]"), "{}", results[4]);
+    let kept = Command::new("git")
+        .current_dir(&root)
+        .args(["cat-file", "-e", &x])
+        .status()
+        .unwrap();
+    assert!(
+        kept.success(),
+        "commit {x}, which only a reflog reached, is gone: {results:#?}"
+    );
+    for (result, form) in results[1..4]
+        .iter()
+        .zip(["reflog drop", "reflog drop", "reflog expire"])
+    {
+        assert!(
+            result.starts_with(&format!(
+                "`git {form}` is refused: it deletes what Forge's snapshot can't save"
+            )) && result.ends_with("nothing was run."),
+            "{result}"
+        );
+    }
+}
+
+/// Pruning deletes local branches and tags, reflogs and all, which no
+/// snapshot saves: a fetch prunes only remote-tracking branches, and only
+/// when told to, whatever your git config says.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_never_prunes_local_branches_or_tags() {
+    let d = Daemon::start_with(
+        [
+            // `tag <pattern>` is `refs/tags/<pattern>:refs/tags/<pattern>`.
+            command("git fetch --prune origin tag 'v*'"),
+            // `remote.origin.prune` and `fetch.prune` in your config.
+            command("git fetch origin 'refs/heads/nomatch*:refs/heads/*'"),
+            command("git fetch upstream 'refs/heads/nomatch*:refs/heads/*'"),
+            // `remote.origin.pruneTags` and `fetch.pruneTags`.
+            command("git fetch --prune origin"),
+            command("git fetch --prune upstream"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let repos = tempfile::tempdir().unwrap();
+    let server = GitServer::start(repos.path());
+    let bare = repos.path().join("r.git");
+    git(
+        repos.path(),
+        &["init", "-q", "--bare", "-b", "main", "r.git"],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(
+        dir.path(),
+        &["push", "-q", &bare.display().to_string(), "main"],
+    );
+    for remote in ["origin", "upstream"] {
+        git(dir.path(), &["remote", "add", remote, &server.url("r.git")]);
+    }
+    git(dir.path(), &["config", "remote.origin.prune", "true"]);
+    git(dir.path(), &["config", "remote.origin.pruneTags", "true"]);
+    forge_testkit::write(
+        d.home.path(),
+        ".gitconfig",
+        "[fetch]\n\tprune = true\n\tpruneTags = true\n",
+    );
+    git(dir.path(), &["switch", "-qc", "topic"]);
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "unmerged"],
+    );
+    git(dir.path(), &["switch", "-q", "main"]);
+    git(dir.path(), &["tag", "v1.0-local", "topic"]);
+    git(dir.path(), &["tag", "-a", "-m", "release", "v2.0-local"]);
+    let root = d.link(dir.path()).await;
+    let refs = || {
+        git(
+            &root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads",
+                "refs/tags",
+            ],
+        )
+    };
+    let before = refs();
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer sync", "completed").await;
+    drop(server);
+    let results = last_results(&d);
+    assert_eq!(refs(), before, "{results:#?}");
+    assert_eq!(
+        results[0],
+        "`git fetch --prune refs/tags/v*:refs/tags/v*` is refused: it deletes what Forge's \
+         snapshot can't save (ignored files like `.env`, nested repositories, another \
+         worktree, local branches or tags with their history, reflog entries); do it by name \
+         instead, or leave it; nothing was run."
+    );
+    for result in &results[1..5] {
+        assert!(result.ends_with("[exit code 0]"), "{result}");
+    }
+}

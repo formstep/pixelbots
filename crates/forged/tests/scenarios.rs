@@ -14,6 +14,10 @@ mod budgets;
 mod commands;
 #[path = "scenarios/git.rs"]
 mod git;
+#[path = "scenarios/git_files.rs"]
+mod git_files;
+#[path = "scenarios/git_refused.rs"]
+mod git_refused;
 #[path = "scenarios/harness.rs"]
 mod harness;
 #[path = "scenarios/held.rs"]
