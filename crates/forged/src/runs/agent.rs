@@ -838,7 +838,7 @@ fn decide_call(
             // Like a file tool: a `never` first, then the stale-write check.
             if !matches!(check, Check::Deny(_)) {
                 tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
-                tools::command::check_git_files(&prepared.line, ws)?;
+                tools::command::check_git_files(&prepared.line, ws, &prepared.cwd)?;
             }
             // The rule that decided: the refusing one, else the first.
             let deciding = decision

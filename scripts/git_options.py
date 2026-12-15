@@ -41,8 +41,9 @@ import tempfile
 GIT = os.environ.get("GIT", "git")
 
 # What each subcommand needs permission for, and what its positional words
-# are: pathspecs and revisions git resolves in the repo, or files and
-# folders git opens itself (checked on disk like an `@` value).
+# are: pathspecs and revisions git resolves in the repo; files and folders
+# git opens itself; or repositories, which can be a folder too (each
+# checked on disk like an `@` value, unless it's a URL).
 SUBCOMMANDS = {
     # name: (action, positionals)
     "status": ("read", "pathspecs"),
@@ -85,8 +86,8 @@ SUBCOMMANDS = {
     "cherry-pick": ("write", "pathspecs"),
     "revert": ("write", "pathspecs"),
     "clean": ("write", "pathspecs"),
-    "fetch": ("write", "pathspecs"),
-    "pull": ("write", "pathspecs"),
+    "fetch": ("write", "repositories"),
+    "pull": ("write", "repositories"),
     "am": ("write", "files"),
     "apply": ("write", "files"),
     "init": ("write", "folders"),
@@ -96,11 +97,11 @@ SUBCOMMANDS = {
     "gc": ("write", "pathspecs"),
     "prune": ("write", "pathspecs"),
     "format-patch": ("write", "pathspecs"),
-    "remote": ("write", "pathspecs"),
+    "remote": ("write", "repositories"),
     "branch": ("write", "pathspecs"),
     "tag": ("write", "pathspecs"),
     "stash": ("write", "pathspecs"),
-    "submodule": ("write", "pathspecs"),
+    "submodule": ("write", "repositories"),
     "bisect": ("write", "pathspecs"),
     "sparse-checkout": ("write", "pathspecs"),
     "update-ref": ("write", "pathspecs"),
@@ -114,7 +115,7 @@ SUBCOMMANDS = {
     "maintenance": ("write", "pathspecs"),
     "archive": ("write", "pathspecs"),
     "reflog": ("write", "pathspecs"),
-    "push": ("push", "pathspecs"),
+    "push": ("push", "repositories"),
 }
 
 # Subcommands whose options depend on a second word: their options are the
@@ -141,7 +142,14 @@ FROM_MAN = {
 # Options their pages show only in the synopsis, and one refused before
 # git has it (refs read from stdin, which Forge can't check).
 EXTRA = {
-    "diff": [(None, "no-index", "flag", "")],
+    "diff": [
+        (None, "no-index", "flag", ""),
+        (None, "cached", "flag", ""),
+        (None, "staged", "flag", ""),
+        (None, "merge-base", "flag", ""),
+    ],
+    "diff-files": [(d, None, "flag", "") for d in "0123"],
+    "range-diff": [(None, "color", "optional", "")],
     "push": [(None, "stdin", "flag", "")],
 }
 
@@ -390,10 +398,11 @@ def options_of(sub, repo):
             merged[key] = (value, k)
             continue
         had_value, had_kind = merged[key]
-        merged[key] = (
-            min(had_value, value, key=arities.get),
-            min(had_kind, k, key=RANK.get),
-        )
+        # Listed bare and with `=<value>` (`--expand-tabs`,
+        # `--expand-tabs=<n>`): the value is optional, attached only.
+        both = {had_value, value}
+        taken = "optional" if both == {"flag", "required"} else min(both, key=arities.get)
+        merged[key] = (taken, min(had_kind, k, key=RANK.get))
     return sorted(token(s, l, v, k) for (s, l), (v, k) in merged.items())
 
 
@@ -419,7 +428,7 @@ def main():
     out.write("#[rustfmt::skip]\npub(super) const SUBCOMMANDS: &[Sub] = &[\n")
     for sub, action, positionals, options in rows:
         a = {"read": "Read", "write": "Write", "push": "Push"}[action]
-        p = {"pathspecs": "Pathspecs", "files": "Files", "folders": "Folders"}[positionals]
+        p = {"pathspecs": "Pathspecs", "files": "Files", "folders": "Folders", "repositories": "Repositories"}[positionals]
         opts = " ".join(options)
         out.write(f'    Sub {{ name: "{sub}", action: GitAction::{a}, positionals: Positionals::{p},\n')
         out.write(f'        options: "{opts}" }},\n')

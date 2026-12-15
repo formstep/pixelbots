@@ -279,9 +279,9 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
 }
 
 /// The files and folders git opens itself: the values of the options that
-/// name one, and the command's words when they're files (`apply`) or
-/// folders (`init`). `-` is stdin; the repository `clone` copies can be a
-/// URL instead of a folder.
+/// name one, and the command's words when they're files (`apply`), folders
+/// (`init`) or may be a repository's folder (`fetch`, `remote add`). `-`
+/// is stdin; a repository can be a URL instead.
 fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
     let values = args
         .options
@@ -290,11 +290,16 @@ fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
         .filter_map(|o| o.value);
     let words: &[&str] = match (sub.positionals, sub.name) {
         (Positionals::Pathspecs, _) => &[],
-        // `git worktree add <path>`: the first word is what to do.
-        (Positionals::Folders, "worktree") => args.words.get(1..).unwrap_or_default(),
-        (Positionals::Files | Positionals::Folders, _) => &args.words,
+        // `git worktree add <path>`, `git remote add <name> <url>`: the
+        // first word is what to do.
+        (Positionals::Folders | Positionals::Repositories, "worktree" | "remote" | "submodule") => {
+            args.words.get(1..).unwrap_or_default()
+        }
+        (Positionals::Files | Positionals::Folders | Positionals::Repositories, _) => &args.words,
     };
-    let url = |w: &str| sub.name == "clone" && is_url(w);
+    let url = |w: &str| {
+        (sub.positionals == Positionals::Repositories || sub.name == "clone") && is_url(w)
+    };
     values
         .chain(words.iter().copied())
         .filter(|w| *w != "-" && !url(w))

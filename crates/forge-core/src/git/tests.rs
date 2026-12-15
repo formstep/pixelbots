@@ -444,50 +444,118 @@ fn every_option_git_lists_reads() {
 
 #[test]
 fn refuses_options_in_any_spelling() {
-    for cmd in [
-        // A value attached in a cluster is checked like any other.
-        "git commit -qF../outside/secret",
-        "git commit -qF/etc/hosts",
-        "git commit -qt../tmpl",
-        "git diff -RO../order",
-        // Files outside, and files git reads or writes unchecked.
-        "git apply --unsafe-paths p.diff",
-        "git apply --unsafe p.diff",
-        "git hash-object -w --stdin-paths",
-        "git hash-object -w --stdin-p",
-        "git init --template=tmpl sub",
-        "git init --temp=tmpl sub",
-        "git clone --template=tmpl . sub",
-        "git gc --expire-to=old",
-        "git maintenance register",
-        "git maintenance start",
-        "git maintenance unregister",
-        "git maintenance stop",
-        // `refs/forge/` by pattern, mirror or pushing to the repo itself.
-        "git push --prune . refs/heads/*:refs/*",
-        "git push -f . refs/heads/*:refs/*",
-        "git push origin refs/*:refs/*",
-        "git push origin refs/*",
-        "git push origin +refs/heads/*:refs/*",
-        "git push --mirror origin",
-        "git push --mirr origin",
-        "git push --mirror .",
-        "git push . HEAD:main",
-        "git push ./ main",
-        "git push --repo=. main",
-        "git remote add --mirr=fetch backup sub.git",
-        // Ignored files a snapshot can't save.
-        "git clean -f -e !.env",
-        "git clean -f --exclude=!.env",
-        "git clean -f --excl=x",
-        "git clean -fe!.env",
-        // An abbreviation that could mean a refused option.
-        "git log --out=x",
-        // Programs a browser or an info reader would run.
-        "git help -w commit",
-        "git help --web commit",
-    ] {
-        assert!(git(cmd).is_err(), "{cmd}: {:?}", git(cmd));
+    let refused = |cmds: &[&str], why: fn(&GitRefusal) -> bool| {
+        for cmd in cmds {
+            assert!(git(cmd).as_ref().is_err_and(why), "{cmd}: {:?}", git(cmd));
+        }
+    };
+    // A value attached in a cluster is checked like any other.
+    refused(
+        &[
+            "git commit -qF../outside/secret",
+            "git commit -qF/etc/hosts",
+            "git commit -qt../tmpl",
+            "git diff -RO../order",
+        ],
+        |e| matches!(e, GitRefusal::Outside(_)),
+    );
+    // Files git reads or writes that Forge can't check.
+    refused(
+        &[
+            "git apply --unsafe-paths p.diff",
+            "git apply --unsafe p.diff",
+            "git hash-object -w --stdin-paths",
+            "git hash-object -w --stdin-p",
+            "git init --template=tmpl sub",
+            "git init --temp=tmpl sub",
+            "git clone --template=tmpl . sub",
+            "git gc --expire-to=old",
+            "git maintenance register",
+            "git maintenance start",
+            "git maintenance unregister",
+            "git maintenance stop",
+            // An abbreviation that could mean a refused option.
+            "git log --out=x",
+        ],
+        |e| matches!(e, GitRefusal::OtherFiles(_)),
+    );
+    // `refs/forge/` by pattern or mirror.
+    refused(
+        &[
+            "git push --prune . refs/heads/*:refs/*",
+            "git push -f . refs/heads/*:refs/*",
+            "git push origin refs/*:refs/*",
+            "git push origin refs/*",
+            "git push origin +refs/heads/*:refs/*",
+            "git push --mirror origin",
+            "git push --mirr origin",
+            "git push --mirror .",
+            "git remote add --mirr=fetch backup sub.git",
+        ],
+        |e| matches!(e, GitRefusal::ForgeRefs(_)),
+    );
+    refused(
+        &[
+            "git push . HEAD:main",
+            "git push ./ main",
+            "git push --repo=. main",
+        ],
+        |e| matches!(e, GitRefusal::PushToItself),
+    );
+    // Ignored files a snapshot can't save.
+    refused(
+        &[
+            "git clean -f -e !.env",
+            "git clean -f --exclude=!.env",
+            "git clean -f --excl=x",
+            "git clean -fe!.env",
+        ],
+        |e| matches!(e, GitRefusal::Unrecoverable(_)),
+    );
+    // A browser or an info reader.
+    refused(&["git help -w commit", "git help --web commit"], |e| {
+        matches!(e, GitRefusal::RunsPrograms(_))
+    });
+}
+
+#[test]
+fn every_option_the_table_refuses_is_refused_in_every_form() {
+    for sub in options::SUBCOMMANDS {
+        for spec in sub.options.split_whitespace().filter_map(args::Spec::parse) {
+            let args::Kind::Refused(why) = spec.kind else {
+                continue;
+            };
+            let short = spec.short.map(|s| format!("-{s}"));
+            let long = (!spec.long.is_empty()).then(|| format!("--{}", spec.long));
+            let forms = short
+                .iter()
+                .flat_map(|s| {
+                    [
+                        s.clone(),
+                        format!("{s}x"),
+                        format!("{s} x"),
+                        format!("-q{}", &s[1..]),
+                    ]
+                })
+                .chain(
+                    long.iter()
+                        .flat_map(|l| [l.clone(), format!("{l}=x"), format!("{l} x")]),
+                );
+            for form in forms {
+                let cmd = format!("git {} {form}", sub.name);
+                let refused = git(&cmd);
+                let right = match (why, &refused) {
+                    (args::Refused::OtherFiles, Err(GitRefusal::OtherFiles(_)))
+                    | (args::Refused::RunsPrograms, Err(GitRefusal::RunsPrograms(_)))
+                    | (args::Refused::Config, Err(GitRefusal::Config))
+                    | (args::Refused::ForgeRefs, Err(GitRefusal::ForgeRefs(_)))
+                    | (args::Refused::Unrecoverable, Err(GitRefusal::Unrecoverable(_))) => true,
+                    // `-q` doesn't mean quiet everywhere.
+                    _ => form.starts_with("-q") && refused.is_err(),
+                };
+                assert!(right, "{cmd}: {refused:?}");
+            }
+        }
     }
 }
 
@@ -539,6 +607,12 @@ fn names_the_files_git_opens_itself() {
         ("git clone sub.git copy", &["sub.git", "copy"]),
         ("git worktree add wt main", &["wt", "main"]),
         ("git grep -f patterns main", &["patterns"]),
+        // A repository can be a folder, and one name is any other.
+        ("git fetch link main", &["link", "main"]),
+        ("git fetch https://example.com/x.git main", &["main"]),
+        ("git push origin main", &["origin", "main"]),
+        ("git push host:repo.git main", &["main"]),
+        ("git remote add mine sub.git", &["mine", "sub.git"]),
         // Stdin, and words git resolves in the repository.
         ("git commit -F -", &[]),
         ("git commit -m msg.txt", &[]),
@@ -571,4 +645,218 @@ fn abbreviated_options_count_for_the_safety_net() {
     }
     assert_eq!(destroys("git reset --soft HEAD~1"), None);
     assert_eq!(destroys("git restore --staged src/a.rs"), None);
+}
+
+/// Everyday git, as bots and people type it: none of it asks for want of
+/// knowing an option.
+const EVERYDAY: &[&str] = &[
+    "git status",
+    "git status -s",
+    "git status -sb",
+    "git status --short --branch",
+    "git status --porcelain",
+    "git status --porcelain=v1 -z",
+    "git log",
+    "git log --oneline",
+    "git log --oneline -10",
+    "git log -n 5",
+    "git log --graph --oneline --all --decorate",
+    "git log -p -1",
+    "git log --stat",
+    "git log --author=dev --since=2.weeks",
+    "git log --format=%H%x09%s",
+    "git log --pretty=format:%h",
+    "git log -S needle",
+    "git log -G regex",
+    "git log --follow -- src/a.rs",
+    "git log main..HEAD",
+    "git log --name-only --no-merges",
+    "git log --name-status",
+    "git log -1 --format=%cd --date=iso",
+    "git log --oneline -3 -- api/src/orders/",
+    "git diff",
+    "git diff --cached",
+    "git diff --staged",
+    "git diff --stat",
+    "git diff --name-only",
+    "git diff HEAD~1",
+    "git diff main...HEAD",
+    "git diff -U0",
+    "git diff --word-diff",
+    "git diff --color=never",
+    "git diff --check",
+    "git diff --merge-base main",
+    "git diff -- src/",
+    "git diff --numstat",
+    "git diff --name-status HEAD",
+    "git show",
+    "git show HEAD",
+    "git show --stat HEAD",
+    "git show HEAD:src/a.rs",
+    "git show --name-only HEAD~2",
+    "git show -s --format=%B",
+    "git add .",
+    "git add -A",
+    "git add -u",
+    "git add --all",
+    "git add src/a.rs",
+    "git commit -m fix",
+    "git commit -am fix",
+    "git commit -qam change",
+    "git commit --amend --no-edit",
+    "git commit --amend -m fix",
+    "git commit -m title -m body",
+    "git commit --allow-empty -m empty",
+    "git commit --fixup HEAD",
+    "git commit -s -m signed",
+    "git checkout main",
+    "git checkout -b topic",
+    "git checkout -B topic",
+    "git checkout -- src/a.rs",
+    "git checkout HEAD~1 -- src/a.rs",
+    "git switch main",
+    "git switch -c topic",
+    "git switch -",
+    "git restore src/a.rs",
+    "git restore --staged src/a.rs",
+    "git restore --source=HEAD~1 src/a.rs",
+    "git reset",
+    "git reset HEAD src/a.rs",
+    "git reset --soft HEAD~1",
+    "git reset --hard HEAD",
+    "git reset --mixed",
+    "git rm src/a.rs",
+    "git rm --cached src/a.rs",
+    "git rm -r dir",
+    "git mv a.rs b.rs",
+    "git merge topic",
+    "git merge --no-ff topic",
+    "git merge --abort",
+    "git merge --squash topic",
+    "git merge -m merge topic",
+    "git rebase main",
+    "git rebase --continue",
+    "git rebase --abort",
+    "git rebase --onto main a b",
+    "git cherry-pick abc123",
+    "git cherry-pick --continue",
+    "git cherry-pick -x abc123",
+    "git cherry-pick --no-commit abc123",
+    "git revert abc123",
+    "git revert --no-edit abc123",
+    "git stash",
+    "git stash -u",
+    "git stash push -m wip",
+    "git stash list",
+    "git stash pop",
+    "git stash apply",
+    "git stash show -p",
+    "git stash drop stash@{1}",
+    "git branch",
+    "git branch -a",
+    "git branch -vv",
+    "git branch -d topic",
+    "git branch -D topic",
+    "git branch -m old new",
+    "git branch --show-current",
+    "git branch --merged",
+    "git tag",
+    "git tag v1",
+    "git tag -a v1 -m release",
+    "git tag -l",
+    "git tag -d v1",
+    "git fetch",
+    "git fetch origin",
+    "git fetch --all",
+    "git fetch --prune",
+    "git fetch origin main",
+    "git fetch --tags",
+    "git pull",
+    "git pull --rebase",
+    "git pull --ff-only",
+    "git pull origin main",
+    "git push",
+    "git push origin main",
+    "git push -u origin topic",
+    "git push --force-with-lease",
+    "git push --tags",
+    "git push origin --delete topic",
+    "git push -f -o ci.skip origin main",
+    "git blame src/a.rs",
+    "git blame -L 10,20 src/a.rs",
+    "git grep needle",
+    "git grep -n needle",
+    "git grep -i needle -- src/",
+    "git ls-files",
+    "git ls-files --others --exclude-standard",
+    "git ls-files -m",
+    "git rev-parse HEAD",
+    "git rev-parse --abbrev-ref HEAD",
+    "git rev-parse --show-toplevel",
+    "git rev-parse --short HEAD",
+    "git worktree list",
+    "git worktree add wt -b topic",
+    "git remote -v",
+    "git remote add origin https://example.com/x.git",
+    "git remote show origin",
+    "git clean -fd",
+    "git clean -n",
+    "git describe --tags",
+    "git describe --always --dirty",
+    "git shortlog -sn",
+    "git apply p.diff",
+    "git apply --check p.diff",
+    "git apply --3way p.diff",
+    "git am p.mbox",
+    "git format-patch -1 HEAD",
+    "git bisect start",
+    "git bisect good",
+    "git bisect bad",
+    "git bisect reset",
+    "git init",
+    "git init -b main",
+    "git clone https://example.com/x.git",
+    "git clone --depth 1 https://example.com/x.git",
+    "git cat-file -p HEAD",
+    "git cat-file -t abc123",
+    "git reflog",
+    "git reflog show main",
+    "git merge-base main HEAD",
+    "git rev-list --count HEAD",
+    "git submodule update --init --recursive",
+    "git sparse-checkout list",
+    "git count-objects -v",
+    "git check-ignore -v src/a.rs",
+    "git notes list",
+    "git version",
+];
+
+#[test]
+fn everyday_git_is_known() {
+    let asked: Vec<String> = EVERYDAY
+        .iter()
+        .filter_map(|cmd| match git(cmd) {
+            Err(e) => Some(format!("{cmd}: {e}")),
+            Ok(read) => read.unknown.map(|o| format!("{cmd}: {o}")),
+        })
+        .collect();
+    assert!(asked.is_empty(), "{asked:#?}");
+}
+
+#[test]
+fn a_refused_option_never_hides_behind_a_value() {
+    // If the table is wrong that the option before takes the next word,
+    // the refused one is still seen.
+    for cmd in [
+        "git log --expand-tabs --output=x.txt",
+        "git diff -U --output=x.txt",
+        "git commit -m --pathspec-from-file=/etc/x",
+        "git rebase -s --exec=make main",
+    ] {
+        assert!(git(cmd).is_err(), "{cmd}: {:?}", git(cmd));
+    }
+    assert_eq!(
+        destroys("git reset -q --pathspec-from-file - --hard"),
+        Some(Destructive::ResetHard)
+    );
 }

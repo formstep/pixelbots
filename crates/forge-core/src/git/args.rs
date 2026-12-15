@@ -27,6 +27,8 @@ pub(super) enum Positionals {
     Files,
     /// Folders git creates or works in (`git init sub`).
     Folders,
+    /// Repositories, by name, URL or folder (`git fetch ../x`), and refs.
+    Repositories,
 }
 
 /// How an option takes a value.
@@ -143,19 +145,32 @@ impl Sub {
     /// Read `args`, the words after the command's name.
     pub fn read<'a>(&self, args: &[&'a str]) -> Args<'a> {
         let mut out = Args::default();
+        let mut taken = Vec::new();
         let mut words = args.iter().copied();
         while let Some(word) = words.next() {
             if word == "--" {
                 out.words.extend(words.by_ref());
                 break;
             }
+            let mut rest = words.by_ref().inspect(|w| taken.push(*w));
             if let Some(body) = word.strip_prefix("--") {
-                self.read_long(word, body, &mut words, &mut out);
+                self.read_long(word, body, &mut rest, &mut out);
             } else if let Some(body) = word.strip_prefix('-').filter(|b| !b.is_empty()) {
-                self.read_short(word, body, &mut words, &mut out);
+                self.read_short(word, body, &mut rest, &mut out);
             } else {
                 out.words.push(word);
             }
+        }
+        // A value taken from the next word that reads as an option may be
+        // one: git's help doesn't always say whether a value is optional
+        // (`-U`, `--expand-tabs`), and a refused option, a file or a
+        // destructive one must not hide behind such a mistake. It can't
+        // make the command unknown: it may well be a value.
+        for word in taken
+            .into_iter()
+            .filter(|w| w.len() > 1 && w.starts_with('-'))
+        {
+            out.options.extend(self.read(&[word]).options);
         }
         out
     }
@@ -205,11 +220,13 @@ impl Sub {
         for (at, letter) in body.char_indices() {
             let after = &body[at + letter.len_utf8()..];
             let Some(spec) = self.short(letter) else {
-                let count = self.counts() && body[at..].bytes().all(|b| b.is_ascii_digit());
-                if !count {
-                    out.unknown.get_or_insert(word);
+                if self.counts() && body[at..].bytes().all(|b| b.is_ascii_digit()) {
+                    return;
                 }
-                return;
+                // Read on as if it took no value, so a refused letter
+                // after it is still seen.
+                out.unknown.get_or_insert(word);
+                continue;
             };
             let value = match spec.takes {
                 Takes::Nothing => None,

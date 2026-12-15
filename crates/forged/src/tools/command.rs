@@ -13,7 +13,7 @@ use forge_core::permissions::{
 };
 use forge_core::redact::Redactor;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -70,10 +70,10 @@ pub fn check_redirect_writes(
 }
 
 /// The files and folders a git command opens itself (`commit -F msg`,
-/// `apply p.diff`, `init sub`) are checked on disk as a file tool's path
-/// is: a symlink can't lead outside the workspace, into `.git` or into the
-/// factory. Refused before any ask.
-pub fn check_git_files(line: &CommandLine, ws: &Workspace) -> Result<(), String> {
+/// `apply p.diff`, `init sub`), from the folder it runs in, are checked on
+/// disk as a file tool's path is: a symlink can't lead outside the
+/// workspace, into `.git` or into the factory. Refused before any ask.
+pub fn check_git_files(line: &CommandLine, ws: &Workspace, cwd: &Path) -> Result<(), String> {
     for seg in &line.segments {
         if !forge_core::git::is_git(&seg.argv) {
             continue;
@@ -82,7 +82,7 @@ pub fn check_git_files(line: &CommandLine, ws: &Workspace) -> Result<(), String>
             continue;
         };
         for file in &git.files {
-            ws.resolve_new(file)
+            ws.resolve_new(&ws.relative(&cwd.join(file)))
                 .map_err(|why| format!("`{}`: {why}; nothing was run.", seg.argv.join(" ")))?;
         }
     }

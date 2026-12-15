@@ -339,6 +339,14 @@ async fn a_file_git_opens_is_checked_like_a_file_tools() {
     let turns = [
         command("git hash-object -w link/secret"),
         command("git commit -F link/secret"),
+        // A repository can be a folder too.
+        command("git fetch link main"),
+        // From the folder it runs in, as git opens it.
+        FakeTurn::call(
+            "",
+            "run_command",
+            &serde_json::json!({ "command": "git hash-object -w away/secret", "cwd": "sub" }),
+        ),
         command("git hash-object a.txt"),
         FakeTurn::text("Done."),
     ];
@@ -348,6 +356,8 @@ async fn a_file_git_opens_is_checked_like_a_file_tools() {
     let outside = tempfile::tempdir().unwrap();
     forge_testkit::write(outside.path(), "secret", "TOPSECRET\n");
     std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("sub/away")).unwrap();
     let root = d.link(dir.path()).await;
     let head = git(&root, &["rev-parse", "HEAD"]);
     let (client, mut notes) = d.watcher().await;
@@ -356,15 +366,18 @@ async fn a_file_git_opens_is_checked_like_a_file_tools() {
     run_to_end(&client, &mut notes, "@developer try", "completed").await;
     let results = last_results(&d);
     assert_eq!(
-        results[..2],
+        results[..4],
         [
             "`git hash-object -w link/secret`: `link/secret` is outside the workspace; nothing \
              was run.",
             "`git commit -F link/secret`: `link/secret` is outside the workspace; nothing was \
              run.",
+            "`git fetch link main`: `link` is outside the workspace; nothing was run.",
+            "`git hash-object -w away/secret`: `sub/away/secret` is outside the workspace; \
+             nothing was run.",
         ]
     );
-    assert!(results[2].contains("[exit code 0]"), "{}", results[2]);
+    assert!(results[4].contains("[exit code 0]"), "{}", results[4]);
     assert_eq!(
         git(&root, &["rev-parse", "HEAD"]),
         head,
