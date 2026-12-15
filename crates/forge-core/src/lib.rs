@@ -7,6 +7,7 @@
 
 pub mod approval;
 pub mod authz;
+pub mod budget;
 pub mod chat;
 pub mod command;
 pub mod config;

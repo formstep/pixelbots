@@ -9,8 +9,8 @@ mod status;
 mod wire;
 
 pub use methods::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BotInfo, ChannelInfo,
-    Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BotInfo, BudgetAsk,
+    ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord, FactoryParams, FactorySummary,
     GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
     Issue, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult, PlannedRun,
     PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, RestartParams,

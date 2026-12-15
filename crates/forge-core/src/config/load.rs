@@ -81,10 +81,21 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
             ),
         );
     }
-    if parse_duration(&f.budgets.run_wall_time).is_none() {
+    for (key, value) in [
+        ("run_wall_time", &f.budgets.run_wall_time),
+        ("tool_timeout", &f.budgets.tool_timeout),
+    ] {
+        if parse_duration(value).is_none_or(|s| s == 0) {
+            issues.push(
+                "forge.toml",
+                format!("budgets.{key} must look like \"45m\", \"90s\" or \"2h\""),
+            );
+        }
+    }
+    if f.budgets.run_tokens == 0 || f.budgets.run_tool_calls == 0 {
         issues.push(
             "forge.toml",
-            "budgets.run_wall_time must look like \"45m\", \"90s\" or \"2h\"",
+            "budgets.run_tokens and budgets.run_tool_calls must be at least 1",
         );
     }
     if f.budgets.max_concurrent_runs == 0 {
@@ -252,6 +263,29 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
         && !(0.0..=2.0).contains(&t)
     {
         issues.push(rel, "model.temperature must be between 0 and 2");
+    }
+    check_budgets(rel, &config.budgets, issues);
+}
+
+fn check_budgets(rel: &str, b: &super::schema::BotBudgets, issues: &mut Issues) {
+    for (key, value) in [
+        ("wall_time", &b.wall_time),
+        ("tool_timeout", &b.tool_timeout),
+    ] {
+        if let Some(v) = value
+            && parse_duration(v).is_none_or(|s| s == 0)
+        {
+            issues.push(
+                rel,
+                format!("budgets.{key} must look like \"45m\", \"90s\" or \"2h\""),
+            );
+        }
+    }
+    if b.tokens == Some(0) || b.tool_calls == Some(0) {
+        issues.push(
+            rel,
+            "budgets.tokens and budgets.tool_calls must be at least 1",
+        );
     }
 }
 
@@ -507,6 +541,33 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         ] {
             assert!(msgs.contains(expected), "missing {expected:?} in:\n{msgs}");
         }
+    }
+
+    #[test]
+    fn budgets_must_be_usable() {
+        let dir = factory(&[
+            (
+                "forge.toml",
+                &format!("{FORGE}\n[budgets]\ntool_timeout = \"soon\"\nrun_tool_calls = 0\n"),
+            ),
+            (
+                "bots/product-owner/bot.toml",
+                &format!("{PO}\n[budgets]\nwall_time = \"0s\"\ntokens = 0\n"),
+            ),
+            ("bots/product-owner/system.md", "x"),
+            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+        ]);
+        assert_eq!(
+            messages(&dir),
+            [
+                "forge.toml: budgets.tool_timeout must look like \"45m\", \"90s\" or \"2h\"",
+                "forge.toml: budgets.run_tokens and budgets.run_tool_calls must be at least 1",
+                "bots/product-owner/bot.toml: budgets.wall_time must look like \"45m\", \"90s\" or \"2h\"",
+                "bots/product-owner/bot.toml: budgets.tokens and budgets.tool_calls must be at least 1",
+                // A bot with problems isn't loaded.
+                "forge.toml: chat.default_bot `product-owner` isn't a bot in bots/",
+            ]
+        );
     }
 
     #[test]

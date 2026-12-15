@@ -36,6 +36,11 @@ pub struct Run {
     pub project: Option<String>,
     /// The folder the run works in, fixed when it is created.
     pub workspace_path: Option<String>,
+    /// The budgets in force, as JSON (spec §7.3); `None` for runs from
+    /// before budgets were kept.
+    pub budget: Option<String>,
+    /// Time spent running so far; waiting for you doesn't count.
+    pub running_ms: i64,
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -53,12 +58,14 @@ pub struct NewRun<'a> {
     pub budget_tokens: i64,
     pub project: Option<&'a str>,
     pub workspace_path: Option<&'a str>,
+    /// The budgets it starts with, as JSON.
+    pub budget: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path, tokens_cached";
+    project, workspace_path, tokens_cached, budget, running_ms";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -98,6 +105,8 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         project: r.get(22)?,
         workspace_path: r.get(23)?,
         tokens_cached: r.get(24)?,
+        budget: r.get(25)?,
+        running_ms: r.get(26)?,
     })
 }
 
@@ -133,7 +142,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0)"
         ),
         params![
             new.id,
@@ -152,7 +161,8 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.budget_tokens,
             tx.now_ms(),
             new.project,
-            new.workspace_path
+            new.workspace_path,
+            new.budget
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -257,6 +267,24 @@ pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
     Ok(())
 }
 
+/// The budgets in force from now on, as JSON, with their token budget.
+pub fn set_budget(tx: &mut Tx<'_>, id: &str, budget: &str, tokens: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE runs SET budget = ?2, budget_tokens = ?3 WHERE id = ?1",
+        params![id, budget, tokens],
+    )?;
+    Ok(())
+}
+
+/// Count time a run spent running.
+pub fn add_running_ms(tx: &mut Tx<'_>, id: &str, ms: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE runs SET running_ms = running_ms + ?2 WHERE id = ?1",
+        params![id, ms],
+    )?;
+    Ok(())
+}
+
 /// After an unclean stop: runs that were going become `interrupted`.
 ///
 /// That is every run that was running, or waiting on something only a live
@@ -314,6 +342,7 @@ mod tests {
             budget_tokens: 1000,
             project: None,
             workspace_path: None,
+            budget: None,
         }
     }
 
@@ -327,6 +356,24 @@ mod tests {
             idempotency_key: None,
             summary: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_run_keeps_its_budget_and_its_running_time() {
+        let (_dir, store) = store().await;
+        let (run, _) = store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        assert_eq!((run.budget, run.running_ms), (None, 0));
+        let (run, _) = store
+            .write(6, |tx| {
+                set_budget(tx, "a", r#"{"limits":{}}"#, 2000)?;
+                add_running_ms(tx, "a", 1500)?;
+                add_running_ms(tx, "a", 500)?;
+                must_get(tx.conn(), "a")
+            })
+            .await
+            .unwrap();
+        assert_eq!(run.budget.as_deref(), Some(r#"{"limits":{}}"#));
+        assert_eq!((run.budget_tokens, run.running_ms), (2000, 2000));
     }
 
     #[tokio::test]

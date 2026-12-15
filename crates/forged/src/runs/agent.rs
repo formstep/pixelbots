@@ -16,11 +16,11 @@ use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
 use crate::redaction;
-use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalKind, ApprovalStatus};
+use forge_core::budget::{Next, RunBudget};
 use forge_core::config::Bot;
 use forge_core::permissions::{RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
@@ -123,16 +123,27 @@ pub struct Agent {
     pub memory: FileMemory,
     /// Tool calls taken so far.
     pub tool_calls: u32,
+    /// The budgets in force (spec §7.3).
+    pub budget: RunBudget,
+    /// Tokens spent so far, in and out.
+    pub tokens_used: u64,
+    /// Time spent running before this drive.
+    pub running_before_ms: i64,
+    pub drive_started: std::time::Instant,
 }
 
 impl Agent {
-    /// Drive the run to its end.
+    /// Drive the run to its end, or until it waits.
     pub async fn run(mut self) -> Result<End, StoreError> {
-        loop {
-            if let Some(end) = self.step().await? {
-                return Ok(end);
+        let end = loop {
+            match self.step().await {
+                Ok(Some(end)) => break Ok(end),
+                Ok(None) => {}
+                Err(e) => break Err(e),
             }
-        }
+        };
+        self.save_running_time().await?;
+        end
     }
 
     /// One step: settle the next call the model made, or take a model turn.
@@ -143,7 +154,16 @@ impl Agent {
                 step: None,
             }));
         }
-        match self.next_unanswered() {
+        let next = self.next_unanswered();
+        let spends = if next.is_some() {
+            Next::ToolCall
+        } else {
+            Next::ModelTurn
+        };
+        if let Some(end) = self.check_budget(spends).await? {
+            return Ok(Some(end));
+        }
+        match next {
             Some((key, call)) => self.settle(key, call).await,
             None => self.model_turn().await,
         }
@@ -191,14 +211,6 @@ impl Agent {
             };
             self.answer(None, &call, Outcome::refused(text)).await?;
             return Ok(None);
-        }
-
-        let limit = self.loaded.factory.forge.budgets.run_tool_calls;
-        if self.tool_calls >= limit {
-            return Ok(Some(End::Failed {
-                step: None,
-                why: format!("it reached its budget of {limit} tool calls"),
-            }));
         }
 
         let gate = match Call::parse(&call.name, &call.arguments) {
@@ -524,7 +536,7 @@ impl Agent {
                 let cx = tools::command::Context {
                     workspace: &ws,
                     env,
-                    timeout: runner::DEFAULT_TIMEOUT,
+                    timeout: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
                     stop: self.control.token.clone(),
                     hooks: go.hooks,
                     snapshot_prefix: format!("{}-{step}", self.run.id),
@@ -724,6 +736,10 @@ impl Agent {
                 if n == 1 { "" } else { "s" }
             ),
         };
+        self.tokens_used = self
+            .tokens_used
+            .saturating_add(completion.usage.input_tokens)
+            .saturating_add(completion.usage.output_tokens);
         let usage = runs::Usage {
             tokens_in: count(completion.usage.input_tokens),
             tokens_cached: count(completion.usage.cached_tokens),

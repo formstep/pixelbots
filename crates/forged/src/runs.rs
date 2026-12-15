@@ -6,6 +6,7 @@
 //! shutdown stops runs at a step boundary as `suspended`.
 
 mod agent;
+pub mod budgets;
 mod journal;
 
 use crate::context;
@@ -82,7 +83,17 @@ pub async fn start(
     req: Start<'_>,
 ) -> Result<Run, StoreError> {
     let loaded = host.loaded().map_err(StoreError::Conflict)?;
-    let budget = i64::try_from(loaded.factory.forge.budgets.run_tokens).unwrap_or(i64::MAX);
+    let budget = loaded
+        .factory
+        .bots
+        .get(req.bot)
+        .map(|bot| budgets::starting(&loaded.factory, bot));
+    let budget_tokens = budget.map_or(loaded.factory.forge.budgets.run_tokens, |b| b.limits.tokens);
+    let budget_tokens = i64::try_from(budget_tokens).unwrap_or(i64::MAX);
+    let budget = budget
+        .map(|b| serde_json::to_string(&b))
+        .transpose()
+        .map_err(|e| StoreError::Conflict(format!("the run's budget: {e}")))?;
     let id = daemon.ids.new_uuid().to_string();
     let (bot, channel) = (req.bot.to_string(), req.channel.to_string());
     let trigger = req.trigger_message.map(ToString::to_string);
@@ -109,7 +120,8 @@ pub async fn start(
                     parent: None,
                     trigger_message: trigger.as_deref(),
                     config_snapshot: &snapshot,
-                    budget_tokens: budget,
+                    budget_tokens,
+                    budget: budget.as_deref(),
                     project: project.as_ref().map(|p| p.id.as_str()),
                     workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 },
@@ -283,6 +295,7 @@ async fn prepare(
             ))
         })
         .await?;
+    let budget = budgets::of_run(run, &loaded.factory, bot);
     Ok(Ok(Agent {
         daemon: Arc::clone(daemon),
         host: Arc::clone(host),
@@ -294,6 +307,10 @@ async fn prepare(
         conversation,
         memory: FileMemory::from_seen(seen),
         tool_calls,
+        budget,
+        tokens_used: u64::try_from(run.tokens_in + run.tokens_out).unwrap_or_default(),
+        running_before_ms: run.running_ms,
+        drive_started: std::time::Instant::now(),
     }))
 }
 

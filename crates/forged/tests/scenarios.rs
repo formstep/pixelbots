@@ -6,6 +6,8 @@
 mod agent;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/budgets.rs"]
+mod budgets;
 #[path = "scenarios/commands.rs"]
 mod commands;
 #[path = "scenarios/git.rs"]

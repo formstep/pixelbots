@@ -463,10 +463,26 @@ pub struct ApprovalInfo {
     /// What a permission ask is for.
     #[serde(default)]
     pub permission: Option<PermissionAsk>,
+    /// Which budget a budget ask is about. Answered `once` to continue with
+    /// one more allotment, or `deny` to stop the run.
+    #[serde(default)]
+    pub budget: Option<BudgetAsk>,
     /// The answer given, once answered.
     #[serde(default)]
     pub answer: Option<GrantScope>,
     pub created_at_ms: i64,
+}
+
+/// A run that reached one of its budgets (spec §7.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BudgetAsk {
+    /// `tokens`, `tool_calls` or `wall_time`.
+    pub budget: String,
+    /// What it reached, e.g. "its tool-call budget (150 calls)".
+    pub reached: String,
+    /// What continuing grants, e.g. "150 more tool calls".
+    pub more: String,
 }
 
 /// A bot asking for something its rules don't allow (spec §8.4): the exact

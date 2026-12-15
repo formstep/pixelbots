@@ -29,8 +29,6 @@ use tokio::process::{Child, Command};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 
-/// The default time limit for one command line.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How long a stopped command gets between SIGTERM and SIGKILL.
 pub const KILL_GRACE: Duration = Duration::from_secs(5);
 /// The most output kept: the first 4 MB and the last 1 MB.

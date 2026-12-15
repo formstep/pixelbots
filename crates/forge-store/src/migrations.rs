@@ -192,10 +192,15 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (repo, git_ref)
     );
     ",
+    // 8: M1 — run budgets: the limits in force and the time spent running.
+    r"
+    ALTER TABLE runs ADD COLUMN budget TEXT;     -- JSON forge_core::budget::Limits
+    ALTER TABLE runs ADD COLUMN running_ms INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -2,7 +2,7 @@
 //! results back to the model, and what happens to a call cut off by a crash.
 
 use crate::harness::{
-    Daemon, event, events, file_permissions, run_answering, run_detail, run_to_end,
+    Daemon, event, events, file_permissions, post, resolve, run_answering, run_detail, run_to_end,
 };
 use forge_llm::{ChatMessage, FakeTurn, Role};
 use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
@@ -229,11 +229,19 @@ async fn the_tool_call_budget_stops_a_runaway_run() {
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
 
-    let run = run_to_end(&client, &mut notes, "@developer loop", "failed").await;
-
+    // forge.toml's budget holds for every bot without its own: the run
+    // waits and asks; stopping it ends the loop (spec §7.3).
+    let number = post(&client, "all", "@developer loop").await.runs[0].number;
+    let asked = event(&mut notes, "approval.requested", "approval:1").await;
+    assert_eq!(asked.data["kind"], "budget");
+    resolve(&client, 1, GrantScope::Deny, None)
+        .await
+        .expect("stop it");
+    event(&mut notes, "run.cancelled", &format!("run:{number}")).await;
+    let run = run_detail(&client, number).await;
     assert_eq!(
         run.run.error.as_deref(),
-        Some("it reached its budget of 2 tool calls")
+        Some("stopped at its tool-call budget (2 calls)")
     );
     let calls = run
         .steps

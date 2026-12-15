@@ -5,6 +5,8 @@
 //! answer needs rules that say what it allows. The run then goes on by
 //! itself; it checks the call again before running it.
 
+mod budget;
+
 use super::{Failure, admitting, host};
 use crate::asks::{self, Resolution};
 use crate::daemon::Daemon;
@@ -19,7 +21,7 @@ use forge_core::permissions::{Grant, Mode};
 use forge_core::redact::Redactor;
 use forge_core::run::{FileOp, RunStatus};
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, GrantScope,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BudgetAsk, GrantScope,
     PermissionAsk, code,
 };
 use forge_store::approvals::{self, Approval, NewApproval};
@@ -66,7 +68,10 @@ pub async fn resolve(
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
-    if approval.kind != ApprovalKind::Permission {
+    if !matches!(
+        approval.kind,
+        ApprovalKind::Permission | ApprovalKind::Budget
+    ) {
         return Err(Failure::new(
             code::CONFLICT,
             format!(
@@ -87,6 +92,9 @@ pub async fn resolve(
             format!("the run that asked approval {} isn't waiting anymore", p.id),
         ));
     };
+    if approval.kind == ApprovalKind::Budget {
+        return budget::resolve(daemon, &host, &approval, &run, &p).await;
+    }
     let ask: PermissionAsk = serde_json::from_str(&approval.payload)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the ask can't be read: {e}")))?;
     let bot = Slug::new(&run.bot)
@@ -359,6 +367,9 @@ fn info(a: &Approval, run: Option<i64>, secrets: &Redactor) -> ApprovalInfo {
             .then(|| serde_json::from_str::<PermissionAsk>(&a.payload).ok())
             .flatten()
             .map(|p| redacted(p, secrets)),
+        budget: (a.kind == ApprovalKind::Budget)
+            .then(|| serde_json::from_str::<BudgetAsk>(&a.payload).ok())
+            .flatten(),
         answer,
         created_at_ms: a.created_at_ms,
     }

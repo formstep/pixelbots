@@ -154,6 +154,9 @@ stored as approvals (new tables per spec Appendix A).
 - Messages have a visibility (`all` or `humans`), used so far only by `!` shell output. Your
   shell output is stored with trust `external` (spec §16.1 counts logs as external), so once
   taint lands a run reacting to it is tainted.
+- Run budgets add `budgets.tool_timeout` to `forge.toml` (default `"10m"`) and a `[budgets]`
+  section to `bot.toml`; the spec's example `forge.toml` doesn't show them yet. Time spent
+  running is saved when a drive ends, so a crash loses the time of the drive it stopped.
 - The `!` shell sets the TUI aside and runs your command on your own terminal under
   `script(1)` (a PTY that keeps a copy), like `:!` in vim, rather than in a pane inside the TUI.
   Interactive programs work; ⏎ brings the TUI back.

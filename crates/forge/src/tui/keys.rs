@@ -199,6 +199,9 @@ impl App {
     /// A permission ask has the keys: answer it, edit its command, or put
     /// it off (spec §8.4, mockup `QaChat`).
     fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
+        if self.card().is_some_and(|a| a.budget.is_some()) {
+            return self.budget_key(key, id);
+        }
         let answer = match key.code {
             KeyCode::Char('1') => GrantScope::Once,
             KeyCode::Char('2' | 'y') => GrantScope::Run,
@@ -238,6 +241,24 @@ impl App {
             id,
             answer,
             command,
+        }]
+    }
+
+    /// A budget ask: go on once more, or stop the run (spec §7.3).
+    fn budget_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
+        let answer = match key.code {
+            KeyCode::Char('y' | '1') => GrantScope::Once,
+            KeyCode::Char('n') => GrantScope::Deny,
+            KeyCode::Esc => {
+                self.later.insert(id);
+                return Vec::new();
+            }
+            _ => return Vec::new(),
+        };
+        vec![Effect::Resolve {
+            id,
+            answer,
+            command: None,
         }]
     }
 
@@ -408,7 +429,10 @@ pub fn hints(app: &App) -> &'static str {
     if app.editing.is_some() {
         return "⏎ keep edit · esc drop edit";
     }
-    if app.card().is_some() {
+    if let Some(card) = app.card() {
+        if card.budget.is_some() {
+            return "y go on · n stop the run · esc later";
+        }
         return "1–4 allow · y this run · n deny · e edit · esc later";
     }
     let shell = app.composer.starts_with('!');
@@ -660,8 +684,22 @@ pub(crate) mod tests {
                 rules: rules.iter().map(ToString::to_string).collect(),
                 only_once: None,
             }),
+            budget: None,
             answer: None,
             created_at_ms: 0,
+        }
+    }
+
+    pub(crate) fn budget_ask(id: u64, channel: &str) -> ApprovalInfo {
+        ApprovalInfo {
+            kind: forge_proto::ApprovalKind::Budget,
+            permission: None,
+            budget: Some(forge_proto::BudgetAsk {
+                budget: "tool_calls".into(),
+                reached: "its tool-call budget (2 calls)".into(),
+                more: "2 more tool calls".into(),
+            }),
+            ..ask(id, channel, "", &[])
         }
     }
 
@@ -901,5 +939,38 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.screen, Screen::Chat);
+    }
+
+    #[test]
+    fn a_budget_ask_goes_on_or_stops() {
+        let mut app = with_bots();
+        app.update(Msg::Asks(vec![budget_ask(5, "all")]));
+        assert_eq!(hints(&app), "y go on · n stop the run · esc later");
+        assert!(
+            press(&mut app, KeyCode::Char('3')).is_empty(),
+            "no rule to keep"
+        );
+        assert!(
+            press(&mut app, KeyCode::Char('e')).is_empty(),
+            "nothing to edit"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [Effect::Resolve {
+                id: 5,
+                answer: GrantScope::Once,
+                command: None
+            }]
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('n')),
+            [Effect::Resolve {
+                id: 5,
+                answer: GrantScope::Deny,
+                command: None
+            }]
+        );
+        press(&mut app, KeyCode::Esc);
+        assert!(app.card().is_none(), "put off");
     }
 }

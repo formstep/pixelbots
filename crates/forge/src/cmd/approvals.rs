@@ -27,7 +27,8 @@ pub enum ApprovalCommand {
     },
 }
 
-/// The five answers to a permission ask (spec §8.4).
+/// The five answers to a permission ask (spec §8.4). A budget ask takes
+/// `once` (go on) or `deny` (stop the run).
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Answer {
     /// Allow this one call.
@@ -109,8 +110,9 @@ pub async fn approval(
 /// One line per approval: id, status, who asks, what. Bot-written text is
 /// cleaned of terminal escapes (spec §16.8).
 pub fn line(a: &ApprovalInfo) -> String {
+    let budget = a.budget.as_ref().map(|b| format!("reached {}", b.reached));
     let what = a.permission.as_ref().map_or_else(
-        || a.kind.to_string(),
+        || budget.unwrap_or_else(|| a.kind.to_string()),
         |p| match (&p.command, &p.file_op, &p.path) {
             (Some(c), _, _) => format!("run `{c}`"),
             (None, Some(op), Some(path)) => format!("{op} `{path}`"),
@@ -142,6 +144,12 @@ fn show(a: &ApprovalInfo) {
                 println!("  answers: once · run · mac · team · deny");
             }
         }
+    }
+    if let Some(b) = &a.budget {
+        println!(
+            "  answers: once (go on with {}) · deny (stop the run)",
+            clean(&b.more)
+        );
     }
     if let Some(answer) = a.answer {
         println!("  answered: {answer}");

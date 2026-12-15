@@ -12,10 +12,10 @@ mod schema;
 pub use duration::parse_duration;
 pub use load::load_factory;
 pub use schema::{
-    AutoMerge, AutomationsSection, BotSection, BotToml, Budgets, ChannelToml, ChannelsToml,
-    ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection, FileModes, FilePerms,
-    ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection, PolicyToml, Sandbox,
-    SetupSection,
+    AutoMerge, AutomationsSection, BotBudgets, BotSection, BotToml, Budgets, ChannelToml,
+    ChannelsToml, ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection,
+    FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection,
+    PolicyToml, Sandbox, SetupSection,
 };
 
 use crate::chat::bot_of_chat;

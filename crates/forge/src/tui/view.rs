@@ -180,6 +180,9 @@ fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// wants, the exact command, where and why, and the answers with what each
 /// keeps. Every part wraps, so nothing of the command is ever hidden.
 fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'static>> {
+    if let Some(b) = &a.budget {
+        return budget_card(a, b, t, width);
+    }
     let Some(p) = &a.permission else {
         return Vec::new();
     };
@@ -244,6 +247,32 @@ fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'s
     }
     put("deny", "n", t.text);
     put("edit the command first", "e", t.text);
+    lines
+}
+
+/// A run that reached a budget, asking whether to go on (spec §7.3).
+fn budget_card(
+    a: &ApprovalInfo,
+    b: &forge_proto::BudgetAsk,
+    t: &Theme,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
+    let title = clean(&format!("{} reached {}{run}", a.requested_by, b.reached));
+    let width = usize::from(width).max(10);
+    let mut lines: Vec<Line<'static>> = wrap(&title, width)
+        .into_iter()
+        .map(|l| Line::styled(l, t.strong))
+        .collect();
+    for (key, text) in [
+        ("y", format!("go on with {}", b.more)),
+        ("n", "stop the run".to_string()),
+    ] {
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {key} "), t.accent),
+            Span::styled(clean(&text), t.text),
+        ]));
+    }
     lines
 }
 
@@ -749,6 +778,21 @@ mod tests {
         assert!(text.contains("#7    ■ interrupted  developer"), "{text}");
         assert!(text.contains(" runs · log"), "{text}");
         assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
+    }
+
+    #[test]
+    fn a_budget_ask_shows_what_going_on_grants() {
+        let mut app = app();
+        app.update(Msg::Asks(vec![crate::tui::keys::tests::budget_ask(
+            5, "all",
+        )]));
+        let text = screen(&app, 90, 24);
+        assert!(
+            text.contains("developer reached its tool-call budget (2 calls) · run #1"),
+            "{text}"
+        );
+        assert!(text.contains(" y go on with 2 more tool calls"), "{text}");
+        assert!(text.contains(" n stop the run"), "{text}");
     }
 
     #[test]

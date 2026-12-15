@@ -62,6 +62,8 @@ pub struct Budgets {
     pub run_tool_calls: u32,
     /// For example `"45m"`, `"90s"`, `"2h"`.
     pub run_wall_time: String,
+    /// How long one tool call may take before it's stopped.
+    pub tool_timeout: String,
     pub daily_tokens: u64,
 }
 
@@ -72,6 +74,7 @@ impl Default for Budgets {
             run_tokens: 400_000,
             run_tool_calls: 150,
             run_wall_time: "45m".into(),
+            tool_timeout: "10m".into(),
             daily_tokens: 3_000_000,
         }
     }
@@ -129,6 +132,20 @@ pub struct BotToml {
     pub setup: Option<SetupSection>,
     #[serde(default)]
     pub permissions: PermissionsSection,
+    /// This bot's own run budgets, in place of `forge.toml`'s (spec §7.3).
+    #[serde(default)]
+    pub budgets: BotBudgets,
+}
+
+/// A bot's run budgets; what's left out comes from `forge.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BotBudgets {
+    pub tokens: Option<u64>,
+    pub tool_calls: Option<u32>,
+    /// For example `"45m"`.
+    pub wall_time: Option<String>,
+    pub tool_timeout: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

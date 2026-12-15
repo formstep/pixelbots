@@ -291,7 +291,8 @@ impl App {
             Msg::Asks(asks) => {
                 self.asks = asks
                     .into_iter()
-                    .filter(|a| a.permission.is_some())
+                    // The kinds answered in place so far.
+                    .filter(|a| a.permission.is_some() || a.budget.is_some())
                     .collect();
                 let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
                 self.later.retain(|id| open.contains(id));
