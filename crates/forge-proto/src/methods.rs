@@ -73,6 +73,11 @@ pub mod method {
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";
+
+    /// Your handle on this Mac (spec §6.2): read it, or set it. Yours
+    /// alone; a bot's session can't call them.
+    pub const ME_GET: &str = "me.get";
+    pub const ME_SET: &str = "me.set";
 }
 
 /// Notification names.
@@ -217,6 +222,21 @@ pub struct ChannelInfo {
     pub members: Vec<String>,
     #[serde(default)]
     pub default_bot: Option<String>,
+}
+
+/// Who you are on this Mac: the handle bots may mention you by, beside
+/// `@you`. The answer to `me.get` and `me.set`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeInfo {
+    pub handle: Option<String>,
+}
+
+/// Your handle to set (`None` clears it): lowercase letters, digits and
+/// `-`, starting with a letter; not `you`, `forge` or a bot's id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeSetParams {
+    pub handle: Option<String>,
 }
 
 /// A channel to make (spec §6.1); the answer is its [`ChannelInfo`].
@@ -502,6 +522,9 @@ pub enum Ask {
     Trust(TrustAsk),
     /// Rules proposed for the team.
     Proposal(ProposalAsk),
+    /// A bot mentioned you: `once` (seen) or `deny` (dismissed) clears it,
+    /// and nothing else happens.
+    Mention(MentionAsk),
 }
 
 impl Ask {
@@ -511,8 +534,22 @@ impl Ask {
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
             Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::Mention(_) => ApprovalKind::Mention,
         }
     }
+}
+
+/// A bot that mentioned you (`@you`, or your handle) in what it said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MentionAsk {
+    pub bot: String,
+    pub channel: String,
+    /// The run that said it, by number.
+    pub run: i64,
+    /// What it said, cut to 500 characters; the whole message is in the
+    /// channel.
+    pub text: String,
 }
 
 /// Rules an `always for the team` answer proposes for a bot's `bot.toml`.

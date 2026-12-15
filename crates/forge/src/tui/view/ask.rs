@@ -116,6 +116,11 @@ pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Roo
             let why = "It decides what bots may do; the change isn't in the factory's last commit.";
             yes_no(&mut card, &[&title, why], [yes, no]);
         }
+        Ask::Mention(m) => {
+            let title = format!("{} mentioned you in #{}", clean(&m.bot), clean(&m.channel));
+            let said = clean(&m.text);
+            yes_no(&mut card, &[&title, &said], ["seen", "dismiss it"]);
+        }
         Ask::Proposal(_) => return Vec::new(),
     }
     card.done()

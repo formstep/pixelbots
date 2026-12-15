@@ -638,6 +638,7 @@ impl App {
                     forge_proto::Ask::Permission(_)
                         | forge_proto::Ask::Budget(_)
                         | forge_proto::Ask::Trust(_)
+                        | forge_proto::Ask::Mention(_)
                 )
             })
             .collect();

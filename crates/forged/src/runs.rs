@@ -405,7 +405,14 @@ async fn conversation(
                 .read(move |c| asking(c, &channel, trigger.as_deref()))
                 .await?
         };
-        let seed = context::seed(factory, bot, &history, run.project.as_deref());
+        let you = daemon.me.handle();
+        let seed = context::seed(
+            factory,
+            bot,
+            &history,
+            run.project.as_deref(),
+            you.as_ref().map(forge_core::Slug::as_str),
+        );
         let (run_id, saved) = (run.id.clone(), seed.clone());
         host.write(daemon.now_ms(), move |tx| {
             for m in &saved {

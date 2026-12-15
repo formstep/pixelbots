@@ -17,6 +17,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Budget(b) => format!("reached {}", b.reached),
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for {}", p.rules.join(", "), p.file),
+        Ask::Mention(m) => format!("mentioned you in #{}: {}", m.channel, first_line(&m.text)),
     };
     clean(&text)
 }
@@ -26,12 +27,21 @@ pub fn what(a: &ApprovalInfo) -> String {
 pub fn yes_no(ask: &Ask) -> Option<(&'static str, &'static str)> {
     match ask {
         Ask::Budget(_) => Some(("go on", "stop the run")),
+        Ask::Mention(_) => Some(("seen", "dismiss it")),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             Some((yes, no))
         }
         Ask::Permission(_) | Ask::Proposal(_) => None,
     }
+}
+
+/// The first line of what a bot said, for a one-line summary.
+fn first_line(text: &str) -> &str {
+    text.lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default()
+        .trim()
 }
 
 /// A trust ask in words (spec §8.6): what happened to the file, then what

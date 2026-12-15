@@ -23,15 +23,18 @@ pub fn model(factory: &Factory, bot: &Bot) -> Option<String> {
 }
 
 /// The messages a run of `bot` in a channel starts from. `project` is the
-/// project the run works in, if any.
+/// project the run works in, if any; `you` is your handle, if you set one.
 pub fn seed(
     factory: &Factory,
     bot: &Bot,
     history: &[Message],
     project: Option<&str>,
+    you: Option<&str>,
 ) -> Vec<ChatMessage> {
     let id = bot.config.bot.id.as_str();
-    let mut messages = vec![ChatMessage::system(system_prompt(factory, bot, project))];
+    let mut messages = vec![ChatMessage::system(system_prompt(
+        factory, bot, project, you,
+    ))];
     messages.extend(
         history
             .iter()
@@ -122,7 +125,17 @@ fn team(factory: &Factory, bot: &Bot) -> String {
     )
 }
 
-fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String {
+/// How a bot gets your attention (spec §6.2).
+fn reaching_you(you: Option<&str>) -> String {
+    let also = you.map(|h| format!(" (or @{h})")).unwrap_or_default();
+    format!(
+        "When you need the person, for a decision or a question only they can answer, write \
+         @you{also} in your reply: it puts your message in their Waiting list. It starts \
+         nothing, so use it only when you need them.\n"
+    )
+}
+
+fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>, you: Option<&str>) -> String {
     let b = &bot.config.bot;
     let about = match b.description.as_str() {
         "" => String::new(),
@@ -145,9 +158,10 @@ fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String 
     format!(
         "You are {}, a bot in the Forge factory \"{}\".{about}\n\
          Messages from other participants start with their name, e.g. `you: ...`.\n\
-         {}{place}\n\n{}",
+         {}{}{place}\n\n{}",
         b.name,
         factory.forge.factory.name,
+        reaching_you(you),
         team(factory, bot),
         bot.system_prompt
     )
@@ -260,7 +274,7 @@ mod tests {
             message("developer", "bot", "on it"),
             message("forge", "forge", "run #1 was interrupted"),
         ];
-        let messages = seed(&factory, bot, &history, None);
+        let messages = seed(&factory, bot, &history, None, Some("onur"));
         let roles: Vec<Role> = messages.iter().map(|m| m.role).collect();
         assert_eq!(roles, [Role::System, Role::User, Role::Assistant]);
         assert_eq!(messages[1].content, "you: fix the build");
@@ -282,8 +296,13 @@ mod tests {
             "{system}"
         );
         assert!(!system.contains("- @developer"), "not itself: {system}");
+        assert!(
+            system.contains("write @you (or @onur) in your reply"),
+            "how it reaches you: {system}"
+        );
 
-        let seeded = seed(&factory, bot, &history, Some("shop"));
+        let seeded = seed(&factory, bot, &history, Some("shop"), None);
+        assert!(seeded[0].content.contains("write @you in your reply"));
         assert!(
             seeded[0]
                 .content

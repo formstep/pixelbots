@@ -38,6 +38,8 @@ pub struct Starter {
     loaded: Arc<Loaded>,
     projects: Vec<Project>,
     ids: Arc<dyn IdGen>,
+    /// Your handle, for the bots' prompts.
+    you: Option<Slug>,
 }
 
 impl Starter {
@@ -48,6 +50,7 @@ impl Starter {
             loaded: host.loaded()?,
             projects: host.local.projects(),
             ids: Arc::clone(&daemon.ids),
+            you: daemon.me.handle(),
         })
     }
 
@@ -124,7 +127,8 @@ impl Starter {
     ) -> Result<Run, StoreError> {
         let factory = &self.loaded.factory;
         let id = bot.config.bot.id.as_str();
-        let mut seed = context::seed(factory, bot, &[], project.map(|p| p.id.as_str()));
+        let you = self.you.as_ref().map(Slug::as_str);
+        let mut seed = context::seed(factory, bot, &[], project.map(|p| p.id.as_str()), you);
         let authors = cards::authors(tx.conn(), card.number)?;
         seed.push(ChatMessage::user(context::card_task(card, &authors)));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);

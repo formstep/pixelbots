@@ -14,7 +14,9 @@ use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use crate::host::post_notice;
 use crate::sessions::{Link, SessionCall};
+use forge_core::approval::MentionAsk;
 use forge_core::budget::Next;
+use forge_core::chat::mentions;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Role, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
@@ -679,6 +681,10 @@ impl Agent {
     async fn said(&mut self, text: &str, reply: u32) -> Result<(), StoreError> {
         let message = ChatMessage::assistant(text);
         let message_id = self.daemon.ids.new_uuid().to_string();
+        let mention = self.mentions_you(text).then(|| {
+            let ask = MentionAsk::new(&self.run.bot, &self.run.channel, self.run.number, text);
+            (ask, self.daemon.ids.new_uuid().to_string())
+        });
         let (run_id, bot, channel, said) = (
             self.run.id.clone(),
             self.run.bot.clone(),
@@ -703,12 +709,27 @@ impl Agent {
                         visibility: forge_core::chat::Visibility::All,
                         approval: None,
                     },
-                )
-                .map(drop)
+                )?;
+                if let Some((ask, notice_id)) = mention {
+                    crate::me::mentioned(tx, ask, &run_id, &notice_id)?;
+                }
+                Ok(())
             })
             .await?;
         self.conversation.push(message);
         Ok(())
+    }
+
+    /// Does `text` mention you (spec §6.2)? `@you` does; so does your
+    /// handle, unless a bot of the factory has that id.
+    fn mentions_you(&self, text: &str) -> bool {
+        let loaded = self.host.loaded().ok();
+        let is_bot = |name: &str| {
+            loaded
+                .as_ref()
+                .is_some_and(|l| l.factory.bots.contains_key(name))
+        };
+        mentions(text).iter().any(|m| self.daemon.me.is(m, is_bot))
     }
 
     /// Add a message to the run's journal.

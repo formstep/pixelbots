@@ -12,6 +12,7 @@ mod daemon;
 mod git;
 mod host;
 mod local;
+mod me;
 mod permits;
 mod platform;
 mod redaction;

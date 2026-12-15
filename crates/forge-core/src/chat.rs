@@ -25,6 +25,10 @@ str_enum!(
     }
 );
 
+/// What every bot may write to mention you, the person (spec §6.2), so no
+/// bot may have it as its id.
+pub const YOU: &str = "you";
+
 /// The `@bot-id` mentions in a message, in order, without duplicates.
 ///
 /// A mention starts at the beginning or after whitespace or `(`, and is made

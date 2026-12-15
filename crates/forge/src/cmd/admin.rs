@@ -81,6 +81,22 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `forge me`: show your handle, set it, or clear it.
+pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow::Result<()> {
+    let me: forge_proto::MeInfo = if handle.is_some() || clear {
+        client
+            .call(method::ME_SET, forge_proto::MeSetParams { handle })
+            .await?
+    } else {
+        client.call(method::ME_GET, ()).await?
+    };
+    match me.handle {
+        Some(h) => println!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
+        None => println!("no handle yet; bots mention you by @you (set one: `forge me <handle>`)"),
+    }
+    Ok(())
+}
+
 pub async fn doctor(client: &Client) -> anyhow::Result<()> {
     let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
     let mut failed = false;

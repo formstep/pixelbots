@@ -242,6 +242,8 @@ Every message has a visibility: **everyone** (bots in the channel may read it) o
 
 A bot is in a channel when `channels.toml` lists it as a member (a channel that lists none has every bot; a bot chat has only its bot). A bot asked in a channel it isn't in reads only the message that asked it.
 
+**Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning yourself starts nothing either (the message goes to the channel's default bot as one with no mention would).
+
 ### 6.3 Setup routines
 
 When a bot is added, it runs its setup skill once. Bots set up one after another so you are asked one question at a time, and you can postpone any of them (`/setup <bot>` later).

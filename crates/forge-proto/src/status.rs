@@ -133,6 +133,7 @@ wire_enum!(
         Reconnect => "reconnect",
         Escalation => "escalation",
         Budget => "budget",
+        Mention => "mention",
     }
 );
 
@@ -306,7 +307,8 @@ mod tests {
                 "trust",
                 "reconnect",
                 "escalation",
-                "budget"
+                "budget",
+                "mention"
             ]
         );
         assert_eq!(

@@ -18,7 +18,6 @@ pub use board::{
     CommentInfo, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
-pub use methods::ChannelCreateParams;
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,
@@ -29,6 +28,7 @@ pub use methods::{
     SecretInfo, SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo,
     SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
 };
+pub use methods::{ChannelCreateParams, MeInfo, MeSetParams, MentionAsk};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use status::{
@@ -40,14 +40,16 @@ pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 /// The oldest protocol this build still speaks.
 ///
+/// 6: an approval may be a `mention` (a bot mentioned you), which an older
+/// client can't read; `me.get` and `me.set` are new.
 /// 5: a permission ask's target may be a card or a comment a bot would
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 5;
+pub const MIN_PROTOCOL_VERSION: u32 = 6;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

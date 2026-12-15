@@ -330,6 +330,12 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
             ),
         );
     }
+    if config.bot.id.as_str() == crate::chat::YOU {
+        issues.push(
+            rel,
+            "bot.id `you` is kept for you, the person: a bot's @you mentions you",
+        );
+    }
     if config.bot.name.trim().is_empty() {
         issues.push(rel, "bot.name can't be empty");
     }
@@ -715,6 +721,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
 "#,
             ),
             ("bots/dev/bot.toml", "[bot]\nid = \"dev\"\nname = \"Dev\"\n"),
+            ("bots/you/bot.toml", "[bot]\nid = \"you\"\nname = \"You\"\n"),
             (
                 "channels.toml",
                 "[[channel]]\nname = \"all\"\ndefault_bot = \"ghost\"\n[[channel]]\nname = \"all\"\n",
@@ -730,6 +737,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             "bots/qa/bot.toml: context.skills: `playwright` has no skills/playwright/SKILL.md",
             "bots/qa/bot.toml: context.system_prompt must be a path inside the bot's folder",
             "bots/dev/system.md: is missing",
+            "bots/you/bot.toml: bot.id `you` is kept for you, the person",
             "channels.toml: #all: default_bot `ghost` isn't a bot in bots/",
             "channels.toml: channel `all` is defined twice",
         ] {

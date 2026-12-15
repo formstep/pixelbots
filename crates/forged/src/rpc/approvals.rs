@@ -4,11 +4,13 @@
 //! then its kind decides who takes the answer. A permission answer is
 //! checked before it's stored (an edited command must parse and must not
 //! contain anything the bot may never run; an `always` answer needs rules
-//! that say what it allows); a budget or trust ask is answered yes or no.
+//! that say what it allows); a budget, trust or mention ask is answered
+//! yes or no.
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
 mod budget;
+mod mention;
 mod permission;
 mod trust;
 
@@ -94,6 +96,10 @@ pub async fn resolve(
         Ask::Trust(ask) => {
             let yes = yes_no(&p, "trust", "apply the change", "keep the version in force")?;
             trust::answer(daemon, &host, &approval, ask, yes).await
+        }
+        Ask::Mention(_) => {
+            let yes = yes_no(&p, "mention", "seen", "dismiss it")?;
+            mention::answer(daemon, &host, &approval, yes).await
         }
         Ask::Proposal(_) => Err(Failure::new(
             code::CONFLICT,
@@ -192,6 +198,12 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             file: p.file.clone(),
             rules: p.rules.clone(),
             from_approval: u64::try_from(p.from_approval).unwrap_or_default(),
+        }),
+        Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
+            bot: m.bot.clone(),
+            channel: m.channel.clone(),
+            run: m.run,
+            text: secrets.redact(&m.text).into_owned(),
         }),
     }
 }

@@ -31,6 +31,9 @@ str_enum!(
         Escalation => "escalation",
         /// A run that reached a budget and asks to continue (spec §7.3).
         Budget => "budget",
+        /// A bot that mentioned you in what it said (spec §6.2): to read,
+        /// then clear.
+        Mention => "mention",
     }
 );
 
@@ -80,6 +83,7 @@ pub enum Ask {
     Budget(BudgetAsk),
     Trust(TrustAsk),
     Proposal(ProposalAsk),
+    Mention(MentionAsk),
 }
 
 impl Ask {
@@ -89,6 +93,42 @@ impl Ask {
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
             Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::Mention(_) => ApprovalKind::Mention,
+        }
+    }
+}
+
+/// The most of a bot's message a mention ask keeps; the whole message is in
+/// its channel.
+pub const MENTION_TEXT: usize = 500;
+
+/// A bot that mentioned you (`@you`, or your handle) in what it said.
+///
+/// Spec §6.2: what it said, to read. Answering only clears it: it starts
+/// and resumes nothing. One per run, however often the run mentions you.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MentionAsk {
+    pub bot: String,
+    pub channel: String,
+    /// The run that said it, by number.
+    pub run: i64,
+    /// What it said, at most [`MENTION_TEXT`] characters of it.
+    pub text: String,
+}
+
+impl MentionAsk {
+    /// What `bot` said in `channel`, kept to [`MENTION_TEXT`] characters.
+    pub fn new(bot: &str, channel: &str, run: i64, said: &str) -> Self {
+        let mut text: String = said.chars().take(MENTION_TEXT).collect();
+        if said.chars().nth(MENTION_TEXT).is_some() {
+            text.push('…');
+        }
+        Self {
+            bot: bot.into(),
+            channel: channel.into(),
+            run,
+            text,
         }
     }
 }

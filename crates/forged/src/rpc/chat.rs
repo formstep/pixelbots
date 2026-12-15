@@ -67,7 +67,8 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         ));
     }
     check_channel(&loaded.factory, &p.channel)?;
-    let (targets, unknown_mentions) = targets(&loaded.factory, &p.channel, &text);
+    let you = |m: &str| daemon.me.is(m, |_| false);
+    let (targets, unknown_mentions) = targets(&loaded.factory, &p.channel, &text, you);
 
     let new = Posted {
         channel: &p.channel,
@@ -254,7 +255,8 @@ pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> 
     let loaded = loaded(daemon, p.factory.as_deref())?;
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
-    let (bots, unknown_mentions) = targets(f, &p.channel, &p.text);
+    let you = |m: &str| daemon.me.is(m, |_| false);
+    let (bots, unknown_mentions) = targets(f, &p.channel, &p.text, you);
     let runs = bots
         .iter()
         .filter_map(|id| f.bots.get(id.as_str()))
@@ -350,11 +352,18 @@ fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
     }
 }
 
-/// The bots a message starts, and the mentions that aren't bots.
-fn targets(factory: &Factory, channel: &str, text: &str) -> (Vec<String>, Vec<String>) {
-    let (known, unknown): (Vec<String>, Vec<String>) = mentions(text)
+/// The bots a message starts, and the mentions that are neither bots nor
+/// you (`you`: is this name you?). Mentioning you starts nothing.
+fn targets(
+    factory: &Factory,
+    channel: &str,
+    text: &str,
+    you: impl Fn(&str) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    let (known, mut unknown): (Vec<String>, Vec<String>) = mentions(text)
         .into_iter()
         .partition(|m| factory.bots.contains_key(m.as_str()));
+    unknown.retain(|m| !you(m));
     if !known.is_empty() {
         return (known, unknown);
     }
@@ -374,17 +383,23 @@ mod tests {
     fn mentions_pick_bots_and_report_strangers() {
         let dir = forge_testkit::temp_factory();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
+        let you = |m: &str| m == "you" || m == "onur";
         assert_eq!(
-            targets(&f, "all", "@developer and @ghost, fix it"),
+            targets(&f, "all", "@developer and @ghost, fix it", you),
             (vec!["developer".to_string()], vec!["ghost".to_string()])
         );
         assert_eq!(
-            targets(&f, "all", "no mention here"),
+            targets(&f, "all", "no mention here", you),
             (vec!["product-owner".to_string()], vec![])
         );
         assert_eq!(
-            targets(&f, "@developer", "hi"),
+            targets(&f, "@developer", "hi", you),
             (vec!["developer".to_string()], vec![])
+        );
+        assert_eq!(
+            targets(&f, "all", "@you and @onur: note to self", you),
+            (vec!["product-owner".to_string()], vec![]),
+            "you start no run and aren't strangers"
         );
         check_channel(&f, "@ghost").unwrap_err();
         check_channel(&f, "incidents").unwrap();

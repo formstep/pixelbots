@@ -30,6 +30,14 @@ enum Command {
     Status,
     /// Check the setup and say what to fix.
     Doctor,
+    /// Your handle on this Mac: bots mention you by it, and by @you.
+    Me {
+        /// The handle to set: lowercase letters, digits and `-`.
+        handle: Option<String>,
+        /// Forget your handle; bots then mention you only by @you.
+        #[arg(long, conflicts_with = "handle")]
+        clear: bool,
+    },
     /// Post one message and print the replies.
     Say {
         #[arg(short, long, default_value = "all")]
@@ -105,6 +113,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             match command {
                 Command::Status => cmd::admin::status(&client).await,
                 Command::Doctor => cmd::admin::doctor(&client).await,
+                Command::Me { handle, clear } => cmd::admin::me(&client, handle, clear).await,
                 Command::Say { channel, text } => {
                     cmd::chat::say(client, factory, channel, text.join(" ")).await
                 }

@@ -76,6 +76,8 @@ pub struct Daemon {
     login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
     /// Bots' sessions running now, by token.
     pub sessions: Arc<crate::sessions::Sessions>,
+    /// Your handle on this Mac.
+    pub me: crate::me::Me,
 }
 
 impl Daemon {
@@ -91,6 +93,7 @@ impl Daemon {
             stop: CancellationToken::new(),
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
+            me: crate::me::Me::open(&cfg.data_dir),
             cfg,
         });
         for reg in daemon.read_registry()?.factories {
