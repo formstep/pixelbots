@@ -36,6 +36,7 @@ pub async fn say(
             open.remove(&n);
         }
     }
+    printer.finish();
     Ok(())
 }
 
