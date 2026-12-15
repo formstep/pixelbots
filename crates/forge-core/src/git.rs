@@ -41,7 +41,9 @@ str_enum!(
         DeleteBranch => "delete_branch",
         /// `stash drop` or `stash clear`.
         DropStash => "drop_stash",
-        /// `reflog expire` or `reflog delete`: drops the history of refs.
+        /// A `reflog` command with an option Forge doesn't know, which may
+        /// drop the history of refs (`reflog expire`, `delete` and `drop`
+        /// are refused).
         DropReflog => "drop_reflog",
     }
 );
@@ -153,7 +155,8 @@ pub enum GitRefusal {
     #[error(
         "`git {0}` is refused: it deletes what Forge's snapshot can't save \
          (ignored files like `.env`, nested repositories, another worktree, \
-         local branches or tags with their history); do it by name instead"
+         local branches or tags with their history, reflog entries); do it by \
+         name instead, or leave it"
     )]
     Unrecoverable(String),
     #[error("`{0}` is refused: run git by its name, `git`, so it's the git on your PATH")]
@@ -433,7 +436,11 @@ mod tests {
             "git reflog expire --expire=now --all",
             "git reflog delete HEAD@{1}",
         ] {
-            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
+            assert!(
+                matches!(git(cmd), Err(GitRefusal::Unrecoverable(_))),
+                "{cmd}: {:?}",
+                git(cmd)
+            );
         }
         for cmd in [
             "git commit -m fix",

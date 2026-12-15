@@ -91,7 +91,10 @@ pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
 /// options the table refuses: `clean` forced twice also deletes nested
 /// repositories; `worktree remove --force` deletes another worktree's
 /// uncommitted work; a fetch with `--prune` into anywhere but
-/// `refs/remotes/` deletes local branches or tags, reflogs and all.
+/// `refs/remotes/` deletes local branches or tags, reflogs and all;
+/// `reflog expire`, `delete` and `drop` delete reflog entries, and the
+/// commits only they reach go with the next `gc` (a snapshot keeps `HEAD`
+/// and the worktree, not every reflog).
 pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> {
     let forced = args
         .options
@@ -103,6 +106,11 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
         "clean" if forced >= 2 => Some("clean -ff".into()),
         "worktree" if first == Some("remove") && forced >= 1 => {
             Some("worktree remove --force".into())
+        }
+        // git reads its subcommand from the first word after `reflog`,
+        // which is the first word here too.
+        "reflog" if matches!(first, Some("expire" | "delete" | "drop")) => {
+            first.map(|what| format!("reflog {what}"))
         }
         "fetch" | "pull" if args.has("prune") => {
             let refmaps = args
@@ -323,6 +331,13 @@ mod tests {
             "git pull --prune origin topic:topic",
             "git fetch --prune-tags origin",
             "git fetch -P origin",
+            // Commits only a reflog reaches go with the next `gc`.
+            "git reflog expire --expire=now --all",
+            "git reflog expire --expire-unreachable=now refs/heads/main",
+            "git reflog delete HEAD@{1}",
+            "git reflog drop main",
+            "git reflog -n expire --all",
+            "git reflog --verbose drop HEAD",
         ] {
             assert!(
                 matches!(git(cmd), Err(GitRefusal::Unrecoverable(_))),
@@ -338,6 +353,9 @@ mod tests {
             "git worktree remove wt",
             "git worktree add -f wt topic",
             "git clean -fd",
+            "git reflog",
+            "git reflog show main",
+            "git reflog exists refs/heads/main",
         ] {
             assert!(git(cmd).is_ok(), "{cmd}: {:?}", git(cmd));
         }

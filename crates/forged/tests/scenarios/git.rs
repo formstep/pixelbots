@@ -511,3 +511,54 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
     );
     assert!(!root.join("copy").exists());
 }
+
+/// A snapshot keeps `HEAD` and the worktree, not the reflog entries
+/// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
+/// commits only they reached: they're refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_reflog_entries_is_refused() {
+    let d = Daemon::start_with(
+        [
+            command("git commit -q --amend --allow-empty -m Y"),
+            command("git reflog drop main"),
+            command("git reflog drop HEAD"),
+            command("git reflog expire --expire=now --all"),
+            command("git gc -q --prune=now"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(
+        dir.path(),
+        &["commit", "-q", "--allow-empty", "-m", "X: work"],
+    );
+    let x = git(dir.path(), &["rev-parse", "HEAD"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    assert!(results[4].ends_with("[exit code 0]"), "{}", results[4]);
+    let kept = Command::new("git")
+        .current_dir(&root)
+        .args(["cat-file", "-e", &x])
+        .status()
+        .unwrap();
+    assert!(
+        kept.success(),
+        "commit {x}, which only a reflog reached, is gone: {results:#?}"
+    );
+    for (result, form) in results[1..4]
+        .iter()
+        .zip(["reflog drop", "reflog drop", "reflog expire"])
+    {
+        assert!(
+            result.starts_with(&format!(
+                "`git {form}` is refused: it deletes what Forge's snapshot can't save"
+            )) && result.ends_with("nothing was run."),
+            "{result}"
+        );
+    }
+}

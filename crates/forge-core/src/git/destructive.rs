@@ -55,9 +55,6 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         "checkout" if first.is_some() || has("force") => Some(Destructive::DiscardChanges),
         "switch" if has("force") || has("discard-changes") => Some(Destructive::DiscardChanges),
         "rm" if has("force") => Some(Destructive::DiscardChanges),
-        "reflog" if matches!(first, Some("expire" | "delete" | "drop")) => {
-            Some(Destructive::DropReflog)
-        }
         // `--reset -u` overwrites the worktree with the tree read.
         "read-tree" if has("reset") && args.has_short('u') => Some(Destructive::DiscardChanges),
         "restore" if !has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
@@ -226,9 +223,12 @@ mod tests {
             Some(Destructive::DiscardChanges)
         );
         assert_eq!(destroys("git rm --cached a.rs"), None);
-        assert_eq!(
-            destroys("git reflog expire --expire=now --all"),
-            Some(Destructive::DropReflog)
+        assert!(
+            matches!(
+                git("git reflog expire --expire=now --all"),
+                Err(GitRefusal::Unrecoverable(_))
+            ),
+            "refused: a snapshot doesn't keep what it drops"
         );
         assert_eq!(
             destroys("git restore src/a.rs"),
@@ -257,10 +257,16 @@ mod tests {
     }
 
     #[test]
-    fn flags_dropped_reflogs_and_a_reset_read_tree() {
+    fn refuses_dropped_reflogs_and_flags_a_reset_read_tree() {
         assert_eq!(
-            destroys("git reflog drop main"),
-            Some(Destructive::DropReflog)
+            git("git reflog drop main"),
+            Err(GitRefusal::Unrecoverable("reflog drop".into())),
+            "a snapshot doesn't keep what it drops"
+        );
+        assert_eq!(
+            destroys("git reflog --frobnicate"),
+            Some(Destructive::DropReflog),
+            "an option Forge doesn't know may drop it"
         );
         assert_eq!(
             destroys("git read-tree --reset -u HEAD"),
