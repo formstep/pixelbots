@@ -51,6 +51,17 @@ impl Plan {
     fn has(&self, kind: Destructive) -> bool {
         self.kinds.contains(&kind)
     }
+
+    /// Whether a command names the stash.
+    fn names_stash(&self) -> bool {
+        let stash = RefName::from("refs/stash");
+        self.at_risk.iter().any(|r| match r {
+            RefAtRisk::StashEntry(_) | RefAtRisk::AllStashes => true,
+            RefAtRisk::Ref(name) => stash.is(name.as_str()),
+            RefAtRisk::RefsUnder(prefix) => prefix.starts(stash.as_str()),
+            RefAtRisk::Branch(_) | RefAtRisk::RemoteBranch { .. } => false,
+        })
+    }
 }
 
 /// A repository's refs and stash before a pipeline, kept reachable by a
@@ -124,9 +135,22 @@ impl Pending {
                 broken.name
             ));
         }
-        // A stash that's there but can't be read (`git log` refuses the
-        // config) can't be kept: nothing runs that could drop it.
-        let stash = stash_entries(&repo, env, &listed).await?;
+        let stash = match listed
+            .iter()
+            .find(|r| RefName::from("refs/stash").is(&r.name))
+        {
+            // Its entries can't be read: noted with the other broken refs.
+            Some(top) if top.broken && plan.names_stash() => {
+                return Err(format!(
+                    "{} leads to an object that isn't in the repository",
+                    top.name
+                ));
+            }
+            Some(top) if top.broken => Vec::new(),
+            // A stash that's there but can't be read (`git log` refuses
+            // the config) can't be kept: nothing runs that could drop it.
+            _ => stash_entries(&repo, env, &listed).await?,
+        };
         let refs: Vec<Listed> = listed
             .iter()
             .filter(|r| local(&r.name) && r.symref.is_none() && r.commit.is_some())
@@ -577,6 +601,40 @@ mod tests {
         plan.add("git update-ref -d refs/heads/s".into(), None);
         let failed = Pending::before(dir, &env, &plan, "s").await.unwrap_err();
         assert!(failed.contains("unknown date format"), "{failed}");
+    }
+
+    /// A stash whose newest entry is gone is skipped with a note, like any
+    /// broken ref: only a command that names the stash is refused.
+    #[tokio::test]
+    async fn a_broken_stash_stops_only_a_command_that_names_it() {
+        let repo = repo();
+        let dir = repo.path();
+        for edit in ["two\n", "three\n"] {
+            std::fs::write(dir.join("a.txt"), edit).unwrap();
+            run_git(dir, &["stash", "-q"]);
+        }
+        let gone = "1111111111111111111111111111111111111111\n";
+        std::fs::write(dir.join(".git/refs/stash"), gone).unwrap();
+        let env = env(dir).await;
+        let mut plan = Plan::default();
+        plan.add("git commit".into(), None);
+        let pending = Pending::before(dir, &env, &plan, "c")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            pending.notes[0].starts_with("forge: refs/stash leads to"),
+            "{:?}",
+            pending.notes
+        );
+        let mut plan = Plan::default();
+        let entry = vec![RefAtRisk::StashEntry("1".into())];
+        plan.add(
+            "git stash drop 1".into(),
+            Some((Destructive::DropStash, entry)),
+        );
+        let failed = Pending::before(dir, &env, &plan, "d").await.unwrap_err();
+        assert!(failed.contains("refs/stash leads to an object"), "{failed}");
     }
 
     /// Run from inside the `.git` folder, where git has no worktree, the
