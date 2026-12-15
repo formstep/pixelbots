@@ -11,8 +11,12 @@ use std::path::Path;
 
 #[derive(Subcommand)]
 pub enum FactoryCommand {
-    /// Create a starter factory in a folder and register it.
+    /// Create a starter factory in a folder and register it. A factory is
+    /// your bots and what they may do, kept in its own folder, apart from
+    /// the code they work on.
     Init {
+        /// A new folder for the factory, not your project's folder, e.g.
+        /// `~/factories/shop`.
         folder: String,
         /// Defaults to the folder's name.
         #[arg(long)]
@@ -117,7 +121,9 @@ pub async fn factory(
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
             println!(
-                "next: `forge chat`; its bots run in Claude Code, so log in once with `claude`"
+                "next: link the folder with your code, `forge project link <name> <folder>`, \
+                 then run `forge` to talk to the bots. They run in Claude Code, so log in once \
+                 with `claude`."
             );
         }
         FactoryCommand::Register { folder } => {

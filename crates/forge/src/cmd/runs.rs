@@ -29,7 +29,7 @@ pub async fn fetch(
 pub async fn list(client: &Client, factory: Option<String>, limit: u32) -> anyhow::Result<()> {
     let runs = fetch(client, factory, limit).await?;
     if runs.is_empty() {
-        println!("no runs yet; ask a bot something with `forge chat`");
+        println!("no runs yet; ask a bot something in `forge`, or with `forge say`");
     }
     for r in runs {
         println!("{}", line(&r));
