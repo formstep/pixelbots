@@ -365,6 +365,68 @@ async fn a_channels_toml_that_isnt_a_plain_file_isnt_written_through() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_channels_toml_forge_cant_read_is_left_as_it_is() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let path = d.factory_path().join("channels.toml");
+    let refused_with = |bytes: Vec<u8>, says: &'static str| {
+        let (client, path) = (&client, &path);
+        async move {
+            std::fs::write(path, &bytes).expect("write");
+            let refused = create(client, "launch", &["developer"])
+                .await
+                .expect_err(says);
+            assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+            assert!(refused.message.contains(says), "{}", refused.message);
+            assert_eq!(std::fs::read(path).unwrap(), bytes, "left as it was");
+        }
+    };
+    let big = format!("{}\n", "#".repeat(1024 * 1024)).into_bytes();
+    refused_with(big, "too big").await;
+    refused_with(b"# caf\xe9\n".to_vec(), "can't read").await;
+
+    std::fs::remove_file(&path).expect("remove");
+    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRWXU).expect("a pipe");
+    let refused = create(&client, "launch", &["developer"])
+        .await
+        .expect_err("not a pipe");
+    assert!(
+        refused.message.contains("isn't a plain file"),
+        "{}",
+        refused.message
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_left_where_forge_writes_first_isnt_written_through() {
+    // `channels.toml` is written beside it first, then renamed over it. A
+    // link put there is replaced, never followed; a folder stops the write.
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let outside = tempfile::tempdir().expect("outside");
+    let target = outside.path().join("elsewhere.toml");
+    std::fs::write(&target, "").expect("write");
+    let next = d.factory_path().join(".channels.toml.forge-new");
+    std::os::unix::fs::symlink(&target, &next).expect("link");
+
+    create(&client, "launch", &["developer"])
+        .await
+        .expect("made");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "", "untouched");
+    assert!(channels_toml(d.factory_path()).contains("name = \"launch\""));
+    assert!(std::fs::symlink_metadata(&next).is_err(), "nothing left");
+
+    std::fs::create_dir(&next).expect("a folder");
+    let before = channels_toml(d.factory_path());
+    let failed = create(&client, "ops", &["developer"])
+        .await
+        .expect_err("can't write");
+    assert!(failed.message.contains("can't write"), "{}", failed.message);
+    assert_eq!(channels_toml(d.factory_path()), before);
+    assert!(channel(&client, "ops").await.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_factory_without_channels_toml_gets_one() {
     let d = Daemon::start_with([], |f| {
         std::fs::remove_file(f.join("channels.toml")).expect("remove");
