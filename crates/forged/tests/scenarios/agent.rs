@@ -3,8 +3,9 @@
 
 use crate::harness::{
     Daemon, event, events, file_permissions, post, resolve, run_answering, run_detail, run_to_end,
+    tool_results,
 };
-use forge_llm::{ChatMessage, FakeTurn, Role};
+use forge_llm::FakeTurn;
 use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
 use serde_json::json;
 use std::path::Path;
@@ -26,15 +27,6 @@ fn developer_may_change_files(factory: &Path) {
         "developer",
         "read = \"always\"\nwrite = \"always\"\ndelete = \"always\"",
     );
-}
-
-/// The tool results in a request, in order.
-fn tool_results(messages: &[ChatMessage]) -> Vec<&str> {
-    messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.as_str())
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -158,10 +150,7 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     )
     .await;
 
-    let results = tool_results(&d.fake.requests()[1].messages)
-        .into_iter()
-        .map(String::from)
-        .collect::<Vec<_>>();
+    let results = tool_results(&d.fake.requests()[1].messages);
     assert!(
         results[0].starts_with("There's no tool `rm_rf`"),
         "{results:?}"

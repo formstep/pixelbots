@@ -2,31 +2,23 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, bot_toml, event, events, next_ask, post, resolve, run_answering, run_detail,
+    Daemon, bot_toml, event, events, last_results, next_ask, post, resolve, run_answering,
+    run_detail,
 };
-use forge_llm::{FakeTurn, Role};
+use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalStatus, GrantScope,
     RunParams, RunStatus, RunSummary, code, method,
 };
 use serde_json::json;
 
+/// The model asks to run `line`, saying why.
 fn command(line: &str) -> FakeTurn {
     FakeTurn::call(
         "",
         "run_command",
         &json!({ "command": line, "reason": "to check" }),
     )
-}
-
-/// The tool results the model was sent last, in order.
-fn last_results(d: &Daemon) -> Vec<String> {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content)
-        .collect()
 }
 
 const DENIED: &str =

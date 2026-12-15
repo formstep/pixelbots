@@ -2,11 +2,11 @@
 //! client (spec §18), with a scripted fake provider.
 
 use forge::Client;
-use forge_llm::{FakeProvider, FakeTurn};
+use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
-    ApprovalInfo, ApprovalResolveParams, EventQueryParams, EventRecord, GrantScope, Notification,
-    PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RunDetail, RunParams,
-    SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalKind, ApprovalParams, ApprovalResolveParams, EventQueryParams,
+    EventRecord, GrantScope, Notification, PathParams, PostParams, PostResult, ProjectInfo,
+    ProjectLinkParams, RunDetail, RunParams, SubscribeParams, SubscribeResult, method, notify,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -236,12 +236,46 @@ pub fn bot_toml(factory: &Path, bot: &str, toml: &str) {
 
 /// Give a testkit bot these `[permissions.files]` modes, e.g. `read = "always"`.
 pub fn file_permissions(factory: &Path, bot: &str, modes: &str) {
-    let path = factory.join(format!("bots/{bot}/bot.toml"));
-    let mut text = std::fs::read_to_string(&path).expect("bot.toml");
-    text.push_str("\n[permissions.files]\n");
-    text.push_str(modes);
-    text.push('\n');
-    std::fs::write(path, text).expect("write bot.toml");
+    bot_toml(factory, bot, &format!("[permissions.files]\n{modes}"));
+}
+
+/// The model asks to run `line`.
+pub fn command(line: &str) -> FakeTurn {
+    FakeTurn::call("", "run_command", &serde_json::json!({ "command": line }))
+}
+
+/// The tool results in a model request, in order.
+pub fn tool_results(messages: &[ChatMessage]) -> Vec<String> {
+    messages
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .map(|m| m.content.clone())
+        .collect()
+}
+
+/// The tool results the model was sent last, in order.
+pub fn last_results(d: &Daemon) -> Vec<String> {
+    tool_results(&d.fake.requests().pop().expect("a request").messages)
+}
+
+/// Run git as the test, not as a bot: with none of your git
+/// configuration (signing, hooks, templates), as a fixed author.
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("HOME", dir)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 /// Post `text` in `#all` and wait for the run it starts to end as `status`.
@@ -278,21 +312,53 @@ pub async fn run_answering(
     run_detail(client, number).await
 }
 
-/// Wait for the next permission ask; returns its approval id.
-pub async fn next_ask(notes: &mut UnboundedReceiver<Notification>) -> u64 {
+/// Wait for the next event `wanted` picks; `what` names it if none comes.
+pub async fn next_event(
+    notes: &mut UnboundedReceiver<Notification>,
+    what: &str,
+    wanted: impl Fn(&EventRecord) -> bool,
+) -> EventRecord {
     timeout(WAIT, async {
         loop {
             let n = notes.recv().await.expect("notification");
             if n.method == notify::EVENT {
                 let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if e.kind == "approval.requested" && e.data["kind"] == "permission" {
-                    return e.data["id"].as_u64().expect("an approval id");
+                if wanted(&e) {
+                    return e;
                 }
             }
         }
     })
     .await
-    .expect("a permission ask")
+    .unwrap_or_else(|_| panic!("no {what}"))
+}
+
+/// Wait for the next ask of `kind`; returns its approval id.
+pub async fn next_ask_id(notes: &mut UnboundedReceiver<Notification>, kind: ApprovalKind) -> u64 {
+    let what = format!("{} ask", kind.as_str());
+    let e = next_event(notes, &what, |e| {
+        e.kind == "approval.requested" && e.data["kind"] == kind.as_str()
+    })
+    .await;
+    e.data["id"].as_u64().expect("an approval id")
+}
+
+/// Wait for the next permission ask; returns its approval id.
+pub async fn next_ask(notes: &mut UnboundedReceiver<Notification>) -> u64 {
+    next_ask_id(notes, ApprovalKind::Permission).await
+}
+
+/// Wait for the next ask of `kind` and read it.
+pub async fn next_ask_of(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    kind: ApprovalKind,
+) -> ApprovalInfo {
+    let id = next_ask_id(notes, kind).await;
+    client
+        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
+        .await
+        .expect("approval.get")
 }
 
 /// Answer an approval.
@@ -342,17 +408,6 @@ pub async fn event(
     kind: &str,
     subject: &str,
 ) -> EventRecord {
-    timeout(WAIT, async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if e.kind == kind && e.subject == subject {
-                    return e;
-                }
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("no {kind} event for {subject}"))
+    let what = format!("{kind} event for {subject}");
+    next_event(notes, &what, |e| e.kind == kind && e.subject == subject).await
 }

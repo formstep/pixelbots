@@ -2,8 +2,10 @@
 //! reach the model, the chat or the log, and an ask never shows or keeps
 //! one.
 
-use crate::harness::{Daemon, bot_toml, events, next_ask, post, resolve, run_to_end};
-use forge_llm::{FakeTurn, Role};
+use crate::harness::{
+    Daemon, bot_toml, command, events, last_results, next_ask, post, resolve, run_to_end,
+};
+use forge_llm::FakeTurn;
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, GrantScope, code, method};
 use serde_json::json;
 
@@ -12,19 +14,9 @@ const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 const LOGIN_KEY: &str = "xai-not-for-commands";
 const DOTENV: &str = "database-password-42";
 
-fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &json!({ "command": line }))
-}
-
 /// Everything the model was sent last, as one text.
 fn sent(d: &Daemon) -> String {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content)
-        .collect::<Vec<_>>()
-        .join("\n---\n")
+    last_results(d).join("\n---\n")
 }
 
 #[tokio::test(flavor = "multi_thread")]

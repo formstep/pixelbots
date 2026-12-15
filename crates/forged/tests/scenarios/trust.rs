@@ -2,15 +2,15 @@
 //! apply only as you trusted them, as the factory's last commit holds them,
 //! or once you confirm a change made any other way.
 
-use crate::harness::{Daemon, bot_toml, resolve, run_answering, run_to_end};
-use forge_llm::{ChatMessage, FakeTurn, Role};
-use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalStatus, BotInfo, EventRecord,
-    FactoryParams, FactorySummary, GrantScope, Notification, TrustAsk, code, method, notify,
+use crate::harness::{
+    Daemon, bot_toml, command, git, next_ask_of, resolve, run_answering, run_to_end, tool_results,
 };
-use serde_json::json;
+use forge_llm::FakeTurn;
+use forge_proto::{
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, BotInfo, FactoryParams,
+    FactorySummary, GrantScope, Notification, TrustAsk, code, method,
+};
 use std::path::Path;
-use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 async fn reload(client: &forge::Client) -> FactorySummary {
@@ -25,24 +25,8 @@ async fn trust_ask(
     client: &forge::Client,
     notes: &mut UnboundedReceiver<Notification>,
 ) -> (u64, TrustAsk) {
-    let id = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if e.kind == "approval.requested" && e.data["kind"] == "trust" {
-                    return e.data["id"].as_u64().expect("an approval id");
-                }
-            }
-        }
-    })
-    .await
-    .expect("a trust ask");
-    let ask: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
-    (id, ask.trust.expect("what it's about"))
+    let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
+    (ask.id, ask.trust.expect("what it's about"))
 }
 
 /// The pending trust asks, oldest first.
@@ -91,28 +75,6 @@ fn rename(factory: &Path, name: &str) {
     std::fs::write(&path, text.replace(&line, &format!("name = \"{name}\""))).expect("write");
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-}
-
-fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &json!({ "command": line }))
-}
-
-fn tool_results(messages: &[ChatMessage]) -> Vec<&str> {
-    messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.as_str())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
     let d = Daemon::start(
@@ -159,7 +121,9 @@ async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
     run_to_end(&client, &mut notes, "@developer say hi again", "completed").await;
     let requests = d.fake.requests();
     assert_eq!(
-        tool_results(&requests[3].messages).last().copied(),
+        tool_results(&requests[3].messages)
+            .last()
+            .map(String::as_str),
         Some("$ echo hi\nhi\n[exit code 0]"),
         "once trusted, the change applies"
     );

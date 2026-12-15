@@ -1,15 +1,10 @@
 //! `run_command` (spec §8.2): every command in a line checked, argv run
 //! directly in your checkout, and only listed variables passed on.
 
-use crate::harness::{Daemon, bot_toml, events, run_answering};
-use forge_llm::{FakeTurn, Role};
+use crate::harness::{Daemon, bot_toml, command, events, last_results, run_answering};
+use forge_llm::FakeTurn;
 use forge_proto::{GrantScope, StepKind, StepStatus};
-use serde_json::json;
 use std::fmt::Write as _;
-
-fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &json!({ "command": line }))
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn commands_run_in_your_checkout_and_every_part_is_checked() {
@@ -51,13 +46,7 @@ commands = [
     )
     .await;
 
-    let last = d.fake.requests().pop().unwrap();
-    let results: Vec<&str> = last
-        .messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.as_str())
-        .collect();
+    let results = last_results(&d);
     assert_eq!(results[0], "$ ls src\nlib.rs\n[exit code 0]");
 
     let mut env: Vec<&str> = results[1].lines().skip(1).collect();
@@ -103,16 +92,6 @@ commands = [
         ]
     );
     assert_eq!(run.steps[1].summary.as_deref(), Some("run_command ls src"));
-}
-
-/// The tool results the model was sent last, in order.
-fn last_results(d: &Daemon) -> Vec<String> {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content)
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

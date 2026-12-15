@@ -1,17 +1,18 @@
 //! The "usable when" scenario of each milestone (spec §19), end to end
 //! through the client.
 
-use crate::harness::{Daemon, bot_toml, run_answering, run_to_end};
-use forge_llm::{FakeTurn, Role};
+use crate::harness::{
+    Daemon, bot_toml, command, git, next_ask_of, run_answering, run_to_end, tool_results,
+};
+use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, EventRecord, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, method, notify,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, FactoryParams, FactorySummary,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, method,
 };
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 const FAILING: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
 const FIXED: &str = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
@@ -27,34 +28,13 @@ else
 fi
 ";
 
-fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &json!({ "command": line }))
-}
-
-/// Run git as you, not as a bot.
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("HOME", dir)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-}
-
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
 /// The tool results of the model request `n`, in order.
 fn results(d: &Daemon, n: usize) -> Vec<String> {
-    d.fake.requests()[n]
-        .messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.clone())
-        .collect()
+    tool_results(&d.fake.requests()[n].messages)
 }
 
 async fn approvals(client: &forge::Client) -> Vec<ApprovalInfo> {
@@ -249,26 +229,10 @@ async fn trust_ask(
     client: &forge::Client,
     notes: &mut tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
 ) -> u64 {
-    let id = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if e.kind == "approval.requested" && e.data["kind"] == "trust" {
-                    return e.data["id"].as_u64().expect("an approval id");
-                }
-            }
-        }
-    })
-    .await
-    .expect("a trust ask");
-    let ask: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
+    let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
     assert_eq!(
         ask.trust.map(|t| t.path).as_deref(),
         Some("bots/developer/bot.toml")
     );
-    id
+    ask.id
 }

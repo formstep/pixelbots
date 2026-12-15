@@ -2,11 +2,10 @@
 //! whether to go on; going on grants one more allotment, stopping cancels
 //! it. A tool call that runs too long is stopped.
 
-use crate::harness::{Daemon, event, post, resolve, run_detail};
+use crate::harness::{Daemon, event, next_ask_of, post, resolve, run_detail};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, EventRecord, GrantScope, Notification, RunStatus, WaitReason, code,
-    notify,
+    ApprovalInfo, ApprovalKind, GrantScope, Notification, RunStatus, WaitReason, code,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -44,26 +43,7 @@ async fn budget_ask(
     client: &forge::Client,
     notes: &mut UnboundedReceiver<Notification>,
 ) -> ApprovalInfo {
-    let id = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if e.kind == "approval.requested" && e.data["kind"] == "budget" {
-                    return e.data["id"].as_u64().expect("an approval id");
-                }
-            }
-        }
-    })
-    .await
-    .expect("a budget ask");
-    client
-        .call(
-            forge_proto::method::APPROVAL_GET,
-            forge_proto::ApprovalParams { factory: None, id },
-        )
-        .await
-        .expect("approval.get")
+    next_ask_of(client, notes, ApprovalKind::Budget).await
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -2,48 +2,16 @@
 //! so a repo's config can't make git run programs, and snapshots before
 //! destructive commands that you can restore.
 
-use crate::harness::{Daemon, bot_toml, run_to_end};
-use forge_llm::{FakeTurn, Role};
+use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
+use forge_llm::FakeTurn;
 use forge_proto::{
     GitRestoreParams, GitSnapshotsParams, RestoreResult, RunStatus, SnapshotInfo, code, method,
 };
-use serde_json::json;
 use std::path::Path;
 use std::process::Command;
 
 const GIT_OPEN: &str = r#"[permissions]
 git = { read = "always", write = "always", push = "always", hooks = "never" }"#;
-
-fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &json!({ "command": line }))
-}
-
-/// The tool results the model was sent last, in order.
-fn last_results(d: &Daemon) -> Vec<String> {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content)
-        .collect()
-}
-
-/// Run git as the test, not as a bot.
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("HOME", dir)
-        .output()
-        .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
 
 /// A repo with one commit of `a.txt`.
 fn repo(dir: &Path) {
