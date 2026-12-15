@@ -357,9 +357,9 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
   have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
   rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
-  budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output);
-  `forge factory init` says "next: `forge chat`", which isn't a command; an answer can't
-  allow a pattern of commands. Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
+  budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
+  "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
+  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
   shows an empty field (`developer · · run #1`). The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
   (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
@@ -374,7 +374,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   row's first span is its indent; three `place` functions mean different things. Still read
   by key or from prose after the fixes: the CLI's run events (`cmd/chat.rs`, could use
   `RunChanged`), a shell message's exit code (`view/chat.rs::shell`), a card's activity in
-  words (display only, like the log). `tui/app.rs` is at 952 lines: split it before it grows.
+  words (display only, like the log). (`tui/app.rs` is split: its tests are in
+  `tui/app/tests.rs`, fb8aaab.)
+- From the newcomer trial (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`; real Claude Code,
+  someone who has never seen a software factory asks for a bakery website): they got a working
+  page in 11 runs and 87k tokens, but only with three rescues from outside what Forge showed.
+  Fixed: `project link` took the factory's own folder as the project, so every file tool
+  refused (6e1f278); a bot with no project didn't know it had no tools and didn't know its
+  teammates, so the developer pasted a whole website into chat and product-owner promised
+  that "the builders" would get in touch (e13becc); `factory init` didn't say what a factory
+  is or what comes next (384b807). Open: `forge say` hides permission asks, since it exits at
+  `run.waiting`, before forged stores the ask's notice; with no factory the TUI repeats the
+  "no factory is registered" error five times and its footer says "forged down"; product-owner
+  can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
+  first `list_files` each ask.
 
 ## Needs you
 
@@ -382,6 +395,13 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   its stored message. It changes `crates/forged/src/server.rs`, on the spec §22.2 list, so it
   isn't merged without you. The client half (03d78ca) fixes what you see on its own.
 
+- **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
+  a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
+  which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
+  `tokens_cached` apart from `tokens_in` but doesn't say which a budget counts. Suggestion:
+  keep cache reads in `tokens_cached` and count input, cache writes and output against
+  budgets, showing cached tokens beside them. It changes `runs/claude.rs` (§22.2), so it waits
+  for you.
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
