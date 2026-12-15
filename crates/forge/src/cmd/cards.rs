@@ -1,5 +1,5 @@
-//! `forge card <list|show|create|edit|move|comment>`: the board (spec
-//! §10.1) from a script. A card moved into Ready starts its bot.
+//! `forge card <list|show|create|edit|move|comment|search|boards>`: the
+//! board (spec §10.1) from a script. A card moved into Ready starts its bot.
 //!
 //! A change names the version it was made from; without `--version` it's
 //! the card's version as read just before, so only a change made in
@@ -10,8 +10,9 @@ use forge::Client;
 use forge::cards::{activity, assignee, column, list, numbers, state};
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, CardColumn, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CommentInfo, Set, method,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
+    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
+    CardSearchParams, CommentInfo, FactoryParams, Set, method,
 };
 
 #[derive(Subcommand)]
@@ -42,6 +43,18 @@ pub enum CardCommand {
         #[arg(required = true, num_args = 1..)]
         text: Vec<String>,
     },
+    /// Find cards by what they say: their title, description, labels or
+    /// comments. Newest first, at most 50.
+    Search {
+        /// What to look for, in words; capitals don't matter.
+        #[arg(required = true, num_args = 1..)]
+        text: Vec<String>,
+        /// Look only on this project's board; every board without.
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// List the boards, with how many cards each has in each column.
+    Boards,
 }
 
 #[derive(Args)]
@@ -166,6 +179,23 @@ pub async fn card(
             println!("✓ commented on card #{number} ({})", c.id);
             return Ok(());
         }
+        CardCommand::Search { text, project } => {
+            let params = CardSearchParams {
+                factory,
+                text: text.join(" "),
+                project,
+            };
+            let found: Vec<CardInfo> = client.call(method::CARD_SEARCH, params).await?;
+            print!("{}", found_text(&found));
+            return Ok(());
+        }
+        CardCommand::Boards => {
+            let boards: Vec<BoardSummary> = client
+                .call(method::BOARD_LIST, FactoryParams { factory })
+                .await?;
+            print!("{}", boards_text(&boards));
+            return Ok(());
+        }
         CardCommand::Create(a) => {
             client
                 .call(method::CARD_CREATE, create(factory, a)?)
@@ -272,25 +302,37 @@ fn actor(who: &str) -> anyhow::Result<Actor> {
 
 /// A card on one line: number, title, column, who, what it's doing.
 fn line(c: &CardInfo) -> String {
-    let mut text = format!(
+    format!(
         "card #{} {} · {} · {}",
         c.number,
         clean(&c.title),
         column(c.column),
-        assignee(c)
-    );
+        about(c)
+    )
+}
+
+/// A board as it's named: its project, or the factory's own.
+fn board_name(project: Option<&str>) -> String {
+    project.map_or_else(|| "the factory".to_string(), clean)
+}
+
+/// Who a card is for and what it's doing: `developer · ● run #152`.
+fn about(c: &CardInfo) -> String {
+    let mut about = assignee(c);
     if let Some(s) = state(c) {
-        text.push_str(" · ");
-        text.push_str(&s.words());
+        about.push_str(" · ");
+        about.push_str(&s.words());
     }
-    text
+    about
+}
+
+/// A card as one row of a list: its number and title, then `rest`.
+fn row(c: &CardInfo, rest: &str) -> String {
+    format!("  #{:<4} {:<40} {rest}", c.number, clean(&c.title))
 }
 
 fn board_text(board: &BoardInfo) -> String {
-    let name = board
-        .project
-        .as_deref()
-        .map_or_else(|| "the factory".to_string(), clean);
+    let name = board_name(board.project.as_deref());
     let mut lines = vec![format!("{name} · {} cards", board.cards.len())];
     for col in CardColumn::ALL {
         let cards: Vec<&CardInfo> = board.cards.iter().filter(|c| c.column == *col).collect();
@@ -301,20 +343,39 @@ fn board_text(board: &BoardInfo) -> String {
         };
         lines.push(String::new());
         lines.push(format!("{} {}{note}", column(*col), cards.len()));
-        for c in cards {
-            let mut about = assignee(c);
-            if let Some(s) = state(c) {
-                about.push_str(" · ");
-                about.push_str(&s.words());
-            }
-            lines.push(format!(
-                "  #{:<4} {:<40} {about}",
-                c.number,
-                clean(&c.title)
-            ));
-        }
+        lines.extend(cards.into_iter().map(|c| row(c, &about(c))));
     }
     lines.join("\n") + "\n"
+}
+
+/// The cards a search found, one row each with its board and column.
+fn found_text(found: &[CardInfo]) -> String {
+    if found.is_empty() {
+        return "no card matches\n".into();
+    }
+    let rows = found.iter().map(|c| {
+        let board = board_name(c.project.as_deref());
+        row(c, &format!("{board} · {} · {}", column(c.column), about(c)))
+    });
+    rows.collect::<Vec<_>>().join("\n") + "\n"
+}
+
+/// Each board on a line, with how many cards it has in each column.
+fn boards_text(boards: &[BoardSummary]) -> String {
+    let lines = boards.iter().map(|b| {
+        let mut facts = vec![format!("{} cards", b.cards.total())];
+        facts.extend(
+            CardColumn::ALL
+                .iter()
+                .map(|col| format!("{} {}", column(*col), b.cards.get(*col))),
+        );
+        if !b.linked {
+            facts.push("not linked on this Mac".into());
+        }
+        let name = board_name(b.project.as_deref());
+        format!("{name:<20} {}", facts.join(" · "))
+    });
+    lines.collect::<Vec<_>>().join("\n") + "\n"
 }
 
 fn detail_text(d: &CardDetail) -> String {
@@ -360,7 +421,7 @@ fn detail_text(d: &CardDetail) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{CardRun, RunStatus};
+    use forge_proto::{CardRun, ColumnCounts, RunStatus};
 
     fn edit_args(assignee: &str, due: &str, blocked_by: &str) -> EditArgs {
         EditArgs {
@@ -403,9 +464,9 @@ mod tests {
         edit(None, 4, edit_args(" ", "none", "none")).unwrap_err();
     }
 
-    #[test]
-    fn the_board_prints_cleaned_text_and_what_each_card_does() {
-        let card = |number, column, title: &str| CardInfo {
+    /// A card on shop's board, for the developer.
+    fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
+        CardInfo {
             number,
             project: Some("shop".into()),
             column,
@@ -422,7 +483,11 @@ mod tests {
             updated_at_ms: 0,
             run: None,
             waits_for: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn the_board_prints_cleaned_text_and_what_each_card_does() {
         let mut started = card(
             61,
             CardColumn::InProgress,
@@ -446,5 +511,65 @@ mod tests {
         assert!(text.contains("#61   Export endpoint"), "{text}");
         assert!(text.contains("developer · ● run #152"), "{text}");
         assert!(!text.contains('\u{1b}'), "{text}");
+    }
+
+    #[test]
+    fn a_search_prints_each_card_with_its_board_and_column() {
+        let mut ours = card(64, CardColumn::Review, "Export \u{1b}[2Jbutton");
+        ours.project = None;
+        ours.assignee = None;
+        let mut theirs = card(61, CardColumn::InProgress, "Export endpoint");
+        theirs.run = Some(CardRun {
+            number: 152,
+            bot: "developer".into(),
+            status: RunStatus::Running,
+        });
+        let text = found_text(&[ours, theirs]);
+        let rows: Vec<&str> = text.lines().collect();
+        assert_eq!(rows.len(), 2, "{text}");
+        assert!(rows[0].starts_with("  #64   Export button"), "{text}");
+        assert!(
+            rows[0].ends_with("the factory · review · unassigned"),
+            "{text}"
+        );
+        assert!(rows[1].starts_with("  #61   Export endpoint"), "{text}");
+        assert!(
+            rows[1].ends_with("shop · in progress · developer · ● run #152"),
+            "{text}"
+        );
+        assert!(!text.contains('\u{1b}'), "{text}");
+        assert_eq!(found_text(&[]), "no card matches\n");
+    }
+
+    #[test]
+    fn the_boards_print_their_counts_and_which_project_isnt_linked() {
+        let mut shop = ColumnCounts::default();
+        shop.add(CardColumn::Ready, 2);
+        shop.add(CardColumn::Done, 1);
+        let board = |project: Option<&str>, linked, cards| BoardSummary {
+            project: project.map(String::from),
+            linked,
+            cards,
+        };
+        let text = boards_text(&[
+            board(None, true, ColumnCounts::default()),
+            board(Some("shop"), true, shop),
+            board(Some("old\u{1b}[2Japp"), false, ColumnCounts::default()),
+        ]);
+        let rows: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            rows[0],
+            "the factory          0 cards · backlog 0 · ready 0 · in progress 0 · review 0 · done 0"
+        );
+        assert_eq!(
+            rows[1],
+            "shop                 3 cards · backlog 0 · ready 2 · in progress 0 · review 0 · done 1"
+        );
+        assert!(rows[2].starts_with("oldapp "), "{text}");
+        assert!(
+            rows[2].ends_with("done 0 · not linked on this Mac"),
+            "{text}"
+        );
+        assert_eq!(rows.len(), 3, "{text}");
     }
 }
