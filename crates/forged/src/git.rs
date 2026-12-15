@@ -38,7 +38,9 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// turned on in a config can delete local branches and tags, which no
 /// snapshot saves. Every branch keeps a reflog, as git's default is: a
 /// branch moved by `branch -f`, a rebase or a fetch keeps its old commits
-/// in it.
+/// in it; and no reflog entry expires (git's own default is 90 days, 30
+/// for a commit nothing else reaches), so `gc` never takes them. New
+/// settings go last: a bot's tests may name one by its number.
 const FORCED: &[(&str, &str)] = &[
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -57,6 +59,8 @@ const FORCED: &[(&str, &str)] = &[
     ("fetch.prune", "false"),
     ("fetch.pruneTags", "false"),
     ("core.logAllRefUpdates", "true"),
+    ("gc.reflogExpire", "never"),
+    ("gc.reflogExpireUnreachable", "never"),
 ];
 
 /// The config keys, named for a driver, a remote or refs, that Forge
@@ -394,6 +398,49 @@ mod tests {
             assert_eq!(value(&env, key), Some("never"), "{key}");
         }
         assert_eq!(value(&env, "core.logAllRefUpdates"), Some("true"));
+    }
+
+    /// git's defaults expire reflog entries after 90 days, 30 for a commit
+    /// nothing else reaches; for a bot they never expire, with no config
+    /// saying so.
+    #[tokio::test]
+    async fn an_old_reflog_entry_outlives_gc() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        run_git(dir, &["init", "-q", "-b", "main"]);
+        run_git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        // A commit made and reset away long ago: only reflogs reach it.
+        let long_ago = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+                .args(args)
+                .env("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        long_ago(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        let old = long_ago(&["rev-parse", "HEAD"]);
+        long_ago(&["reset", "-q", "--hard", "HEAD~1"]);
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(dir, &env, Hooks::Off).await;
+        assert_eq!(value(&env, "gc.reflogExpire"), Some("never"));
+        assert_eq!(value(&env, "gc.reflogExpireUnreachable"), Some("never"));
+        for args in [
+            &["gc", "-q", "--prune=now"][..],
+            &["maintenance", "run", "--task=reflog-expire"],
+            &["gc", "-q", "--prune=now"],
+        ] {
+            git(dir, &env, args).await.unwrap();
+        }
+        let ok = std::process::Command::new("git")
+            .args(["cat-file", "-e", &old])
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "{old} is gone");
     }
 
     pub(super) fn run_git(dir: &Path, args: &[&str]) {
