@@ -467,6 +467,10 @@ pub struct ApprovalInfo {
     /// one more allotment, or `deny` to stop the run.
     #[serde(default)]
     pub budget: Option<BudgetAsk>,
+    /// Which factory file a trust ask is about. Answered `once` to apply
+    /// the change, or `deny` to keep the version in force.
+    #[serde(default)]
+    pub trust: Option<TrustAsk>,
     /// The answer given, once answered.
     #[serde(default)]
     pub answer: Option<GrantScope>,
@@ -483,6 +487,20 @@ pub struct BudgetAsk {
     pub reached: String,
     /// What continuing grants, e.g. "150 more tool calls".
     pub more: String,
+}
+
+/// A factory file that decides what bots may do changed in a way Forge
+/// didn't write and the factory's last commit doesn't hold (spec §8.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustAsk {
+    /// The file, from the factory folder: `bots/developer/bot.toml`.
+    pub path: String,
+    /// `changed`, `new` or `deleted`.
+    pub change: String,
+    /// The SHA-256 of the version asked about (`deleted` for a deletion):
+    /// only that version is applied.
+    pub sha256: String,
 }
 
 /// A bot asking for something its rules don't allow (spec §8.4): the exact

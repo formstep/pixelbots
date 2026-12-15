@@ -123,7 +123,8 @@ crates/
                  config, live runs, event wake-ups), runs.rs (driving a run), context.rs (what a
                  model turn sees), providers.rs, server.rs (socket, hello, subscriptions),
                  rpc.rs + rpc/{daemon,factory,chat,runs,secrets}.rs, platform/{lock,secrets}.rs,
-                 starter.rs (the `factory init` team)
+                 starter.rs (the `factory init` team), trust.rs (factory-file trust, checked
+                 before every load), git.rs (forced git settings, snapshots, what HEAD holds)
   forge/         lib: client.rs, text.rs (escape stripping). bin: main.rs, launch.rs (launchd /
                  background start), cmd/ (CLI), render.rs (CLI output), tui.rs + tui/{app,keys,
                  view,theme}.rs
@@ -157,6 +158,17 @@ stored as approvals (new tables per spec Appendix A).
 - Run budgets add `budgets.tool_timeout` to `forge.toml` (default `"10m"`) and a `[budgets]`
   section to `bot.toml`; the spec's example `forge.toml` doesn't show them yet. Time spent
   running is saved when a drive ends, so a crash loses the time of the drive it stopped.
+- Factory-file trust (spec §8.6) covers `forge.toml`, each `bots/*/bot.toml`, `policies/*.toml`,
+  `automations/**`, `workflows/**` and `mcp/servers.toml`. The first load of a factory trusts
+  what's there (so does the first load after upgrading); after that a change applies by itself
+  only when the file matches the factory's last commit (HEAD, not the index), and a deletion
+  only when the file came from a commit and HEAD dropped it. A factory that isn't a git repo
+  (as `factory init` leaves it) asks about every change. The only Forge form that writes these
+  files today is `factory init`, covered by the first load; M2's proposals screen must trust
+  what it writes (`factory_files::trust`, source `you`). Edits are noticed at the next load
+  (`forge factory reload`, a daemon start, answering a trust ask); there's no file watcher yet.
+  Note that a command allowed to edit `bot.toml` in a factory checkout could also commit it,
+  which the spec's rule lets through; the factory being a privilege boundary is what stops bots.
 - The `!` shell sets the TUI aside and runs your command on your own terminal under
   `script(1)` (a PTY that keeps a copy), like `:!` in vim, rather than in a pane inside the TUI.
   Interactive programs work; ⏎ brings the TUI back.

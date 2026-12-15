@@ -199,8 +199,11 @@ impl App {
     /// A permission ask has the keys: answer it, edit its command, or put
     /// it off (spec §8.4, mockup `QaChat`).
     fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
-        if self.card().is_some_and(|a| a.budget.is_some()) {
-            return self.budget_key(key, id);
+        if self
+            .card()
+            .is_some_and(|a| a.budget.is_some() || a.trust.is_some())
+        {
+            return self.yes_no_key(key, id);
         }
         let answer = match key.code {
             KeyCode::Char('1') => GrantScope::Once,
@@ -244,8 +247,9 @@ impl App {
         }]
     }
 
-    /// A budget ask: go on once more, or stop the run (spec §7.3).
-    fn budget_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
+    /// A budget ask (go on once more, or stop the run, spec §7.3) or a
+    /// trust ask (apply the change, or keep the version in force, §8.6).
+    fn yes_no_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         let answer = match key.code {
             KeyCode::Char('y' | '1') => GrantScope::Once,
             KeyCode::Char('n') => GrantScope::Deny,
@@ -432,6 +436,13 @@ pub fn hints(app: &App) -> &'static str {
     if let Some(card) = app.card() {
         if card.budget.is_some() {
             return "y go on · n stop the run · esc later";
+        }
+        if let Some(t) = &card.trust {
+            return match t.change.as_str() {
+                "new" => "y trust it · n leave it out · esc later",
+                "deleted" => "y accept the deletion · n keep it · esc later",
+                _ => "y trust the change · n keep the old version · esc later",
+            };
         }
         return "1–4 allow · y this run · n deny · e edit · esc later";
     }
@@ -685,6 +696,7 @@ pub(crate) mod tests {
                 only_once: None,
             }),
             budget: None,
+            trust: None,
             answer: None,
             created_at_ms: 0,
         }
@@ -939,6 +951,50 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.screen, Screen::Chat);
+    }
+
+    pub(crate) fn trust_ask(id: u64, change: &str) -> ApprovalInfo {
+        ApprovalInfo {
+            kind: forge_proto::ApprovalKind::Trust,
+            requested_by: "forge".into(),
+            permission: None,
+            trust: Some(forge_proto::TrustAsk {
+                path: "bots/developer/bot.toml".into(),
+                change: change.into(),
+                sha256: "abc".into(),
+            }),
+            ..ask(id, "all", "", &[])
+        }
+    }
+
+    #[test]
+    fn a_trust_ask_applies_or_keeps() {
+        let mut app = with_bots();
+        app.update(Msg::Asks(vec![trust_ask(6, "changed")]));
+        assert_eq!(
+            hints(&app),
+            "y trust the change · n keep the old version · esc later"
+        );
+        assert!(press(&mut app, KeyCode::Char('2')).is_empty());
+        assert!(press(&mut app, KeyCode::Char('e')).is_empty());
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [Effect::Resolve {
+                id: 6,
+                answer: GrantScope::Once,
+                command: None
+            }]
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('n')),
+            [Effect::Resolve {
+                id: 6,
+                answer: GrantScope::Deny,
+                command: None
+            }]
+        );
+        app.update(Msg::Asks(vec![trust_ask(7, "new")]));
+        assert_eq!(hints(&app), "y trust it · n leave it out · esc later");
     }
 
     #[test]

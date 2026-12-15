@@ -4,7 +4,7 @@
 use super::app::{App, Author, Connection, Entry, Focus, RunsTab, Screen, Stream};
 use super::keys::hints;
 use super::theme::Theme;
-use forge::text::clean;
+use forge::text::{clean, trust_words};
 use forge_proto::{ApprovalInfo, BotInfo, BotStatus, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -183,6 +183,11 @@ fn card_lines(app: &App, a: &ApprovalInfo, t: &Theme, width: u16) -> Vec<Line<'s
     if let Some(b) = &a.budget {
         return budget_card(a, b, t, width);
     }
+    if let Some(ask) = &a.trust {
+        let (title, yes, no) = trust_words(ask);
+        let why = "It decides what bots may do; the change isn't in the factory's last commit.";
+        return yes_no_card(&[&title, why], [yes, no], t, width);
+    }
     let Some(p) = &a.permission else {
         return Vec::new();
     };
@@ -259,18 +264,27 @@ fn budget_card(
 ) -> Vec<Line<'static>> {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = clean(&format!("{} reached {}{run}", a.requested_by, b.reached));
+    let more = format!("go on with {}", b.more);
+    yes_no_card(&[&title], [&more, "stop the run"], t, width)
+}
+
+/// An ask answered `y` or `n`: its title, any lines that explain it, then
+/// what each key does.
+fn yes_no_card(text: &[&str], [yes, no]: [&str; 2], t: &Theme, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width).max(10);
-    let mut lines: Vec<Line<'static>> = wrap(&title, width)
-        .into_iter()
-        .map(|l| Line::styled(l, t.strong))
-        .collect();
-    for (key, text) in [
-        ("y", format!("go on with {}", b.more)),
-        ("n", "stop the run".to_string()),
-    ] {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    for (i, part) in text.iter().enumerate() {
+        let style = if i == 0 { t.strong } else { t.muted };
+        lines.extend(
+            wrap(&clean(part), width)
+                .into_iter()
+                .map(|l| Line::styled(l, style)),
+        );
+    }
+    for (key, what) in [("y", yes), ("n", no)] {
         lines.push(Line::from(vec![
             Span::styled(format!(" {key} "), t.accent),
-            Span::styled(clean(&text), t.text),
+            Span::styled(clean(what), t.text),
         ]));
     }
     lines
@@ -793,6 +807,21 @@ mod tests {
         );
         assert!(text.contains(" y go on with 2 more tool calls"), "{text}");
         assert!(text.contains(" n stop the run"), "{text}");
+    }
+
+    #[test]
+    fn a_trust_ask_says_which_file_and_what_each_key_does() {
+        let mut app = app();
+        app.update(Msg::Asks(vec![crate::tui::keys::tests::trust_ask(
+            6, "deleted",
+        )]));
+        let text = screen(&app, 90, 24);
+        assert!(
+            text.contains("bots/developer/bot.toml was deleted outside Forge"),
+            "{text}"
+        );
+        assert!(text.contains(" y accept the deletion"), "{text}");
+        assert!(text.contains(" n keep it"), "{text}");
     }
 
     #[test]

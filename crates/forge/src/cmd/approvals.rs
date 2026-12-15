@@ -3,7 +3,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::text::clean;
+use forge::text::{clean, trust_words};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, GrantScope, method,
 };
@@ -28,7 +28,8 @@ pub enum ApprovalCommand {
 }
 
 /// The five answers to a permission ask (spec §8.4). A budget ask takes
-/// `once` (go on) or `deny` (stop the run).
+/// `once` (go on) or `deny` (stop the run), a trust ask `once` (apply the
+/// change) or `deny` (keep the version in force).
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Answer {
     /// Allow this one call.
@@ -111,8 +112,9 @@ pub async fn approval(
 /// cleaned of terminal escapes (spec §16.8).
 pub fn line(a: &ApprovalInfo) -> String {
     let budget = a.budget.as_ref().map(|b| format!("reached {}", b.reached));
+    let trust = a.trust.as_ref().map(|t| trust_words(t).0);
     let what = a.permission.as_ref().map_or_else(
-        || budget.unwrap_or_else(|| a.kind.to_string()),
+        || budget.or(trust).unwrap_or_else(|| a.kind.to_string()),
         |p| match (&p.command, &p.file_op, &p.path) {
             (Some(c), _, _) => format!("run `{c}`"),
             (None, Some(op), Some(path)) => format!("{op} `{path}`"),
@@ -150,6 +152,10 @@ fn show(a: &ApprovalInfo) {
             "  answers: once (go on with {}) · deny (stop the run)",
             clean(&b.more)
         );
+    }
+    if let Some(t) = &a.trust {
+        let (_, yes, no) = trust_words(t);
+        println!("  answers: once ({yes}) · deny ({no})");
     }
     if let Some(answer) = a.answer {
         println!("  answered: {answer}");

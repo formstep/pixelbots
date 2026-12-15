@@ -87,6 +87,29 @@ fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
+/// A trust ask in words (spec §8.6): what happened to the file, then what
+/// answering `once` and `deny` does.
+pub fn trust_words(ask: &forge_proto::TrustAsk) -> (String, &'static str, &'static str) {
+    let path = clean(&ask.path);
+    match ask.change.as_str() {
+        "new" => (
+            format!("{path} appeared outside Forge"),
+            "trust it",
+            "leave it out",
+        ),
+        "deleted" => (
+            format!("{path} was deleted outside Forge"),
+            "accept the deletion",
+            "keep it",
+        ),
+        _ => (
+            format!("{path} changed outside Forge"),
+            "trust the change",
+            "keep the old version",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

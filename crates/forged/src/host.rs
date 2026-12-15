@@ -8,8 +8,9 @@ use crate::daemon::Daemon;
 use crate::local::Local;
 use crate::platform::lock::create_private_dir;
 use crate::runs::{self, RunControl, StopKind};
+use crate::trust;
 use forge_core::chat::bot_chat;
-use forge_core::config::{Factory, Issue, load_factory};
+use forge_core::config::{Factory, Issue, load_factory_with};
 use forge_core::run::RunStatus;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
@@ -151,9 +152,20 @@ impl FactoryHost {
 
     /// Load and validate the factory folder again. On success the new config
     /// is used by runs that start from now on.
+    ///
+    /// The files that decide what bots may do are read only in the version
+    /// you trust; other changes to them wait for you (spec §8.6).
     pub async fn reload(&self, daemon: &Daemon) -> Result<Arc<Loaded>, Vec<Issue>> {
+        let verified = match trust::check(daemon, self).await {
+            Ok(v) => v,
+            Err(e) => {
+                let issues = vec![issue("forge.db", format!("checking factory files: {e}"))];
+                self.set_degraded(&issues);
+                return Err(issues);
+            }
+        };
         let path = self.path.clone();
-        let loaded = tokio::task::spawn_blocking(move || load_factory(&path))
+        let loaded = tokio::task::spawn_blocking(move || load_factory_with(&path, &verified))
             .await
             .unwrap_or_else(|e| Err(vec![issue("forge.toml", format!("loader crashed: {e}"))]))
             .and_then(|f| self.check_id(f));

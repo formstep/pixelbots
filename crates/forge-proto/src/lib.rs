@@ -16,7 +16,7 @@ pub use methods::{
     PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, RestartParams,
     RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, SecretInfo,
     SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams,
-    SubscribeResult, ValidateResult,
+    SubscribeResult, TrustAsk, ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{

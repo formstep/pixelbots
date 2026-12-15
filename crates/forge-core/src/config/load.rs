@@ -3,6 +3,7 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
+use super::guarded::is_guarded;
 use super::schema::{BotToml, ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
 use super::{Bot, Factory, Issue, KNOWLEDGE_KINDS, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
@@ -11,24 +12,41 @@ use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
-/// Load and validate the factory at `root`.
+/// The guarded files (see [`super::is_guarded`]) in the versions in force,
+/// by factory path (`bots/developer/bot.toml`). forged builds it from the
+/// versions you trust (spec §8.6).
+pub type Verified = BTreeMap<String, Vec<u8>>;
+
+/// Load and validate the factory at `root`, every file as it is on disk.
+/// For checking a folder; forged runs on [`load_factory_with`].
 pub fn load_factory(root: &Path) -> Result<Factory, Vec<Issue>> {
+    load(root, None)
+}
+
+/// Load and validate the factory at `root`, reading every guarded file from
+/// `verified` and never from disk: a guarded file not in it is absent.
+pub fn load_factory_with(root: &Path, verified: &Verified) -> Result<Factory, Vec<Issue>> {
+    load(root, Some(verified))
+}
+
+fn load(root: &Path, held: Option<&Verified>) -> Result<Factory, Vec<Issue>> {
     let mut issues = Issues::default();
 
-    if !root.join("forge.toml").exists() {
+    let forge_toml = held.map(|v| v.contains_key("forge.toml"));
+    if !forge_toml.unwrap_or_else(|| root.join("forge.toml").exists()) {
         issues.push("forge.toml", "is missing; is this a factory folder?");
         return Err(issues.0);
     }
-    let forge: Option<ForgeToml> = read_toml(root, "forge.toml", &mut issues);
+    let forge: Option<ForgeToml> = read_toml(root, held, "forge.toml", &mut issues);
     if let Some(f) = &forge {
         check_forge_toml(f, &mut issues);
     }
 
-    let bots = load_bots(root, &mut issues);
+    let bots = load_bots(root, held, &mut issues);
     let channels_file: ChannelsToml =
-        read_toml(root, "channels.toml", &mut issues).unwrap_or_default();
+        read_toml(root, held, "channels.toml", &mut issues).unwrap_or_default();
     let channels = check_channels(channels_file, &bots, &mut issues);
-    let policies = load_policies(root, &bots, &mut issues);
+    let policies = load_policies(root, held, &bots, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -112,22 +130,33 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
 /// `policies/*.toml`, by file name without `.toml`.
 fn load_policies(
     root: &Path,
+    held: Option<&Verified>,
     bots: &BTreeMap<Slug, Bot>,
     issues: &mut Issues,
 ) -> BTreeMap<String, PolicyToml> {
-    let Ok(entries) = std::fs::read_dir(root.join("policies")) else {
-        return BTreeMap::new();
+    let mut names: Vec<String> = match held {
+        // Every policy is guarded: the ones in force are the verified ones,
+        // even if deleted from disk since.
+        Some(v) => v
+            .keys()
+            .filter_map(|path| path.strip_prefix("policies/"))
+            .map(String::from)
+            .collect(),
+        None => std::fs::read_dir(root.join("policies"))
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.') && is_toml(n))
-        .collect();
+    names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
     names.sort();
     let mut policies = BTreeMap::new();
     for name in names {
         let rel = format!("policies/{name}");
-        let Some(policy) = read_toml::<PolicyToml>(root, &rel, issues) else {
+        let Some(policy) = read_toml::<PolicyToml>(root, held, &rel, issues) else {
             continue;
         };
         let before = issues.0.len();
@@ -173,7 +202,7 @@ fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issu
     }
 }
 
-fn load_bots(root: &Path, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
+fn load_bots(root: &Path, held: Option<&Verified>, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
     let Ok(entries) = std::fs::read_dir(root.join("bots")) else {
         return BTreeMap::new();
     };
@@ -187,13 +216,18 @@ fn load_bots(root: &Path, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
 
     names
         .into_iter()
-        .filter_map(|name| load_bot(root, &name, issues))
+        .filter_map(|name| load_bot(root, held, &name, issues))
         .map(|bot| (bot.config.bot.id.clone(), bot))
         .collect()
 }
 
 /// Load one bot folder; `None` if it has any issue (all of them recorded).
-fn load_bot(root: &Path, folder: &str, issues: &mut Issues) -> Option<Bot> {
+fn load_bot(
+    root: &Path,
+    held: Option<&Verified>,
+    folder: &str,
+    issues: &mut Issues,
+) -> Option<Bot> {
     let rel_dir = format!("bots/{folder}");
     let bot_dir = root.join(&rel_dir);
     if !resolves_inside(root, &bot_dir) {
@@ -201,11 +235,15 @@ fn load_bot(root: &Path, folder: &str, issues: &mut Issues) -> Option<Bot> {
         return None;
     }
     let rel = format!("{rel_dir}/bot.toml");
-    if !root.join(&rel).exists() {
-        issues.push(&rel, "is missing");
+    let on_disk = root.join(&rel).exists();
+    if !held.map_or(on_disk, |v| v.contains_key(&rel)) {
+        // On disk but not trusted: not a bot until you trust it.
+        if !on_disk {
+            issues.push(&rel, "is missing");
+        }
         return None;
     }
-    let config: BotToml = read_toml(root, &rel, issues)?;
+    let config: BotToml = read_toml(root, held, &rel, issues)?;
 
     let before = issues.0.len();
     check_bot(root, folder, &rel, &config, issues);
@@ -372,7 +410,24 @@ fn check_channels(
     channels
 }
 
-fn read_toml<T: DeserializeOwned>(root: &Path, rel: &str, issues: &mut Issues) -> Option<T> {
+fn read_toml<T: DeserializeOwned>(
+    root: &Path,
+    held: Option<&Verified>,
+    rel: &str,
+    issues: &mut Issues,
+) -> Option<T> {
+    if let Some(verified) = held
+        && is_guarded(rel)
+    {
+        let text = match std::str::from_utf8(verified.get(rel)?) {
+            Ok(t) => t,
+            Err(e) => {
+                issues.push(rel, format!("can't be read: {e}"));
+                return None;
+            }
+        };
+        return parse(rel, text, issues);
+    }
     let path = root.join(rel);
     if !path.exists() {
         return None;
@@ -388,8 +443,12 @@ fn read_toml<T: DeserializeOwned>(root: &Path, rel: &str, issues: &mut Issues) -
             return None;
         }
     };
-    toml::from_str(&text)
-        .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(&text, e.span()))))
+    parse(rel, &text, issues)
+}
+
+fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Issues) -> Option<T> {
+    toml::from_str(text)
+        .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(text, e.span()))))
         .ok()
 }
 
@@ -541,6 +600,55 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         ] {
             assert!(msgs.contains(expected), "missing {expected:?} in:\n{msgs}");
         }
+    }
+
+    #[test]
+    fn guarded_files_are_read_only_from_the_verified_versions() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            ("bots/product-owner/system.md", "x"),
+            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "bots/intruder/bot.toml",
+                "[bot]\nid = \"intruder\"\nname = \"Intruder\"\n",
+            ),
+            ("bots/intruder/system.md", "x"),
+            ("policies/new.toml", "commands = []\n"),
+        ]);
+        let older_po = PO.replace("mode = \"always\"", "mode = \"ask\"");
+        let verified: Verified = [
+            ("forge.toml", FORGE.to_string()),
+            ("bots/product-owner/bot.toml", older_po),
+            (
+                "policies/deleted.toml",
+                "commands = [{ rule = \"rm …\", mode = \"never\" }]\n".to_string(),
+            ),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.into_bytes()))
+        .collect();
+        let f = load_factory_with(dir.path(), &verified).unwrap();
+        assert_eq!(
+            f.bots.keys().map(Slug::as_str).collect::<Vec<_>>(),
+            ["product-owner"],
+            "a bot.toml not verified isn't a bot"
+        );
+        let po = &f.bots["product-owner"];
+        assert_eq!(
+            po.config.permissions.commands[0].mode,
+            Mode::Ask,
+            "the verified text"
+        );
+        assert_eq!(
+            f.policies.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["deleted"],
+            "a verified policy applies even when deleted; one not verified doesn't"
+        );
+
+        let without_forge_toml = Verified::new();
+        let issues = load_factory_with(dir.path(), &without_forge_toml).unwrap_err();
+        assert_eq!(issues[0].file, "forge.toml", "on disk isn't enough");
     }
 
     #[test]

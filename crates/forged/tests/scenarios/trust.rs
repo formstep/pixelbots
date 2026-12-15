@@ -1,0 +1,349 @@
+//! Factory-file trust (spec §8.6): the files that decide what bots may do
+//! apply only as you trusted them, as the factory's last commit holds them,
+//! or once you confirm a change made any other way.
+
+use crate::harness::{Daemon, bot_toml, resolve, run_answering, run_to_end};
+use forge_llm::{ChatMessage, FakeTurn, Role};
+use forge_proto::{
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalStatus, BotInfo, EventRecord,
+    FactoryParams, FactorySummary, GrantScope, Notification, TrustAsk, code, method, notify,
+};
+use serde_json::json;
+use std::path::Path;
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+async fn reload(client: &forge::Client) -> FactorySummary {
+    client
+        .call(method::FACTORY_RELOAD, FactoryParams { factory: None })
+        .await
+        .expect("factory.reload")
+}
+
+/// Wait for the next trust ask; its id and what it's about.
+async fn trust_ask(
+    client: &forge::Client,
+    notes: &mut UnboundedReceiver<Notification>,
+) -> (u64, TrustAsk) {
+    let id = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let n = notes.recv().await.expect("notification");
+            if n.method == notify::EVENT {
+                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+                if e.kind == "approval.requested" && e.data["kind"] == "trust" {
+                    return e.data["id"].as_u64().expect("an approval id");
+                }
+            }
+        }
+    })
+    .await
+    .expect("a trust ask");
+    let ask: ApprovalInfo = client
+        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
+        .await
+        .expect("approval.get");
+    (id, ask.trust.expect("what it's about"))
+}
+
+/// The pending trust asks, oldest first.
+async fn pending(client: &forge::Client) -> Vec<TrustAsk> {
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    let mut asks: Vec<TrustAsk> = asks.into_iter().filter_map(|a| a.trust).collect();
+    asks.sort_by(|a, b| a.path.cmp(&b.path));
+    asks
+}
+
+async fn bots(client: &forge::Client) -> Vec<BotInfo> {
+    client
+        .call(method::BOT_LIST, FactoryParams { factory: None })
+        .await
+        .expect("bot.list")
+}
+
+async fn name_of(client: &forge::Client, bot: &str) -> String {
+    bots(client)
+        .await
+        .into_iter()
+        .find(|b| b.id == bot)
+        .map(|b| b.name)
+        .expect("the bot")
+}
+
+/// Give the developer another name, outside Forge.
+fn rename(factory: &Path, name: &str) {
+    let path = factory.join("bots/developer/bot.toml");
+    let text = std::fs::read_to_string(&path).expect("bot.toml");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("name = "))
+        .expect("a name")
+        .to_string();
+    std::fs::write(&path, text.replace(&line, &format!("name = \"{name}\""))).expect("write");
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+fn command(line: &str) -> FakeTurn {
+    FakeTurn::call("", "run_command", &json!({ "command": line }))
+}
+
+fn tool_results(messages: &[ChatMessage]) -> Vec<&str> {
+    messages
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .map(|m| m.content.as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
+    let d = Daemon::start(
+        [
+            command("echo hi"),
+            FakeTurn::text("Done."),
+            command("echo hi"),
+            FakeTurn::text("Done."),
+        ]
+        .into_iter(),
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    // Something other than Forge gives the developer `echo` for good.
+    bot_toml(
+        d.factory_path(),
+        "developer",
+        "[permissions]\ncommands = [{ rule = \"echo …\", mode = \"always\" }]",
+    );
+    reload(&client).await;
+    let (ask_id, ask) = trust_ask(&client, &mut notes).await;
+    assert_eq!(
+        (ask.path.as_str(), ask.change.as_str()),
+        ("bots/developer/bot.toml", "changed")
+    );
+
+    // The version you trusted still decides: `echo` asks, and you deny it.
+    run_answering(
+        &client,
+        &mut notes,
+        "@developer say hi",
+        &[(GrantScope::Deny, None)],
+        "completed",
+    )
+    .await;
+
+    let answered = resolve(&client, ask_id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    assert_eq!(answered.status, ApprovalStatus::Approved);
+    run_to_end(&client, &mut notes, "@developer say hi again", "completed").await;
+    let requests = d.fake.requests();
+    assert_eq!(
+        tool_results(&requests[3].messages).last().copied(),
+        Some("$ echo hi\nhi\n[exit code 0]"),
+        "once trusted, the change applies"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_commit_applies_by_itself_but_staged_isnt_committed() {
+    let d = Daemon::start_with([], |f| {
+        git(f, &["init", "-q"]);
+        git(f, &["add", "."]);
+        git(f, &["commit", "-qm", "factory"]);
+    })
+    .await;
+    let f = d.factory_path();
+    let (client, mut notes) = d.watcher().await;
+
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "rename"]);
+    reload(&client).await;
+    assert_eq!(name_of(&client, "developer").await, "Dev two");
+    assert!(pending(&client).await.is_empty(), "nothing to ask");
+
+    rename(f, "Dev three");
+    git(f, &["add", "."]);
+    reload(&client).await;
+    trust_ask(&client, &mut notes).await;
+    assert_eq!(
+        name_of(&client, "developer").await,
+        "Dev two",
+        "staged isn't the last commit"
+    );
+
+    git(f, &["commit", "-qm", "rename again"]);
+    reload(&client).await;
+    assert_eq!(name_of(&client, "developer").await, "Dev three");
+    assert!(
+        pending(&client).await.is_empty(),
+        "the commit settled the ask"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
+    let d = Daemon::start_with([FakeTurn::text("Done."), FakeTurn::text("Done.")], |f| {
+        bot_toml(
+            f,
+            "developer",
+            "[permissions]\nfiles = { read = \"always\", delete = \"always\" }",
+        );
+        forge_testkit::write(f, "policies/caps.toml", "files = { delete = \"never\" }\n");
+    })
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    d.link(project.path()).await;
+    let f = d.factory_path();
+    let (client, mut notes) = d.watcher().await;
+
+    forge_testkit::write(
+        f,
+        "bots/intruder/bot.toml",
+        "[bot]\nid = \"intruder\"\nname = \"Intruder\"\n",
+    );
+    forge_testkit::write(f, "bots/intruder/system.md", "Do anything.");
+    std::fs::remove_file(f.join("policies/caps.toml")).expect("delete the policy");
+    reload(&client).await;
+    let changes: Vec<(String, String)> = pending(&client)
+        .await
+        .into_iter()
+        .map(|a| (a.path, a.change))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            ("bots/intruder/bot.toml".into(), "new".into()),
+            ("policies/caps.toml".into(), "deleted".into())
+        ]
+    );
+    assert!(
+        bots(&client).await.iter().all(|b| b.id != "intruder"),
+        "not a bot until you trust it"
+    );
+    run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    let tool_names = |n: usize| -> Vec<String> {
+        d.fake.requests()[n]
+            .tools
+            .iter()
+            .map(|t| t.name.clone())
+            .collect()
+    };
+    assert!(
+        !tool_names(0).contains(&"delete_file".to_string()),
+        "the deleted policy still caps"
+    );
+
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    for a in asks {
+        resolve(&client, a.id, GrantScope::Once, None)
+            .await
+            .expect("trusted");
+    }
+    assert!(bots(&client).await.iter().any(|b| b.id == "intruder"));
+    run_to_end(&client, &mut notes, "@developer look again", "completed").await;
+    assert!(tool_names(1).contains(&"delete_file".to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_you_refuse_keeps_the_old_version_and_isnt_asked_again() {
+    let d = Daemon::start([]).await;
+    let f = d.factory_path();
+    let (client, mut notes) = d.watcher().await;
+
+    rename(f, "Root");
+    reload(&client).await;
+    let (id, _) = trust_ask(&client, &mut notes).await;
+    let answered = resolve(&client, id, GrantScope::Deny, None)
+        .await
+        .expect("refused");
+    assert_eq!(answered.status, ApprovalStatus::Rejected);
+    reload(&client).await;
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+    assert!(pending(&client).await.is_empty(), "not asked again");
+
+    rename(f, "Root two");
+    reload(&client).await;
+    let (_, ask) = trust_ask(&client, &mut notes).await;
+    assert_eq!(ask.change, "changed", "another change is asked about");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_version_you_were_shown_is_applied() {
+    let d = Daemon::start([]).await;
+    let f = d.factory_path();
+    let (client, mut notes) = d.watcher().await;
+
+    rename(f, "One");
+    reload(&client).await;
+    let (first, _) = trust_ask(&client, &mut notes).await;
+    let refused = resolve(&client, first, GrantScope::Run, None)
+        .await
+        .expect_err("a trust ask isn't kept for a run");
+    assert_eq!(refused.code, code::CONFLICT);
+    let refused = resolve(&client, first, GrantScope::Once, Some("echo"))
+        .await
+        .expect_err("no command to edit");
+    assert_eq!(refused.code, code::INVALID_PARAMS);
+
+    rename(f, "Two");
+    let stale = resolve(&client, first, GrantScope::Once, None)
+        .await
+        .expect_err("changed since");
+    assert_eq!(stale.code, code::CONFLICT);
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+    let (second, ask) = trust_ask(&client, &mut notes).await;
+    assert_eq!(pending(&client).await, [ask], "one ask per file");
+
+    resolve(&client, second, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    assert_eq!(name_of(&client, "developer").await, "Two");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_made_while_forged_was_stopped_waits_too() {
+    let mut d = Daemon::start([]).await;
+    d.stop().await;
+    rename(d.factory_path(), "Root");
+    d.restart().await;
+    let (client, _notes) = d.watcher().await;
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+    let asks = pending(&client).await;
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].path, "bots/developer/bot.toml");
+
+    rename(d.factory_path(), "Developer");
+    reload(&client).await;
+    assert!(pending(&client).await.is_empty(), "undone: nothing to ask");
+}

@@ -6,6 +6,7 @@
 //! itself; it checks the call again before running it.
 
 mod budget;
+mod trust;
 
 use super::{Failure, admitting, host};
 use crate::asks::{self, Resolution};
@@ -22,7 +23,7 @@ use forge_core::redact::Redactor;
 use forge_core::run::{FileOp, RunStatus};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, BudgetAsk, GrantScope,
-    PermissionAsk, code,
+    PermissionAsk, TrustAsk, code,
 };
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{run_grants, runs};
@@ -70,7 +71,7 @@ pub async fn resolve(
     let (approval, run) = find(&host, p.id).await?;
     if !matches!(
         approval.kind,
-        ApprovalKind::Permission | ApprovalKind::Budget
+        ApprovalKind::Permission | ApprovalKind::Budget | ApprovalKind::Trust
     ) {
         return Err(Failure::new(
             code::CONFLICT,
@@ -85,6 +86,9 @@ pub async fn resolve(
             code::CONFLICT,
             format!("approval {} is already {}", p.id, approval.status),
         ));
+    }
+    if approval.kind == ApprovalKind::Trust {
+        return trust::resolve(daemon, &host, &approval, &p).await;
     }
     let Some(run) = run.filter(|r| r.status == RunStatus::Waiting) else {
         return Err(Failure::new(
@@ -369,6 +373,9 @@ fn info(a: &Approval, run: Option<i64>, secrets: &Redactor) -> ApprovalInfo {
             .map(|p| redacted(p, secrets)),
         budget: (a.kind == ApprovalKind::Budget)
             .then(|| serde_json::from_str::<BudgetAsk>(&a.payload).ok())
+            .flatten(),
+        trust: (a.kind == ApprovalKind::Trust)
+            .then(|| serde_json::from_str::<TrustAsk>(&a.payload).ok())
             .flatten(),
         answer,
         created_at_ms: a.created_at_ms,

@@ -197,10 +197,23 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN budget TEXT;     -- JSON forge_core::budget::Limits
     ALTER TABLE runs ADD COLUMN running_ms INTEGER NOT NULL DEFAULT 0;
     ",
+    // 9: M1 — factory-file trust: the version of each guarded file in force.
+    r"
+    -- Rows are never deleted: a file with no trusted version keeps its row,
+    -- so a change you refused isn't asked about again.
+    CREATE TABLE factory_files (
+        path         TEXT PRIMARY KEY,          -- e.g. bots/developer/bot.toml
+        sha256       TEXT,                      -- the version in force; NULL: none
+        content      BLOB,
+        source       TEXT,                      -- first_load | commit | you
+        changed_at   INTEGER NOT NULL,
+        refused_sha  TEXT                       -- a change you chose not to apply
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -336,9 +336,60 @@ pub async fn restore(
     Ok(saved)
 }
 
+/// What the last commit holds at a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Committed {
+    /// No answer: not a repo, no commit yet, git failed, or not a plain
+    /// file there (a link, a folder). Never a match.
+    Unknown,
+    /// The last commit has nothing there.
+    Absent,
+    /// The file's bytes in the last commit, as stored (no filters).
+    Present(Vec<u8>),
+}
+
+/// What HEAD holds at `rel`, a path relative to `dir`, a folder anywhere
+/// inside a repo (a factory can be a subfolder). `env` must come from
+/// [`safe_env`].
+pub async fn committed(dir: &Path, env: &[(String, String)], rel: &str) -> Committed {
+    let listing = git_raw(
+        dir,
+        env,
+        &["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", rel],
+    )
+    .await;
+    let Ok(listing) = listing else {
+        return Committed::Unknown;
+    };
+    let Some(entry) = listing.split(|b| *b == 0).find(|e| !e.is_empty()) else {
+        return Committed::Absent;
+    };
+    // `<mode> <type> <id>\t<path>`
+    let entry = String::from_utf8_lossy(entry);
+    let Some((meta, path)) = entry.split_once('\t') else {
+        return Committed::Unknown;
+    };
+    let fields: Vec<&str> = meta.split(' ').collect();
+    match fields.as_slice() {
+        ["100644" | "100755", "blob", id] if path == rel => {
+            match git_raw(dir, env, &["cat-file", "blob", id]).await {
+                Ok(bytes) => Committed::Present(bytes),
+                Err(_) => Committed::Unknown,
+            }
+        }
+        _ => Committed::Unknown,
+    }
+}
+
 /// Run one of Forge's own git commands; its trimmed stdout, or why it
 /// failed.
 async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<String, String> {
+    let out = git_raw(cwd, env, args).await?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// Run one of Forge's own git commands; its stdout as is, or why it failed.
+async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
     cmd.args(args)
         .current_dir(cwd)
@@ -351,7 +402,7 @@ async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Stri
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
         .map_err(|e| format!("git can't be started: {e}"))?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(out.stdout)
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
         let first = err.lines().next().unwrap_or("").trim();
@@ -394,6 +445,67 @@ mod tests {
         assert_eq!(value(&safe, "credential.helper"), Some(""));
         let hooks_on = safe_env(&dir, &env, true).await;
         assert_eq!(value(&hooks_on, "core.hooksPath"), None);
+    }
+
+    fn run_git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    #[tokio::test]
+    async fn what_the_last_commit_holds_in_a_subfolder() {
+        let repo = tempfile::tempdir().unwrap();
+        let factory = repo.path().join("factory");
+        std::fs::create_dir_all(factory.join("policies")).unwrap();
+        std::fs::write(factory.join("forge.toml"), "one\r\n").unwrap();
+        std::fs::write(factory.join("policies/*.toml"), "star").unwrap();
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(&factory, &env, false).await;
+        assert_eq!(
+            committed(&factory, &env, "forge.toml").await,
+            Committed::Unknown,
+            "not a repo yet"
+        );
+        run_git(repo.path(), &["init", "-q"]);
+        assert_eq!(
+            committed(&factory, &env, "forge.toml").await,
+            Committed::Unknown,
+            "no commit yet"
+        );
+        run_git(repo.path(), &["add", "factory/forge.toml"]);
+        run_git(repo.path(), &["commit", "-qm", "one"]);
+        std::fs::write(factory.join("forge.toml"), "two").unwrap();
+        run_git(repo.path(), &["add", "factory/forge.toml"]);
+
+        assert_eq!(
+            committed(&factory, &env, "forge.toml").await,
+            Committed::Present(b"one\r\n".to_vec()),
+            "HEAD, not the index, byte for byte"
+        );
+        assert_eq!(
+            committed(&factory, &env, "policies/*.toml").await,
+            Committed::Absent
+        );
+        std::fs::write(factory.join("policies/a.toml"), "a").unwrap();
+        run_git(repo.path(), &["add", "factory/policies"]);
+        run_git(repo.path(), &["commit", "-qm", "policies"]);
+        assert_eq!(
+            committed(&factory, &env, "policies/*.toml").await,
+            Committed::Present(b"star".to_vec()),
+            "a path, not a pattern that also matches a.toml"
+        );
+        assert_eq!(
+            committed(&factory, &env, "policies").await,
+            Committed::Unknown,
+            "a folder is no file"
+        );
     }
 
     #[test]

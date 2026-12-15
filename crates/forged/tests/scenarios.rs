@@ -22,3 +22,5 @@ mod projects;
 mod redaction;
 #[path = "scenarios/shell.rs"]
 mod shell;
+#[path = "scenarios/trust.rs"]
+mod trust;

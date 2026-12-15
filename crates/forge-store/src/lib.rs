@@ -15,6 +15,7 @@ pub mod approvals;
 pub mod channels;
 pub mod counters;
 pub mod events;
+pub mod factory_files;
 pub mod file_changes;
 pub mod git_snapshots;
 pub mod messages;

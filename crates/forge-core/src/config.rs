@@ -6,11 +6,13 @@
 //! the daemon decides when to reload.
 
 mod duration;
+mod guarded;
 mod load;
 mod schema;
 
 pub use duration::parse_duration;
-pub use load::load_factory;
+pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
+pub use load::{Verified, load_factory, load_factory_with};
 pub use schema::{
     AutoMerge, AutomationsSection, BotBudgets, BotSection, BotToml, Budgets, ChannelToml,
     ChannelsToml, ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection,

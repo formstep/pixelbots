@@ -20,6 +20,7 @@ mod runs;
 mod server;
 mod starter;
 mod tools;
+mod trust;
 mod workspace;
 
 pub use daemon::{Daemon, DaemonConfig};
