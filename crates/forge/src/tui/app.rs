@@ -9,8 +9,9 @@ use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalNotice, BotInfo, ChannelInfo, Check, EventRecord, GrantScope,
-    MessageInfo, PostPreview, RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
+    MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
+use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -492,12 +493,12 @@ impl App {
             "project.linked" => vec![Effect::Request(Request::LoadProject)],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             kind if kind.starts_with("run.") => {
-                if kind != "run.queued"
-                    && kind != "run.running"
-                    && let Some(id) = e.data["id"].as_str()
+                // A run's change of state (`run.granted` isn't one).
+                if let Ok(run) = RunChanged::deserialize(&e.data)
+                    && !matches!(run.status, RunStatus::Queued | RunStatus::Running)
                 {
                     // Ended or paused: whatever streamed isn't being written anymore.
-                    self.streams.retain(|s| s.run_id != id);
+                    self.streams.retain(|s| s.run_id != run.id);
                 }
                 vec![
                     Effect::Request(Request::LoadBots),
@@ -802,25 +803,50 @@ pub(crate) mod tests {
         assert_eq!(app.entries().len(), 1);
     }
 
+    /// The event forged appends when run #1 (`run-1`) becomes `status`.
+    fn run_changed(seq: i64, status: RunStatus) -> Msg {
+        let run = RunChanged {
+            run: 1,
+            id: "run-1".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            status,
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            error: None,
+            card: None,
+            unknown_steps: Vec::new(),
+        };
+        Msg::Event(EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: seq,
+            kind: format!("run.{status}"),
+            subject: "run:1".into(),
+            data: serde_json::to_value(run).unwrap(),
+        })
+    }
+
     #[test]
     fn run_events_refresh_bots_and_runs_and_end_streams() {
+        let reload = [
+            Effect::Request(Request::LoadBots),
+            Effect::Request(Request::LoadRuns),
+        ];
         let mut app = App::default();
         app.update(delta("partial"));
-        let effects = app.update(Msg::Event(EventRecord {
+        assert_eq!(app.update(run_changed(8, RunStatus::Running)), reload);
+        let granted = Msg::Event(EventRecord {
             seq: 9,
             factory: "acme".into(),
             ts_ms: 9,
-            kind: "run.interrupted".into(),
+            kind: "run.granted".into(),
             subject: "run:1".into(),
-            data: json!({"run": 1, "id": "run-1"}),
-        }));
-        assert_eq!(
-            effects,
-            [
-                Effect::Request(Request::LoadBots),
-                Effect::Request(Request::LoadRuns)
-            ]
-        );
+            data: json!({ "run_id": "run-1", "grant": "{}" }),
+        });
+        assert_eq!(app.update(granted), reload);
+        assert_eq!(app.streams.len(), 1, "still being written");
+        assert_eq!(app.update(run_changed(10, RunStatus::Interrupted)), reload);
         assert!(app.streams.is_empty());
     }
 

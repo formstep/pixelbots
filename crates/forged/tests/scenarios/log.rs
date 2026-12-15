@@ -1,11 +1,12 @@
 //! The log (spec §10.4): every event, tool calls included, searchable
 //! through `event.query`, with secrets removed.
 
-use crate::harness::{Daemon, bot_toml, run_to_end};
+use crate::harness::{Daemon, bot_toml, events, run_to_end};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    EventQueryParams, EventRecord, PostResult, ShellRecordParams, StepStatus, ToolCalled, method,
+    EventQueryParams, EventRecord, PostResult, RunChanged, RunStatus, ShellRecordParams,
+    StepStatus, ToolCalled, method,
 };
 use serde_json::json;
 
@@ -129,4 +130,36 @@ async fn a_kind_finds_its_events_and_not_words_that_mention_it() {
         (1, "run_command", StepStatus::Finished)
     );
     assert!(called.summary.contains("echo hi"), "{}", called.summary);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runs_events_read_as_the_run_they_changed() {
+    let d = Daemon::start([FakeTurn::text("Hi.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer hi", "completed").await;
+    let changes: Vec<RunChanged> = events(&client)
+        .await
+        .into_iter()
+        .filter(|e| e.kind.starts_with("run."))
+        .map(|e| {
+            let run: RunChanged = serde_json::from_value(e.data).expect("a run");
+            assert_eq!(
+                e.kind,
+                format!("run.{}", run.status),
+                "its kind says its status"
+            );
+            run
+        })
+        .collect();
+    let statuses: Vec<RunStatus> = changes.iter().map(|r| r.status).collect();
+    assert_eq!(
+        statuses,
+        [RunStatus::Queued, RunStatus::Running, RunStatus::Completed]
+    );
+    assert!(
+        changes
+            .iter()
+            .all(|r| (r.run, r.bot.as_str(), r.channel.as_str()) == (1, "developer", "all")),
+        "{changes:?}"
+    );
 }

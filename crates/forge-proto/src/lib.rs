@@ -16,7 +16,7 @@ pub use board::{
     Actor, BoardInfo, BoardParams, CardCommentParams, CardCreateParams, CardDetail, CardEditParams,
     CardInfo, CardMoveParams, CardParams, CardRun, CommentInfo, Set,
 };
-pub use events::{EventQueryParams, EventRecord, ToolCalled};
+pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,

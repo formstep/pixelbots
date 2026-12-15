@@ -3,7 +3,7 @@
 //! Other events' data stays JSON: the log shows it, nothing decides by it.
 
 use crate::methods::default_limit;
-use crate::status::StepStatus;
+use crate::status::{RunStatus, StepStatus, WaitReason};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -62,6 +62,31 @@ impl ToolCalled {
     pub const KIND: &'static str = "tool.called";
 }
 
+/// A run as it is after it changed: the data of a `run.<status>` event,
+/// e.g. `run.queued` or `run.completed`. (`run.granted`, a grant given for
+/// a run, carries other data.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunChanged {
+    /// The run's number, as in `run #152`.
+    pub run: u64,
+    pub id: String,
+    pub bot: String,
+    pub channel: String,
+    /// What it is now; the event's kind says the same.
+    pub status: RunStatus,
+    #[serde(default)]
+    pub wait_reason: Option<WaitReason>,
+    pub authorization: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    /// The card it works on, when a card in Ready started it.
+    #[serde(default)]
+    pub card: Option<u64>,
+    /// For `run.interrupted`: the steps whose outcome is unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_steps: Vec<u64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +111,28 @@ mod tests {
         ] {
             serde_json::from_value::<ToolCalled>(bad.clone()).expect_err(&bad.to_string());
         }
+    }
+
+    #[test]
+    fn a_run_event_reads_as_forged_has_always_written_it() {
+        let queued = json!({
+            "run": 1, "id": "r1", "bot": "developer", "channel": "all", "status": "queued",
+            "wait_reason": null, "authorization": "you_confirmed", "error": null, "card": null,
+        });
+        let run: RunChanged = serde_json::from_value(queued.clone()).unwrap();
+        assert_eq!((run.status, run.id.as_str()), (RunStatus::Queued, "r1"));
+        assert_eq!(serde_json::to_value(&run).unwrap(), queued, "round trip");
+        let mut interrupted = queued;
+        interrupted["status"] = json!("interrupted");
+        interrupted["card"] = json!(61);
+        interrupted["unknown_steps"] = json!([3]);
+        let run: RunChanged = serde_json::from_value(interrupted).unwrap();
+        assert_eq!((run.card, run.unknown_steps), (Some(61), vec![3]));
+        let granted = json!({ "run_id": "r1", "grant": "{}" });
+        serde_json::from_value::<RunChanged>(granted).expect_err("a grant isn't a run");
+        let waits = json!({ "run": 1, "id": "r1", "bot": "b", "channel": "all",
+            "status": "waiting", "wait_reason": "coffee", "authorization": "a" });
+        serde_json::from_value::<RunChanged>(waits).expect_err("no such wait");
     }
 
     #[test]
