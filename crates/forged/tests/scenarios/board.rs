@@ -308,8 +308,8 @@ async fn a_card_belongs_to_its_factory() {
 
 /// A daemon with cards on three boards: #1 on `legacy`, a project not
 /// linked here any more (made while forged is stopped); #2 on the
-/// factory's own board, in Review; #3, #4 and #5 on `app`, linked and the
-/// default. `web` is linked and has no cards. The folders stay while the
+/// factory's own board, in Review; #3, #4 (waiting for #3) and #5 on
+/// `app`, linked and the default. `web` is linked and has no cards. The folders stay while the
 /// test holds them.
 async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
     let mut d = Daemon::start([]).await;
@@ -340,7 +340,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
     d.link(app.path()).await;
     for card in [
         json!({ "title": "Orders page", "labels": ["CSV"] }),
-        json!({ "title": "Rotate keys" }),
+        json!({ "title": "Rotate keys", "blocked_by": [3] }),
         json!({ "title": "Unrelated", "description": "Nothing to see" }),
     ] {
         let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
@@ -363,6 +363,7 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
     assert_eq!(numbers(&every), [4, 3, 2, 1], "newest first");
     let boards: Vec<Option<&str>> = every.iter().map(|c| c.project.as_deref()).collect();
     assert_eq!(boards, [Some("app"), Some("app"), None, Some("legacy")]);
+    assert_eq!(every[0].waits_for, [3], "shown as board.show shows it");
     for (project, expected) in [("app", vec![4, 3]), ("legacy", vec![1]), ("web", vec![])] {
         let params = json!({ "text": "CSV", "project": project });
         let found: Vec<CardInfo> = call(&client, method::CARD_SEARCH, params).await;
@@ -373,6 +374,7 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
         (json!({ "text": " \n " }), code::INVALID_PARAMS),
         (json!({}), code::INVALID_PARAMS),
         (json!({ "text": "csv", "limit": 5 }), code::INVALID_PARAMS),
+        (json!({ "text": "x".repeat(100_001) }), code::INVALID_PARAMS),
         (
             json!({ "text": "csv", "project": "nowhere" }),
             code::NOT_FOUND,

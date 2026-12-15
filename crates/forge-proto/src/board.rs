@@ -212,6 +212,7 @@ pub struct CardSearchParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardSummary {
     /// The project whose board it is; `None`: the factory's own.
+    #[serde(default)]
     pub project: Option<String>,
     /// Whether the project is linked on this Mac (the factory's own board
     /// always is): a project that isn't keeps its cards.
