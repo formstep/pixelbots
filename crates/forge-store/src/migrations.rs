@@ -244,10 +244,14 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE cards ADD COLUMN due TEXT;     -- YYYY-MM-DD
     ",
+    // 12: the activity of one thing, e.g. a card, read by its subject.
+    r"
+    CREATE INDEX events_by_subject ON events(subject, seq);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

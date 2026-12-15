@@ -49,6 +49,13 @@ pub mod method {
     pub const APPROVAL_GET: &str = "approval.get";
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
 
+    pub const BOARD_SHOW: &str = "board.show";
+    pub const CARD_SHOW: &str = "card.show";
+    pub const CARD_CREATE: &str = "card.create";
+    pub const CARD_EDIT: &str = "card.edit";
+    pub const CARD_MOVE: &str = "card.move";
+    pub const CARD_COMMENT: &str = "card.comment";
+
     pub const GIT_SNAPSHOTS: &str = "git.snapshots";
     pub const GIT_RESTORE: &str = "git.restore";
 

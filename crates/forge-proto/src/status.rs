@@ -216,6 +216,38 @@ wire_enum!(
     }
 );
 
+wire_enum!(
+    /// A board's columns, left to right (spec §10.1).
+    CardColumn {
+        Backlog => "backlog",
+        Ready => "ready",
+        InProgress => "in_progress",
+        Review => "review",
+        Done => "done",
+    }
+);
+
+wire_enum!(
+    /// How soon a card matters.
+    CardPriority {
+        Low => "low",
+        Normal => "normal",
+        High => "high",
+        Urgent => "urgent",
+    }
+);
+
+wire_enum!(
+    /// Where a piece of content came from, and so how far it's trusted
+    /// (spec §16.1).
+    Trust {
+        You => "you",
+        Factory => "factory",
+        Bot => "bot",
+        External => "external",
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +327,18 @@ mod tests {
         );
         assert_eq!(wire_strings(Visibility::ALL), ["all", "humans"]);
         assert_eq!(
+            wire_strings(CardColumn::ALL),
+            ["backlog", "ready", "in_progress", "review", "done"]
+        );
+        assert_eq!(
+            wire_strings(CardPriority::ALL),
+            ["low", "normal", "high", "urgent"]
+        );
+        assert_eq!(
+            wire_strings(Trust::ALL),
+            ["you", "factory", "bot", "external"]
+        );
+        assert_eq!(
             wire_strings(SnapshotKind::ALL),
             [
                 "reset_hard",
@@ -336,6 +380,9 @@ mod tests {
         refuses::<FileOp>("delete");
         refuses::<Budget>("tool_calls");
         refuses::<TrustChange>("deleted");
+        refuses::<CardColumn>("in_progress");
+        refuses::<CardPriority>("urgent");
+        refuses::<Trust>("external");
     }
 
     #[test]

@@ -88,6 +88,18 @@ pub fn find(conn: &Connection, f: &Find<'_>) -> Result<Vec<Event>> {
     Ok(out)
 }
 
+/// The newest `limit` events about `subject`, e.g. `card:61`, oldest first.
+pub fn about(conn: &Connection, subject: &str, limit: u32) -> Result<Vec<Event>> {
+    let mut st = conn.prepare_cached(
+        "SELECT seq, ts, kind, subject, data FROM events WHERE subject = ?1
+         ORDER BY seq DESC LIMIT ?2",
+    )?;
+    let rows = st.query_map(params![subject, limit], from_row)?;
+    let mut out: Vec<Event> = rows.collect::<rusqlite::Result<_>>()?;
+    out.reverse();
+    Ok(out)
+}
+
 pub fn last_seq(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?)
 }
@@ -118,6 +130,26 @@ pub fn set_offset(tx: &mut Tx<'_>, consumer: &str, seq: i64) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testing::store;
+
+    #[tokio::test]
+    async fn a_subjects_events_come_newest_page_oldest_first() {
+        let (_dir, store) = store().await;
+        store
+            .write(1, |tx| {
+                for kind in ["card.created", "card.moved", "card.commented"] {
+                    tx.event(kind, "card:61", serde_json::json!({}))?;
+                    tx.event(kind, "card:62", serde_json::json!({}))?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let kinds = |events: Vec<Event>| events.into_iter().map(|e| e.kind).collect::<Vec<_>>();
+        let all = store.read(|c| about(c, "card:61", 10)).await.unwrap();
+        assert_eq!(kinds(all), ["card.created", "card.moved", "card.commented"]);
+        let newest = store.read(|c| about(c, "card:61", 2)).await.unwrap();
+        assert_eq!(kinds(newest), ["card.moved", "card.commented"]);
+    }
 
     #[tokio::test]
     async fn the_log_is_searched_newest_page_first() {

@@ -3,11 +3,16 @@
 //! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
 //! on this crate only, never on the daemon's internals.
 
+mod board;
 mod methods;
 pub mod paths;
 mod status;
 mod wire;
 
+pub use board::{
+    Actor, BoardInfo, BoardParams, CardCommentParams, CardCreateParams, CardDetail, CardEditParams,
+    CardInfo, CardMoveParams, CardParams, CommentInfo, Set,
+};
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord,
@@ -21,8 +26,9 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use status::{
-    ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
-    RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, BotStatus, Budget, CardColumn, CardPriority, CheckStatus,
+    FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust,
+    TrustChange, Visibility, WaitReason,
 };
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
