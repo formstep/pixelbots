@@ -2,6 +2,10 @@
 
 Date: 2026-12-15 · Status: accepted (Onur) · Supersedes [0004](0004-openrouter-instead-of-xai.md)
 
+Amended the same day: an ask holds the session's call open instead of stopping the session,
+which is now the fallback; building it showed the fallback is needed either way, and holding
+the call gives the model its real result.
+
 ## Context
 
 Onur wants bots to use the subscriptions he already pays for, starting with Claude, instead
@@ -36,19 +40,21 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
   never on a command line. A wrong token, another run's or a finished session's is refused,
   and a token reaches the run's tool calls only: a bot's calls are never taken as yours.
 - **Every tool call takes the path it takes today**: decided, journaled, asked about,
-  run, redacted. An ask stops the session (its process group is killed, so the call is left
-  without a result) and the run waits without holding a slot, as before. Your answer runs
-  the call, then resumes the session (`--resume`) with a note giving its result. If forged
-  dies, the session is killed by its process group (it would otherwise keep waiting on its
-  call) and resumes the same way; Claude Code marks the call as outcome unknown, and so does
-  Forge's note. Holding a call open while you answer is a later optimization: it needs a
-  second path for an ask that outlives the session anyway.
+  run, redacted. An ask, or a budget the call reaches, holds the call open: the run gives its
+  slot back and waits, its session and token alive, and your answer goes to the session, whose
+  model gets the call's real result. If the session ends first (forged stops, or the session
+  dies), the run waits on as before: your answer runs the call and resumes the session
+  (`--resume`) with a note giving its result, since Claude Code records the cut-off call as
+  interrupted. If forged dies, the bridge kills the session's process group (it would
+  otherwise keep waiting on its call) and the run resumes the same way; a call cut off while
+  it ran is reported as outcome unknown, as before. Each model message is a model-call step.
 - **Login stays with the CLI.** Forge never reads Claude credentials. It launches `claude`
   with your login environment minus `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
   `ANTHROPIC_BASE_URL` and `CLAUDE*` variables, so the subscription is used, never an API key.
   `claude auth status` says whether you're logged in.
-- **The CLI and its options are per-Mac.** Which `claude` runs comes from your PATH or
-  `local.toml`, never from factory files (as 0004 fixed base URLs). A bot may name a model;
+- **The CLI and its options are per-Mac.** Which `claude` runs comes from your login PATH
+  (or `FORGE_CLAUDE` where forged starts), never from factory files (as 0004 fixed base
+  URLs). A bot may name a model;
   no other provider option is read.
 - **A usage limit makes the run wait** (`waiting: provider`, §7.2) rather than fail.
 - **Removed:** forge-llm's HTTP providers (`openrouter`, `openai`, `deepseek`, `xai`, `ollama`,

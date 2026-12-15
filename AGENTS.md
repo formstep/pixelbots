@@ -17,8 +17,10 @@ Read and follow these skills; they're in [forge-dev/skills](forge-dev/skills/) a
 - **pragmatic-rust-guidelines** (Microsoft) and **rust-best-practices** (Apollo): references
   behind the house rules. Open the parts that matter for the change.
 
-The code that decides what bots may do (permissions, command parser, `forged/src/platform`,
-trust, secrets, `forge-proto`) changes only with a test for every case it refuses, and is never
+The code that decides what bots may do (permissions, command parser, git safety net and
+command runner, how bots' Claude Code sessions start and what their tokens reach
+(`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform`, trust,
+secrets, `forge-proto`) changes only with a test for every case it refuses, and is never
 auto-merged.
 
 ## Layout
@@ -46,16 +48,19 @@ cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 
-# Try it without an API key (fake provider), in a throwaway daemon:
+# Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
-cargo run --bin forge -- factory init /tmp/acme --provider fake
+cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
+cargo run --bin forge -- factory init /tmp/acme
 cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
 ```
 
 `FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
-`FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item. Always
-set both when developing, never touch the real Forge data, login item or Keychain entries, and
-don't call paid model APIs without Onur's OK.
+`FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item;
+`FORGE_CLAUDE` makes its bots run in the fake `claude`. Always set all three when developing,
+never touch the real Forge data, login item or Keychain entries, and don't run bots in the real
+Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
+the real Claude Code are opt-in: `FORGE_LIVE_CLAUDE=1`.
 
 ## Conventions
 

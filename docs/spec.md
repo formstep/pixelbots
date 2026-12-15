@@ -3,7 +3,7 @@
 **Status:** implementation baseline, final
 **Replaces:** *Initial spec* (v1.0) and *Spec decisions* (rules 1–59). Where this document and those disagree, this document wins.
 **Product:** Forge, a self-healing AI software factory you run from the terminal
-**Language:** Rust · **Platform for v1:** macOS · **Model provider for v1:** OpenRouter through an OpenAI-compatible adapter
+**Language:** Rust · **Platform for v1:** macOS · **Models for v1:** Claude, through Claude Code on your own subscription (ADR 6)
 
 ---
 
@@ -25,7 +25,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 
 ## 2. Scope of v1
 
-**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through OpenRouter.
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
 
 **v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
 
@@ -99,9 +99,7 @@ schema_version = 2
 minimum_forge_version = "0.1.0"
 
 [defaults]
-provider = "openrouter"
-model = "deepseek/deepseek-chat"   # you name it: Forge never picks a model you pay for
-temperature = 0.2
+model = "sonnet"                    # optional: Claude Code's default if left out
 
 [budgets]
 max_concurrent_runs = 4
@@ -140,8 +138,7 @@ avatar = """
 """
 
 [model]                              # optional, falls back to forge.toml
-model = "deepseek/deepseek-chat"
-temperature = 0.1
+model = "opus"
 
 [context]
 system_prompt = "system.md"
@@ -293,11 +290,13 @@ running  → suspended                 (daemon shutting down cleanly; resumes by
 running  → interrupted               (daemon died; you resume or discard)
 ```
 
+`waiting: provider` is your Claude usage limit: the run goes on by itself when it resets (or, if forged stopped meanwhile, when you resume it). A run waiting for you holds no slot.
+
 Workflow runs: `running · waiting_gate · waiting_you · completed · failed · cancelled · interrupted`.
 
 ### 7.3 Budgets
 
-Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue. Every run can be cancelled. When the context window fills up, the run first saves what matters to memory, then compacts older steps into a summary.
+Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue. Every run can be cancelled. When the context window fills up, Claude Code compacts the session's older turns into a summary.
 
 ### 7.4 Journal and resume
 
@@ -321,7 +320,7 @@ Every run records exactly one authorization. Bots can never create one.
 
 ### 7.6 Reproducibility
 
-Each run records its authorization, config snapshot, factory commit (and *dirty* flag), model and provider, every step, every permission decision and grant, timestamps, tokens and cost. Every run and event also carries a **root id** and a **depth**, so any chain of runs can be traced back to what started it.
+Each run records its authorization, config snapshot, factory commit (and *dirty* flag), model, every step, every permission decision and grant, timestamps, tokens and cost. Every run and event also carries a **root id** and a **depth**, so any chain of runs can be traced back to what started it.
 
 ---
 
@@ -474,9 +473,17 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 
 ---
 
-## 12. Model provider
+## 12. Models: Claude Code
 
-One provider interface: streaming text and tool calls, token usage and cost, cancellation, retries with backoff on rate limits and server errors, a rate limiter per API key. v1 ships one adapter for OpenAI-compatible chat APIs, and OpenRouter is the default. The adapter knows these by name, each one base URL: `openrouter`, `openai`, `deepseek`, `xai`, and `ollama` and `llamacpp` on your Mac (no key). The factory names the model; Forge never picks one you pay for. A **fake provider** and a **replay provider** (plays back recorded runs) exist for tests. Provider-specific types stay inside the adapter.
+Bots run in **Claude Code**, Anthropic's official CLI, on your own Claude subscription (ADR 6). Forge has no agent loop of its own and calls no model API.
+
+- **A run's session** is `claude -p` with stream-json in and out, Claude Code's own tools off, Forge's tools as its only MCP server, none of your settings, hooks, plugins or `CLAUDE.md`, nothing that could prompt, and Forge's system prompt. It runs in an empty folder of the run's own, with your login environment minus `ANTHROPIC_*` and `CLAUDE*` variables. Its first event is checked: a tool or MCP server that isn't Forge's, or an API key in place of your subscription, stops the run.
+- **Tool calls** reach forged through `forged mcp`, which Claude Code starts, and a token made for that session alone, kept in a config file only you can read and never on a command line. A connection with a token may call that session's tools and nothing else; a wrong or finished session's token is refused. Every call takes the path of §8: decided, journaled, asked about, run, redacted.
+- **Asks and budgets** hold the call open: the run gives its slot back until you answer, and the model gets the call's result. If the session ends first, your answer resumes it (`claude --resume`) with a note saying what became of the call. A call cut off by a crash is reported as outcome unknown and never run again.
+- **Your usage limit** makes the run wait (`waiting: provider`, §7.2).
+- **Models:** the factory or a bot may name one (`sonnet`, `opus`, a full model id); otherwise Claude Code's default. Forge never picks a model.
+- **Login stays with Claude Code.** Forge never reads its credentials; `/doctor` runs `claude auth status` and shows how you're logged in, never your account. Which `claude` runs comes from your login `PATH`.
+- **For tests**, a fake `claude` speaks the same protocol, refuses to start without the flags that keep a session to Forge's tools, and gets its model's turns from the test (scripted text, tool calls and errors) or plays back a recorded run.
 
 ---
 
@@ -524,14 +531,14 @@ Bot or channel names that clash with existing ones are refused with a suggestion
  forge (TUI / CLI)  ──JSON-RPC over a Unix socket──▶  forged (daemon, under launchd)
    ratatui, clap,                                       one FactoryHost per factory:
    your `!` shell (PTY)                                   store actor · config manager
-                                                          run supervisor + agent loop
+                                                          run supervisor + Claude Code sessions
                                                           automation engine · workflow engine
                                                           MCP manager · worktree manager
                                                           GitHub · Sentry · scheduler
 ```
 
 - **forged** is one process on a multi-threaded tokio runtime, installed as a **launchd LaunchAgent** (`KeepAlive`, starts at login) on first use of `forge`. It serves any number of factories; each has its own host whose subsystems are supervised tasks that restart with backoff. A failing factory is marked *degraded* without affecting the others.
-- **Runs** are tokio tasks with a cancel token, an inbox and a status channel. Panics are caught at the task boundary and fail the run. Limits: 6 runs at once in total, `max_concurrent_runs` per factory, a rate limiter per provider key. Interactive runs are scheduled before workflows, and workflows before automations.
+- **Runs** are tokio tasks with a cancel token, an inbox and a status channel. Panics are caught at the task boundary and fail the run. Limits: 6 runs at once in total and `max_concurrent_runs` per factory; a run waiting for you holds no slot. Interactive runs are scheduled before workflows, and workflows before automations.
 - **Child processes** (commands, MCP servers) each get their own process group, recorded with pid and start time. Stop is SIGTERM to the group, then SIGKILL after 5 s. On startup, stale groups are reaped (matching pid *and* start time).
 - **Power:** while a run or a post-deploy watch is active, forged holds `caffeinate -i` so the Mac doesn't idle-sleep; it is released when idle.
 - **Shutdown:** on SIGTERM, forged stops admitting runs, lets running ones stop at their next step boundary (at most 20 s) as *suspended*, then exits.
@@ -576,11 +583,11 @@ Eight crates, not sixteen:
 | `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
 | `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, `Clock` and `IdGen` traits | nothing in Forge; no tokio, SQL or network |
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
-| `forge-llm` | provider trait, OpenAI-compatible adapter, streaming, retries, usage and cost, compaction; fake and replay providers | core |
+| `forge-llm` | chat and tool-call types; the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, tool cache, schema hashing | core |
-| `forged` | daemon: RPC server, factory hosts, run supervisor and agent loop, native tools (files, command runner, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
+| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
-| `forge-testkit` | fake provider scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
+| `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
 Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `bot.toml`), rusqlite (bundled, with FTS5) and rusqlite_migration, reqwest with rustls, rmcp, ratatui, crossterm, clap, portable-pty, tracing, thiserror, uuid (v7), jiff (ADR 3; it also parses schedules, in place of chrono and croner), notify, security-framework, nix, globset, sha2, schemars, insta, proptest, wiremock. Git is driven through the `git` command, not a library.
 
@@ -681,7 +688,7 @@ Text from outside (tool output, emails, model replies) is stripped of ANSI and O
 
 - **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.
 - **Auto-merge without a human** once earned and within limits (§9.5). The guards are forged-run checks, never-auto-merged paths, size and daily limits, the 30-minute watch with automatic revert, and the retro.
-- **Command output in a bot's chat is sent to the model provider**, after redaction.
+- **Command output in a bot's chat is sent to Anthropic** through Claude Code, after redaction.
 - **Team permission rules arrive through `git pull`** and apply once committed.
 - **Nothing is watched while the Mac sleeps.**
 
@@ -734,15 +741,15 @@ Empty (with the one action that fills it), loading, daemon not running (with how
 ## 18. Testing
 
 - **Determinism:** clock, id generation and randomness are injected; core code never reads the system clock.
-- **Fake provider** with scripted turns (text, tool calls, errors, chunk boundaries) and a **replay provider** that feeds a stored run back exactly; `forge run replay <run>` exposes it for debugging.
-- **OpenAI-compatible adapter:** recorded, redacted HTTP responses in CI; live contract tests nightly.
+- **Fake model** with scripted turns (text, tool calls, errors, chunk boundaries), driving a **fake `claude`** that speaks Claude Code's headless protocol and calls Forge's tools through `forged mcp`, so every scenario takes the path real bots take; a **replay** feeds a stored run back exactly; `forge run replay <run>` exposes it for debugging.
+- **Claude Code:** tests with the real CLI are opt-in (`FORGE_LIVE_CLAUDE=1`), because they spend your subscription.
 - **Fakes:** an MCP server (stdio and HTTP, crashes, slow calls, OAuth), temporary git repos, GitHub and Sentry over a mock HTTP server.
 - **Scenario tests:** an in-process daemon on a temporary socket, driven through the real client, with snapshots of the event log.
 - **Chaos tests:** kill the daemon at random step boundaries; assert no side effect happens twice and every unknown outcome is shown.
 - **Permission engine:** table tests from TOML fixtures; property tests and fuzzing for the command parser.
 - **Migrations:** database and factory-schema fixtures from every released version are upgraded in CI.
 - **TUI:** snapshot tests of key screens, including escape-sequence stripping.
-- **Bot quality:** evals against the real provider run nightly and never block CI. Past incidents become replay tests for heal-incident.
+- **Bot quality:** evals with the real Claude Code run nightly and never block CI. Past incidents become replay tests for heal-incident.
 
 ---
 
@@ -816,7 +823,7 @@ Forge is developed with Forge as soon as it can carry the work. Using it on itse
 
 ### 22.2 Protecting the code that controls bots
 
-The permission engine, command runner, sandbox, credential handling, factory trust and the protocol decide what bots can do. Changes to them always need your review and are never auto-merged:
+The permission engine, command runner and git safety net, sandbox, credential handling, factory trust, how bots' Claude Code sessions are launched and what their tokens reach, and the protocol decide what bots can do. Changes to them always need your review and are never auto-merged:
 
 ```toml
 # forge-dev/forge.toml
@@ -827,6 +834,10 @@ never_paths = [
   "crates/forge-core/src/command.rs", "crates/forge-core/src/command/**",
   "crates/forged/src/platform.rs", "crates/forged/src/platform/**",  # lock, Keychain, Seatbelt
   "crates/forged/src/trust.rs", "crates/forged/src/trust/**",
+  "crates/forge-core/src/git.rs", "crates/forge-core/src/git/**",   # the git safety net
+  "crates/forged/src/git.rs", "crates/forged/src/runner.rs",        # and the command runner
+  "crates/forged/src/server.rs", "crates/forged/src/sessions.rs",   # what a session's token reaches
+  "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",  # how Claude Code is launched
   "crates/forge-proto/**",
   "forge-dev/skills/**",                  # the rules bots are written and reviewed against
 ]

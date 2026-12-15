@@ -11,7 +11,11 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Channel | A shared conversation. `#all` always exists. | `channels` table |
 | Bot chat | A one-to-one conversation with a bot, the channel `@<bot-id>`. | `chat::bot_chat` |
 | Run | One execution of one bot for one request. | `runs` table, `RunStatus` |
-| Step | One saved unit inside a run: a model call or a tool call. | `run_steps` table, `StepKind` |
+| Step | One saved unit inside a run: a model call (one message of the run's session) or a tool call. | `run_steps` table, `StepKind` |
+| Session | A run's Claude Code process (ADR 6): it runs the model on your subscription, with Forge's tools only, in an empty folder of the run's own. After a stop it's resumed (`claude --resume`) with a note saying what became of its calls. | `forged::runs::{claude, session}` |
+| Bridge | `forged mcp`, the MCP server Claude Code starts for a session: it passes the session's tool calls to forged with the session's token. | `forged::bridge` |
+| Session token | The secret that lets one session's bridge call that run's tools and nothing else. It ends with the session. | `forged::sessions` |
+| Held call | A session's tool call that waits for your answer (an ask or a budget). The run gives its slot back meanwhile, and the model gets the call's result once you answer. | `runs::session` |
 | Workspace | The folder a run's tools work in: your checkout for interactive runs. Paths are checked where the kernel says the open file is. | `forged::workspace::Workspace` |
 | Stale-write check | A write or delete is refused if the file changed since the bot last read or wrote it; the bot reads it again and redoes its change. | `file_changes` table, `tools::FileMemory` |
 | Outcome unknown | A step that had started when forged died. A tool call left this way is never run again by itself; the model is told to check. | `StepStatus::Unknown`, `runs::agent` |

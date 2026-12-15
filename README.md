@@ -14,8 +14,8 @@ Status: milestone **M0** (daemon and chat) in progress. See [the spec](docs/spec
 - The TUI (`forge`): channels and bot chats in a sidebar, replies streamed live to every open
   window, a confirm line before an @mention starts a bot, a runs screen, `/doctor`, and
   reconnecting by itself when the daemon restarts.
-- Models through OpenRouter (or OpenAI, DeepSeek, xAI, or Ollama and llama.cpp on your Mac),
-  with the key in the Keychain; or a fake provider for trying it without a key.
+- Bots run in Claude Code on your own Claude subscription, with Forge's tools only; or a fake
+  `claude` for trying Forge without a model.
 - Factory files validated with every problem listed at once.
 
 Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Forge.
@@ -24,13 +24,13 @@ Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Fo
 
 ```sh
 cargo build --release
-./target/release/forge factory init ~/factories/acme --model <model>  # a model id from openrouter.ai/models
-./target/release/forge secret set openrouter           # your OpenRouter API key, kept in the Keychain
+claude                                                 # once: log in to Claude Code
+./target/release/forge factory init ~/factories/acme   # optionally --model sonnet
 ./target/release/forge                                 # the TUI: talk in #all; @developer asks a bot
 ```
 
-No key yet? `forge factory init ~/factories/acme --provider fake` gives bots that answer without
-calling a model.
+No Claude Code? Start forged with `FORGE_CLAUDE=target/release/forge-fake-claude` set and bots
+answer without calling a model.
 
 ## Commands
 
@@ -41,7 +41,7 @@ calling a model.
 | `forge runs`, `forge run show/resume/cancel/discard <n>` | runs and their journals |
 | `forge watch` | every event as it happens |
 | `forge factory init/register/validate/reload/list` | factories |
-| `forge secret set/list/delete` | API keys |
+| `forge secret set/list/delete` | secrets, kept in the Keychain |
 | `forge status`, `forge doctor` | what's running, what to fix |
 | `forge daemon start/stop/restart/install/uninstall` | the daemon |
 
