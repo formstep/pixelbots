@@ -3,8 +3,9 @@
 //! when the run has none.
 //!
 //! A bot's card is made in Backlog with nobody assigned, so it never starts
-//! anything (only you put a card in Ready, §9.3); a bot can't assign, move
-//! or edit a card. Its comment is trusted as a bot's, never as yours
+//! anything (until workflows only you put a card in Ready; §9.3's
+//! product-owner exception waits for M5); a bot can't assign, move or edit
+//! a card. Its comment is trusted as a bot's, never as yours
 //! (§16.1). What it writes fits the limits yours does (`forge_core::board`)
 //! and is cleared of secrets first, as its ask showed it (§16.2).
 //! Its rule (`[permissions.board]`) is decided by the run's gate; this

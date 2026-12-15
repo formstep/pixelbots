@@ -22,7 +22,9 @@ use crate::redaction;
 use crate::rpc;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
-use crate::tools::{self, Access, BoardCall, Call, FileCall, FileMemory, Outcome, Tool};
+use crate::tools::{
+    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, Tool,
+};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
 use forge_core::budget::RunBudget;
@@ -305,11 +307,7 @@ impl Agent {
     async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
         let (approval, call, args, edited) = self.answered(key, raw, call).await?;
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
-        let decided = match &call {
-            Call::Board(b) => self.decide_board(b, &rules).await?,
-            Call::File(_) | Call::Command(_) => self.decide(&call, &rules).await,
-        };
-        let decided = match decided {
+        let decided = match self.decide(&call, &rules).await? {
             Ok(d) => d,
             Err(text) => {
                 return Ok(Gate::Refuse {
@@ -426,21 +424,32 @@ impl Agent {
         })
     }
 
-    /// Check a file or command call where it would act (paths, redirects,
-    /// the stale-write check) and decide it by the rules. The error refuses
-    /// it outright, before any ask.
-    async fn decide(&self, call: &Call, rules: &RuleSet) -> Result<Decided, String> {
-        let Some(ws) = self.workspace.clone() else {
-            return Err(NO_PROJECT.into());
+    /// Check a call where it would act (on disk: paths, redirects, the
+    /// stale-write check; on the board: its card and limits) and decide it
+    /// by the rules. The inner error refuses it outright, before any ask.
+    async fn decide(
+        &self,
+        call: &Call,
+        rules: &RuleSet,
+    ) -> Result<Result<Decided, String>, StoreError> {
+        let (memory, rules) = (self.memory.clone(), rules.clone());
+        let checked = match (call, self.workspace.clone()) {
+            (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            (_, None) => return Ok(Err(NO_PROJECT.into())),
+            (Call::Command(args), Some(ws)) => {
+                let args = args.clone();
+                tokio::task::spawn_blocking(move || decide_command(&args, &ws, &memory, &rules))
+                    .await
+            }
+            (Call::File(file), Some(ws)) => {
+                let file = file.clone();
+                tokio::task::spawn_blocking(move || decide_file(&file, &ws, &memory, &rules)).await
+            }
         };
-        let (call, memory) = (call.clone(), self.memory.clone());
-        let rules = rules.clone();
-        let checked =
-            tokio::task::spawn_blocking(move || decide_call(&call, &ws, &memory, &rules)).await;
-        checked.unwrap_or_else(|e| {
+        Ok(checked.unwrap_or_else(|e| {
             tracing::error!(run = self.run.number, error = %e, "a check panicked");
             Err("The call can't be checked; Forge logged why.".into())
-        })
+        }))
     }
 
     /// Ask you about a call: store the ask, set the run waiting and say so
@@ -719,68 +728,69 @@ impl Agent {
     }
 }
 
-/// Check and decide one call. Blocking: file system work.
-fn decide_call(
-    call: &Call,
+/// Check and decide a command line. Blocking: file system work.
+fn decide_command(
+    args: &CommandArgs,
     ws: &Workspace,
     memory: &FileMemory,
     rules: &RuleSet,
 ) -> Result<Decided, String> {
-    match call {
-        // Decided against the board, not on disk.
-        Call::Board(_) => Err("A board call isn't checked on disk.".into()),
-        Call::Command(args) => {
-            let prepared = tools::command::prepare(args, ws)?;
-            let (check, decision) = tools::command::check(&prepared.line, rules);
-            // Like a file tool: a `never` first, then the stale-write check.
-            if !matches!(check, Check::Deny(_)) {
-                tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
-                // Before any ask; the runner checks them again.
-                runner::check_git_files(&prepared.line, ws, &prepared.cwd)
-                    .map_err(|why| format!("{why}; nothing was run."))?;
-            }
-            // The rule that decided: the refusing one, else the first.
-            let deciding = decision
-                .segments
-                .iter()
-                .find(|s| s.verdict == Verdict::Deny)
-                .or_else(|| decision.segments.first());
-            Ok(Decided {
-                check,
-                capability: Capability::Command,
-                target: prepared.line.to_string(),
-                rule: deciding.and_then(|s| s.rule.clone()),
-                source: deciding.and_then(|s| s.source),
-                ready: Ready::Command(prepared),
-            })
-        }
-        Call::File(file) => {
-            let op = file.op();
-            let decision = rules.decide_file(op);
-            let check = match decision.verdict {
-                Verdict::Deny => Check::Deny(format!(
-                    "This bot may never {op} files (set in {}).",
-                    decision.source.map_or("its rules", RuleSource::place)
-                )),
-                verdict => {
-                    tools::check_file_call(file, ws, memory)?;
-                    if verdict == Verdict::Allow {
-                        Check::Allow
-                    } else {
-                        Check::Ask(vec![format!("{op} {}", file.path())])
-                    }
-                }
-            };
-            Ok(Decided {
-                check,
-                capability: Capability::Files(op),
-                target: file.path().to_string(),
-                rule: None,
-                source: decision.source,
-                ready: Ready::File(file.clone()),
-            })
-        }
+    let prepared = tools::command::prepare(args, ws)?;
+    let (check, decision) = tools::command::check(&prepared.line, rules);
+    // Like a file tool: a `never` first, then the stale-write check.
+    if !matches!(check, Check::Deny(_)) {
+        tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
+        // Before any ask; the runner checks them again.
+        runner::check_git_files(&prepared.line, ws, &prepared.cwd)
+            .map_err(|why| format!("{why}; nothing was run."))?;
     }
+    // The rule that decided: the refusing one, else the first.
+    let deciding = decision
+        .segments
+        .iter()
+        .find(|s| s.verdict == Verdict::Deny)
+        .or_else(|| decision.segments.first());
+    Ok(Decided {
+        check,
+        capability: Capability::Command,
+        target: prepared.line.to_string(),
+        rule: deciding.and_then(|s| s.rule.clone()),
+        source: deciding.and_then(|s| s.source),
+        ready: Ready::Command(prepared),
+    })
+}
+
+/// Check and decide a file call. Blocking: file system work.
+fn decide_file(
+    file: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+) -> Result<Decided, String> {
+    let op = file.op();
+    let decision = rules.decide_file(op);
+    let check = match decision.verdict {
+        Verdict::Deny => Check::Deny(format!(
+            "This bot may never {op} files (set in {}).",
+            decision.source.map_or("its rules", RuleSource::place)
+        )),
+        verdict => {
+            tools::check_file_call(file, ws, memory)?;
+            if verdict == Verdict::Allow {
+                Check::Allow
+            } else {
+                Check::Ask(vec![format!("{op} {}", file.path())])
+            }
+        }
+    };
+    Ok(Decided {
+        check,
+        capability: Capability::Files(op),
+        target: file.path().to_string(),
+        rule: None,
+        source: decision.source,
+        ready: Ready::File(file.clone()),
+    })
 }
 
 /// The call's arguments with your edited command in place, as stored with

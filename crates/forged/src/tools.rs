@@ -20,6 +20,7 @@ use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
 use serde::Deserialize;
 use serde_json::json;
+use std::borrow::Cow;
 
 /// A tool, by the name the model calls it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,14 +321,10 @@ impl Call {
 
     /// One line for the run's journal, e.g. `write_file src/lib.rs`.
     pub fn summary(&self) -> String {
-        let board;
         let target = match self {
-            Self::File(f) => f.path(),
-            Self::Command(a) => a.command.as_str(),
-            Self::Board(b) => {
-                board = b.target();
-                board.as_str()
-            }
+            Self::File(f) => Cow::Borrowed(f.path()),
+            Self::Command(a) => Cow::Borrowed(a.command.as_str()),
+            Self::Board(b) => Cow::Owned(b.target()),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
@@ -371,11 +368,12 @@ impl Outcome {
         }
     }
 
-    /// A board call allowed to go ahead: written with its result.
+    /// A board call allowed to go ahead: written with its result, which
+    /// replaces this text.
     pub fn board(write: BoardWrite) -> Self {
         Self {
             ok: false,
-            text: String::new(),
+            text: "Nothing was written.".into(),
             change: None,
             snapshots: Vec::new(),
             board: Some(write),
