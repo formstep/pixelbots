@@ -132,9 +132,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 - [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
   (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
-  start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns). Left:
-  `card.search` and `board.list` (§14.2), bots' board actions (§8.1 "create card, comment"),
-  a review of the board's commits; where it differs from the spec is under "Needs you".
+  start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns), `card.search`
+  and `board.list` with `forge card search|boards` (66f56c6..179e0f0). Left: bots' board
+  actions (§8.1 "create card, comment"), a review of the board's commits; where it differs from
+  the spec is under "Needs you".
 - [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
@@ -382,10 +383,13 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `tui/app/tests.rs`, fb8aaab.)
 - Streamed replies (review 10 of 03d78ca/05b01f5 found the text matching unfixable): pieces and
   stored messages carry a reply number (e4c2155–5e38c11), and a reply whose start or middle
-  didn't stream is printed whole (06ea609). Left: with a daemon from before reply numbers a
-  reply's late pieces show again; pieces of an unstored reply that arrive after its run ended
-  open a stream; each piece cleans the whole reply so far again (a resumable `clean` would
-  fix it); a piece's trailing whitespace shows only with the next piece.
+  didn't stream is printed whole (06ea609). Review 11 (of fb8aaab..2788050) found one blocker,
+  a piece that arrives after its run stopped reopening its stream, fixed in 8ceb6ba; its
+  suggestions are in be904ec. Left: with a daemon from before reply numbers a reply's late
+  pieces show again; each piece cleans the whole reply so far again (a resumable `clean` would
+  fix it); a piece's trailing whitespace shows only with the next piece; `session_ended()` in
+  `runs/session.rs` has no test that fails without it; the rule for which events touch
+  replies is checked in both `tui/app.rs` and `render.rs`.
 - From the newcomer trial (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`; real Claude Code,
   someone who has never seen a software factory asks for a bakery website): they got a working
   page in 11 runs and 87k tokens, but only with three rescues from outside what Forge showed.
@@ -414,8 +418,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - **Spec and protocol changes since you last looked**; accept or reword: when a card starts and
   what its run is until workflows (§10.1, 0a8825a); reply numbers on streamed pieces and stored
   replies (§14.2, Appendix A `messages.reply`, the glossary's "Reply number", forge-proto
-  `RunDelta.reply` and `MessageInfo.reply`; e4c2155, 5e38c11); the broken-ref refusal's wording
-  (§8.6, 05c766e).
+  `RunDelta.reply` and `MessageInfo.reply`; e4c2155, 5e38c11), and that a client ignores a
+  stopped run's pieces until it runs again (§14.2, 8ceb6ba); the broken-ref refusal's wording
+  (§8.6, 05c766e); what a card search matches and what `board.list` returns (§10.1, forge-proto
+  `CardSearchParams`, `BoardSummary`, `ColumnCounts`; c92e0db).
 - **Where the board differs from the spec** (§10.1, §14.2, Appendix A); say if you want any
   changed: there are no `boards` or `columns` tables (a board is the factory's own or a
   project's, and the columns are the five fixed ones, so neither needs a row); the methods are
