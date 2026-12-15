@@ -20,7 +20,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Workspace | The folder a run's tools work in: your checkout for interactive runs. Paths are checked where the kernel says the open file is. | `forged::workspace::Workspace` |
 | Stale-write check | A write or delete is refused if the file changed since the bot last read or wrote it; the bot reads it again and redoes its change. | `file_changes` table, `tools::FileMemory` |
 | Outcome unknown | A step that had started when forged died. A tool call left this way is never run again by itself; the model is told to check. | `StepStatus::Unknown`, `runs::agent` |
-| Rule | One permission: a command (exact words or a prefix ending in `…`) or a file action, with a mode `always`, `ask` or `never`. | `forge_core::permissions::{CommandRule, FileRule}` |
+| Rule | One permission: a command (exact words or a prefix ending in `…`), a file action or a board action, with a mode `always`, `ask` or `never`. | `forge_core::permissions::{CommandRule, FileRule, BoardRule}` |
 | Team rule | A rule in a bot's `bot.toml`, shared through Git. | `RuleSource::Bot` |
 | Personal grant | A rule you gave a bot on this Mac only, kept in `local.toml`, never shared. | `local.toml` `[grants]`, `permissions::Grant` |
 | Run grant | A rule given for one run only. | `run_grants` table |
@@ -50,6 +50,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | forged | The daemon. | `crates/forged` |
 | Card | A piece of work on the board: title, description, priority, labels, assignee, due date, the cards it waits for, comments and its activity (its `card.*` events). Every change names the version it was made from. | `forge_store::cards`, `card.*` |
 | Board | The cards of one project, in five fixed columns: backlog · ready · in progress · review · done (spec §10.1). | `board.show`, `forge_core::board::Column` |
+| Board action | What a bot may do on the board, each ruled on its own: `create_card` (a card in Backlog, nobody's, on its run's board) and `comment` (trusted as a bot's). | `forge_core::board::BoardAction`, `forged::tools::board` |
 | Ready (column) | A card here starts its bot once every card it waits for is done. Only you put a card here, or change what a card here is about. | `forge_core::board::{check_change, starts}`, `cards::starting` |
 | Card start | A card arriving in Ready (or its last blocker reaching Done) with a bot as assignee, nothing to wait for and no run of its own still going: Forge starts that bot on it, once, and moves the card to In progress (spec §10.1). | `forge_core::board::arrives`, `forged::board::Starter` |
 | Card task | What a card's run is asked to do: the card's title and description as they were when it started, with what a bot wrote fenced as untrusted. | `forged::context::card_task` |

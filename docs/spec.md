@@ -162,6 +162,7 @@ mcp = [
 ]
 files = { read = "always", write = "always", delete = "ask" }
 git   = { read = "always", write = "always", push = "always", hooks = "never" }
+board = { create_card = "ask", comment = "always" }
 ```
 
 The bot ID is stable; renaming changes only `name`. Unknown keys are an error, not a warning.
@@ -336,6 +337,8 @@ Each run records its authorization, config snapshot, factory commit (and *dirty*
 | Git | read, write (commit, branch), push, hooks | per action |
 | Board, chat, knowledge | create card, comment, propose a glossary term | per action |
 
+A bot's board actions are `create_card` and `comment`, ruled in `[permissions.board]` and in a policy's `board = { … }`; each is decided on its own, like a file action.
+
 ### 8.2 The command runner
 
 Forge never hands a command string to `sh -c`. It parses a strict shell subset (words, quotes, `|`, `&&`, `||`, `;`, `<`, `>`, `>>`) into separate commands, checks each one against the rules, and runs them itself. Variable expansion (`$`), backticks, subshells and process substitution are refused. Rules match word by word; `…` matches any remaining words, so `npm test && rm -rf x` needs both parts allowed. The parser is fuzz-tested.
@@ -348,7 +351,7 @@ Each rule is `always`, `ask` or `never`. Allows add up (team rules + personal gr
 
 ### 8.4 Asking at the moment
 
-When a bot needs something it isn't allowed, the run pauses and asks in its chat, showing the exact parsed command or tool call and the bot's reason. You choose: allow once · allow for this run · always for this bot on this Mac · always, shared with the team (written to `bot.toml` as a proposal) · deny. You can edit the command first.
+When a bot needs something it isn't allowed, the run pauses and asks in its chat, showing the exact parsed command or tool call and the bot's reason. You choose: allow once · allow for this run · always for this bot on this Mac · always, shared with the team (written to `bot.toml` as a proposal) · deny. You can edit the command first. A board action's ask shows the card's title and board, or the comment (its first 2000 characters and, if longer, its length), cleared of secrets as it would be written, and can't be edited.
 
 In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits.
 
@@ -453,6 +456,8 @@ Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tel
 Native Kanban: boards, columns, cards (title, description, priority, labels, assignee, due date, blocked-by, version), comments, activity. Columns: backlog · ready · in progress · review · done. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by product-owner for cards it creates from your request (§9.3). Every change is an event. In v1 the board lives on your daemon only. Search (`card.search`) finds the newest 50 cards on every board, or on one project's, whose title, description, a label or a comment contains the text, ignoring case and with no wildcards (a search is at most 200 characters); `board.list` lists the factory's own board and each project's, linked on this Mac or still holding cards, with how many cards each has per column.
 
 A card starts when a change brings it into Ready (it's made there, moved there, or its assignee or blocked-by changes while it's there) or when the last card it's blocked by reaches Done, and only if its assignee is a bot, every card it's blocked by is done, and no run it started is still going; so moving it out and back while its run goes starts nothing, and a card left in Ready after its run ended stays put until you move it again. A card that can't start says why (`waits for #61`, `assign a bot to start it`). A card whose project isn't linked on this Mac, or whose bot left the factory, doesn't start: a change of yours that would start it is refused with the reason, and one released by the card it waited for stays in Ready while `#all` is told why. Starting is decided in the same transaction as the change, so two racing changes start it once; a change names the card's version and a stale one is refused. Until workflows (M5), starting is one run of the assignee in its own chat (`@bot`), under your confirmation (moving the card is it), in the card's project checkout; its task is the card's title and description, taken when it starts, and what a bot wrote there is marked untrusted (§16.1). Forge then moves the card to In progress. When the run ends, the card stays where it is and shows how the run ended; moving it on is yours.
+
+A bot writes on the board as itself, only on its run's board (its project's, or the factory's own when the run has none, so its two board tools are offered even without a project folder). Its tool makes a card from a title, description, labels and priority only: the card lands in Backlog with no assignee, due date or blockers, and a bot can't move, assign or edit a card. Its comments are trusted as a bot's; only you write what is trusted as yours. What it writes is cleared of secrets and must fit the limits yours does, and what can't be written (an unknown card, another board's card, a title or comment too long) is refused before anything is asked. Until workflows (M5), no bot's card lands in Ready, product-owner's included (§9.3).
 
 ### 10.2 Files
 

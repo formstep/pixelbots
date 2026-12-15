@@ -133,18 +133,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
   (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
   start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns), `card.search`
-  and `board.list` with `forge card search|boards` (66f56c6..179e0f0). Review 12 (of the
-  board, the search and the fixes since review 11) found one blocker, a card on a project not
-  linked here starting its bot with no project, fixed in 0d37e51; from its suggestions, a bot's
-  card text stays fenced after you edit it and the fence makes every `<` inert (32a584b),
-  reordered blockers start nothing and a search is at most 200 characters (d893b5b), and the
-  start logic is in `cards/ready.rs` (651b374). Left: bots' board actions (§8.1 "create card,
-  comment"); from review 12: decide why a card can't start once, on the server, as a typed
-  `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
-  linked"); `board.list` lists boards `board.show` can't open (the factory's own once a project
-  is linked, and unlinked projects); the store could return a change's before and after
-  instead of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit
-  while a card is in Ready. Where it differs from the spec is under "Needs you".
+  and `board.list` with `forge card search|boards` (66f56c6..179e0f0); bots make cards and
+  comment, as themselves, each action under its own `[permissions.board]` rule (cc1890d..).
+  Review 12 (of the board, the search and the fixes since review 11) found one blocker, a card
+  on a project not linked here starting its bot with no project, fixed in 0d37e51; from its
+  suggestions, a bot's card text stays fenced after you edit it and the fence makes every `<`
+  inert (32a584b), reordered blockers start nothing and a search is at most 200 characters
+  (d893b5b), and the start logic is in `cards/ready.rs` (651b374). Left: proposing a glossary
+  term (§8.1), product-owner's cards in Ready (M5, §9.3), a review of bots' board actions; from
+  review 12: decide why a card can't start once, on the server, as a typed `CardInfo` field
+  (the client works it out again in `forge/src/cards.rs`, and can't say "not linked");
+  `board.list` lists boards `board.show` can't open (the factory's own once a project is
+  linked, and unlinked projects); the store could return a change's before and after instead
+  of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit while a
+  card is in Ready. Where it differs from the spec is under "Needs you".
 - [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
@@ -430,7 +432,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `RunDelta.reply` and `MessageInfo.reply`; e4c2155, 5e38c11), and that a client ignores a
   stopped run's pieces until it runs again (§14.2, 8ceb6ba); the broken-ref refusal's wording
   (§8.6, 05c766e); what a card search matches and what `board.list` returns (§10.1, forge-proto
-  `CardSearchParams`, `BoardSummary`, `ColumnCounts`; c92e0db).
+  `CardSearchParams`, `BoardSummary`, `ColumnCounts`; c92e0db); bots' board actions: the
+  `[permissions.board]` keys, what a bot's card and comment may be, and what their asks show
+  (§4.2, §8.1, §8.4, §10.1; forge-proto `AskTarget::Card` and `AskTarget::Comment`, protocol
+  version 5).
 - **Where the board differs from the spec** (§10.1, §14.2, Appendix A); say if you want any
   changed: there are no `boards` or `columns` tables (a board is the factory's own or a
   project's, and the columns are the five fixed ones, so neither needs a row); the methods are
