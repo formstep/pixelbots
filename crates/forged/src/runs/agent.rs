@@ -17,6 +17,7 @@ use crate::host::{FactoryHost, Loaded, post_notice_as};
 use crate::permits;
 use crate::platform::login_env;
 use crate::redaction;
+use crate::rpc;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
@@ -28,6 +29,7 @@ use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource,
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
+use forge_proto::ToolCalled;
 use forge_store::file_changes::{self, NewFileChange};
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
@@ -65,6 +67,13 @@ pub enum Settled {
     Answered { text: String, ok: bool },
     /// It waits for your answer.
     Asked,
+}
+
+/// A call's step, journaled as started, and its line in the log.
+struct Started {
+    n: i64,
+    tool: String,
+    summary: String,
 }
 
 /// What the gate decided for a call.
@@ -251,7 +260,7 @@ impl Agent {
                 if let Some(d) = &decision {
                     permission_decisions::record(tx, &subject, d)?;
                 }
-                steps::start(
+                let n = steps::start(
                     tx,
                     NewStep {
                         run_id: &run_id,
@@ -262,13 +271,14 @@ impl Agent {
                         idempotency_key: Some(&key),
                         summary: Some(&summary),
                     },
-                )
+                )?;
+                Ok(Started { n, tool, summary })
             })
             .await?;
         self.tool_calls += 1;
 
         let outcome = match gate {
-            Gate::Go(go) => self.execute(*go, step).await,
+            Gate::Go(go) => self.execute(*go, step.n).await,
             Gate::Refuse { text, .. } => Outcome::refused(text),
             Gate::Wait => unreachable!("returned above"),
         };
@@ -582,7 +592,7 @@ impl Agent {
     /// tool result reaches the model, the journal and the log through here.
     async fn answer(
         &mut self,
-        step: Option<i64>,
+        step: Option<Started>,
         call: &ToolCall,
         outcome: Outcome,
     ) -> Result<(String, bool), StoreError> {
@@ -606,20 +616,19 @@ impl Agent {
         };
         self.host
             .write(self.daemon.now_ms(), move |tx| {
-                if let Some(n) = step {
-                    steps::finish(tx, &run_id, n, status, Some(&message.content))?;
-                    // The log's line for it (spec §10.4).
-                    let done = steps::get(tx.conn(), &run_id, n)?;
-                    let summary = done.as_ref().and_then(|s| s.summary.as_deref());
-                    let data = serde_json::json!({
-                        "run_id": run_id,
-                        "run": number,
-                        "step": n,
-                        "tool": done.as_ref().and_then(|s| s.tool.as_deref()),
-                        "summary": summary.map(|t| secrets.redact(t)),
-                        "status": status.as_str(),
-                    });
-                    tx.event("tool.called", &subject, data)?;
+                if let Some(step) = step {
+                    steps::finish(tx, &run_id, step.n, status, Some(&message.content))?;
+                    // The log's line for it (spec §10.4), and chat's under
+                    // the bot's message.
+                    let called = ToolCalled {
+                        run_id: run_id.clone(),
+                        run: u64::try_from(number).unwrap_or_default(),
+                        step: u32::try_from(step.n).unwrap_or(u32::MAX),
+                        tool: step.tool,
+                        summary: secrets.redact(&step.summary).into_owned(),
+                        status: rpc::step_status(status),
+                    };
+                    tx.event(ToolCalled::KIND, &subject, serde_json::json!(called))?;
                 }
                 if let Some(c) = &change {
                     file_changes::record(

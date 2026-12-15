@@ -4,6 +4,7 @@
 //! on this crate only, never on the daemon's internals.
 
 mod board;
+mod events;
 mod methods;
 pub mod paths;
 mod status;
@@ -14,16 +15,16 @@ pub use board::{
     Actor, BoardInfo, BoardParams, CardCommentParams, CardCreateParams, CardDetail, CardEditParams,
     CardInfo, CardMoveParams, CardParams, CardRun, CommentInfo, Set,
 };
+pub use events::{EventQueryParams, EventRecord, ToolCalled};
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, EventQueryParams, EventRecord,
-    FactoryParams, FactorySummary, GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult,
-    HistoryParams, InitParams, Issue, Keep, MessageInfo, MessageShareParams, PathParams,
-    PermissionAsk, PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo,
-    ProjectLinkParams, ProposalAsk, RestartParams, RestoreResult, RunDelta, RunDetail,
-    RunListParams, RunParams, RunSummary, SecretInfo, SecretNameParams, SecretSetParams,
-    ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, TrustAsk,
-    ValidateResult,
+    BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,
+    GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
+    Issue, Keep, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult,
+    PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, ProposalAsk,
+    RestartParams, RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
+    SecretInfo, SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo,
+    SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
 };
 pub use methods::{method, notify};
 pub use status::{

@@ -5,7 +5,6 @@ use crate::status::{
     RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// Method names, `group.verb` (spec §14.2).
 pub mod method {
@@ -236,7 +235,7 @@ pub struct HistoryParams {
     pub limit: u32,
 }
 
-fn default_limit() -> u32 {
+pub(crate) fn default_limit() -> u32 {
     50
 }
 
@@ -419,38 +418,6 @@ pub struct RunDetail {
     /// The folder the run works in (your checkout for interactive runs).
     #[serde(default)]
     pub workspace: Option<String>,
-}
-
-// ------------------------------------------------------------------- events
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EventQueryParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// Read forward from here, oldest first. Without it, the newest page
-    /// before `before_seq` comes back (still oldest first).
-    #[serde(default)]
-    pub after_seq: Option<i64>,
-    #[serde(default)]
-    pub before_seq: Option<i64>,
-    /// Only events whose kind, subject or data contain this, any case.
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-/// A stored event (the outbox and audit log, spec §15.1).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EventRecord {
-    pub seq: i64,
-    pub factory: String,
-    pub ts_ms: i64,
-    /// e.g. `message.posted`, `run.started`, `run.interrupted`.
-    pub kind: String,
-    /// What the event is about, e.g. `run:152` or `channel:all`.
-    pub subject: String,
-    pub data: Value,
 }
 
 /// Streaming model output for one run.

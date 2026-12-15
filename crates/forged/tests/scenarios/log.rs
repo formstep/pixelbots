@@ -4,7 +4,9 @@
 use crate::harness::{Daemon, bot_toml, run_to_end};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{EventQueryParams, EventRecord, method};
+use forge_proto::{
+    EventQueryParams, EventRecord, PostResult, ShellRecordParams, StepStatus, ToolCalled, method,
+};
 use serde_json::json;
 
 const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -17,6 +19,7 @@ async fn find(client: &Client, text: Option<&str>, before_seq: Option<i64>) -> V
                 factory: None,
                 after_seq: None,
                 before_seq,
+                kind: None,
                 text: text.map(Into::into),
                 limit: 3,
             },
@@ -66,4 +69,64 @@ async fn tool_calls_are_in_the_log_and_it_can_be_searched() {
     let older = find(&client, None, Some(newest[0].seq)).await;
     assert!(older.iter().all(|e| e.seq < newest[0].seq));
     assert!(find(&client, Some("no such thing"), None).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kind_finds_its_events_and_not_words_that_mention_it() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "run_command", &json!({ "command": "echo hi" })),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\ncommands = [{ rule = \"echo …\", mode = \"always\" }]",
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer echo it", "completed").await;
+    // Your shell output, which mentions the kind, after the call.
+    let _: PostResult = client
+        .call(
+            method::SHELL_RECORD,
+            ShellRecordParams {
+                factory: None,
+                channel: "all".into(),
+                command: format!("echo {}", ToolCalled::KIND),
+                cwd: dir.path().display().to_string(),
+                output: format!("{}\n", ToolCalled::KIND),
+                exit_code: Some(0),
+            },
+        )
+        .await
+        .expect("shell.record");
+
+    let found: Vec<EventRecord> = client
+        .call(
+            method::EVENT_QUERY,
+            EventQueryParams {
+                factory: None,
+                after_seq: None,
+                before_seq: None,
+                kind: Some(ToolCalled::KIND.into()),
+                text: None,
+                limit: 500,
+            },
+        )
+        .await
+        .expect("event.query");
+    let kinds: Vec<&str> = found.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, [ToolCalled::KIND], "only the call: {found:?}");
+    let called: ToolCalled = serde_json::from_value(found[0].data.clone()).expect("typed");
+    assert_eq!(
+        (called.run, called.tool.as_str(), called.status),
+        (1, "run_command", StepStatus::Finished)
+    );
+    assert!(called.summary.contains("echo hi"), "{}", called.summary);
 }

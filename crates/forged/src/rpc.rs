@@ -308,7 +308,7 @@ fn step_kind(k: forge_core::run::StepKind) -> forge_proto::StepKind {
     }
 }
 
-fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
+pub(crate) fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepStatus {
     use forge_core::run::StepStatus as D;
     use forge_proto::StepStatus as W;
     match s {

@@ -521,6 +521,7 @@ pub async fn events(client: &Client) -> Vec<EventRecord> {
                 factory: None,
                 after_seq: Some(0),
                 before_seq: None,
+                kind: None,
                 text: None,
                 limit: 1000,
             },

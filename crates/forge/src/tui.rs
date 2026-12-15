@@ -530,7 +530,11 @@ async fn call(
         ),
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
-        Request::LoadActivity => Msg::Activity(log_page(client, factory, "tool.called").await?),
+        Request::LoadActivity => Msg::Activity(
+            client
+                .call(method::EVENT_QUERY, activity::query(factory))
+                .await?,
+        ),
         Request::LoadAsks => return load_asks(client, factory).await.map(Some),
         Request::Resolve {
             id,
@@ -611,6 +615,7 @@ async fn log_page(
                 factory,
                 after_seq: None,
                 before_seq: None,
+                kind: None,
                 text: Some(search.to_string()).filter(|s| !s.trim().is_empty()),
                 limit: 500,
             },

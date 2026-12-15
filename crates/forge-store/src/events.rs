@@ -64,6 +64,8 @@ pub struct Find<'a> {
     pub after: Option<i64>,
     /// Without `after`, the newest page before this (or of all).
     pub before: Option<i64>,
+    /// Only events of this kind, e.g. `tool.called`.
+    pub kind: Option<&'a str>,
     /// Only events whose kind, subject or data contain this, any case.
     pub text: Option<&'a str>,
     pub limit: u32,
@@ -75,12 +77,13 @@ pub fn find(conn: &Connection, f: &Find<'_>) -> Result<Vec<Event>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT seq, ts, kind, subject, data FROM events
          WHERE seq > ?1 AND seq < ?2
-           AND (?3 IS NULL OR instr(lower(kind || ' ' || subject || ' ' || data), lower(?3)) > 0)
-         ORDER BY seq {order} LIMIT ?4"
+           AND (?3 IS NULL OR kind = ?3)
+           AND (?4 IS NULL OR instr(lower(kind || ' ' || subject || ' ' || data), lower(?4)) > 0)
+         ORDER BY seq {order} LIMIT ?5"
     ))?;
     let text = f.text.map(str::trim).filter(|t| !t.is_empty());
     let range = (f.after.unwrap_or(0), f.before.unwrap_or(i64::MAX));
-    let rows = st.query_map(params![range.0, range.1, text, f.limit], from_row)?;
+    let rows = st.query_map(params![range.0, range.1, f.kind, text, f.limit], from_row)?;
     let mut out: Vec<Event> = rows.collect::<rusqlite::Result<_>>()?;
     if f.after.is_none() {
         out.reverse();
@@ -218,6 +221,60 @@ mod tests {
         assert_eq!(
             forward[0].subject, "run:1",
             "forward from `after`, oldest first"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_kind_is_matched_whole_and_its_newest_page_comes_first() {
+        let (_dir, store) = store().await;
+        store
+            .write(1, |tx| {
+                for run in ["run:1", "run:2", "run:3"] {
+                    tx.event("tool.called", run, serde_json::json!({ "summary": "ls" }))?;
+                }
+                tx.event(
+                    "message.posted",
+                    "channel:all",
+                    serde_json::json!({ "text": "what does tool.called mean?" }),
+                )?;
+                tx.event("tool.called.later", "run:4", serde_json::json!({}))?;
+                tx.event("TOOL.CALLED", "run:5", serde_json::json!({}))
+            })
+            .await
+            .unwrap();
+        let of_kind = |limit| Find {
+            kind: Some("tool.called"),
+            limit,
+            ..Find::default()
+        };
+        let subjects =
+            |events: Vec<Event>| events.into_iter().map(|e| e.subject).collect::<Vec<_>>();
+        let all = store.read(move |c| find(c, &of_kind(10))).await.unwrap();
+        assert_eq!(
+            subjects(all),
+            ["run:1", "run:2", "run:3"],
+            "not a message that mentions it, nor a kind that starts with it or differs in case"
+        );
+        let newest = store.read(move |c| find(c, &of_kind(2))).await.unwrap();
+        assert_eq!(subjects(newest), ["run:2", "run:3"]);
+        let both = store
+            .read(|c| {
+                find(
+                    c,
+                    &Find {
+                        kind: Some("message.posted"),
+                        text: Some("TOOL"),
+                        limit: 10,
+                        ..Find::default()
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            subjects(both),
+            ["channel:all"],
+            "a kind and a search both apply"
         );
     }
 

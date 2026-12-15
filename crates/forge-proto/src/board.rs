@@ -4,7 +4,7 @@
 //! Who made a change is never a param: forged knows it from the caller, so
 //! a client can't write as a bot or as you.
 
-use crate::methods::EventRecord;
+use crate::events::EventRecord;
 use crate::status::{CardColumn, CardPriority, RunStatus, Trust};
 use serde::{Deserialize, Serialize};
 

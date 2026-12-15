@@ -3,7 +3,7 @@
 //! subscription.
 
 use forge::text::clean;
-use forge_proto::EventRecord;
+use forge_proto::{EventRecord, ToolCalled};
 use serde_json::Value;
 
 /// The most events the tab holds; older ones fall off the top.
@@ -86,7 +86,7 @@ pub fn describe(e: &EventRecord) -> String {
             let first = s("text").lines().next().unwrap_or_default();
             format!("{}: {first}", s("author"))
         }
-        "tool.called" => {
+        ToolCalled::KIND => {
             let (verb, target) = super::activity::words(s("tool"), s("summary"));
             let did = format!("{verb} {target}");
             match s("status") {

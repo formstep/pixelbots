@@ -10,6 +10,7 @@ use super::sidebar::{short_avatar, sidebar};
 use super::text::{clock, tail, tail_cut, wrap};
 use crate::tui::app::{App, Author, ComposerMode, Entry, Focus, Stream};
 use forge::text::clean;
+use forge_proto::StepStatus;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -351,7 +352,7 @@ impl Page<'_> {
                     Span::styled(format!("{:<VERB$}", call.verb), t.muted),
                     Span::styled(tail_cut(&call.target, room.saturating_sub(9)), t.text),
                 ];
-                if call.failed {
+                if call.status == StepStatus::Failed {
                     spans.push(Span::styled(" · failed", t.bad));
                 }
                 rows.push(Row::new(self.gutter, spans));

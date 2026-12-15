@@ -260,10 +260,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN card INTEGER;  -- the card whose Ready started it
     CREATE INDEX runs_by_card ON runs(card, number);
     ",
+    // 15: the events of one kind, e.g. every tool call for chat, read by
+    // their kind.
+    r"
+    CREATE INDEX events_by_kind ON events(kind, seq);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

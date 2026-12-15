@@ -9,7 +9,7 @@ use super::log::EventLog;
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, GrantScope, MessageInfo, PostPreview,
-    RunDelta, RunDetail, RunStatus, RunSummary,
+    RunDelta, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -452,17 +452,12 @@ impl App {
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
         self.last_seq = self.last_seq.max(e.seq);
         self.log.take(&e);
-        self.activity.take(&e);
         match e.kind.as_str() {
-            // A step of the run the Runs screen shows.
-            "tool.called" if self.screen == Screen::Runs => {
-                let shown = self.selected_run().map(|r| r.number);
-                if shown.is_some() && shown == e.data["run"].as_u64() {
-                    self.load_detail()
-                } else {
-                    Vec::new()
-                }
-            }
+            ToolCalled::KIND => match self.activity.take(&e) {
+                // A step of the run the Runs screen shows.
+                Some(called) if self.showing_run(called.run) => self.load_detail(),
+                _ => Vec::new(),
+            },
             "message.posted" => {
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
                     if let Some(run) = &m.run_id
@@ -573,6 +568,11 @@ impl App {
     /// The run the Runs screen is on.
     pub fn selected_run(&self) -> Option<&RunSummary> {
         self.runs.get(self.run_cursor)
+    }
+
+    /// Whether the Runs screen shows run `number`.
+    fn showing_run(&self, number: u64) -> bool {
+        self.screen == Screen::Runs && self.selected_run().is_some_and(|r| r.number == number)
     }
 
     /// Ask for the selected run's steps while the Runs screen shows them;
@@ -846,14 +846,11 @@ pub(crate) mod tests {
 
         // A step of the selected run reloads it; another run's doesn't.
         let step = |run: u64| {
-            Msg::Event(EventRecord {
-                seq: 9,
-                factory: "acme".into(),
-                ts_ms: 9,
-                kind: "tool.called".into(),
-                subject: format!("run:{run}"),
-                data: json!({ "run": run, "run_id": "r", "summary": "ls", "status": "finished" }),
-            })
+            let called = ToolCalled {
+                run,
+                ..crate::tui::activity::tests::call("r", "run_command", "ls")
+            };
+            Msg::Event(crate::tui::activity::tests::event(9, 9, &called))
         };
         assert_eq!(app.update(step(2)), load(2));
         assert!(app.update(step(1)).is_empty());

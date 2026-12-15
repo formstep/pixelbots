@@ -99,6 +99,7 @@ pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRec
             let find = events::Find {
                 after: p.after_seq,
                 before: p.before_seq,
+                kind: p.kind.as_deref(),
                 text: p.text.as_deref(),
                 limit: p.limit.min(1000),
             };

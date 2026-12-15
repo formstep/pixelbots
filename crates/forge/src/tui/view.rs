@@ -50,7 +50,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::activity::tests::called;
+    use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::app::{Focus, Msg, RunsTab};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
@@ -551,9 +551,12 @@ mod tests {
         app.screen = Screen::Runs;
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
-        let mut tool = called(9, 0, "r3", "run_command", "cargo test");
-        tool.subject = "run:3".into();
-        tool.data["status"] = serde_json::json!("failed");
+        let failed = forge_proto::ToolCalled {
+            run: 3,
+            status: forge_proto::StepStatus::Failed,
+            ..call("r3", "run_command", "cargo test")
+        };
+        let tool = event(9, 0, &failed);
         let granted = forge_proto::EventRecord {
             seq: 10,
             kind: "run.granted".into(),

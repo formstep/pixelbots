@@ -4,11 +4,15 @@
 //! screen come from `run.get`, not from here.
 
 use forge::text::clean;
-use forge_proto::EventRecord;
+use forge_proto::{EventQueryParams, EventRecord, StepStatus, ToolCalled};
+use serde::Deserialize;
 use std::collections::HashMap;
 
 /// The most tool calls kept per run; older ones fall off.
 const KEEP: usize = 200;
+
+/// The most tool calls loaded from the log when the TUI connects.
+const LOAD: u32 = 500;
 
 /// One finished tool call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,11 +20,11 @@ pub struct ToolCall {
     seq: i64,
     pub ts_ms: i64,
     /// What it did in a word: `run`, `read`, `write`, `delete`, or the
-    /// tool's own name; empty if the event names no tool.
+    /// tool's own name.
     pub verb: String,
     /// The command or the path.
     pub target: String,
-    pub failed: bool,
+    pub status: StepStatus,
 }
 
 /// Tool calls by the id of the run that made them, oldest first.
@@ -29,36 +33,48 @@ pub struct Activity {
     by_run: HashMap<String, Vec<ToolCall>>,
 }
 
+/// The newest tool calls of the log: the page chat's activity is loaded
+/// from, found by their kind.
+pub fn query(factory: Option<String>) -> EventQueryParams {
+    EventQueryParams {
+        factory,
+        after_seq: None,
+        before_seq: None,
+        kind: Some(ToolCalled::KIND.into()),
+        text: None,
+        limit: LOAD,
+    }
+}
+
 impl Activity {
-    /// A `tool.called` event, from the log or as it happens; any other
-    /// event, and one already taken, changes nothing.
-    pub fn take(&mut self, e: &EventRecord) {
-        if e.kind != "tool.called" {
-            return;
+    /// Take a `tool.called` event, from the log or as it happens, and
+    /// return the call it holds. Any other event is `None` (a daemon from
+    /// before kinds could be queried sends any), and one already taken is
+    /// kept once.
+    pub fn take(&mut self, e: &EventRecord) -> Option<ToolCalled> {
+        if e.kind != ToolCalled::KIND {
+            return None;
         }
-        let (Some(run), Some(summary)) = (e.data["run_id"].as_str(), e.data["summary"].as_str())
-        else {
-            return;
-        };
-        let calls = self.by_run.entry(run.to_string()).or_default();
+        let called = ToolCalled::deserialize(&e.data).ok()?;
+        let calls = self.by_run.entry(called.run_id.clone()).or_default();
         let at = calls.partition_point(|c| c.seq < e.seq);
-        if calls.get(at).is_some_and(|c| c.seq == e.seq) {
-            return;
+        if calls.get(at).is_none_or(|c| c.seq != e.seq) {
+            let (verb, target) = words(&called.tool, &called.summary);
+            calls.insert(
+                at,
+                ToolCall {
+                    seq: e.seq,
+                    ts_ms: e.ts_ms,
+                    verb,
+                    target,
+                    status: called.status,
+                },
+            );
+            if calls.len() > KEEP {
+                calls.remove(0);
+            }
         }
-        let (verb, target) = words(e.data["tool"].as_str().unwrap_or_default(), summary);
-        calls.insert(
-            at,
-            ToolCall {
-                seq: e.seq,
-                ts_ms: e.ts_ms,
-                verb,
-                target,
-                failed: e.data["status"].as_str() == Some("failed"),
-            },
-        );
-        if calls.len() > KEEP {
-            calls.remove(0);
-        }
+        Some(called)
     }
 
     /// The calls a run finished from `from_ms` on and before `until_ms`:
@@ -98,20 +114,33 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use serde_json::json;
 
-    pub fn called(seq: i64, ts_ms: i64, run: &str, tool: &str, target: &str) -> EventRecord {
+    /// A call of `run` that finished.
+    pub fn call(run: &str, tool: &str, target: &str) -> ToolCalled {
+        ToolCalled {
+            run_id: run.into(),
+            run: 1,
+            step: 1,
+            tool: tool.into(),
+            summary: format!("{tool} {target}"),
+            status: StepStatus::Finished,
+        }
+    }
+
+    /// The event forged appends for `called`.
+    pub fn event(seq: i64, ts_ms: i64, called: &ToolCalled) -> EventRecord {
         EventRecord {
             seq,
             factory: "acme".into(),
             ts_ms,
-            kind: "tool.called".into(),
-            subject: "run:1".into(),
-            data: json!({
-                "run_id": run, "run": 1, "step": seq, "tool": tool,
-                "summary": format!("{tool} {target}"), "status": "finished",
-            }),
+            kind: ToolCalled::KIND.into(),
+            subject: format!("run:{}", called.run),
+            data: serde_json::to_value(called).unwrap(),
         }
+    }
+
+    pub fn called(seq: i64, ts_ms: i64, run: &str, tool: &str, target: &str) -> EventRecord {
+        event(seq, ts_ms, &call(run, tool, target))
     }
 
     #[test]
@@ -123,7 +152,7 @@ pub(crate) mod tests {
         activity.take(&called(4, 40, "r2", "read_file", "other.rs"));
         let mut other = called(6, 60, "r1", "run_command", "ls");
         other.kind = "run.completed".into();
-        activity.take(&other);
+        assert_eq!(activity.take(&other), None, "not a tool call");
         let all: Vec<(&str, &str)> = activity
             .between("r1", 0, None)
             .map(|c| (c.verb.as_str(), c.target.as_str()))
@@ -151,15 +180,39 @@ pub(crate) mod tests {
     #[test]
     fn a_failed_call_says_so_and_escapes_never_show() {
         let mut activity = Activity::default();
-        let mut failed = called(1, 10, "r1", "run_command", "\u{1b}]0;title\u{7}cargo test");
-        failed.data["status"] = json!("failed");
-        activity.take(&failed);
+        let mut failed = call("r1", "run_command", "\u{1b}]0;title\u{7}cargo test");
+        failed.status = StepStatus::Failed;
+        activity.take(&event(1, 10, &failed));
         let call = activity.between("r1", 0, None).next().unwrap();
-        assert!(call.failed);
+        assert_eq!(call.status, StepStatus::Failed);
         assert_eq!(call.target, "cargo test");
         assert_eq!(
             words("mcp_tool", "mcp_tool x"),
             ("mcp_tool".into(), "x".into())
+        );
+    }
+
+    #[test]
+    fn a_call_that_doesnt_read_as_one_is_left_out() {
+        let mut activity = Activity::default();
+        let mut odd = called(1, 10, "r1", "run_command", "ls");
+        odd.data["status"] = serde_json::json!("ok");
+        assert_eq!(activity.take(&odd), None);
+        assert_eq!(activity.between("r1", 0, None).count(), 0);
+    }
+
+    #[test]
+    fn chat_loads_tool_calls_by_their_kind_not_by_a_search() {
+        let params = query(Some("acme".into()));
+        assert_eq!(params.kind.as_deref(), Some(ToolCalled::KIND));
+        assert_eq!(
+            params.text, None,
+            "a search would match any event that mentions it"
+        );
+        assert_eq!(
+            (params.after_seq, params.before_seq),
+            (None, None),
+            "the newest page"
         );
     }
 }
