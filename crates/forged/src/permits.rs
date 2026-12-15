@@ -22,7 +22,10 @@ pub async fn for_run(
         .store
         .read(move |c| run_grants::list(c, &run_id))
         .await?;
-    in_force(factory.rules_for(&bot), &host.local.grants(&bot), &stored)
+    let rules = factory
+        .rules_for(&bot)
+        .map_err(|e| StoreError::Corrupt(format!("a rule of the factory is bad: {e}")))?;
+    in_force(rules, &host.local.grants(&bot), &stored)
 }
 
 /// The run's bot. A name that isn't a bot id is an error, never "no rules":

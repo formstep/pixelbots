@@ -23,7 +23,7 @@ pub use schema::{
 use crate::chat::bot_of_chat;
 use crate::git::GitAction;
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, FileRule, GitRule, RuleSet, RuleSource};
+use crate::permissions::{CommandRule, FileRule, GitRule, RuleError, RuleSet, RuleSource};
 use crate::run::FileOp;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -105,10 +105,12 @@ impl Factory {
 
     /// The factory's rules for a bot: its team rules from `bot.toml` and
     /// every policy that applies to it. Personal and run grants are added by
-    /// the daemon.
-    pub fn rules_for(&self, bot: &Slug) -> RuleSet {
+    /// the daemon. A rule that doesn't parse is an error, never left out: a
+    /// dropped `never` would allow what it forbids (loading reports them
+    /// first, so this is a factory that wasn't loaded).
+    pub fn rules_for(&self, bot: &Slug) -> Result<RuleSet, RuleError> {
         let Some(b) = self.bots.get(bot) else {
-            return RuleSet::default();
+            return Ok(RuleSet::default());
         };
         let perms = &b.config.permissions;
         let files = FileModes {
@@ -116,7 +118,7 @@ impl Factory {
             write: Some(perms.files.write),
             delete: Some(perms.files.delete),
         };
-        let mut set = rule_set(&perms.commands, &files, RuleSource::Bot);
+        let mut set = rule_set(&perms.commands, files, RuleSource::Bot)?;
         let git = &perms.git;
         for (action, mode) in [
             (GitAction::Read, git.read),
@@ -134,29 +136,32 @@ impl Factory {
             if policy.bots.is_empty() || policy.bots.contains(bot) {
                 set.extend(rule_set(
                     &policy.commands,
-                    &policy.files,
+                    policy.files,
                     RuleSource::FactoryPolicy,
-                ));
+                )?);
             }
         }
-        set
+        Ok(set)
     }
 }
 
-/// Rules from one source, as written in TOML. Rules that don't parse were
-/// reported when the file was loaded and are left out.
-pub fn rule_set(commands: &[CommandRuleToml], files: &FileModes, source: RuleSource) -> RuleSet {
-    RuleSet {
+/// Rules from one source, as written in TOML.
+fn rule_set(
+    commands: &[CommandRuleToml],
+    files: FileModes,
+    source: RuleSource,
+) -> Result<RuleSet, RuleError> {
+    Ok(RuleSet {
         commands: commands
             .iter()
-            .filter_map(|r| CommandRule::parse(&r.rule, r.mode, source).ok())
-            .collect(),
+            .map(|r| CommandRule::parse(&r.rule, r.mode, source))
+            .collect::<Result<_, _>>()?,
         files: FileOp::ALL
             .iter()
             .filter_map(|&op| files.get(op).map(|mode| FileRule { op, mode, source }))
             .collect(),
         ..RuleSet::default()
-    }
+    })
 }
 
 /// One problem found while loading a factory.

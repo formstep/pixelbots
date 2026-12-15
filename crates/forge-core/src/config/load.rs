@@ -590,8 +590,17 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
         assert_eq!(f.default_bot_for("incidents"), None);
-        assert_eq!(f.rules_for(&po).commands.len(), 1);
+        assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
         assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
+
+        // A rule that doesn't parse never drops out of the set.
+        let mut bad = f.clone();
+        let perms = &mut bad.bots.get_mut(&po).unwrap().config.permissions;
+        perms.commands.push(crate::config::CommandRuleToml {
+            rule: "rm -rf x && ls".into(),
+            mode: crate::permissions::Mode::Never,
+        });
+        bad.rules_for(&po).expect_err("a bad never is an error");
     }
 
     #[test]
@@ -827,8 +836,8 @@ files = { delete = "ask" }
         ]);
         let f = load_factory(dir.path()).unwrap();
         assert_eq!(f.policies.len(), 2);
-        let qa = f.rules_for(&Slug::new("qa").unwrap());
-        let po = f.rules_for(&Slug::new("product-owner").unwrap());
+        let qa = f.rules_for(&Slug::new("qa").unwrap()).unwrap();
+        let po = f.rules_for(&Slug::new("product-owner").unwrap()).unwrap();
         assert!(f.policies.contains_key("qa-only"));
         let from_policy = |set: &crate::permissions::RuleSet| {
             set.commands
