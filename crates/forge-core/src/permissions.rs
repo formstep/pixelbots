@@ -120,12 +120,95 @@ impl CommandRule {
     }
 }
 
+str_enum!(
+    /// How a call is decided.
+    Verdict {
+        Allow => "allow",
+        Ask => "ask",
+        Deny => "deny",
+    }
+);
+
+/// What a call needs permission for (spec §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Verdict {
-    Allow,
-    Ask,
-    Deny,
+#[serde(into = "&'static str", try_from = "String")]
+pub enum Capability {
+    /// The command rules, for each command in the line.
+    Command,
+    /// `[permissions.files]`, for one file action.
+    Files(FileOp),
+}
+
+impl Capability {
+    /// `command`, or `files.` and the action: `files.write`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Files(FileOp::Read) => "files.read",
+            Self::Files(FileOp::Write) => "files.write",
+            Self::Files(FileOp::Delete) => "files.delete",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "command" => Some(Self::Command),
+            _ => FileOp::parse(text.strip_prefix("files.")?).map(Self::Files),
+        }
+    }
+}
+
+impl From<Capability> for &'static str {
+    fn from(c: Capability) -> Self {
+        c.as_str()
+    }
+}
+
+impl TryFrom<String> for Capability {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Self::parse(&text).ok_or_else(|| format!("not a capability: {text:?}"))
+    }
+}
+
+/// Who decided a call: a rule, from where, or you, answering it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "&'static str", try_from = "String")]
+pub enum DecidedBy {
+    Rule(RuleSource),
+    You,
+}
+
+impl DecidedBy {
+    /// Where the rule came from (`bot`, `factory_policy`, …), or `you`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rule(source) => source.as_str(),
+            Self::You => "you",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "you" => Some(Self::You),
+            _ => RuleSource::parse(text).map(Self::Rule),
+        }
+    }
+}
+
+impl From<DecidedBy> for &'static str {
+    fn from(d: DecidedBy) -> Self {
+        d.as_str()
+    }
+}
+
+impl TryFrom<String> for DecidedBy {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Self::parse(&text).ok_or_else(|| format!("not who decides: {text:?}"))
+    }
 }
 
 /// The decision for one command inside a command line.
@@ -390,6 +473,30 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
+        let capabilities = [Capability::Command]
+            .into_iter()
+            .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)));
+        for c in capabilities {
+            assert_eq!(Capability::parse(c.as_str()), Some(c));
+        }
+        let deciders = [DecidedBy::You]
+            .into_iter()
+            .chain(RuleSource::ALL.iter().map(|s| DecidedBy::Rule(*s)));
+        for d in deciders {
+            assert_eq!(DecidedBy::parse(d.as_str()), Some(d));
+        }
+        for not in ["", "files", "files.", "files.run", "Command", "commands"] {
+            assert_eq!(Capability::parse(not), None, "{not}");
+        }
+        for not in ["", "You", "me", "policy"] {
+            assert_eq!(DecidedBy::parse(not), None, "{not}");
+        }
+        serde_json::from_str::<Capability>(r#""files.chmod""#).expect_err("refused");
+        serde_json::from_str::<DecidedBy>(r#""someone""#).expect_err("refused");
+    }
 
     fn rule(text: &str, mode: Mode) -> CommandRule {
         CommandRule::parse(text, mode, RuleSource::Bot).unwrap()

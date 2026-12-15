@@ -34,12 +34,8 @@ pub(super) async fn answer(
     let resolution = check_answer(host, run, ask, p, &secrets).await?;
     let grants = grants(ask, &resolution)?;
 
-    let run_grants: Vec<String> = match resolution.answer {
-        GrantScope::Run | GrantScope::Team => grants
-            .iter()
-            .map(serde_json::to_string)
-            .collect::<Result<_, _>>()
-            .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?,
+    let run_grants = match resolution.answer {
+        GrantScope::Run | GrantScope::Team => grants.clone(),
         GrantScope::Once | GrantScope::Mac | GrantScope::Deny => Vec::new(),
     };
     let proposal = (resolution.answer == GrantScope::Team).then(|| {
@@ -90,7 +86,7 @@ pub(super) async fn answer(
 struct Answer {
     resolution: Resolution,
     /// Grants for the run, as JSON.
-    run_grants: Vec<String>,
+    run_grants: Vec<Grant>,
     /// A proposal to the team.
     proposal: Option<Ask>,
     /// What the run's channel is told.

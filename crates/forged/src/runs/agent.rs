@@ -23,7 +23,7 @@ use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, PermissionAsk};
 use forge_core::budget::{Next, RunBudget};
 use forge_core::config::Bot;
-use forge_core::permissions::{RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{Capability, DecidedBy, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Completion, LlmError, Provider, ToolCall, ToolSpec};
@@ -100,8 +100,8 @@ struct Go {
 /// A call checked where it would act and decided by the rules.
 struct Decided {
     check: Check,
-    /// `command` or `files.<op>`, and the line or path.
-    capability: String,
+    /// What it needs permission for, and the line or path.
+    capability: Capability,
     target: String,
     rule: Option<String>,
     source: Option<RuleSource>,
@@ -311,11 +311,16 @@ impl Agent {
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
-            capability: decided.capability.clone(),
+            capability: decided.capability,
             target,
-            outcome: String::new(),
+            // The rules' verdict; your answer, if any, replaces it below.
+            outcome: match decided.check {
+                Check::Allow => Verdict::Allow,
+                Check::Deny(_) => Verdict::Deny,
+                Check::Ask(_) => Verdict::Ask,
+            },
             matched_rule: decided.rule.clone(),
-            source: decided.source.map(|s| s.as_str().to_string()),
+            source: decided.source.map(DecidedBy::Rule),
             approval_id: approval.as_ref().map(|a| a.id),
         };
         let go = |decision: permission_decisions::Decision| {
@@ -329,17 +334,11 @@ impl Agent {
             })))
         };
         match &decided.check {
-            Check::Allow => {
-                decision.outcome = "allow".into();
-                go(decision)
-            }
-            Check::Deny(text) => {
-                decision.outcome = "deny".into();
-                Ok(Gate::Refuse {
-                    text: text.clone(),
-                    decision: Some(decision),
-                })
-            }
+            Check::Allow => go(decision),
+            Check::Deny(text) => Ok(Gate::Refuse {
+                text: text.clone(),
+                decision: Some(decision),
+            }),
             Check::Ask(asking) => match approval.map(|a| a.status) {
                 None => {
                     let asked = Asked {
@@ -354,14 +353,14 @@ impl Agent {
                 }
                 Some(ApprovalStatus::Pending) => Ok(Gate::Wait),
                 Some(ApprovalStatus::Approved) => {
-                    decision.outcome = "allow".into();
-                    decision.source = Some("you".into());
+                    decision.outcome = Verdict::Allow;
+                    decision.source = Some(DecidedBy::You);
                     decision.matched_rule = None;
                     go(decision)
                 }
                 Some(ApprovalStatus::Rejected) => {
-                    decision.outcome = "deny".into();
-                    decision.source = Some("you".into());
+                    decision.outcome = Verdict::Deny;
+                    decision.source = Some(DecidedBy::You);
                     decision.matched_rule = None;
                     Ok(Gate::Refuse {
                         text: "You denied this; nothing was run. Don't try it another way; \
@@ -476,7 +475,6 @@ impl Agent {
             only_once,
         };
         let stored = Ask::Permission(ask.clone());
-        decision.outcome = "ask".into();
         let (run_id, bot, channel, key) = (
             self.run.id.clone(),
             self.run.bot.clone(),
@@ -840,7 +838,7 @@ fn decide_call(
                 .or_else(|| decision.segments.first());
             Ok(Decided {
                 check,
-                capability: "command".into(),
+                capability: Capability::Command,
                 target: prepared.line.to_string(),
                 rule: deciding.and_then(|s| s.rule.clone()),
                 source: deciding.and_then(|s| s.source),
@@ -866,7 +864,7 @@ fn decide_call(
             };
             Ok(Decided {
                 check,
-                capability: format!("files.{op}"),
+                capability: Capability::Files(op),
                 target: file.path().to_string(),
                 rule: None,
                 source: decision.source,

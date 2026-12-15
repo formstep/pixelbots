@@ -32,24 +32,19 @@ fn bot_of(name: &str) -> Result<Slug, StoreError> {
 }
 
 /// The factory's rules for a bot, plus your personal grants and the run's
-/// stored grants. A grant that can't be read or used is an error: leaving
-/// it out could drop a `never`.
+/// stored grants. A grant that can't be used is an error: leaving it out
+/// could drop a `never`. (One that can't be read is the store's error.)
 fn in_force(
     mut rules: RuleSet,
     personal: &[Grant],
-    stored: &[String],
+    granted: &[Grant],
 ) -> Result<RuleSet, StoreError> {
     rules.extend(
         RuleSet::from_grants(personal, RuleSource::PersonalGrant)
             .map_err(|e| StoreError::Corrupt(format!("a personal grant is bad: {e}")))?,
     );
-    let granted = stored
-        .iter()
-        .map(|json| serde_json::from_str::<Grant>(json))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| StoreError::Corrupt(format!("a run grant can't be read: {e}")))?;
     rules.extend(
-        RuleSet::from_grants(&granted, RuleSource::RunGrant)
+        RuleSet::from_grants(granted, RuleSource::RunGrant)
             .map_err(|e| StoreError::Corrupt(format!("a run grant is bad: {e}")))?,
     );
     Ok(rules)
@@ -68,10 +63,6 @@ mod tests {
         }
     }
 
-    fn json(grant: &Grant) -> String {
-        serde_json::to_string(grant).unwrap()
-    }
-
     #[test]
     fn a_run_whose_bot_isnt_a_bot_id_has_no_rules_at_all() {
         let refused = bot_of("../developer").expect_err("not a bot id");
@@ -83,12 +74,7 @@ mod tests {
         let bad = command("", Mode::Always);
         for (personal, stored, why) in [
             (vec![bad.clone()], vec![], "a personal grant with no rule"),
-            (vec![], vec![json(&bad)], "a run grant with no rule"),
-            (
-                vec![],
-                vec!["{not json".to_string()],
-                "a run grant that can't be read",
-            ),
+            (vec![], vec![bad.clone()], "a run grant with no rule"),
         ] {
             let refused = in_force(RuleSet::default(), &personal, &stored).expect_err(why);
             assert!(
@@ -101,10 +87,7 @@ mod tests {
     #[test]
     fn every_source_adds_up_and_a_never_from_any_of_them_wins() {
         let personal = [command("rm …", Mode::Never)];
-        let stored = [
-            json(&command("rm …", Mode::Always)),
-            json(&command("ls", Mode::Always)),
-        ];
+        let stored = [command("rm …", Mode::Always), command("ls", Mode::Always)];
         let rules = in_force(RuleSet::default(), &personal, &stored).unwrap();
         let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
         assert_eq!(verdict("rm -rf x"), Verdict::Deny);

@@ -2,8 +2,9 @@
 //! asked for, how it was decided and by which rule or answer. Each one is
 //! announced as `permission.decided` for the log.
 
-use crate::{Result, Tx};
-use rusqlite::{Connection, params};
+use crate::{Result, Tx, unknown};
+use forge_core::permissions::{Capability, DecidedBy, Verdict};
+use rusqlite::{Connection, Row, params};
 use serde::Serialize;
 use serde_json::json;
 
@@ -11,15 +12,13 @@ use serde_json::json;
 pub struct Decision {
     pub run_id: String,
     pub call_key: String,
-    /// `command`, `files.read`, `files.write` or `files.delete`.
-    pub capability: String,
+    pub capability: Capability,
     /// The command line or path.
     pub target: String,
-    /// `allow`, `deny` or `ask`.
-    pub outcome: String,
+    pub outcome: Verdict,
     pub matched_rule: Option<String>,
-    /// Where the rule came from, or `you` for an answer.
-    pub source: Option<String>,
+    /// Who decided; `None` when no rule did (asking by default).
+    pub source: Option<DecidedBy>,
     pub approval_id: Option<i64>,
 }
 
@@ -31,11 +30,11 @@ pub fn record(tx: &mut Tx<'_>, run_subject: &str, d: &Decision) -> Result<()> {
         params![
             d.run_id,
             d.call_key,
-            d.capability,
+            d.capability.as_str(),
             d.target,
-            d.outcome,
+            d.outcome.as_str(),
             d.matched_rule,
-            d.source,
+            d.source.map(DecidedBy::as_str),
             d.approval_id,
             tx.now_ms()
         ],
@@ -50,19 +49,27 @@ pub fn for_run(conn: &Connection, run_id: &str) -> Result<Vec<Decision>> {
         "SELECT run_id, call_key, capability, target, outcome, matched_rule, source, approval_id
          FROM permission_decisions WHERE run_id = ?1 ORDER BY id",
     )?;
-    let rows = st.query_map([run_id], |r| {
-        Ok(Decision {
-            run_id: r.get(0)?,
-            call_key: r.get(1)?,
-            capability: r.get(2)?,
-            target: r.get(3)?,
-            outcome: r.get(4)?,
-            matched_rule: r.get(5)?,
-            source: r.get(6)?,
-            approval_id: r.get(7)?,
-        })
-    })?;
+    let rows = st.query_map([run_id], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
+    let capability: String = r.get(2)?;
+    let outcome: String = r.get(4)?;
+    let source: Option<String> = r.get(6)?;
+    Ok(Decision {
+        run_id: r.get(0)?,
+        call_key: r.get(1)?,
+        capability: Capability::parse(&capability)
+            .ok_or_else(|| unknown("capability", &capability))?,
+        target: r.get(3)?,
+        outcome: Verdict::parse(&outcome).ok_or_else(|| unknown("verdict", &outcome))?,
+        matched_rule: r.get(5)?,
+        source: source
+            .map(|s| DecidedBy::parse(&s).ok_or_else(|| unknown("decider", &s)))
+            .transpose()?,
+        approval_id: r.get(7)?,
+    })
 }
 
 #[cfg(test)]
@@ -76,9 +83,9 @@ mod tests {
         let d = Decision {
             run_id: "r".into(),
             call_key: "r/2/0".into(),
-            capability: "command".into(),
+            capability: Capability::Command,
             target: "cargo test".into(),
-            outcome: "ask".into(),
+            outcome: Verdict::Ask,
             matched_rule: None,
             source: None,
             approval_id: None,
@@ -97,5 +104,38 @@ mod tests {
             ("permission.decided", Some("ask"))
         );
         assert_eq!(store.read(|c| for_run(c, "r")).await.unwrap(), [d]);
+    }
+
+    #[tokio::test]
+    async fn a_decision_that_doesnt_read_is_corrupt_not_skipped() {
+        let (_dir, store) = store().await;
+        for (column, value) in [
+            ("capability", "files.chmod"),
+            ("outcome", "maybe"),
+            ("source", "someone"),
+        ] {
+            let sql = format!("UPDATE permission_decisions SET {column} = ?1");
+            store
+                .write(1, move |tx| {
+                    tx.conn().execute("DELETE FROM permission_decisions", [])?;
+                    if crate::runs::get(tx.conn(), "r")?.is_none() {
+                        insert_run(tx, "r")?;
+                    }
+                    tx.conn().execute(
+                        "INSERT INTO permission_decisions
+                             (run_id, call_key, capability, target, outcome, at)
+                         VALUES ('r', 'r/1/0', 'command', 'ls', 'allow', 0)",
+                        [],
+                    )?;
+                    tx.conn().execute(&sql, [value])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .read(|c| for_run(c, "r"))
+                .await
+                .expect_err(&format!("an unknown {column} is refused"));
+        }
     }
 }
