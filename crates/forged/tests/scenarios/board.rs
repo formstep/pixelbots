@@ -374,7 +374,7 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
         (json!({ "text": " \n " }), code::INVALID_PARAMS),
         (json!({}), code::INVALID_PARAMS),
         (json!({ "text": "csv", "limit": 5 }), code::INVALID_PARAMS),
-        (json!({ "text": "x".repeat(100_001) }), code::INVALID_PARAMS),
+        (json!({ "text": "x".repeat(201) }), code::INVALID_PARAMS),
         (
             json!({ "text": "csv", "project": "nowhere" }),
             code::NOT_FOUND,
@@ -388,6 +388,9 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
         let (code, why) = refused(&client, method::CARD_SEARCH, params.clone()).await;
         assert_eq!(code, expected, "{params}: {why}");
     }
+    let longest = json!({ "text": "x".repeat(200) });
+    let none: Vec<CardInfo> = call(&client, method::CARD_SEARCH, longest).await;
+    assert!(none.is_empty(), "200 characters are a search");
     for i in 0..50 {
         let card = json!({ "title": format!("CSV batch {i}") });
         let _: CardInfo = call(&client, method::CARD_CREATE, card).await;

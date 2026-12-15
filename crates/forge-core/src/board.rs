@@ -166,9 +166,11 @@ pub struct Readiness<'a> {
     pub blocked_by: &'a [i64],
 }
 
-/// Whether a change brings a card to start (spec §10.1): it comes into
-/// Ready, or while there it gets another bot or other cards to wait for.
-/// `before` is `None` for a new card.
+/// Whether a change brings a card to start (spec §10.1).
+///
+/// It does when the card comes into Ready, or while there it gets another
+/// bot or other cards to wait for (the same cards named in another order
+/// aren't other cards). `before` is `None` for a new card.
 ///
 /// Nothing else starts a card, so starting is an edge, not a state: a card
 /// that stays in Ready without starting (its bot was still at work on it,
@@ -180,8 +182,13 @@ pub fn arrives(before: Option<Readiness<'_>>, after: Readiness<'_>) -> bool {
     before.is_none_or(|b| {
         b.column != Column::Ready
             || b.assignee != after.assignee
-            || b.blocked_by != after.blocked_by
+            || cards(b.blocked_by) != cards(after.blocked_by)
     })
+}
+
+/// The cards a list names, whatever their order.
+fn cards(numbers: &[i64]) -> std::collections::BTreeSet<i64> {
+    numbers.iter().copied().collect()
 }
 
 /// Whether a change lets the cards waiting for this one start: it reached
@@ -324,10 +331,13 @@ mod tests {
         for (before, after) in arriving {
             assert!(arrives(before, after), "{before:?} → {after:?}");
         }
+        let waits = at(Column::Ready, Some(&dev), &[3, 4]);
         let staying = [
             // Still in Ready with the same bot and blockers: a title or a
             // priority changed, which starts nothing.
             (Some(ready), ready),
+            // The same blockers, reordered (review 12).
+            (Some(waits), at(Column::Ready, Some(&dev), &[4, 3])),
             (None, at(Column::Backlog, Some(&dev), &[])),
             (Some(ready), at(Column::InProgress, Some(&dev), &[])),
             (Some(ready), at(Column::Done, Some(&dev), &[])),

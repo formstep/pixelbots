@@ -31,6 +31,9 @@ const MAX_TEXT: usize = 100_000;
 const MAX_LABELS: usize = 20;
 const MAX_LABEL: usize = 40;
 const MAX_BLOCKERS: usize = 50;
+/// The longest search, in characters: a search reads every card on the
+/// store's one thread, so it's kept to what a person types.
+const MAX_SEARCH: usize = 200;
 /// How much of a card's activity `card.show` returns: the newest.
 const ACTIVITY: u32 = 200;
 /// The most cards `card.search` returns: the newest that match.
@@ -98,7 +101,11 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
     if words.is_empty() {
         return Err(invalid("say what to search for"));
     }
-    text("the search", &words)?;
+    if words.chars().count() > MAX_SEARCH {
+        return Err(invalid(format!(
+            "the search is too long; at most {MAX_SEARCH} characters"
+        )));
+    }
     let named = p.project.clone();
     let linked = named
         .as_deref()
