@@ -11,7 +11,7 @@ mod theme;
 mod view;
 
 use crate::launch;
-use app::{App, Effect, Msg};
+use app::{App, Effect, Msg, Request};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, EventQueryParams, EventRecord,
@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 /// How long to wait before trying to reach forged again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -112,11 +113,19 @@ async fn event_loop(
     ));
 
     let mut app = App::default();
+    // Calls to forged: dropped (cancelled) with the TUI; nobody needs
+    // their answers then.
+    let mut calls = JoinSet::new();
+    // Your shell commands being recorded: waited for when you quit.
+    let mut records = JoinSet::new();
     loop {
         terminal.draw(|frame| view::draw(frame, &app))?;
         let Some(first_input) = rx.recv().await else {
             return Ok(());
         };
+        // Reap what finished, so the sets don't grow.
+        while calls.try_join_next().is_some() {}
+        while records.try_join_next().is_some() {}
         // Take everything already waiting before drawing again, so a fast
         // stream of deltas doesn't redraw once per word.
         let mut inputs = vec![first_input];
@@ -132,7 +141,7 @@ async fn event_loop(
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
             for effect in effects {
                 match effect {
-                    Effect::Quit => return Ok(()),
+                    Effect::Quit => return finish_recording(&mut records).await,
                     Effect::Shell { channel, command } => {
                         let folder = shell_folder(&session).await;
                         let ran = set_aside(terminal, &gate, || {
@@ -144,17 +153,29 @@ async fn event_loop(
                             folder,
                             ran,
                         };
-                        tokio::spawn(record(shot, Arc::clone(&session), tx.clone()));
+                        records.spawn(record(shot, Arc::clone(&session), tx.clone()));
                     }
                     // One short call each; the answer comes back through `tx`.
-                    // Calls still running when the TUI quits are dropped with it.
-                    effect => {
-                        tokio::spawn(perform(effect, Arc::clone(&session), tx.clone()));
+                    Effect::Request(request) => {
+                        calls.spawn(perform(request, Arc::clone(&session), tx.clone()));
                     }
                 }
             }
         }
     }
+}
+
+/// The longest quitting waits for your shell commands to be recorded.
+const RECORDING_GRACE: Duration = Duration::from_secs(5);
+
+/// Let the shell commands you ran reach forged before the TUI goes: what
+/// you ran is part of the channel's record (spec §6.5). Said once the
+/// screen is back, if one couldn't.
+async fn finish_recording(records: &mut JoinSet<()>) -> anyhow::Result<()> {
+    let all = async { while records.join_next().await.is_some() {} };
+    tokio::time::timeout(RECORDING_GRACE, all)
+        .await
+        .map_err(|_elapsed| anyhow::anyhow!("a shell command you ran wasn't recorded in time"))
 }
 
 fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
@@ -335,13 +356,13 @@ async fn stay_connected(
 }
 
 /// Do what the app asked and report back as a message.
-async fn perform(effect: Effect, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
+async fn perform(request: Request, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
     let Some(client) = session.client() else {
         let _ = tx.send(Input::App(Msg::Note("forged isn't connected yet".into())));
         return;
     };
     let factory = session.factory();
-    let reply = match call(&client, factory, effect).await {
+    let reply = match call(&client, factory, request).await {
         Ok(Some(msg)) => msg,
         Ok(None) => return,
         Err(e) => Msg::Note(format!("forge: {e}")),
@@ -353,35 +374,22 @@ async fn perform(effect: Effect, session: Arc<Session>, tx: mpsc::UnboundedSende
 async fn call(
     client: &Client,
     factory: Option<String>,
-    effect: Effect,
+    request: Request,
 ) -> Result<Option<Msg>, forge::ClientError> {
     let run = |run| RunParams {
         factory: factory.clone(),
         run,
     };
-    Ok(Some(match effect {
-        Effect::Post { channel, text } => {
-            let posted: PostResult = client
-                .call(
-                    method::CHANNEL_POST,
-                    PostParams {
-                        factory,
-                        channel,
-                        text,
-                    },
-                )
-                .await?;
-            if posted.unknown_mentions.is_empty() {
-                return Ok(None);
-            }
-            let names: Vec<String> = posted
-                .unknown_mentions
-                .iter()
-                .map(|m| format!("@{m}"))
-                .collect();
-            Msg::Note(format!("no bot called {}", names.join(", ")))
+    Ok(Some(match request {
+        Request::Post { channel, text } => {
+            let params = PostParams {
+                factory,
+                channel,
+                text,
+            };
+            return post(client, params).await;
         }
-        Effect::Preview { channel, text } => {
+        Request::Preview { channel, text } => {
             let preview: PostPreview = client
                 .call(
                     method::CHANNEL_PREVIEW,
@@ -394,7 +402,7 @@ async fn call(
                 .await?;
             Msg::Preview { text, preview }
         }
-        Effect::LoadHistory(channel) => {
+        Request::LoadHistory(channel) => {
             let messages: Vec<MessageInfo> = client
                 .call(
                     method::CHANNEL_HISTORY,
@@ -408,17 +416,17 @@ async fn call(
                 .await?;
             Msg::History { channel, messages }
         }
-        Effect::LoadChannels => Msg::Channels(
+        Request::LoadChannels => Msg::Channels(
             client
                 .call(method::CHANNEL_LIST, FactoryParams { factory })
                 .await?,
         ),
-        Effect::LoadBots => Msg::Bots(
+        Request::LoadBots => Msg::Bots(
             client
                 .call(method::BOT_LIST, FactoryParams { factory })
                 .await?,
         ),
-        Effect::LoadRuns => Msg::Runs(
+        Request::LoadRuns => Msg::Runs(
             client
                 .call(
                     method::RUN_LIST,
@@ -429,24 +437,41 @@ async fn call(
                 )
                 .await?,
         ),
-        e @ (Effect::LoadAsks | Effect::Resolve { .. }) => asks(client, factory, e).await?,
-        e @ (Effect::GitSnapshots | Effect::GitRestore(_)) => git(client, factory, e).await?,
-        Effect::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
-        Effect::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
-        Effect::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
-        Effect::Doctor => {
+        Request::LoadAsks => return load_asks(client, factory).await.map(Some),
+        Request::Resolve {
+            id,
+            answer,
+            command,
+        } => {
+            let params = ApprovalResolveParams {
+                factory,
+                id,
+                answer,
+                command,
+            };
+            return resolve(client, params).await.map(Some);
+        }
+        Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
+        Request::GitRestore(id) => {
+            let done: RestoreResult = client
+                .call(method::GIT_RESTORE, GitRestoreParams { factory, id })
+                .await?;
+            Msg::Note(crate::cmd::git::restored(&done))
+        }
+        Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
+        Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
+        Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
+        Request::Doctor => {
             let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
             Msg::Doctor(checks)
         }
-        Effect::LoadLog(search) => log_page(client, factory, search).await?,
-        Effect::Share(id) => {
+        Request::LoadLog(search) => log_page(client, factory, search).await?,
+        Request::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
                 .await?;
             Msg::Note("shared with the channel's bots".into())
         }
-        // The event loop runs these itself.
-        Effect::Quit | Effect::Shell { .. } => return Ok(None),
     }))
 }
 
@@ -471,79 +496,68 @@ async fn log_page(
     Ok(Msg::Log { search, events })
 }
 
-/// The effects about permission asks.
-async fn asks(
-    client: &Client,
-    factory: Option<String>,
-    effect: Effect,
-) -> Result<Msg, forge::ClientError> {
-    Ok(match effect {
-        Effect::LoadAsks => Msg::Asks(
-            client
-                .call(
-                    method::APPROVAL_LIST,
-                    ApprovalListParams {
-                        factory,
-                        all: false,
-                        limit: 100,
-                    },
-                )
-                .await?,
-        ),
-        Effect::Resolve {
-            id,
-            answer,
-            command,
-        } => {
-            let answered: ApprovalInfo = client
-                .call(
-                    method::APPROVAL_RESOLVE,
-                    ApprovalResolveParams {
-                        factory,
-                        id,
-                        answer,
-                        command,
-                    },
-                )
-                .await?;
-            Msg::Note(format!("ask {} is {}", answered.id, answered.status))
-        }
-        other => Msg::Note(format!("forge: {other:?} isn't about asks")),
-    })
+/// Post a message; a note only if it @mentions no bot by that name.
+async fn post(client: &Client, params: PostParams) -> Result<Option<Msg>, forge::ClientError> {
+    let posted: PostResult = client.call(method::CHANNEL_POST, params).await?;
+    if posted.unknown_mentions.is_empty() {
+        return Ok(None);
+    }
+    let names: Vec<String> = posted
+        .unknown_mentions
+        .iter()
+        .map(|m| format!("@{m}"))
+        .collect();
+    Ok(Some(Msg::Note(format!(
+        "no bot called {}",
+        names.join(", ")
+    ))))
 }
 
-/// The effects about git snapshots.
-async fn git(
+/// The permission asks waiting on you.
+async fn load_asks(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
+    Ok(Msg::Asks(
+        client
+            .call(
+                method::APPROVAL_LIST,
+                ApprovalListParams {
+                    factory,
+                    all: false,
+                    limit: 100,
+                },
+            )
+            .await?,
+    ))
+}
+
+/// Answer an ask.
+async fn resolve(
     client: &Client,
-    factory: Option<String>,
-    effect: Effect,
+    params: ApprovalResolveParams,
 ) -> Result<Msg, forge::ClientError> {
-    Ok(match effect {
-        Effect::GitSnapshots => {
-            let found: Vec<SnapshotInfo> = client
-                .call(
-                    method::GIT_SNAPSHOTS,
-                    GitSnapshotsParams { factory, limit: 5 },
-                )
-                .await?;
-            Msg::Note(if found.is_empty() {
-                "no snapshots yet".into()
-            } else {
-                found
-                    .iter()
-                    .map(|s| crate::cmd::git::line(s).trim().to_string())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-        }
-        Effect::GitRestore(id) => {
-            let done: RestoreResult = client
-                .call(method::GIT_RESTORE, GitRestoreParams { factory, id })
-                .await?;
-            Msg::Note(crate::cmd::git::restored(&done))
-        }
-        other => Msg::Note(format!("forge: {other:?} isn't about git")),
-    })
+    let answered: ApprovalInfo = client.call(method::APPROVAL_RESOLVE, params).await?;
+    Ok(Msg::Note(format!(
+        "ask {} is {}",
+        answered.id, answered.status
+    )))
+}
+
+/// The newest git snapshots, as a note.
+async fn snapshots(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
+    let found: Vec<SnapshotInfo> = client
+        .call(
+            method::GIT_SNAPSHOTS,
+            GitSnapshotsParams { factory, limit: 5 },
+        )
+        .await?;
+    Ok(Msg::Note(if found.is_empty() {
+        "no snapshots yet".into()
+    } else {
+        found
+            .iter()
+            .map(|s| crate::cmd::git::line(s).trim().to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }))
 }
 
 fn changed(run: &RunSummary) -> Msg {

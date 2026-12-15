@@ -1,7 +1,7 @@
 //! The keys of an ask shown in place: a permission ask (spec §8.4), a
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
-use crate::tui::app::{App, Effect, Focus};
+use crate::tui::app::{App, Effect, Focus, Request};
 use forge_proto::{Ask, GrantScope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -44,11 +44,11 @@ impl App {
         }
         let command = self.edit_for(id).map(String::from);
         self.edited = None;
-        vec![Effect::Resolve {
+        vec![Effect::Request(Request::Resolve {
             id,
             answer,
             command,
-        }]
+        })]
     }
 
     /// A budget ask (go on once more, or stop the run, spec §7.3) or a
@@ -63,19 +63,16 @@ impl App {
             }
             _ => return Vec::new(),
         };
-        vec![Effect::Resolve {
+        vec![Effect::Request(Request::Resolve {
             id,
             answer,
             command: None,
-        }]
+        })]
     }
 
     /// Editing an ask's command in the composer: Enter keeps the edit for
     /// the answer you pick next; esc drops it.
-    pub(super) fn editing_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let Some(id) = self.editing else {
-            return Vec::new();
-        };
+    pub(super) fn editing_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         match key.code {
             KeyCode::Enter => {
                 let command = self.composer.trim().to_string();
@@ -104,7 +101,7 @@ impl App {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::tui::app::{App, Effect, Msg};
+    use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use forge_proto::{ApprovalInfo, Ask, GrantScope, TrustChange};
@@ -172,11 +169,11 @@ pub(crate) mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 7,
                 answer: GrantScope::Run,
                 command: None
-            }]
+            })]
         );
         for (key, answer) in [
             ('1', GrantScope::Once),
@@ -187,11 +184,11 @@ pub(crate) mod tests {
             let effects = press(&mut app, KeyCode::Char(key));
             assert_eq!(
                 effects,
-                [Effect::Resolve {
+                [Effect::Request(Request::Resolve {
                     id: 7,
                     answer,
                     command: None
-                }]
+                })]
             );
         }
         press(&mut app, KeyCode::Esc);
@@ -200,7 +197,10 @@ pub(crate) mod tests {
         assert_eq!(app.composer, "hi");
         app.composer.clear();
         type_text(&mut app, "/asks");
-        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::LoadAsks]);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::LoadAsks)]
+        );
         assert!(app.card().is_some(), "/asks brings it back");
     }
 
@@ -220,11 +220,11 @@ pub(crate) mod tests {
         assert!(app.composer.is_empty());
         assert_eq!(
             press(&mut app, KeyCode::Char('1')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 7,
                 answer: GrantScope::Once,
                 command: Some("cargo test -p shop".into())
-            }]
+            })]
         );
         assert_eq!(app.edited, None, "an edit is used once");
     }
@@ -248,7 +248,7 @@ pub(crate) mod tests {
         assert!(
             press(&mut app, KeyCode::Enter)
                 .iter()
-                .all(|e| !matches!(e, Effect::Resolve { .. }))
+                .all(|e| !matches!(e, Effect::Request(Request::Resolve { .. })))
         );
     }
 
@@ -295,19 +295,19 @@ pub(crate) mod tests {
         assert!(press(&mut app, KeyCode::Char('e')).is_empty());
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 6,
                 answer: GrantScope::Once,
                 command: None
-            }]
+            })]
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('n')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 6,
                 answer: GrantScope::Deny,
                 command: None
-            }]
+            })]
         );
         app.update(Msg::Asks(vec![trust_ask(7, TrustChange::New)]));
         assert_eq!(hints(&app), "y trust it · n leave it out · esc later");
@@ -328,19 +328,19 @@ pub(crate) mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 5,
                 answer: GrantScope::Once,
                 command: None
-            }]
+            })]
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('n')),
-            [Effect::Resolve {
+            [Effect::Request(Request::Resolve {
                 id: 5,
                 answer: GrantScope::Deny,
                 command: None
-            }]
+            })]
         );
         press(&mut app, KeyCode::Esc);
         assert!(app.card().is_none(), "put off");

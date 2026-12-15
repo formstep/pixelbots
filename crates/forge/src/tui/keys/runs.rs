@@ -1,6 +1,6 @@
 //! The keys of the Runs screen: its runs tab and its log tab (spec §10.4).
 
-use crate::tui::app::{App, Effect, RunsTab, Screen};
+use crate::tui::app::{App, Effect, Request, RunsTab, Screen};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -20,8 +20,18 @@ impl App {
                 self.run_cursor = (self.run_cursor + 1).min(self.runs.len().saturating_sub(1));
             }
             KeyCode::Char('k') | KeyCode::Up => self.run_cursor = self.run_cursor.saturating_sub(1),
-            KeyCode::Char('r') => return selected.map(Effect::Resume).into_iter().collect(),
-            KeyCode::Char('d') => return selected.map(Effect::Discard).into_iter().collect(),
+            KeyCode::Char('r') => {
+                return selected
+                    .map(|n| Effect::Request(Request::Resume(n)))
+                    .into_iter()
+                    .collect();
+            }
+            KeyCode::Char('d') => {
+                return selected
+                    .map(|n| Effect::Request(Request::Discard(n)))
+                    .into_iter()
+                    .collect();
+            }
             KeyCode::Char('!') => return self.shell_here(),
             _ => {}
         }
@@ -35,9 +45,11 @@ impl App {
             RunsTab::Log => RunsTab::Runs,
         };
         match self.runs_tab {
-            RunsTab::Log if !self.log.loaded => vec![Effect::LoadLog(self.log.search.clone())],
+            RunsTab::Log if !self.log.loaded => {
+                vec![Effect::Request(Request::LoadLog(self.log.search.clone()))]
+            }
             RunsTab::Log => Vec::new(),
-            RunsTab::Runs => vec![Effect::LoadRuns],
+            RunsTab::Runs => vec![Effect::Request(Request::LoadRuns)],
         }
     }
 
@@ -49,7 +61,7 @@ impl App {
                 KeyCode::Enter => {
                     self.log.search = typed.trim().to_string();
                     self.log.typing = None;
-                    return vec![Effect::LoadLog(self.log.search.clone())];
+                    return vec![Effect::Request(Request::LoadLog(self.log.search.clone()))];
                 }
                 KeyCode::Backspace => {
                     typed.pop();
@@ -67,7 +79,7 @@ impl App {
             KeyCode::Char('f') => self.log.typing = Some(self.log.search.clone()),
             KeyCode::Esc if !self.log.search.is_empty() => {
                 self.log.search.clear();
-                return vec![Effect::LoadLog(String::new())];
+                return vec![Effect::Request(Request::LoadLog(String::new()))];
             }
             KeyCode::Esc => self.screen = Screen::Chat,
             KeyCode::Char('!') => return self.shell_here(),
@@ -79,7 +91,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Effect, Focus, Msg, RunsTab, Screen};
+    use crate::tui::app::{Effect, Focus, Msg, Request, RunsTab, Screen};
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
@@ -92,7 +104,7 @@ mod tests {
         press(&mut app, KeyCode::Char('r'));
         assert_eq!(
             press(&mut app, KeyCode::Tab),
-            [Effect::LoadLog(String::new())]
+            [Effect::Request(Request::LoadLog(String::new()))]
         );
         assert_eq!(app.runs_tab, RunsTab::Log);
         app.update(Msg::Log {
@@ -109,7 +121,7 @@ mod tests {
         press(&mut app, KeyCode::Backspace);
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::LoadLog("cargo".into())]
+            [Effect::Request(Request::LoadLog("cargo".into()))]
         );
         assert_eq!(
             hints(&app),
@@ -117,7 +129,7 @@ mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Esc),
-            [Effect::LoadLog(String::new())]
+            [Effect::Request(Request::LoadLog(String::new()))]
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.screen, Screen::Chat);

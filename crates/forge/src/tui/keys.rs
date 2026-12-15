@@ -5,7 +5,7 @@
 pub(crate) mod asks;
 mod runs;
 
-use super::app::{App, Effect, Focus, RunsTab, Screen};
+use super::app::{App, ComposerMode, Effect, Focus, Request, RunsTab, Screen};
 use forge_proto::RunStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::borrow::Cow;
@@ -32,8 +32,8 @@ impl App {
             self.pending_g = false;
             return self.go(key.code);
         }
-        if self.editing.is_some() {
-            return self.editing_key(key);
+        if let ComposerMode::AskEdit(id) = self.composer_mode() {
+            return self.editing_key(key, id);
         }
         if let Some(id) = self.card().map(|a| a.id) {
             return self.card_key(key, id);
@@ -47,7 +47,7 @@ impl App {
 
     fn typing(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
-            KeyCode::Esc if self.confirm.is_some() => self.confirm = None,
+            KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => self.confirm = None,
             KeyCode::Esc => self.focus = Focus::Browsing,
             KeyCode::Enter => return self.submit(),
             KeyCode::Backspace => {
@@ -105,7 +105,10 @@ impl App {
     fn shell_here(&mut self) -> Vec<Effect> {
         self.screen = Screen::Chat;
         self.focus = Focus::Typing;
-        if !self.composer.is_empty() && !self.composer.starts_with('!') {
+        if matches!(
+            self.composer_mode(),
+            ComposerMode::Message | ComposerMode::Confirm
+        ) {
             self.note("the composer holds a draft; ^u clears it");
             return Vec::new();
         }
@@ -122,7 +125,7 @@ impl App {
     fn share_here(&mut self) -> Vec<Effect> {
         let hidden = self.entries().iter().rev().find(|e| e.hidden);
         if let Some(id) = hidden.and_then(|e| e.id.clone()) {
-            return vec![Effect::Share(id)];
+            return vec![Effect::Request(Request::Share(id))];
         }
         self.note("nothing here is hidden from bots");
         Vec::new()
@@ -134,7 +137,7 @@ impl App {
             KeyCode::Char('c') => self.screen = Screen::Chat,
             KeyCode::Char('r') => {
                 self.screen = Screen::Runs;
-                return vec![Effect::LoadRuns];
+                return vec![Effect::Request(Request::LoadRuns)];
             }
             _ => {}
         }
@@ -166,10 +169,10 @@ impl App {
             return self.send();
         }
         // It may @mention bots: let the daemon say which runs it starts.
-        vec![Effect::Preview {
+        vec![Effect::Request(Request::Preview {
             channel: self.current.clone(),
             text,
-        }]
+        })]
     }
 
     fn command(&mut self, command: &str) -> Vec<Effect> {
@@ -178,10 +181,10 @@ impl App {
             |w: Option<&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
         match words.next() {
             Some("quit" | "q") => vec![Effect::Quit],
-            Some("doctor") => vec![Effect::Doctor],
+            Some("doctor") => vec![Effect::Request(Request::Doctor)],
             Some("runs") => {
                 self.screen = Screen::Runs;
-                vec![Effect::LoadRuns]
+                vec![Effect::Request(Request::LoadRuns)]
             }
             Some("asks") => {
                 // Bring back the asks you put off.
@@ -189,11 +192,11 @@ impl App {
                 if self.asks.is_empty() {
                     self.note("nothing waits on you");
                 }
-                vec![Effect::LoadAsks]
+                vec![Effect::Request(Request::LoadAsks)]
             }
             Some("git") => match (words.next(), number(words.next())) {
-                (Some("restore"), Some(n)) => vec![Effect::GitRestore(n)],
-                (Some("restore") | None, None) => vec![Effect::GitSnapshots],
+                (Some("restore"), Some(n)) => vec![Effect::Request(Request::GitRestore(n))],
+                (Some("restore") | None, None) => vec![Effect::Request(Request::GitSnapshots)],
                 _ => {
                     self.note("usage: /git restore <snapshot number> · /git lists them");
                     Vec::new()
@@ -205,9 +208,9 @@ impl App {
                     return Vec::new();
                 };
                 vec![match verb {
-                    "resume" => Effect::Resume(n),
-                    "cancel" => Effect::Cancel(n),
-                    _ => Effect::Discard(n),
+                    "resume" => Effect::Request(Request::Resume(n)),
+                    "cancel" => Effect::Request(Request::Cancel(n)),
+                    _ => Effect::Request(Request::Discard(n)),
                 }]
             }
             _ => {
@@ -229,7 +232,9 @@ impl App {
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
         };
-        run.map(|r| Effect::Cancel(r.number)).into_iter().collect()
+        run.map(|r| Effect::Request(Request::Cancel(r.number)))
+            .into_iter()
+            .collect()
     }
 
     /// `r` in chat: resume the newest interrupted run in this channel.
@@ -239,7 +244,7 @@ impl App {
             .iter()
             .find(|r| r.channel == self.current && r.status == RunStatus::Interrupted);
         if let Some(r) = run {
-            return vec![Effect::Resume(r.number)];
+            return vec![Effect::Request(Request::Resume(r.number))];
         }
         self.note("nothing to resume here");
         Vec::new()
@@ -261,7 +266,8 @@ impl App {
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Cow<'static, str> {
-    if app.editing.is_some() {
+    let mode = app.composer_mode();
+    if let ComposerMode::AskEdit(_) = mode {
         return "⏎ keep edit · esc drop edit".into();
     }
     if let Some(card) = app.card() {
@@ -270,11 +276,12 @@ pub fn hints(app: &App) -> Cow<'static, str> {
         }
         return "1–4 allow · y this run · n deny · e edit · esc later".into();
     }
-    let shell = app.composer.starts_with('!');
-    let fixed = match (app.screen, app.focus, app.confirm.is_some()) {
-        (Screen::Chat, Focus::Typing, _) if shell => "⏎ run in your shell · esc browse · ^u clear",
-        (Screen::Chat, Focus::Typing, true) => "⏎ start · esc edit",
-        (Screen::Chat, Focus::Typing, false) => {
+    let fixed = match (app.screen, app.focus, mode) {
+        (Screen::Chat, Focus::Typing, ComposerMode::Shell) => {
+            "⏎ run in your shell · esc browse · ^u clear"
+        }
+        (Screen::Chat, Focus::Typing, ComposerMode::Confirm) => "⏎ start · esc edit",
+        (Screen::Chat, Focus::Typing, _) => {
             "⏎ send · esc browse · ^j/^k channel · ^c stop run · / commands"
         }
         (Screen::Chat, Focus::Browsing, _) => {
@@ -367,10 +374,10 @@ pub(crate) mod tests {
         let asked = press(&mut app, KeyCode::Enter);
         assert_eq!(
             asked,
-            [Effect::Preview {
+            [Effect::Request(Request::Preview {
                 channel: "all".into(),
                 text: "@developer fix it".into()
-            }]
+            })]
         );
         app.update(Msg::Preview {
             text: "@developer fix it".into(),
@@ -383,10 +390,10 @@ pub(crate) mod tests {
         assert_eq!(app.confirm, Some(vec![planned("developer")]));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Post {
+            [Effect::Request(Request::Post {
                 channel: "all".into(),
                 text: "@developer fix it".into()
-            }]
+            })]
         );
         assert!(app.composer.is_empty() && app.confirm.is_none());
     }
@@ -409,7 +416,7 @@ pub(crate) mod tests {
         type_text(&mut app, "what next?");
         assert!(matches!(
             press(&mut app, KeyCode::Enter)[..],
-            [Effect::Post { .. }]
+            [Effect::Request(Request::Post { .. })]
         ));
 
         type_text(&mut app, "cc @nobody");
@@ -422,7 +429,7 @@ pub(crate) mod tests {
                 unknown_mentions: vec!["nobody".into()],
             },
         });
-        assert!(matches!(sent[..], [Effect::Post { .. }]));
+        assert!(matches!(sent[..], [Effect::Request(Request::Post { .. })]));
     }
 
     #[test]
@@ -446,13 +453,25 @@ pub(crate) mod tests {
     fn slash_commands_run_locally() {
         let mut app = App::default();
         type_text(&mut app, "/doctor");
-        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Doctor]);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::Doctor)]
+        );
         type_text(&mut app, "/resume #7");
-        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Resume(7)]);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::Resume(7))]
+        );
         type_text(&mut app, "/git restore 4");
-        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::GitRestore(4)]);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::GitRestore(4))]
+        );
         type_text(&mut app, "/git");
-        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::GitSnapshots]);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::GitSnapshots)]
+        );
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.screen, Screen::Runs);
@@ -466,14 +485,17 @@ pub(crate) mod tests {
             run(2, "all", RunStatus::Interrupted),
         ]));
         press(&mut app, KeyCode::Esc);
-        assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::Resume(2)]);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('r')),
+            [Effect::Request(Request::Resume(2))]
+        );
     }
 
     #[test]
     fn ctrl_c_stops_the_live_run_here() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![run(4, "all", RunStatus::Running)]));
-        assert_eq!(ctrl(&mut app, 'c'), [Effect::Cancel(4)]);
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(4))]);
     }
 
     #[test]
@@ -481,7 +503,9 @@ pub(crate) mod tests {
         let mut app = with_bots();
         assert_eq!(
             ctrl(&mut app, 'j'),
-            [Effect::LoadHistory("@product-owner".into())]
+            [Effect::Request(Request::LoadHistory(
+                "@product-owner".into()
+            ))]
         );
         ctrl(&mut app, 'j');
         assert_eq!(app.current, "@developer");
@@ -496,7 +520,10 @@ pub(crate) mod tests {
         assert_eq!(app.composer, "q", "q is text while typing");
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('g'));
-        assert_eq!(press(&mut app, KeyCode::Char('r')), [Effect::LoadRuns]);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('r')),
+            [Effect::Request(Request::LoadRuns)]
+        );
         assert_eq!(app.screen, Screen::Runs);
         assert_eq!(press(&mut app, KeyCode::Char('q')), [Effect::Quit]);
     }
@@ -560,7 +587,7 @@ pub(crate) mod tests {
         assert!(app.entries().last().unwrap().hidden);
         assert_eq!(
             press(&mut app, KeyCode::Char('s')),
-            [Effect::Share("m1".into())]
+            [Effect::Request(Request::Share("m1".into()))]
         );
         shot.visibility = forge_proto::Visibility::All;
         app.update(Msg::Event(forge_proto::EventRecord {

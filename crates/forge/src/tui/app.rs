@@ -45,9 +45,36 @@ pub enum Connection {
     Lost,
 }
 
+/// What the composer holds, and so what keys and Enter do with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposerMode {
+    Empty,
+    /// A message, or a `/` command.
+    Message,
+    /// A message whose runs are shown, waiting for a second Enter.
+    Confirm,
+    /// A `!` command for your shell (spec §6.5).
+    Shell,
+    /// The command of the ask you are editing (spec §8.4).
+    AskEdit(u64),
+}
+
 /// Something the runtime should do for the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    /// A call to forged; its answer comes back as a [`Msg`].
+    Request(Request),
+    /// Run a command on your terminal and record it in `channel` (spec §6.5).
+    Shell {
+        channel: String,
+        command: String,
+    },
+    Quit,
+}
+
+/// A call to forged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
     Post {
         channel: String,
         text: String,
@@ -77,16 +104,10 @@ pub enum Effect {
     Cancel(u64),
     Discard(u64),
     Doctor,
-    /// Run a command on your terminal and record it in `channel` (spec §6.5).
-    Shell {
-        channel: String,
-        command: String,
-    },
     /// Share a message hidden from bots with them.
     Share(String),
     /// Load the newest page of the log for a search.
     LoadLog(String),
-    Quit,
 }
 
 /// Something that happened, for the app to take in.
@@ -246,11 +267,11 @@ impl App {
                 // Replies cut off by a restart end with the run's events.
                 self.streams.clear();
                 vec![
-                    Effect::LoadChannels,
-                    Effect::LoadBots,
-                    Effect::LoadRuns,
-                    Effect::LoadAsks,
-                    Effect::LoadHistory(self.current.clone()),
+                    Effect::Request(Request::LoadChannels),
+                    Effect::Request(Request::LoadBots),
+                    Effect::Request(Request::LoadRuns),
+                    Effect::Request(Request::LoadAsks),
+                    Effect::Request(Request::LoadHistory(self.current.clone())),
                 ]
             }
             Msg::Disconnected => {
@@ -348,10 +369,10 @@ impl App {
         self.confirm = None;
         self.composer.clear();
         self.scroll = 0;
-        vec![Effect::Post {
+        vec![Effect::Request(Request::Post {
             channel: self.current.clone(),
             text,
-        }]
+        })]
     }
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
@@ -382,8 +403,11 @@ impl App {
                 }
                 Vec::new()
             }
-            "channel.created" | "factory.loaded" => vec![Effect::LoadChannels, Effect::LoadBots],
-            kind if kind.starts_with("approval.") => vec![Effect::LoadAsks],
+            "channel.created" | "factory.loaded" => vec![
+                Effect::Request(Request::LoadChannels),
+                Effect::Request(Request::LoadBots),
+            ],
+            kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             kind if kind.starts_with("run.") => {
                 if kind != "run.queued"
                     && kind != "run.running"
@@ -392,7 +416,10 @@ impl App {
                     // Ended or paused: whatever streamed isn't being written anymore.
                     self.streams.retain(|s| s.run_id != id);
                 }
-                vec![Effect::LoadBots, Effect::LoadRuns]
+                vec![
+                    Effect::Request(Request::LoadBots),
+                    Effect::Request(Request::LoadRuns),
+                ]
             }
             _ => Vec::new(),
         }
@@ -436,7 +463,7 @@ impl App {
         if loaded {
             Vec::new()
         } else {
-            vec![Effect::LoadHistory(channel.to_string())]
+            vec![Effect::Request(Request::LoadHistory(channel.to_string()))]
         }
     }
 
@@ -471,12 +498,31 @@ impl App {
     /// haven't put off (spec §17.3, focused card). Not while you're writing
     /// a message, so a `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
-        if self.screen != Screen::Chat || (self.editing.is_none() && !self.composer.is_empty()) {
+        let writing = matches!(
+            self.composer_mode(),
+            ComposerMode::Message | ComposerMode::Confirm | ComposerMode::Shell
+        );
+        if self.screen != Screen::Chat || writing {
             return None;
         }
         self.asks.iter().find(|a| {
             a.channel.as_deref() == Some(self.current.as_str()) && !self.later.contains(&a.id)
         })
+    }
+
+    /// What the composer holds: the one place that says it.
+    pub fn composer_mode(&self) -> ComposerMode {
+        if let Some(id) = self.editing {
+            ComposerMode::AskEdit(id)
+        } else if self.composer.starts_with('!') {
+            ComposerMode::Shell
+        } else if self.confirm.is_some() {
+            ComposerMode::Confirm
+        } else if self.composer.is_empty() {
+            ComposerMode::Empty
+        } else {
+            ComposerMode::Message
+        }
     }
 
     /// Your edit of the card's command, if you made one.
@@ -510,6 +556,21 @@ fn entry(m: MessageInfo) -> Entry {
 pub(crate) mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_composer_has_one_mode_and_an_ask_edit_wins() {
+        let mut app = App::default();
+        assert_eq!(app.composer_mode(), ComposerMode::Empty);
+        app.composer = "hi @developer".into();
+        assert_eq!(app.composer_mode(), ComposerMode::Message);
+        app.confirm = Some(Vec::new());
+        assert_eq!(app.composer_mode(), ComposerMode::Confirm);
+        app.confirm = None;
+        app.composer = "!ls".into();
+        assert_eq!(app.composer_mode(), ComposerMode::Shell);
+        app.editing = Some(4);
+        assert_eq!(app.composer_mode(), ComposerMode::AskEdit(4));
+    }
 
     pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
         MessageInfo {
@@ -559,11 +620,11 @@ pub(crate) mod tests {
         assert_eq!(
             effects,
             [
-                Effect::LoadChannels,
-                Effect::LoadBots,
-                Effect::LoadRuns,
-                Effect::LoadAsks,
-                Effect::LoadHistory("all".into())
+                Effect::Request(Request::LoadChannels),
+                Effect::Request(Request::LoadBots),
+                Effect::Request(Request::LoadRuns),
+                Effect::Request(Request::LoadAsks),
+                Effect::Request(Request::LoadHistory("all".into()))
             ]
         );
     }
@@ -606,7 +667,13 @@ pub(crate) mod tests {
             subject: "run:1".into(),
             data: json!({"run": 1, "id": "run-1"}),
         }));
-        assert_eq!(effects, [Effect::LoadBots, Effect::LoadRuns]);
+        assert_eq!(
+            effects,
+            [
+                Effect::Request(Request::LoadBots),
+                Effect::Request(Request::LoadRuns)
+            ]
+        );
         assert!(app.streams.is_empty());
     }
 
@@ -615,7 +682,7 @@ pub(crate) mod tests {
         let mut app = App::default();
         assert_eq!(
             app.open("@developer"),
-            [Effect::LoadHistory("@developer".into())]
+            [Effect::Request(Request::LoadHistory("@developer".into()))]
         );
         app.update(Msg::History {
             channel: "@developer".into(),
