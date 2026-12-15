@@ -8,8 +8,10 @@ schema_version = 2
 minimum_forge_version = "0.1.0"
 
 [defaults]
-provider = "xai"
-model = "grok"
+provider = "openrouter"
+# Name the model before registering this factory (docs/PROGRESS.md, "Needs you"),
+# e.g. an id from openrouter.ai/models. Forge never picks one you pay for.
+model = ""
 temperature = 0.2
 
 [budgets]

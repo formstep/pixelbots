@@ -18,7 +18,7 @@ pub fn set(daemon: &Daemon, p: SecretSetParams) -> Result<SecretInfo, Failure> {
 
 /// Which known secrets are present, and where from. Never the values.
 pub fn list(daemon: &Daemon) -> Vec<SecretInfo> {
-    secrets::KNOWN
+    crate::providers::keyed()
         .iter()
         .map(|name| {
             let found = secrets::get(&daemon.cfg.data_dir, name);

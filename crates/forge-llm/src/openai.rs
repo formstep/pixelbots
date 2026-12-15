@@ -1,5 +1,5 @@
-//! An OpenAI-compatible chat-completions adapter. xAI is the default
-//! (`https://api.x.ai/v1`); any compatible endpoint works.
+//! An OpenAI-compatible chat-completions adapter (spec §12). OpenRouter is
+//! the default; the other APIs Forge knows by name are in [`ENDPOINTS`].
 
 use crate::sse::SseParser;
 use crate::tool_calls::Assembler;
@@ -14,7 +14,8 @@ use tokio::time::Instant;
 pub struct OpenAiCompat {
     name: String,
     base_url: String,
-    api_key: String,
+    /// `None` for a local server that takes no key.
+    api_key: Option<String>,
     client: reqwest::Client,
     max_attempts: u32,
     /// After a 429, no call goes out before this moment.
@@ -32,12 +33,81 @@ impl std::fmt::Debug for OpenAiCompat {
     }
 }
 
-pub const XAI_BASE_URL: &str = "https://api.x.ai/v1";
-/// What `model = "grok"` means: xAI's alias for its newest Grok model.
+/// What `model = "grok"` means on xAI: its alias for its newest Grok model.
 pub const XAI_DEFAULT_MODEL: &str = "grok-latest";
 
+/// An OpenAI-compatible API Forge knows by name: where it is, and whether
+/// it needs a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint {
+    /// The name in `forge.toml` (`provider = "openrouter"`), and of its key
+    /// (`forge secret set openrouter`).
+    pub name: &'static str,
+    pub base_url: &'static str,
+    pub auth: Auth,
+}
+
+/// How an endpoint is called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Auth {
+    /// With an API key you set.
+    ApiKey,
+    /// A server on this Mac that takes no key.
+    Local,
+}
+
+/// The APIs Forge knows by name. Each is one base URL for the same adapter.
+pub const ENDPOINTS: &[Endpoint] = &[
+    Endpoint {
+        name: "openrouter",
+        base_url: "https://openrouter.ai/api/v1",
+        auth: Auth::ApiKey,
+    },
+    Endpoint {
+        name: "openai",
+        base_url: "https://api.openai.com/v1",
+        auth: Auth::ApiKey,
+    },
+    Endpoint {
+        name: "deepseek",
+        base_url: "https://api.deepseek.com/v1",
+        auth: Auth::ApiKey,
+    },
+    Endpoint {
+        name: "xai",
+        base_url: "https://api.x.ai/v1",
+        auth: Auth::ApiKey,
+    },
+    Endpoint {
+        name: "ollama",
+        base_url: "http://localhost:11434/v1",
+        auth: Auth::Local,
+    },
+    Endpoint {
+        name: "llamacpp",
+        base_url: "http://localhost:8080/v1",
+        auth: Auth::Local,
+    },
+];
+
+/// The endpoint with this name.
+pub fn endpoint(name: &str) -> Option<&'static Endpoint> {
+    ENDPOINTS.iter().find(|e| e.name == name)
+}
+
 impl OpenAiCompat {
-    pub fn new(name: &str, base_url: &str, api_key: String) -> Result<Self, LlmError> {
+    /// An adapter for a known endpoint; `api_key` is required when it takes one.
+    pub fn for_endpoint(endpoint: &Endpoint, api_key: Option<String>) -> Result<Self, LlmError> {
+        if endpoint.auth == Auth::ApiKey && api_key.is_none() {
+            return Err(LlmError::Provider(format!(
+                "{} needs an API key",
+                endpoint.name
+            )));
+        }
+        Self::new(endpoint.name, endpoint.base_url, api_key)
+    }
+
+    pub fn new(name: &str, base_url: &str, api_key: Option<String>) -> Result<Self, LlmError> {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(120))
@@ -52,10 +122,6 @@ impl OpenAiCompat {
             max_attempts: 3,
             not_before: Mutex::new(None),
         })
-    }
-
-    pub fn xai(api_key: String) -> Result<Self, LlmError> {
-        Self::new("xai", XAI_BASE_URL, api_key)
     }
 
     fn body(&self, req: &ChatRequest) -> Value {
@@ -117,10 +183,13 @@ impl OpenAiCompat {
         streamed: &mut bool,
     ) -> Result<Completion, LlmError> {
         self.wait_turn().await;
-        let resp = self
+        let mut post = self
             .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .bearer_auth(&self.api_key)
+            .post(format!("{}/chat/completions", self.base_url));
+        if let Some(key) = &self.api_key {
+            post = post.bearer_auth(key);
+        }
+        let resp = post
             .json(&self.body(req))
             .send()
             .await
@@ -366,7 +435,7 @@ mod tests {
                    "usage":{"prompt_tokens":100,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":64}}}),
         ])])
         .await;
-        let p = OpenAiCompat::new("xai", &url, "k".into()).unwrap();
+        let p = OpenAiCompat::new("xai", &url, Some("k".into())).unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let c = p.stream(req(), tx).await.unwrap();
         assert_eq!(c.text, "Let me run it.");
@@ -380,7 +449,7 @@ mod tests {
 
     #[test]
     fn sends_tools_and_tool_messages_in_the_api_format() {
-        let p = OpenAiCompat::xai("k".into()).unwrap();
+        let p = OpenAiCompat::new("openrouter", "http://x", Some("k".into())).unwrap();
         let mut r = req();
         r.tools = vec![crate::ToolSpec {
             name: "read_file".into(),
@@ -412,7 +481,7 @@ mod tests {
     async fn a_rate_limit_holds_off_later_calls() {
         let limited = "HTTP/1.1 429 Too Many Requests\r\nretry-after: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string();
         let url = serve(vec![limited, sse_ok(&["ok"])]).await;
-        let p = OpenAiCompat::new("xai", &url, "k".into()).unwrap();
+        let p = OpenAiCompat::new("xai", &url, Some("k".into())).unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let started = std::time::Instant::now();
         assert_eq!(p.stream(req(), tx).await.unwrap().text, "ok");
@@ -423,7 +492,7 @@ mod tests {
     #[tokio::test]
     async fn streams_text_and_usage() {
         let url = serve(vec![sse_ok(&["Hel", "lo", "!"])]).await;
-        let p = OpenAiCompat::new("xai", &url, "k".into()).unwrap();
+        let p = OpenAiCompat::new("xai", &url, Some("k".into())).unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let c = p.stream(req(), tx).await.unwrap();
         assert_eq!(c.text, "Hello!");
@@ -447,7 +516,7 @@ mod tests {
     async fn retries_server_errors_then_succeeds() {
         let err = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 4\r\nconnection: close\r\n\r\nbusy".to_string();
         let url = serve(vec![err, sse_ok(&["ok"])]).await;
-        let p = OpenAiCompat::new("xai", &url, "k".into()).unwrap();
+        let p = OpenAiCompat::new("xai", &url, Some("k".into())).unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(p.stream(req(), tx).await.unwrap().text, "ok");
     }
@@ -457,7 +526,7 @@ mod tests {
         let err = "HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
             .to_string();
         let url = serve(vec![err]).await;
-        let p = OpenAiCompat::new("xai", &url, "k".into()).unwrap();
+        let p = OpenAiCompat::new("xai", &url, Some("k".into())).unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
             p.stream(req(), tx).await.unwrap_err(),
@@ -466,8 +535,33 @@ mod tests {
     }
 
     #[test]
+    fn known_endpoints_need_their_key_and_local_ones_none() {
+        let openrouter = endpoint("openrouter").expect("openrouter");
+        assert_eq!(openrouter.base_url, "https://openrouter.ai/api/v1");
+        assert_eq!(
+            OpenAiCompat::for_endpoint(openrouter, None).unwrap_err(),
+            LlmError::Provider("openrouter needs an API key".into())
+        );
+        let local = OpenAiCompat::for_endpoint(endpoint("ollama").expect("ollama"), None).unwrap();
+        assert_eq!(local.api_key, None);
+        assert_eq!(endpoint("grok"), None);
+        let mut names: Vec<&str> = ENDPOINTS.iter().map(|e| e.name).collect();
+        names.dedup();
+        assert_eq!(names.len(), ENDPOINTS.len(), "one endpoint per name");
+    }
+
+    #[tokio::test]
+    async fn a_local_server_is_called_without_a_key() {
+        let url = serve(vec![sse_ok(&["hi"])]).await;
+        let p = OpenAiCompat::new("ollama", &url, None).unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        assert_eq!(p.stream(req(), tx).await.unwrap().text, "hi");
+    }
+
+    #[test]
     fn resolves_grok() {
-        let p = OpenAiCompat::xai("k".into()).unwrap();
+        let xai = endpoint("xai").expect("xai");
+        let p = OpenAiCompat::for_endpoint(xai, Some("k".into())).unwrap();
         assert_eq!(p.resolve_model("grok"), "grok-latest");
         assert_eq!(p.resolve_model("grok-4.3"), "grok-4.3");
         let body = p.body(&req());

@@ -47,8 +47,9 @@ pub struct Defaults {
 impl Default for Defaults {
     fn default() -> Self {
         Self {
-            provider: "xai".into(),
-            model: "grok".into(),
+            provider: "openrouter".into(),
+            // Named by you: Forge never picks a model you pay for.
+            model: String::new(),
             temperature: 0.2,
         }
     }

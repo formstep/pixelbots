@@ -1,6 +1,6 @@
 [package]
 name = "forge-llm"
-description = "Model providers for Forge: the provider trait, an OpenAI-compatible adapter (xAI) and a fake provider."
+description = "Model providers for Forge: the provider trait, an OpenAI-compatible adapter (OpenRouter and others) and a fake provider."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

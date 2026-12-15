@@ -14,7 +14,8 @@ Status: milestone **M0** (daemon and chat) in progress. See [the spec](docs/spec
 - The TUI (`forge`): channels and bot chats in a sidebar, replies streamed live to every open
   window, a confirm line before an @mention starts a bot, a runs screen, `/doctor`, and
   reconnecting by itself when the daemon restarts.
-- Grok through xAI's API (key in the Keychain), or a fake provider for trying it without a key.
+- Models through OpenRouter (or OpenAI, DeepSeek, xAI, or Ollama and llama.cpp on your Mac),
+  with the key in the Keychain; or a fake provider for trying it without a key.
 - Factory files validated with every problem listed at once.
 
 Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Forge.
@@ -23,8 +24,8 @@ Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Fo
 
 ```sh
 cargo build --release
-./target/release/forge factory init ~/factories/acme   # creates and registers a starter team
-./target/release/forge secret set xai                  # your xAI API key, kept in the Keychain
+./target/release/forge factory init ~/factories/acme --model <model>  # a model id from openrouter.ai/models
+./target/release/forge secret set openrouter           # your OpenRouter API key, kept in the Keychain
 ./target/release/forge                                 # the TUI: talk in #all; @developer asks a bot
 ```
 

@@ -45,25 +45,39 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 /// Write a starter factory into `dir`, which must not hold a factory yet.
-pub fn write(dir: &Path, id: &str, name: &str, provider: &str) -> anyhow::Result<()> {
+pub fn write(
+    dir: &Path,
+    id: &str,
+    name: &str,
+    provider: &str,
+    model: Option<&str>,
+) -> anyhow::Result<()> {
     Slug::new(id)?;
     ensure!(!name.trim().is_empty(), "the factory needs a name");
+    let known = crate::providers::known();
     ensure!(
-        matches!(provider, "xai" | "fake"),
-        "provider must be `xai` or `fake`"
+        known.contains(&provider),
+        "provider must be one of: {}",
+        known.join(", ")
     );
+    let model = match (provider, model.map(str::trim)) {
+        ("fake", _) => "fake",
+        (_, Some(model)) if !model.is_empty() => model,
+        (provider, _) => bail!("name the model {provider} should run with --model"),
+    };
     if dir.join("forge.toml").exists() {
         bail!("{} already holds a factory", dir.display());
     }
     std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
 
     let name_toml = toml::Value::String(name.trim().to_string());
+    let model = toml::Value::String(model.to_string());
     put(
         dir,
         "forge.toml",
         &format!(
             "[factory]\nid = \"{id}\"\nname = {name_toml}\nschema_version = 2\n\n\
-             [defaults]\nprovider = \"{provider}\"\nmodel = \"grok\"\ntemperature = 0.2\n\n\
+             [defaults]\nprovider = \"{provider}\"\nmodel = {model}\ntemperature = 0.2\n\n\
              [chat]\ndefault_bot = \"product-owner\"\n"
         ),
     )?;
@@ -109,7 +123,7 @@ mod tests {
     #[test]
     fn writes_a_factory_that_validates() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "acme", "ACME \"Software\"", "fake").unwrap();
+        write(dir.path(), "acme", "ACME \"Software\"", "fake", None).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
         assert_eq!(f.bots.len(), BOTS.len());
@@ -122,11 +136,23 @@ mod tests {
     #[test]
     fn refuses_to_overwrite_or_take_bad_input() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "acme", "ACME", "xai").unwrap();
-        assert!(write(dir.path(), "acme", "ACME", "xai").is_err());
+        let model = Some("deepseek/deepseek-chat");
+        write(dir.path(), "acme", "ACME", "openrouter", model).unwrap();
+        let f = forge_core::config::load_factory(dir.path()).unwrap();
+        assert_eq!(
+            (
+                f.forge.defaults.provider.as_str(),
+                f.forge.defaults.model.as_str()
+            ),
+            ("openrouter", "deepseek/deepseek-chat")
+        );
+        write(dir.path(), "acme", "ACME", "openrouter", model).expect_err("a factory is there");
         let other = tempfile::tempdir().unwrap();
-        assert!(write(other.path(), "Acme", "ACME", "xai").is_err());
-        assert!(write(other.path(), "acme", " ", "xai").is_err());
-        assert!(write(other.path(), "acme", "ACME", "openai").is_err());
+        write(other.path(), "Acme", "ACME", "openrouter", model).expect_err("not a slug");
+        write(other.path(), "acme", " ", "openrouter", model).expect_err("no name");
+        write(other.path(), "acme", "ACME", "grok", model).expect_err("no such provider");
+        write(other.path(), "acme", "ACME", "openrouter", None).expect_err("no model");
+        write(other.path(), "acme", "ACME", "ollama", Some(" ")).expect_err("no model");
+        assert!(!other.path().join("forge.toml").exists());
     }
 }

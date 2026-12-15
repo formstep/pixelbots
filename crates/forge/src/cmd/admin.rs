@@ -19,9 +19,13 @@ pub enum FactoryCommand {
         id: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        /// `xai` (Grok) or `fake` (no model calls).
-        #[arg(long, default_value = "xai")]
+        /// `openrouter`, `openai`, `deepseek`, `xai`, `ollama`, `llamacpp`, or
+        /// `fake` (no model calls).
+        #[arg(long, default_value = "openrouter")]
         provider: String,
+        /// The model it runs, e.g. one from openrouter.ai/models.
+        #[arg(long)]
+        model: Option<String>,
     },
     /// Serve an existing factory folder.
     Register { folder: String },
@@ -101,6 +105,7 @@ pub async fn factory(
             id,
             name,
             provider,
+            model,
         } => {
             let path = absolute(&folder)?;
             let base = path
@@ -110,12 +115,18 @@ pub async fn factory(
             let params = InitParams {
                 id: id.unwrap_or_else(|| base.clone()),
                 name: name.unwrap_or(base),
-                provider,
+                provider: provider.clone(),
+                model,
                 path: path.display().to_string(),
             };
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
-            println!("next: `forge secret set xai` for Grok, then `forge chat`");
+            match provider.as_str() {
+                "fake" | "ollama" | "llamacpp" => println!("next: `forge chat`"),
+                keyed => {
+                    println!("next: `forge secret set {keyed}` for its API key, then `forge chat`");
+                }
+            }
         }
         FactoryCommand::Register { folder } => {
             let path = absolute(&folder)?.display().to_string();

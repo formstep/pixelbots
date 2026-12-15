@@ -161,8 +161,12 @@ pub struct InitParams {
     pub path: String,
     pub id: String,
     pub name: String,
-    /// `xai` or `fake`.
+    /// A provider Forge knows, e.g. `openrouter`, or `fake`.
     pub provider: String,
+    /// The model it runs, e.g. one from openrouter.ai/models; `fake` needs
+    /// none.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

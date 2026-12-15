@@ -28,7 +28,7 @@ crates/
   forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
   forge-core/     domain: ids, config files, command parser, permissions, run states
   forge-store/    SQLite: one writer thread, migrations, event log
-  forge-llm/      model providers: xAI (OpenAI-compatible) and a fake one
+  forge-llm/      model providers: OpenAI-compatible APIs by name (OpenRouter first) and a fake one
   forge-mcp/      MCP client (M3)
   forged/         the daemon
   forge/          the client: TUI and CLI

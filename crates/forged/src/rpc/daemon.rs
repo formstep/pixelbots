@@ -3,7 +3,6 @@
 use super::{Reply, ok};
 use crate::daemon::Daemon;
 use crate::platform::secrets;
-use crate::providers;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -144,8 +143,15 @@ fn provider(data_dir: &Path, name: &str) -> Check {
     if name == "fake" {
         return check(&label, CheckStatus::Ok, "fake replies, no model is called");
     }
-    if !providers::KNOWN.contains(&name) {
+    let Some(endpoint) = forge_llm::endpoint(name) else {
         return check(&label, CheckStatus::Fail, "unknown provider");
+    };
+    if endpoint.auth == forge_llm::Auth::Local {
+        return check(
+            &label,
+            CheckStatus::Ok,
+            format!("a server on this Mac at {}; no key", endpoint.base_url),
+        );
     }
     match secrets::get(data_dir, name) {
         Some((_, source)) => check(

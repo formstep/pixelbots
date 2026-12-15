@@ -11,7 +11,7 @@ pub mod sse;
 mod tool_calls;
 
 pub use fake::{FakeProvider, FakeTurn};
-pub use openai::OpenAiCompat;
+pub use openai::{Auth, ENDPOINTS, Endpoint, OpenAiCompat, endpoint};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -166,7 +166,7 @@ pub type DeltaSender = mpsc::UnboundedSender<String>;
 
 #[async_trait::async_trait]
 pub trait Provider: Send + Sync + std::fmt::Debug {
-    /// Short name, e.g. `xai` or `fake`.
+    /// Short name, e.g. `openrouter` or `fake`.
     fn name(&self) -> &str;
 
     /// The model id sent to the API for a configured name, e.g. `grok` →

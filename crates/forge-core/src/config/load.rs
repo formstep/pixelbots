@@ -196,6 +196,16 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
     if !(0.0..=2.0).contains(&f.defaults.temperature) {
         issues.push("forge.toml", "defaults.temperature must be between 0 and 2");
     }
+    // Forge never picks a model you pay for: you name it.
+    if f.defaults.provider != "fake" && f.defaults.model.trim().is_empty() {
+        issues.push(
+            "forge.toml",
+            format!(
+                "defaults.model is empty; name the model {} should run",
+                f.defaults.provider
+            ),
+        );
+    }
 }
 
 /// `policies/*.toml`, by file name without `.toml`.
@@ -608,6 +618,19 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         ] {
             assert!(!crate::config::is_credential_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_real_provider_needs_a_model_named() {
+        let forge = FORGE.replace("provider = \"fake\"", "provider = \"openrouter\"");
+        let dir = factory(&[("forge.toml", &forge)]);
+        let msgs = messages(&dir).join("\n");
+        assert!(
+            msgs.contains(
+                "forge.toml: defaults.model is empty; name the model openrouter should run"
+            ),
+            "{msgs}"
+        );
     }
 
     #[test]

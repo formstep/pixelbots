@@ -1,7 +1,7 @@
 //! Secrets (spec §16.2). On macOS they live in the Keychain under the
 //! service `forge`. Elsewhere (Linux development, CI) they're files in
 //! `<data>/secrets/` readable only by you. An environment variable such as
-//! `XAI_API_KEY` is used when nothing is stored, which helps when running
+//! `OPENROUTER_API_KEY` is used when nothing is stored, which helps when running
 //! forged by hand; launchd doesn't see your shell's variables.
 //!
 //! Values never leave forged: not into model context, chat, logs or replies.
@@ -36,9 +36,6 @@ pub fn seen() -> Vec<String> {
     expect(dead_code, reason = "the Keychain store exists only on macOS")
 )]
 pub const SERVICE: &str = "forge";
-
-/// Secrets Forge knows about, for `forge secret list`.
-pub const KNOWN: &[&str] = &["xai"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {

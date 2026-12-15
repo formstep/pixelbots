@@ -132,7 +132,7 @@ impl FakeProvider {
         let quoted: String = last.chars().take(120).collect();
         format!(
             "Hi, I'm {who} (fake provider, no model was called). You said: \"{quoted}\". \
-             Set provider = \"xai\" in forge.toml and add an API key to talk to Grok."
+             Set provider and model in forge.toml (e.g. openrouter) and its API key to talk to a model."
         )
     }
 }

@@ -3,7 +3,7 @@
 **Status:** implementation baseline, final
 **Replaces:** *Initial spec* (v1.0) and *Spec decisions* (rules 1–59). Where this document and those disagree, this document wins.
 **Product:** Forge, a self-healing AI software factory you run from the terminal
-**Language:** Rust · **Platform for v1:** macOS · **Model provider for v1:** xAI Grok through an OpenAI-compatible adapter
+**Language:** Rust · **Platform for v1:** macOS · **Model provider for v1:** OpenRouter through an OpenAI-compatible adapter
 
 ---
 
@@ -25,7 +25,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 
 ## 2. Scope of v1
 
-**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; xAI Grok.
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through OpenRouter.
 
 **v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
 
@@ -99,8 +99,8 @@ schema_version = 2
 minimum_forge_version = "0.1.0"
 
 [defaults]
-provider = "xai"
-model = "grok"                     # resolved by the provider adapter
+provider = "openrouter"
+model = "deepseek/deepseek-chat"   # you name it: Forge never picks a model you pay for
 temperature = 0.2
 
 [budgets]
@@ -140,7 +140,7 @@ avatar = """
 """
 
 [model]                              # optional, falls back to forge.toml
-model = "grok"
+model = "deepseek/deepseek-chat"
 temperature = 0.1
 
 [context]
@@ -476,7 +476,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 
 ## 12. Model provider
 
-One provider interface: streaming text and tool calls, token usage and cost, cancellation, retries with backoff on rate limits and server errors, a rate limiter per API key. v1 ships one adapter for OpenAI-compatible chat APIs, configured for xAI (Grok); OpenRouter, OpenAI, Ollama and llama.cpp work by changing the base URL. A **fake provider** and a **replay provider** (plays back recorded runs) exist for tests. Provider-specific types stay inside the adapter.
+One provider interface: streaming text and tool calls, token usage and cost, cancellation, retries with backoff on rate limits and server errors, a rate limiter per API key. v1 ships one adapter for OpenAI-compatible chat APIs, and OpenRouter is the default. The adapter knows these by name, each one base URL: `openrouter`, `openai`, `deepseek`, `xai`, and `ollama` and `llamacpp` on your Mac (no key). The factory names the model; Forge never picks one you pay for. A **fake provider** and a **replay provider** (plays back recorded runs) exist for tests. Provider-specific types stay inside the adapter.
 
 ---
 
@@ -735,7 +735,7 @@ Empty (with the one action that fills it), loading, daemon not running (with how
 
 - **Determinism:** clock, id generation and randomness are injected; core code never reads the system clock.
 - **Fake provider** with scripted turns (text, tool calls, errors, chunk boundaries) and a **replay provider** that feeds a stored run back exactly; `forge run replay <run>` exposes it for debugging.
-- **xAI adapter:** recorded, redacted HTTP responses in CI; live contract tests nightly.
+- **OpenAI-compatible adapter:** recorded, redacted HTTP responses in CI; live contract tests nightly.
 - **Fakes:** an MCP server (stdio and HTTP, crashes, slow calls, OAuth), temporary git repos, GitHub and Sentry over a mock HTTP server.
 - **Scenario tests:** an in-process daemon on a temporary socket, driven through the real client, with snapshots of the event log.
 - **Chaos tests:** kill the daemon at random step boundaries; assert no side effect happens twice and every unknown outcome is shown.
@@ -752,7 +752,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 
 | # | Milestone | Usable when |
 |---|---|---|
-| **M0** | Daemon and chat (3 wk): forged under launchd, socket and versioning, factory register and validate, bots from Git, streaming xAI adapter with a Keychain key, `#all` and bot chats, run journal, suspend, interrupt and resume, config snapshots, event log and subscriptions, `/doctor`, fake provider | You `kill -9` the daemon mid-reply; it restarts, the run shows interrupted, and `r` resumes it. Two TUI windows stream the same reply. |
+| **M0** | Daemon and chat (3 wk): forged under launchd, socket and versioning, factory register and validate, bots from Git, streaming OpenAI-compatible adapter with a Keychain key, `#all` and bot chats, run journal, suspend, interrupt and resume, config snapshots, event log and subscriptions, `/doctor`, fake provider | You `kill -9` the daemon mid-reply; it restarts, the run shows interrupted, and `r` resumes it. Two TUI windows stream the same reply. |
 | **M1** | Bots that change code safely (5 wk): file tools with the stale-write check, command parser and runner, environment capture, permission engine with all ask scopes and personal and team rules, git safety net and snapshot refs, your `!` shell, the log tab, run budgets, factory-file trust | developer fixes a failing test in your checkout after one ask for `cargo test`. `cargo test && rm -rf x` is refused. A `bot.toml` edited by a command isn't applied until you confirm. A bot's `reset --hard` can be restored. |
 | **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
 | **M3** | MCP (3 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances | qa screenshots a page at two widths through the Chrome MCP with run-JavaScript asking. A remote OAuth server survives a daemon restart. |
