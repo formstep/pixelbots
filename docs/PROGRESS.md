@@ -434,6 +434,13 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   keep cache reads in `tokens_cached` and count input, cache writes and output against
   budgets, showing cached tokens beside them. It changes `runs/claude.rs` (§22.2), so it waits
   for you.
+- **Should the starter bots read the project without asking?** `forge factory init` writes bots
+  with no `[permissions]`, so every new run asks before its first read (the newcomer trials:
+  each run asked to read `.`, and a newcomer answers `once`). Giving the starter bots `files =
+  { read = "always" }` would stop it; reads stay inside the linked project (never the factory
+  or Forge's data), but whatever a bot reads, `.env` included, goes to the model. Suggestion:
+  yes for reads, with the ask's notice saying that `mac` stops it asking again. It changes
+  what bots may do by default, so it waits for you.
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
