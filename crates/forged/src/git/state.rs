@@ -113,7 +113,7 @@ impl Pending {
         let listed = list(&repo, env).await?;
         let mut notes = Vec::new();
         let named = named(&listed, &plan.at_risk, branch.as_deref());
-        // As before snapshots were read from the repository.
+        // Nothing a snapshot would keep changes beside a broken ref.
         if !plan.at_risk.is_empty() {
             refuse_broken(&listed)?;
         }
@@ -559,10 +559,14 @@ mod tests {
         assert!(ready(dir, &env, "git reset --hard").await.unwrap());
         // Any ref git lists, a remote's or Forge's own too.
         std::fs::remove_file(dir.join(".git/refs/tags/gone")).unwrap();
-        std::fs::create_dir_all(dir.join(".git/refs/remotes/origin")).unwrap();
-        std::fs::write(dir.join(".git/refs/remotes/origin/gone"), gone).unwrap();
-        let failed = ready(dir, &env, "git tag -d v1").await.unwrap_err();
-        assert!(failed.contains("refs/remotes/origin/gone"), "{failed}");
+        for broken in ["refs/remotes/origin/gone", "refs/forge/snapshots/gone"] {
+            let file = dir.join(".git").join(broken);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, gone).unwrap();
+            let failed = ready(dir, &env, "git tag -d v1").await.unwrap_err();
+            assert!(failed.contains(broken), "{failed}");
+            std::fs::remove_file(&file).unwrap();
+        }
     }
 
     /// Each command of a pipeline counts: a worktree is saved if any of
@@ -673,8 +677,9 @@ mod tests {
         assert!(failed.contains("unknown date format"), "{failed}");
     }
 
-    /// A stash whose newest entry is gone is skipped with a note, like any
-    /// broken ref: only a command that names the stash is refused.
+    /// A stash whose newest entry is gone can't be kept, like any broken
+    /// ref: a write that puts no ref at risk goes on with a note, and a
+    /// command that puts refs at risk, however it names the stash, doesn't.
     #[tokio::test]
     async fn a_broken_stash_stops_a_command_that_puts_refs_at_risk() {
         let repo = repo();
