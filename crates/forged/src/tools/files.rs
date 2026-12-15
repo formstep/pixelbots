@@ -6,8 +6,8 @@
 //! as it read or wrote it, even when only a part was shown.
 
 use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
-use crate::host::sha256_hex;
 use crate::workspace::{PathError, Workspace};
+use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use std::collections::{HashMap, VecDeque};

@@ -11,12 +11,12 @@ use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
 use forge_core::chat::bot_chat;
 use forge_core::config::{Factory, Issue, load_factory_with};
+use forge_core::digest::sha256_hex;
 use forge_core::run::RunStatus;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -363,16 +363,6 @@ fn issue(file: &str, message: impl Into<String>) -> Issue {
         file: file.into(),
         message: message.into(),
     }
-}
-
-/// The SHA-256 of some bytes, as lowercase hex.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, b| {
-            let _ = write!(hex, "{b:02x}");
-            hex
-        })
 }
 
 fn count(n: usize) -> u32 {

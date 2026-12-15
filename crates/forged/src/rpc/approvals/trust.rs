@@ -6,13 +6,13 @@ use super::super::Failure;
 use super::{info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
-use crate::trust::state_of;
 use forge_core::approval::{Resolution, TrustAsk, TrustChange, YesNo};
 use forge_core::config::{Found, read_guarded};
+use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ApprovalInfo, code};
 use forge_store::StoreError;
 use forge_store::approvals::{self, Approval};
-use forge_store::factory_files::{self, Version};
+use forge_store::factory_files;
 use std::sync::Arc;
 
 pub(super) async fn answer(
@@ -27,7 +27,7 @@ pub(super) async fn answer(
     let found = tokio::task::spawn_blocking(move || read_guarded(&root, &rel))
         .await
         .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?;
-    let state = state_of(found.as_ref());
+    let state = DiskState::of(found.as_ref());
     let found = match found {
         Some(Found::Bytes(content)) if state == ask.sha256 => Some(content),
         None if state == ask.sha256 => None,
@@ -54,13 +54,9 @@ pub(super) async fn answer(
             let answered = approvals::answer(tx, id, &resolution, "you")?;
             match (yes, found) {
                 (YesNo::Yes, Some(content)) => {
-                    let version = Version {
-                        sha256: state,
-                        content,
-                    };
-                    factory_files::trust(tx, &path, &version, "you")?;
+                    factory_files::trust(tx, &path, &Version::new(content), TrustSource::You)?;
                 }
-                (YesNo::Yes, None) => factory_files::forget(tx, &path, "you")?,
+                (YesNo::Yes, None) => factory_files::forget(tx, &path, TrustSource::You)?,
                 (YesNo::No, _) => factory_files::refuse(tx, &path, &state)?,
             }
             post_notice(tx, &notice_id, &channel, &text, None)?;

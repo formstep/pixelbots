@@ -41,10 +41,12 @@ pub mod budget;
 pub mod chat;
 pub mod command;
 pub mod config;
+pub mod digest;
 pub mod git;
 pub mod ids;
 pub mod permissions;
 pub mod redact;
 pub mod run;
+pub mod trust;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

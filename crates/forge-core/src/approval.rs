@@ -6,6 +6,7 @@
 
 use crate::budget::Exhausted;
 use crate::run::FileOp;
+use crate::trust::DiskState;
 use serde::{Deserialize, Serialize};
 
 str_enum!(
@@ -141,9 +142,9 @@ pub struct TrustAsk {
     /// The file, from the factory folder: `bots/developer/bot.toml`.
     pub path: String,
     pub change: TrustChange,
-    /// The SHA-256 of the version asked about (`deleted` for a deletion):
+    /// The version asked about (its SHA-256, or `deleted` for a deletion):
     /// only that version is applied.
-    pub sha256: String,
+    pub sha256: DiskState,
 }
 
 /// An `always for the team` answer, proposed as rules for a bot's

@@ -4,43 +4,30 @@
 //! change you last chose not to apply. Rows are never deleted, so a file
 //! with no trusted version can still carry a refusal.
 
-use crate::{Result, Tx};
+use crate::{Result, Tx, unknown};
+use forge_core::trust::{DiskState, FactoryFile, TrustSource, Version};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 use std::collections::BTreeMap;
-
-/// What Forge knows about one guarded file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FactoryFile {
-    pub path: String,
-    /// The version in force, if any.
-    pub trusted: Option<Version>,
-    /// How it came to be trusted: `first_load`, `commit` or `you`.
-    pub source: Option<String>,
-    /// The hash of a change you chose not to apply (`deleted` for a
-    /// deletion); it isn't asked about again.
-    pub refused_sha: Option<String>,
-}
-
-/// A trusted version of a file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Version {
-    pub sha256: String,
-    pub content: Vec<u8>,
-}
 
 const COLUMNS: &str = "path, sha256, content, source, refused_sha";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<FactoryFile> {
     let sha256: Option<String> = r.get(1)?;
     let content: Option<Vec<u8>> = r.get(2)?;
+    let source: Option<String> = r.get(3)?;
+    let refused: Option<String> = r.get(4)?;
     Ok(FactoryFile {
         path: r.get(0)?,
         trusted: sha256
             .zip(content)
             .map(|(sha256, content)| Version { sha256, content }),
-        source: r.get(3)?,
-        refused_sha: r.get(4)?,
+        source: source
+            .map(|s| TrustSource::parse(&s).ok_or_else(|| unknown("trust source", &s)))
+            .transpose()?,
+        refused: refused
+            .map(|s| DiskState::parse(&s).ok_or_else(|| unknown("file state", &s)))
+            .transpose()?,
     })
 }
 
@@ -64,46 +51,52 @@ pub fn get(conn: &Connection, path: &str) -> Result<Option<FactoryFile>> {
 
 /// Trust this version of a file from now on; announced as
 /// `factory.trusted`.
-pub fn trust(tx: &mut Tx<'_>, path: &str, version: &Version, source: &str) -> Result<()> {
+pub fn trust(tx: &mut Tx<'_>, path: &str, version: &Version, source: TrustSource) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO factory_files (path, sha256, content, source, changed_at, refused_sha)
          VALUES (?1, ?2, ?3, ?4, ?5, NULL)
          ON CONFLICT(path) DO UPDATE SET sha256 = ?2, content = ?3, source = ?4,
              changed_at = ?5, refused_sha = NULL",
-        params![path, version.sha256, version.content, source, tx.now_ms()],
+        params![
+            path,
+            version.sha256,
+            version.content,
+            source.as_str(),
+            tx.now_ms()
+        ],
     )?;
     tx.event(
         "factory.trusted",
         &format!("file:{path}"),
-        json!({ "path": path, "sha256": version.sha256, "source": source }),
+        json!({ "path": path, "sha256": version.sha256, "source": source.as_str() }),
     )?;
     Ok(())
 }
 
 /// The file is gone and that's accepted: no version of it applies any more.
-pub fn forget(tx: &mut Tx<'_>, path: &str, source: &str) -> Result<()> {
+pub fn forget(tx: &mut Tx<'_>, path: &str, source: TrustSource) -> Result<()> {
     let changed = tx.conn().execute(
         "UPDATE factory_files SET sha256 = NULL, content = NULL, source = ?2,
              changed_at = ?3, refused_sha = NULL
          WHERE path = ?1 AND sha256 IS NOT NULL",
-        params![path, source, tx.now_ms()],
+        params![path, source.as_str(), tx.now_ms()],
     )?;
     if changed > 0 {
         tx.event(
             "factory.trusted",
             &format!("file:{path}"),
-            json!({ "path": path, "deleted": true, "source": source }),
+            json!({ "path": path, "deleted": true, "source": source.as_str() }),
         )?;
     }
     Ok(())
 }
 
-/// You chose not to apply the change with this hash.
-pub fn refuse(tx: &mut Tx<'_>, path: &str, sha256: &str) -> Result<()> {
+/// You chose not to apply the change that left the file in this state.
+pub fn refuse(tx: &mut Tx<'_>, path: &str, state: &DiskState) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO factory_files (path, changed_at, refused_sha) VALUES (?1, ?2, ?3)
          ON CONFLICT(path) DO UPDATE SET refused_sha = ?3",
-        params![path, tx.now_ms(), sha256],
+        params![path, tx.now_ms(), state.as_str()],
     )?;
     Ok(())
 }
@@ -112,12 +105,14 @@ pub fn refuse(tx: &mut Tx<'_>, path: &str, sha256: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testing::store;
+    use forge_core::config::Found;
 
-    fn version(sha256: &str, content: &[u8]) -> Version {
-        Version {
-            sha256: sha256.into(),
-            content: content.to_vec(),
-        }
+    fn version(content: &[u8]) -> Version {
+        Version::new(content.to_vec())
+    }
+
+    fn state(content: &[u8]) -> DiskState {
+        DiskState::of(Some(&Found::Bytes(content.to_vec())))
     }
 
     #[tokio::test]
@@ -126,42 +121,42 @@ mod tests {
         let path = "bots/developer/bot.toml";
         let ((), events) = store
             .write(1, move |tx| {
-                trust(tx, path, &version("aaa", b"old"), "first_load")
+                trust(tx, path, &version(b"old"), TrustSource::FirstLoad)
             })
             .await
             .unwrap();
         assert_eq!(events[0].kind, "factory.trusted");
         store
-            .write(2, move |tx| refuse(tx, path, "bbb"))
+            .write(2, move |tx| refuse(tx, path, &state(b"new")))
             .await
             .unwrap();
         let kept = store.read(move |c| get(c, path)).await.unwrap().unwrap();
-        assert_eq!(kept.trusted, Some(version("aaa", b"old")));
-        assert_eq!(kept.refused_sha.as_deref(), Some("bbb"));
+        assert_eq!(kept.trusted, Some(version(b"old")));
+        assert_eq!(kept.source, Some(TrustSource::FirstLoad));
+        assert_eq!(kept.refused, Some(state(b"new")));
 
         store
-            .write(3, move |tx| trust(tx, path, &version("ccc", b"new"), "you"))
+            .write(3, move |tx| {
+                trust(tx, path, &version(b"newer"), TrustSource::You)
+            })
             .await
             .unwrap();
         let now = store.read(all).await.unwrap();
-        assert_eq!(now[path].trusted, Some(version("ccc", b"new")));
-        assert_eq!(
-            now[path].refused_sha, None,
-            "a new trust clears the refusal"
-        );
+        assert_eq!(now[path].trusted, Some(version(b"newer")));
+        assert_eq!(now[path].refused, None, "a new trust clears the refusal");
 
         let ((), events) = store
-            .write(4, move |tx| forget(tx, path, "commit"))
+            .write(4, move |tx| forget(tx, path, TrustSource::Commit))
             .await
             .unwrap();
         assert_eq!(events.len(), 1);
         let gone = store.read(move |c| get(c, path)).await.unwrap().unwrap();
         assert_eq!(
-            (gone.trusted, gone.source.as_deref()),
-            (None, Some("commit"))
+            (gone.trusted, gone.source),
+            (None, Some(TrustSource::Commit))
         );
         let ((), events) = store
-            .write(5, move |tx| forget(tx, path, "commit"))
+            .write(5, move |tx| forget(tx, path, TrustSource::Commit))
             .await
             .unwrap();
         assert!(events.is_empty(), "nothing to forget");
@@ -172,13 +167,42 @@ mod tests {
         let (_dir, store) = store().await;
         let path = "bots/intruder/bot.toml";
         store
-            .write(1, move |tx| refuse(tx, path, "ddd"))
+            .write(1, move |tx| refuse(tx, path, &DiskState::Deleted))
             .await
             .unwrap();
         let file = store.read(move |c| get(c, path)).await.unwrap().unwrap();
         assert_eq!(
-            (file.trusted, file.refused_sha.as_deref()),
-            (None, Some("ddd"))
+            (file.trusted, file.refused),
+            (None, Some(DiskState::Deleted))
         );
+    }
+
+    #[tokio::test]
+    async fn a_row_that_doesnt_read_is_corrupt_not_empty() {
+        let (_dir, store) = store().await;
+        for (column, value) in [("source", "someone"), ("refused_sha", "abc")] {
+            let path = format!("policies/{column}.toml");
+            let sql = format!(
+                "INSERT INTO factory_files (path, changed_at, {column}) VALUES (?1, 0, ?2)"
+            );
+            store
+                .write(1, move |tx| {
+                    tx.conn().execute(&sql, params![path, value])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .read(all)
+                .await
+                .expect_err(&format!("an unknown {column} is refused"));
+            store
+                .write(2, |tx| {
+                    tx.conn().execute("DELETE FROM factory_files", [])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
     }
 }

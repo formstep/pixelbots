@@ -185,7 +185,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::Trust(t) => W::Trust(forge_proto::TrustAsk {
             path: t.path.clone(),
             change: super::trust_change(t.change),
-            sha256: t.sha256.clone(),
+            sha256: t.sha256.to_string(),
         }),
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
             bot: p.bot.clone(),

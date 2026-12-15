@@ -11,6 +11,7 @@
 //! under `refs/forge/snapshots/`, which bots can't change.
 
 use forge_core::git::{Destructive, RefAtRisk};
+use forge_core::trust::Committed;
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -337,18 +338,6 @@ pub async fn restore(
         }
     }
     Ok(saved)
-}
-
-/// What the last commit holds at a path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Committed {
-    /// No answer: not a repo, no commit yet, git failed, or not a plain
-    /// file there (a link, a folder). Never a match.
-    Unknown,
-    /// The last commit has nothing there.
-    Absent,
-    /// The file's bytes in the last commit, as stored (no filters).
-    Present(Vec<u8>),
 }
 
 /// What HEAD holds at `rel`, a path relative to `dir`, a folder anywhere
