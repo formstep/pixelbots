@@ -56,7 +56,7 @@ impl Printer {
 }
 
 impl<W: Write> Printer<W> {
-    fn to(out: W) -> Self {
+    pub fn to(out: W) -> Self {
         Self {
             out,
             replies: Replies::default(),

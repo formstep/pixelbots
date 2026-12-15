@@ -8,7 +8,7 @@ use anyhow::Context;
 use forge::Client;
 use forge_proto::{Notification, PostParams, PostResult, SubscribeParams, SubscribeResult, method};
 use std::collections::HashSet;
-use std::io;
+use std::io::{self, Write};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How following forged's notifications ended.
@@ -46,7 +46,7 @@ pub async fn say(
 /// Print what the runs `result` started say until each ends or waits for
 /// you, or forged goes away; the last line ends either way.
 async fn replies(
-    printer: &mut Printer,
+    printer: &mut Printer<impl Write>,
     notes: &mut UnboundedReceiver<Notification>,
     result: &PostResult,
 ) -> io::Result<Followed> {
@@ -89,7 +89,7 @@ pub async fn watch(
 /// Print `heading`, then every notification until forged goes away; the
 /// last line ends then.
 async fn everything(
-    printer: &mut Printer,
+    printer: &mut Printer<impl Write>,
     notes: &mut UnboundedReceiver<Notification>,
     heading: &str,
 ) -> io::Result<Followed> {
@@ -114,7 +114,7 @@ fn printed(result: io::Result<Followed>) -> anyhow::Result<Followed> {
     }
 }
 
-fn report_unknown(result: &PostResult, printer: &mut Printer) -> io::Result<()> {
+fn report_unknown(result: &PostResult, printer: &mut Printer<impl Write>) -> io::Result<()> {
     if !result.unknown_mentions.is_empty() {
         printer.note(&format!(
             "forge: no bot called {}",
@@ -167,8 +167,57 @@ fn post(factory: Option<String>, channel: &str, text: &str) -> PostParams {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::EventRecord;
+    use crate::replies::tests::{piece, reply};
+    use forge_proto::{EventRecord, notify};
     use serde_json::json;
+    use tokio::sync::mpsc;
+
+    /// forged sends `notes`, then goes away.
+    fn going_away(notes: Vec<Notification>) -> UnboundedReceiver<Notification> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        for n in notes {
+            tx.send(n).expect("the receiver is here");
+        }
+        rx
+    }
+
+    #[tokio::test]
+    async fn say_and_watch_end_the_last_line_when_forged_goes_away() {
+        let half = || Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Hel"));
+        let posted = PostResult {
+            message: reply("you", None, "@developer hi"),
+            runs: vec![
+                serde_json::from_value(json!({ "number": 1, "id": "run-1",
+                    "bot": "developer", "channel": "all", "status": "running",
+                    "authorization": "you_confirmed", "mode": "interactive",
+                    "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 }))
+                .expect("a run"),
+            ],
+            unknown_mentions: Vec::new(),
+        };
+        let mut out = Vec::new();
+        let followed = replies(
+            &mut Printer::to(&mut out),
+            &mut going_away(vec![half()]),
+            &posted,
+        )
+        .await;
+        assert_eq!(followed.unwrap(), Followed::Gone);
+        assert_eq!(String::from_utf8(out).unwrap(), "developer › Hel\n");
+
+        let mut out = Vec::new();
+        let followed = everything(
+            &mut Printer::to(&mut out),
+            &mut going_away(vec![half()]),
+            "watching acme",
+        )
+        .await;
+        assert_eq!(followed.unwrap(), Followed::Gone);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "watching acme\ndeveloper › Hel\n"
+        );
+    }
 
     fn event(kind: &str, reason: Option<&str>) -> EventRecord {
         EventRecord {
