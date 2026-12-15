@@ -81,5 +81,11 @@ every call is journaled, and anything not allowed waits for you. Claude Code's o
 - A killed parent doesn't end a session that waits on a tool call: `claude` keeps waiting.
 - Killed with `SIGTERM`, its MCP server dies first and the call is recorded as an error
   (`Connection closed`); killed with `SIGKILL`, `--resume` marks it *outcome unknown*.
-- An MCP call held 75 s returned normally; the per-call limit is `MCP_TOOL_TIMEOUT` or the
-  server's `timeout`, at most about 24 days.
+- An MCP call held 75 s returned normally; the per-call limit is `MCP_TOOL_TIMEOUT` in
+  Claude Code's own environment or the server's `timeout`, at most about 24 days. Forge sets
+  the server's `timeout`. A call is moved to the background (and the model goes on without
+  its result) only with `CLAUDE_AUTO_BACKGROUND_TASKS` or while the session's input is open;
+  Forge removes the first and closes the input after its message. A held call of 150 s ran
+  normally with Claude Code 2.1.326.
+- The first event lists Claude Code's own plugins as `path: builtin`; any other plugin could
+  bring hooks, so a session that loads one is stopped.
