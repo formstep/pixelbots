@@ -223,7 +223,9 @@ async fn an_edit_to_channels_toml_outside_forge_is_read_and_checked() {
     );
     assert!(trust_asks(&client).await.is_empty());
 
-    // An edit that doesn't load: Forge adds nothing to it...
+    // An edit that doesn't load: a channel is made only in a factory that
+    // loads as it is now, so the factory can't be used until the file is
+    // fixed, as at any load, and Forge adds nothing to it.
     let broken = format!("{good}\n[[channel]]\nname = \"day\"\nmembers = [\"ghost\"]\n");
     std::fs::write(&path, &broken).expect("write");
     let refused = create(&client, "dusk", &["developer"])
@@ -231,12 +233,12 @@ async fn an_edit_to_channels_toml_outside_forge_is_read_and_checked() {
         .expect_err("not on a broken file");
     assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
     assert!(
-        refused.message.contains("member `ghost` isn't a bot"),
+        refused.message.starts_with("the factory can't be used")
+            && refused.message.contains("member `ghost` isn't a bot"),
         "{}",
         refused.message
     );
     assert_eq!(channels_toml(d.factory_path()), broken, "unchanged");
-    // ...and the next load refuses it whole.
     let _: RpcError = client
         .call::<_, forge_proto::FactorySummary>(
             method::FACTORY_RELOAD,
@@ -248,15 +250,12 @@ async fn an_edit_to_channels_toml_outside_forge_is_read_and_checked() {
             other => panic!("forged went away: {other}"),
         })
         .expect_err("the factory doesn't load");
-    let degraded = create(&client, "dusk", &["developer"])
+
+    // Fixed, it loads again and takes the channel.
+    std::fs::write(&path, &good).expect("write");
+    create(&client, "dusk", &["developer"])
         .await
-        .expect_err("not in a factory that can't be used");
-    assert_eq!(degraded.code, code::CONFLICT);
-    assert!(
-        degraded.message.starts_with("the factory can't be used"),
-        "{}",
-        degraded.message
-    );
+        .expect("made once the file loads");
 }
 
 #[tokio::test(flavor = "multi_thread")]
