@@ -88,7 +88,9 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "list_files",
             "write_file",
             "delete_file",
-            "run_command"
+            "run_command",
+            "create_card",
+            "comment_on_card"
         ]
     );
     assert!(requests[0].messages[0].content.contains("project `app`"));
@@ -179,8 +181,10 @@ async fn refused_calls_are_answered_and_the_run_goes_on() {
     assert!(dir.path().join("src/lib.rs").exists());
 }
 
+/// Without a project there's no folder: only the board tools are offered
+/// (a card goes on the factory's board), and a file tool isn't run.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_project_no_tools_are_offered_or_run() {
+async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
     let d = Daemon::start_with(
         [
             FakeTurn::call("", "list_files", &json!({})),
@@ -194,7 +198,8 @@ async fn without_a_project_no_tools_are_offered_or_run() {
     run_to_end(&client, &mut notes, "@developer look around", "completed").await;
 
     let requests = d.fake.requests();
-    assert!(requests[0].tools.is_empty());
+    let offered: Vec<&str> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(offered, ["create_card", "comment_on_card"]);
     assert_eq!(
         tool_results(&requests[1].messages),
         ["This run has no project folder to work in; link one with `forge project link`."]

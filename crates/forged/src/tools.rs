@@ -1,16 +1,20 @@
-//! The tools a bot can call (spec §7.1, §8): their names, what the model is
-//! told about them, and running them.
+//! The tools a bot can call (spec §7.1, §8, §10.1): their names, what the
+//! model is told about them, and running them.
 //!
-//! The agent loop journals every call as a step and checks file
-//! permissions first; this module parses a call and does the work.
+//! The agent loop journals every call as a step and checks its permission
+//! first; this module parses a call and does the work. The file and command
+//! tools work in the run's project folder; the board tools on its board.
 
+pub mod board;
 pub mod command;
 mod files;
 
+pub use board::{BoardCall, BoardWrite};
 pub use files::{FileChange, FileMemory};
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
+use forge_core::board::BoardAction;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
@@ -25,6 +29,8 @@ pub enum Tool {
     WriteFile,
     DeleteFile,
     RunCommand,
+    CreateCard,
+    CommentOnCard,
 }
 
 /// The permission a call needs.
@@ -34,15 +40,19 @@ pub enum Access {
     Files(FileOp),
     /// The command rules, for each command in the line.
     Command,
+    /// `[permissions.board]` in `bot.toml`.
+    Board(BoardAction),
 }
 
 impl Tool {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
         Self::DeleteFile,
         Self::RunCommand,
+        Self::CreateCard,
+        Self::CommentOnCard,
     ];
 
     pub fn name(self) -> &'static str {
@@ -52,6 +62,8 @@ impl Tool {
             Self::WriteFile => "write_file",
             Self::DeleteFile => "delete_file",
             Self::RunCommand => "run_command",
+            Self::CreateCard => "create_card",
+            Self::CommentOnCard => "comment_on_card",
         }
     }
 
@@ -62,7 +74,14 @@ impl Tool {
     /// Whether a call changes something. A side-effecting call whose outcome
     /// is unknown after a crash is never run again by itself (spec §7.4).
     pub fn side_effect(self) -> bool {
-        matches!(self, Self::WriteFile | Self::DeleteFile | Self::RunCommand)
+        matches!(
+            self,
+            Self::WriteFile
+                | Self::DeleteFile
+                | Self::RunCommand
+                | Self::CreateCard
+                | Self::CommentOnCard
+        )
     }
 
     pub fn access(self) -> Access {
@@ -71,12 +90,16 @@ impl Tool {
             Self::WriteFile => Access::Files(FileOp::Write),
             Self::DeleteFile => Access::Files(FileOp::Delete),
             Self::RunCommand => Access::Command,
+            Self::CreateCard => Access::Board(BoardAction::CreateCard),
+            Self::CommentOnCard => Access::Board(BoardAction::Comment),
         }
     }
 
     /// What the model is told about the tool.
     pub fn spec(self) -> ToolSpec {
         let (description, parameters) = match self {
+            Self::CreateCard => board::spec(BoardAction::CreateCard),
+            Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -158,6 +181,7 @@ impl Tool {
 pub enum Call {
     File(FileCall),
     Command(CommandArgs),
+    Board(BoardCall),
 }
 
 /// A call of one of the file tools.
@@ -276,6 +300,12 @@ impl Call {
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
             Tool::RunCommand => Self::Command(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::CreateCard => Self::Board(BoardCall::CreateCard(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::CommentOnCard => Self::Board(BoardCall::Comment(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
         })
     }
 
@@ -283,14 +313,21 @@ impl Call {
         match self {
             Self::File(f) => f.tool(),
             Self::Command(_) => Tool::RunCommand,
+            Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
+            Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
         }
     }
 
     /// One line for the run's journal, e.g. `write_file src/lib.rs`.
     pub fn summary(&self) -> String {
+        let board;
         let target = match self {
             Self::File(f) => f.path(),
             Self::Command(a) => a.command.as_str(),
+            Self::Board(b) => {
+                board = b.target();
+                board.as_str()
+            }
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
@@ -308,6 +345,9 @@ pub struct Outcome {
     pub change: Option<FileChange>,
     /// Snapshots of what git commands lost, to record.
     pub snapshots: Vec<Snapshot>,
+    /// A board write still to make: it's made with the call's result, in
+    /// one transaction, and what it says replaces `text` and `ok`.
+    pub board: Option<BoardWrite>,
 }
 
 impl Outcome {
@@ -317,6 +357,7 @@ impl Outcome {
             text: text.into(),
             change,
             snapshots: Vec::new(),
+            board: None,
         }
     }
 
@@ -326,6 +367,18 @@ impl Outcome {
             text: text.into(),
             change: None,
             snapshots: Vec::new(),
+            board: None,
+        }
+    }
+
+    /// A board call allowed to go ahead: written with its result.
+    pub fn board(write: BoardWrite) -> Self {
+        Self {
+            ok: false,
+            text: String::new(),
+            change: None,
+            snapshots: Vec::new(),
+            board: Some(write),
         }
     }
 }
@@ -373,6 +426,59 @@ mod tests {
         assert!(Tool::WriteFile.side_effect() && !Tool::ListFiles.side_effect());
         assert!(Tool::RunCommand.side_effect());
         assert_eq!(Tool::RunCommand.access(), Access::Command);
+        assert!(Tool::CreateCard.side_effect() && Tool::CommentOnCard.side_effect());
+        assert_eq!(
+            Tool::CommentOnCard.access(),
+            Access::Board(BoardAction::Comment)
+        );
+    }
+
+    #[test]
+    fn a_board_call_names_what_it_writes_and_nothing_about_who_or_where() {
+        let card = Call::parse(
+            "create_card",
+            r#"{"title":" Flaky test ","priority":"high"}"#,
+        )
+        .expect("a card");
+        assert_eq!(card.summary(), "create_card Flaky test");
+        assert_eq!(
+            Call::parse("comment_on_card", r#"{"card":3,"text":"Fixed"}"#)
+                .expect("a comment")
+                .summary(),
+            "comment_on_card #3"
+        );
+        // A bot writes as itself, in Backlog of its run's board, with
+        // nobody assigned: it can't say otherwise.
+        for (tool, args) in [
+            ("create_card", r#"{"title":"x","column":"ready"}"#),
+            (
+                "create_card",
+                r#"{"title":"x","assignee":{"bot":"developer"}}"#,
+            ),
+            ("create_card", r#"{"title":"x","created_by":"you"}"#),
+            ("create_card", r#"{"title":"x","project":"elsewhere"}"#),
+            ("create_card", r#"{"title":"x","blocked_by":[1]}"#),
+            ("create_card", r#"{"title":"x","priority":"whenever"}"#),
+            ("create_card", r#"{"description":"no title"}"#),
+            (
+                "comment_on_card",
+                r#"{"card":3,"text":"hi","author":"you"}"#,
+            ),
+            (
+                "comment_on_card",
+                r#"{"card":3,"text":"hi","by":{"bot":"qa"}}"#,
+            ),
+            ("comment_on_card", r#"{"card":3,"text":"hi","trust":"you"}"#),
+            ("comment_on_card", r#"{"card":-3,"text":"hi"}"#),
+            ("comment_on_card", r#"{"text":"hi"}"#),
+            ("move_card", r#"{"card":3,"column":"ready"}"#),
+        ] {
+            let refused = Call::parse(tool, args).expect_err(args);
+            assert!(
+                refused.contains("aren't valid") || refused.contains("no tool"),
+                "{tool} {args}: {refused}"
+            );
+        }
     }
 
     #[test]

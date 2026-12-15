@@ -199,6 +199,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         text,
         change: None,
         snapshots: finished.snapshots,
+        board: None,
     }
 }
 

@@ -9,6 +9,8 @@
 //! step (it never started). The next drive runs the last kind, and tells the
 //! session about the second instead of running it again.
 
+mod board;
+
 use super::{RunControl, StopKind, journal};
 use crate::asks::{self, Asking};
 use crate::context;
@@ -20,7 +22,7 @@ use crate::redaction;
 use crate::rpc;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
-use crate::tools::{self, Access, Call, FileCall, FileMemory, Outcome, Tool};
+use crate::tools::{self, Access, BoardCall, Call, FileCall, FileMemory, Outcome, Tool};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
 use forge_core::budget::RunBudget;
@@ -40,6 +42,11 @@ use std::sync::Arc;
 /// What the model is told about a call that was running when Forge stopped.
 pub const UNKNOWN_OUTCOME: &str =
     "Forge stopped while this was running; check the state before retrying.";
+
+/// What the model is told about a file or command call in a run without a
+/// project folder.
+const NO_PROJECT: &str =
+    "This run has no project folder to work in; link one with `forge project link`.";
 
 /// How the loop ended, other than by completing.
 #[derive(Debug)]
@@ -130,6 +137,9 @@ enum Ready {
     File(FileCall),
     /// A command, parsed and checked where it runs.
     Command(Prepared),
+    /// A board call, checked against the run's board; it's checked there
+    /// again as it's written.
+    Board(BoardCall),
 }
 
 /// A run being driven.
@@ -293,17 +303,13 @@ impl Agent {
     /// `never` refuses without asking, even after an answer, and a denial
     /// refuses even if the rules now allow the call.
     async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
-        let Some(ws) = self.workspace.clone() else {
-            return Ok(Gate::Refuse {
-                text: "This run has no project folder to work in; link one with \
-                       `forge project link`."
-                    .into(),
-                decision: None,
-            });
-        };
         let (approval, call, args, edited) = self.answered(key, raw, call).await?;
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
-        let decided = match self.decide(&call, &ws, &rules).await {
+        let decided = match &call {
+            Call::Board(b) => self.decide_board(b, &rules).await?,
+            Call::File(_) | Call::Command(_) => self.decide(&call, &rules).await,
+        };
+        let decided = match decided {
             Ok(d) => d,
             Err(text) => {
                 return Ok(Gate::Refuse {
@@ -420,16 +426,14 @@ impl Agent {
         })
     }
 
-    /// Check a call where it would act (paths, redirects, the stale-write
-    /// check) and decide it by the rules. The error refuses it outright,
-    /// before any ask.
-    async fn decide(
-        &self,
-        call: &Call,
-        ws: &Workspace,
-        rules: &RuleSet,
-    ) -> Result<Decided, String> {
-        let (call, ws, memory) = (call.clone(), ws.clone(), self.memory.clone());
+    /// Check a file or command call where it would act (paths, redirects,
+    /// the stale-write check) and decide it by the rules. The error refuses
+    /// it outright, before any ask.
+    async fn decide(&self, call: &Call, rules: &RuleSet) -> Result<Decided, String> {
+        let Some(ws) = self.workspace.clone() else {
+            return Err(NO_PROJECT.into());
+        };
+        let (call, memory) = (call.clone(), self.memory.clone());
         let rules = rules.clone();
         let checked =
             tokio::task::spawn_blocking(move || decide_call(&call, &ws, &memory, &rules)).await;
@@ -478,14 +482,20 @@ impl Agent {
                     &secrets,
                 ),
             ),
+            Ready::Board(b) => (
+                board::ask_target(b, self.run.project.as_deref()),
+                asks::keepable(Asking::Board(b.action()), rules, &secrets),
+            ),
+        };
+        let reason = match call {
+            Call::Command(a) => a.reason.as_deref(),
+            Call::Board(b) => b.reason(),
+            Call::File(_) => None,
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
             target,
-            reason: match call {
-                Call::Command(a) => a.reason.as_deref().map(|r| shorten(r.trim(), MAX_REASON)),
-                Call::File(_) => None,
-            },
+            reason: reason.map(|r| shorten(r.trim(), MAX_REASON)),
             keep,
         };
         let stored = Ask::Permission(ask.clone());
@@ -543,11 +553,11 @@ impl Agent {
 
     /// Run a call the gate let through.
     async fn execute(&self, go: Go, step: i64) -> Outcome {
-        let Some(ws) = self.workspace.clone() else {
-            return Outcome::refused("This run has no project folder to work in.");
-        };
-        let mut outcome = match go.ready {
-            Ready::Command(prepared) => {
+        let mut outcome = match (go.ready, self.workspace.clone()) {
+            // Written with its result (see `answer`).
+            (Ready::Board(call), _) => return self.board_write(call),
+            (_, None) => return Outcome::refused(NO_PROJECT),
+            (Ready::Command(prepared), Some(ws)) => {
                 let env = match self.bot() {
                     Ok(bot) => self.command_env(bot).await,
                     Err(e) => return Outcome::refused(e.to_string()),
@@ -563,7 +573,7 @@ impl Agent {
                 };
                 tools::command::run(&prepared, cx).await
             }
-            Ready::File(call) => {
+            (Ready::File(call), Some(ws)) => {
                 let memory = self.memory.clone();
                 let secrets = self.secrets().await;
                 match tokio::task::spawn_blocking(move || {
@@ -595,9 +605,10 @@ impl Agent {
         login_env::for_command(&login, &bot.config.permissions.env)
     }
 
-    /// Store a call's result: finish its step, record the file it touched,
-    /// and add the result to the conversation, in one transaction. Every
-    /// tool result reaches the model, the journal and the log through here.
+    /// Store a call's result: make its board write, finish its step, record
+    /// the file it touched, and add the result to the conversation, in one
+    /// transaction. Every tool result reaches the model, the journal and
+    /// the log through here.
     async fn answer(
         &mut self,
         step: Option<Started>,
@@ -607,23 +618,29 @@ impl Agent {
         // Nothing a tool returns reaches the model, the journal or the log
         // before secrets are removed from it (spec §16.2).
         let secrets = self.secrets().await;
-        let result =
-            ChatMessage::tool_result(call.id.clone(), secrets.redact(&outcome.text).into_owned());
         let number = self.run.number;
         let (run_id, subject, project) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
             self.run.project.clone(),
         );
-        let (message, change) = (result.clone(), outcome.change.clone());
+        let (call_id, said, worked) = (call.id.clone(), outcome.text.clone(), outcome.ok);
+        let (change, board) = (outcome.change.clone(), outcome.board.clone());
         let snapshots = outcome.snapshots.clone();
-        let status = if outcome.ok {
-            StepStatus::Finished
-        } else {
-            StepStatus::Failed
-        };
-        self.host
+        let (result, ok) = self
+            .host
             .write(self.daemon.now_ms(), move |tx| {
+                // Written with its result, so once or not at all (§16.4).
+                let (said, ok) = match &board {
+                    Some(write) => tools::board::apply(tx, write, &secrets)?,
+                    None => (said, worked),
+                };
+                let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
+                let status = if ok {
+                    StepStatus::Finished
+                } else {
+                    StepStatus::Failed
+                };
                 if let Some(step) = step {
                     steps::finish(tx, &run_id, step.n, status, Some(&message.content))?;
                     // The log's line for it (spec §10.4), and chat's under
@@ -659,7 +676,8 @@ impl Agent {
                         &snap.to_store(&repo, Some(&run_id), project.as_deref()),
                     )?;
                 }
-                journal::append(tx, &run_id, &message)
+                journal::append(tx, &run_id, &message)?;
+                Ok((message, ok))
             })
             .await?;
         if let Some(c) = &outcome.change {
@@ -667,7 +685,7 @@ impl Agent {
         }
         let text = result.content.clone();
         self.conversation.push(result);
-        Ok((text, outcome.ok))
+        Ok((text, ok))
     }
 
     /// What to remove from text this run shows: secrets forged knows and
@@ -677,18 +695,18 @@ impl Agent {
         redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
     }
 
-    /// The tools offered: none without a workspace, and none the bot may
-    /// never use.
+    /// The tools offered: the file and command tools only with a project
+    /// folder, the board tools always (the factory's board has no folder),
+    /// and none the bot may never use.
     pub(super) async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
-        if self.workspace.is_none() {
-            return Ok(Vec::new());
-        }
+        let in_project = self.workspace.is_some();
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         Ok(Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
-                Access::Files(op) => !rules.never_files(op),
-                Access::Command => true,
+                Access::Files(op) => in_project && !rules.never_files(op),
+                Access::Command => in_project,
+                Access::Board(action) => !rules.never_board(action),
             })
             .map(Tool::spec)
             .collect())
@@ -709,6 +727,8 @@ fn decide_call(
     rules: &RuleSet,
 ) -> Result<Decided, String> {
     match call {
+        // Decided against the board, not on disk.
+        Call::Board(_) => Err("A board call isn't checked on disk.".into()),
         Call::Command(args) => {
             let prepared = tools::command::prepare(args, ws)?;
             let (check, decision) = tools::command::check(&prepared.line, rules);

@@ -10,6 +10,8 @@ mod asks;
 mod backstop;
 #[path = "scenarios/board.rs"]
 mod board;
+#[path = "scenarios/board_tools.rs"]
+mod board_tools;
 #[path = "scenarios/budgets.rs"]
 mod budgets;
 #[path = "scenarios/commands.rs"]

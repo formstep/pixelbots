@@ -3,6 +3,7 @@
 //! asked once; the answer is stored with it, and the run reads it when it
 //! goes on.
 
+use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::board::BoardAction;
 use forge_core::command::CommandLine;
@@ -23,6 +24,9 @@ pub enum Asking<'a> {
     Board(BoardAction),
 }
 
+/// The most of a comment an ask shows, in characters; a longer one is
+/// shown cut, with its length.
+pub const MAX_SHOWN_COMMENT: usize = 2000;
 /// The most of a comment the line saying what is asked shows.
 const MAX_COMMENT_IN_LINE: usize = 120;
 
@@ -94,18 +98,25 @@ fn unknown_git_option(argv: &[String]) -> Option<String> {
     forge_core::git::classify(argv).ok()?.unknown
 }
 
+/// A comment as an ask shows it: whole, or its start and its length.
+pub fn shown_comment(text: &str) -> String {
+    let length = text.chars().count();
+    if length <= MAX_SHOWN_COMMENT {
+        return text.to_string();
+    }
+    let start: String = text.chars().take(MAX_SHOWN_COMMENT).collect();
+    format!("{start}… ({length} characters in all)")
+}
+
 /// What a run asks, in a line: ``developer asks to run `cargo test` ``.
 pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
     match &ask.target {
         AskTarget::Command { line, .. } => format!("{bot} asks to run `{line}`"),
         AskTarget::File { op, path } => format!("{bot} asks to {op} `{path}`"),
-        AskTarget::Card { project, title } => {
-            let board = match project {
-                Some(project) => format!("project `{project}`'s board"),
-                None => "the factory's board".to_string(),
-            };
-            format!("{bot} asks to create the card \"{title}\" on {board}")
-        }
+        AskTarget::Card { project, title } => format!(
+            "{bot} asks to create the card \"{title}\" on {}",
+            board_name(project.as_deref())
+        ),
         AskTarget::Comment { card, text } => {
             let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut said: String = line.chars().take(MAX_COMMENT_IN_LINE).collect();
@@ -278,6 +289,17 @@ mod tests {
             answered("qa", &comment, &deny),
             "You denied the comment on card #7; qa is told nothing ran."
         );
+        let text = "é".repeat(MAX_SHOWN_COMMENT + 5);
+        let shown = shown_comment(&text);
+        assert!(
+            shown.ends_with(&format!("… ({} characters in all)", MAX_SHOWN_COMMENT + 5)),
+            "{shown}"
+        );
+        assert_eq!(
+            shown.chars().filter(|c| *c == 'é').count(),
+            MAX_SHOWN_COMMENT
+        );
+        assert_eq!(shown_comment("short"), "short");
     }
 
     #[test]
