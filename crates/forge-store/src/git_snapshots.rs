@@ -3,7 +3,7 @@
 //! as `git.snapshot`, each restore as `git.restored`.
 
 use crate::{Result, StoreError, Tx, unknown};
-use forge_core::git::SnapshotKind;
+use forge_core::git::{Saved, SnapshotKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
@@ -18,8 +18,8 @@ pub struct GitSnapshot {
     pub branch: Option<String>,
     pub kind: SnapshotKind,
     pub command: String,
-    /// Other refs it saved: `[ref, sha]` pairs.
-    pub saved: Vec<(String, String)>,
+    /// The refs and stash entries it saved.
+    pub saved: Vec<Saved>,
     pub run_id: Option<String>,
     pub project: Option<String>,
     pub restored_at: Option<i64>,
@@ -36,7 +36,7 @@ pub struct NewGitSnapshot<'a> {
     pub branch: Option<&'a str>,
     pub kind: SnapshotKind,
     pub command: &'a str,
-    pub saved: &'a [(String, String)],
+    pub saved: &'a [Saved],
     pub run_id: Option<&'a str>,
     pub project: Option<&'a str>,
 }
@@ -142,7 +142,11 @@ mod tests {
     #[tokio::test]
     async fn snapshots_are_kept_announced_and_marked_restored() {
         let (_dir, store) = store().await;
-        let saved = vec![("refs/heads/topic".to_string(), "abc".to_string())];
+        let saved = vec![Saved::Ref {
+            name: "refs/heads/topic".into(),
+            commit: "abc".into(),
+        }];
+        let kept = saved.clone();
         let (id, events) = store
             .write(5, move |tx| {
                 record(
@@ -165,7 +169,7 @@ mod tests {
             .unwrap();
         assert_eq!(events.last().unwrap().kind, "git.snapshot");
         let snap = store.read(move |c| get(c, id)).await.unwrap().unwrap();
-        assert_eq!(snap.saved, [("refs/heads/topic".into(), "abc".into())]);
+        assert_eq!(snap.saved, kept);
         assert_eq!(snap.restored_at, None);
         let ((), events) = store
             .write(9, move |tx| restored(tx, id, id))
@@ -178,6 +182,42 @@ mod tests {
             .write(9, |tx| restored(tx, 99, 1))
             .await
             .expect_err("no such snapshot");
+    }
+
+    /// Before saved entries were typed, each was a pair, a stash entry told
+    /// by its name.
+    #[tokio::test]
+    async fn a_row_written_before_saved_entries_were_typed_reads() {
+        let (_dir, store) = store().await;
+        let old = r#"[["refs/tags/v1","a1"],["stash@{0}","b2"],["refs/stash@{1}","c3"]]"#;
+        store
+            .write(1, move |tx| {
+                tx.conn().execute(
+                    "INSERT INTO git_snapshots
+                         (git_ref, repo, commit_sha, kind, command, saved_refs, created_at)
+                     VALUES ('refs/forge/snapshots/x', '/r', 'c', 'drop_stash', 'git x', ?1, 0)",
+                    [old],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let snap = store.read(|c| recent(c, 10)).await.unwrap();
+        let stash = |stash, commit: &str| Saved::Stash {
+            stash,
+            commit: commit.into(),
+        };
+        assert_eq!(
+            snap[0].saved,
+            [
+                Saved::Ref {
+                    name: "refs/tags/v1".into(),
+                    commit: "a1".into()
+                },
+                stash(0, "b2"),
+                stash(1, "c3"),
+            ]
+        );
     }
 
     #[tokio::test]

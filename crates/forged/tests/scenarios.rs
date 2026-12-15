@@ -34,6 +34,8 @@ mod redaction;
 mod ref_names;
 #[path = "scenarios/refs.rs"]
 mod refs;
+#[path = "scenarios/restore.rs"]
+mod restore;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
 #[path = "scenarios/shell.rs"]

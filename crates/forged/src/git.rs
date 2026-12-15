@@ -19,8 +19,11 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+mod refs;
+mod restore;
 mod snapshot;
-pub use snapshot::{Snapshot, restore, snapshot};
+pub use restore::check_restore;
+pub use snapshot::{Snapshot, snapshot};
 
 /// Where snapshots live in a repo.
 pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
@@ -242,17 +245,73 @@ async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Stri
 
 /// Run one of Forge's own git commands; its stdout as is, or why it failed.
 async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Vec<u8>, String> {
+    let mut cmd = command(cwd, env, args);
+    cmd.stdin(Stdio::null());
+    let out = timeout(GIT_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
+        .map_err(|e| format!("git can't be started: {e}"))?;
+    finished(args, out)
+}
+
+/// Run one of Forge's own git commands with `input` on its stdin; its
+/// stdout, or why it failed.
+async fn git_input(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    input: &str,
+) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt;
+    let mut cmd = command(cwd, env, args);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let run = async {
+        let mut child = cmd.spawn()?;
+        let stdin = child.stdin.take();
+        let input = input.as_bytes().to_vec();
+        // Written while the output is read: either can fill its pipe.
+        let writing = tokio::spawn(async move {
+            if let Some(mut stdin) = stdin {
+                let _ = stdin.write_all(&input).await;
+            }
+        });
+        let out = child.wait_with_output().await;
+        let _ = writing.await;
+        out
+    };
+    let out = timeout(GIT_TIMEOUT, run)
+        .await
+        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
+        .map_err(|e| format!("git can't be started: {e}"))?;
+    let out = finished(args, out)?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// One line for each item, `suffix` after it: a git command's stdin.
+fn lines<'a>(items: impl IntoIterator<Item = &'a str>, suffix: &str) -> String {
+    let mut text = String::new();
+    for item in items {
+        text.push_str(item);
+        text.push_str(suffix);
+        text.push('\n');
+    }
+    text
+}
+
+fn command(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     cmd.args(args)
         .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
         .kill_on_drop(true);
-    let out = timeout(GIT_TIMEOUT, cmd.output())
-        .await
-        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
-        .map_err(|e| format!("git can't be started: {e}"))?;
+    cmd
+}
+
+/// What a finished git command wrote to stdout, or why it failed.
+fn finished(args: &[&str], out: std::process::Output) -> Result<Vec<u8>, String> {
     if out.status.success() {
         Ok(out.stdout)
     } else {

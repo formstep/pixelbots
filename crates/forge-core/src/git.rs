@@ -12,6 +12,7 @@ mod fetch;
 mod options;
 mod refname;
 mod refusals;
+mod saved;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
@@ -21,6 +22,7 @@ use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
     refused_command,
 };
+pub use saved::Saved;
 
 str_enum!(
     /// What a git command needs permission for (`git = { read, write, push }`).

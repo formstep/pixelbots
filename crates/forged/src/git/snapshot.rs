@@ -1,10 +1,10 @@
 //! Snapshots (spec §8.6): a commit of the whole worktree, untracked files
 //! included, whose parents are `HEAD` and any ref the command could lose,
-//! saved under `refs/forge/snapshots/` before a destructive git command;
-//! and restoring one.
+//! saved under `refs/forge/snapshots/` before a destructive git command
+//! ([`super::restore`] puts one back).
 
 use super::{SNAPSHOT_REFS, git};
-use forge_core::git::{RefAtRisk, RefName, SnapshotKind};
+use forge_core::git::{RefAtRisk, RefName, Saved, SnapshotKind};
 use forge_store::git_snapshots::{GitSnapshot, NewGitSnapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,9 @@ pub struct Snapshot {
     pub kind: SnapshotKind,
     /// The command it was saved before, as Forge shows it.
     pub command: String,
-    /// Other refs the command could lose, with what they pointed at.
-    pub saved: Vec<(String, String)>,
+    /// Other refs and the stash entries the command could lose, with the
+    /// commits they led to.
+    pub saved: Vec<Saved>,
 }
 
 impl Snapshot {
@@ -90,8 +91,12 @@ pub async fn snapshot(
     let tree = tree?;
     let saved = at_risk(&repo, env, refs, branch.as_deref()).await?;
     let mut commit_tree: Vec<String> = vec!["commit-tree".into(), tree];
-    for parent in head.iter().chain(saved.iter().map(|(_, sha)| sha)) {
-        commit_tree.extend(["-p".into(), parent.clone()]);
+    for parent in head
+        .iter()
+        .map(String::as_str)
+        .chain(saved.iter().map(Saved::commit))
+    {
+        commit_tree.extend(["-p".into(), parent.to_string()]);
     }
     commit_tree.extend(["-m".into(), format!("Forge snapshot before `{command}`")]);
     let mut env = env.to_vec();
@@ -151,22 +156,26 @@ async fn at_risk(
     env: &[(String, String)],
     refs: &[RefAtRisk],
     branch: Option<&str>,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Vec<Saved>, String> {
     if refs.is_empty() {
         return Ok(Vec::new());
     }
     let listed = list_refs(repo, env).await?;
-    let mut saved: Vec<(String, String)> = Vec::new();
+    let mut saved: Vec<Saved> = Vec::new();
     let mut peel = Vec::new();
     let mut keep = |matches: &dyn Fn(&str) -> bool, peel: &mut Vec<String>| {
         for (name, commit) in listed.iter().filter(|(name, _)| matches(name)) {
             match commit {
-                Some(commit) => saved.push((name.clone(), commit.clone())),
+                Some(commit) => saved.push(Saved::Ref {
+                    name: name.clone(),
+                    commit: commit.clone(),
+                }),
                 None => peel.push(name.clone()),
             }
         }
     };
     let mut stashes = false;
+    let mut dropped = Vec::new();
     for r in refs {
         match r {
             RefAtRisk::Branch(b) => {
@@ -181,7 +190,7 @@ async fn at_risk(
             }
             RefAtRisk::Ref(name) => keep(&|listed| name.is(listed), &mut peel),
             RefAtRisk::RefsUnder(prefix) => keep(&|listed| prefix.starts(listed), &mut peel),
-            RefAtRisk::StashEntry(entry) => peel.push(entry.clone()),
+            RefAtRisk::StashEntry(entry) => dropped.push(entry.clone()),
             RefAtRisk::AllStashes => stashes = true,
         }
     }
@@ -197,17 +206,29 @@ async fn at_risk(
             entries
                 .into_iter()
                 .enumerate()
-                .map(|(i, sha)| (format!("stash@{{{i}}}"), sha)),
+                .map(|(stash, commit)| Saved::Stash { stash, commit }),
         );
     }
     for name in peel {
         let commit = format!("{name}^{{commit}}");
-        if let Ok(sha) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await {
-            saved.push((name, sha));
+        if let Ok(commit) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await {
+            saved.push(Saved::Ref { name, commit });
+        }
+    }
+    // `stash@{1}`, or `refs/stash@{1}` as a command may name it.
+    for entry in dropped {
+        let stash = entry
+            .rsplit_once("@{")
+            .and_then(|(_, n)| n.strip_suffix('}')?.parse().ok());
+        let commit = format!("{entry}^{{commit}}");
+        if let Some(stash) = stash
+            && let Ok(commit) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await
+        {
+            saved.push(Saved::Stash { stash, commit });
         }
     }
     let mut seen = std::collections::HashSet::new();
-    saved.retain(|(name, _)| seen.insert(name.clone()));
+    saved.retain(|s| seen.insert(s.name()));
     Ok(saved)
 }
 
@@ -233,68 +254,6 @@ async fn list_refs(
             Some(((*fields.first()?).to_string(), commit))
         })
         .collect())
-}
-
-/// Put a repo back as `snap` saved it: the branch and its commit, the
-/// files (as unstaged changes), and the refs it kept: each local ref back
-/// at its commit, whether it was deleted or moved since (a tag that moved
-/// comes back as a lightweight one), and the stash entries. What was
-/// there is saved first as `before`, the refs this moves too, so a
-/// restore can be undone as well. Files made since the snapshot are left
-/// alone.
-pub async fn restore(
-    snap: &Snapshot,
-    before: &str,
-    env: &[(String, String)],
-) -> Result<Snapshot, String> {
-    let repo = &snap.repo;
-    let moved: Vec<RefAtRisk> = snap
-        .saved
-        .iter()
-        .filter(|(name, _)| puts_back(name))
-        .map(|(name, _)| RefAtRisk::Ref(name.as_str().into()))
-        .chain(snap.branch.iter().map(|b| RefAtRisk::Branch(b.clone())))
-        .collect();
-    let kind = SnapshotKind::Restore;
-    let saved = snapshot(repo, "git restore", kind, &moved, before, env).await?;
-    match (&snap.branch, &snap.head) {
-        (Some(branch), Some(head)) => {
-            git(repo, env, &["checkout", "-q", "-f", "-B", branch, head]).await?;
-        }
-        (None, Some(head)) => {
-            git(repo, env, &["checkout", "-q", "-f", "--detach", head]).await?;
-        }
-        _ => {}
-    }
-    git(repo, env, &["checkout", "-q", &snap.commit, "--", "."]).await?;
-    if snap.head.is_some() {
-        git(repo, env, &["reset", "-q"]).await?;
-    }
-    for (name, sha) in &snap.saved {
-        if puts_back(name) {
-            let commit = format!("{name}^{{commit}}");
-            let now = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await;
-            if now.as_ref() != Ok(sha) {
-                // The ref itself, even if it's now a symbolic one.
-                git(repo, env, &["update-ref", "--no-deref", name, sha]).await?;
-            }
-        } else if name.starts_with("stash@") {
-            let message = format!("restored by Forge from {}", snap.git_ref);
-            git(repo, env, &["stash", "store", "-m", &message, sha]).await?;
-        }
-    }
-    Ok(saved)
-}
-
-/// Whether a restore puts a ref it saved back where it was: a local ref,
-/// not a remote-tracking one (the remote has moved on), not the stash
-/// (its entries are put back one by one), and never Forge's own.
-fn puts_back(name: &str) -> bool {
-    let name = RefName::from(name);
-    name.starts_with("refs/")
-        && !name.starts_with("refs/remotes/")
-        && !name.starts_with("refs/forge/")
-        && !name.is("refs/stash")
 }
 
 #[cfg(test)]
@@ -332,7 +291,7 @@ mod tests {
                 let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env)
                     .await
                     .unwrap();
-                snap.saved.into_iter().map(|(r, _)| r).collect::<Vec<_>>()
+                snap.saved.iter().map(Saved::name).collect::<Vec<_>>()
             }
         };
         assert_eq!(
@@ -379,7 +338,14 @@ mod tests {
         let kind = SnapshotKind::Before(cmd.destructive.unwrap());
         let name = format!("s{}", SAVED.fetch_add(1, Ordering::Relaxed));
         let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, env).await?;
-        Ok(snap.saved)
+        Ok(pairs(&snap.saved))
+    }
+
+    fn pairs(saved: &[Saved]) -> Vec<(String, String)> {
+        saved
+            .iter()
+            .map(|s| (s.name(), s.commit().to_string()))
+            .collect()
     }
 
     fn rev(dir: &Path, name: &str) -> String {
@@ -466,23 +432,6 @@ mod tests {
         assert_eq!(saved(dir, &env, "git reset --hard").await.unwrap(), []);
     }
 
-    #[test]
-    fn a_restore_puts_back_local_refs_only() {
-        for name in ["refs/heads/x", "refs/tags/v1", "refs/notes/commits"] {
-            assert!(puts_back(name), "{name}");
-        }
-        for name in [
-            "refs/remotes/origin/main",
-            "refs/stash",
-            "refs/Stash",
-            "refs/forge/snapshots/1",
-            "refs/Forge/snapshots/1",
-            "stash@{0}",
-        ] {
-            assert!(!puts_back(name), "{name}");
-        }
-    }
-
     #[tokio::test]
     async fn a_snapshot_keeps_every_tag_a_fetch_could_move() {
         let repo = tempfile::tempdir().unwrap();
@@ -514,7 +463,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(
-                snap.saved,
+                pairs(&snap.saved),
                 [
                     ("refs/tags/v1".to_string(), v1.clone()),
                     ("refs/tags/v2".to_string(), v2.clone()),

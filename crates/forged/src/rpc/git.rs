@@ -82,20 +82,30 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
     let repo = Path::new(&snap.repo);
     let env = git::safe_env(repo, &base, forge_core::permissions::Hooks::Off).await;
     let name = format!("restore-{}-{}", snap.id, daemon.now_ms());
-    let before = git::restore(&Snapshot::from_store(&snap), &name, &env)
-        .await
-        .map_err(|e| {
-            Failure::new(
-                code::CONFLICT,
-                format!("the snapshot can't be restored: {e}"),
-            )
-        })?;
-
+    let cant = |e: String| {
+        Failure::new(
+            code::CONFLICT,
+            format!("the snapshot can't be restored: {e}"),
+        )
+    };
+    let snapshot = Snapshot::from_store(&snap);
+    let restore = git::check_restore(&snapshot, &env).await.map_err(cant)?;
+    let before = restore.save_before(&name, &env).await.map_err(cant)?;
+    // Recorded before the restore goes on: if it fails halfway, what was
+    // there can still be put back.
     let (project, repo_text) = (snap.project.clone(), snap.repo.clone());
+    let before_id = host
+        .write(daemon.now_ms(), move |tx| {
+            git_snapshots::record(tx, &before.to_store(&repo_text, None, project.as_deref()))
+        })
+        .await?;
+    restore.apply(&env).await.map_err(|e| {
+        cant(format!(
+            "{e}; what was there before is saved as snapshot {before_id}"
+        ))
+    })?;
     let (restored, saved) = host
         .write(daemon.now_ms(), move |tx| {
-            let before_id =
-                git_snapshots::record(tx, &before.to_store(&repo_text, None, project.as_deref()))?;
             git_snapshots::restored(tx, id, before_id)?;
             let c = tx.conn();
             let restored = git_snapshots::get(c, id)?;
