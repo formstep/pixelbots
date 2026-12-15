@@ -846,6 +846,12 @@ mod tests {
                 pair("remote.my.fork.tagopt", "--tags"),
             ])
         );
+        // One git can't read hides what it says: the fetch is refused.
+        let config = dir.join(".git/config");
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text.replacen(']', "", 1)).unwrap();
+        let failed = fetch_config(dir, &env).await.unwrap_err();
+        assert!(failed.contains("bad config"), "{failed}");
     }
 
     #[test]
