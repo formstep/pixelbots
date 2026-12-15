@@ -20,6 +20,7 @@ use crate::workspace::Workspace;
 use agent::{Agent, End};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
+use forge_core::chat::Visibility;
 use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
@@ -391,11 +392,11 @@ async fn conversation(
         .read(move |c| run_messages::list(c, &run_id))
         .await?;
     if stored.is_empty() {
-        let channel = run.channel.clone();
+        let (channel, trigger) = (run.channel.clone(), run.trigger_message.clone());
+        let member = factory.is_member(&run.bot, &run.channel);
         let history = host
             .store
-            // Your shell output stays out until you share it (spec §6.5).
-            .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
+            .read(move |c| seen_by(c, &channel, member, trigger.as_deref()))
             .await?;
         let seed = context::seed(factory, bot, &history, run.project.as_deref());
         let (run_id, saved) = (run.id.clone(), seed.clone());
@@ -414,6 +415,28 @@ async fn conversation(
     })
     .await?;
     stored.iter().map(journal::to_chat).collect()
+}
+
+/// What a run's bot reads of its channel as it starts (spec §6.2): a bot
+/// in the channel, its recent messages; one asked there without being in
+/// it, only the message that asked it. Your shell output stays out until
+/// you share it (spec §6.5).
+fn seen_by(
+    conn: &forge_store::Connection,
+    channel: &str,
+    member: bool,
+    trigger: Option<&str>,
+) -> Result<Vec<messages::Message>, StoreError> {
+    if member {
+        return messages::for_bots(conn, channel, context::HISTORY_LIMIT);
+    }
+    let Some(id) = trigger else {
+        return Ok(Vec::new());
+    };
+    Ok(messages::get(conn, id)?
+        .filter(|m| m.channel == channel && m.visibility == Visibility::All)
+        .into_iter()
+        .collect())
 }
 
 /// A run's place among those running at once: in all of forged, and in

@@ -240,6 +240,8 @@ The sidebar lists channels, then bots (with avatar and one-line status). `#all` 
 
 Every message has a visibility: **everyone** (bots in the channel may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
+A bot is in a channel when `channels.toml` lists it as a member (a channel that lists none has every bot; a bot chat has only its bot). A bot asked in a channel it isn't in reads only the message that asked it.
+
 ### 6.3 Setup routines
 
 When a bot is added, it runs its setup skill once. Bots set up one after another so you are asked one question at a time, and you can postpone any of them (`/setup <bot>` later).

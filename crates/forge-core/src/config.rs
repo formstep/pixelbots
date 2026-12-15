@@ -5,11 +5,13 @@
 //! can show them all at once. This module doesn't watch files or write them;
 //! the daemon decides when to reload.
 
+mod channels;
 mod duration;
 mod guarded;
 mod load;
 mod schema;
 
+pub use channels::{Added, NewChannelError, add_channel};
 pub use duration::parse_duration;
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
 pub use load::{Verified, load_factory, load_factory_with};
@@ -90,6 +92,17 @@ impl Factory {
 
     pub fn channel(&self, name: &str) -> Option<&ChannelToml> {
         self.channels.iter().find(|c| c.name.as_str() == name)
+    }
+
+    /// Whether `bot` is in `channel`, and so reads its messages (spec §6.2):
+    /// a channel that lists no members has every bot, a bot's chat only its
+    /// bot, and a channel the factory doesn't have none.
+    pub fn is_member(&self, bot: &str, channel: &str) -> bool {
+        if let Some(owner) = bot_of_chat(channel) {
+            return owner == bot;
+        }
+        self.channel(channel)
+            .is_some_and(|c| c.members.is_empty() || c.members.iter().any(|m| m.as_str() == bot))
     }
 
     /// The bot that answers a message without an @mention in `channel`:
@@ -192,5 +205,45 @@ pub struct Issue {
 impl fmt::Display for Issue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.file, self.message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bots_are_in_the_channels_that_list_them_or_list_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |rel: &str, text: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "forge.toml",
+            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+        );
+        for bot in ["ops", "qa"] {
+            write(
+                &format!("bots/{bot}/bot.toml"),
+                &format!("[bot]\nid = \"{bot}\"\nname = \"{bot}\"\n"),
+            );
+            write(&format!("bots/{bot}/system.md"), "x");
+        }
+        write(
+            "channels.toml",
+            "[[channel]]\nname = \"incidents\"\nmembers = [\"ops\"]\ndefault_bot = \"ops\"\n",
+        );
+        let f = load_factory(dir.path()).unwrap();
+        assert!(f.is_member("ops", "all") && f.is_member("qa", "all"));
+        assert!(f.is_member("ops", "incidents"));
+        assert!(!f.is_member("qa", "incidents"));
+        assert!(f.is_member("qa", "@qa"));
+        assert!(
+            !f.is_member("ops", "@qa"),
+            "a bot's chat is its bot's alone"
+        );
+        assert!(!f.is_member("ops", "retro"), "a channel there isn't");
     }
 }

@@ -363,6 +363,17 @@ pub fn login_env(home: &Path) -> BTreeMap<String, String> {
     ])
 }
 
+/// What the model was sent from the chat, in the last request.
+pub fn chat_seen(d: &Daemon) -> String {
+    let last = d.fake.requests().pop().expect("a request");
+    last.messages
+        .into_iter()
+        .filter(|m| m.role == Role::User)
+        .map(|m| m.content)
+        .collect::<Vec<_>>()
+        .join("\n---\n")
+}
+
 /// Load the factory again, as after an edit outside Forge.
 pub async fn reload(client: &Client) -> forge_proto::FactorySummary {
     client

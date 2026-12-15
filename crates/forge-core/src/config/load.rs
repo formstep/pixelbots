@@ -433,6 +433,22 @@ fn read_system_prompt(
     })
 }
 
+/// The channels a `channels.toml` text holds, checked as loading checks
+/// them against `bots` (`#all` included); every problem otherwise.
+pub(super) fn read_channels(
+    text: &str,
+    bots: &BTreeMap<Slug, Bot>,
+) -> Result<Vec<ChannelToml>, Vec<Issue>> {
+    let mut issues = Issues::default();
+    let file: ChannelsToml = parse("channels.toml", text, &mut issues).unwrap_or_default();
+    let channels = check_channels(file, bots, &mut issues);
+    if issues.0.is_empty() {
+        Ok(channels)
+    } else {
+        Err(issues.0)
+    }
+}
+
 fn check_channels(
     file: ChannelsToml,
     bots: &BTreeMap<Slug, Bot>,

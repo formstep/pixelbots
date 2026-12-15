@@ -14,6 +14,8 @@ mod board;
 mod board_tools;
 #[path = "scenarios/budgets.rs"]
 mod budgets;
+#[path = "scenarios/channels.rs"]
+mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
 #[path = "scenarios/git.rs"]

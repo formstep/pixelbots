@@ -2,9 +2,9 @@
 //! bot's chat the bot sees it and reacts; anywhere else it's hidden from
 //! bots until you share it. Secrets are removed from it first (spec §16.2).
 
-use crate::harness::{Daemon, event, events, post};
+use crate::harness::{Daemon, chat_seen, event, events, post};
 use forge::Client;
-use forge_llm::{FakeTurn, Role};
+use forge_llm::FakeTurn;
 use forge_proto::{
     MessageInfo, MessageShareParams, PostResult, RpcError, ShellRecordParams, code, method,
 };
@@ -52,17 +52,6 @@ fn rpc(e: forge::ClientError) -> RpcError {
         forge::ClientError::Rpc(rpc) => rpc,
         other => panic!("forged went away: {other}"),
     }
-}
-
-/// What the model was sent from the chat, in the last request.
-fn chat_seen(d: &Daemon) -> String {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::User)
-        .map(|m| m.content)
-        .collect::<Vec<_>>()
-        .join("\n---\n")
 }
 
 #[tokio::test(flavor = "multi_thread")]
