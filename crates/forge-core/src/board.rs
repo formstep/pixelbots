@@ -4,9 +4,14 @@
 //! A card in Ready starts its bot. Only you put a card there (§9.3), so a
 //! bot can never start work for another bot: [`check_change`] is that rule,
 //! [`arrives`] and [`finishes`] say which changes may start a card, and
-//! [`starts`] says whether a card in Ready starts.
+//! [`starts`] says whether a card in Ready starts. Only you write what is
+//! trusted as yours ([`check_comment`]).
+//!
+//! What a card says fits the same limits whoever writes it, you or a bot:
+//! [`title`], [`check_text`], [`labels`] and [`comment`].
 
 use crate::Slug;
+use crate::chat::Trust;
 
 str_enum!(
     /// A board's columns, left to right.
@@ -104,6 +109,87 @@ impl Who {
     }
 }
 
+/// The longest title, in characters.
+pub const MAX_TITLE: usize = 200;
+/// The longest description or comment, in characters.
+pub const MAX_TEXT: usize = 100_000;
+/// The most labels a card has.
+pub const MAX_LABELS: usize = 20;
+/// The longest label, in characters.
+pub const MAX_LABEL: usize = 40;
+
+/// Why what a card would say doesn't fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unfit {
+    #[error("a card needs a title")]
+    NoTitle,
+    #[error("a title is one line of at most {MAX_TITLE} characters")]
+    Title,
+    /// What is too long: `the description`, `the comment`.
+    #[error("{0} is too long")]
+    TooLong(&'static str),
+    #[error("a label is a word or two of at most {MAX_LABEL} characters")]
+    Label,
+    #[error("a card has at most {MAX_LABELS} labels")]
+    Labels,
+    #[error("the comment is empty")]
+    EmptyComment,
+}
+
+/// A title as kept: trimmed, one line, not empty, at most [`MAX_TITLE`]
+/// characters.
+pub fn title(text: &str) -> Result<String, Unfit> {
+    let title = text.trim();
+    if title.is_empty() {
+        return Err(Unfit::NoTitle);
+    }
+    if title.chars().count() > MAX_TITLE || title.contains('\n') {
+        return Err(Unfit::Title);
+    }
+    Ok(title.to_string())
+}
+
+/// Whether a text (`what` it is: `the description`) fits in
+/// [`MAX_TEXT`] characters.
+pub fn check_text(what: &'static str, text: &str) -> Result<(), Unfit> {
+    if text.chars().count() > MAX_TEXT {
+        return Err(Unfit::TooLong(what));
+    }
+    Ok(())
+}
+
+/// Labels as kept: each trimmed, a few words without control characters,
+/// each once, at most [`MAX_LABELS`].
+pub fn labels(labels: Vec<String>) -> Result<Vec<String>, Unfit> {
+    let mut kept: Vec<String> = Vec::with_capacity(labels.len());
+    for label in labels {
+        let label = label.trim().to_string();
+        let fits = !label.is_empty()
+            && label.chars().count() <= MAX_LABEL
+            && !label.chars().any(char::is_control);
+        if !fits {
+            return Err(Unfit::Label);
+        }
+        if !kept.contains(&label) {
+            kept.push(label);
+        }
+    }
+    if kept.len() > MAX_LABELS {
+        return Err(Unfit::Labels);
+    }
+    Ok(kept)
+}
+
+/// A comment as kept: trimmed, not empty, at most [`MAX_TEXT`] characters.
+pub fn comment(text: &str) -> Result<String, Unfit> {
+    let body = text.trim();
+    if body.is_empty() {
+        return Err(Unfit::EmptyComment);
+    }
+    check_text("the comment", body)?;
+    Ok(body.to_string())
+}
+
 /// What a change to a card touches, as far as the Ready rule cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -124,6 +210,8 @@ pub enum Refusal {
     OnlyYouStartCards,
     #[error("only you change what a card in Ready is about: it starts its bot as it is")]
     OnlyYouChangeReadyCards,
+    #[error("only you write what is trusted as yours")]
+    OnlyYouWriteAsYou,
 }
 
 /// Whether `by` may make `change` (spec §9.3).
@@ -145,6 +233,16 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
             defines_work: true,
         } => Err(Refusal::OnlyYouChangeReadyCards),
         Change::Create(_) | Change::Move { .. } | Change::Edit { .. } => Ok(()),
+    }
+}
+
+/// Whether `author` may write a comment trusted as `trust` (spec §16.1):
+/// only you write what is trusted as yours, so a bot's comment never
+/// passes for yours.
+pub fn check_comment(author: &Who, trust: Trust) -> Result<(), Refusal> {
+    match (author, trust) {
+        (Who::Bot(_) | Who::Forge, Trust::You) => Err(Refusal::OnlyYouWriteAsYou),
+        _ => Ok(()),
     }
 }
 
@@ -220,6 +318,51 @@ mod tests {
         ] {
             assert_eq!(parse_due(not), None, "{not}");
         }
+    }
+
+    #[test]
+    fn what_a_card_says_fits_its_limits() {
+        assert_eq!(title("  Export CSV \t").as_deref(), Ok("Export CSV"));
+        assert_eq!(title(" "), Err(Unfit::NoTitle));
+        assert_eq!(title("two\nlines"), Err(Unfit::Title));
+        assert_eq!(
+            title(&"é".repeat(MAX_TITLE)).map(|t| t.len()),
+            Ok(MAX_TITLE * 2)
+        );
+        assert_eq!(title(&"t".repeat(MAX_TITLE + 1)), Err(Unfit::Title));
+        assert_eq!(check_text("the description", &"x".repeat(MAX_TEXT)), Ok(()));
+        assert_eq!(
+            check_text("the description", &"x".repeat(MAX_TEXT + 1)),
+            Err(Unfit::TooLong("the description"))
+        );
+        assert_eq!(
+            labels(vec![" api ".into(), "api".into(), "ui".into()]),
+            Ok(vec!["api".into(), "ui".into()])
+        );
+        for bad in ["", "  ", "a\u{7}b", &"l".repeat(MAX_LABEL + 1)] {
+            assert_eq!(labels(vec![bad.into()]), Err(Unfit::Label), "{bad:?}");
+        }
+        let many = (0..=MAX_LABELS).map(|n| n.to_string()).collect();
+        assert_eq!(labels(many), Err(Unfit::Labels));
+        assert_eq!(comment("  Fixed.\n").as_deref(), Ok("Fixed."));
+        assert_eq!(comment(" \n "), Err(Unfit::EmptyComment));
+        assert_eq!(
+            comment(&"c".repeat(MAX_TEXT + 1)),
+            Err(Unfit::TooLong("the comment"))
+        );
+    }
+
+    #[test]
+    fn only_you_write_what_is_trusted_as_yours() {
+        assert_eq!(check_comment(&Who::You, Trust::You), Ok(()));
+        for by in [bot("qa"), Who::Forge] {
+            assert_eq!(
+                check_comment(&by, Trust::You),
+                Err(Refusal::OnlyYouWriteAsYou),
+                "{by:?}"
+            );
+        }
+        assert_eq!(check_comment(&bot("qa"), Trust::Bot), Ok(()));
     }
 
     #[test]

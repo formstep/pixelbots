@@ -1,10 +1,12 @@
 //! `board.show`, `board.list` and `card.*`: the board (spec §10.1).
 //!
 //! Everything that comes through here is yours: the client is you, so every
-//! change is made as you and every comment is trusted as yours. Bots change
-//! cards through their own tools, as themselves. The store applies the rule
-//! that only you put a card in Ready; each change starts, in its own
-//! transaction, the cards it brings into Ready ([`crate::board`]).
+//! change is made as you and every comment is trusted as yours. Bots make
+//! cards and comment through their own tools, as themselves
+//! (`tools::board`), within the same limits ([`board::title`] and the
+//! rest). The store applies the rule that only you put a card in Ready;
+//! each change starts, in its own transaction, the cards it brings into
+//! Ready ([`crate::board`]).
 
 use super::{Failure, admitting, host, run_status};
 use crate::board::{self as starting, Starter};
@@ -24,12 +26,6 @@ use forge_store::{Connection, StoreError, Tx, events, runs};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The longest title, in characters.
-const MAX_TITLE: usize = 200;
-/// The longest description or comment, in characters.
-const MAX_TEXT: usize = 100_000;
-const MAX_LABELS: usize = 20;
-const MAX_LABEL: usize = 40;
 const MAX_BLOCKERS: usize = 50;
 /// The longest search, in characters: a search reads every card on the
 /// store's one thread, so it's kept to what a person types.
@@ -252,11 +248,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
 pub async fn comment(daemon: &Daemon, p: CardCommentParams) -> Result<CommentInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let body = p.text.trim().to_string();
-    if body.is_empty() {
-        return Err(Failure::new(code::INVALID_PARAMS, "the comment is empty"));
-    }
-    text("the comment", &body)?;
+    let body = board::comment(&p.text).map_err(unfit)?;
     let n = number(p.number);
     let comment = host
         .write(daemon.now_ms(), move |tx| {
@@ -351,46 +343,21 @@ fn missing(number: u64) -> Failure {
     Failure::new(code::NOT_FOUND, format!("there's no card #{number}"))
 }
 
-fn title(title: &str) -> Result<String, Failure> {
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(invalid("a card needs a title"));
-    }
-    if title.chars().count() > MAX_TITLE || title.contains('\n') {
-        return Err(invalid(format!(
-            "a title is one line of at most {MAX_TITLE} characters"
-        )));
-    }
-    Ok(title.to_string())
+/// What a card would say doesn't fit: the request is refused.
+fn unfit(why: board::Unfit) -> Failure {
+    invalid(why.to_string())
 }
 
-fn text(what: &str, text: &str) -> Result<(), Failure> {
-    if text.chars().count() > MAX_TEXT {
-        return Err(invalid(format!("{what} is too long")));
-    }
-    Ok(())
+fn title(title: &str) -> Result<String, Failure> {
+    board::title(title).map_err(unfit)
+}
+
+fn text(what: &'static str, text: &str) -> Result<(), Failure> {
+    board::check_text(what, text).map_err(unfit)
 }
 
 fn labels(labels: Vec<String>) -> Result<Vec<String>, Failure> {
-    let mut kept: Vec<String> = Vec::with_capacity(labels.len());
-    for label in labels {
-        let label = label.trim().to_string();
-        let fits = !label.is_empty()
-            && label.chars().count() <= MAX_LABEL
-            && !label.chars().any(char::is_control);
-        if !fits {
-            return Err(invalid(format!(
-                "a label is a word or two of at most {MAX_LABEL} characters"
-            )));
-        }
-        if !kept.contains(&label) {
-            kept.push(label);
-        }
-    }
-    if kept.len() > MAX_LABELS {
-        return Err(invalid(format!("a card has at most {MAX_LABELS} labels")));
-    }
-    Ok(kept)
+    board::labels(labels).map_err(unfit)
 }
 
 /// You, or a bot of this factory; never forged.

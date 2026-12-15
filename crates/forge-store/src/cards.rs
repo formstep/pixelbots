@@ -371,6 +371,7 @@ pub fn comment(
     body: &str,
     trust: Trust,
 ) -> Result<Comment> {
+    board::check_comment(author, trust).map_err(|why| StoreError::Conflict(why.to_string()))?;
     found(tx.conn(), number)?;
     let now = tx.now_ms();
     tx.conn().execute(
@@ -823,5 +824,12 @@ mod tests {
             .write(3, |tx| comment(tx, 99, &Who::You, "x", Trust::You))
             .await;
         assert!(matches!(missing, Err(StoreError::NotFound(_))));
+        // A bot's comment never passes for yours.
+        let posing = store
+            .write(4, move |tx| {
+                comment(tx, n, &bot("qa"), "Ship it.", Trust::You)
+            })
+            .await;
+        assert!(matches!(posing, Err(StoreError::Conflict(_))), "{posing:?}");
     }
 }
