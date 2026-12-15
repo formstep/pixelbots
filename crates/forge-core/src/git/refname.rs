@@ -5,11 +5,10 @@
 /// A Mac's disk ignores case, while git compares names byte for byte: the
 /// loose ref git writes for `refs/TAGS/v1` is the file `refs/tags/v1`,
 /// which hides a packed `refs/tags/v1`. So two names are the same ref
-/// when they match in any ASCII case, and every comparison goes through
-/// [`RefName::is`] or [`RefName::starts`]. The disk also takes some other
-/// letters for ASCII ones (`ſ` for `s`, `ﬆ` for `st`), which no comparison
-/// here follows: a bot can't write or delete a ref whose name isn't ASCII
-/// (see [`RefName::is_ascii`]).
+/// when they match in any ASCII case ([`RefName::is`], [`RefName::starts`]).
+/// The disk also takes some other letters for ASCII ones (`ſ` for `s`,
+/// `ﬆ` for `st`), which no comparison here follows: a bot can't write or
+/// delete a ref whose name isn't ASCII ([`RefName::is_ascii`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefName(String);
 

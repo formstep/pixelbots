@@ -1,9 +1,9 @@
 //! The forms of git commands Forge refuses whatever the rules say, besides
 //! the options its table refuses.
 
-use super::GitRefusal;
 use super::args::Args;
 use super::fetch::{destination, given, writes_local_refs};
+use super::{GitRefusal, RefName};
 
 /// The commands refused by what they are, not by an option: the filter,
 /// merge and diff tools and `submodule foreach` and `bisect run` run other
@@ -98,10 +98,10 @@ pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
 /// `refs/stash` there and `refſ/forge/` is `refs/forge/`: no name Forge
 /// compares could tell (see [`super::RefName`]).
 pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
-    let names: Vec<String> = match sub {
+    let names: Vec<RefName> = match sub {
         "fetch" | "pull" => given(args)
             .iter()
-            .filter_map(|spec| destination(spec).map(String::from))
+            .filter_map(|spec| destination(spec).map(RefName::from))
             .collect(),
         "update-ref" => args.words.iter().take(1).map(|w| (*w).into()).collect(),
         "symbolic-ref" => args.words.iter().map(|w| (*w).into()).collect(),
@@ -113,7 +113,7 @@ pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
             .filter(|o| {
                 matches!(o.spec.short, Some('b' | 'B' | 'c' | 'C')) || o.spec.long == "orphan"
             })
-            .filter_map(|o| o.value.map(String::from))
+            .filter_map(|o| o.value.map(RefName::from))
             .collect(),
         // The first word is the remote, unless `--repo` names it.
         "push" => {
@@ -126,7 +126,10 @@ pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
         }
         _ => return None,
     };
-    names.into_iter().find(|name| !name.is_ascii())
+    names
+        .into_iter()
+        .find(|name| !name.is_ascii())
+        .map(|name| name.to_string())
 }
 
 /// The forms that lose what a snapshot can't bring back, beyond the

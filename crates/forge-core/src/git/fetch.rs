@@ -41,7 +41,7 @@ impl Fetch {
             };
             let shown = || (self.shown.clone(), format!("{key} = {value}"));
             match setting {
-                "fetch" if destination(value).is_some_and(|dst| !dst.is_ascii()) => {
+                "fetch" if destination(value).is_some_and(|dst| !RefName::from(dst).is_ascii()) => {
                     let (command, set) = shown();
                     return Err(GitRefusal::ConfigRefNotAscii(command, set));
                 }
