@@ -18,6 +18,7 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     let screens = ["chat", "board", "files", "git", "runs"];
     let current = match app.screen {
         Screen::Chat => 0,
+        Screen::Board => 1,
         Screen::Runs => 4,
     };
     let mut spans = vec![

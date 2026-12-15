@@ -3,6 +3,7 @@
 //! The footer shows exactly the keys handled here, from [`hints`].
 
 pub(crate) mod asks;
+mod board;
 mod runs;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, RunsTab, Screen};
@@ -41,6 +42,7 @@ impl App {
         match (self.screen, self.focus) {
             (Screen::Chat, Focus::Typing) => self.typing(key),
             (Screen::Chat, Focus::Browsing) => self.browsing(key),
+            (Screen::Board, _) => self.board_key(key),
             (Screen::Runs, _) => self.runs_key(key),
         }
     }
@@ -135,10 +137,14 @@ impl App {
         Vec::new()
     }
 
-    /// `g` then a letter: c chat, r runs.
+    /// `g` then a letter: c chat, b board, r runs.
     fn go(&mut self, code: KeyCode) -> Vec<Effect> {
         match code {
             KeyCode::Char('c') => self.screen = Screen::Chat,
+            KeyCode::Char('b') => {
+                self.screen = Screen::Board;
+                return super::app::board(self.board.visit());
+            }
             KeyCode::Char('r') => {
                 self.screen = Screen::Runs;
                 return vec![Effect::Request(Request::LoadRuns)];
@@ -235,6 +241,13 @@ impl App {
     fn stop_run(&mut self) -> Vec<Effect> {
         let run = match self.screen {
             Screen::Runs => self.runs.get(self.run_cursor),
+            Screen::Board => {
+                let live = self.board.live_run();
+                return live
+                    .map(|n| Effect::Request(Request::Cancel(n)))
+                    .into_iter()
+                    .collect();
+            }
             Screen::Chat => self
                 .runs
                 .iter()
@@ -342,9 +355,11 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("!", "shell"),
             ("s", "share"),
             ("r", "resume"),
+            ("g b", "board"),
             ("g r", "runs"),
             ("q", "quit"),
         ],
+        (Screen::Board, _, _) => return board::hints(app),
         (Screen::Runs, _, _) if app.runs_tab == RunsTab::Log => {
             if app.log.typing.is_some() {
                 &[("⏎", "search"), ("esc", "cancel")]

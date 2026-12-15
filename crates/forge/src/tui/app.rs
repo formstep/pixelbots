@@ -3,6 +3,7 @@
 //! That keeps every behavior testable without a screen or a daemon.
 
 use super::activity::Activity;
+use super::board::{Board, BoardCall, BoardMsg};
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
 use forge::text::clean;
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Chat,
+    Board,
     Runs,
 }
 
@@ -103,6 +105,7 @@ pub enum Request {
     Share(String),
     /// Load the newest page of the log for a search.
     LoadLog(String),
+    Board(BoardCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -146,6 +149,7 @@ pub enum Msg {
         id: u64,
         reply: Result<(), String>,
     },
+    Board(BoardMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -249,6 +253,8 @@ pub struct App {
     pub answering: HashSet<u64>,
     /// The card last drawn, and when it first was.
     pub shown: Option<(u64, Instant)>,
+    /// The Board screen.
+    pub board: Board,
 }
 
 impl Default for App {
@@ -280,6 +286,7 @@ impl Default for App {
             edited: None,
             answering: HashSet::new(),
             shown: None,
+            board: Board::default(),
         }
     }
 }
@@ -287,27 +294,17 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Connected { daemon, factory } => {
-                self.connection = Connection::Connected { daemon, factory };
-                // Replies cut off by a restart end with the run's events;
-                // the asks are loaded again, unanswered ones with cards.
-                self.streams.clear();
-                self.answering.clear();
-                vec![
-                    Effect::Request(Request::LoadChannels),
-                    Effect::Request(Request::LoadBots),
-                    Effect::Request(Request::LoadRuns),
-                    Effect::Request(Request::LoadAsks),
-                    Effect::Request(Request::LoadHistory(self.current.clone())),
-                    Effect::Request(Request::LoadProject),
-                    Effect::Request(Request::LoadActivity),
-                ]
-            }
+            Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
-            Msg::Event(e) => self.event(e),
+            Msg::Event(e) => {
+                let mut effects = board(self.board.heard(&e));
+                effects.extend(self.event(e));
+                effects
+            }
+            Msg::Board(m) => board(self.board.take(m)),
             Msg::Delta(d) => {
                 self.delta(d);
                 Vec::new()
@@ -386,6 +383,26 @@ impl App {
                 Vec::new()
             }
         }
+    }
+
+    /// forged answered: load everything that shows.
+    fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
+        self.connection = Connection::Connected { daemon, factory };
+        // Replies cut off by a restart end with the run's events; the asks
+        // are loaded again, unanswered ones with cards.
+        self.streams.clear();
+        self.answering.clear();
+        let mut effects = vec![
+            Effect::Request(Request::LoadChannels),
+            Effect::Request(Request::LoadBots),
+            Effect::Request(Request::LoadRuns),
+            Effect::Request(Request::LoadAsks),
+            Effect::Request(Request::LoadHistory(self.current.clone())),
+            Effect::Request(Request::LoadProject),
+            Effect::Request(Request::LoadActivity),
+        ];
+        effects.extend(board(self.board.reconnected()));
+        effects
     }
 
     /// The screen was drawn at `at`: a card first shown now starts settling.
@@ -660,6 +677,14 @@ impl App {
             .filter(|(edited, _)| *edited == id)
             .map(|(_, command)| command.as_str())
     }
+}
+
+/// The board's calls, as effects.
+pub fn board(calls: Vec<BoardCall>) -> Vec<Effect> {
+    calls
+        .into_iter()
+        .map(|c| Effect::Request(Request::Board(c)))
+        .collect()
 }
 
 fn entry(m: MessageInfo) -> Entry {

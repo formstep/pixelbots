@@ -3,6 +3,8 @@
 //! and each part every screen shares has its own module.
 
 mod ask;
+mod board;
+mod card;
 mod chat;
 mod chrome;
 mod log;
@@ -40,6 +42,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     chrome::footer(frame, app, t, over, footer);
     match app.screen {
         Screen::Chat => chat::chat(frame, app, t, body),
+        Screen::Board => board::board(frame, app, t, body),
         Screen::Runs => runs::runs(frame, app, t, body),
     }
 }
@@ -61,13 +64,13 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
-    fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
+    pub(super) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|f| draw_in(f, app, t)).unwrap();
         terminal.backend().buffer().clone()
     }
 
-    fn screen(app: &App, width: u16, height: u16) -> String {
+    pub(super) fn screen(app: &App, width: u16, height: u16) -> String {
         buffer(app, &Theme::color(), width, height)
             .content()
             .chunks(usize::from(width))
@@ -113,7 +116,7 @@ mod tests {
         }
     }
 
-    fn app() -> App {
+    pub(super) fn app() -> App {
         let mut app = App::default();
         app.update(Msg::Connected {
             daemon: "0.1.0".into(),
@@ -267,7 +270,8 @@ mod tests {
         let mut runs = app();
         runs.screen = Screen::Runs;
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
-        for app in [&chat, &runs] {
+        let board = board::tests::on_board();
+        for app in [&chat, &runs, &board] {
             let colored = buffer(app, &Theme::color(), 120, 32);
             assert!(
                 colored.content().iter().all(|c| c.bg != Color::Reset),

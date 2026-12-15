@@ -1,0 +1,539 @@
+//! The keys of the Board screen (spec §10.1, §17.3, mockup `Board`):
+//! moving between columns and cards, a card open with its comments and
+//! activity, and the prompts that add, edit, assign and comment. While a
+//! prompt is open, letters are text.
+
+use super::Hint;
+use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::board::{Board, BoardCall, COLUMNS, Form, Prompt};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+impl App {
+    pub(super) fn board_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if self.board.prompt.is_some() {
+            return self.prompt_key(key);
+        }
+        let shared = self.card_key_on_board(key.code);
+        if let Some(effects) = shared {
+            return effects;
+        }
+        if self.board.open.is_some() {
+            match key.code {
+                KeyCode::Esc => {
+                    self.board.open = None;
+                    self.board.detail = None;
+                }
+                KeyCode::Char('j') | KeyCode::Down => self.board.scroll += 1,
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.board.scroll = self.board.scroll.saturating_sub(1);
+                }
+                _ => {}
+            }
+            return Vec::new();
+        }
+        match key.code {
+            KeyCode::Esc => self.screen = Screen::Chat,
+            KeyCode::Char('h') | KeyCode::Left => self.board.step_column(-1),
+            KeyCode::Char('l') | KeyCode::Right => self.board.step_column(1),
+            KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
+            KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
+            KeyCode::Enter => {
+                if let Some(n) = self.board.current().map(|c| c.number) {
+                    self.board.open = Some(n);
+                    self.board.detail = None;
+                    self.board.scroll = 0;
+                    return board(BoardCall::Open(n));
+                }
+            }
+            KeyCode::Char('a') => {
+                self.board.prompt = Some(Prompt::New {
+                    column: self.board.current_column(),
+                    title: String::new(),
+                });
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// The keys that act on a card, on the board and in an open card
+    /// alike; `None` if the key isn't one of them.
+    fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
+        let card = self.board.current().cloned();
+        let effects = match code {
+            KeyCode::Char('q') => vec![Effect::Quit],
+            KeyCode::Char('g') => {
+                self.pending_g = true;
+                Vec::new()
+            }
+            KeyCode::Char('!') => self.shell_here(),
+            KeyCode::Char('o') => self.open_run(),
+            // Only these: a move into Ready starts a bot, so no key that's
+            // pressed in passing moves a card.
+            KeyCode::Char('<') => self.move_card(-1),
+            KeyCode::Char('>') => self.move_card(1),
+            KeyCode::Char('e') => {
+                if let Some(c) = &card {
+                    self.board.prompt = Some(Prompt::Edit(Box::new(Form::of(c))));
+                }
+                Vec::new()
+            }
+            KeyCode::Char('c') => {
+                if let Some(c) = &card {
+                    self.board.prompt = Some(Prompt::Comment {
+                        number: c.number,
+                        text: String::new(),
+                    });
+                }
+                Vec::new()
+            }
+            KeyCode::Char('@') => {
+                if let Some(c) = &card {
+                    let bots: Vec<String> = self.bots.iter().map(|b| b.id.clone()).collect();
+                    self.board.prompt = Some(Prompt::Assign {
+                        number: c.number,
+                        version: c.version,
+                        choices: Board::choices(&bots),
+                        at: 0,
+                    });
+                }
+                Vec::new()
+            }
+            _ => return None,
+        };
+        Some(effects)
+    }
+
+    /// Move the selected card one column left (`-1`) or right (`1`); the
+    /// keys go with it.
+    fn move_card(&mut self, by: isize) -> Vec<Effect> {
+        let Some(card) = self.board.current() else {
+            return Vec::new();
+        };
+        let from = crate::tui::board::index(card.column);
+        let to = from.saturating_add_signed(by).min(COLUMNS.len() - 1);
+        if to == from {
+            return Vec::new();
+        }
+        let call = BoardCall::Move {
+            number: card.number,
+            version: card.version,
+            column: COLUMNS[to],
+        };
+        self.board.selected = Some(card.number);
+        self.board.column = to;
+        board(call)
+    }
+
+    /// `o`: the Runs screen, on the run the card started.
+    fn open_run(&mut self) -> Vec<Effect> {
+        let Some(n) = self.board.run_of() else {
+            self.board.notice = Some(crate::tui::board::Notice {
+                text: "this card hasn't started a run".into(),
+                refused: true,
+            });
+            return Vec::new();
+        };
+        self.screen = Screen::Runs;
+        self.runs_tab = crate::tui::app::RunsTab::Runs;
+        if let Some(at) = self.runs.iter().position(|r| r.number == n) {
+            self.run_cursor = at;
+            return self.load_detail();
+        }
+        vec![Effect::Request(Request::LoadRuns)]
+    }
+
+    fn prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let Some(prompt) = &mut self.board.prompt else {
+            return Vec::new();
+        };
+        if key.code == KeyCode::Esc {
+            self.board.prompt = None;
+            self.board.sending = false;
+            return Vec::new();
+        }
+        if let Prompt::Assign { choices, at, .. } = prompt {
+            match key.code {
+                KeyCode::Char('j') | KeyCode::Down => {
+                    *at = (*at + 1).min(choices.len().saturating_sub(1));
+                }
+                KeyCode::Char('k') | KeyCode::Up => *at = at.saturating_sub(1),
+                KeyCode::Char(d @ '1'..='9') => {
+                    let picked = d.to_digit(10).map_or(0, |d| d as usize - 1);
+                    if picked < choices.len() {
+                        *at = picked;
+                        return self.submit_prompt();
+                    }
+                }
+                KeyCode::Enter => return self.submit_prompt(),
+                _ => {}
+            }
+            return Vec::new();
+        }
+        match (key.code, prompt) {
+            (KeyCode::Enter, _) => return self.submit_prompt(),
+            (KeyCode::Tab, Prompt::Edit(form)) => form.next(1),
+            (KeyCode::BackTab, Prompt::Edit(form)) => form.next(-1),
+            (KeyCode::Backspace, Prompt::Edit(form)) => form.pop(),
+            (KeyCode::Char('u'), Prompt::Edit(form)) if ctrl => form.clear(),
+            (KeyCode::Char(c), Prompt::Edit(form)) if !ctrl => form.push(c),
+            (code, Prompt::New { title: text, .. } | Prompt::Comment { text, .. }) => match code {
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Char('u') if ctrl => text.clear(),
+                KeyCode::Char(c) if !ctrl => text.push(c),
+                _ => {}
+            },
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// ⏎ in a prompt: send it, and keep it until forged answers.
+    fn submit_prompt(&mut self) -> Vec<Effect> {
+        let call = match &self.board.prompt {
+            Some(Prompt::New { column, title }) if !title.trim().is_empty() => BoardCall::Create {
+                column: *column,
+                title: title.trim().to_string(),
+            },
+            Some(Prompt::Comment { number, text }) if !text.trim().is_empty() => {
+                BoardCall::Comment {
+                    number: *number,
+                    text: text.trim().to_string(),
+                }
+            }
+            Some(Prompt::Edit(form)) => match form.change() {
+                Ok(Some(edit)) => BoardCall::Edit(edit),
+                Ok(None) => {
+                    self.board.prompt = None;
+                    return Vec::new();
+                }
+                Err(why) => {
+                    self.board.notice = Some(crate::tui::board::Notice {
+                        text: why,
+                        refused: true,
+                    });
+                    return Vec::new();
+                }
+            },
+            Some(Prompt::Assign {
+                number,
+                version,
+                choices,
+                at,
+            }) => match choices.get(*at) {
+                Some(choice) => BoardCall::Edit(Board::assign(*number, *version, choice)),
+                None => return Vec::new(),
+            },
+            _ => return Vec::new(),
+        };
+        self.board.sending = true;
+        board(call)
+    }
+}
+
+fn board(call: BoardCall) -> Vec<Effect> {
+    vec![Effect::Request(Request::Board(call))]
+}
+
+/// The keys valid on the board right now.
+pub fn hints(app: &App) -> Vec<Hint> {
+    let pairs: &[(&'static str, &'static str)] = match &app.board.prompt {
+        Some(Prompt::New { .. }) => &[("⏎", "add card"), ("esc", "cancel"), ("^u", "clear")],
+        Some(Prompt::Comment { .. }) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
+        Some(Prompt::Edit(_)) => &[
+            ("⏎", "save"),
+            ("tab", "next field"),
+            ("⇧tab", "previous"),
+            ("esc", "cancel"),
+        ],
+        Some(Prompt::Assign { .. }) => &[
+            ("1–9", "pick"),
+            ("j/k", "move"),
+            ("⏎", "assign"),
+            ("esc", "cancel"),
+        ],
+        None if app.board.open.is_some() => &[
+            ("c", "comment"),
+            ("e", "edit"),
+            ("@", "assign"),
+            ("</>", "move"),
+            ("o", "open run"),
+            ("j/k", "scroll"),
+            ("esc", "board"),
+        ],
+        None => &[
+            ("←/→", "column"),
+            ("↑/↓", "card"),
+            ("⏎", "open"),
+            ("</>", "move"),
+            ("a", "add card"),
+            ("e", "edit"),
+            ("@", "assign"),
+            ("c", "comment"),
+            ("o", "open run"),
+            ("esc", "chat"),
+            ("q", "quit"),
+        ],
+    };
+    pairs
+        .iter()
+        .map(|(k, l)| ((*k).into(), (*l).into()))
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::tui::app::{Msg, RunsTab};
+    use crate::tui::board::tests::{board as cards, card, running};
+    use crate::tui::board::{BoardMsg, Choice};
+    use crate::tui::keys::tests::{ctrl, hint_line, press, run, type_text, with_bots};
+    use forge_proto::{Actor, CardColumn, RunStatus, Set};
+
+    /// The app on the board, loaded with the canvas's cards.
+    pub(crate) fn on_board() -> App {
+        let mut app = with_bots();
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "gb");
+        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        app
+    }
+
+    fn call(effects: &[Effect]) -> Option<&BoardCall> {
+        match effects {
+            [Effect::Request(Request::Board(call))] => Some(call),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn g_b_goes_to_the_board_and_loads_it() {
+        let mut app = with_bots();
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('g'));
+        let loads = press(&mut app, KeyCode::Char('b'));
+        assert_eq!(app.screen, Screen::Board);
+        assert_eq!(call(&loads), Some(&BoardCall::Load));
+        assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · </> move"));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.screen, Screen::Chat);
+    }
+
+    #[test]
+    fn arrows_and_hjkl_move_between_columns_and_cards() {
+        let mut app = on_board();
+        let at = |app: &App| app.board.current().map(|c| c.number);
+        assert_eq!(at(&app), Some(64));
+        press(&mut app, KeyCode::Down);
+        assert_eq!(at(&app), Some(65));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(at(&app), Some(63));
+        press(&mut app, KeyCode::Right);
+        assert_eq!(at(&app), Some(61));
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Char('h'));
+        assert_eq!(at(&app), Some(64));
+    }
+
+    #[test]
+    fn a_move_names_the_version_seen_and_the_keys_go_with_the_card() {
+        let mut app = on_board();
+        assert_eq!(
+            press(&mut app, KeyCode::Char('<')),
+            [],
+            "nothing left of backlog"
+        );
+        let moved = press(&mut app, KeyCode::Char('>'));
+        assert_eq!(
+            call(&moved),
+            Some(&BoardCall::Move {
+                number: 64,
+                version: 1,
+                column: CardColumn::Ready
+            })
+        );
+        assert_eq!(app.board.current_column(), CardColumn::Ready);
+        // forged refused: the keys go back to where the card is.
+        app.update(Msg::Board(BoardMsg::Changed(Err(
+            "changed since you opened it".into(),
+        ))));
+        assert_eq!(app.board.current_column(), CardColumn::Backlog);
+        assert_eq!(app.board.current().map(|c| c.number), Some(64));
+        assert!(app.board.notice.as_ref().is_some_and(|n| n.refused));
+        app.board.column = 4;
+        app.board.selected = Some(58);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('>')),
+            [],
+            "nothing right of done"
+        );
+        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab moves nothing");
+        assert!(call(&press(&mut app, KeyCode::Char('<'))).is_some());
+    }
+
+    #[test]
+    fn letters_are_text_while_writing_a_card() {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Char('l'));
+        press(&mut app, KeyCode::Char('a'));
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [],
+            "an empty title isn't sent"
+        );
+        type_text(&mut app, "quick go");
+        assert_eq!(app.screen, Screen::Board, "q and g typed, not acted on");
+        let sent = press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            call(&sent),
+            Some(&BoardCall::Create {
+                column: CardColumn::Ready,
+                title: "quick go".into()
+            })
+        );
+        assert!(
+            app.board.prompt.is_some() && app.board.sending,
+            "kept until forged answers"
+        );
+        let made = card(66, CardColumn::Ready, "quick go");
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(made)))));
+        assert_eq!(app.board.prompt, None);
+        assert_eq!(app.board.current().map(|c| c.number), Some(66));
+        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.board.prompt.clone(), app.screen),
+            (None, Screen::Board)
+        );
+    }
+
+    #[test]
+    fn assigning_picks_a_bot_by_its_number() {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Char('@'));
+        let Some(Prompt::Assign { choices, .. }) = &app.board.prompt else {
+            panic!("no assign prompt");
+        };
+        assert_eq!(
+            choices,
+            &[
+                Choice::Bot("product-owner".into()),
+                Choice::Bot("developer".into()),
+                Choice::You,
+                Choice::Nobody
+            ]
+        );
+        assert_eq!(press(&mut app, KeyCode::Char('9')), [], "no ninth choice");
+        let sent = press(&mut app, KeyCode::Char('2'));
+        let Some(BoardCall::Edit(edit)) = call(&sent) else {
+            panic!("no edit: {sent:?}");
+        };
+        assert_eq!(
+            (edit.number, edit.assignee.clone()),
+            (64, Some(Set::To(Actor::Bot("developer".into()))))
+        );
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('@'));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        let Some(BoardCall::Edit(edit)) = call(&press(&mut app, KeyCode::Enter)).cloned() else {
+            panic!("no edit");
+        };
+        assert_eq!(edit.assignee, Some(Set::Clear), "the last is nobody");
+    }
+
+    #[test]
+    fn the_edit_form_sends_what_changed() {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Char('e'));
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [],
+            "nothing changed, nothing sent"
+        );
+        assert_eq!(app.board.prompt, None);
+        press(&mut app, KeyCode::Char('e'));
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, "Keys rotate monthly.");
+        press(&mut app, KeyCode::BackTab);
+        ctrl(&mut app, 'u');
+        type_text(&mut app, "Rotate keys");
+        let Some(BoardCall::Edit(edit)) = call(&press(&mut app, KeyCode::Enter)).cloned() else {
+            panic!("no edit");
+        };
+        assert_eq!(
+            (
+                edit.title.as_deref(),
+                edit.description.as_deref(),
+                edit.priority
+            ),
+            (Some("Rotate keys"), Some("Keys rotate monthly."), None)
+        );
+    }
+
+    #[test]
+    fn enter_opens_a_card_where_c_comments_and_esc_goes_back() {
+        let mut app = on_board();
+        assert_eq!(
+            call(&press(&mut app, KeyCode::Enter)),
+            Some(&BoardCall::Open(64))
+        );
+        assert!(hint_line(&app).starts_with("c comment"));
+        press(&mut app, KeyCode::Char('c'));
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [],
+            "an empty comment isn't sent"
+        );
+        type_text(&mut app, "esc? no: q");
+        assert_eq!(
+            call(&press(&mut app, KeyCode::Enter)),
+            Some(&BoardCall::Comment {
+                number: 64,
+                text: "esc? no: q".into()
+            })
+        );
+        app.update(Msg::Board(BoardMsg::Commented(Ok(64))));
+        assert_eq!(app.board.prompt, None);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.board.open, app.screen), (None, Screen::Board));
+    }
+
+    #[test]
+    fn o_opens_the_cards_run_and_ctrl_c_stops_it() {
+        let mut app = on_board();
+        app.update(Msg::Runs(vec![
+            run(151, "all", RunStatus::Completed),
+            run(152, "@developer", RunStatus::Running),
+        ]));
+        press(&mut app, KeyCode::Char('o'));
+        assert_eq!(app.screen, Screen::Board, "#64 has no run");
+        assert!(app.board.notice.as_ref().is_some_and(|n| n.refused));
+        press(&mut app, KeyCode::Char('l'));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(152))]);
+        let opened = press(&mut app, KeyCode::Char('o'));
+        assert_eq!(
+            (app.screen, app.runs_tab, app.run_cursor),
+            (Screen::Runs, RunsTab::Runs, 1)
+        );
+        assert_eq!(opened, [Effect::Request(Request::LoadRun(152))]);
+
+        // A run that ended isn't stopped.
+        app.screen = Screen::Board;
+        let mut ended = cards();
+        ended.cards[3] = running(
+            card(61, CardColumn::InProgress, "Export"),
+            152,
+            RunStatus::Completed,
+        );
+        app.update(Msg::Board(BoardMsg::Loaded(ended)));
+        assert_eq!(ctrl(&mut app, 'c'), []);
+    }
+}

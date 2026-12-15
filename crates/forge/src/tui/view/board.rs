@@ -1,0 +1,764 @@
+//! The Board screen (spec §10.1, mockup `Board`): the board's name and the
+//! last thing a change said, the five columns side by side with each card
+//! on two lines, and under them the selected card in short, or the prompt
+//! you are writing. An open card is drawn by `card`.
+
+use super::Theme;
+use super::chrome::hrule;
+use super::rows::{Row, paint};
+use super::sidebar::short_avatar;
+use super::text::{tail, tail_cut};
+use crate::tui::app::{App, Connection};
+use crate::tui::board::{Board, COLUMNS, Choice, Field, Prompt};
+use forge::cards::{State, column as column_name, state};
+use forge::text::clean;
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use unicode_width::UnicodeWidthStr;
+
+/// Blank columns left and right of the screen's text.
+const MARGIN: u16 = 2;
+/// The labels' column in the selected card's rows and the edit form.
+const LABEL: usize = 12;
+/// The height from which the selected card shows under the columns.
+const STRIP: u16 = 18;
+/// The width from which all five columns show side by side.
+const ALL_FIVE: u16 = 120;
+
+pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let b = &app.board;
+    let pad = u16::from(area.height >= super::ROOMY);
+    let bottom = match &b.prompt {
+        Some(prompt) => prompt_height(prompt) + pad,
+        None if area.height >= STRIP && b.open.is_none() => 5 + pad,
+        None => 0,
+    };
+    let [_, title, _, body, under] = Layout::vertical([
+        Constraint::Length(pad),
+        Constraint::Length(1),
+        Constraint::Length(pad),
+        Constraint::Min(0),
+        Constraint::Length(bottom),
+    ])
+    .areas(area);
+    title_line(frame, app, t, inside(title));
+    match (&b.info, &app.connection) {
+        (None, Connection::Lost) => {
+            let text = "forged is down; it's retrying, and `forge daemon start` starts it";
+            paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
+        }
+        (None, _) => paint(
+            frame,
+            inside(body),
+            &[Row::text(0, "loading the board…", t.muted)],
+        ),
+        (Some(_), _) if b.open.is_some() => super::card::card(frame, app, t, inside(body)),
+        (Some(_), _) => columns(frame, app, t, body, pad),
+    }
+    if bottom == 0 {
+        return;
+    }
+    hrule(frame, t, under);
+    let under = Rect {
+        y: under.y + 1 + pad,
+        height: under.height.saturating_sub(1 + pad),
+        ..inside(under)
+    };
+    match &b.prompt {
+        Some(prompt) => draw_prompt(frame, app, t, prompt, under),
+        None => {
+            if let Some(card) = b.current() {
+                paint(frame, under, &summary(app, card, t, under.width));
+            }
+        }
+    }
+}
+
+fn inside(area: Rect) -> Rect {
+    Rect {
+        x: area.x + MARGIN.min(area.width),
+        width: area.width.saturating_sub(MARGIN * 2),
+        ..area
+    }
+}
+
+/// `shop · 17 cards`, and what the last change came to.
+fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let b = &app.board;
+    let name = match (
+        b.info.as_ref().and_then(|i| i.project.as_deref()),
+        &app.connection,
+    ) {
+        (Some(project), _) => clean(project),
+        (None, Connection::Connected { factory, .. }) => clean(factory),
+        (None, _) => "board".into(),
+    };
+    let count = b.info.as_ref().map_or(0, |i| i.cards.len());
+    let mut spans = vec![
+        Span::styled(name, t.strong),
+        Span::styled(format!(" · {count} cards"), t.muted),
+    ];
+    if let Some(notice) = &b.notice {
+        let used: usize = spans.iter().map(Span::width).sum();
+        let room = usize::from(area.width).saturating_sub(used + 3);
+        let style = if notice.refused { t.bad } else { t.muted };
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(tail_cut(&notice.text, room), style));
+    }
+    frame.render_widget(Line::from(spans), area);
+}
+
+/// The columns side by side, the current card highlighted: all five where
+/// there's room, else the current one with its neighbors.
+fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect, pad: u16) {
+    let area = Rect {
+        x: body.x + 1,
+        width: body.width.saturating_sub(2),
+        ..body
+    };
+    let (first, count) = shown_columns(app.board.column, area.width);
+    let width = area.width / count;
+    for (i, col) in (0..count).zip(&COLUMNS[usize::from(first)..]) {
+        let rect = Rect {
+            x: area.x + i * width,
+            width,
+            ..area
+        };
+        let at = usize::from(first + i);
+        let place = Place {
+            here: at == app.board.column,
+            hidden: (
+                first > 0 && i == 0,
+                at + 1 < COLUMNS.len() && i + 1 == count,
+            ),
+            width,
+            height: rect.height,
+            pad,
+        };
+        paint(frame, rect, &column(app, t, *col, &place));
+    }
+}
+
+/// The first column shown and how many: five from [`ALL_FIVE`] columns of
+/// width, else three, else one, keeping the current one in the middle.
+fn shown_columns(current: usize, width: u16) -> (u16, u16) {
+    let all = u16::try_from(COLUMNS.len()).unwrap_or(5);
+    let count = if width >= ALL_FIVE {
+        all
+    } else if width >= 60 {
+        3
+    } else {
+        1
+    };
+    let current = u16::try_from(current).unwrap_or(0);
+    let first = current.saturating_sub(count / 2).min(all - count);
+    (first, count)
+}
+
+/// One column's rows: its name and count, then its cards from the one
+/// that keeps the current card in view, then how many more there are.
+/// Where a column is drawn: whether the keys are on it, whether columns
+/// are hidden left and right of it, and its size.
+#[derive(Clone, Copy)]
+struct Place {
+    here: bool,
+    hidden: (bool, bool),
+    width: u16,
+    height: u16,
+    pad: u16,
+}
+
+fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
+    let Place {
+        here,
+        hidden: (left, right),
+        width,
+        height,
+        pad,
+    } = *place;
+    let b = &app.board;
+    let cards = b.cards_in(col);
+    let text = usize::from(width.saturating_sub(2));
+    let mut head = Vec::new();
+    if left {
+        head.push(Span::styled("‹ ", t.muted));
+    }
+    head.push(Span::styled(column_name(col), t.strong));
+    head.push(Span::styled(format!(" {}", cards.len()), t.muted));
+    if right {
+        head.push(Span::styled(" ›", t.muted));
+    }
+    let mut rows = vec![Row::new(1, head)];
+    let under = if col == CardColumn::Ready {
+        tail_cut("starts the assigned bot", text)
+    } else {
+        String::new()
+    };
+    rows.push(Row::text(1, under, t.muted));
+    rows.extend((0..pad).map(|_| Row::blank()));
+    let fill = |row: Row| row.fill(0, width.saturating_sub(1), t.selected);
+    if cards.is_empty() {
+        let empty = Row::text(
+            1,
+            tail_cut(&format!("nothing in {}", column_name(col)), text),
+            t.muted,
+        );
+        rows.push(if here { fill(empty) } else { empty });
+        if here {
+            rows.push(Row::new(
+                1,
+                vec![
+                    Span::styled("a", t.strong),
+                    Span::styled(
+                        tail_cut(" adds a card here", text.saturating_sub(1)),
+                        t.muted,
+                    ),
+                ],
+            ));
+        }
+        return rows;
+    }
+    let per = 2 + usize::from(pad);
+    let room = usize::from(height).saturating_sub(rows.len());
+    let fits = (room + usize::from(pad)) / per;
+    let selected = if here {
+        b.current().map(|c| c.number)
+    } else {
+        None
+    };
+    let (first, shown) = if cards.len() <= fits {
+        (0, cards.len())
+    } else {
+        // A line for how many more; the selected card stays in view.
+        let shown = (room.saturating_sub(1) + usize::from(pad)) / per;
+        let at = cards
+            .iter()
+            .position(|c| Some(c.number) == selected)
+            .unwrap_or(0);
+        (at.saturating_sub(shown.saturating_sub(1)), shown)
+    };
+    for (i, card) in cards.iter().skip(first).take(shown).enumerate() {
+        if i > 0 {
+            rows.extend((0..pad).map(|_| Row::blank()));
+        }
+        let chosen = selected == Some(card.number);
+        let [one, two] = card_lines(app, card, t, text, chosen);
+        if chosen {
+            rows.extend([fill(one), fill(two)]);
+        } else {
+            rows.extend([one, two]);
+        }
+    }
+    let more = cards.len() - shown;
+    if more > 0 {
+        rows.push(Row::text(1, format!("{more} more"), t.muted));
+    }
+    rows
+}
+
+/// A card on two lines: its number and title, then who it's for and what
+/// it's doing.
+fn card_lines(app: &App, card: &CardInfo, t: &Theme, text: usize, chosen: bool) -> [Row; 2] {
+    let mut first = Vec::new();
+    let mut room = text;
+    if chosen {
+        first.push(Span::styled("› ", t.accent));
+        room = room.saturating_sub(2);
+    }
+    let number = format!("#{} ", card.number);
+    room = room.saturating_sub(number.width());
+    first.push(Span::styled(number, t.muted));
+    first.push(Span::styled(tail_cut(&clean(&card.title), room), t.strong));
+    [
+        Row::new(1, first),
+        Row::new(1, who_and_state(app, card, t, text)),
+    ]
+}
+
+/// `|>_ | developer · ● run #152`: the name goes first when there's no
+/// room for both.
+fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut room = room;
+    let name = match &card.assignee {
+        Some(Actor::Bot(id)) => {
+            let avatar = app
+                .bots
+                .iter()
+                .find(|b| &b.id == id)
+                .map_or_else(|| "·".to_string(), |b| short_avatar(&b.avatar));
+            let avatar = format!("|{avatar:<3}| ");
+            room = room.saturating_sub(avatar.width());
+            spans.push(Span::styled(avatar, t.muted));
+            clean(id)
+        }
+        Some(Actor::You) => "you".into(),
+        Some(Actor::Forge) => "forge".into(),
+        None => "unassigned".into(),
+    };
+    let Some(state) = state(card) else {
+        spans.push(Span::styled(tail_cut(&name, room), t.muted));
+        return spans;
+    };
+    let words = state.words();
+    let both = name.width() + 3 + words.width();
+    if both <= room {
+        spans.push(Span::styled(format!("{name} · "), t.muted));
+    }
+    spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
+    spans
+}
+
+/// A card's state in the color of its kind: green going or done, amber
+/// when it waits on you, coral when it failed.
+pub(super) fn state_style(state: &State, t: &Theme) -> Style {
+    match state {
+        State::Run { status, .. } => match status {
+            RunStatus::Running | RunStatus::Queued | RunStatus::Completed => t.good,
+            RunStatus::Waiting => t.accent,
+            RunStatus::Failed | RunStatus::Interrupted | RunStatus::Suspended => t.bad,
+            RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => t.muted,
+        },
+        State::WaitsFor(_) => t.muted,
+        State::NoBot => t.accent,
+    }
+}
+
+/// The selected card in short, under the columns: what it's about, its
+/// run, and what happens when it's done.
+fn summary(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
+    let room = usize::from(width).saturating_sub(LABEL);
+    let mut rows = vec![Row::new(
+        0,
+        vec![
+            Span::styled(format!("#{} ", card.number), t.strong),
+            Span::styled(tail_cut(&clean(&card.title), room), t.strong),
+        ],
+    )];
+    let about = clean(&card.description);
+    let about = about
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("no description");
+    rows.push(labeled(
+        "about",
+        vec![Span::styled(tail_cut(about, room), t.text)],
+        t,
+    ));
+    for (label, spans) in facts(app, card, t, room) {
+        rows.push(labeled(label, spans, t));
+    }
+    rows
+}
+
+/// What the summary and the open card say about a card's run and what
+/// comes after it.
+pub(super) fn facts(
+    app: &App,
+    card: &CardInfo,
+    t: &Theme,
+    room: usize,
+) -> Vec<(&'static str, Vec<Span<'static>>)> {
+    let mut rows = Vec::new();
+    if let Some(run) = &card.run {
+        let status = State::Run {
+            number: run.number,
+            status: run.status,
+        };
+        let words = format!("{} · {}", status.words(), clean(&run.bot));
+        rows.push((
+            "run",
+            vec![Span::styled(
+                tail_cut(&words, room),
+                state_style(&status, t),
+            )],
+        ));
+    } else if let Some(s) = state(card) {
+        rows.push((
+            "run",
+            vec![Span::styled(tail_cut(&s.words(), room), state_style(&s, t))],
+        ));
+    }
+    let then = then(&app.board, card);
+    if !then.is_empty() {
+        rows.push(("then", vec![Span::styled(tail_cut(&then, room), t.text)]));
+    }
+    rows
+}
+
+/// What a card holds up: `#63 starts when #61 is done`.
+fn then(b: &Board, card: &CardInfo) -> String {
+    let waiting = b.waiting_on(card.number);
+    if waiting.is_empty() {
+        return String::new();
+    }
+    let numbers: Vec<String> = waiting.iter().map(|n| format!("#{n}")).collect();
+    let verb = if waiting.len() == 1 {
+        "starts"
+    } else {
+        "start"
+    };
+    format!(
+        "{} {verb} when #{} is done",
+        numbers.join(", "),
+        card.number
+    )
+}
+
+pub(super) fn labeled(label: &str, spans: Vec<Span<'static>>, t: &Theme) -> Row {
+    let mut all = vec![Span::styled(format!("{label:<LABEL$}"), t.muted)];
+    all.extend(spans);
+    Row::new(0, all)
+}
+
+fn prompt_height(prompt: &Prompt) -> u16 {
+    match prompt {
+        Prompt::New { .. } | Prompt::Comment { .. } => 2,
+        Prompt::Edit(_) => 2 + u16::try_from(Field::ALL.len()).unwrap_or(6),
+        Prompt::Assign { choices, .. } => 2 + u16::try_from(choices.len()).unwrap_or(12).min(12),
+    }
+}
+
+/// The prompt you're writing, with the cursor where you type.
+fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, area: Rect) {
+    let width = usize::from(area.width);
+    let line = |label: String, text: &str| {
+        let room = width.saturating_sub(label.width() + 3);
+        (label, tail(text, room))
+    };
+    let (label, typed, y) = match prompt {
+        Prompt::New { column, title } => {
+            let (label, typed) = line(format!("new card in {}", column_name(*column)), title);
+            (label, typed, area.y)
+        }
+        Prompt::Comment { number, text } => {
+            let (label, typed) = line(format!("comment on #{number}"), text);
+            (label, typed, area.y)
+        }
+        Prompt::Edit(form) => {
+            let mut rows = vec![Row::new(
+                0,
+                vec![
+                    Span::styled(format!("edit #{}", form.number), t.strong),
+                    Span::styled(" · what you change is sent; tab to the next field", t.muted),
+                ],
+            )];
+            let room = width.saturating_sub(LABEL + 2);
+            for (i, field) in Field::ALL.iter().enumerate() {
+                let at = i == form.at;
+                let marker = if at { "› " } else { "  " };
+                let value = if at {
+                    tail(&form.values[i], room)
+                } else {
+                    tail_cut(&form.values[i], room)
+                };
+                let row = Row::new(
+                    0,
+                    vec![
+                        Span::styled(marker, t.accent),
+                        Span::styled(format!("{:<LABEL$}", field.label()), t.muted),
+                        Span::styled(value, t.text),
+                    ],
+                );
+                rows.push(if at {
+                    row.fill(0, area.width, t.selected)
+                } else {
+                    row
+                });
+            }
+            paint(frame, area, &rows);
+            let typed = tail(&form.values[form.at], room);
+            let x = area.x + u16::try_from(2 + LABEL + typed.width()).unwrap_or(u16::MAX);
+            let y = area.y + 1 + u16::try_from(form.at).unwrap_or(0);
+            frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
+            return;
+        }
+        Prompt::Assign {
+            number,
+            choices,
+            at,
+            ..
+        } => {
+            paint(frame, area, &assign_rows(app, t, *number, choices, *at));
+            return;
+        }
+    };
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(label.clone(), t.muted),
+            Span::styled(" › ", t.accent),
+            Span::styled(typed.clone(), t.text),
+        ]),
+        Rect {
+            y,
+            height: 1,
+            ..area
+        },
+    );
+    let x = area.x + u16::try_from(label.width() + 3 + typed.width()).unwrap_or(u16::MAX);
+    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
+}
+
+fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize) -> Vec<Row> {
+    let mut rows = vec![Row::text(0, format!("assign #{number} to"), t.strong)];
+    for (i, choice) in choices.iter().enumerate() {
+        let key = if i < 9 {
+            format!("{} ", i + 1)
+        } else {
+            "  ".into()
+        };
+        let avatar = match choice {
+            Choice::Bot(id) => app.bots.iter().find(|b| &b.id == id).map_or_else(
+                || "|·  | ".to_string(),
+                |b| format!("|{:<3}| ", short_avatar(&b.avatar)),
+            ),
+            Choice::You | Choice::Nobody => "      ".into(),
+        };
+        let row = Row::new(
+            0,
+            vec![
+                Span::styled(if i == at { "› " } else { "  " }, t.accent),
+                Span::styled(key, t.strong),
+                Span::styled(avatar, t.muted),
+                Span::styled(clean(choice.name()), t.text),
+            ],
+        );
+        rows.push(if i == at {
+            row.fill(0, 40, t.selected)
+        } else {
+            row
+        });
+    }
+    rows
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::super::tests::{app, buffer, screen};
+    use super::*;
+    use crate::tui::app::{Msg, Screen};
+    use crate::tui::board::tests::{board as cards, card};
+    use crate::tui::board::{BoardMsg, Form};
+    use forge_proto::{BoardInfo, CardDetail, CommentInfo, EventRecord, Trust};
+    use serde_json::json;
+
+    /// The chat's app gone to the board, loaded with the canvas's cards.
+    pub(in crate::tui::view) fn on_board() -> App {
+        let mut app = app();
+        app.screen = Screen::Board;
+        app.board.visit();
+        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        app
+    }
+
+    fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
+        text.lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("no line with {needle:?} in\n{text}"))
+    }
+
+    #[test]
+    fn the_board_shows_five_columns_with_cards_on_two_lines() {
+        let mut app = on_board();
+        let shown = screen(&app, 164, 40);
+        let heads = line_with(&shown, "backlog 2");
+        let at: Vec<usize> = [
+            "backlog 2",
+            "ready 1",
+            "in progress 1",
+            "review 0",
+            "done 1",
+        ]
+        .iter()
+        .map(|h| heads.find(h).unwrap_or_else(|| panic!("no {h} in {heads}")))
+        .collect();
+        assert!(at.is_sorted(), "{heads}");
+        assert!(shown.contains("shop · 5 cards"), "{shown}");
+        assert!(shown.contains("starts the assigned bot"));
+        assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
+        assert!(
+            shown.contains("|>_ | waits for #61"),
+            "the state over the name: {shown}"
+        );
+        assert!(shown.contains("|>_ | developer · ● run #152"), "{shown}");
+        assert!(shown.contains("nothing in review"));
+        assert!(
+            shown.contains("about       no description"),
+            "the selected card under the columns"
+        );
+
+        // The selection's background reaches across its column.
+        let painted = buffer(&app, &Theme::color(), 164, 40);
+        let y = shown.lines().position(|l| l.contains("› #64")).unwrap();
+        let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
+        let selected = Theme::color().selected.bg.unwrap();
+        assert_eq!(
+            (row(1), row(31), row(33)),
+            (selected, selected, Theme::color().canvas.bg.unwrap())
+        );
+
+        app.board.column = 2;
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("› #61 Export endpoint GET /or…"), "{shown}");
+        assert!(
+            shown.contains("\n  #61 Export endpoint GET /orders.csv\n"),
+            "in full under the columns: {shown}"
+        );
+        assert!(
+            shown.contains("run         ● run #152 · developer"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("then        #63 starts when #61 is done"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
+        let mut app = on_board();
+        let shown = screen(&app, 90, 26);
+        let heads = line_with(&shown, "backlog 2");
+        assert!(
+            heads.contains("ready 1") && heads.contains("in progress 1 ›"),
+            "{heads}"
+        );
+        assert!(!heads.contains("review"), "{heads}");
+        assert!(
+            shown.contains("|>_ | waits for #61"),
+            "the state over the name: {shown}"
+        );
+        assert!(shown.contains("about       no description"), "{shown}");
+        app.board.column = 4;
+        let shown = screen(&app, 90, 26);
+        let heads = line_with(&shown, "done 1");
+        assert!(
+            heads.contains("‹ in progress 1") && heads.contains("review 0"),
+            "{heads}"
+        );
+        let small = screen(&app, 80, 24);
+        assert!(
+            small.contains("shop · 5 cards") && small.contains("#58 Paginate GET /orders"),
+            "{small}"
+        );
+    }
+
+    #[test]
+    fn an_open_card_shows_its_comments_and_activity_in_words() {
+        let mut app = on_board();
+        app.board.column = 2;
+        app.board.open = Some(61);
+        let mut open = card(
+            61,
+            forge_proto::CardColumn::InProgress,
+            "Export \u{1b}[2Jendpoint",
+        );
+        open.description = "CSV export for orders.".into();
+        open.labels = vec!["export".into()];
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("loading comments and activity…"), "{shown}");
+        let event = |seq, kind: &str, data| EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "card:61".into(),
+            data,
+        };
+        app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+            project: Some("shop".into()),
+            cards: vec![open.clone()],
+        })));
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card: open,
+            comments: vec![CommentInfo {
+                id: 1,
+                author: forge_proto::Actor::Bot("qa".into()),
+                text: "Needs a header row.".into(),
+                trust: Trust::Bot,
+                created_at_ms: 0,
+            }],
+            activity: vec![
+                event(
+                    1,
+                    "card.created",
+                    json!({ "column": "backlog", "by": "you" }),
+                ),
+                event(
+                    2,
+                    "card.started",
+                    json!({ "run": 152, "bot": "developer", "by": "forge" }),
+                ),
+            ],
+        }))));
+        for (w, h) in [(164, 40), (90, 26)] {
+            let shown = screen(&app, w, h);
+            assert!(shown.contains("#61 Export endpoint"), "cleaned: {shown}");
+            assert!(shown.contains("labels      export"), "{shown}");
+            assert!(shown.contains("CSV export for orders."), "{shown}");
+            assert!(
+                shown.contains("comments 1") && shown.contains("Needs a header row."),
+                "{shown}"
+            );
+            assert!(shown.contains("you made it in backlog"), "{shown}");
+            assert!(
+                shown.contains("developer started on it as run #152"),
+                "{shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_prompt_shows_under_the_columns_where_you_type() {
+        let mut app = on_board();
+        app.board.prompt = Some(Prompt::New {
+            column: forge_proto::CardColumn::Backlog,
+            title: "Fix the CSV quoting".into(),
+        });
+        assert!(screen(&app, 90, 26).contains("new card in backlog › Fix the CSV quoting"));
+        let first = app.board.current().cloned().unwrap();
+        app.board.prompt = Some(Prompt::Edit(Box::new(Form::of(&first))));
+        let shown = screen(&app, 164, 40);
+        assert!(
+            shown.contains("› title       Rotate JWT signing keys"),
+            "{shown}"
+        );
+        assert!(shown.contains("  blocked by"), "{shown}");
+        app.board.prompt = Some(Prompt::Assign {
+            number: 64,
+            version: 1,
+            choices: Board::choices(&["developer".into(), "qa".into()]),
+            at: 1,
+        });
+        let shown = screen(&app, 90, 26);
+        assert!(shown.contains("assign #64 to"), "{shown}");
+        assert!(shown.contains("  1 |>_ | developer"), "{shown}");
+        assert!(shown.contains("› 2 |• •| qa"), "{shown}");
+        assert!(shown.contains("    4       nobody"), "{shown}");
+    }
+
+    #[test]
+    fn the_board_says_when_its_loading_empty_or_forged_is_down() {
+        let mut app = app();
+        app.screen = Screen::Board;
+        assert!(screen(&app, 90, 26).contains("loading the board…"));
+        app.update(Msg::Disconnected);
+        assert!(screen(&app, 90, 26).contains("`forge daemon start` starts it"));
+        app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+            project: None,
+            cards: Vec::new(),
+        })));
+        let shown = screen(&app, 164, 40);
+        assert!(
+            shown.contains("nothing in backlog") && shown.contains("a adds a card here"),
+            "{shown}"
+        );
+        app.update(Msg::Board(BoardMsg::Failed(
+            "there's no project `x`".into(),
+        )));
+        assert!(screen(&app, 164, 40).contains("there's no project `x`"));
+    }
+}

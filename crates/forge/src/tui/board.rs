@@ -1,0 +1,552 @@
+//! The Board screen's state (spec §10.1, §17.2, mockup `Board`): the cards
+//! by column, the card the keys are on, the card open with its comments and
+//! activity, and what you are writing. No terminal, no socket: the keys
+//! change it and ask for calls, forged's answers come back as [`BoardMsg`].
+//!
+//! The selection is a card, not a place: when a card moves (you moved it,
+//! or Ready started it and forged moved it on) the keys go with it.
+
+mod form;
+
+pub use form::{Field, Form};
+
+use forge::text::clean;
+use forge_proto::{
+    Actor, BoardInfo, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord, Set,
+};
+
+/// The columns, left to right.
+pub const COLUMNS: &[CardColumn] = CardColumn::ALL;
+
+/// A call to forged for the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoardCall {
+    Load,
+    /// Load a card with its comments and activity.
+    Open(u64),
+    Create {
+        column: CardColumn,
+        title: String,
+    },
+    /// A change to a card's fields; the runtime names the factory.
+    Edit(CardEditParams),
+    Move {
+        number: u64,
+        version: u64,
+        column: CardColumn,
+    },
+    Comment {
+        number: u64,
+        text: String,
+    },
+}
+
+/// forged's answers to the board's calls.
+#[derive(Debug, Clone)]
+pub enum BoardMsg {
+    Loaded(BoardInfo),
+    Opened(Box<CardDetail>),
+    /// A change was made, and the card is now as given; or why not.
+    Changed(Result<Box<CardInfo>, String>),
+    Commented(Result<u64, String>),
+    /// The board or a card couldn't be loaded.
+    Failed(String),
+}
+
+/// What you are writing on the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Prompt {
+    /// A new card's title; it's made in `column`.
+    New {
+        column: CardColumn,
+        title: String,
+    },
+    Comment {
+        number: u64,
+        text: String,
+    },
+    Edit(Box<Form>),
+    /// Who a card is for: one of `choices`, the one at `at` highlighted.
+    Assign {
+        number: u64,
+        version: u64,
+        choices: Vec<Choice>,
+        at: usize,
+    },
+}
+
+/// Who a card can be assigned to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    Bot(String),
+    You,
+    Nobody,
+}
+
+impl Choice {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Bot(id) => id,
+            Self::You => "you",
+            Self::Nobody => "nobody",
+        }
+    }
+}
+
+/// The last thing a change said, shown on the board's title line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    /// It's a refusal, not news.
+    pub refused: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Board {
+    /// The board as last loaded; `None` until it is.
+    pub info: Option<BoardInfo>,
+    /// The column the keys are on, an index into [`COLUMNS`].
+    pub column: usize,
+    /// The card the keys are on.
+    pub selected: Option<u64>,
+    /// The card open with its comments and activity (⏎), and what's
+    /// loaded of it.
+    pub open: Option<u64>,
+    pub detail: Option<CardDetail>,
+    /// Lines scrolled down in the open card.
+    pub scroll: usize,
+    pub prompt: Option<Prompt>,
+    /// A prompt sent to forged whose answer hasn't come: it stays open
+    /// until then, so a refusal loses nothing you wrote.
+    pub sending: bool,
+    pub notice: Option<Notice>,
+    /// You went to the board: from then on it's kept current.
+    pub visited: bool,
+}
+
+impl Board {
+    /// `g b`: the board, loaded fresh, and the open card with it.
+    pub fn visit(&mut self) -> Vec<BoardCall> {
+        self.visited = true;
+        self.reload()
+    }
+
+    /// What to load again after forged came back: as on a visit, if you
+    /// went to the board.
+    pub fn reconnected(&self) -> Vec<BoardCall> {
+        if self.visited {
+            self.reload()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn reload(&self) -> Vec<BoardCall> {
+        let mut calls = vec![BoardCall::Load];
+        calls.extend(self.open.map(BoardCall::Open));
+        calls
+    }
+
+    /// An event, if it changes what the board shows: a card's, or a run's,
+    /// which may be a card's run.
+    pub fn heard(&self, e: &EventRecord) -> Vec<BoardCall> {
+        if !self.visited || !(e.kind.starts_with("card.") || e.kind.starts_with("run.")) {
+            return Vec::new();
+        }
+        if e.kind == "run.running" || e.kind == "run.queued" {
+            // A card's run starts with `card.started`; the board reloads on that.
+            return Vec::new();
+        }
+        self.reload()
+    }
+
+    /// An answer from forged; what to load because of it.
+    pub fn take(&mut self, msg: BoardMsg) -> Vec<BoardCall> {
+        match msg {
+            BoardMsg::Loaded(info) => self.loaded(info),
+            BoardMsg::Opened(detail) => self.opened(*detail),
+            BoardMsg::Changed(reply) => self.changed(reply),
+            BoardMsg::Commented(reply) => self.commented(reply),
+            BoardMsg::Failed(why) => {
+                self.notice = Some(Notice {
+                    text: clean(&why),
+                    refused: true,
+                });
+            }
+        }
+        Vec::new()
+    }
+
+    /// The cards of a column, in their order.
+    pub fn cards_in(&self, column: CardColumn) -> Vec<&CardInfo> {
+        self.info
+            .iter()
+            .flat_map(|b| &b.cards)
+            .filter(|c| c.column == column)
+            .collect()
+    }
+
+    pub fn card(&self, number: u64) -> Option<&CardInfo> {
+        self.info
+            .iter()
+            .flat_map(|b| &b.cards)
+            .find(|c| c.number == number)
+    }
+
+    /// The column the keys are on.
+    pub fn current_column(&self) -> CardColumn {
+        COLUMNS[self.column.min(COLUMNS.len() - 1)]
+    }
+
+    /// The card the keys act on: the open one, else the selected one if
+    /// it's in the current column, else that column's first.
+    pub fn current(&self) -> Option<&CardInfo> {
+        if let Some(open) = self.open {
+            return self.card(open);
+        }
+        let here = self.cards_in(self.current_column());
+        self.selected
+            .and_then(|n| here.iter().find(|c| c.number == n).copied())
+            .or_else(|| here.first().copied())
+    }
+
+    /// The board as loaded: the keys stay on the same card wherever it went.
+    pub fn loaded(&mut self, info: BoardInfo) {
+        self.info = Some(info);
+        if let Some(column) = self.selected.and_then(|n| self.card(n)).map(|c| c.column) {
+            self.column = index(column);
+        } else {
+            self.selected = self.current().map(|c| c.number);
+        }
+    }
+
+    /// The card you opened, if it's still the open one.
+    pub fn opened(&mut self, detail: CardDetail) {
+        if self.open == Some(detail.card.number) {
+            self.detail = Some(detail);
+        }
+    }
+
+    /// Move the keys to the next column left (`-1`) or right (`1`), on the
+    /// card at the same height there.
+    pub fn step_column(&mut self, by: isize) {
+        let row = self.row();
+        let last = COLUMNS.len() - 1;
+        self.column = self.column.saturating_add_signed(by).min(last);
+        let here = self.cards_in(self.current_column());
+        self.selected = here
+            .get(row.min(here.len().saturating_sub(1)))
+            .map(|c| c.number);
+    }
+
+    /// Move the keys up (`-1`) or down (`1`) the column.
+    pub fn step_card(&mut self, by: isize) {
+        let here = self.cards_in(self.current_column());
+        let row = self
+            .row()
+            .saturating_add_signed(by)
+            .min(here.len().saturating_sub(1));
+        self.selected = here.get(row).map(|c| c.number);
+    }
+
+    /// Where the selected card is in its column.
+    pub fn row(&self) -> usize {
+        let here = self.cards_in(self.current_column());
+        self.current()
+            .and_then(|c| here.iter().position(|h| h.number == c.number))
+            .unwrap_or(0)
+    }
+
+    /// Who a card can be given to: the bots, you, nobody.
+    pub fn choices(bots: &[String]) -> Vec<Choice> {
+        bots.iter()
+            .cloned()
+            .map(Choice::Bot)
+            .chain([Choice::You, Choice::Nobody])
+            .collect()
+    }
+
+    /// The change that gives a card to `choice`.
+    pub fn assign(number: u64, version: u64, choice: &Choice) -> CardEditParams {
+        let assignee = match choice {
+            Choice::Bot(id) => Set::To(Actor::Bot(id.clone())),
+            Choice::You => Set::To(Actor::You),
+            Choice::Nobody => Set::Clear,
+        };
+        CardEditParams {
+            assignee: Some(assignee),
+            ..form::unchanged(number, version)
+        }
+    }
+
+    /// forged's answer to a change: the keys follow the card, and what came
+    /// of it is said; a refusal leaves your prompt open to try again.
+    pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
+        let was_sending = std::mem::take(&mut self.sending);
+        match reply {
+            Ok(card) => {
+                if was_sending {
+                    self.prompt = None;
+                }
+                self.selected = Some(card.number);
+                self.column = index(card.column);
+                self.notice = Some(Notice {
+                    text: said(&card),
+                    refused: false,
+                });
+                // Shown at once; the events that follow load the rest.
+                if let Some(info) = &mut self.info {
+                    match info.cards.iter_mut().find(|c| c.number == card.number) {
+                        Some(shown) => *shown = *card,
+                        None => info.cards.push(*card),
+                    }
+                }
+            }
+            Err(why) => {
+                // A refused move leaves the card where it was; the keys go back to it.
+                if let Some(column) = self.selected.and_then(|n| self.card(n)).map(|c| c.column) {
+                    self.column = index(column);
+                }
+                self.notice = Some(Notice {
+                    text: clean(&why),
+                    refused: true,
+                });
+            }
+        }
+    }
+
+    pub fn commented(&mut self, reply: Result<u64, String>) {
+        let was_sending = std::mem::take(&mut self.sending);
+        match reply {
+            Ok(number) => {
+                if was_sending {
+                    self.prompt = None;
+                }
+                self.notice = Some(Notice {
+                    text: format!("commented on #{number}"),
+                    refused: false,
+                });
+            }
+            Err(why) => {
+                self.notice = Some(Notice {
+                    text: clean(&why),
+                    refused: true,
+                });
+            }
+        }
+    }
+
+    /// The cards that wait for `number` and aren't done: what starts when
+    /// it is.
+    pub fn waiting_on(&self, number: u64) -> Vec<u64> {
+        self.info
+            .iter()
+            .flat_map(|b| &b.cards)
+            .filter(|c| c.waits_for.contains(&number))
+            .map(|c| c.number)
+            .collect()
+    }
+
+    /// The run a card's `o` opens.
+    pub fn run_of(&self) -> Option<u64> {
+        self.current()
+            .and_then(|c| c.run.as_ref())
+            .map(|r| r.number)
+    }
+
+    /// The selected card's run, if it isn't over: what ^c stops.
+    pub fn live_run(&self) -> Option<u64> {
+        let run = self.current()?.run.as_ref()?;
+        (!forge::cards::ended(run.status)).then_some(run.number)
+    }
+}
+
+/// Where a column is, left to right.
+pub fn index(column: CardColumn) -> usize {
+    COLUMNS.iter().position(|c| *c == column).unwrap_or(0)
+}
+
+/// What a change came to, in words: `#61 in progress · ● run #152`.
+fn said(card: &CardInfo) -> String {
+    let mut text = format!("#{} · {}", card.number, forge::cards::column(card.column));
+    if let Some(state) = forge::cards::state(card) {
+        text.push_str(" · ");
+        text.push_str(&state.words());
+    }
+    text
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use forge_proto::{CardPriority, CardRun, RunStatus};
+
+    pub fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
+        CardInfo {
+            number,
+            project: Some("shop".into()),
+            column,
+            title: title.into(),
+            description: String::new(),
+            priority: CardPriority::Normal,
+            labels: Vec::new(),
+            assignee: Some(Actor::Bot("developer".into())),
+            due: None,
+            blocked_by: Vec::new(),
+            version: 1,
+            created_by: Actor::You,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            run: None,
+            waits_for: Vec::new(),
+        }
+    }
+
+    pub fn running(mut card: CardInfo, run: u64, status: RunStatus) -> CardInfo {
+        card.run = Some(CardRun {
+            number: run,
+            bot: "developer".into(),
+            status,
+        });
+        card
+    }
+
+    /// A board like the canvas's: two in backlog, one waiting in ready,
+    /// one at work, one done.
+    pub fn board() -> BoardInfo {
+        let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");
+        waiting.blocked_by = vec![61];
+        waiting.waits_for = vec![61];
+        let mut yours = card(64, CardColumn::Backlog, "Rotate JWT signing keys");
+        yours.assignee = Some(Actor::You);
+        let mut nobodys = card(65, CardColumn::Backlog, "Audit session cookies");
+        nobodys.assignee = None;
+        BoardInfo {
+            project: Some("shop".into()),
+            cards: vec![
+                yours,
+                nobodys,
+                waiting,
+                running(
+                    card(
+                        61,
+                        CardColumn::InProgress,
+                        "Export endpoint GET /orders.csv",
+                    ),
+                    152,
+                    RunStatus::Running,
+                ),
+                card(58, CardColumn::Done, "Paginate GET /orders"),
+            ],
+        }
+    }
+
+    #[test]
+    fn the_keys_follow_a_card_wherever_it_goes() {
+        let mut b = Board::default();
+        b.loaded(board());
+        assert_eq!((b.column, b.selected), (0, Some(64)));
+        b.step_card(1);
+        assert_eq!(b.selected, Some(65));
+        b.step_column(1);
+        assert_eq!(
+            (b.current_column(), b.selected),
+            (CardColumn::Ready, Some(63)),
+            "the one card there, however low you were"
+        );
+        b.step_column(1);
+        b.step_column(1);
+        assert_eq!((b.current_column(), b.selected), (CardColumn::Review, None));
+        b.step_column(5);
+        assert_eq!(b.current_column(), CardColumn::Done);
+        b.step_column(-9);
+        assert_eq!(b.column, 0);
+
+        // #63 moved to In progress elsewhere: the keys go with it.
+        b.selected = Some(63);
+        let mut moved = board();
+        moved.cards[2].column = CardColumn::InProgress;
+        b.loaded(moved);
+        assert_eq!(b.current_column(), CardColumn::InProgress);
+        assert_eq!(b.current().map(|c| c.number), Some(63));
+        assert_eq!(b.waiting_on(61), [63]);
+    }
+
+    #[test]
+    fn a_refused_change_keeps_what_you_wrote_and_says_why() {
+        let mut b = Board::default();
+        b.loaded(board());
+        b.prompt = Some(Prompt::Comment {
+            number: 61,
+            text: "Needs a header row.".into(),
+        });
+        b.sending = true;
+        b.commented(Err("there's no card #61\u{1b}[2J".into()));
+        assert!(b.prompt.is_some(), "kept");
+        assert_eq!(
+            b.notice,
+            Some(Notice {
+                text: "there's no card #61".into(),
+                refused: true
+            })
+        );
+        b.sending = true;
+        b.commented(Ok(61));
+        assert_eq!(b.prompt, None);
+
+        let started = running(
+            card(63, CardColumn::InProgress, "Docs"),
+            153,
+            RunStatus::Queued,
+        );
+        b.changed(Ok(Box::new(started)));
+        assert_eq!(
+            (b.current_column(), b.selected),
+            (CardColumn::InProgress, Some(63))
+        );
+        assert_eq!(
+            b.notice.as_ref().map(|n| n.text.as_str()),
+            Some("#63 · in progress · ● run #153 queued")
+        );
+    }
+
+    #[test]
+    fn the_board_reloads_on_card_and_run_events_once_visited() {
+        let event = |kind: &str| EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "card:61".into(),
+            data: serde_json::Value::Null,
+        };
+        let mut b = Board::default();
+        assert_eq!(b.heard(&event("card.moved")), [], "never visited");
+        assert_eq!(b.reconnected(), []);
+        assert_eq!(b.visit(), [BoardCall::Load]);
+        b.open = Some(61);
+        let both = [BoardCall::Load, BoardCall::Open(61)];
+        assert_eq!(b.heard(&event("card.commented")), both);
+        assert_eq!(b.heard(&event("run.completed")), both, "a card's run ended");
+        assert_eq!(b.heard(&event("run.running")), []);
+        assert_eq!(b.heard(&event("message.posted")), []);
+        assert_eq!(b.reconnected(), both);
+    }
+
+    #[test]
+    fn assigning_names_a_bot_you_or_nobody() {
+        let choices = Board::choices(&["developer".into()]);
+        let names: Vec<&str> = choices.iter().map(Choice::name).collect();
+        assert_eq!(names, ["developer", "you", "nobody"]);
+        let edit = Board::assign(61, 3, &choices[0]);
+        assert_eq!(
+            (edit.number, edit.version, edit.assignee),
+            (61, 3, Some(Set::To(Actor::Bot("developer".into()))))
+        );
+        assert_eq!(
+            Board::assign(61, 3, &Choice::Nobody).assignee,
+            Some(Set::Clear)
+        );
+        assert_eq!(edit.title, None, "nothing else changes");
+    }
+}

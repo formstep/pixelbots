@@ -5,6 +5,7 @@
 
 mod activity;
 mod app;
+mod board;
 mod composer;
 mod keys;
 mod log;
@@ -15,13 +16,15 @@ mod view;
 
 use crate::launch;
 use app::{App, Effect, Msg, Request};
+use board::{BoardCall, BoardMsg};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Check, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MessageInfo,
-    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, RestoreResult,
-    RunListParams, RunParams, RunSummary, ShellRecordParams, SnapshotInfo, SubscribeParams,
-    SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
+    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, Check,
+    CommentInfo, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
+    GitSnapshotsParams, HistoryParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
+    PostResult, ProjectInfo, RestoreResult, RunListParams, RunParams, RunSummary,
+    ShellRecordParams, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
@@ -384,8 +387,92 @@ fn unsent(request: &Request) -> Msg {
             id: *id,
             reply: Err(why),
         },
+        Request::Board(call) => Msg::Board(board_refused(call, why)),
         _ => Msg::Note(why),
     }
+}
+
+/// A board call forged didn't take, said where the board shows it; a
+/// prompt you sent stays open.
+fn board_refused(call: &BoardCall, why: String) -> BoardMsg {
+    match call {
+        BoardCall::Load | BoardCall::Open(_) => BoardMsg::Failed(why),
+        BoardCall::Comment { .. } => BoardMsg::Commented(Err(why)),
+        BoardCall::Create { .. } | BoardCall::Edit(_) | BoardCall::Move { .. } => {
+            BoardMsg::Changed(Err(why))
+        }
+    }
+}
+
+/// Make a board call; whatever forged says comes back as a [`BoardMsg`].
+async fn board(client: &Client, factory: Option<String>, call: BoardCall) -> BoardMsg {
+    let reply = match call.clone() {
+        BoardCall::Load => client
+            .call(
+                method::BOARD_SHOW,
+                BoardParams {
+                    factory,
+                    project: None,
+                },
+            )
+            .await
+            .map(BoardMsg::Loaded),
+        BoardCall::Open(number) => client
+            .call(method::CARD_SHOW, CardParams { factory, number })
+            .await
+            .map(|d| BoardMsg::Opened(Box::new(d))),
+        BoardCall::Create { column, title } => {
+            let params = CardCreateParams {
+                factory,
+                project: None,
+                column,
+                title,
+                description: String::new(),
+                priority: CardPriority::Normal,
+                labels: Vec::new(),
+                assignee: None,
+                due: None,
+                blocked_by: Vec::new(),
+            };
+            changed_card(client.call(method::CARD_CREATE, params).await)
+        }
+        BoardCall::Edit(params) => changed_card(
+            client
+                .call(method::CARD_EDIT, CardEditParams { factory, ..params })
+                .await,
+        ),
+        BoardCall::Move {
+            number,
+            version,
+            column,
+        } => {
+            let params = CardMoveParams {
+                factory,
+                number,
+                version,
+                column,
+            };
+            changed_card(client.call(method::CARD_MOVE, params).await)
+        }
+        BoardCall::Comment { number, text } => {
+            let params = CardCommentParams {
+                factory,
+                number,
+                text,
+            };
+            client
+                .call::<_, CommentInfo>(method::CARD_COMMENT, params)
+                .await
+                .map(|_| BoardMsg::Commented(Ok(number)))
+        }
+    };
+    reply.unwrap_or_else(|e| board_refused(&call, e.to_string()))
+}
+
+fn changed_card(
+    reply: Result<CardInfo, forge::ClientError>,
+) -> Result<BoardMsg, forge::ClientError> {
+    reply.map(|c| BoardMsg::Changed(Ok(Box::new(c))))
 }
 
 async fn call(
@@ -476,6 +563,7 @@ async fn call(
             let events = log_page(client, factory, &search).await?;
             Msg::Log { search, events }
         }
+        Request::Board(call) => Msg::Board(board(client, factory, call).await),
         Request::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
