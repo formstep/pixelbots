@@ -22,7 +22,9 @@ use tokio::sync::{mpsc, oneshot};
 pub enum ClientError {
     #[error("can't reach forged: {0}")]
     Io(#[from] std::io::Error),
-    #[error("{0}")]
+    /// forged's own words, once: not also as a source, which error
+    /// chains would print again.
+    #[error(transparent)]
     Rpc(#[from] RpcError),
     #[error("forged closed the connection")]
     Closed,
@@ -141,4 +143,15 @@ async fn read_loop(
     }
     // Dropping the senders wakes every pending call with `Closed`.
     pending.lock().expect("pending calls lock poisoned").clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgeds_refusal_is_said_once() {
+        let e = anyhow::Error::from(ClientError::Rpc(RpcError::new(1, "no such run")));
+        assert_eq!(format!("{e:#}"), "no such run");
+    }
 }
