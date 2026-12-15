@@ -38,6 +38,8 @@ mod redaction;
 mod ref_names;
 #[path = "scenarios/refs.rs"]
 mod refs;
+#[path = "scenarios/replies.rs"]
+mod replies;
 #[path = "scenarios/restore.rs"]
 mod restore;
 #[path = "scenarios/review7.rs"]

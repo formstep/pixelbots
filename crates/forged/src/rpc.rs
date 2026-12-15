@@ -180,6 +180,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
         text: m.text,
         ts_ms: m.ts_ms,
         run_id: m.run_id,
+        reply: m.reply,
         visibility: match m.visibility {
             forge_core::chat::Visibility::All => forge_proto::Visibility::All,
             forge_core::chat::Visibility::Humans => forge_proto::Visibility::Humans,

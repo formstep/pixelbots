@@ -143,6 +143,8 @@ pub struct Agent {
     pub claude: PathBuf,
     /// Whether the run's session was started before, so it's resumed.
     pub resumes: bool,
+    /// The number of the reply the run is writing.
+    pub replies: super::replies::Numbering,
     /// Where the tools work; without one, no tools are offered.
     pub workspace: Option<Workspace>,
     /// The run's journal, as stored: message `i` has number `i + 1`.

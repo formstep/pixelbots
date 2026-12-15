@@ -262,6 +262,11 @@ pub struct MessageInfo {
     /// The run that wrote it, for bot replies and run notices.
     #[serde(default)]
     pub run_id: Option<String>,
+    /// For a bot's reply: its number in its run, as on the `run.delta`
+    /// pieces it streamed as. Other messages, and replies from before
+    /// forged numbered them, have none.
+    #[serde(default)]
+    pub reply: Option<u32>,
     #[serde(default = "everyone")]
     pub visibility: Visibility,
     /// For a notice from Forge about an approval: the one it asks or
@@ -425,12 +430,17 @@ pub struct RunDetail {
     pub workspace: Option<String>,
 }
 
-/// Streaming model output for one run.
+/// A piece of a bot's reply as the model writes it (spec §14.2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunDelta {
     pub factory: String,
     pub run: u64,
     pub run_id: String,
+    /// The reply it's a piece of: its run's first is 0, each next one more.
+    /// The reply's stored message carries the same number. forged before
+    /// numbering replies sent none: 0.
+    #[serde(default)]
+    pub reply: u32,
     pub bot: String,
     pub channel: String,
     pub text: String,
@@ -769,6 +779,47 @@ mod tests {
         ] {
             serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
         }
+    }
+
+    #[test]
+    fn a_replys_pieces_and_its_message_carry_its_number() {
+        let piece = json!({ "factory": "acme", "run": 3, "run_id": "r1", "reply": 2,
+            "bot": "developer", "channel": "all", "text": "Hi" });
+        let d: RunDelta = serde_json::from_value(piece.clone()).unwrap();
+        assert_eq!(d.reply, 2);
+        assert_eq!(serde_json::to_value(&d).unwrap(), piece, "round trip");
+        let reply = json!({ "seq": 3, "id": "m3", "channel": "all", "author": "developer",
+            "author_kind": "bot", "text": "Hi", "ts_ms": 1, "run_id": "r1", "reply": 2,
+            "visibility": "all", "approval": null });
+        let m: MessageInfo = serde_json::from_value(reply.clone()).unwrap();
+        assert_eq!(m.reply, Some(2));
+        assert_eq!(serde_json::to_value(&m).unwrap(), reply, "round trip");
+        for bad in [
+            json!(-1),
+            json!(1.5),
+            json!("2"),
+            json!(u64::from(u32::MAX) + 1),
+        ] {
+            let mut piece = piece.clone();
+            piece["reply"] = bad.clone();
+            serde_json::from_value::<RunDelta>(piece).expect_err(&bad.to_string());
+            let mut reply = reply.clone();
+            reply["reply"] = bad.clone();
+            serde_json::from_value::<MessageInfo>(reply).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn pieces_and_messages_from_before_replies_were_numbered_still_read() {
+        let d: RunDelta = serde_json::from_value(json!({ "factory": "acme", "run": 3,
+            "run_id": "r1", "bot": "developer", "channel": "all", "text": "Hi" }))
+        .unwrap();
+        assert_eq!(d.reply, 0);
+        let m: MessageInfo = serde_json::from_value(json!({ "seq": 3, "id": "m3",
+            "channel": "all", "author": "developer", "author_kind": "bot", "text": "Hi",
+            "ts_ms": 1, "run_id": "r1" }))
+        .unwrap();
+        assert_eq!(m.reply, None);
     }
 
     #[test]

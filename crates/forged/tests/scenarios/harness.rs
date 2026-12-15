@@ -254,17 +254,33 @@ impl Daemon {
 
     /// A client subscribed to the events after `seq`.
     pub async fn watcher_after(&self, seq: i64) -> (Client, UnboundedReceiver<Notification>) {
+        self.subscribed(SubscribeParams {
+            factory: None,
+            since_seq: Some(seq),
+            deltas: false,
+        })
+        .await
+    }
+
+    /// A client subscribed to every event, and to bots' replies as they're
+    /// written (`run.delta`).
+    pub async fn streams(&self) -> (Client, UnboundedReceiver<Notification>) {
+        self.subscribed(SubscribeParams {
+            factory: None,
+            since_seq: Some(0),
+            deltas: true,
+        })
+        .await
+    }
+
+    async fn subscribed(
+        &self,
+        params: SubscribeParams,
+    ) -> (Client, UnboundedReceiver<Notification>) {
         let mut client = self.client().await;
         let notes = client.notifications();
         let _: SubscribeResult = client
-            .call(
-                method::SUBSCRIBE,
-                SubscribeParams {
-                    factory: None,
-                    since_seq: Some(seq),
-                    deltas: false,
-                },
-            )
+            .call(method::SUBSCRIBE, params)
             .await
             .expect("subscribe");
         (client, notes)

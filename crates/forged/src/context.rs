@@ -163,6 +163,7 @@ mod tests {
             trust: "you".into(),
             text: text.into(),
             run_id: None,
+            reply: None,
             ts_ms: 0,
             visibility: forge_core::chat::Visibility::All,
             approval: None,

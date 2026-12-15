@@ -13,6 +13,7 @@ pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) ->
         text: text.into(),
         ts_ms: seq,
         run_id: (kind == "bot").then(|| "run-1".to_string()),
+        reply: None,
         visibility: forge_proto::Visibility::All,
         approval: None,
     }
@@ -34,6 +35,7 @@ pub fn delta(text: &str) -> Msg {
         factory: "acme".into(),
         run: 1,
         run_id: "run-1".into(),
+        reply: 0,
         bot: "developer".into(),
         channel: "all".into(),
         text: text.into(),

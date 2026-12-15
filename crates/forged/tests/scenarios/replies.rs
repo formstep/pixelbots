@@ -1,0 +1,137 @@
+//! A bot's replies as they're written and as they're stored (spec §14.2):
+//! a reply's `run.delta` pieces and its message carry its number in its
+//! run, 0 for the first and one more for each next, also after a restart.
+
+use crate::harness::{Daemon, WAIT, file_permissions, post, resolve};
+use forge_llm::FakeTurn;
+use forge_proto::{EventRecord, GrantScope, MessageInfo, Notification, RunDelta, notify};
+use serde_json::json;
+use std::collections::BTreeMap;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::timeout;
+
+/// What a client saw of bots' replies.
+#[derive(Debug, Default)]
+struct Seen {
+    /// Each reply's pieces, joined, by its number.
+    streamed: BTreeMap<u32, String>,
+    /// Each stored reply's number and text, by its message's place.
+    stored: BTreeMap<i64, (Option<u32>, String)>,
+    /// The permission asks raised.
+    asks: Vec<u64>,
+}
+
+impl Seen {
+    fn take(&mut self, n: Notification) {
+        if n.method == notify::RUN_DELTA {
+            let d: RunDelta = serde_json::from_value(n.params).expect("a run.delta");
+            self.streamed.entry(d.reply).or_default().push_str(&d.text);
+            return;
+        }
+        let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+        match e.kind.as_str() {
+            "message.posted" => {
+                let m: MessageInfo = serde_json::from_value(e.data).expect("a message");
+                if m.author_kind == "bot" {
+                    self.stored.insert(m.seq, (m.reply, m.text));
+                }
+            }
+            "approval.requested" => self.asks.push(e.data["id"].as_u64().expect("an id")),
+            _ => {}
+        }
+    }
+
+    /// `replies` replies are stored, and each streamed whole under its
+    /// number.
+    fn whole(&self, replies: usize) -> bool {
+        self.stored.len() == replies
+            && self
+                .stored
+                .values()
+                .all(|(n, text)| n.and_then(|n| self.streamed.get(&n)) == Some(text))
+    }
+
+    fn replies(&self) -> Vec<(Option<u32>, &str)> {
+        self.stored
+            .values()
+            .map(|(n, text)| (*n, text.as_str()))
+            .collect()
+    }
+}
+
+/// Take notifications until `done` says what's seen is enough.
+async fn watch(
+    notes: &mut UnboundedReceiver<Notification>,
+    seen: &mut Seen,
+    done: impl Fn(&Seen) -> bool,
+) {
+    let waited = timeout(WAIT, async {
+        while !done(seen) {
+            seen.take(notes.recv().await.expect("notification"));
+        }
+    })
+    .await;
+    assert!(waited.is_ok(), "not seen in time: {seen:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_reply_streams_and_is_stored_under_the_next_number() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("Let me look.", "read_file", &json!({ "path": "notes.txt" })),
+            FakeTurn::text("It says hi."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\""),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    forge_testkit::write(dir.path(), "notes.txt", "hi\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.streams().await;
+
+    post(&client, "all", "@developer read the notes").await;
+    let mut seen = Seen::default();
+    watch(&mut notes, &mut seen, |s| s.whole(2)).await;
+
+    assert_eq!(
+        seen.replies(),
+        [(Some(0), "Let me look."), (Some(1), "It says hi.")]
+    );
+    assert_eq!(
+        seen.streamed.keys().copied().collect::<Vec<_>>(),
+        [0, 1],
+        "no piece under another number"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_driven_again_after_a_restart_numbers_on_from_its_last_reply() {
+    let mut d = Daemon::start([
+        FakeTurn::call(
+            "Let me check.",
+            "run_command",
+            &json!({ "command": "echo later", "reason": "to check" }),
+        ),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.streams().await;
+    post(&client, "all", "@developer check").await;
+    let mut seen = Seen::default();
+    watch(&mut notes, &mut seen, |s| s.whole(1) && !s.asks.is_empty()).await;
+    drop((client, notes));
+
+    d.restart().await;
+    let (client, mut notes) = d.streams().await;
+    resolve(&client, seen.asks[0], GrantScope::Once, None)
+        .await
+        .expect("the answer is taken");
+    watch(&mut notes, &mut seen, |s| s.whole(2)).await;
+
+    assert_eq!(
+        seen.replies(),
+        [(Some(0), "Let me check."), (Some(1), "Done.")]
+    );
+}

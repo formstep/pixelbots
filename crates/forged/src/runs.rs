@@ -9,6 +9,7 @@ mod agent;
 pub mod budgets;
 pub mod claude;
 mod journal;
+mod replies;
 mod session;
 
 use crate::context;
@@ -19,7 +20,7 @@ use crate::workspace::Workspace;
 use agent::{Agent, End};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
-use forge_core::config::Factory;
+use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
@@ -339,47 +340,16 @@ async fn prepare(
         },
     };
 
+    let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
     let run_id = run.id.clone();
-    let stored = host
-        .store
-        .read(move |c| run_messages::list(c, &run_id))
-        .await?;
-    let conversation = if stored.is_empty() {
-        let channel = run.channel.clone();
-        let history = host
-            .store
-            // Your shell output stays out until you share it (spec §6.5).
-            .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
-            .await?;
-        let seed = context::seed(&loaded.factory, bot, &history, run.project.as_deref());
-        let (run_id, saved) = (run.id.clone(), seed.clone());
-        host.write(daemon.now_ms(), move |tx| {
-            for m in &saved {
-                journal::append(tx, &run_id, m)?;
-            }
-            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
-        })
-        .await?;
-        seed
-    } else {
-        let run_id = run.id.clone();
-        host.write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
-        })
-        .await?;
-        stored
-            .iter()
-            .map(journal::to_chat)
-            .collect::<Result<_, _>>()?
-    };
-    let run_id = run.id.clone();
-    let (seen, tool_calls, sessions) = host
+    let (seen, tool_calls, sessions, last_reply) = host
         .store
         .read(move |c| {
             Ok((
                 file_changes::last_seen(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ToolCall)?,
                 steps::count(c, &run_id, StepKind::ModelCall)?,
+                messages::last_reply(c, &run_id)?,
             ))
         })
         .await?;
@@ -392,6 +362,7 @@ async fn prepare(
         loaded,
         claude,
         resumes: sessions > 0,
+        replies: replies::Numbering::after(last_reply),
         workspace,
         conversation,
         memory: FileMemory::from_seen(seen),
@@ -403,6 +374,46 @@ async fn prepare(
         running_before_ms: run.running_ms,
         drive_started: std::time::Instant::now(),
     }))
+}
+
+/// The run's conversation, as the run starts running: seeded from its
+/// channel on its first start, read back from its journal after.
+async fn conversation(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    factory: &Factory,
+    bot: &Bot,
+) -> Result<Vec<ChatMessage>, StoreError> {
+    let run_id = run.id.clone();
+    let stored = host
+        .store
+        .read(move |c| run_messages::list(c, &run_id))
+        .await?;
+    if stored.is_empty() {
+        let channel = run.channel.clone();
+        let history = host
+            .store
+            // Your shell output stays out until you share it (spec §6.5).
+            .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
+            .await?;
+        let seed = context::seed(factory, bot, &history, run.project.as_deref());
+        let (run_id, saved) = (run.id.clone(), seed.clone());
+        host.write(daemon.now_ms(), move |tx| {
+            for m in &saved {
+                journal::append(tx, &run_id, m)?;
+            }
+            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
+        })
+        .await?;
+        return Ok(seed);
+    }
+    let run_id = run.id.clone();
+    host.write(daemon.now_ms(), move |tx| {
+        runs::set_status(tx, &run_id, RunStatus::Running, None, None)
+    })
+    .await?;
+    stored.iter().map(journal::to_chat).collect()
 }
 
 /// A run's place among those running at once: in all of forged, and in

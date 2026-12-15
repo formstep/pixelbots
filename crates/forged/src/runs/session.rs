@@ -188,6 +188,7 @@ impl Agent {
         // can ask until it's gone.
         self.control.take_answers();
         let end = self.follow(&mut session, &mut calls, &mut seen).await;
+        self.replies.session_ended();
         session.kill();
         let stderr = session.finish().await;
         drop(open);
@@ -514,8 +515,11 @@ impl Agent {
             } => {
                 self.next_message(seen, &id).await?;
                 self.spent(seen, id.clone(), usage).await?;
-                if !text.trim().is_empty() {
-                    self.said(text.trim()).await?;
+                // A whitespace-only reply takes its number, but isn't stored.
+                if let Some(reply) = self.replies.message(&text)
+                    && !text.trim().is_empty()
+                {
+                    self.said(text.trim(), reply).await?;
                 }
                 seen.announced
                     .extend(calls.into_iter().map(|(name, input)| Announced {
@@ -632,12 +636,14 @@ impl Agent {
     }
 
     /// Text the model is streaming, to whoever watches the run.
-    fn forward(&self, text: String) {
+    fn forward(&mut self, text: String) {
+        let reply = self.replies.piece();
         // No subscriber is fine: deltas are ephemeral; the reply is stored.
         let _ = self.host.deltas.send(RunDelta {
             factory: self.host.id.clone(),
             run: u64::try_from(self.run.number).unwrap_or_default(),
             run_id: self.run.id.clone(),
+            reply,
             bot: self.run.bot.clone(),
             channel: self.run.channel.clone(),
             text,
@@ -668,8 +674,9 @@ impl Agent {
             .await
     }
 
-    /// What the bot said: in its channel and in the run's journal.
-    async fn said(&mut self, text: &str) -> Result<(), StoreError> {
+    /// What the bot said, its reply number `reply`: in its channel and in
+    /// the run's journal.
+    async fn said(&mut self, text: &str, reply: u32) -> Result<(), StoreError> {
         let message = ChatMessage::assistant(text);
         let message_id = self.daemon.ids.new_uuid().to_string();
         let (run_id, bot, channel, said) = (
@@ -692,6 +699,7 @@ impl Agent {
                         trust: "bot",
                         text: &said,
                         run_id: Some(&run_id),
+                        reply: Some(reply),
                         visibility: forge_core::chat::Visibility::All,
                         approval: None,
                     },

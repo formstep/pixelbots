@@ -550,7 +550,7 @@ Bot or channel names that clash with existing ones are refused with a suggestion
 
 ### 14.2 Protocol
 
-JSON-RPC 2.0, newline-delimited, over a Unix socket at `~/Library/Application Support/forge/forged.sock` (mode `0600`, peer UID checked). `session.hello` exchanges protocol versions; a client that's too old or too new is told to upgrade, and `daemon.restart { drain }` lets an upgraded binary take over. Clients subscribe with `session.subscribe { topics, since_seq }`: the daemon replays from its event log and then streams live, so reconnects never lose events. Model output streams as ephemeral `run.delta` notifications.
+JSON-RPC 2.0, newline-delimited, over a Unix socket at `~/Library/Application Support/forge/forged.sock` (mode `0600`, peer UID checked). `session.hello` exchanges protocol versions; a client that's too old or too new is told to upgrade, and `daemon.restart { drain }` lets an upgraded binary take over. Clients subscribe with `session.subscribe { topics, since_seq }`: the daemon replays from its event log and then streams live, so reconnects never lose events. Model output streams as ephemeral `run.delta` notifications. Each piece carries the number of the reply it belongs to (a run's first reply is 0, each next one more, also across restarts), and the reply's stored message carries the same number: a client ends a reply's stream when its message arrives, drops pieces that come after it, and never matches replies by their text.
 
 Method groups (`group.verb`, paginated lists):
 
@@ -870,7 +870,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `config_snapshots(hash PK, factory_sha, dirty, schema_version, body_json, created_at)`
 - `counters(name PK, value)`
 - `channels(id, name, kind all|dm|custom|incidents|retro|workflow, default_bot_id, source git|local)`
-- `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, created_at)`
+- `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, reply, created_at)`
 - `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project_id, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
 - `run_messages(run_id, seq, role, content|blob_ref, tool_call_id, created_at)`
 - `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, result_ref, decision_id, usage_json, started_at, finished_at)`

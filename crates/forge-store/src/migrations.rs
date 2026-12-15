@@ -270,10 +270,17 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE messages ADD COLUMN approval TEXT;  -- JSON forge_core::approval::Notice
     ",
+    // 17: a bot's reply's number in its run, as its streamed pieces carry
+    // it; a resumed run numbers on from its last. Messages from before have
+    // none.
+    r"
+    ALTER TABLE messages ADD COLUMN reply INTEGER;
+    CREATE INDEX messages_by_run ON messages(run_id, reply);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 16;
+pub const SCHEMA_VERSION: u32 = 17;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -395,6 +402,33 @@ mod tests {
         let old = crate::messages::history(&conn, "all", None, 10).unwrap();
         assert_eq!(old[0].approval, None);
         assert!(dir.path().join("backups/before-schema-16.db").exists());
+    }
+
+    #[test]
+    fn replies_from_before_they_were_numbered_have_no_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..16] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 16).unwrap();
+        conn.execute(
+            "INSERT INTO channels (name, source, created_at) VALUES ('all', 'factory', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (id, channel, author, author_kind, trust, text, run_id,
+                 created_at)
+             VALUES ('m', 'all', 'developer', 'bot', 'bot', 'Done.', 'r', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let old = crate::messages::history(&conn, "all", None, 10).unwrap();
+        assert_eq!(old[0].reply, None);
+        assert_eq!(crate::messages::last_reply(&conn, "r").unwrap(), None);
+        assert!(dir.path().join("backups/before-schema-17.db").exists());
     }
 
     #[test]

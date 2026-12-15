@@ -146,6 +146,7 @@ async fn publish(
                     trust,
                     text: &text,
                     run_id: None,
+                    reply: None,
                     visibility,
                     approval: None,
                 },

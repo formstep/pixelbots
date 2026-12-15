@@ -20,6 +20,9 @@ pub struct Message {
     pub trust: String,
     pub text: String,
     pub run_id: Option<String>,
+    /// For a bot's reply: its number in its run (0 for the first), as its
+    /// streamed pieces carry it.
+    pub reply: Option<u32>,
     pub ts_ms: i64,
     pub visibility: Visibility,
     /// For a notice from Forge about an approval: the one it asks or
@@ -36,12 +39,13 @@ pub struct NewMessage<'a> {
     pub trust: &'a str,
     pub text: &'a str,
     pub run_id: Option<&'a str>,
+    pub reply: Option<u32>,
     pub visibility: Visibility,
     pub approval: Option<&'a Notice>,
 }
 
-const COLUMNS: &str =
-    "seq, id, channel, author, author_kind, trust, text, run_id, created_at, visibility, approval";
+const COLUMNS: &str = "seq, id, channel, author, author_kind, trust, text, run_id, created_at, \
+     visibility, approval, reply";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
     let visibility: String = r.get(9)?;
@@ -61,6 +65,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
             .get::<_, Option<String>>(10)?
             .map(|json| serde_json::from_str(&json).map_err(|_bad| unknown("approval", &json)))
             .transpose()?,
+        reply: r.get(11)?,
     })
 }
 
@@ -79,8 +84,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     tx.conn().execute(
         "INSERT INTO messages
              (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
-              approval)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+              approval, reply)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             m.id,
             m.channel,
@@ -91,7 +96,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
             m.run_id,
             tx.now_ms(),
             m.visibility.as_str(),
-            approval
+            approval,
+            m.reply
         ],
     )?;
     let message = Message {
@@ -103,6 +109,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         trust: m.trust.into(),
         text: m.text.into(),
         run_id: m.run_id.map(Into::into),
+        reply: m.reply,
         ts_ms: tx.now_ms(),
         visibility: m.visibility,
         approval: m.approval.cloned(),
@@ -164,6 +171,13 @@ pub fn share(tx: &mut Tx<'_>, id: &str) -> Result<Message> {
     Ok(message)
 }
 
+/// The number of `run`'s last stored reply; its next reply takes the next.
+pub fn last_reply(conn: &Connection, run: &str) -> Result<Option<u32>> {
+    Ok(conn
+        .prepare_cached("SELECT MAX(reply) FROM messages WHERE run_id = ?1")?
+        .query_row([run], |r| r.get(0))?)
+}
+
 pub fn get(conn: &Connection, id: &str) -> Result<Option<Message>> {
     Ok(conn
         .query_row(
@@ -188,6 +202,7 @@ mod tests {
             trust: "you",
             text,
             run_id: None,
+            reply: None,
             visibility: Visibility::All,
             approval: None,
         }
@@ -311,6 +326,41 @@ mod tests {
             .read(|c| get(c, "asked"))
             .await
             .expect_err("an approval that doesn't read is refused");
+    }
+
+    #[tokio::test]
+    async fn a_reply_keeps_its_number_in_history_and_its_event() {
+        let (_dir, store) = store().await;
+        let reply = |id, reply| NewMessage {
+            author: "developer",
+            author_kind: "bot",
+            trust: "bot",
+            run_id: Some("r1"),
+            reply,
+            ..post(id, "all", "Done.")
+        };
+        let (posted, events) = store
+            .write(1, move |tx| {
+                insert(tx, reply("a", Some(0)))?;
+                insert(tx, reply("b", Some(1)))
+            })
+            .await
+            .unwrap();
+        assert_eq!(posted.reply, Some(1));
+        assert_eq!(
+            events.last().unwrap().data["reply"],
+            serde_json::json!(1),
+            "clients read it from the event"
+        );
+        let history = store.read(|c| history(c, "all", None, 10)).await.unwrap();
+        let numbers: Vec<_> = history.iter().map(|m| m.reply).collect();
+        assert_eq!(numbers, [Some(0), Some(1)]);
+        let last = |run: &'static str| {
+            let store = store.clone();
+            async move { store.read(move |c| last_reply(c, run)).await.unwrap() }
+        };
+        assert_eq!(last("r1").await, Some(1));
+        assert_eq!(last("r2").await, None, "a run that stored no reply");
     }
 
     #[tokio::test]

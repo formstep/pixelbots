@@ -376,6 +376,7 @@ fn notice<'a>(
         trust: "factory",
         text,
         run_id,
+        reply: None,
         visibility: forge_core::chat::Visibility::All,
         approval: None,
     }
