@@ -37,6 +37,8 @@ pub enum PathError {
     Symlink(String),
     #[error("`{0}` is a folder")]
     Folder(String),
+    #[error("`{0}` isn't a file or a folder (a pipe or a device); bots use plain files")]
+    NotPlain(String),
     #[error("`{0}`: {1}")]
     Io(String, io::Error),
 }
@@ -217,6 +219,8 @@ fn open_error(given: &str, e: io::Error) -> PathError {
     // O_NOFOLLOW on a symlink fails with ELOOP.
     if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32) {
         PathError::Symlink(given.into())
+    } else if e.kind() == io::ErrorKind::InvalidInput {
+        PathError::NotPlain(given.into())
     } else {
         PathError::Io(given.into(), e)
     }
@@ -289,6 +293,20 @@ mod tests {
         assert_eq!(opened.real, f.root.join("src/new/deep.rs"));
         assert_eq!(f.ws.relative(&opened.real), "src/new/deep.rs");
         assert!(!f.ws.open_write("src/lib.rs").unwrap().created);
+    }
+
+    #[test]
+    fn refuses_a_pipe_without_waiting_on_it() {
+        let f = fixture();
+        nix::unistd::mkfifo(&f.root.join("out.pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        assert!(matches!(
+            f.ws.open_read("out.pipe"),
+            Err(PathError::NotPlain(_))
+        ));
+        assert!(matches!(
+            f.ws.open_write("out.pipe"),
+            Err(PathError::NotPlain(_))
+        ));
     }
 
     #[test]

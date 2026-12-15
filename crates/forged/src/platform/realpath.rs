@@ -25,18 +25,39 @@ pub fn of(file: &File) -> io::Result<PathBuf> {
     std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
-fn no_follow() -> i32 {
-    nix::fcntl::OFlag::O_NOFOLLOW.bits()
+/// Never through a final symlink, and never waiting: opening a pipe for
+/// reading would wait for a writer forever, out of reach of a run's stop.
+fn flags() -> i32 {
+    (nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_NONBLOCK).bits()
+}
+
+/// A file or folder opened without waiting is usable only if it is one:
+/// a pipe, socket or device is refused (`ErrorKind::InvalidInput`). The
+/// file then blocks as usual.
+fn plain(file: File) -> io::Result<File> {
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    let kind = file.metadata()?.file_type();
+    if !(kind.is_file() || kind.is_dir()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a file or folder",
+        ));
+    }
+    let flags = OFlag::from_bits_truncate(fcntl(&file, FcntlArg::F_GETFL)?);
+    fcntl(&file, FcntlArg::F_SETFL(flags - OFlag::O_NONBLOCK))?;
+    Ok(file)
 }
 
 /// Open an existing file or directory for reading. A symlink as the last
 /// component is refused (the error kind is `FilesystemLoop` or similar);
 /// symlinks earlier in the path are resolved and show in [`of`].
 pub fn open_read(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(no_follow())
-        .open(path)
+    plain(
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(flags())
+            .open(path)?,
+    )
 }
 
 /// Open a file for reading and writing, creating it if needed (mode 0644
@@ -44,14 +65,16 @@ pub fn open_read(path: &Path) -> io::Result<File> {
 /// really is, and what it holds, before changing it. A symlink as the last
 /// component is refused.
 pub fn open_rw(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o644)
-        .custom_flags(no_follow())
-        .open(path)
+    plain(
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o644)
+            .custom_flags(flags())
+            .open(path)?,
+    )
 }
 
 /// Make every write to `file` go to its end (`O_APPEND`), as `>>` does.
@@ -92,6 +115,20 @@ mod tests {
             std::fs::read_to_string(real.join("target.txt")).unwrap(),
             "x"
         );
+    }
+
+    #[test]
+    fn a_pipe_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("out.pipe");
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        for opened in [open_read(&pipe), open_rw(&pipe)] {
+            assert_eq!(
+                opened.unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "refused, not waited on"
+            );
+        }
     }
 
     #[test]
