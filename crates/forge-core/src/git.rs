@@ -10,8 +10,6 @@ mod args;
 mod destructive;
 mod options;
 mod refusals;
-#[cfg(test)]
-mod tests;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
@@ -305,4 +303,147 @@ fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
         .filter(|w| *w != "-" && !url(w))
         .map(String::from)
         .collect()
+}
+
+/// What the tests of this module and its children share.
+#[cfg(test)]
+mod testing {
+    use super::*;
+
+    pub(super) fn git(cmd: &str) -> Result<GitCommand, GitRefusal> {
+        let argv: Vec<String> = cmd.split_whitespace().map(String::from).collect();
+        classify(&argv)
+    }
+
+    pub(super) fn action(cmd: &str) -> GitAction {
+        git(cmd).unwrap().action
+    }
+
+    pub(super) fn destroys(cmd: &str) -> Option<Destructive> {
+        git(cmd).unwrap().destructive
+    }
+
+    pub(super) fn refs_at_risk(cmd: &str) -> Vec<RefAtRisk> {
+        git(cmd).unwrap().at_risk
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::*;
+    use super::*;
+
+    #[test]
+    fn a_snapshot_kind_reads_back_as_written() {
+        let kinds = Destructive::ALL
+            .iter()
+            .map(|d| SnapshotKind::Before(*d))
+            .chain([SnapshotKind::Restore]);
+        for kind in kinds {
+            assert_eq!(SnapshotKind::parse(kind.as_str()), Some(kind));
+        }
+        for not in ["", "Restore", "reset-hard", "before"] {
+            assert_eq!(SnapshotKind::parse(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn knows_git_by_its_program_name() {
+        let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(is_git(&argv("git status")));
+        assert!(is_git(&argv("/usr/bin/git status")));
+        assert!(is_git(&argv("GIT config a b")), "one program on a Mac");
+        assert!(is_git(&argv("Git status")));
+        assert!(is_git(&argv("/Library/Developer/git-core/git-config a b")));
+        assert!(!is_git(&argv("gitk")));
+        assert!(!is_git(&argv("legit status")));
+        // Git's own programs are classified as their command.
+        assert_eq!(classify(&argv("GIT config a b")), Err(GitRefusal::Config));
+        assert_eq!(classify(&argv("git-config a b")), Err(GitRefusal::Config));
+        assert_eq!(
+            classify(&argv("git-upload-pack .")),
+            Err(GitRefusal::Unknown("upload-pack".into()))
+        );
+        assert_eq!(
+            classify(&argv("git-commit -m x")).map(|c| c.action),
+            Ok(GitAction::Write)
+        );
+    }
+
+    #[test]
+    fn classifies_reads_writes_and_pushes() {
+        for cmd in [
+            "git status",
+            "git --no-pager log --oneline",
+            "git diff HEAD~1",
+            "git branch -a",
+            "git branch -vv --sort=-committerdate",
+            "git branch --show-current",
+            "git tag",
+            "git tag -l -n3",
+            "git stash list",
+            "git remote -v",
+            "git reflog",
+            "git reflog show main",
+        ] {
+            assert_eq!(action(cmd), GitAction::Read, "{cmd}");
+        }
+        for cmd in [
+            "git reflog expire --expire=now --all",
+            "git reflog delete HEAD@{1}",
+        ] {
+            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
+        }
+        for cmd in [
+            "git commit -m fix",
+            "git branch topic",
+            "git branch -D topic",
+            "git tag v1",
+            "git stash",
+            "git remote add evil https://x",
+            "git reset --hard",
+            // Flags only, but they change things.
+            "git branch --set-upstream-to=origin/main",
+            "git branch --unset-upstream",
+            "git branch --edit-description",
+            "git branch -u origin/main",
+            "git tag -d",
+        ] {
+            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
+        }
+        assert_eq!(action("git push origin main"), GitAction::Push);
+    }
+
+    #[test]
+    fn names_the_files_git_opens_itself() {
+        let files = |cmd: &str| git(cmd).expect(cmd).files;
+        for (cmd, named) in [
+            ("git commit -F msg.txt", &["msg.txt"][..]),
+            ("git commit -qFmsg.txt", &["msg.txt"]),
+            ("git commit --file=msg.txt", &["msg.txt"]),
+            ("git commit -t tmpl.txt", &["tmpl.txt"]),
+            ("git add --pathspec-from-file=list", &["list"]),
+            ("git hash-object -w link/secret", &["link/secret"]),
+            ("git apply p.diff q.diff", &["p.diff", "q.diff"]),
+            ("git am series.mbox", &["series.mbox"]),
+            ("git init sub", &["sub"]),
+            ("git clone https://example.com/x.git copy", &["copy"]),
+            ("git clone sub.git copy", &["sub.git", "copy"]),
+            ("git worktree add wt main", &["wt", "main"]),
+            ("git grep -f patterns main", &["patterns"]),
+            // A repository can be a folder, and one name is any other.
+            ("git fetch link main", &["link", "main"]),
+            ("git fetch https://example.com/x.git main", &["main"]),
+            ("git push origin main", &["origin", "main"]),
+            ("git push host:repo.git main", &["main"]),
+            ("git remote add mine sub.git", &["mine", "sub.git"]),
+            // Stdin, and words git resolves in the repository.
+            ("git commit -F -", &[]),
+            ("git commit -m msg.txt", &[]),
+            ("git add src/a.rs", &[]),
+            ("git worktree list", &[]),
+        ] {
+            assert_eq!(files(cmd), named, "{cmd}");
+        }
+    }
 }

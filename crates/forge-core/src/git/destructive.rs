@@ -116,3 +116,139 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
         _ => Vec::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::git::testing::*;
+    use crate::git::*;
+
+    #[test]
+    fn short_flags_count_in_clusters() {
+        for cmd in [
+            "git push -fu origin main",
+            "git push -uf origin main",
+            "git push origin main -f",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::ForcePush), "{cmd}");
+        }
+        for cmd in [
+            "git branch -df topic",
+            "git branch -Dq topic",
+            "git branch --delete -f topic",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DeleteBranch), "{cmd}");
+        }
+        assert_eq!(
+            destroys("git branch -d topic"),
+            None,
+            "merged only: git refuses to lose it"
+        );
+        assert_eq!(
+            destroys("git switch -fc topic"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git restore -S src/a.rs"), None, "the index only");
+        assert_eq!(
+            destroys("git restore -SW src/a.rs"),
+            Some(Destructive::DiscardChanges)
+        );
+    }
+
+    #[test]
+    fn the_refs_a_destructive_command_can_lose() {
+        let remote = |remote: &str, branch: Option<&str>| RefAtRisk::RemoteBranch {
+            remote: remote.into(),
+            branch: branch.map(String::from),
+        };
+        assert_eq!(
+            refs_at_risk("git push -f -o ci.skip origin main"),
+            [remote("origin", Some("main"))],
+            "an option's value isn't the remote"
+        );
+        assert_eq!(
+            refs_at_risk("git push origin +topic:refs/heads/main next"),
+            [
+                remote("origin", Some("main")),
+                remote("origin", Some("next"))
+            ]
+        );
+        assert_eq!(refs_at_risk("git push --force"), [remote("origin", None)]);
+        assert_eq!(
+            refs_at_risk("git branch -D a b"),
+            [RefAtRisk::Branch("a".into()), RefAtRisk::Branch("b".into())]
+        );
+        assert_eq!(
+            refs_at_risk("git stash drop -q stash@{2}"),
+            [RefAtRisk::StashEntry("stash@{2}".into())]
+        );
+        assert_eq!(
+            refs_at_risk("git stash drop"),
+            [RefAtRisk::StashEntry("stash@{0}".into())]
+        );
+        assert_eq!(refs_at_risk("git stash clear"), [RefAtRisk::AllStashes]);
+        assert_eq!(refs_at_risk("git reset --hard"), []);
+        assert_eq!(refs_at_risk("git push origin main"), [], "not destructive");
+    }
+
+    #[test]
+    fn flags_destructive_commands() {
+        assert_eq!(
+            destroys("git reset --hard HEAD~1"),
+            Some(Destructive::ResetHard)
+        );
+        assert_eq!(destroys("git reset --soft HEAD~1"), None);
+        assert_eq!(destroys("git clean -fd"), Some(Destructive::Clean));
+        assert_eq!(destroys("git clean -n"), None);
+        assert_eq!(
+            destroys("git checkout -- ."),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(
+            destroys("git checkout ."),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(
+            destroys("git checkout src/a.rs"),
+            Some(Destructive::DiscardChanges),
+            "a path without `--` discards edits too"
+        );
+        assert_eq!(destroys("git switch main"), None);
+        assert_eq!(
+            destroys("git switch --discard-changes main"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(
+            destroys("git rm -f a.rs"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git rm --cached a.rs"), None);
+        assert_eq!(
+            destroys("git reflog expire --expire=now --all"),
+            Some(Destructive::DropReflog)
+        );
+        assert_eq!(
+            destroys("git restore src/a.rs"),
+            Some(Destructive::DiscardChanges)
+        );
+        assert_eq!(destroys("git restore --staged src/a.rs"), None);
+        assert_eq!(
+            destroys("git push --force origin main"),
+            Some(Destructive::ForcePush)
+        );
+        assert_eq!(
+            destroys("git push origin +main"),
+            Some(Destructive::ForcePush)
+        );
+        assert_eq!(
+            destroys("git push --force-with-lease origin main"),
+            Some(Destructive::ForcePush)
+        );
+        assert_eq!(destroys("git push origin main"), None);
+        assert_eq!(
+            destroys("git branch -D topic"),
+            Some(Destructive::DeleteBranch)
+        );
+        assert_eq!(destroys("git stash drop"), Some(Destructive::DropStash));
+        assert_eq!(destroys("git commit -am x"), None);
+    }
+}

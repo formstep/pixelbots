@@ -5,142 +5,17 @@
 //! `never` from anywhere (factory policy, the bot, a grant) always wins;
 //! anything not covered is `ask`. Approving a run never adds a permission.
 
-use crate::command::{CommandLine, ParseError, RedirectKind, parse, quote};
-use crate::git::{self, GitAction};
+use crate::command::{CommandLine, RedirectKind};
+use crate::git;
 use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Always,
-    #[default]
-    Ask,
-    Never,
-}
+mod rules;
 
-str_enum!(
-    /// Where a rule came from. Used for display and audit; precedence is the
-    /// same for all sources except that `never` always wins.
-    RuleSource {
-        /// `policies/` in the factory repo.
-        FactoryPolicy => "factory_policy",
-        /// `bots/<id>/bot.toml` (team rule).
-        Bot => "bot",
-        /// Your grant on this Mac (`local.toml`).
-        PersonalGrant => "personal_grant",
-        /// A grant for one run.
-        RunGrant => "run_grant",
-    }
-);
-
-impl RuleSource {
-    /// Where a rule comes from, for messages.
-    pub fn place(self) -> &'static str {
-        match self {
-            Self::FactoryPolicy => "a factory policy",
-            Self::Bot => "the bot's bot.toml",
-            Self::PersonalGrant => "your grants on this Mac",
-            Self::RunGrant => "this run's grants",
-        }
-    }
-}
-
-/// A command rule: exact words, or a prefix ending in `…` (or `...`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandRule {
-    pub words: Vec<String>,
-    pub prefix: bool,
-    pub mode: Mode,
-    pub source: RuleSource,
-    /// The rule as written, for display.
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum RuleError {
-    #[error("rule `{0}` is empty")]
-    Empty(String),
-    #[error("rule `{0}` must be one command, without operators or redirects")]
-    NotSingle(String),
-    #[error("rule `{0}`: `…` may only be the last word")]
-    MisplacedEllipsis(String),
-    #[error("rule `{rule}`: {reason}")]
-    Parse { rule: String, reason: ParseError },
-}
-
-fn is_ellipsis(w: &str) -> bool {
-    w == "…" || w == "..."
-}
-
-impl CommandRule {
-    pub fn parse(text: &str, mode: Mode, source: RuleSource) -> Result<Self, RuleError> {
-        let line = match parse(text) {
-            Ok(line) => line,
-            Err(ParseError::Empty) => return Err(RuleError::Empty(text.to_string())),
-            Err(reason) => {
-                return Err(RuleError::Parse {
-                    rule: text.to_string(),
-                    reason,
-                });
-            }
-        };
-        let [segment] = line.segments.as_slice() else {
-            return Err(RuleError::NotSingle(text.to_string()));
-        };
-        if !segment.redirects.is_empty() {
-            return Err(RuleError::NotSingle(text.to_string()));
-        }
-        let mut words = segment.argv.clone();
-        let prefix = words.last().is_some_and(|w| is_ellipsis(w));
-        if prefix {
-            words.pop();
-        }
-        if words.iter().any(|w| is_ellipsis(w)) {
-            return Err(RuleError::MisplacedEllipsis(text.to_string()));
-        }
-        if words.is_empty() {
-            return Err(RuleError::Empty(text.to_string()));
-        }
-        Ok(Self {
-            words,
-            prefix,
-            mode,
-            source,
-            text: text.to_string(),
-        })
-    }
-
-    /// Whether the rule covers `argv`. An `always` covers exactly its
-    /// words; a `never` or a factory policy's `ask` also covers its program
-    /// by any path or case (`/bin/rm`, `RM`: one program on a Mac's disk),
-    /// so a rule that holds a bot back can't be stepped around.
-    pub fn matches(&self, argv: &[String]) -> bool {
-        let n = self.words.len();
-        if argv.len() < n || (!self.prefix && argv.len() != n) {
-            return false;
-        }
-        let restricts = self.mode == Mode::Never
-            || (self.mode == Mode::Ask && self.source == RuleSource::FactoryPolicy);
-        let program = if restricts {
-            same_program(&argv[0], &self.words[0])
-        } else {
-            argv[0] == self.words[0]
-        };
-        program && argv[1..n] == self.words[1..]
-    }
-}
-
-/// Whether two program words name the same program: the same file name,
-/// in any case.
-pub fn same_program(a: &str, b: &str) -> bool {
-    program_name(a).eq_ignore_ascii_case(program_name(b))
-}
-
-/// A program word's file name: `rm` for `/bin/rm`.
-pub fn program_name(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
-}
+pub use rules::{
+    CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name, same_program,
+    suggest_rule,
+};
 
 str_enum!(
     /// How a call is decided.
@@ -318,92 +193,11 @@ fn overall(segments: Vec<SegmentDecision>, redirects: Vec<RedirectDecision>) -> 
     }
 }
 
-/// The rule an `always` answer to an ask suggests (spec §8.4).
-///
-/// The program and up to two subcommand words, then `…` if more follows:
-/// `npx playwright test web/a.spec.ts` becomes `npx playwright test …`.
-/// Without a subcommand word the rule is the exact command, so `rm -rf
-/// target` never covers `rm -rf other`. `None` if no rule can say it: a
-/// word holding `…` would read as "anything" in a rule.
-pub fn suggest_rule(argv: &[String]) -> Option<String> {
-    if argv.iter().any(|w| w.contains('…')) {
-        return None;
-    }
-    let (program, rest) = argv.split_first()?;
-    let subcommands = rest.iter().take(2).take_while(|w| is_subcommand(w)).count();
-    let text = if subcommands == 0 || subcommands == rest.len() {
-        argv.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
-    } else {
-        let mut words: Vec<String> = std::iter::once(program)
-            .chain(&rest[..subcommands])
-            .map(|w| quote(w))
-            .collect();
-        words.push("…".into());
-        words.join(" ")
-    };
-    let rule = CommandRule::parse(&text, Mode::Always, RuleSource::RunGrant).ok()?;
-    rule.matches(argv).then_some(text)
-}
-
-/// A word that names a subcommand, like `test` or `run-script`, not an
-/// option, a path or a value.
-fn is_subcommand(word: &str) -> bool {
-    word.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-/// A permission given beyond the team rules: on this Mac (a personal
-/// grant, in `local.toml`) or for one run (a run grant).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Grant {
-    Command { rule: String, mode: Mode },
-    Files { op: FileOp, mode: Mode },
-}
-
-impl Grant {
-    /// The grant as a rule from `source`; a command grant must be a valid rule.
-    pub fn to_rules(&self, source: RuleSource) -> Result<RuleSet, RuleError> {
-        Ok(match self {
-            Self::Command { rule, mode } => RuleSet {
-                commands: vec![CommandRule::parse(rule, *mode, source)?],
-                ..RuleSet::default()
-            },
-            Self::Files { op, mode } => RuleSet {
-                files: vec![FileRule {
-                    op: *op,
-                    mode: *mode,
-                    source,
-                }],
-                ..RuleSet::default()
-            },
-        })
-    }
-}
-
-/// A rule for one kind of file access.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileRule {
-    pub op: FileOp,
-    pub mode: Mode,
-    pub source: RuleSource,
-}
-
 /// The decision for a file access, and where it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileDecision {
     pub verdict: Verdict,
     pub source: Option<RuleSource>,
-}
-
-/// A rule for one kind of git action (`git = { read, write, push }`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GitRule {
-    pub action: GitAction,
-    pub mode: Mode,
-    pub source: RuleSource,
 }
 
 /// Every rule in force for one bot in one run (spec §8.3, §8.5): its team
@@ -569,6 +363,8 @@ impl RuleSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::parse;
+    use crate::git::GitAction;
 
     #[test]
     fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
@@ -594,13 +390,13 @@ mod tests {
         serde_json::from_str::<DecidedBy>(r#""someone""#).expect_err("refused");
     }
 
-    fn rule(text: &str, mode: Mode) -> CommandRule {
+    pub(super) fn rule(text: &str, mode: Mode) -> CommandRule {
         CommandRule::parse(text, mode, RuleSource::Bot).unwrap()
     }
 
     /// Decide through the path forged uses: a rule set with only these
     /// command rules.
-    fn decide_line(cmd: &str, rules: &[CommandRule]) -> CommandDecision {
+    pub(super) fn decide_line(cmd: &str, rules: &[CommandRule]) -> CommandDecision {
         let set = RuleSet {
             commands: rules.to_vec(),
             ..RuleSet::default()
@@ -608,7 +404,7 @@ mod tests {
         set.decide_command(&parse(cmd).unwrap())
     }
 
-    fn decide(cmd: &str, rules: &[CommandRule]) -> Verdict {
+    pub(super) fn decide(cmd: &str, rules: &[CommandRule]) -> Verdict {
         decide_line(cmd, rules).verdict
     }
 
@@ -665,42 +461,7 @@ mod tests {
         assert_eq!(decide("cargo test --test orders", &rules), Verdict::Allow);
     }
 
-    #[test]
-    fn three_dots_also_mean_prefix() {
-        let r = rule("cargo ...", Mode::Always);
-        assert!(r.prefix);
-        assert_eq!(r.words, vec!["cargo"]);
-    }
-
-    #[test]
-    fn bad_rules_are_rejected() {
-        assert!(matches!(
-            CommandRule::parse("", Mode::Always, RuleSource::Bot),
-            Err(RuleError::Empty(_))
-        ));
-        assert!(matches!(
-            CommandRule::parse("…", Mode::Always, RuleSource::Bot),
-            Err(RuleError::Empty(_))
-        ));
-        assert!(matches!(
-            CommandRule::parse("a && b", Mode::Always, RuleSource::Bot),
-            Err(RuleError::NotSingle(_))
-        ));
-        assert!(matches!(
-            CommandRule::parse("cargo test > x", Mode::Always, RuleSource::Bot),
-            Err(RuleError::NotSingle(_))
-        ));
-        assert!(matches!(
-            CommandRule::parse("cargo … test", Mode::Always, RuleSource::Bot),
-            Err(RuleError::MisplacedEllipsis(_))
-        ));
-        assert!(matches!(
-            CommandRule::parse("echo $HOME", Mode::Always, RuleSource::Bot),
-            Err(RuleError::Parse { .. })
-        ));
-    }
-
-    fn sourced(text: &str, mode: Mode, source: RuleSource) -> CommandRule {
+    pub(super) fn sourced(text: &str, mode: Mode, source: RuleSource) -> CommandRule {
         CommandRule::parse(text, mode, source).unwrap()
     }
 
@@ -921,42 +682,6 @@ mod tests {
     }
 
     #[test]
-    fn a_never_or_a_cap_covers_its_program_by_any_path_or_case() {
-        let mut commands = vec![
-            sourced("rm …", Mode::Never, RuleSource::Bot),
-            sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
-            sourced("rmdir …", Mode::Always, RuleSource::Bot),
-        ];
-        // Each variant is allowed by a rule of its own: the `never` and
-        // the cap still win.
-        for allowed in ["/bin/rm", "RM", "./Rm", "curl", "/usr/bin/curl", "CURL"] {
-            let rule = format!("{allowed} …");
-            commands.push(sourced(&rule, Mode::Always, RuleSource::PersonalGrant));
-        }
-        let rules = RuleSet {
-            commands,
-            ..RuleSet::default()
-        };
-        let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
-        for never in ["rm -rf src", "/bin/rm -rf src", "RM -rf src", "./Rm x"] {
-            assert_eq!(verdict(never), Verdict::Deny, "{never}");
-        }
-        for capped in ["curl x", "/usr/bin/curl x", "CURL x"] {
-            assert_eq!(verdict(capped), Verdict::Ask, "{capped}");
-        }
-        assert_eq!(verdict("rmdir x"), Verdict::Allow, "another program");
-        // An `always` stays exact.
-        let exact = RuleSet {
-            commands: vec![sourced("ls …", Mode::Always, RuleSource::Bot)],
-            ..RuleSet::default()
-        };
-        let verdict = |cmd: &str| exact.decide_command(&parse(cmd).unwrap()).verdict;
-        assert_eq!(verdict("ls -la"), Verdict::Allow);
-        assert_eq!(verdict("/bin/ls -la"), Verdict::Ask);
-        assert_eq!(verdict("LS -la"), Verdict::Ask);
-    }
-
-    #[test]
     fn a_never_from_any_source_beats_every_allow() {
         let sources = [
             RuleSource::FactoryPolicy,
@@ -984,99 +709,8 @@ mod tests {
         }
     }
 
-    fn argv(line: &str) -> Vec<String> {
+    pub(super) fn argv(line: &str) -> Vec<String> {
         parse(line).unwrap().segments.remove(0).argv
-    }
-
-    #[test]
-    fn suggested_rules_cover_the_command_and_no_more_than_its_subcommand() {
-        let cases = [
-            ("cargo test", Some("cargo test")),
-            (
-                "npx playwright test web/tests/orders.spec.ts",
-                Some("npx playwright test …"),
-            ),
-            ("cargo test --test orders", Some("cargo test …")),
-            ("rm -rf target", Some("rm -rf target")),
-            ("cat src/lib.rs", Some("cat src/lib.rs")),
-            ("git push origin main --force", Some("git push origin …")),
-            ("./gradlew build", Some("./gradlew build")),
-            ("'my tool' run", Some("'my tool' run")),
-            ("ls", Some("ls")),
-        ];
-        for (line, want) in cases {
-            let args = argv(line);
-            let got = suggest_rule(&args);
-            assert_eq!(got.as_deref(), want, "{line}");
-            let rule =
-                CommandRule::parse(&got.unwrap(), Mode::Always, RuleSource::RunGrant).unwrap();
-            assert!(rule.matches(&args), "{line}");
-        }
-        // A rule never reaches a different program.
-        let rule = CommandRule::parse(
-            &suggest_rule(&argv("cargo test")).unwrap(),
-            Mode::Always,
-            RuleSource::RunGrant,
-        )
-        .unwrap();
-        assert!(!rule.matches(&argv("cargo test --release")));
-        assert!(!rule.matches(&argv("cargo build")));
-        // Without a subcommand, only the exact command is kept.
-        let rule = CommandRule::parse(
-            &suggest_rule(&argv("rm -rf target")).unwrap(),
-            Mode::Always,
-            RuleSource::RunGrant,
-        )
-        .unwrap();
-        assert!(!rule.matches(&argv("rm -rf other")));
-        assert!(!rule.matches(&argv("rm -rf target /")));
-        assert_eq!(suggest_rule(&[]), None);
-        for literal in ["echo …", "echo a…b", "cat 'x …'"] {
-            assert_eq!(
-                suggest_rule(&argv(literal)),
-                None,
-                "`{literal}` would become a wildcard"
-            );
-        }
-        assert_eq!(
-            suggest_rule(&["…".to_string()]),
-            None,
-            "an ellipsis can't be a program"
-        );
-    }
-
-    #[test]
-    fn grants_are_stored_as_tagged_json_and_checked() {
-        let g = Grant::Command {
-            rule: "cargo test …".into(),
-            mode: Mode::Always,
-        };
-        let json = serde_json::to_string(&g).unwrap();
-        assert_eq!(
-            json,
-            r#"{"kind":"command","rule":"cargo test …","mode":"always"}"#
-        );
-        assert_eq!(serde_json::from_str::<Grant>(&json).unwrap(), g);
-        let f: Grant =
-            serde_json::from_str(r#"{"kind":"files","op":"write","mode":"always"}"#).unwrap();
-        assert_eq!(f.to_rules(RuleSource::RunGrant).unwrap().files.len(), 1);
-        serde_json::from_str::<Grant>(r#"{"kind":"files","op":"write","mode":"always","x":1}"#)
-            .unwrap_err();
-        serde_json::from_str::<Grant>(r#"{"kind":"network","mode":"always"}"#).unwrap_err();
-        let bad = Grant::Command {
-            rule: "a && b".into(),
-            mode: Mode::Always,
-        };
-        bad.to_rules(RuleSource::PersonalGrant).unwrap_err();
-        assert_eq!(
-            RuleSet::from_grants([&g], RuleSource::PersonalGrant)
-                .unwrap()
-                .commands
-                .len(),
-            1
-        );
-        RuleSet::from_grants([&g, &bad], RuleSource::PersonalGrant)
-            .expect_err("a bad grant fails the whole set, never drops out");
     }
 
     #[test]
