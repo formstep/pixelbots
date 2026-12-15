@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Whether forged stayed until there was nothing more to print.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Forged {
     Stayed,
     Left,
@@ -30,30 +30,56 @@ pub async fn say(
     channel: String,
     text: String,
 ) -> anyhow::Result<()> {
-    let mut notes = client.notifications();
-    let _: SubscribeResult = client
-        .call(method::SUBSCRIBE, subscribe(factory.clone(), None))
-        .await?;
+    let mut notes = subscribed(&mut client, factory.clone()).await?;
     let mut printer = Printer::for_channel(&channel);
     printer.posted(&text);
     let result: PostResult = client
         .call(method::CHANNEL_POST, post(factory, &channel, &text))
         .await?;
-    match printed(replies(&mut printer, &mut notes, &result).await)? {
+    let started = result.runs.iter().map(|r| r.id.clone());
+    let said = match report_unknown(&result, &mut printer) {
+        Ok(()) => replies(&mut printer, &mut notes, started).await,
+        Err(e) => Err(e),
+    };
+    gone(printed(said)?)
+}
+
+/// Subscribe `client` to what happens from now on, before acting, so
+/// nothing a run does in answer is missed.
+pub async fn subscribed(client: &mut Client, factory: Option<String>) -> anyhow::Result<Notes> {
+    let notes = client.notifications();
+    let _: SubscribeResult = client
+        .call(method::SUBSCRIBE, subscribe(factory, None))
+        .await?;
+    Ok(notes)
+}
+
+/// Print what run `id` says in `channel` from `notes`, until it ends or
+/// waits for you again, as `say` does: after you answered what it asked.
+pub async fn follow(notes: &mut Notes, channel: &str, id: String) -> anyhow::Result<()> {
+    let mut printer = Printer::for_channel(channel);
+    gone(printed(replies(&mut printer, notes, [id]).await)?)
+}
+
+/// What `say` and `follow` saw of forged, as their result.
+fn gone(forged: Option<Forged>) -> anyhow::Result<()> {
+    match forged {
         Some(Forged::Left) => anyhow::bail!("forged went away"),
         Some(Forged::Stayed) | None => Ok(()),
     }
 }
 
-/// Print what the runs `result` started say until each ends or waits for
-/// you, or forged goes away; the last line ends either way.
+/// A subscription's notifications.
+pub type Notes = UnboundedReceiver<Notification>;
+
+/// Print what `runs` say until each ends or waits for you, or forged goes
+/// away; the last line ends either way.
 async fn replies(
     printer: &mut Printer<impl Write>,
-    notes: &mut UnboundedReceiver<Notification>,
-    result: &PostResult,
+    notes: &mut Notes,
+    runs: impl IntoIterator<Item = String>,
 ) -> io::Result<Forged> {
-    report_unknown(result, printer)?;
-    let mut following = Following::new(result.runs.iter().map(|r| r.id.clone()));
+    let mut following = Following::new(runs);
     let mut forged = Forged::Stayed;
     while !following.done() {
         let Some(note) = notes.recv().await else {
@@ -242,21 +268,6 @@ mod tests {
         rx
     }
 
-    /// What `@developer hi` posted: run #1, `run-1`.
-    fn posted() -> PostResult {
-        PostResult {
-            message: reply("you", None, "@developer hi"),
-            runs: vec![
-                serde_json::from_value(json!({ "number": 1, "id": "run-1",
-                    "bot": "developer", "channel": "all", "status": "running",
-                    "authorization": "you_confirmed", "mode": "interactive",
-                    "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 }))
-                .expect("a run"),
-            ],
-            unknown_mentions: Vec::new(),
-        }
-    }
-
     fn event(kind: &str, data: serde_json::Value) -> Notification {
         let record = EventRecord {
             seq: 1,
@@ -302,7 +313,7 @@ mod tests {
         let forged = replies(
             &mut Printer::to(&mut out),
             &mut going_away(notes),
-            &posted(),
+            ["run-1".to_string()],
         )
         .await
         .expect("printed");
@@ -339,7 +350,7 @@ mod tests {
         let followed = replies(
             &mut Printer::to(&mut out),
             &mut going_away(vec![half()]),
-            &posted(),
+            ["run-1".to_string()],
         )
         .await;
         assert_eq!(followed.unwrap(), Forged::Left);

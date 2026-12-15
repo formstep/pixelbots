@@ -112,7 +112,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
-                Command::Approval(c) => cmd::approvals::approval(&client, factory, c).await,
+                Command::Approval(c) => cmd::approvals::approval(client, factory, c).await,
                 Command::Git(c) => cmd::git::git(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,

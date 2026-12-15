@@ -7,7 +7,7 @@ use forge::asks::{what, yes_no};
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    GrantScope, Keep, method,
+    GrantScope, Keep, RunDetail, RunParams, method,
 };
 
 #[derive(Subcommand)]
@@ -59,7 +59,7 @@ impl From<Answer> for GrantScope {
 }
 
 pub async fn approval(
-    client: &Client,
+    mut client: Client,
     factory: Option<String>,
     command: ApprovalCommand,
 ) -> anyhow::Result<()> {
@@ -93,11 +93,13 @@ pub async fn approval(
             answer,
             command,
         } => {
+            // Subscribed first, so nothing the run does in answer is missed.
+            let mut notes = super::chat::subscribed(&mut client, factory.clone()).await?;
             let a: ApprovalInfo = client
                 .call(
                     method::APPROVAL_RESOLVE,
                     ApprovalResolveParams {
-                        factory,
+                        factory: factory.clone(),
                         id,
                         answer: answer.into(),
                         command,
@@ -105,6 +107,13 @@ pub async fn approval(
                 )
                 .await?;
             println!("approval {} is {}", a.id, a.status);
+            // The run that waited goes on: print it, as `say` would have.
+            if let Some(run) = a.run {
+                let detail: RunDetail = client
+                    .call(method::RUN_GET, RunParams { factory, run })
+                    .await?;
+                super::chat::follow(&mut notes, &detail.run.channel, detail.run.id).await?;
+            }
         }
     }
     Ok(())
