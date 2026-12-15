@@ -133,9 +133,18 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
   (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
   start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns), `card.search`
-  and `board.list` with `forge card search|boards` (66f56c6..179e0f0). Left: bots' board
-  actions (§8.1 "create card, comment"), a review of the board's commits; where it differs from
-  the spec is under "Needs you".
+  and `board.list` with `forge card search|boards` (66f56c6..179e0f0). Review 12 (of the
+  board, the search and the fixes since review 11) found one blocker, a card on a project not
+  linked here starting its bot with no project, fixed in 0d37e51; from its suggestions, a bot's
+  card text stays fenced after you edit it and the fence makes every `<` inert (32a584b),
+  reordered blockers start nothing and a search is at most 200 characters (d893b5b), and the
+  start logic is in `cards/ready.rs` (651b374). Left: bots' board actions (§8.1 "create card,
+  comment"); from review 12: decide why a card can't start once, on the server, as a typed
+  `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
+  linked"); `board.list` lists boards `board.show` can't open (the factory's own once a project
+  is linked, and unlinked projects); the store could return a change's before and after
+  instead of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit
+  while a card is in Ready. Where it differs from the spec is under "Needs you".
 - [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
