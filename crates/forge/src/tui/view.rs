@@ -683,7 +683,7 @@ mod tests {
     #[test]
     fn an_ask_shows_in_place_with_its_five_answers() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::tests::ask(
+        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::ask(
             7,
             "all",
             "npx playwright test web/tests/orders.spec.ts \u{1b}[2J; rm -rf build/cache",
@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn a_capped_ask_offers_only_once_and_deny() {
         let mut app = app();
-        let mut capped = crate::tui::keys::tests::ask(7, "all", "curl x", &["curl …"]);
+        let mut capped = crate::tui::keys::asks::tests::ask(7, "all", "curl x", &["curl …"]);
         if let Some(p) = capped.permission.as_mut() {
             p.only_once = Some("a factory policy asks each time for `curl x`".into());
         }
@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn a_budget_ask_shows_what_going_on_grants() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::tests::budget_ask(
+        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::budget_ask(
             5, "all",
         )]));
         let text = screen(&app, 90, 24);
@@ -812,7 +812,7 @@ mod tests {
     #[test]
     fn a_trust_ask_says_which_file_and_what_each_key_does() {
         let mut app = app();
-        app.update(Msg::Asks(vec![crate::tui::keys::tests::trust_ask(
+        app.update(Msg::Asks(vec![crate::tui::keys::asks::tests::trust_ask(
             6, "deleted",
         )]));
         let text = screen(&app, 90, 24);
