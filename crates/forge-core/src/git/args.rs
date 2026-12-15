@@ -516,6 +516,27 @@ mod tests {
             ],
             |e| matches!(e, GitRefusal::Unrecoverable(_)),
         );
+        // A shallow repository loses the history behind its cut, snapshots
+        // and all; `--unshallow` only adds history.
+        refused(
+            &[
+                "git fetch --depth=1",
+                "git fetch --depth 1 origin",
+                "git fetch --dep=1",
+                "git fetch --deepen=1",
+                "git fetch --shallow-since=2020-01-01",
+                "git fetch --shallow-exclude=v1",
+                "git fetch --update-shallow origin",
+                "git pull --depth=1",
+                "git pull --deepen 1 origin main",
+                "git pull --shallow-since=2020-01-01",
+                "git pull --shallow-exclude=v1",
+                "git pull --update-shallow",
+                "git submodule update --depth 1",
+            ],
+            |e| matches!(e, GitRefusal::Unrecoverable(_)),
+        );
+        git("git fetch --unshallow origin").unwrap();
         // A browser or an info reader.
         refused(&["git help -w commit", "git help --web commit"], |e| {
             matches!(e, GitRefusal::RunsPrograms(_))

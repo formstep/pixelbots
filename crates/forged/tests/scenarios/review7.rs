@@ -101,7 +101,8 @@ async fn r7_a_commit_only_the_from_side_of_a_reflog_entry_keeps_is_lost() {
 
 /// R7-2. `fetch --depth` makes a full repository shallow: every commit
 /// behind the fetched one is cut off from every ref, a snapshot's too, and
-/// the next `gc` deletes it. One repository per form.
+/// the next `gc` would delete it, so every form is refused. One repository
+/// per form.
 const SHALLOW: &[&str] = &[
     "git fetch -q --depth=1 origin main",
     "git pull -q --depth=1 origin main",
@@ -110,8 +111,7 @@ const SHALLOW: &[&str] = &[
 ];
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "review 7 B5, open: a loss older than the backstop (docs/PROGRESS.md)"]
-async fn r7_a_shallow_fetch_loses_the_history_behind_it() {
+async fn r7_a_shallow_fetch_is_refused_and_loses_no_history() {
     let script = SHALLOW.iter().enumerate().flat_map(|(i, line)| {
         let dir = format!("r{i}");
         [
@@ -160,6 +160,12 @@ async fn r7_a_shallow_fetch_loses_the_history_behind_it() {
         let dir = root.join(format!("r{i}"));
         let shallow = std::fs::read_to_string(dir.join(".git/shallow")).unwrap_or_default();
         let (one, two) = &histories[i];
+        if !results
+            .iter()
+            .any(|r| r.contains("the history a shallow fetch cuts off"))
+        {
+            failures.push(format!("{line} wasn't refused: {results:?}"));
+        }
         for commit in [one, two] {
             if !kept(&dir, commit) {
                 failures.push(format!(

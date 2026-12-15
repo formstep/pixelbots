@@ -221,6 +221,20 @@ OVERRIDES = {
     ("clean", "exclude"): "!u",
     # Prunes local tags the remote doesn't have; tags keep no reflog.
     ("fetch", "prune-tags"): "!u",
+    # Make a repository shallow: the history behind the cut is no longer
+    # reachable, a snapshot's commits' included, and the next gc deletes
+    # it. `--unshallow` only adds history.
+    ("fetch", "depth"): "!u",
+    ("fetch", "deepen"): "!u",
+    ("fetch", "shallow-since"): "!u",
+    ("fetch", "shallow-exclude"): "!u",
+    ("fetch", "update-shallow"): "!u",
+    ("pull", "depth"): "!u",
+    ("pull", "deepen"): "!u",
+    ("pull", "shallow-since"): "!u",
+    ("pull", "shallow-exclude"): "!u",
+    ("pull", "update-shallow"): "!u",
+    ("submodule", "depth"): "!u",
     # Read from a file in the project: checked on disk.
     ("*", "pathspec-from-file"): "@",
     ("commit", "F"): "@",

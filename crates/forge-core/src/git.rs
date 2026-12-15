@@ -187,8 +187,8 @@ pub enum GitRefusal {
     #[error(
         "`git {0}` is refused: it deletes what Forge's snapshot can't save \
          (ignored files like `.env`, nested repositories, another worktree, \
-         local branches or tags with their history, reflog entries); do it by \
-         name instead, or leave it"
+         local branches or tags with their history, reflog entries, the history \
+         a shallow fetch cuts off); do it by name instead, or leave it"
     )]
     Unrecoverable(String),
     #[error("`{0}` is refused: run git by its name, `git`, so it's the git on your PATH")]

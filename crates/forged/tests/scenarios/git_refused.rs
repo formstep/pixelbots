@@ -294,8 +294,8 @@ async fn a_fetch_never_prunes_local_branches_or_tags() {
         results[0],
         "`git fetch --prune refs/tags/v*:refs/tags/v*` is refused: it deletes what Forge's \
          snapshot can't save (ignored files like `.env`, nested repositories, another \
-         worktree, local branches or tags with their history, reflog entries); do it by name \
-         instead, or leave it; nothing was run."
+         worktree, local branches or tags with their history, reflog entries, the history a \
+         shallow fetch cuts off); do it by name instead, or leave it; nothing was run."
     );
     for result in &results[1..5] {
         assert!(result.ends_with("[exit code 0]"), "{result}");
