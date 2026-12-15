@@ -10,7 +10,11 @@
 //! the streams of its earlier replies (one that was only whitespace is
 //! never stored). What shows of a reply is its pieces joined, cleaned and
 //! trimmed, as forged trims what it stores: an escape sequence split across
-//! pieces goes whole, and whitespace shows once text follows it.
+//! pieces goes whole, and whitespace shows once text follows it. A run
+//! that stops running (it ends or waits) ends its streams, and its pieces
+//! that come after show nothing until it runs again: forged may send a
+//! piece after the event that stopped its run, and a run driven again
+//! gives a reply it didn't store the same number again.
 //!
 //! How a reply is drawn or printed is each client's own.
 
@@ -57,22 +61,36 @@ pub struct Piece {
     pub continues: bool,
 }
 
-/// The replies being written, and which are stored.
+/// The replies being written, and what's known of each run.
 #[derive(Debug, Default)]
 pub struct Replies {
     /// In the order their first piece came.
     writing: Vec<Stream>,
-    /// Each run's last stored reply: its pieces, and earlier replies', are
-    /// late, and show nothing.
-    stored: HashMap<String, u32>,
+    /// By run id.
+    runs: HashMap<String, Run>,
+}
+
+/// What decides whether a run's piece is late.
+#[derive(Debug, Default)]
+struct Run {
+    /// Its last stored reply: its pieces, and earlier replies', are late.
+    stored: Option<u32>,
+    /// It ended or waits: its pieces are late until it runs again.
+    stopped: bool,
+}
+
+impl Run {
+    fn late(&self, reply: u32) -> bool {
+        self.stopped || self.stored.is_some_and(|n| reply <= n)
+    }
 }
 
 impl Replies {
     /// A piece of a reply came: what it shows, if anything. A piece of a
-    /// stored reply shows nothing, nor does one that adds only whitespace
-    /// so far.
+    /// stored reply, or of a run that stopped, shows nothing, nor does one
+    /// that adds only whitespace so far.
     pub fn piece(&mut self, d: RunDelta) -> Option<Piece> {
-        if self.stored.get(&d.run_id).is_some_and(|&n| d.reply <= n) {
+        if self.runs.get(&d.run_id).is_some_and(|r| r.late(d.reply)) {
             return None;
         }
         let reply = Reply {
@@ -98,12 +116,12 @@ impl Replies {
         stream.raw.push_str(&d.text);
         let text = clean(&stream.raw).trim().to_string();
         // Cleaning and trimming only add to the end as the text grows, so
-        // what showed leads into what shows now.
-        let added = text
-            .strip_prefix(stream.text.as_str())
-            .unwrap_or_default()
-            .to_string();
-        let continues = !stream.text.is_empty();
+        // what showed leads into what shows now. If it ever didn't, the
+        // reply shows again whole rather than with its middle missing.
+        let (added, continues) = match text.strip_prefix(stream.text.as_str()) {
+            Some(rest) => (rest.to_string(), !stream.text.is_empty()),
+            None => (text.clone(), false),
+        };
         stream.text = text;
         if added.is_empty() {
             return None;
@@ -132,22 +150,25 @@ impl Replies {
         self.writing
             .retain(|s| s.reply.run_id != run_id || number.is_some_and(|n| s.reply.number > n));
         if let Some(n) = number {
-            let last = self.stored.entry(run_id.to_string()).or_insert(n);
-            *last = (*last).max(n);
+            let run = self.runs.entry(run_id.to_string()).or_default();
+            run.stored = Some(run.stored.map_or(n, |last| last.max(n)));
         }
         shown
     }
 
     /// A run's state changed: one that ended or waits isn't writing
-    /// anymore, and its streams end. They must not outlive it: driven
+    /// anymore, its streams end, and its pieces that come after show
+    /// nothing until it runs again. They must not outlive it: driven
     /// again, the run numbers on from its last stored reply, so a reply it
     /// didn't store (cut off, or only whitespace) gives its number to the
-    /// next. Its stored replies stay known, so their late pieces still
-    /// show nothing.
+    /// next. forged writes that the run runs again before it streams. Its
+    /// stored replies stay known, so their late pieces still show nothing.
     pub fn run_changed(&mut self, run: &RunChanged) {
-        if !matches!(run.status, RunStatus::Queued | RunStatus::Running) {
+        let stopped = !matches!(run.status, RunStatus::Queued | RunStatus::Running);
+        if stopped {
             self.writing.retain(|s| s.reply.run_id != run.id);
         }
+        self.runs.entry(run.id.clone()).or_default().stopped = stopped;
     }
 
     /// forged was reached again: what was being written was cut off.
@@ -531,7 +552,15 @@ pub(crate) mod tests {
         r.run_changed(&changed(RunStatus::Waiting));
         assert_eq!(r.writing().count(), 0);
         assert_eq!(added(&mut r, "r1", 0, " there"), None, "still stored");
-        r.piece(piece("r1", 1, "Next"));
+        // A piece that comes after the run stopped (review 11's T1, T2).
+        assert_eq!(added(&mut r, "r1", 1, "lo"), None, "it stopped");
+        for stopped in [RunStatus::Cancelled, RunStatus::Failed] {
+            r.run_changed(&changed(stopped));
+            assert_eq!(added(&mut r, "r1", 1, "lo"), None, "{stopped:?}");
+            assert_eq!(r.writing().count(), 0);
+        }
+        r.run_changed(&changed(RunStatus::Queued));
+        assert_eq!(added(&mut r, "r1", 1, "Next").as_deref(), Some("Next"));
         r.reconnected();
         assert_eq!(r.writing().count(), 0);
         assert_eq!(added(&mut r, "r1", 0, "Hi"), None, "still stored");

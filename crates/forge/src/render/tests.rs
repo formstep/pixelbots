@@ -288,28 +288,67 @@ fn notifications_print_what_they_carry() {
     p.finish().unwrap();
     assert_eq!(
         on_screen(&p),
-        "developer › Hi\n[2] run.failed run:1\ndeveloper › Hi\ndeveloper › Late\n",
-        "the failed run's stream ended; its piece after starts afresh"
+        "developer › Hi\n[2] run.failed run:1\ndeveloper › Late\n",
+        "the failed run's stream ended, and its piece after shows nothing"
     );
+}
+
+/// Run #1 (`r1`) becomes `status`, for `reason`.
+fn run_event(status: &str, reason: Option<&str>) -> Notification {
+    let e = serde_json::json!({ "seq": 2, "factory": "acme", "ts_ms": 0,
+        "kind": format!("run.{status}"), "subject": "run:1", "data": { "run": 1, "id": "r1",
+        "bot": "developer", "channel": "all", "status": status,
+        "wait_reason": reason, "authorization": "you_confirmed" } });
+    Notification::new(notify::EVENT, e)
 }
 
 /// A run that stops writing in the middle of a reply (here it waits for
 /// the subscription's limit) and is driven again later writes the reply
 /// it didn't store again, under the same number: on a line of its own.
+/// forged writes that it runs again before it streams.
 #[test]
 fn a_reply_written_again_after_its_run_waited_starts_a_line() {
-    let waiting = serde_json::json!({ "seq": 2, "factory": "acme", "ts_ms": 0,
-        "kind": "run.waiting", "subject": "run:1", "data": { "run": 1, "id": "r1",
-        "bot": "developer", "channel": "all", "status": "waiting",
-        "wait_reason": "provider", "authorization": "you_confirmed" } });
     let mut p = Printer::to(Vec::new());
     p.delta(piece("r1", 0, "Hel")).unwrap();
-    p.notification(Notification::new(notify::EVENT, waiting))
+    p.notification(run_event("waiting", Some("provider")))
         .unwrap();
+    p.notification(run_event("running", None)).unwrap();
     p.delta(piece("r1", 0, "Hello")).unwrap();
     p.message(&reply("r1", Some(0), "Hello")).unwrap();
     p.finish().unwrap();
     assert_eq!(on_screen(&p), "developer › Hel\ndeveloper › Hello\n");
+}
+
+/// forged may send a piece after the event that stopped its run (review
+/// 11's T3 and T4): it shows nothing, and the reply the run writes once
+/// it runs again isn't run onto it.
+#[test]
+fn a_piece_that_comes_after_its_run_stopped_shows_nothing() {
+    for late in [&["Hel", "lo"][..], &["Hel"][..]] {
+        let mut p = Printer::to(Vec::new());
+        let (first, after) = late.split_at(late.len() - 1);
+        for text in first {
+            p.delta(piece("r1", 0, text)).unwrap();
+        }
+        p.notification(run_event("waiting", Some("provider")))
+            .unwrap();
+        p.delta(piece("r1", 0, after[0])).unwrap();
+        p.notification(run_event("queued", None)).unwrap();
+        p.notification(run_event("running", None)).unwrap();
+        p.delta(piece("r1", 0, "Hello")).unwrap();
+        p.message(&reply("r1", Some(0), "Hello")).unwrap();
+        p.finish().unwrap();
+        let shown = if first.is_empty() {
+            ""
+        } else {
+            "developer › Hel\n"
+        };
+        assert_eq!(
+            on_screen(&p),
+            format!("{shown}developer › Hello\n"),
+            "{late:?}"
+        );
+    }
 }
 
 /// A pipe closed on the other end (`forge watch | head`): every write
