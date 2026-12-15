@@ -19,12 +19,15 @@ use forge_core::git::{Destructive, classify, is_git};
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{PipeReader, PipeWriter, Read};
+use std::io::{PipeReader, PipeWriter};
+use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -98,11 +101,9 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     // workspace changed since the line was prepared.
     check_line(job.workspace, job.line)?;
     let (reader, writer) = std::io::pipe()?;
+    let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
     let captured = Arc::new(Mutex::new(Captured::default()));
-    let reading = {
-        let captured = Arc::clone(&captured);
-        tokio::task::spawn_blocking(move || capture(reader, &captured))
-    };
+    let mut reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
 
     let deadline = Instant::now() + job.timeout;
     let mut groups = Vec::new();
@@ -140,13 +141,18 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     }
     drop(writer);
 
-    // Output ends when every process holding the pipe has exited.
-    let mut reading = reading;
+    // Output ends when every process holding the pipe has exited. One
+    // that left its group can hold it forever: then the pipe is closed
+    // under it, and its next write fails.
     if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
         for pgid in &groups {
             let _ = signal_group(*pgid, Signal::SIGKILL);
         }
-        let _ = timeout(DRAIN_GRACE, &mut reading).await;
+        if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
+            reading.abort();
+            // Wait for the reader to be dropped, which closes the pipe.
+            let _ = reading.await;
+        }
     }
     let output = captured.lock().expect("captured output lock").text();
     Ok(Finished {
@@ -468,10 +474,12 @@ impl Captured {
     }
 }
 
-fn capture(mut reader: PipeReader, captured: &Mutex<Captured>) {
+/// Read the output until every writer is gone, or until this is aborted,
+/// which closes the pipe.
+async fn capture(mut reader: Receiver, captured: Arc<Mutex<Captured>>) {
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        match reader.read(&mut buf) {
+        match reader.read(&mut buf).await {
             Ok(0) | Err(_) => return,
             Ok(n) => captured
                 .lock()
@@ -671,6 +679,38 @@ mod tests {
             Err(nix::errno::Errno::ESRCH),
             "the background sleep is gone"
         );
+    }
+
+    #[tokio::test]
+    async fn output_held_open_by_an_escaped_process_is_closed_under_it() {
+        let f = fixture();
+        // A process in a session of its own, out of reach of the group
+        // signals, writing to the output until a write fails.
+        let escape = "perl -e 'exit 0 if fork; use POSIX; setsid(); \
+                      open(my $p, \">\", \"escaped.pid\"); print $p $$; close($p); \
+                      while (1) { syswrite(STDOUT, \"x\") or exit 0; select(undef,undef,undef,0.05) }'";
+        let started = std::time::Instant::now();
+        let done = run_in(&f, escape, Duration::from_secs(30)).await;
+        assert_eq!(done.ending, Ending::Exited(0));
+        assert!(
+            started.elapsed() < DRAIN_GRACE * 3,
+            "{:?}",
+            started.elapsed()
+        );
+        let pid: i32 = std::fs::read_to_string(f.root.join("escaped.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let pid = nix::unistd::Pid::from_raw(pid);
+        let gone = (0..40).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH)
+        });
+        if !gone {
+            let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
+        }
+        assert!(gone, "its writes fail once the output is closed");
     }
 
     #[tokio::test]
