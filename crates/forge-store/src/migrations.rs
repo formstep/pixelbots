@@ -240,10 +240,14 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX card_comments_by_card ON card_comments(card, id);
     ",
+    // 11: a card's due date.
+    r"
+    ALTER TABLE cards ADD COLUMN due TEXT;     -- YYYY-MM-DD
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

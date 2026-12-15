@@ -1,6 +1,9 @@
 //! The board (spec §10.1): cards in five columns, each with the one
-//! responsible for it, comments and an activity trail. A card a bot is
-//! responsible for starts that bot when it moves to Ready.
+//! responsible for it, comments and an activity trail.
+//!
+//! A card in Ready starts its bot. Only you put a card there (§9.3), so a
+//! bot can never start work for another bot: [`check_change`] is that rule,
+//! and [`starts`] says when a card in Ready starts.
 
 use crate::Slug;
 
@@ -38,34 +41,40 @@ str_enum!(
     }
 );
 
-str_enum!(
-    /// Where a piece of content came from, and so how far it's trusted
-    /// (spec §16.1).
-    Trust {
-        /// Typed by you.
-        You => "you",
-        /// Committed definitions of the factory.
-        Factory => "factory",
-        /// Written by a bot.
-        Bot => "bot",
-        /// From outside: email, web, MCP results, logs, errors.
-        External => "external",
-    }
-);
+/// A card's due date, a day like `2026-12-15`.
+pub type Due = jiff::civil::Date;
+
+/// Read a due date written as `YYYY-MM-DD`, and nothing else.
+pub fn parse_due(text: &str) -> Option<Due> {
+    let digits = |r: std::ops::Range<usize>| {
+        text.get(r)
+            .is_some_and(|d| d.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let shaped = text.len() == 10
+        && digits(0..4)
+        && digits(5..7)
+        && digits(8..10)
+        && text.as_bytes()[4] == b'-'
+        && text.as_bytes()[7] == b'-';
+    shaped.then(|| text.parse().ok()).flatten()
+}
 
 /// Who did something on the board, or is responsible for a card.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Who {
     You,
     Bot(Slug),
+    /// forged itself, e.g. moving a card to In progress as it starts.
+    Forge,
 }
 
 impl Who {
-    /// As stored: `you` or `bot:<id>`.
+    /// As stored: `you`, `bot:<id>` or `forge`.
     pub fn to_text(&self) -> String {
         match self {
             Self::You => "you".into(),
             Self::Bot(id) => format!("bot:{}", id.as_str()),
+            Self::Forge => "forge".into(),
         }
     }
 
@@ -73,39 +82,215 @@ impl Who {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "you" => Some(Self::You),
+            "forge" => Some(Self::Forge),
             _ => Slug::new(text.strip_prefix("bot:")?).ok().map(Self::Bot),
         }
     }
 
-    /// As the board shows it: `you` or the bot's id.
+    /// As the board shows it: `you`, the bot's id or `forge`.
     pub fn name(&self) -> &str {
         match self {
             Self::You => "you",
             Self::Bot(id) => id.as_str(),
+            Self::Forge => "forge",
         }
     }
 
-    /// How far what it writes is trusted.
-    pub fn trust(&self) -> Trust {
+    pub fn bot(&self) -> Option<&Slug> {
         match self {
-            Self::You => Trust::You,
-            Self::Bot(_) => Trust::Bot,
+            Self::Bot(id) => Some(id),
+            Self::You | Self::Forge => None,
         }
     }
+}
+
+/// What a change to a card touches, as far as the Ready rule cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// A new card, made in this column.
+    Create(Column),
+    /// The card moves from one column to another.
+    Move { from: Column, to: Column },
+    /// The card's fields change while it's in `column`. `defines_work`:
+    /// its title, description, assignee or blockers change, which is what a
+    /// card in Ready starts.
+    Edit { column: Column, defines_work: bool },
+}
+
+/// Why a change to a card is refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    #[error("only you put a card in Ready: a card there starts its bot")]
+    OnlyYouStartCards,
+    #[error("only you change what a card in Ready is about: it starts its bot as it is")]
+    OnlyYouChangeReadyCards,
+}
+
+/// Whether `by` may make `change` (spec §9.3).
+///
+/// A card in Ready starts its bot with your authorization, so a bot may
+/// neither put a card there nor change what one waiting there is about; it
+/// may still move it out.
+pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
+    if matches!(by, Who::You) {
+        return Ok(());
+    }
+    match change {
+        Change::Create(Column::Ready)
+        | Change::Move {
+            to: Column::Ready, ..
+        } => Err(Refusal::OnlyYouStartCards),
+        Change::Edit {
+            column: Column::Ready,
+            defines_work: true,
+        } => Err(Refusal::OnlyYouChangeReadyCards),
+        Change::Create(_) | Change::Move { .. } | Change::Edit { .. } => Ok(()),
+    }
+}
+
+/// The bot a card starts, if it starts now: it's in Ready, a bot is
+/// responsible for it and every card it waits for is done.
+pub fn starts(column: Column, assignee: Option<&Who>, blockers_done: bool) -> Option<&Slug> {
+    if column != Column::Ready || !blockers_done {
+        return None;
+    }
+    assignee.and_then(Who::bot)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn bot(id: &str) -> Who {
+        Who::Bot(Slug::new(id).unwrap())
+    }
+
+    #[test]
+    fn due_dates_are_days() {
+        assert_eq!(
+            parse_due("2026-12-15").map(|d| d.to_string()),
+            Some("2026-12-15".into())
+        );
+        for not in [
+            "2026-02-30",
+            "2026-12-15T10:00",
+            "2026-1-5",
+            "15.12.2026",
+            "",
+            "tomorrow",
+        ] {
+            assert_eq!(parse_due(not), None, "{not}");
+        }
+    }
+
     #[test]
     fn who_reads_back_as_written() {
-        let bot = Who::Bot(Slug::new("developer").unwrap());
-        for who in [Who::You, bot] {
+        for who in [Who::You, Who::Forge, bot("developer")] {
             assert_eq!(Who::parse(&who.to_text()), Some(who));
         }
-        for not in ["", "You", "developer", "bot:", "bot:Dev", "bot:you!"] {
+        for not in [
+            "",
+            "You",
+            "developer",
+            "bot:",
+            "bot:Dev",
+            "bot:you!",
+            "bot:forge!",
+        ] {
             assert_eq!(Who::parse(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn only_you_put_a_card_in_ready() {
+        let into_ready = [
+            Change::Create(Column::Ready),
+            Change::Move {
+                from: Column::Backlog,
+                to: Column::Ready,
+            },
+            Change::Move {
+                from: Column::Done,
+                to: Column::Ready,
+            },
+        ];
+        for change in into_ready {
+            assert_eq!(check_change(&Who::You, change), Ok(()), "{change:?}");
+            for by in [bot("product-owner"), Who::Forge] {
+                assert_eq!(
+                    check_change(&by, change),
+                    Err(Refusal::OnlyYouStartCards),
+                    "{by:?} {change:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_you_change_what_a_card_in_ready_is_about() {
+        let change = Change::Edit {
+            column: Column::Ready,
+            defines_work: true,
+        };
+        assert_eq!(check_change(&Who::You, change), Ok(()));
+        for by in [bot("developer"), Who::Forge] {
+            assert_eq!(
+                check_change(&by, change),
+                Err(Refusal::OnlyYouChangeReadyCards),
+                "{by:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bots_work_the_rest_of_the_board() {
+        let dev = bot("developer");
+        let allowed = [
+            Change::Create(Column::Backlog),
+            Change::Create(Column::Done),
+            Change::Move {
+                from: Column::Ready,
+                to: Column::Backlog,
+            },
+            Change::Move {
+                from: Column::InProgress,
+                to: Column::Done,
+            },
+            Change::Edit {
+                column: Column::Ready,
+                defines_work: false,
+            },
+            Change::Edit {
+                column: Column::Backlog,
+                defines_work: true,
+            },
+        ];
+        for change in allowed {
+            assert_eq!(check_change(&dev, change), Ok(()), "{change:?}");
+        }
+    }
+
+    #[test]
+    fn a_card_starts_its_bot_in_ready_once_nothing_blocks_it() {
+        let dev = bot("developer");
+        assert_eq!(
+            starts(Column::Ready, Some(&dev), true).map(Slug::as_str),
+            Some("developer")
+        );
+        let none = [
+            (Column::Ready, Some(&dev), false),
+            (Column::Ready, Some(&Who::You), true),
+            (Column::Ready, Some(&Who::Forge), true),
+            (Column::Ready, None, true),
+            (Column::Backlog, Some(&dev), true),
+            (Column::InProgress, Some(&dev), true),
+        ];
+        for (column, assignee, blockers_done) in none {
+            assert_eq!(
+                starts(column, assignee, blockers_done),
+                None,
+                "{column} {assignee:?} {blockers_done}"
+            );
         }
     }
 }

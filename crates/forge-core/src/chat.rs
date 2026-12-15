@@ -10,6 +10,21 @@ str_enum!(
     }
 );
 
+str_enum!(
+    /// Where a piece of content came from, and so how far it's trusted
+    /// (spec §16.1).
+    Trust {
+        /// Typed by you.
+        You => "you",
+        /// Committed definitions of the factory.
+        Factory => "factory",
+        /// Written by a bot.
+        Bot => "bot",
+        /// From outside: email, web, MCP results, logs, errors.
+        External => "external",
+    }
+);
+
 /// The `@bot-id` mentions in a message, in order, without duplicates.
 ///
 /// A mention starts at the beginning or after whitespace or `(`, and is made
