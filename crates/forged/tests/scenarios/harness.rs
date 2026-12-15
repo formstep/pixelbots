@@ -228,6 +228,21 @@ impl Daemon {
         PathBuf::from(linked.path)
     }
 
+    /// Link `dir` as project `app` the way a hand-edited or older
+    /// `local.toml` does, past the checks `project.link` makes: forged
+    /// restarts to read it.
+    pub async fn link_in_local_toml(&mut self, dir: &Path) {
+        self.stop().await;
+        let local = self.home.path().join("factories/test-factory/local.toml");
+        let text = format!(
+            "{}\n[projects.app]\npath = {:?}\n",
+            std::fs::read_to_string(&local).unwrap_or_default(),
+            dir.display().to_string()
+        );
+        std::fs::write(&local, text).expect("write local.toml");
+        self.boot().await;
+    }
+
     pub async fn client(&self) -> Client {
         Client::connect(&self.socket).await.expect("connect")
     }

@@ -9,7 +9,13 @@ pub enum ProjectCommand {
     /// List the factory's projects and their folders on this Mac.
     List,
     /// Say where a project's checkout is on this Mac; bots work there.
-    Link { project: String, folder: String },
+    Link {
+        /// A short name for the project, like `shop`.
+        project: String,
+        /// The folder with the project's code (`.` for this one). Not the
+        /// factory's folder: bots never change files there.
+        folder: String,
+    },
 }
 
 pub async fn project(

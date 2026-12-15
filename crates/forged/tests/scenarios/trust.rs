@@ -449,11 +449,13 @@ async fn a_commit_in_a_factory_shared_with_a_worktree_waits_for_you() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
-    let d = Daemon::start_with([], commit_all).await;
-    let f = d.factory_path();
-    let project = f.join("app");
+    let mut d = Daemon::start_with([], commit_all).await;
+    let project = d.factory_path().join("app");
     std::fs::create_dir_all(&project).expect("a project folder");
-    d.link(&project).await;
+    // `project.link` refuses this folder; an older or hand-edited
+    // `local.toml` can still name it, and bots' commands run there.
+    d.link_in_local_toml(&project).await;
+    let f = d.factory_path();
     let client = d.client().await;
 
     rename(f, "Dev two");

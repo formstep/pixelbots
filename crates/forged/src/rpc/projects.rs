@@ -4,6 +4,7 @@
 use super::{Failure, host};
 use crate::daemon::Daemon;
 use crate::local::Project;
+use crate::workspace::Workspace;
 use forge_core::Slug;
 use forge_proto::{FactoryParams, ProjectInfo, ProjectLinkParams, code};
 use serde_json::json;
@@ -30,6 +31,19 @@ pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, 
         return Err(Failure::new(
             code::INVALID_PARAMS,
             format!("{} isn't a folder", path.display()),
+        ));
+    }
+    // Bots would be refused every file there, so they couldn't do anything.
+    let workspace = Workspace::new(&path, &host.path, &daemon.cfg.data_dir)
+        .map_err(|e| Failure::new(code::NOT_FOUND, format!("{}: {e}", p.path)))?;
+    if let Some(what) = workspace.off_limits() {
+        return Err(Failure::new(
+            code::INVALID_PARAMS,
+            format!(
+                "{} is in {what}, where bots never change files; link the folder with your \
+                 code, or a new empty folder for a new project",
+                path.display()
+            ),
         ));
     }
     let project = host.local.link(id, path)?;

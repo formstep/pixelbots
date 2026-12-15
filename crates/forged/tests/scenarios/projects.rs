@@ -80,3 +80,57 @@ async fn linking_refuses_missing_folders_and_bad_ids() {
         .await
         .unwrap_err();
 }
+
+/// A project in the factory's folder, or in Forge's data folder, would give
+/// bots no file they may change: linking one is refused and says why. A
+/// project that holds the factory, as Forge's own repository holds
+/// forge-dev, is fine.
+#[tokio::test(flavor = "multi_thread")]
+async fn linking_refuses_folders_bots_may_never_touch() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let link = |path: &std::path::Path| ProjectLinkParams {
+        factory: None,
+        project: "site".into(),
+        path: path.display().to_string(),
+    };
+    let factory = d.factory_path().to_path_buf();
+    std::fs::create_dir_all(factory.join("knowledge/site")).unwrap();
+    let in_another_case = factory.parent().unwrap().join(
+        factory
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_uppercase(),
+    );
+    let data = d.home.path().join("site");
+    std::fs::create_dir_all(&data).unwrap();
+    for (path, what) in [
+        (factory.clone(), "the factory's own folder"),
+        (factory.join("knowledge/site"), "the factory's own folder"),
+        (in_another_case, "the factory's own folder"),
+        (d.home.path().to_path_buf(), "Forge's data folder"),
+        (data, "Forge's data folder"),
+    ] {
+        let refused = client
+            .call::<_, ProjectInfo>(method::PROJECT_LINK, link(&path))
+            .await
+            .expect_err(&path.display().to_string());
+        assert!(
+            refused.to_string().contains(what),
+            "{}: {refused}",
+            path.display()
+        );
+    }
+    let listed: Vec<ProjectInfo> = client
+        .call(method::PROJECT_LIST, FactoryParams { factory: None })
+        .await
+        .unwrap();
+    assert!(listed.is_empty(), "nothing was linked: {listed:?}");
+
+    let holds_the_factory = factory.parent().unwrap();
+    client
+        .call::<_, ProjectInfo>(method::PROJECT_LINK, link(holds_the_factory))
+        .await
+        .unwrap();
+}

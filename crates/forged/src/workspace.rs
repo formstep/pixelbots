@@ -79,6 +79,18 @@ impl Workspace {
         &self.root
     }
 
+    /// What the workspace folder is, if it's somewhere bots may never
+    /// touch, so that every path in it would be refused.
+    pub fn off_limits(&self) -> Option<&'static str> {
+        if self.root.starts_with(&self.factory) {
+            Some("the factory's own folder")
+        } else if self.root.starts_with(&self.forge_data) {
+            Some("Forge's data folder")
+        } else {
+            None
+        }
+    }
+
     /// Open an existing file or folder for reading.
     pub fn open_read(&self, given: &str) -> Result<(File, PathBuf), PathError> {
         let path = self.join(given)?;
