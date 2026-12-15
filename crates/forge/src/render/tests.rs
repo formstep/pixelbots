@@ -182,10 +182,13 @@ fn the_lost_end_of_a_reply_is_printed_from_its_stored_text() {
 }
 
 /// What streamed doesn't lead into the stored text: what's missing can't
-/// be told, and the line just ends.
+/// be told, so the stored reply is printed whole, and none of it is lost.
 #[test]
-fn a_reply_missing_pieces_before_its_last_ends_its_line() {
-    assert_eq!(printed(review_10("K")), "developer › of it\n");
+fn a_reply_missing_pieces_before_its_last_is_printed_whole() {
+    assert_eq!(
+        printed(review_10("K")),
+        "developer › of it\ndeveloper › Start of it\n"
+    );
     let gap = [
         Piece("r1", 0, "Hi "),
         // "the" was lost.
@@ -193,7 +196,10 @@ fn a_reply_missing_pieces_before_its_last_ends_its_line() {
         Stored("r1", 0, "Hi there"),
         Piece("r1", 1, "Next"),
     ];
-    assert_eq!(printed(&gap), "developer › Hi re\ndeveloper › Next\n");
+    assert_eq!(
+        printed(&gap),
+        "developer › Hi re\ndeveloper › Hi there\ndeveloper › Next\n"
+    );
 }
 
 #[test]

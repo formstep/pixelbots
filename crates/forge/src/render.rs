@@ -7,9 +7,10 @@
 //! cut off by another line goes on, with its next pieces or the rest its
 //! stored text adds, on a new line under the bot's name after `…`: nothing
 //! of a reply is printed twice. A reply nothing of which streamed is
-//! printed whole when it's stored. If pieces were lost, so what streamed
-//! doesn't lead into the stored text, what's missing can't be told and the
-//! line just ends.
+//! printed whole when it's stored. If what streamed doesn't lead into the
+//! stored text (pieces were lost, or this client joined mid-reply), the
+//! stored reply is printed whole on a line of its own: some of it twice
+//! rather than any of it missing.
 
 use crate::replies::{Replies, Reply};
 use forge::text::clean;
@@ -121,8 +122,9 @@ impl<W: Write> Printer<W> {
         let Some(shown) = self.replies.stored(run, m.reply) else {
             return self.line(&format!("{} › {text}", m.author));
         };
-        // Empty if what streamed doesn't lead into it: pieces were lost.
-        let rest = text.strip_prefix(shown.text()).unwrap_or_default();
+        let Some(rest) = text.strip_prefix(shown.text()) else {
+            return self.line(&format!("{} › {text}", m.author));
+        };
         if self.line.as_ref() == Some(&shown.reply) {
             self.line = None;
             writeln!(self.out, "{rest}")
