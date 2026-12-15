@@ -235,7 +235,7 @@ pub fn check_git_files(pipeline: &[&Segment], ws: &Workspace, cwd: &Path) -> Res
                 "`{shown}` opens files itself, so it runs on its own, not in a pipeline"
             ));
         }
-        for file in &git.files {
+        for file in git.files.iter().chain(&git.repositories) {
             ws.resolve_new(&ws.relative(&cwd.join(file)))
                 .map_err(|why| format!("`{shown}`: {why}"))?;
         }

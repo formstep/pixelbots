@@ -117,8 +117,14 @@ pub struct GitCommand {
     pub at_risk: Vec<RefAtRisk>,
     /// The files and folders git opens itself, as given (`commit -F msg`,
     /// `apply p.diff`, `init sub`): the daemon checks each on disk, as the
-    /// file tools would, since a symlink can lead anywhere.
+    /// file tools would, since a symlink can lead anywhere, and runs the
+    /// command on its own, not in a pipeline.
     pub files: Vec<String>,
+    /// The words that name a repository or a ref (`fetch origin main`,
+    /// `remote add up <url>`): checked on disk like `files`, since a
+    /// repository may be a folder, but git opens none, a repository named
+    /// by its path being refused (spec §8.6).
+    pub repositories: Vec<String>,
     /// The first option Forge can't tell the meaning of: git's own rule for
     /// the command doesn't allow it, so it's asked about unless a command
     /// rule allows it.
@@ -268,13 +274,15 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         return Err(GitRefusal::ForgeRefs(format!("git {sub}")));
     }
     let destructive = destructive(sub, &given);
+    let (files, repositories) = opened(found, &given);
     Ok(GitCommand {
         action,
         destructive,
         at_risk: destructive
             .map(|_| at_risk(sub, &given))
             .unwrap_or_default(),
-        files: files(found, &given),
+        files,
+        repositories,
         unknown: given.unknown.map(String::from),
     })
 }
@@ -293,12 +301,14 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
     }
 }
 
-/// The files and folders git opens itself: the values of the options that
-/// name one, and the command's words when they're files (`apply`,
-/// `bisect replay`), folders (`init`) or may be a repository's folder
-/// (`fetch`, `remote add`). `-` is stdin; a repository can be a URL
-/// instead.
-fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
+/// The files and folders git opens itself, and the words that name a
+/// repository or a ref (see [`GitCommand`]). Git opens the values of the
+/// options that name a file, and the command's words when they're files
+/// (`apply`, `bisect replay`) or folders (`init`, `clone`, `worktree add`,
+/// `submodule add`, which clones into one). The words of `fetch`, `pull`,
+/// `push` and `remote` name repositories and refs. `-` is stdin; a
+/// repository can be a URL instead.
+fn opened(sub: &Sub, args: &Args<'_>) -> (Vec<String>, Vec<String>) {
     let values = args
         .options
         .iter()
@@ -320,11 +330,14 @@ fn files(sub: &Sub, args: &Args<'_>) -> Vec<String> {
     let url = |w: &str| {
         (sub.positionals == Positionals::Repositories || sub.name == "clone") && is_url(w)
     };
-    values
-        .chain(words.iter().copied())
-        .filter(|w| *w != "-" && !url(w))
-        .map(String::from)
-        .collect()
+    let kept = |w: &&str| *w != "-" && !url(w);
+    let words = words.iter().copied().filter(kept).map(String::from);
+    let files = values.filter(kept).map(String::from);
+    if sub.positionals == Positionals::Repositories && sub.name != "submodule" {
+        (files.collect(), words.collect())
+    } else {
+        (files.chain(words).collect(), Vec::new())
+    }
 }
 
 /// What the tests of this module and its children share.
@@ -466,7 +479,11 @@ mod tests {
 
     #[test]
     fn names_the_files_git_opens_itself() {
-        let files = |cmd: &str| git(cmd).expect(cmd).files;
+        // Every one is checked on disk.
+        let files = |cmd: &str| {
+            let read = git(cmd).expect(cmd);
+            [read.files, read.repositories].concat()
+        };
         for (cmd, named) in [
             ("git commit -F msg.txt", &["msg.txt"][..]),
             ("git commit -qFmsg.txt", &["msg.txt"]),
@@ -494,6 +511,35 @@ mod tests {
             ("git worktree list", &[]),
         ] {
             assert_eq!(files(cmd), named, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn repositories_and_refs_are_named_not_opened() {
+        let read = |cmd: &str| {
+            let read = git(cmd).expect(cmd);
+            (read.files, read.repositories)
+        };
+        let named = |words: &[&str]| words.iter().map(|w| (*w).to_string()).collect();
+        for (cmd, repositories) in [
+            ("git fetch --prune origin", &["origin"][..]),
+            ("git fetch link main", &["link", "main"]),
+            ("git pull origin main", &["origin", "main"]),
+            ("git push origin main", &["origin", "main"]),
+            ("git remote add up https://example.com/x.git", &["up"]),
+            ("git remote add mine sub.git", &["mine", "sub.git"]),
+        ] {
+            assert_eq!(read(cmd), (vec![], named(repositories)), "{cmd}");
+        }
+        // Files and folders git opens.
+        for (cmd, files) in [
+            ("git apply p.diff", &["p.diff"][..]),
+            ("git clone https://example.com/x.git copy", &["copy"]),
+            ("git submodule add https://example.com/x.git lib", &["lib"]),
+            ("git worktree add wt", &["wt"]),
+            ("git bisect replay log", &["log"]),
+        ] {
+            assert_eq!(read(cmd).0, named(files), "{cmd}");
         }
     }
 

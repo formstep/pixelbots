@@ -562,3 +562,59 @@ async fn dropping_reflog_entries_is_refused() {
         );
     }
 }
+
+/// A remote's name, a URL and a ref aren't files git opens, so a command
+/// naming them can share a pipeline; one that opens a file still can't.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_or_a_ref_can_share_a_pipeline() {
+    let d = Daemon::start_with(
+        [
+            command("git remote add up https://example.com/x.git | cat"),
+            command("git fetch --prune origin | tail -n 1"),
+            command("git push origin main | grep -c x"),
+            command("git commit --allow-empty -F msg.txt | cat"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                &format!(
+                    "{GIT_OPEN}\ncommands = [\n  {{ rule = \"cat\", mode = \"always\" }},\n  \
+                     {{ rule = \"tail …\", mode = \"always\" }},\n  \
+                     {{ rule = \"grep …\", mode = \"always\" }},\n]"
+                ),
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "msg.txt", "a message\n");
+    let root = d.link(dir.path()).await;
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer go", "completed").await;
+    let results = last_results(&d);
+    for (result, line) in results[..3].iter().zip([
+        "git remote add up https://example.com/x.git | cat",
+        "git fetch --prune origin | tail -n 1",
+        "git push origin main | grep -c x",
+    ]) {
+        assert!(result.starts_with(&format!("$ {line}\n")), "{result}");
+    }
+    assert_eq!(
+        git(&root, &["remote", "get-url", "up"]),
+        "https://example.com/x.git"
+    );
+    assert_eq!(
+        results[3],
+        "`git commit --allow-empty -F msg.txt` opens files itself, so it runs on its own, \
+         not in a pipeline; nothing was run."
+    );
+    assert_eq!(
+        git(&root, &["rev-parse", "HEAD"]),
+        head,
+        "nothing committed"
+    );
+}
