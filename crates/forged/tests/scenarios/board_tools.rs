@@ -152,6 +152,14 @@ async fn asked_in_chat(client: &Client) -> Vec<String> {
         .collect()
 }
 
+/// What an ask for a card on project `app`'s board names.
+fn card_in_app(title: &str) -> AskTarget {
+    AskTarget::Card {
+        project: Some("app".into()),
+        title: title.into(),
+    }
+}
+
 /// Every ask stored, as the store reads it back; stops the daemon.
 async fn stored_asks(d: &mut Daemon) -> Vec<String> {
     d.stop().await;
@@ -442,10 +450,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     assert_eq!(
         (&asked.target, asked.reason.as_deref(), &asked.keep),
         (
-            &AskTarget::Card {
-                project: Some("app".into()),
-                title: "First".into()
-            },
+            &card_in_app("First"),
             Some("found it"),
             &Keep::Rules(vec!["board.create_card".into()])
         )
@@ -468,9 +473,11 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     resolve(&client, third.id, GrantScope::Run, None)
         .await
         .unwrap();
-    // The run grant is for comments: a card still asks.
-    let fourth = next_ask(&mut notes).await;
-    resolve(&client, fourth, GrantScope::Mac, None)
+    // The run grant is for comments: the next comment doesn't ask, a card
+    // still does.
+    let fourth = approval(&client, next_ask(&mut notes).await).await;
+    assert_eq!(permission(&fourth).target, card_in_app("Third"));
+    resolve(&client, fourth.id, GrantScope::Mac, None)
         .await
         .unwrap();
     event(&mut notes, "run.completed", &format!("run:{run}")).await;
