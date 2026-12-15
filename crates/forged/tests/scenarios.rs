@@ -16,6 +16,8 @@ mod git;
 mod harness;
 #[path = "scenarios/log.rs"]
 mod log;
+#[path = "scenarios/milestones.rs"]
+mod milestones;
 #[path = "scenarios/projects.rs"]
 mod projects;
 #[path = "scenarios/redaction.rs"]

@@ -187,11 +187,18 @@ pub async fn run_detail(client: &Client, run: u64) -> RunDetail {
         .expect("run.get")
 }
 
-/// The login environment commands see in tests: a known `PATH`, a home,
-/// a variable a bot may list, and a key no command may see.
+/// The login environment commands see in tests: a known `PATH` (led by
+/// `home/bin` when a test made one), a home, a variable a bot may list,
+/// and a key no command may see.
 pub fn login_env(home: &Path) -> BTreeMap<String, String> {
+    let bin = home.join("bin");
+    let path = if bin.is_dir() {
+        format!("{}:/usr/bin:/bin", bin.display())
+    } else {
+        "/usr/bin:/bin".into()
+    };
     BTreeMap::from([
-        ("PATH".into(), "/usr/bin:/bin".into()),
+        ("PATH".into(), path),
         ("HOME".into(), home.display().to_string()),
         ("EXTRA".into(), "listed".into()),
         ("XAI_API_KEY".into(), "xai-not-for-commands".into()),
