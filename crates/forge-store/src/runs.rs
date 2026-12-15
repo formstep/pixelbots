@@ -3,6 +3,7 @@
 
 use crate::{Result, StoreError, Tx, counters, steps};
 use forge_core::authz::Authorization;
+use forge_core::budget::RunBudget;
 use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -36,9 +37,9 @@ pub struct Run {
     pub project: Option<String>,
     /// The folder the run works in, fixed when it is created.
     pub workspace_path: Option<String>,
-    /// The budgets in force, as JSON (spec §7.3); `None` for runs from
-    /// before budgets were kept.
-    pub budget: Option<String>,
+    /// The budgets in force (spec §7.3); `None` for runs from before
+    /// budgets were kept.
+    pub budget: Option<RunBudget>,
     /// Time spent running so far; waiting for you doesn't count.
     pub running_ms: i64,
 }
@@ -58,8 +59,8 @@ pub struct NewRun<'a> {
     pub budget_tokens: i64,
     pub project: Option<&'a str>,
     pub workspace_path: Option<&'a str>,
-    /// The budgets it starts with, as JSON.
-    pub budget: Option<&'a str>,
+    /// The budgets it starts with.
+    pub budget: Option<&'a RunBudget>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
@@ -105,7 +106,18 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         project: r.get(22)?,
         workspace_path: r.get(23)?,
         tokens_cached: r.get(24)?,
-        budget: r.get(25)?,
+        budget: r
+            .get::<_, Option<String>>(25)?
+            .map(|json| {
+                serde_json::from_str(&json).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        25,
+                        rusqlite::types::Type::Text,
+                        e.into(),
+                    )
+                })
+            })
+            .transpose()?,
         running_ms: r.get(26)?,
     })
 }
@@ -162,7 +174,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             tx.now_ms(),
             new.project,
             new.workspace_path,
-            new.budget
+            new.budget.map(budget_json).transpose()?
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -276,13 +288,18 @@ pub fn add_usage(tx: &mut Tx<'_>, id: &str, usage: Usage) -> Result<()> {
     Ok(())
 }
 
-/// The budgets in force from now on, as JSON, with their token budget.
-pub fn set_budget(tx: &mut Tx<'_>, id: &str, budget: &str, tokens: i64) -> Result<()> {
+/// The budgets in force from now on; the run's token budget is theirs.
+pub fn set_budget(tx: &mut Tx<'_>, id: &str, budget: &RunBudget) -> Result<()> {
+    let tokens = i64::try_from(budget.limits.tokens).unwrap_or(i64::MAX);
     tx.conn().execute(
         "UPDATE runs SET budget = ?2, budget_tokens = ?3 WHERE id = ?1",
-        params![id, budget, tokens],
+        params![id, budget_json(budget)?, tokens],
     )?;
     Ok(())
+}
+
+fn budget_json(budget: &RunBudget) -> Result<String> {
+    serde_json::to_string(budget).map_err(|e| StoreError::Corrupt(format!("a run's budget: {e}")))
 }
 
 /// Count time a run spent running.
@@ -365,17 +382,43 @@ mod tests {
         let (_dir, store) = store().await;
         let (run, _) = store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
         assert_eq!((run.budget, run.running_ms), (None, 0));
+        let budget = RunBudget::new(forge_core::budget::Limits {
+            tokens: 2000,
+            tool_calls: 10,
+            wall_time_ms: 60_000,
+            tool_timeout_ms: 1000,
+        });
         let (run, _) = store
-            .write(6, |tx| {
-                set_budget(tx, "a", r#"{"limits":{}}"#, 2000)?;
+            .write(6, move |tx| {
+                set_budget(tx, "a", &budget)?;
                 add_running_ms(tx, "a", 1500)?;
                 add_running_ms(tx, "a", 500)?;
                 must_get(tx.conn(), "a")
             })
             .await
             .unwrap();
-        assert_eq!(run.budget.as_deref(), Some(r#"{"limits":{}}"#));
+        assert_eq!(run.budget, Some(budget));
         assert_eq!((run.budget_tokens, run.running_ms), (2000, 2000));
+    }
+
+    #[tokio::test]
+    async fn a_budget_that_doesnt_read_is_an_error() {
+        let (_dir, store) = store().await;
+        store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        for bad in [r#"{"limits":{}}"#, "unlimited"] {
+            store
+                .write(6, move |tx| {
+                    tx.conn()
+                        .execute("UPDATE runs SET budget = ?1 WHERE id = 'a'", [bad])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .read(move |c| get(c, "a"))
+                .await
+                .expect_err(&format!("`{bad}` isn't a budget"));
+        }
     }
 
     #[tokio::test]

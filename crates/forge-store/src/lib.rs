@@ -219,7 +219,7 @@ pub(crate) mod testing {
                 budget_tokens: 1000,
                 project: Some("shop"),
                 workspace_path: Some("/p"),
-                budget: Some("{}"),
+                budget: None,
             },
         )
     }

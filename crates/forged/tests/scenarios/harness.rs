@@ -114,6 +114,19 @@ impl Daemon {
         forge_store::Store::open(&db).expect("open the store")
     }
 
+    /// Make run `number` one from before budgets were kept: it has none.
+    pub async fn forget_budget(&self, number: u64) {
+        let number = i64::try_from(number).expect("a run number");
+        self.store()
+            .write(0, move |tx| {
+                tx.conn()
+                    .execute("UPDATE runs SET budget = NULL WHERE number = ?1", [number])?;
+                Ok(())
+            })
+            .await
+            .expect("forget the budget");
+    }
+
     /// Take run `number` out of waiting (suspended), as if something other
     /// than your answer had moved it on.
     pub async fn stop_waiting(&self, number: u64) {

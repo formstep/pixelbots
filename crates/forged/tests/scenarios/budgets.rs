@@ -2,7 +2,9 @@
 //! whether to go on; going on grants one more allotment, stopping cancels
 //! it. A tool call that runs too long is stopped.
 
-use crate::harness::{Daemon, budget, event, next_ask_of, post, resolve, run_detail};
+use crate::harness::{
+    Daemon, bot_toml, budget, event, next_ask_of, post, reload, resolve, run_detail,
+};
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, Budget, GrantScope, Notification, RunStatus, WaitReason, code,
@@ -188,5 +190,62 @@ async fn time_spent_running_is_a_budget_and_a_long_call_is_stopped() {
     assert!(
         output.contains("[stopped: it ran longer than 1s]"),
         "{output}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn going_on_without_a_kept_budget_needs_the_bot() {
+    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let (d, _project) = daemon(turns, "tool_calls = 1").await;
+    let (client, mut notes) = d.watcher().await;
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    let ask = budget_ask(&client, &mut notes).await;
+    // A run from before budgets were kept goes on with its bot's.
+    d.forget_budget(number).await;
+
+    // You delete its bot.
+    let f = d.factory_path();
+    std::fs::remove_dir_all(f.join("bots/developer")).expect("delete");
+    forge_testkit::write(
+        f,
+        "channels.toml",
+        "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n",
+    );
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    let gone = resolve(&client, ask.id, GrantScope::Once, None)
+        .await
+        .expect_err("no bot");
+    assert_eq!(
+        (gone.code, gone.message.as_str()),
+        (code::CONFLICT, "the bot `developer` is gone")
+    );
+
+    // Then the factory can't be loaded at all.
+    bot_toml(d.factory_path(), "product-owner", "[[[");
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    let broken = resolve(&client, ask.id, GrantScope::Once, None)
+        .await
+        .expect_err("no factory");
+    assert_eq!(broken.code, code::CONFLICT);
+    assert!(
+        broken.message.starts_with("the factory can't be used"),
+        "{}",
+        broken.message
+    );
+    // Stopping the run needs neither.
+    resolve(&client, ask.id, GrantScope::Deny, None)
+        .await
+        .expect("stopped");
+    assert_eq!(
+        run_detail(&client, number).await.run.status,
+        RunStatus::Cancelled
     );
 }

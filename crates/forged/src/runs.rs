@@ -90,10 +90,6 @@ pub async fn start(
         .map(|bot| budgets::starting(&loaded.factory, bot));
     let budget_tokens = budget.map_or(loaded.factory.forge.budgets.run_tokens, |b| b.limits.tokens);
     let budget_tokens = i64::try_from(budget_tokens).unwrap_or(i64::MAX);
-    let budget = budget
-        .map(|b| serde_json::to_string(&b))
-        .transpose()
-        .map_err(|e| StoreError::Conflict(format!("the run's budget: {e}")))?;
     let id = daemon.ids.new_uuid().to_string();
     let (bot, channel) = (req.bot.to_string(), req.channel.to_string());
     let trigger = req.trigger_message.map(ToString::to_string);
@@ -121,7 +117,7 @@ pub async fn start(
                     trigger_message: trigger.as_deref(),
                     config_snapshot: &snapshot,
                     budget_tokens,
-                    budget: budget.as_deref(),
+                    budget: budget.as_ref(),
                     project: project.as_ref().map(|p| p.id.as_str()),
                     workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 },
@@ -295,7 +291,7 @@ async fn prepare(
             ))
         })
         .await?;
-    let budget = budgets::of_run(run, &loaded.factory, bot)?;
+    let budget = budgets::of_run(run, &loaded.factory, bot);
     Ok(Ok(Agent {
         daemon: Arc::clone(daemon),
         host: Arc::clone(host),

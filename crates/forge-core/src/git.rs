@@ -122,6 +122,11 @@ pub enum GitRefusal {
     #[error("`git {0}` is refused: it reads or writes files Forge doesn't check")]
     OtherFiles(String),
     #[error(
+        "`git {0}` is refused: git works inside the project; name paths from \
+         the project's folder, without `..` or `/` at the start"
+    )]
+    Outside(String),
+    #[error(
         "`git {0}` is refused: it deletes ignored files (like `.env`), which \
          Forge's snapshot can't save; delete them by name instead"
     )]
@@ -240,6 +245,12 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if let Some(what) = other_files(sub, &rest) {
         return Err(GitRefusal::OtherFiles(what));
     }
+    if let Some(word) = rest.iter().find(|w| names_outside(w)) {
+        return Err(GitRefusal::Outside(format!("{sub} {word}")));
+    }
+    if let Some(word) = rest.iter().find(|w| may_prune_forge_refs(sub, w)) {
+        return Err(GitRefusal::ForgeRefs(format!("git {sub} {word}")));
+    }
     // A snapshot holds what git tracks or could: ignored files can't be
     // brought back by `/git restore`.
     if let Some(flag) = ['x', 'X'].into_iter().find(|f| has_short(&rest, *f))
@@ -269,6 +280,48 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         action,
         destructive,
         at_risk: destructive.map(|_| at_risk(sub, &rest)).unwrap_or_default(),
+    })
+}
+
+/// Whether a word, or an option's value, names a path that may be outside
+/// the project: absolute, from home, a `file:` URL, or through `..`. Git
+/// diffs two such paths without `--no-index` and reads or writes them for
+/// `commit -F`, `hash-object`, `worktree add`, `bundle create`, `clone`
+/// and more, which the file permissions never see. Revision ranges like
+/// `main..topic` have no `..` part and stay allowed.
+fn names_outside(word: &str) -> bool {
+    let mut values = vec![word];
+    if let Some((_, value)) = word.split_once('=') {
+        values.push(value);
+    }
+    // A short option's value can be attached: `-F/etc/passwd`.
+    if !word.starts_with("--")
+        && let Some(value) = word.strip_prefix('-').and_then(|w| w.get(1..))
+    {
+        values.push(value);
+    }
+    values.into_iter().any(|v| {
+        v.starts_with('/')
+            || v.starts_with('~')
+            || v.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+            || v.split('/').any(|part| part == "..")
+    })
+}
+
+/// Whether a fetch could delete `refs/forge/` without naming it: a refspec
+/// whose destination is a pattern covering it (`+refs/*:refs/*` with
+/// `--prune`), or a mirror remote that fetches that way.
+fn may_prune_forge_refs(sub: &str, word: &str) -> bool {
+    if !matches!(sub, "fetch" | "pull" | "remote" | "clone") {
+        return false;
+    }
+    if word.starts_with("--mirror") {
+        return true;
+    }
+    word.split_once(':').is_some_and(|(_, dest)| {
+        let dest = dest.to_ascii_lowercase();
+        dest.split_once('*')
+            .is_some_and(|(prefix, _)| "refs/forge/".starts_with(prefix))
     })
 }
 
@@ -698,12 +751,53 @@ mod tests {
         }
         // Their look-alikes still work.
         assert_eq!(action("git log --oneline"), GitAction::Read);
+        assert_eq!(action("git diff main..topic"), GitAction::Read);
+        assert_eq!(action("git log main...topic -- src/a.rs"), GitAction::Read);
+        assert_eq!(action("git show HEAD:src/a.rs"), GitAction::Read);
+        assert_eq!(
+            action("git clone https://github.com/acme/shop.git shop"),
+            GitAction::Write
+        );
+        assert_eq!(
+            action("git fetch origin +refs/heads/*:refs/remotes/origin/*"),
+            GitAction::Write
+        );
         assert_eq!(
             action("git diff --output-indicator-new=+ HEAD"),
             GitAction::Read
         );
         assert_eq!(action("git format-patch HEAD~1"), GitAction::Write);
         assert_eq!(action("git checkout --ours src/lib.rs"), GitAction::Write);
+    }
+
+    #[test]
+    fn refuses_paths_outside_the_project() {
+        for cmd in [
+            // `diff` without `--no-index` diffs files outside.
+            "git diff ../outside/secret /dev/null",
+            "git diff /Users/me/.ssh/id_rsa src/a.rs",
+            "git diff src/a.rs ../../x",
+            "git commit -F /Users/me/.zshrc",
+            "git commit -F/Users/me/.zshrc",
+            "git commit --file=/Users/me/.zshrc",
+            "git tag -a v1 -F ../notes",
+            "git hash-object -w /etc/passwd",
+            "git add --pathspec-from-file=/tmp/list",
+            "git worktree add /tmp/elsewhere",
+            "git bundle create ../all.bundle --all",
+            "git checkout-index -a --prefix=/tmp/copy/",
+            "git clone /Users/me/other-repo copy",
+            "git clone file:///Users/me/other-repo copy",
+            "git fetch ~/other-repo main",
+            "git remote add mine ../other-repo",
+            "git log -- ~",
+        ] {
+            assert!(
+                matches!(git(cmd), Err(GitRefusal::Outside(_))),
+                "{cmd}: {:?}",
+                git(cmd)
+            );
+        }
     }
 
     #[test]
@@ -734,6 +828,13 @@ mod tests {
             "git update-ref -d REFS/FORGE/snapshots/1",
             "git push origin refs/forge/snapshots/1",
             "git tag -d refs/forge/snapshots/1",
+            // Patterns that cover it, and mirrors that fetch that way.
+            "git fetch --prune origin +refs/*:refs/*",
+            "git fetch -p origin refs/*:refs/*",
+            "git pull origin +refs/f*:refs/f*",
+            "git fetch origin +refs/*:REFS/*",
+            "git remote add --mirror=fetch backup https://example.com/x.git",
+            "git clone --mirror https://example.com/x.git",
         ] {
             assert!(matches!(git(cmd), Err(GitRefusal::ForgeRefs(_))), "{cmd}");
         }

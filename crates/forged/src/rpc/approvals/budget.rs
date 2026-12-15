@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 /// What the answer does to the run.
 enum Then {
-    /// Go on, with these budgets as JSON and their token limit.
-    GoOn(String, i64),
+    /// Go on, with these budgets.
+    GoOn(RunBudget),
     /// Stop, saying why.
     Stop(String),
 }
@@ -34,11 +34,8 @@ pub(super) async fn answer(
         YesNo::Yes => {
             let mut budget = current(host, run)?;
             budget.extend(ask.budget);
-            let stored = serde_json::to_string(&budget)
-                .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?;
-            let tokens = i64::try_from(budget.limits.tokens).unwrap_or(i64::MAX);
             let text = format!("You let run #{} go on: {}.", run.number, ask.more);
-            (Then::GoOn(stored, tokens), text)
+            (Then::GoOn(budget), text)
         }
         YesNo::No => {
             let text = format!("You stopped run #{} at {}.", run.number, ask.reached);
@@ -53,7 +50,7 @@ pub(super) async fn answer(
             let waiting = runs::waiting(tx, &run_id)?;
             let answered = approvals::answer(tx, id, &resolution, "you")?;
             match &then {
-                Then::GoOn(budget, tokens) => runs::set_budget(tx, &run_id, budget, *tokens)?,
+                Then::GoOn(budget) => runs::set_budget(tx, &run_id, budget)?,
                 Then::Stop(why) => {
                     runs::set_status(tx, &run_id, RunStatus::Cancelled, None, Some(why))?;
                 }
@@ -71,7 +68,7 @@ pub(super) async fn answer(
 
 /// The budgets in force for the run.
 fn current(host: &FactoryHost, run: &runs::Run) -> Result<RunBudget, Failure> {
-    if let Some(stored) = budgets::stored(run)? {
+    if let Some(stored) = run.budget {
         return Ok(stored);
     }
     let loaded = host
