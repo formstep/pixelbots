@@ -50,7 +50,7 @@ reflog is recorded before a git write, and what it lost is kept after; the corpu
 losses older than that design: shallow fetches are refused, and two gaps Onur accepted are
 ignored tests in `scenarios/review7.rs`. The TUI
 was polished to match the design canvas; `scripts/tui_shots.sh` takes screenshots to compare.
-The milestone's scenario is `m1_bots_change_code_safely`. 515 tests pass on macOS (2 ignored
+The milestone's scenario is `m1_bots_change_code_safely`. 568 tests pass on macOS (2 ignored
 for review 7, plus the live Claude Code test).
 
 **M0 (daemon and chat)** is everything on the spec's M0 list:

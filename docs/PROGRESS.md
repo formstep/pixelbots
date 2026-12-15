@@ -130,7 +130,11 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
-- [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot
+- [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
+  (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
+  start rules, `forge card`, the TUI board (`g b`, `<` `>` move, `@` assigns). Left:
+  `card.search` and `board.list` (§14.2), bots' board actions (§8.1 "create card, comment"),
+  a review of the board's commits; where it differs from the spec is under "Needs you".
 - [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
@@ -390,9 +394,9 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   teammates, so the developer pasted a whole website into chat and product-owner promised
   that "the builders" would get in touch (e13becc); `factory init` didn't say what a factory
   is or what comes next (384b807); `forge say` hid permission asks, since it stopped at
-  `run.waiting`, just before forged stores the ask's notice (2788050). Open: with no factory
-  the TUI repeats the
-  "no factory is registered" error five times and its footer says "forged down"; product-owner
+  `run.waiting`, just before forged stores the ask's notice (2788050); with no factory the TUI
+  repeated an error five times and said "forged down" (26ba9a4); `factory init .` in a folder
+  of code locked bots out of it (04d8cb6). Open: product-owner
   can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
   first `list_files` each ask.
 
@@ -404,6 +408,16 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   clients now tell a reply's pieces from its message by number, in any order. Suggestion: drop
   the branch.
 
+- **Spec and protocol changes since you last looked**; accept or reword: when a card starts and
+  what its run is until workflows (§10.1, 0a8825a); reply numbers on streamed pieces and stored
+  replies (§14.2, Appendix A `messages.reply`, the glossary's "Reply number", forge-proto
+  `RunDelta.reply` and `MessageInfo.reply`; e4c2155, 5e38c11); the broken-ref refusal's wording
+  (§8.6, 05c766e).
+- **Where the board differs from the spec** (§10.1, §14.2, Appendix A); say if you want any
+  changed: there are no `boards` or `columns` tables (a board is the factory's own or a
+  project's, and the columns are the five fixed ones, so neither needs a row); the methods are
+  `board.show` and `card.edit` (which also assigns) where the table says `card.update` and
+  `card.assign`.
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
