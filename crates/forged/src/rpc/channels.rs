@@ -108,16 +108,25 @@ async fn in_force(host: &FactoryHost, disk: Option<&str>) -> Result<(), Failure>
     if trusted.map_or(disk.is_none(), |v| v.state() == state) {
         return Ok(());
     }
-    let why = if known.and_then(|k| k.refused) == Some(state) {
-        "you refused that change: put back the version in force (with git, if it's committed), \
-         then try again"
+    let refused = known.as_ref().and_then(|k| k.refused.as_ref()) == Some(&state);
+    let message = if refused {
+        format!(
+            "{FILE} was changed outside Forge, and you refused that change: put back the \
+             version in force (with git, if it's committed), then try again"
+        )
+    } else if trusted.is_none() {
+        // A factory from before the file was guarded, or a file made
+        // outside Forge where there was none.
+        format!(
+            "{FILE} isn't trusted yet, and waits for your answer (`/asks`): answer it, then try again"
+        )
     } else {
-        "the change waits for your answer (`/asks`): answer it, then try again"
+        format!(
+            "{FILE} was changed outside Forge, and the change waits for your answer (`/asks`): \
+             answer it, then try again"
+        )
     };
-    Err(Failure::new(
-        code::CONFLICT,
-        format!("{FILE} was changed outside Forge, and {why}"),
-    ))
+    Err(Failure::new(code::CONFLICT, message))
 }
 
 /// Write `bytes` as `channels.toml` and trust them as yours (you asked for

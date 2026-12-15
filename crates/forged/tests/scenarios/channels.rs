@@ -344,7 +344,7 @@ async fn a_channels_toml_made_or_deleted_outside_forge_waits_for_you() {
         .await
         .expect_err("not over a new file");
     assert!(
-        refused.message.contains("waits for your answer"),
+        refused.message.contains("isn't trusted yet"),
         "{}",
         refused.message
     );
@@ -411,6 +411,16 @@ async fn a_factory_from_before_channels_toml_was_guarded_asks_once_unless_commit
             assert!(
                 channel(&client, "all").await.is_some(),
                 "#all is there anyway"
+            );
+            let refused = create(&client, "dusk", &["developer"])
+                .await
+                .expect_err("not before you answer");
+            assert!(
+                refused
+                    .message
+                    .starts_with("channels.toml isn't trusted yet"),
+                "{}",
+                refused.message
             );
         }
     }
