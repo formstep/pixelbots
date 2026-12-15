@@ -392,12 +392,19 @@ async fn conversation(
         .read(move |c| run_messages::list(c, &run_id))
         .await?;
     if stored.is_empty() {
+        // What the bot reads of its channel (spec §6.2): in it, the recent
+        // messages; asked there without being in it, only the one that
+        // asked it. Your shell output stays out until you share it (§6.5).
         let (channel, trigger) = (run.channel.clone(), run.trigger_message.clone());
-        let member = factory.is_member(&run.bot, &run.channel);
-        let history = host
-            .store
-            .read(move |c| seen_by(c, &channel, member, trigger.as_deref()))
-            .await?;
+        let history = if factory.is_member(&run.bot, &run.channel) {
+            host.store
+                .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
+                .await?
+        } else {
+            host.store
+                .read(move |c| asking(c, &channel, trigger.as_deref()))
+                .await?
+        };
         let seed = context::seed(factory, bot, &history, run.project.as_deref());
         let (run_id, saved) = (run.id.clone(), seed.clone());
         host.write(daemon.now_ms(), move |tx| {
@@ -417,19 +424,13 @@ async fn conversation(
     stored.iter().map(journal::to_chat).collect()
 }
 
-/// What a run's bot reads of its channel as it starts (spec §6.2): a bot
-/// in the channel, its recent messages; one asked there without being in
-/// it, only the message that asked it. Your shell output stays out until
-/// you share it (spec §6.5).
-fn seen_by(
+/// The message that asked a bot in a channel it isn't in, if it was posted
+/// there for bots to read.
+fn asking(
     conn: &forge_store::Connection,
     channel: &str,
-    member: bool,
     trigger: Option<&str>,
 ) -> Result<Vec<messages::Message>, StoreError> {
-    if member {
-        return messages::for_bots(conn, channel, context::HISTORY_LIMIT);
-    }
     let Some(id) = trigger else {
         return Ok(Vec::new());
     };
