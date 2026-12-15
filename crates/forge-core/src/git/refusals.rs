@@ -3,7 +3,7 @@
 
 use super::GitRefusal;
 use super::args::Args;
-use super::fetch::{given, writes_local_refs};
+use super::fetch::{destination, given, writes_local_refs};
 
 /// The commands refused by what they are, not by an option: the filter,
 /// merge and diff tools and `submodule foreach` and `bisect run` run other
@@ -86,6 +86,47 @@ pub(super) fn pushes_to_itself(sub: &str, args: &Args<'_>) -> bool {
             let r = r.trim_end_matches('/');
             matches!(r.strip_prefix("./").unwrap_or(r), "." | ".git")
         })
+}
+
+/// The first ref name besides ASCII that a command writes or deletes: a
+/// fetch's destinations, the ref `update-ref` sets, both names of a
+/// `symbolic-ref` (a ref written through it is written to its target),
+/// the names `tag` and `branch` make, move or delete, the branch a
+/// `checkout`, `switch` or `worktree add` makes, and what a push names
+/// (which updates the remote-tracking branches here). A Mac's disk takes
+/// some other letters for ASCII ones, so `update-ref -d refs/ſtash` is
+/// `refs/stash` there and `refſ/forge/` is `refs/forge/`: no name Forge
+/// compares could tell (see [`super::RefName`]).
+pub(super) fn ref_not_ascii(sub: &str, args: &Args<'_>) -> Option<String> {
+    let names: Vec<String> = match sub {
+        "fetch" | "pull" => given(args)
+            .iter()
+            .filter_map(|spec| destination(spec).map(String::from))
+            .collect(),
+        "update-ref" => args.words.iter().take(1).map(|w| (*w).into()).collect(),
+        "symbolic-ref" => args.words.iter().map(|w| (*w).into()).collect(),
+        // With `--list`, the words are patterns to list by.
+        "tag" | "branch" if !args.has("list") => args.words.iter().map(|w| (*w).into()).collect(),
+        "checkout" | "switch" | "worktree" => args
+            .options
+            .iter()
+            .filter(|o| {
+                matches!(o.spec.short, Some('b' | 'B' | 'c' | 'C')) || o.spec.long == "orphan"
+            })
+            .filter_map(|o| o.value.map(String::from))
+            .collect(),
+        // The first word is the remote, unless `--repo` names it.
+        "push" => {
+            let remote = usize::from(!args.has("repo"));
+            args.words
+                .iter()
+                .skip(remote)
+                .map(|w| (*w).into())
+                .collect()
+        }
+        _ => return None,
+    };
+    names.into_iter().find(|name| !name.is_ascii())
 }
 
 /// The forms that lose what a snapshot can't bring back, beyond the
@@ -384,6 +425,86 @@ mod tests {
             assert!(matches!(git(cmd), Err(GitRefusal::ForgeRefs(_))), "{cmd}");
         }
         assert_eq!(action("git show refs/forge/snapshots/1"), GitAction::Read);
+    }
+
+    #[test]
+    fn a_ref_named_besides_ascii_is_never_written_or_deleted() {
+        for (cmd, shown) in [
+            // A Mac's disk takes each for an ASCII name: `refs/stash`,
+            // `refs/forge/snapshots/1`, `refs/tags/`.
+            (
+                "git update-ref -d refs/\u{17F}tash",
+                "update-ref refs/\u{17F}tash",
+            ),
+            (
+                "git update-ref -d refs/\u{FB06}ash",
+                "update-ref refs/\u{FB06}ash",
+            ),
+            (
+                "git update-ref ref\u{17F}/forge/snapshots/1 main",
+                "update-ref ref\u{17F}/forge/snapshots/1",
+            ),
+            (
+                "git symbolic-ref refs/heads/\u{17F}tuff refs/heads/main",
+                "symbolic-ref refs/heads/\u{17F}tuff",
+            ),
+            (
+                "git fetch origin +refs/heads/*:refs/tag\u{17F}/*",
+                "fetch refs/tag\u{17F}/*",
+            ),
+            (
+                "git fetch origin +main:refs/tags/v\u{17F}",
+                "fetch refs/tags/v\u{17F}",
+            ),
+            (
+                "git fetch -f origin tag v\u{17F}",
+                "fetch refs/tags/v\u{17F}",
+            ),
+            (
+                "git fetch --refmap=+refs/heads/*:refs/tag\u{17F}/* origin main",
+                "fetch refs/tag\u{17F}/*",
+            ),
+            ("git pull origin +main:\u{17F}tuff", "pull \u{17F}tuff"),
+            ("git tag -d v\u{17F}", "tag v\u{17F}"),
+            ("git tag -f v\u{17F} main", "tag v\u{17F}"),
+            ("git branch -D \u{17F}tuff", "branch \u{17F}tuff"),
+            ("git branch -M a \u{17F}tuff", "branch \u{17F}tuff"),
+            // A ref written through a symbolic one is written to its target.
+            (
+                "git symbolic-ref refs/heads/x ref\u{17F}/forge/snapshots/1",
+                "symbolic-ref ref\u{17F}/forge/snapshots/1",
+            ),
+            ("git checkout -b \u{17F}tuff", "checkout \u{17F}tuff"),
+            ("git checkout -B \u{17F}tuff main", "checkout \u{17F}tuff"),
+            ("git checkout --orphan \u{17F}tuff", "checkout \u{17F}tuff"),
+            ("git switch -c \u{17F}tuff", "switch \u{17F}tuff"),
+            ("git switch -C \u{17F}tuff", "switch \u{17F}tuff"),
+            ("git switch --orphan \u{17F}tuff", "switch \u{17F}tuff"),
+            ("git worktree add -b \u{17F}tuff x", "worktree \u{17F}tuff"),
+            ("git push origin main:\u{17F}tuff", "push main:\u{17F}tuff"),
+            ("git push -f origin :\u{17F}tuff", "push :\u{17F}tuff"),
+            ("git push --repo=origin \u{17F}tuff", "push \u{17F}tuff"),
+        ] {
+            assert_eq!(
+                git(cmd),
+                Err(GitRefusal::RefNotAscii(shown.into())),
+                "{cmd}"
+            );
+        }
+        // What git only reads, or names on the remote, may be in any letters.
+        for cmd in [
+            "git fetch origin \u{17F}tuff",
+            "git fetch origin refs/heads/\u{17F}tuff:refs/remotes/origin/x",
+            "git branch --list \u{17F}*",
+            "git tag -l v\u{17F}*",
+            "git commit -m caf\u{E9}",
+            "git log \u{17F}tuff",
+            "git update-ref refs/heads/x \u{17F}tuff",
+            "git checkout \u{17F}tuff",
+            "git push https://example.com/caf\u{E9}.git main",
+        ] {
+            assert!(git(cmd).is_ok(), "{cmd}");
+        }
     }
 
     #[test]

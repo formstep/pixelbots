@@ -2,7 +2,7 @@
 //! move by force, and the local refs `--prune` deletes.
 
 use super::args::Args;
-use super::{GitRefusal, RefAtRisk};
+use super::{GitRefusal, RefAtRisk, RefName};
 
 /// A command that fetches (`fetch`, `pull`, `remote update`) or prunes
 /// (`remote prune`).
@@ -41,6 +41,10 @@ impl Fetch {
             };
             let shown = || (self.shown.clone(), format!("{key} = {value}"));
             match setting {
+                "fetch" if destination(value).is_some_and(|dst| !dst.is_ascii()) => {
+                    let (command, set) = shown();
+                    return Err(GitRefusal::ConfigRefNotAscii(command, set));
+                }
                 "fetch" if writes_forge_refs(value) => {
                     let (command, set) = shown();
                     return Err(GitRefusal::ConfigForgeRefs(command, set));
@@ -133,32 +137,41 @@ fn refspecs(words: &[&str]) -> Vec<String> {
     specs
 }
 
+/// Where a fetch refspec writes, as given: `main` in `+topic:main`; none
+/// for a refspec that names only what to fetch.
+pub(super) fn destination(spec: &str) -> Option<&str> {
+    spec.trim_start_matches('+')
+        .split_once(':')
+        .map(|(_, dst)| dst)
+        .filter(|dst| !dst.is_empty())
+}
+
 /// Whether a fetch refspec writes anywhere but remote-tracking refs: a
 /// destination like `main` or `refs/heads/*` is a local branch.
 pub(super) fn writes_local_refs(spec: &str) -> bool {
-    spec.trim_start_matches('+')
-        .split_once(':')
-        .is_some_and(|(_, dst)| !dst.is_empty() && !dst.starts_with("refs/remotes/"))
+    destination(spec).is_some_and(|dst| !dst.starts_with("refs/remotes/"))
 }
 
 /// Whether a fetch refspec writes into `refs/forge/`, named or by a
-/// pattern covering it, in any case: a Mac's disk ignores it.
+/// pattern covering it, on a Mac's disk.
 fn writes_forge_refs(spec: &str) -> bool {
-    let Some((_, dst)) = spec.trim_start_matches('+').split_once(':') else {
+    let Some(dst) = destination(spec) else {
         return false;
     };
-    let dst = local_ref(dst).to_ascii_lowercase();
+    let dst = RefName::from(local_ref(dst));
     dst.starts_with("refs/forge/")
         || dst
+            .as_str()
             .split_once('*')
-            .is_some_and(|(prefix, _)| "refs/forge/".starts_with(prefix))
+            .is_some_and(|(prefix, _)| RefName::from(prefix).starts("refs/forge/"))
 }
 
 /// The ref a fetch refspec moves by force, with a `+` or when `forced`
 /// (`--force`): its destination, unless that's a remote-tracking ref,
 /// whose reflog keeps where it was. A tag keeps no reflog, so a commit
 /// only it reached goes with `gc`; a branch does, and is kept as well.
-/// A pattern moves every ref under its prefix.
+/// A pattern moves every ref under its prefix. Only `refs/remotes/` in
+/// its own case is left out: git keeps a reflog for that spelling only.
 fn moved(spec: &str, forced: bool) -> Option<RefAtRisk> {
     let (plus, spec) = match spec.strip_prefix('+') {
         Some(spec) => (true, spec),
@@ -174,7 +187,7 @@ fn moved(spec: &str, forced: bool) -> Option<RefAtRisk> {
     }
     Some(match dst.split_once('*') {
         Some((prefix, _)) => RefAtRisk::RefsUnder(prefix.into()),
-        None => RefAtRisk::Ref(dst),
+        None => RefAtRisk::Ref(dst.into()),
     })
 }
 
@@ -200,7 +213,7 @@ mod tests {
     use crate::git::*;
 
     fn tag(name: &str) -> RefAtRisk {
-        RefAtRisk::Ref(format!("refs/tags/{name}"))
+        RefAtRisk::Ref(format!("refs/tags/{name}").into())
     }
 
     fn under(prefix: &str) -> RefAtRisk {
@@ -344,6 +357,21 @@ mod tests {
                     "{cmd} with {spec}"
                 );
             }
+        }
+        // A destination besides ASCII may be another ref on a Mac's disk.
+        for spec in [
+            "+refs/heads/*:refs/tag\u{17F}/*",
+            "refs/heads/main:\u{17F}tuff",
+        ] {
+            let refused = fetch("git fetch origin").configured(&set(&[("remote.up.fetch", spec)]));
+            assert_eq!(
+                refused,
+                Err(GitRefusal::ConfigRefNotAscii(
+                    "fetch".into(),
+                    format!("remote.up.fetch = {spec}")
+                )),
+                "{spec}"
+            );
         }
         // `refs/forge/` is Forge's, whatever the command.
         for spec in [

@@ -2,7 +2,7 @@
 
 use super::args::Args;
 use super::fetch::forced_moves;
-use super::{Destructive, RefAtRisk};
+use super::{Destructive, RefAtRisk, RefName};
 
 /// `git branch`, `git tag`, `git stash list`, `git remote -v` and the like
 /// only list things.
@@ -111,15 +111,16 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
             .iter()
             .map(|b| RefAtRisk::Branch((*b).into()))
             .collect(),
-        // `refs/stash` holds every entry in its reflog.
-        ("stash", ["clear", ..]) | ("update-ref", ["refs/stash", ..]) => {
+        // `refs/stash` holds every entry in its reflog, in any case.
+        ("stash", ["clear", ..]) => vec![RefAtRisk::AllStashes],
+        ("update-ref", [name, ..]) if RefName::from(*name).is("refs/stash") => {
             vec![RefAtRisk::AllStashes]
         }
         ("stash", [_drop, entry, ..]) => vec![RefAtRisk::StashEntry((*entry).into())],
         ("stash", _) => vec![RefAtRisk::StashEntry("stash@{0}".into())],
         ("tag", names) => names
             .iter()
-            .map(|t| RefAtRisk::Ref(format!("refs/tags/{t}")))
+            .map(|t| RefAtRisk::Ref(format!("refs/tags/{t}").into()))
             .collect(),
         ("update-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
         ("fetch" | "pull", _) => forced_moves(sub, args),
@@ -315,7 +316,7 @@ mod tests {
         ] {
             assert_eq!(destroys(cmd), None, "{cmd}");
         }
-        let tag = |t: &str| RefAtRisk::Ref(format!("refs/tags/{t}"));
+        let tag = |t: &str| RefAtRisk::Ref(format!("refs/tags/{t}").into());
         assert_eq!(
             refs_at_risk("git branch -M old new"),
             [
@@ -329,10 +330,16 @@ mod tests {
             refs_at_risk("git update-ref -d refs/heads/x"),
             [RefAtRisk::Ref("refs/heads/x".into())]
         );
-        assert_eq!(
-            refs_at_risk("git update-ref -d refs/stash"),
-            [RefAtRisk::AllStashes]
-        );
+        // Every spelling a Mac's disk takes for `refs/stash` drops every
+        // entry; those besides ASCII are refused.
+        for cmd in [
+            "git update-ref -d refs/stash",
+            "git update-ref -d refs/Stash",
+            "git update-ref -d refs/STASH",
+            "git update-ref refs/StAsH main",
+        ] {
+            assert_eq!(refs_at_risk(cmd), [RefAtRisk::AllStashes], "{cmd}");
+        }
     }
 
     #[test]

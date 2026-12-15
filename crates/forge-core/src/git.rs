@@ -10,13 +10,16 @@ mod args;
 mod destructive;
 mod fetch;
 mod options;
+mod refname;
 mod refusals;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
 pub use fetch::Fetch;
+pub use refname::RefName;
 use refusals::{
-    loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, refused_command,
+    loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
+    refused_command,
 };
 
 str_enum!(
@@ -107,11 +110,12 @@ pub enum RefAtRisk {
     StashEntry(String),
     /// Every stash entry (`stash clear`).
     AllStashes,
-    /// A ref by its full name (`refs/tags/v1`) that it deletes or moves.
-    Ref(String),
-    /// Every ref whose full name starts with this, in any case (a Mac's
-    /// disk ignores it): `refs/tags/` for a fetch that moves every tag.
-    RefsUnder(String),
+    /// A ref by its full name (`refs/tags/v1`) that it deletes or moves:
+    /// every ref that is it on a Mac's disk ([`RefName::is`]).
+    Ref(RefName),
+    /// Every ref whose full name starts with this on a Mac's disk
+    /// ([`RefName::starts`]): `refs/tags/` for a fetch that moves every tag.
+    RefsUnder(RefName),
     /// The remote-tracking branch a force push overwrites; `None` for the
     /// current branch's.
     RemoteBranch {
@@ -192,6 +196,16 @@ pub enum GitRefusal {
          branches or tags, which Forge's snapshot can't save; fetch without `--prune`"
     )]
     ConfigPrunes(String, String),
+    #[error(
+        "`git {0}` is refused: Forge never lets git write or delete a ref whose name \
+         isn't ASCII, since a Mac's disk takes some other letters for ASCII ones (`ſ` for `s`)"
+    )]
+    RefNotAscii(String),
+    #[error(
+        "`git {0}` is refused: `{1}` in your git config names a ref that isn't ASCII, \
+         which a Mac's disk may take for another (`ſ` for `s`)"
+    )]
+    ConfigRefNotAscii(String, String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -297,6 +311,11 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         .any(|a| a.to_ascii_lowercase().contains("refs/forge"));
     if action != GitAction::Read && names_forge_refs {
         return Err(GitRefusal::ForgeRefs(format!("git {sub}")));
+    }
+    if action != GitAction::Read
+        && let Some(name) = ref_not_ascii(sub, &given)
+    {
+        return Err(GitRefusal::RefNotAscii(format!("{sub} {name}")));
     }
     let destructive = destructive(sub, &given);
     let (files, repositories) = opened(found, &given);

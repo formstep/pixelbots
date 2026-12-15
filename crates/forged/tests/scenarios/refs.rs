@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// A commit only the ref made for it will reach: no reflog holds it.
-fn only(dir: &Path, name: &str) -> String {
+pub(crate) fn only(dir: &Path, name: &str) -> String {
     git(
         dir,
         &["commit-tree", "-p", "main", "-m", name, "main^{tree}"],
@@ -18,7 +18,7 @@ fn only(dir: &Path, name: &str) -> String {
 }
 
 /// Whether the repository in `dir` still has `commit`.
-fn kept(dir: &Path, commit: &str) -> bool {
+pub(crate) fn kept(dir: &Path, commit: &str) -> bool {
     Command::new("git")
         .current_dir(dir)
         .args(["cat-file", "-e", commit])
@@ -28,7 +28,7 @@ fn kept(dir: &Path, commit: &str) -> bool {
 }
 
 /// A command run in a folder of the project.
-fn in_dir(dir: &str, line: &str) -> FakeTurn {
+pub(crate) fn in_dir(dir: &str, line: &str) -> FakeTurn {
     FakeTurn::call(
         "",
         "run_command",

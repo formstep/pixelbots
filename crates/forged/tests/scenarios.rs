@@ -30,6 +30,8 @@ mod milestones;
 mod projects;
 #[path = "scenarios/redaction.rs"]
 mod redaction;
+#[path = "scenarios/ref_names.rs"]
+mod ref_names;
 #[path = "scenarios/refs.rs"]
 mod refs;
 #[path = "scenarios/sessions.rs"]
