@@ -134,9 +134,10 @@ fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>) -> String 
             "You work in the folder of the project `{project}`. Use the tools to look at and \
              change its files; paths are relative to that folder."
         ),
-        // forged offers no tools then; without this a bot can only guess why.
-        None => "No project folder is linked, so you have no tools: you can't read or change \
-                 files or run commands. If the person wants you to work on files, tell them to \
+        // forged offers no file or command tools then; without this a bot
+        // can only guess why.
+        None => "No project folder is linked, so you have no file or command tools: you can't \
+                 read or change files or run commands. If the person wants you to work on files, tell them to \
                  link the folder with their code by running `forge project link <name> <folder>` \
                  (a new, empty folder for a new project)."
             .to_string(),
@@ -268,7 +269,7 @@ mod tests {
         assert_eq!(model(&factory, bot).as_deref(), Some("fake"));
         let system = &messages[0].content;
         assert!(
-            system.contains("No project folder is linked, so you have no tools"),
+            system.contains("No project folder is linked, so you have no file or command tools"),
             "{system}"
         );
         assert!(system.contains("`forge project link <name> <folder>`"));
