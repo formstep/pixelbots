@@ -111,13 +111,35 @@ impl CommandRule {
         })
     }
 
+    /// Whether the rule covers `argv`. An `always` covers exactly its
+    /// words; a `never` or a factory policy's `ask` also covers its program
+    /// by any path or case (`/bin/rm`, `RM`: one program on a Mac's disk),
+    /// so a rule that holds a bot back can't be stepped around.
     pub fn matches(&self, argv: &[String]) -> bool {
-        if self.prefix {
-            argv.len() >= self.words.len() && argv[..self.words.len()] == self.words[..]
-        } else {
-            argv == self.words.as_slice()
+        let n = self.words.len();
+        if argv.len() < n || (!self.prefix && argv.len() != n) {
+            return false;
         }
+        let restricts = self.mode == Mode::Never
+            || (self.mode == Mode::Ask && self.source == RuleSource::FactoryPolicy);
+        let program = if restricts {
+            same_program(&argv[0], &self.words[0])
+        } else {
+            argv[0] == self.words[0]
+        };
+        program && argv[1..n] == self.words[1..]
     }
+}
+
+/// Whether two program words name the same program: the same file name,
+/// in any case.
+pub fn same_program(a: &str, b: &str) -> bool {
+    program_name(a).eq_ignore_ascii_case(program_name(b))
+}
+
+/// A program word's file name: `rm` for `/bin/rm`.
+pub fn program_name(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
 }
 
 str_enum!(
@@ -769,6 +791,42 @@ mod tests {
         );
         assert!(rules.capped_file(FileOp::Delete));
         assert!(!rules.capped_file(FileOp::Write));
+    }
+
+    #[test]
+    fn a_never_or_a_cap_covers_its_program_by_any_path_or_case() {
+        let mut commands = vec![
+            sourced("rm …", Mode::Never, RuleSource::Bot),
+            sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
+            sourced("rmdir …", Mode::Always, RuleSource::Bot),
+        ];
+        // Each variant is allowed by a rule of its own: the `never` and
+        // the cap still win.
+        for allowed in ["/bin/rm", "RM", "./Rm", "curl", "/usr/bin/curl", "CURL"] {
+            let rule = format!("{allowed} …");
+            commands.push(sourced(&rule, Mode::Always, RuleSource::PersonalGrant));
+        }
+        let rules = RuleSet {
+            commands,
+            ..RuleSet::default()
+        };
+        let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+        for never in ["rm -rf src", "/bin/rm -rf src", "RM -rf src", "./Rm x"] {
+            assert_eq!(verdict(never), Verdict::Deny, "{never}");
+        }
+        for capped in ["curl x", "/usr/bin/curl x", "CURL x"] {
+            assert_eq!(verdict(capped), Verdict::Ask, "{capped}");
+        }
+        assert_eq!(verdict("rmdir x"), Verdict::Allow, "another program");
+        // An `always` stays exact.
+        let exact = RuleSet {
+            commands: vec![sourced("ls …", Mode::Always, RuleSource::Bot)],
+            ..RuleSet::default()
+        };
+        let verdict = |cmd: &str| exact.decide_command(&parse(cmd).unwrap()).verdict;
+        assert_eq!(verdict("ls -la"), Verdict::Allow);
+        assert_eq!(verdict("/bin/ls -la"), Verdict::Ask);
+        assert_eq!(verdict("LS -la"), Verdict::Ask);
     }
 
     #[test]

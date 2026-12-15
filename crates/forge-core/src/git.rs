@@ -133,10 +133,28 @@ pub enum GitRefusal {
     Unrecoverable(String),
 }
 
-/// Whether a command runs git: its program is `git`, by name or path.
+/// Whether a command runs git: its program is `git` or one of git's own
+/// `git-<command>` programs, by name or path, in any case (`GIT` runs git
+/// on a Mac's disk).
 pub fn is_git(argv: &[String]) -> bool {
-    argv.first()
-        .is_some_and(|p| p.rsplit('/').next() == Some("git"))
+    argv.first().is_some_and(|p| git_program(p).is_some())
+}
+
+/// A program that runs git.
+enum GitProgram {
+    /// `git` itself.
+    Git,
+    /// One of git's `git-<command>` programs, with its command.
+    Command(String),
+}
+
+fn git_program(word: &str) -> Option<GitProgram> {
+    let name = crate::permissions::program_name(word).to_ascii_lowercase();
+    if name == "git" {
+        return Some(GitProgram::Git);
+    }
+    name.strip_prefix("git-")
+        .map(|sub| GitProgram::Command(sub.to_string()))
 }
 
 /// Global options that change nothing about what git may touch.
@@ -222,9 +240,18 @@ const WRITES: &[&str] = &[
     "reflog",
 ];
 
-/// Classify `argv`, a command whose first word is `git`.
+/// Classify `argv`, a command that runs git (see [`is_git`]).
 pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
-    let mut words = argv.iter().skip(1).map(String::as_str).peekable();
+    // `git-commit -m x` is `git commit -m x`.
+    let named = match argv.first().and_then(|p| git_program(p)) {
+        Some(GitProgram::Command(sub)) => Some(sub),
+        Some(GitProgram::Git) | None => None,
+    };
+    let mut words = named
+        .as_deref()
+        .into_iter()
+        .chain(argv.iter().skip(1).map(String::as_str))
+        .peekable();
     let sub = loop {
         match words.next() {
             None => return Err(GitRefusal::Missing),
@@ -846,8 +873,22 @@ mod tests {
         let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         assert!(is_git(&argv("git status")));
         assert!(is_git(&argv("/usr/bin/git status")));
+        assert!(is_git(&argv("GIT config a b")), "one program on a Mac");
+        assert!(is_git(&argv("Git status")));
+        assert!(is_git(&argv("/Library/Developer/git-core/git-config a b")));
         assert!(!is_git(&argv("gitk")));
         assert!(!is_git(&argv("legit status")));
+        // Git's own programs are classified as their command.
+        assert_eq!(classify(&argv("GIT config a b")), Err(GitRefusal::Config));
+        assert_eq!(classify(&argv("git-config a b")), Err(GitRefusal::Config));
+        assert_eq!(
+            classify(&argv("git-upload-pack .")),
+            Err(GitRefusal::Unknown("upload-pack".into()))
+        );
+        assert_eq!(
+            classify(&argv("git-commit -m x")).map(|c| c.action),
+            Ok(GitAction::Write)
+        );
     }
 
     #[test]

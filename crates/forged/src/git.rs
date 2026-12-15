@@ -26,18 +26,30 @@ pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
 /// The longest one of Forge's own git commands may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Settings forced on every command a bot runs.
+/// Settings forced on every command a bot runs. A bare repo is used only
+/// when named: files a bot writes can look like one (`HEAD`, `objects/`,
+/// `config`) without any `.git` in their paths, and its config would be
+/// git's. The programs a config can name run as git's own, so they are
+/// pinned to the usual ones, and nothing is signed.
 const FORCED: &[(&str, &str)] = &[
+    ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
     ("credential.helper", ""),
     ("core.askPass", ""),
+    ("core.sshCommand", "ssh"),
     ("diff.external", ""),
     ("protocol.ext.allow", "never"),
     ("core.pager", "cat"),
+    ("commit.gpgSign", "false"),
+    ("tag.gpgSign", "false"),
+    ("gpg.program", "gpg"),
+    ("gpg.ssh.program", "ssh-keygen"),
+    ("gpg.x509.program", "gpgsm"),
 ];
 
-/// The config keys that name a program for a diff, filter or merge driver.
-const DRIVERS: &str = r"^(diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)$";
+/// The config keys that name a program for a diff, filter or merge driver,
+/// or for the other end of a fetch or push.
+const DRIVERS: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack))$";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -90,7 +102,8 @@ async fn drivers(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
 }
 
 /// What makes one driver harmless: filters and external diffs do nothing,
-/// a textconv shows the file as it is, a merge driver always conflicts.
+/// a textconv shows the file as it is, a merge driver always conflicts, and
+/// a remote's other end is git's own.
 fn disarm(key: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
@@ -102,6 +115,8 @@ fn disarm(key: &str) -> Vec<(String, String)> {
         ],
         "textconv" => vec![(key.to_string(), "cat".into())],
         "driver" => vec![(key.to_string(), "false".into())],
+        "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
+        "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
         _ => vec![(key.to_string(), String::new())],
     }
 }
@@ -417,8 +432,57 @@ mod tests {
         assert_eq!(value(&safe, "core.fsmonitor"), Some("false"));
         assert_eq!(value(&safe, "core.hooksPath"), Some("/dev/null"));
         assert_eq!(value(&safe, "credential.helper"), Some(""));
+        assert_eq!(value(&safe, "safe.bareRepository"), Some("explicit"));
+        assert_eq!(value(&safe, "commit.gpgSign"), Some("false"));
+        assert_eq!(value(&safe, "core.sshCommand"), Some("ssh"));
         let hooks_on = safe_env(&dir, &env, Hooks::Run).await;
         assert_eq!(value(&hooks_on, "core.hooksPath"), None);
+    }
+
+    /// Files a bot may write that look like a bare repo with a config of
+    /// its own: git never uses them as a repo.
+    #[tokio::test]
+    async fn a_planted_bare_repo_is_never_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let x = dir.path().join("x");
+        for folder in ["objects/info", "refs/heads"] {
+            std::fs::create_dir_all(x.join(folder)).unwrap();
+        }
+        std::fs::write(x.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(
+            x.join("config"),
+            "[core]\n\tbare = true\n\tsshCommand = \"touch ../PLANTED #\"\n",
+        )
+        .unwrap();
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(&x, &env, Hooks::Off).await;
+        git(&x, &env, &["rev-parse", "--git-dir"])
+            .await
+            .expect_err("not a repo");
+        git(&x, &env, &["fetch", "ssh://example.invalid/y"])
+            .await
+            .expect_err("not a repo");
+        assert!(!dir.path().join("PLANTED").exists());
+    }
+
+    #[tokio::test]
+    async fn a_remotes_other_end_is_gits_own() {
+        let repo = tempfile::tempdir().unwrap();
+        run_git(repo.path(), &["init", "-q"]);
+        run_git(
+            repo.path(),
+            &[
+                "config",
+                "remote.origin.uploadpack",
+                "touch PLANTED; git-upload-pack",
+            ],
+        );
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let env = safe_env(repo.path(), &env, Hooks::Off).await;
+        assert_eq!(
+            value(&env, "remote.origin.uploadpack"),
+            Some("git-upload-pack")
+        );
     }
 
     fn run_git(dir: &Path, args: &[&str]) {
