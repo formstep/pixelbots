@@ -281,7 +281,10 @@ async fn worktree_tree(
 
 /// What the refs a command could lose point at now: the branches it
 /// deletes, the stash entries it drops, the remote branch it overwrites
-/// (`branch` is the current one). Refs that don't exist are left out.
+/// (`branch` is the current one), the tags and other refs it deletes or
+/// moves. Each is kept as the commit it leads to, so a snapshot commit can
+/// have it as a parent; refs that don't exist or lead to no commit are
+/// left out.
 async fn at_risk(
     repo: &Path,
     env: &[(String, String)],
@@ -309,10 +312,12 @@ async fn at_risk(
                     names.push(format!("refs/remotes/{remote}/{b}"));
                 }
             }
+            RefAtRisk::Ref(name) => names.push(name.clone()),
         }
     }
     for name in names {
-        if let Ok(sha) = git(repo, env, &["rev-parse", "--verify", "-q", &name]).await {
+        let commit = format!("{name}^{{commit}}");
+        if let Ok(sha) = git(repo, env, &["rev-parse", "--verify", "-q", &commit]).await {
             saved.push((name, sha));
         }
     }
@@ -320,9 +325,10 @@ async fn at_risk(
 }
 
 /// Put a repo back as `snap` saved it: the branch and its commit, the
-/// files (as unstaged changes), and the refs it kept. What was there is
-/// saved first as `before`, so a restore can be undone too. Files made
-/// since the snapshot are left alone.
+/// files (as unstaged changes), and the refs it kept: a branch or a tag
+/// that is gone (a tag as a lightweight one), and the stash entries. What
+/// was there is saved first as `before`, so a restore can be undone too.
+/// Files made since the snapshot are left alone.
 pub async fn restore(
     snap: &Snapshot,
     before: &str,
@@ -344,7 +350,7 @@ pub async fn restore(
         git(repo, env, &["reset", "-q"]).await?;
     }
     for (name, sha) in &snap.saved {
-        if name.starts_with("refs/heads/") {
+        if name.starts_with("refs/heads/") || name.starts_with("refs/tags/") {
             if git(repo, env, &["rev-parse", "--verify", "-q", name])
                 .await
                 .is_err()
@@ -614,6 +620,7 @@ mod tests {
         run_git(dir, &["add", "."]);
         run_git(dir, &["commit", "-qm", "one"]);
         run_git(dir, &["branch", "topic"]);
+        run_git(dir, &["tag", "-a", "-m", "release", "v1"]);
         run_git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
         for text in ["two", "three"] {
             std::fs::write(dir.join("a.txt"), text).unwrap();
@@ -627,7 +634,7 @@ mod tests {
                 let argv: Vec<String> = line.split(' ').map(String::from).collect();
                 let cmd = forge_core::git::classify(&argv).unwrap();
                 let kind = SnapshotKind::Before(cmd.destructive.unwrap());
-                let name = line.replace([' ', '@', '{', '}'], "-");
+                let name = line.replace([' ', '@', '{', '}', '/'], "-");
                 let snap = snapshot(dir, line, kind, &cmd.at_risk, &name, &env)
                     .await
                     .unwrap();
@@ -648,6 +655,19 @@ mod tests {
             saved("git push -fu").await,
             ["refs/remotes/origin/main"],
             "the current branch's"
+        );
+        assert_eq!(
+            saved("git tag -d v1 gone").await,
+            ["refs/tags/v1"],
+            "an annotated tag, as its commit"
+        );
+        assert_eq!(
+            saved("git update-ref -d refs/heads/topic").await,
+            ["refs/heads/topic"]
+        );
+        assert_eq!(
+            saved("git branch -M main topic").await,
+            ["refs/heads/main", "refs/heads/topic"]
         );
     }
 

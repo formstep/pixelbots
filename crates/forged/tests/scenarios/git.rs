@@ -838,3 +838,109 @@ async fn a_file_git_opens_from_the_top_is_checked_from_there() {
         .unwrap();
     assert!(notes.stdout.is_empty(), "a file from outside became a note");
 }
+
+/// Deleting a branch with `update-ref`, replacing one with `branch -M`,
+/// and deleting or moving a tag lose commits no reflog keeps: a snapshot
+/// keeps them, and a restore brings the ref back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ref_deleted_or_moved_keeps_its_commits_in_a_snapshot() {
+    let d = Daemon::start_with(
+        [
+            command("git update-ref -d refs/heads/x"),
+            command("git branch -M a b"),
+            command("git tag -d t1"),
+            command("git tag -f t2 main"),
+            command("git gc -q --prune=now"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    // Commits only their ref reaches: neither `HEAD`'s reflog nor another
+    // ref keeps them.
+    let only = |name: &str| {
+        let commit = git(
+            dir.path(),
+            &["commit-tree", "-p", "main", "-m", name, "main^{tree}"],
+        );
+        git(
+            dir.path(),
+            &["update-ref", &format!("refs/{name}"), &commit],
+        );
+        commit
+    };
+    let lost = [
+        only("heads/x"),
+        only("heads/b"),
+        only("heads/a"),
+        only("tags/t2"),
+    ];
+    let t1 = git(
+        dir.path(),
+        &["commit-tree", "-p", "main", "-m", "t1", "main^{tree}"],
+    );
+    git(dir.path(), &["tag", "-a", "-m", "release", "t1", &t1]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    for result in &results[..4] {
+        assert!(
+            result.contains("forge: saved your work as refs/forge/snapshots/"),
+            "{result}"
+        );
+    }
+    assert!(
+        git(&root, &["tag", "--list", "t1"]).is_empty(),
+        "the tag -d ran"
+    );
+    for commit in lost.iter().chain([&t1]) {
+        let kept = Command::new("git")
+            .current_dir(&root)
+            .args(["cat-file", "-e", commit])
+            .status()
+            .unwrap();
+        assert!(kept.success(), "commit {commit} is gone: {results:#?}");
+    }
+
+    let snaps: Vec<SnapshotInfo> = client
+        .call(
+            method::GIT_SNAPSHOTS,
+            GitSnapshotsParams {
+                factory: None,
+                limit: 10,
+            },
+        )
+        .await
+        .unwrap();
+    let kinds: Vec<&str> = snaps.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["delete_ref", "delete_ref", "delete_branch", "delete_ref"],
+        "newest first"
+    );
+    for snap in [&snaps[1], &snaps[3]] {
+        let _: RestoreResult = client
+            .call(
+                method::GIT_RESTORE,
+                GitRestoreParams {
+                    factory: None,
+                    id: snap.id,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        git(&root, &["rev-parse", "t1^{commit}"]),
+        t1,
+        "the tag is back"
+    );
+    assert_eq!(
+        git(&root, &["rev-parse", "x"]),
+        lost[0],
+        "the branch is back"
+    );
+}

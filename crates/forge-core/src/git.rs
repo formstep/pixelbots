@@ -37,7 +37,8 @@ str_enum!(
         DiscardChanges => "discard_changes",
         /// `push --force` or a `+refspec`: can drop commits on the remote.
         ForcePush => "force_push",
-        /// `branch -D`: deletes an unmerged branch.
+        /// `branch -D`, or `branch -M`/`-C` onto a branch that exists:
+        /// deletes an unmerged branch, with its reflog.
         DeleteBranch => "delete_branch",
         /// `stash drop` or `stash clear`.
         DropStash => "drop_stash",
@@ -45,6 +46,9 @@ str_enum!(
         /// drop the history of refs (`reflog expire`, `delete` and `drop`
         /// are refused).
         DropReflog => "drop_reflog",
+        /// `tag -d`, `tag -f` or `update-ref`: deletes or moves a tag or
+        /// another ref; a tag keeps no reflog.
+        DeleteRef => "delete_ref",
     }
 );
 
@@ -100,6 +104,8 @@ pub enum RefAtRisk {
     StashEntry(String),
     /// Every stash entry (`stash clear`).
     AllStashes,
+    /// A ref by its full name (`refs/tags/v1`) that it deletes or moves.
+    Ref(String),
     /// The remote-tracking branch a force push overwrites; `None` for the
     /// current branch's.
     RemoteBranch {

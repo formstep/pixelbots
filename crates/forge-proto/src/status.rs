@@ -194,6 +194,7 @@ wire_enum!(
         DeleteBranch => "delete_branch",
         DropStash => "drop_stash",
         DropReflog => "drop_reflog",
+        DeleteRef => "delete_ref",
         Restore => "restore",
     }
 );
@@ -348,6 +349,7 @@ mod tests {
                 "delete_branch",
                 "drop_stash",
                 "drop_reflog",
+                "delete_ref",
                 "restore"
             ]
         );

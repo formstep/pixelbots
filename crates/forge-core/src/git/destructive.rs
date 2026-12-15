@@ -65,9 +65,20 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         {
             Some(Destructive::ForcePush)
         }
-        "branch" if args.has_short('D') || (has("delete") && has("force")) => {
+        // Moved or copied onto a branch that exists, `-M` and `-C` replace
+        // it, reflog and all.
+        "branch"
+            if args.has_short('D')
+                || args.has_short('M')
+                || args.has_short('C')
+                || ((has("delete") || has("move") || has("copy")) && has("force")) =>
+        {
             Some(Destructive::DeleteBranch)
         }
+        // A tag keeps no reflog: a commit only it reached goes with `gc`.
+        "tag" if has("delete") || has("force") => Some(Destructive::DeleteRef),
+        // It can delete or move any ref, a tag or `refs/stash` too.
+        "update-ref" => Some(Destructive::DeleteRef),
         "stash" if matches!(first, Some("drop" | "clear")) => Some(Destructive::DropStash),
         _ => None,
     };
@@ -85,6 +96,7 @@ fn at_worst(sub: &str) -> Option<Destructive> {
         "branch" => Some(Destructive::DeleteBranch),
         "stash" => Some(Destructive::DropStash),
         "reflog" => Some(Destructive::DropReflog),
+        "tag" => Some(Destructive::DeleteRef),
         _ => None,
     }
 }
@@ -96,9 +108,17 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
             .iter()
             .map(|b| RefAtRisk::Branch((*b).into()))
             .collect(),
-        ("stash", ["clear", ..]) => vec![RefAtRisk::AllStashes],
+        // `refs/stash` holds every entry in its reflog.
+        ("stash", ["clear", ..]) | ("update-ref", ["refs/stash", ..]) => {
+            vec![RefAtRisk::AllStashes]
+        }
         ("stash", [_drop, entry, ..]) => vec![RefAtRisk::StashEntry((*entry).into())],
         ("stash", _) => vec![RefAtRisk::StashEntry("stash@{0}".into())],
+        ("tag", names) => names
+            .iter()
+            .map(|t| RefAtRisk::Ref(format!("refs/tags/{t}")))
+            .collect(),
+        ("update-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
         ("push", [remote, specs @ ..]) if !specs.is_empty() => specs
             .iter()
             .map(|spec| {
@@ -254,6 +274,61 @@ mod tests {
         );
         assert_eq!(destroys("git stash drop"), Some(Destructive::DropStash));
         assert_eq!(destroys("git commit -am x"), None);
+    }
+
+    #[test]
+    fn flags_what_deletes_or_moves_a_ref_no_reflog_keeps() {
+        for cmd in [
+            "git branch -M old new",
+            "git branch -C old new",
+            "git branch -M new",
+            "git branch --move --force old new",
+            "git branch -m -f old new",
+            "git branch -c -f old new",
+            "git branch --cop --forc old new",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DeleteBranch), "{cmd}");
+        }
+        for cmd in [
+            "git tag -d v1",
+            "git tag --delete v1 v2",
+            "git tag -f v1 main",
+            "git tag -fa v1 -m release",
+            "git tag v1 --force",
+            "git update-ref -d refs/heads/topic",
+            "git update-ref refs/tags/v1 main",
+            "git update-ref -d refs/stash",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DeleteRef), "{cmd}");
+        }
+        // A branch's reflog keeps what it pointed at.
+        for cmd in [
+            "git branch -m old new",
+            "git branch -c old new",
+            "git branch -f topic main",
+            "git tag v1",
+            "git tag -a v1 -m release",
+        ] {
+            assert_eq!(destroys(cmd), None, "{cmd}");
+        }
+        let tag = |t: &str| RefAtRisk::Ref(format!("refs/tags/{t}"));
+        assert_eq!(
+            refs_at_risk("git branch -M old new"),
+            [
+                RefAtRisk::Branch("old".into()),
+                RefAtRisk::Branch("new".into())
+            ]
+        );
+        assert_eq!(refs_at_risk("git tag -d a b"), [tag("a"), tag("b")]);
+        assert_eq!(refs_at_risk("git tag -f v1 main"), [tag("v1"), tag("main")]);
+        assert_eq!(
+            refs_at_risk("git update-ref -d refs/heads/x"),
+            [RefAtRisk::Ref("refs/heads/x".into())]
+        );
+        assert_eq!(
+            refs_at_risk("git update-ref -d refs/stash"),
+            [RefAtRisk::AllStashes]
+        );
     }
 
     #[test]

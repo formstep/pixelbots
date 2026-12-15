@@ -284,6 +284,7 @@ pub(crate) fn snapshot_kind(k: forge_core::git::SnapshotKind) -> forge_proto::Sn
         K::Before(D::DeleteBranch) => W::DeleteBranch,
         K::Before(D::DropStash) => W::DropStash,
         K::Before(D::DropReflog) => W::DropReflog,
+        K::Before(D::DeleteRef) => W::DeleteRef,
         K::Restore => W::Restore,
     }
 }
