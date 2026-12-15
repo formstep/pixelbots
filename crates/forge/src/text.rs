@@ -112,6 +112,26 @@ mod tests {
         assert_eq!(clean("bell\u{7} and \r carriage"), "bell and  carriage");
     }
 
+    /// A reply streams in pieces and is shown cleaned as it grows: what
+    /// showed must lead into what shows once more has come, wherever a
+    /// piece ends, inside an escape sequence too.
+    #[test]
+    fn cleaning_more_text_only_adds_to_the_end() {
+        for text in [
+            "a\u{1b}[31mb\u{1b}[0m c",
+            "\u{1b}]0;title\u{7}x\u{1b}]8;;https://e\u{1b}\\link\u{1b}]8;;\u{1b}\\",
+            "x\u{9b}1;2Hy\u{1b}cz\u{1b}",
+            "\u{1b}]0;ti\u{1b}[31mtle\u{7}after",
+            "ünï\u{1b}[1mcödé\u{7}\n\tend",
+        ] {
+            let whole = clean(text);
+            for (at, _) in text.char_indices() {
+                let part = clean(&text[..at]);
+                assert!(whole.starts_with(&part), "{text:?} cut at {at}: {part:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_terminal_transcript_reads_as_it_looked() {
         assert_eq!(screen_text("hi\r\nthere\r\n"), "hi\nthere\n");

@@ -1,21 +1,31 @@
 //! Chat in a plain terminal: one line per message, bot replies streamed as
 //! they're written. Everything from outside is cleaned before printing.
+//!
+//! A reply streams on the current line under its bot's name, and its stored
+//! message ends the line with what the stored text has beyond what streamed
+//! ([`crate::replies`] says which reply a piece or a message is). A reply
+//! cut off by another line goes on, with its next pieces or the rest its
+//! stored text adds, on a new line under the bot's name after `…`: nothing
+//! of a reply is printed twice. A reply nothing of which streamed is
+//! printed whole when it's stored. If pieces were lost, so what streamed
+//! doesn't lead into the stored text, what's missing can't be told and the
+//! line just ends.
 
-use crate::replies::{Owed, Stored};
+use crate::replies::{Replies, Reply};
 use forge::text::clean;
-use forge_proto::{EventRecord, MessageInfo, Notification, RunDelta, notify};
-use std::collections::HashMap;
-use std::io::{Stdout, Write};
+use forge_proto::{EventRecord, MessageInfo, Notification, RunChanged, RunDelta, notify};
+use serde::Deserialize;
+use std::io::{self, Stdout, Write};
+
+/// Put before the rest of a reply that another line cut off.
+const CONTINUED: &str = "…";
 
 #[derive(Debug)]
 pub struct Printer<W: Write = Stdout> {
     out: W,
-    /// The run whose reply is being streamed on the current line.
-    streaming: Option<String>,
-    /// What has been streamed of each run's current reply, as printed.
-    streamed: HashMap<String, String>,
-    /// What stored replies printed whose pieces may still come.
-    owed: Owed,
+    replies: Replies,
+    /// The reply streaming on the current line, while one is.
+    line: Option<Reply>,
     /// Messages you posted from this terminal; not echoed again.
     own: Vec<String>,
     /// Only print messages and deltas of this channel, if set.
@@ -32,7 +42,7 @@ pub enum Seen {
 
 impl Default for Printer {
     fn default() -> Self {
-        Self::to(std::io::stdout())
+        Self::to(io::stdout())
     }
 }
 
@@ -49,9 +59,8 @@ impl<W: Write> Printer<W> {
     fn to(out: W) -> Self {
         Self {
             out,
-            streaming: None,
-            streamed: HashMap::new(),
-            owed: Owed::default(),
+            replies: Replies::default(),
+            line: None,
             own: Vec::new(),
             channel: None,
         }
@@ -62,106 +71,106 @@ impl<W: Write> Printer<W> {
         self.own.push(text.to_string());
     }
 
-    pub fn notification(&mut self, n: Notification) -> Seen {
+    pub fn notification(&mut self, n: Notification) -> io::Result<Seen> {
         match n.method.as_str() {
             notify::RUN_DELTA => match serde_json::from_value::<RunDelta>(n.params) {
-                Ok(d) => {
-                    self.delta(&d);
-                    Seen::Delta
-                }
-                Err(_) => Seen::Other,
+                Ok(d) => self.delta(d).map(|()| Seen::Delta),
+                Err(_) => Ok(Seen::Other),
             },
             notify::EVENT => match serde_json::from_value::<EventRecord>(n.params) {
-                Ok(e) => {
-                    if e.kind == "message.posted"
-                        && let Ok(m) = serde_json::from_value::<MessageInfo>(e.data.clone())
-                    {
-                        self.message(&m);
-                    }
-                    Seen::Event(e)
-                }
-                Err(_) => Seen::Other,
+                Ok(e) => self.event(&e).map(|()| Seen::Event(e)),
+                Err(_) => Ok(Seen::Other),
             },
-            _ => Seen::Other,
+            _ => Ok(Seen::Other),
         }
     }
 
-    /// A stored message. A bot's reply is the whole of it, however much of
-    /// it streamed and in whatever order ([`crate::replies`]).
-    pub fn message(&mut self, m: &MessageInfo) {
+    /// A stored message is printed; a run that stops writing ends its
+    /// streams.
+    fn event(&mut self, e: &EventRecord) -> io::Result<()> {
+        if e.kind == "message.posted"
+            && let Ok(m) = MessageInfo::deserialize(&e.data)
+        {
+            return self.message(&m);
+        }
+        if e.kind.starts_with("run.")
+            && let Ok(run) = RunChanged::deserialize(&e.data)
+        {
+            self.replies.run_changed(&run);
+        }
+        Ok(())
+    }
+
+    /// A stored message. A bot's reply ends its stream: the rest of it
+    /// that didn't stream is printed, and only that.
+    pub fn message(&mut self, m: &MessageInfo) -> io::Result<()> {
         if !self.wants(&m.channel) {
-            return;
+            return Ok(());
         }
         if m.author_kind == "you"
             && let Some(i) = self.own.iter().position(|t| *t == m.text)
         {
             self.own.remove(i);
-            return;
+            return Ok(());
         }
         let text = clean(&m.text);
-        let Some(run) = m.run_id.as_ref().filter(|_| m.author_kind == "bot") else {
-            self.line(&format!("{} › {text}", m.author));
-            return;
+        let Some(run) = m.run_id.as_deref().filter(|_| m.author_kind == "bot") else {
+            return self.line(&format!("{} › {text}", m.author));
         };
-        let so_far = self.streamed.remove(run).unwrap_or_default();
-        let on_this_line = self.streaming.as_deref() == Some(run.as_str());
-        match self.owed.stored(run, &so_far, &text) {
-            Stored::Rest(rest) if on_this_line => {
-                self.streaming = None;
-                let _ = writeln!(self.out, "{rest}");
-            }
-            // All of it streamed, on a line another reply ended.
-            Stored::Rest(rest) if rest.is_empty() && !so_far.is_empty() => {}
-            Stored::Rest(_) | Stored::Whole => self.line(&format!("{} › {text}", m.author)),
-            // The next reply's start stays on the line it streamed on.
-            Stored::RanOn(next) => {
-                self.end_stream();
-                self.streamed.insert(run.clone(), next);
-            }
+        let text = text.trim();
+        let Some(shown) = self.replies.stored(run, m.reply) else {
+            return self.line(&format!("{} › {text}", m.author));
+        };
+        // Empty if what streamed doesn't lead into it: pieces were lost.
+        let rest = text.strip_prefix(shown.text()).unwrap_or_default();
+        if self.line.as_ref() == Some(&shown.reply) {
+            self.line = None;
+            writeln!(self.out, "{rest}")
+        } else if rest.is_empty() {
+            Ok(())
+        } else {
+            self.line(&format!("{} › {CONTINUED}{rest}", m.author))
         }
     }
 
-    pub fn delta(&mut self, d: &RunDelta) {
+    pub fn delta(&mut self, d: RunDelta) -> io::Result<()> {
         if !self.wants(&d.channel) {
-            return;
+            return Ok(());
         }
-        let text = self.owed.piece(&d.run_id, clean(&d.text));
-        if text.is_empty() {
-            return;
+        let Some(piece) = self.replies.piece(d) else {
+            return Ok(());
+        };
+        if self.line.as_ref() != Some(&piece.reply) {
+            self.end_line()?;
+            let mark = if piece.continues { CONTINUED } else { "" };
+            write!(self.out, "{} › {mark}", piece.bot)?;
+            self.line = Some(piece.reply);
         }
-        if self.streaming.as_deref() != Some(d.run_id.as_str()) {
-            self.end_stream();
-            let _ = write!(self.out, "{} › ", d.bot);
-            self.streaming = Some(d.run_id.clone());
-        }
-        let _ = write!(self.out, "{text}");
-        let _ = self.out.flush();
-        self.streamed
-            .entry(d.run_id.clone())
-            .or_default()
-            .push_str(&text);
+        write!(self.out, "{}", piece.added)?;
+        self.out.flush()
     }
 
     /// Print a line from the client itself.
-    pub fn note(&mut self, text: &str) {
-        self.line(text);
+    pub fn note(&mut self, text: &str) -> io::Result<()> {
+        self.line(text)
     }
 
     /// End the last line, if a reply was being streamed on it.
-    pub fn finish(&mut self) {
-        self.end_stream();
-        let _ = self.out.flush();
+    pub fn finish(&mut self) -> io::Result<()> {
+        self.end_line()?;
+        self.out.flush()
     }
 
-    fn line(&mut self, text: &str) {
-        self.end_stream();
-        let _ = writeln!(self.out, "{text}");
+    fn line(&mut self, text: &str) -> io::Result<()> {
+        self.end_line()?;
+        writeln!(self.out, "{text}")
     }
 
-    fn end_stream(&mut self) {
-        if self.streaming.take().is_some() {
-            let _ = writeln!(self.out);
+    fn end_line(&mut self) -> io::Result<()> {
+        if self.line.take().is_some() {
+            writeln!(self.out)?;
         }
+        Ok(())
     }
 
     fn wants(&self, channel: &str) -> bool {
@@ -170,131 +179,4 @@ impl<W: Write> Printer<W> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn delta(run: &str, text: &str) -> RunDelta {
-        serde_json::from_value(serde_json::json!({
-            "factory": "acme", "run_id": run, "run": 1, "bot": "developer",
-            "channel": "all", "text": text,
-        }))
-        .unwrap()
-    }
-
-    fn reply(run: &str, text: &str) -> MessageInfo {
-        serde_json::from_value(serde_json::json!({
-            "id": "m1", "seq": 1, "channel": "all", "author": "developer",
-            "author_kind": "bot", "text": text, "run_id": run, "ts_ms": 0,
-        }))
-        .unwrap()
-    }
-
-    fn printed(p: Printer<Vec<u8>>) -> String {
-        String::from_utf8(p.out).unwrap()
-    }
-
-    fn on_screen(p: &Printer<Vec<u8>>) -> &str {
-        std::str::from_utf8(&p.out).unwrap()
-    }
-
-    #[test]
-    fn a_streamed_reply_is_one_line_under_one_name() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "Hi, I'm "));
-        p.delta(&delta("r1", "Developer."));
-        p.message(&reply("r1", "Hi, I'm Developer."));
-        p.finish();
-        assert_eq!(printed(p), "developer › Hi, I'm Developer.\n");
-    }
-
-    /// The stored reply can come before its last pieces: it's printed
-    /// whole, once, and the pieces after it aren't.
-    #[test]
-    fn a_reply_stored_before_its_last_pieces_is_printed_whole_once() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "Hi, I'm "));
-        p.message(&reply("r1", "Hi, I'm Developer (fake)."));
-        p.delta(&delta("r1", "Developer (fake)."));
-        p.finish();
-        assert_eq!(printed(p), "developer › Hi, I'm Developer (fake).\n");
-    }
-
-    /// Another run's reply cut in: the first one's stored text is printed
-    /// on a line of its own, whole.
-    #[test]
-    fn a_reply_cut_off_by_another_is_printed_whole_on_its_own_line() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "one "));
-        p.delta(&delta("r2", "two"));
-        p.message(&reply("r1", "one done"));
-        p.message(&reply("r2", "two"));
-        p.finish();
-        assert_eq!(
-            printed(p),
-            "developer › one \ndeveloper › two\ndeveloper › one done\n"
-        );
-    }
-
-    /// A run posts reply after reply: each streams on a line of its own as
-    /// its pieces come, late pieces of the one before included.
-    #[test]
-    fn every_reply_of_a_run_streams_on_its_own_line() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "a"));
-        p.message(&reply("r1", "a"));
-        p.delta(&delta("r1", "b"));
-        assert!(on_screen(&p).ends_with("developer › b"), "streamed");
-        p.message(&reply("r1", "b"));
-        p.delta(&delta("r1", "Hi "));
-        p.message(&reply("r1", "Hi there"));
-        p.delta(&delta("r1", "there"));
-        p.delta(&delta("r1", "Next"));
-        assert!(on_screen(&p).ends_with("\ndeveloper › Next"), "streamed");
-        p.message(&reply("r1", "Next"));
-        p.delta(&delta("r1", "Last "));
-        p.message(&reply("r1", "Last one"));
-        p.delta(&delta("r1", "oneAfter"));
-        assert!(on_screen(&p).ends_with("\ndeveloper › After"), "streamed");
-        p.message(&reply("r1", "After"));
-        p.finish();
-        assert_eq!(
-            printed(p),
-            "developer › a\ndeveloper › b\ndeveloper › Hi there\ndeveloper › Next\n\
-             developer › Last one\ndeveloper › After\n"
-        );
-    }
-
-    /// A stored reply before any of its pieces: printed, and its pieces
-    /// aren't printed again.
-    #[test]
-    fn a_reply_stored_before_any_piece_is_printed_once() {
-        let mut p = Printer::to(Vec::new());
-        p.message(&reply("r1", "whole"));
-        p.delta(&delta("r1", "who"));
-        p.delta(&delta("r1", "le"));
-        p.finish();
-        assert_eq!(printed(p), "developer › whole\n");
-    }
-
-    /// The next reply's first piece before the previous one's stored
-    /// message: it stays on that line, and nothing is printed twice.
-    #[test]
-    fn a_stream_that_runs_into_the_next_reply_prints_nothing_twice() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "one"));
-        p.delta(&delta("r1", "two"));
-        p.message(&reply("r1", "one"));
-        p.delta(&delta("r1", "!"));
-        p.message(&reply("r1", "two!"));
-        p.finish();
-        assert_eq!(printed(p), "developer › onetwo\ndeveloper › !\n");
-    }
-
-    #[test]
-    fn the_last_line_ends_even_if_the_reply_never_came() {
-        let mut p = Printer::to(Vec::new());
-        p.delta(&delta("r1", "cut"));
-        p.finish();
-        assert_eq!(printed(p), "developer › cut\n");
-    }
-}
+mod tests;

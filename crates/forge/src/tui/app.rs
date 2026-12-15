@@ -6,7 +6,7 @@ use super::activity::Activity;
 use super::board::{Board, BoardCall, BoardMsg};
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
-use crate::replies::{Owed, Stored};
+use crate::replies::{Replies, Stream};
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalNotice, BotInfo, ChannelInfo, Check, EventRecord, GrantScope,
@@ -185,16 +185,6 @@ pub struct Entry {
     pub approval: Option<ApprovalNotice>,
 }
 
-/// A reply being written right now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stream {
-    pub run_id: String,
-    pub run: u64,
-    pub bot: String,
-    pub channel: String,
-    pub text: String,
-}
-
 #[derive(Debug, Default)]
 pub struct ChannelLog {
     pub entries: Vec<Entry>,
@@ -230,9 +220,8 @@ pub struct App {
     /// Highlighted sidebar row while browsing.
     pub sidebar: usize,
     pub logs: HashMap<String, ChannelLog>,
-    pub streams: Vec<Stream>,
-    /// What stored replies showed whose pieces may still come.
-    owed: Owed,
+    /// Bots' replies being written right now.
+    replies: Replies,
     pub runs: Vec<RunSummary>,
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
@@ -277,8 +266,7 @@ impl Default for App {
             current: "all".into(),
             sidebar: 0,
             logs: HashMap::new(),
-            streams: Vec::new(),
-            owed: Owed::default(),
+            replies: Replies::default(),
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
@@ -314,7 +302,8 @@ impl App {
             }
             Msg::Board(m) => board(self.board.take(m)),
             Msg::Delta(d) => {
-                self.delta(d);
+                // Its reply is drawn whole, not by what the piece added.
+                self.replies.piece(d);
                 Vec::new()
             }
             Msg::History { channel, messages } => {
@@ -398,8 +387,7 @@ impl App {
         self.connection = Connection::Connected { daemon, factory };
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
-        self.streams.clear();
-        self.owed = Owed::default();
+        self.replies.reconnected();
         self.answering.clear();
         let mut effects = vec![
             Effect::Request(Request::LoadChannels),
@@ -469,10 +457,11 @@ impl App {
             },
             "message.posted" => {
                 if let Ok(m) = serde_json::from_value::<MessageInfo>(e.data) {
+                    // A stored reply isn't being written anymore.
                     if let Some(run) = &m.run_id
                         && m.author_kind == "bot"
                     {
-                        self.stored(run, &m.text);
+                        self.replies.stored(run, m.reply);
                     }
                     let channel = m.channel.clone();
                     self.logs.entry(channel).or_default().push(entry(m));
@@ -499,11 +488,8 @@ impl App {
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).
-                if let Ok(run) = RunChanged::deserialize(&e.data)
-                    && !matches!(run.status, RunStatus::Queued | RunStatus::Running)
-                {
-                    // Ended or paused: whatever streamed isn't being written anymore.
-                    self.streams.retain(|s| s.run_id != run.id);
+                if let Ok(run) = RunChanged::deserialize(&e.data) {
+                    self.replies.run_changed(&run);
                 }
                 vec![
                     Effect::Request(Request::LoadBots),
@@ -512,41 +498,6 @@ impl App {
             }
             _ => Vec::new(),
         }
-    }
-
-    /// A run's reply is stored: it ends what streamed of it, and its late
-    /// pieces aren't shown again ([`crate::replies`]).
-    fn stored(&mut self, run: &str, text: &str) {
-        let stream = self
-            .streams
-            .iter()
-            .position(|s| s.run_id == run)
-            .map(|i| self.streams.remove(i));
-        let so_far = stream.as_ref().map_or("", |s| s.text.as_str());
-        if let Stored::RanOn(next) = self.owed.stored(run, so_far, &clean(text))
-            && let Some(mut stream) = stream
-        {
-            stream.text = next;
-            self.streams.push(stream);
-        }
-    }
-
-    fn delta(&mut self, d: RunDelta) {
-        let text = self.owed.piece(&d.run_id, clean(&d.text));
-        if text.is_empty() {
-            return;
-        }
-        if let Some(s) = self.streams.iter_mut().find(|s| s.run_id == d.run_id) {
-            s.text.push_str(&text);
-            return;
-        }
-        self.streams.push(Stream {
-            text,
-            run_id: d.run_id,
-            run: d.run,
-            bot: d.bot,
-            channel: d.channel,
-        });
     }
 
     /// A line from the TUI itself in the open channel.
@@ -592,8 +543,9 @@ impl App {
         self.logs.get(&self.current).map_or(&[], |l| &l.entries)
     }
 
+    /// The replies being written in the open channel.
     pub fn streams_here(&self) -> impl Iterator<Item = &Stream> {
-        self.streams.iter().filter(|s| s.channel == self.current)
+        self.replies.writing().filter(|s| s.channel == self.current)
     }
 
     /// The run the Runs screen is on.

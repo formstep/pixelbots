@@ -8,7 +8,8 @@ use super::chrome::{branch, hrule, vrule};
 use super::rows::{Row, paint, window};
 use super::sidebar::{short_avatar, sidebar};
 use super::text::{clock, tail, tail_cut, wrap};
-use crate::tui::app::{App, Author, ComposerMode, Entry, Focus, Stream};
+use crate::replies::Stream;
+use crate::tui::app::{App, Author, ComposerMode, Entry, Focus};
 use forge::text::clean;
 use forge_proto::StepStatus;
 use ratatui::Frame;
@@ -369,7 +370,7 @@ impl Page<'_> {
             Span::styled(format!(" · run #{}", s.run), self.t.muted),
         ];
         let mut rows = vec![Row::new(self.gutter, head)];
-        self.body(&format!("{}▍", s.text), &mut rows);
+        self.body(&format!("{}▍", s.text()), &mut rows);
         self.with_avatar(&s.bot, rows)
     }
 

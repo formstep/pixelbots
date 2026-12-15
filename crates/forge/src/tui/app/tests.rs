@@ -1,6 +1,8 @@
 //! The app's tests: what each message and event does to its state.
 
 use super::*;
+use crate::replies::tests::Got::{self, Note, Piece, Stored};
+use crate::replies::tests::{every_review_10, piece, reply};
 use serde_json::json;
 
 pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
@@ -30,16 +32,38 @@ pub fn posted(seq: i64, m: &MessageInfo) -> Msg {
     })
 }
 
+/// A piece of run #1's first reply.
 pub fn delta(text: &str) -> Msg {
-    Msg::Delta(RunDelta {
-        factory: "acme".into(),
-        run: 1,
-        run_id: "run-1".into(),
-        reply: 0,
-        bot: "developer".into(),
-        channel: "all".into(),
-        text: text.into(),
-    })
+    Msg::Delta(piece("run-1", 0, text))
+}
+
+/// What the replies being written in the open channel show.
+fn writing(app: &App) -> Vec<&str> {
+    app.streams_here().map(Stream::text).collect()
+}
+
+/// The bots' replies stored in the open channel.
+fn stored_replies(app: &App) -> Vec<&str> {
+    app.entries()
+        .iter()
+        .filter(|e| e.kind == Author::Bot)
+        .map(|e| e.text.as_str())
+        .collect()
+}
+
+/// Take `got` in, as the runtime hands it over; messages are posted
+/// after `seq`.
+fn take(app: &mut App, got: &[Got<'_>], seq: &mut i64) {
+    for g in got {
+        match *g {
+            Piece(run, number, text) => app.update(Msg::Delta(piece(run, number, text))),
+            Stored(run, number, text) => {
+                *seq += 1;
+                app.update(posted(*seq, &reply(run, Some(number), text)))
+            }
+            Note(text) => app.update(Msg::Note(text.into())),
+        };
+    }
 }
 
 #[test]
@@ -50,7 +74,7 @@ fn connecting_loads_everything_and_drops_stale_streams() {
         daemon: "0.1.0".into(),
         factory: "acme".into(),
     });
-    assert!(app.streams.is_empty());
+    assert!(writing(&app).is_empty());
     assert_eq!(
         effects,
         [
@@ -70,11 +94,10 @@ fn a_streamed_reply_becomes_its_message() {
     let mut app = App::default();
     app.update(delta("Hel"));
     app.update(delta("lo\u{1b}[2J"));
-    assert_eq!(app.streams[0].text, "Hello", "escape sequences are removed");
+    assert_eq!(writing(&app), ["Hello"], "escape sequences are removed");
 
-    let reply = message(2, "all", "developer", "bot", "Hello");
-    app.update(posted(5, &reply));
-    assert!(app.streams.is_empty());
+    app.update(posted(5, &reply("run-1", Some(0), "Hello")));
+    assert!(writing(&app).is_empty());
     assert_eq!(app.entries()[0].text, "Hello");
     assert_eq!(app.last_seq, 5);
 }
@@ -85,13 +108,93 @@ fn a_streamed_reply_becomes_its_message() {
 #[test]
 fn late_pieces_of_a_stored_reply_dont_stream_again() {
     let mut app = App::default();
+    let mut seq = 0;
+    take(
+        &mut app,
+        &[
+            Piece("run-1", 0, "Hel"),
+            Stored("run-1", 0, "Hello"),
+            Piece("run-1", 0, "lo"),
+        ],
+        &mut seq,
+    );
+    assert!(writing(&app).is_empty(), "{:?}", writing(&app));
+    take(&mut app, &[Piece("run-1", 1, "Next")], &mut seq);
+    assert_eq!(writing(&app), ["Next"]);
+}
+
+/// Review 10's sequences: however a reply's pieces and its message come,
+/// it ends as one message, and no "writing" reply stays behind.
+#[test]
+fn every_reply_ends_as_one_message_and_nothing_stays_writing() {
+    for (name, got) in every_review_10() {
+        let mut app = App::default();
+        take(&mut app, got, &mut 0);
+        assert!(writing(&app).is_empty(), "{name}: {:?}", writing(&app));
+        let stored: Vec<String> = got
+            .iter()
+            .filter_map(|g| match g {
+                Stored(_, _, text) => Some(clean(text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stored_replies(&app), stored, "{name}");
+    }
+}
+
+#[test]
+fn a_later_replys_pieces_write_a_reply_of_their_own() {
+    let mut app = App::default();
+    let mut seq = 0;
+    take(
+        &mut app,
+        &[Piece("run-1", 0, "one"), Piece("run-1", 1, "two")],
+        &mut seq,
+    );
+    assert_eq!(writing(&app), ["one", "two"]);
+    take(&mut app, &[Stored("run-1", 0, "one")], &mut seq);
+    assert_eq!(writing(&app), ["two"]);
+}
+
+#[test]
+fn whitespace_writes_no_reply_until_text_follows() {
+    let mut app = App::default();
+    let mut seq = 0;
+    take(&mut app, &[Piece("run-1", 0, "\n\n")], &mut seq);
+    assert!(
+        writing(&app).is_empty(),
+        "a reply of whitespace isn't stored"
+    );
+    take(&mut app, &[Piece("run-1", 1, "\nDone")], &mut seq);
+    assert_eq!(writing(&app), ["Done"]);
+    take(
+        &mut app,
+        &[Stored("run-1", 1, "Done."), Piece("run-1", 0, "\n")],
+        &mut seq,
+    );
+    assert!(writing(&app).is_empty());
+}
+
+#[test]
+fn an_escape_sequence_split_across_pieces_shows_nothing_of_it() {
+    let mut app = App::default();
+    take(&mut app, &[Piece("run-1", 0, "a\u{1b}[3")], &mut 0);
+    assert_eq!(writing(&app), ["a"]);
+    take(&mut app, &[Piece("run-1", 0, "1mb")], &mut 0);
+    assert_eq!(writing(&app), ["ab"]);
+}
+
+/// A forged from before replies were numbered streams every piece as
+/// reply 0: its message ends the run's reply, and the next pieces write
+/// the next.
+#[test]
+fn a_reply_without_a_number_ends_its_runs_writing() {
+    let mut app = App::default();
     app.update(delta("Hel"));
-    let reply = message(2, "all", "developer", "bot", "Hello");
-    app.update(posted(5, &reply));
-    app.update(delta("lo"));
-    assert!(app.streams.is_empty(), "{:?}", app.streams);
+    app.update(posted(2, &message(2, "all", "developer", "bot", "Hello")));
+    assert!(writing(&app).is_empty());
     app.update(delta("Next"));
-    assert_eq!(app.streams[0].text, "Next");
+    assert_eq!(writing(&app), ["Next"]);
 }
 
 #[test]
@@ -148,9 +251,9 @@ fn run_events_refresh_bots_and_runs_and_end_streams() {
         data: json!({ "run_id": "run-1", "grant": "{}" }),
     });
     assert_eq!(app.update(granted), reload);
-    assert_eq!(app.streams.len(), 1, "still being written");
+    assert_eq!(writing(&app), ["partial"], "still being written");
     assert_eq!(app.update(run_changed(10, RunStatus::Interrupted)), reload);
-    assert!(app.streams.is_empty());
+    assert!(writing(&app).is_empty());
 }
 
 #[test]
