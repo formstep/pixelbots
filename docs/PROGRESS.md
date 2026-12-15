@@ -435,7 +435,9 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `CardSearchParams`, `BoardSummary`, `ColumnCounts`; c92e0db); bots' board actions: the
   `[permissions.board]` keys, what a bot's card and comment may be, and what their asks show
   (§4.2, §8.1, §8.4, §10.1; forge-proto `AskTarget::Card` and `AskTarget::Comment`, protocol
-  version 5).
+  version 5; cc1890d..1232933). That last change is in code §22.2 keeps for your review
+  (`forge-core/src/permissions`, `forge-proto`); it landed after I read it and its refusal
+  tests failed with the code they guard removed.
 - **Where the board differs from the spec** (§10.1, §14.2, Appendix A); say if you want any
   changed: there are no `boards` or `columns` tables (a board is the factory's own or a
   project's, and the columns are the five fixed ones, so neither needs a row); the methods are
