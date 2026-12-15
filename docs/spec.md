@@ -14,7 +14,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 ### 1.1 Principles
 
 1. **Chat is the control center.** Everything can be done from `#all` with a slash command or a plain sentence. The other screens are views over the same state.
-2. **Bots are identities, not prompts.** Each bot has a stable ID, an avatar, instructions, skills, knowledge, memory and its own permissions.
+2. **Bots are identities, not prompts.** Each bot has a stable ID, an avatar made from it, instructions, skills, knowledge, memory and its own permissions.
 3. **Permissions are enforced by Forge, never by the model.** A skill or an instruction can describe a tool but cannot grant it.
 4. **Everything a bot does is recorded.** Every step of every run is saved before the next one starts, so runs survive restarts and can be audited.
 5. **Definitions live in Git, activity lives in the database.** Bots, skills, automations, workflows and templates are files in the factory repo, shared with the team through Git. Chats, runs, memories and the board stay local.
@@ -131,11 +131,6 @@ never_paths = ["bots/**", "policies/**", "automations/**", "workflows/**", "mcp/
 id = "qa"
 name = "QA"
 description = "Tests the app and guards against regressions"
-avatar = """
-╭───╮
-│• •│
-╰─v─╯
-"""
 
 [model]                              # optional, falls back to forge.toml
 model = "opus"
@@ -193,18 +188,18 @@ Channel *definitions* are shared through Git; channel *messages* are local.
 
 Forge suggests these at first launch (§13). None are hard-coded: each is an ordinary bot defined by files, shipped as the built-in `starter` template.
 
-| Bot | Avatar | Job | Default permissions |
-|---|---|---|---|
-| **product-owner** | `^ ^` | Default in `#all`. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
-| **domain-expert** | `O,O` | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
-| **developer** | `>_` | Implements cards and fixes. | files, git, project build/test commands |
-| **qa** | `• •` | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, Chrome MCP |
-| **reviewer** | `o_o` | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
-| **ops** | `(o)` | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
-| **designer** | `o.o` | Makes HTML mocks (kept in Files › designs), checks them in a browser, reviews UI changes. | create designs, Chrome MCP |
-| **retro-bot** | `o-o` | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
+| Bot | Job | Default permissions |
+|---|---|---|
+| **product-owner** | Default in `#all`. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
+| **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
+| **developer** | Implements cards and fixes. | files, git, project build/test commands |
+| **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, Chrome MCP |
+| **reviewer** | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
+| **ops** | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
+| **designer** | Makes HTML mocks (kept in Files › designs), checks them in a browser, reviews UI changes. | create designs, Chrome MCP |
+| **retro-bot** | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
 
-Optional: **architect** (`o o`) for design reviews and a weekly architecture check.
+Optional: **architect** for design reviews and a weekly architecture check.
 
 ### 5.2 Instructions, skills and knowledge
 
@@ -750,7 +745,7 @@ The TUI has four focus states: **typing** in a composer (letters type text; only
 
 ### 17.4 States every screen needs
 
-Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Three-line avatars appear beside messages; the sidebar uses one line per avatar so the TUI fits 80×24 and up. A bot's avatar is a spark the TUI makes from the bot's id: a center glyph and a hue no other bot of the team has. A working bot's spark is in its hue and twinkles (the TUI redraws for it only while something moves); an idle one is grey and still. The shape says the state too, so a still frame without color does: rays for working, `◆` asking you, `■` interrupted, `…` queued. In the chat, your messages have an accent bar down their side and each bot's have its spark and its name in its hue; forge's notices are muted.
+Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Three-line avatars appear beside messages; the sidebar uses one line per avatar so the TUI fits 80×24 and up. A bot's avatar is a spark the TUI makes from the bot's id: a center glyph and a hue no other bot of the team has; `bot.toml` doesn't set it (an `avatar` key from before is read and ignored). A working bot's spark is in its hue and twinkles (the TUI redraws for it only while something moves); an idle one is grey and still. The shape says the state too, so a still frame without color does: rays for working, `◆` asking you, `■` interrupted, `…` queued. A card on the board shows its bot's state only while the bot works on that card's run; otherwise the spark is still. In the chat, your messages have an accent bar down their side and each bot's have its spark and its name in its hue; forge's notices are muted.
 
 ---
 

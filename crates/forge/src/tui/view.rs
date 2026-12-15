@@ -108,12 +108,11 @@ mod tests {
         words.join(" ")
     }
 
-    fn bot(id: &str, avatar: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
+    fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         BotInfo {
             id: id.into(),
             name: id.into(),
             description: "writes and fixes the code".into(),
-            avatar: avatar.into(),
             status,
             run,
         }
@@ -133,8 +132,8 @@ mod tests {
             instructions: None,
         }]));
         app.update(Msg::Bots(vec![
-            bot("developer", ">_", BotStatus::Running, Some(3)),
-            bot("qa", "• •", BotStatus::Idle, None),
+            bot("developer", BotStatus::Running, Some(3)),
+            bot("qa", BotStatus::Idle, None),
         ]));
         app
     }
@@ -320,7 +319,7 @@ mod tests {
     fn a_short_sidebar_gives_each_bot_one_line() {
         let mut app = app();
         let many = (0..9)
-            .map(|n| bot(&format!("bot-{n}"), "o_o", BotStatus::Waiting, None))
+            .map(|n| bot(&format!("bot-{n}"), BotStatus::Waiting, None))
             .collect();
         app.update(Msg::Bots(many));
         let text = screen(&app, 120, 24);

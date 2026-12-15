@@ -577,6 +577,7 @@ default_bot = "product-owner"
 [bot]
 id = "product-owner"
 name = "Product owner"
+# Ignored now (bots get a spark), but a bot.toml that still says one loads.
 avatar = "(•_•)"
 
 [context]

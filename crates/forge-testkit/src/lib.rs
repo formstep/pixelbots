@@ -47,7 +47,7 @@ pub fn write_factory(dir: &Path) {
         write(
             dir,
             &format!("bots/{id}/bot.toml"),
-            &format!("[bot]\nid = \"{id}\"\nname = \"{name}\"\navatar = \"(•_•)\"\n"),
+            &format!("[bot]\nid = \"{id}\"\nname = \"{name}\"\n"),
         );
         write(dir, &format!("bots/{id}/system.md"), prompt);
     }

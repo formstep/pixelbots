@@ -238,7 +238,6 @@ pub(crate) mod tests {
                 id: (*id).into(),
                 name: (*id).into(),
                 description: String::new(),
-                avatar: String::new(),
                 status: BotStatus::Idle,
                 run: None,
             })

@@ -11,7 +11,7 @@ use crate::tui::app::{App, Connection};
 use crate::tui::board::{Board, COLUMNS, Choice, Field, Prompt};
 use forge::cards::{State, column as column_name, state};
 use forge::text::clean;
-use forge_proto::{Actor, CardColumn, CardInfo, RunStatus};
+use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -291,7 +291,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
     let mut room = room;
     let name = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            spans.extend(avatar(app, t, id));
+            spans.extend(avatar(app, t, id, on_this_card(app, card, id)));
             room = room.saturating_sub(AVATAR);
             clean(id)
         }
@@ -315,11 +315,27 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
 /// A bot's avatar and the space after it, in columns.
 const AVATAR: usize = 4;
 
-/// A bot's one-line avatar as the sidebar draws it, and a space.
-fn avatar(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
-    let mut spans = super::avatar::line(app, t, id);
+/// A bot's one-line avatar as the sidebar draws it, and a space; still and
+/// grey unless the bot is at work on this card (`live`), so a done card
+/// doesn't twinkle for its bot's work on another one.
+fn avatar(app: &App, t: &Theme, id: &str, live: bool) -> Vec<Span<'static>> {
+    let mut spans = if live {
+        super::avatar::line(app, t, id)
+    } else {
+        super::avatar::line_as(app, t, id, BotStatus::Idle)
+    };
     spans.push(Span::raw(" "));
     spans
+}
+
+/// Is `bot` at work on `card` now: is the card's run the one it's on?
+fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
+    let Some(run) = &card.run else {
+        return false;
+    };
+    app.bots
+        .iter()
+        .any(|b| b.id == bot && b.run == Some(run.number))
 }
 
 /// A card's state in the color of its kind: green going or done, amber
@@ -525,7 +541,7 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
             Span::styled(key, t.strong),
         ];
         match choice {
-            Choice::Bot(id) => spans.extend(avatar(app, t, id)),
+            Choice::Bot(id) => spans.extend(avatar(app, t, id, true)),
             Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(AVATAR))),
         }
         spans.push(Span::styled(clean(choice.name()), t.text));
@@ -549,9 +565,15 @@ pub(super) mod tests {
     use forge_proto::{BoardInfo, CardDetail, CommentInfo, EventRecord, Trust};
     use serde_json::json;
 
-    /// The chat's app gone to the board, loaded with the canvas's cards.
+    /// The chat's app gone to the board, loaded with the canvas's cards;
+    /// developer is at work on #61's run 152.
     pub(in crate::tui::view) fn on_board() -> App {
         let mut app = app();
+        for bot in &mut app.bots {
+            if bot.id == "developer" {
+                bot.run = Some(152);
+            }
+        }
         app.screen = Screen::Board;
         app.board.visit();
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
@@ -584,10 +606,19 @@ pub(super) mod tests {
         assert!(shown.contains("starts the assigned bot"));
         assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
         assert!(
-            shown.contains("·✢· developer · waits for #61"),
-            "the state over the name: {shown}"
+            shown.contains(" ✢  developer · waits for #61"),
+            "the state over the name; still, as developer is at work on another card: {shown}"
         );
-        assert!(shown.contains("·✢· developer · ● run #152"), "{shown}");
+        assert!(
+            shown.contains("·✢· developer · ● run #152"),
+            "lit on the card it's at work on: {shown}"
+        );
+        let done = line_with(&shown, "#58 Paginate");
+        let under = shown.lines().skip_while(|l| *l != done).nth(1).unwrap();
+        assert!(
+            under.trim_end().ends_with("   ✢  developer"),
+            "a done card (the last column) is still while its bot works on another: {under}"
+        );
         assert!(shown.contains("nothing in review"));
         assert!(
             shown.contains("about       no description"),
@@ -632,7 +663,7 @@ pub(super) mod tests {
         );
         assert!(!heads.contains("review"), "{heads}");
         assert!(
-            shown.contains("·✢· waits for #61"),
+            shown.contains(" ✢  waits for #61"),
             "the state over the name: {shown}"
         );
         assert!(shown.contains("about       no description"), "{shown}");

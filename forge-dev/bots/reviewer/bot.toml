@@ -2,7 +2,6 @@
 id = "reviewer"
 name = "Reviewer"
 description = "Reviews every change with the thermo-nuclear review"
-avatar = "o_o"
 
 [context]
 skills = ["thermo-nuclear-code-quality-review", "forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]

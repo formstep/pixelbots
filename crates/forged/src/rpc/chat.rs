@@ -310,7 +310,6 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 id: id.to_string(),
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
-                avatar: b.config.bot.avatar.clone(),
                 status: bot_status(current.map(|r| r.status)),
                 run: current.and_then(|r| u64::try_from(r.number).ok()),
             }

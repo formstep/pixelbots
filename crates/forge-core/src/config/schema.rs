@@ -147,8 +147,10 @@ pub struct BotSection {
     pub name: String,
     #[serde(default)]
     pub description: String,
-    #[serde(default)]
-    pub avatar: String,
+    /// Ignored: a bot's avatar is a spark the TUI makes from its id (spec
+    /// §17.4). A `bot.toml` from before that may still give one; it loads.
+    #[serde(default, rename = "avatar", skip_serializing)]
+    legacy_avatar: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

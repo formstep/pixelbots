@@ -2,7 +2,6 @@
 id = "domain-expert"
 name = "Domain expert"
 description = "Owns Forge's vocabulary: glossary and decisions"
-avatar = "O,O"
 
 [context]
 knowledge = ["glossary", "adr"]

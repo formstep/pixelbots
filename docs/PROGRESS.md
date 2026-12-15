@@ -448,7 +448,9 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `esc` leaves the composer to navigate (arrows; Enter or typing goes back), a screen's own
   list is one `↓` in and `esc` or `↑` from its top out. Gone: the `g` chords, `q` (now `^q`),
   `s` and `r` on a message or run in chat (now `/share`, `/resume`). `bot.toml`'s `avatar`
-  isn't shown any more: each bot gets a generated spark. Keep the field, or drop it?
+  is gone, as you asked: each bot gets a generated spark, an old `avatar` key is read and
+  ignored, and `BotInfo` lost the field (protocol 7, which older clients refuse); a card on
+  the board shows its bot's state only while the bot works on that card (spec §5.1, §17.4).
 - **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
   see [design/channels.md](design/channels.md), which also lists the decisions for what
   isn't built (inbox, tool limit per channel, rituals).

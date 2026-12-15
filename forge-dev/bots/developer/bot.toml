@@ -2,7 +2,6 @@
 id = "developer"
 name = "Developer"
 description = "Implements cards and fixes in the Forge workspace"
-avatar = ">_"
 
 [context]
 skills = ["forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]

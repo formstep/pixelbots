@@ -2,7 +2,6 @@
 id = "qa"
 name = "QA"
 description = "Runs and writes tests, guards against regressions"
-avatar = "• •"
 
 [context]
 skills = ["forge-rust-style"]

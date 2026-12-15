@@ -2,7 +2,6 @@
 id = "product-owner"
 name = "Product owner"
 description = "Turns requests into briefs and cards"
-avatar = "^ ^"
 
 [context]
 knowledge = ["glossary", "adr", "briefs"]

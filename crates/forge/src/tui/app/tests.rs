@@ -390,7 +390,6 @@ fn frames_pass_only_while_something_moves() {
         id: "developer".into(),
         name: "developer".into(),
         description: String::new(),
-        avatar: String::new(),
         status,
         run: None,
     };

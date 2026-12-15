@@ -94,6 +94,12 @@ pub(super) fn line(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
     let Some(bot) = app.bots.iter().find(|b| b.id == id) else {
         return vec![Span::styled(" · ", t.muted)];
     };
+    line_as(app, t, id, bot.status)
+}
+
+/// A bot's one-line avatar showing `status`: what a card shows of its
+/// bot, which is the bot's own status only while it works on that card.
+pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<Span<'static>> {
     let Some(look) = look(&app.bots, id) else {
         return vec![Span::styled(" · ", t.muted)];
     };
@@ -105,7 +111,7 @@ pub(super) fn line(app: &App, t: &Theme, id: &str) -> Vec<Span<'static>> {
             Span::styled(mark.to_string(), badge),
         ]
     };
-    match bot.status {
+    match status {
         BotStatus::Running => {
             let ray = RAYS[app.frame % RAYS.len()];
             vec![
@@ -169,7 +175,6 @@ mod tests {
             id: id.into(),
             name: id.into(),
             description: String::new(),
-            avatar: String::new(),
             status,
             run: None,
         }

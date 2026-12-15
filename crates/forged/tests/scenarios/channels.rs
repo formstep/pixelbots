@@ -603,7 +603,7 @@ async fn a_bot_gone_since_the_last_load_is_refused_and_the_factory_still_loads()
         std::fs::create_dir_all(f.join("bots/qa")).expect("qa");
         std::fs::write(
             f.join("bots/qa/bot.toml"),
-            "[bot]\nid = \"qa\"\nname = \"QA\"\navatar = \"(o_o)\"\n",
+            "[bot]\nid = \"qa\"\nname = \"QA\"\n",
         )
         .expect("bot.toml");
         std::fs::write(f.join("bots/qa/system.md"), "Test it.").expect("system.md");

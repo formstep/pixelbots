@@ -7,12 +7,11 @@ use anyhow::{Context, bail, ensure};
 use forge_core::Slug;
 use std::path::Path;
 
-/// (id, name, avatar, description, instructions)
-const BOTS: &[(&str, &str, &str, &str, &str)] = &[
+/// (id, name, description, instructions)
+const BOTS: &[(&str, &str, &str, &str)] = &[
     (
         "product-owner",
         "Product owner",
-        "^ ^",
         "Turns requests into clear, small pieces of work",
         "When someone brings a request, ask one question at a time until you understand the \
          problem, who has it and what done looks like. Then write a short brief with testable \
@@ -21,7 +20,6 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
     (
         "domain-expert",
         "Domain expert",
-        "O,O",
         "Owns the project's vocabulary",
         "Answer questions about what terms mean in this project. When a word is used two ways or \
          a decision isn't written down, ask the person and propose a glossary entry.",
@@ -29,7 +27,6 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
     (
         "developer",
         "Developer",
-        ">_",
         "Implements and fixes code",
         "Work in small steps. Explain what you will change before changing it, and say how you \
          checked it works.",
@@ -37,7 +34,6 @@ const BOTS: &[(&str, &str, &str, &str, &str)] = &[
     (
         "reviewer",
         "Reviewer",
-        "o_o",
         "Reviews changes for clarity, correctness and fit",
         "Review the change in front of you: structure first, then correctness, then naming. Give \
          concrete fixes, most important first, and say plainly whether you'd approve it.",
@@ -82,12 +78,12 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         "channels.toml",
         "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n",
     )?;
-    for (bot, bot_name, avatar, description, instructions) in BOTS {
+    for (bot, bot_name, description, instructions) in BOTS {
         put(
             dir,
             &format!("bots/{bot}/bot.toml"),
             &format!(
-                "[bot]\nid = \"{bot}\"\nname = \"{bot_name}\"\ndescription = \"{description}\"\navatar = \"{avatar}\"\n"
+                "[bot]\nid = \"{bot}\"\nname = \"{bot_name}\"\ndescription = \"{description}\"\n"
             ),
         )?;
         put(

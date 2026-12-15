@@ -289,7 +289,6 @@ pub struct BotInfo {
     pub id: String,
     pub name: String,
     pub description: String,
-    pub avatar: String,
     pub status: BotStatus,
     #[serde(default)]
     pub run: Option<u64>,
