@@ -119,6 +119,9 @@ pub struct Board {
     /// A prompt sent to forged whose answer hasn't come: it stays open
     /// until then, so a refusal loses nothing you wrote.
     pub sending: bool,
+    /// A move sent whose answer hasn't come: until it does, the keys that
+    /// change a card wait, so none acts on a card that's about to move.
+    pub moving: bool,
     pub notice: Option<Notice>,
     /// You went to the board: from then on it's kept current.
     pub visited: bool,
@@ -153,8 +156,8 @@ impl Board {
         if !self.visited || !(e.kind.starts_with("card.") || e.kind.starts_with("run.")) {
             return Vec::new();
         }
-        if e.kind == "run.running" || e.kind == "run.queued" {
-            // A card's run starts with `card.started`; the board reloads on that.
+        if e.kind == "run.queued" {
+            // A card's run is queued with `card.started`; the board reloads on that.
             return Vec::new();
         }
         self.reload()
@@ -282,6 +285,7 @@ impl Board {
     /// forged's answer to a change: the keys follow the card, and what came
     /// of it is said; a refusal leaves your prompt open to try again.
     pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
+        self.moving = false;
         let was_sending = std::mem::take(&mut self.sending);
         match reply {
             Ok(card) => {
@@ -528,7 +532,8 @@ pub(crate) mod tests {
         let both = [BoardCall::Load, BoardCall::Open(61)];
         assert_eq!(b.heard(&event("card.commented")), both);
         assert_eq!(b.heard(&event("run.completed")), both, "a card's run ended");
-        assert_eq!(b.heard(&event("run.running")), []);
+        assert_eq!(b.heard(&event("run.running")), both, "queued no more");
+        assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
         assert_eq!(b.reconnected(), both);
     }

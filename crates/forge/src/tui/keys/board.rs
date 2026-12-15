@@ -59,6 +59,10 @@ impl App {
     /// The keys that act on a card, on the board and in an open card
     /// alike; `None` if the key isn't one of them.
     fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
+        let changes = matches!(code, KeyCode::Char('<' | '>' | 'e' | 'c' | '@' | 'a'));
+        if changes && self.board.moving {
+            return Some(Vec::new());
+        }
         let card = self.board.current().cloned();
         let effects = match code {
             KeyCode::Char('q') => vec![Effect::Quit],
@@ -120,8 +124,9 @@ impl App {
             version: card.version,
             column: COLUMNS[to],
         };
+        // The keys stay on the card where it is; forged's answer moves them.
         self.board.selected = Some(card.number);
-        self.board.column = to;
+        self.board.moving = true;
         board(call)
     }
 
@@ -191,8 +196,11 @@ impl App {
         Vec::new()
     }
 
-    /// ⏎ in a prompt: send it, and keep it until forged answers.
+    /// ⏎ in a prompt: send it, and keep it until forged answers; once.
     fn submit_prompt(&mut self) -> Vec<Effect> {
+        if self.board.sending {
+            return Vec::new();
+        }
         let call = match &self.board.prompt {
             Some(Prompt::New { column, title }) if !title.trim().is_empty() => BoardCall::Create {
                 column: *column,
@@ -356,8 +364,17 @@ pub(crate) mod tests {
                 column: CardColumn::Ready
             })
         );
-        assert_eq!(app.board.current_column(), CardColumn::Ready);
-        // forged refused: the keys go back to where the card is.
+        // Until forged answers, the keys stay on the card and change nothing.
+        assert_eq!(app.board.current().map(|c| c.number), Some(64));
+        for key in ['>', '<', 'e', 'c', '@', 'a'] {
+            assert_eq!(
+                press(&mut app, KeyCode::Char(key)),
+                [],
+                "{key} waits for the move"
+            );
+        }
+        assert_eq!(app.board.prompt, None);
+        // forged refused: the card is where it was, and the keys with it.
         app.update(Msg::Board(BoardMsg::Changed(Err(
             "changed since you opened it".into(),
         ))));
@@ -399,6 +416,7 @@ pub(crate) mod tests {
             app.board.prompt.is_some() && app.board.sending,
             "kept until forged answers"
         );
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "sent once");
         let made = card(66, CardColumn::Ready, "quick go");
         app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(made)))));
         assert_eq!(app.board.prompt, None);
