@@ -2,10 +2,13 @@
 //! so a repo's config can't make git run programs, and snapshots before
 //! destructive commands that you can restore.
 
-use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
+use crate::harness::{
+    Daemon, bot_toml, command, event, git, last_results, next_ask, post, resolve, run_to_end,
+};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    GitRestoreParams, GitSnapshotsParams, RestoreResult, RunStatus, SnapshotInfo, code, method,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, RunStatus, SnapshotInfo, code,
+    method,
 };
 use std::path::Path;
 use std::process::Command;
@@ -223,6 +226,8 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
             FakeTurn::text("Branched."),
             command("git checkout a.txt"),
             FakeTurn::text("Reverted."),
+            command("echo waiting"),
+            FakeTurn::text("Waited."),
         ],
         |f| bot_toml(f, "developer", GIT_OPEN),
     )
@@ -255,6 +260,32 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
         .unwrap();
     assert_eq!(snaps.len(), 1);
     assert_eq!(snaps[0].branch.as_deref(), Some("topic"));
+    // Not while a run waits in the project: it goes on from its tree.
+    post(&client, "all", "@developer wait").await;
+    let asked = next_ask(&mut notes).await;
+    let restore = GitRestoreParams {
+        factory: None,
+        id: snaps[0].id,
+    };
+    let refused = match client
+        .call::<_, RestoreResult>(method::GIT_RESTORE, restore.clone())
+        .await
+    {
+        Err(forge::ClientError::Rpc(e)) => e,
+        other => panic!("a run waits: {other:?}"),
+    };
+    assert_eq!(refused.code, code::CONFLICT);
+    assert!(
+        refused
+            .message
+            .starts_with("run 3 is working in this project"),
+        "{}",
+        refused.message
+    );
+    resolve(&client, asked, GrantScope::Deny, None)
+        .await
+        .expect("denied");
+    event(&mut notes, "run.completed", "run:3").await;
     let _: RestoreResult = client
         .call(
             method::GIT_RESTORE,

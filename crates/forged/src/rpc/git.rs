@@ -14,6 +14,15 @@ use forge_store::git_snapshots::{self, GitSnapshot};
 use forge_store::runs;
 use std::path::Path;
 
+/// The runs that may still go on, and so work in their project's tree.
+const UNFINISHED: &[RunStatus] = &[
+    RunStatus::Queued,
+    RunStatus::Running,
+    RunStatus::Waiting,
+    RunStatus::Suspended,
+    RunStatus::Interrupted,
+];
+
 pub async fn snapshots(
     daemon: &Daemon,
     p: GitSnapshotsParams,
@@ -43,7 +52,8 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
             let Some(snap) = git_snapshots::get(c, id)? else {
                 return Ok(None);
             };
-            let working: Vec<i64> = runs::with_status(c, &[RunStatus::Running])?
+            // A run that will go on works in the tree as it left it.
+            let working: Vec<i64> = runs::with_status(c, UNFINISHED)?
                 .into_iter()
                 .filter(|r| r.project.is_some() && r.project == snap.project)
                 .map(|r| r.number)
@@ -55,7 +65,10 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
     if let Some(n) = working.first() {
         return Err(Failure::new(
             code::CONFLICT,
-            format!("run {n} is working in this project; wait for it or stop it, then restore"),
+            format!(
+                "run {n} is working in this project; wait for it to end or cancel it, \
+                 then restore"
+            ),
         ));
     }
     if !Path::new(&snap.repo).is_dir() {

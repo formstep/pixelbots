@@ -22,11 +22,15 @@ pub type Env = BTreeMap<String, String>;
 pub const BASE: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"];
 
 /// The environment for a command: the [`BASE`] variables and the ones in
-/// `listed`, taken from your login environment. Nothing else.
+/// `listed`, taken from your login environment. Nothing else, and never a
+/// credential, whatever is listed (spec §16.2; loading a bot refuses one).
 pub fn for_command(login: &Env, listed: &[String]) -> Vec<(String, String)> {
     login
         .iter()
-        .filter(|(name, _)| BASE.contains(&name.as_str()) || listed.contains(name))
+        .filter(|(name, _)| {
+            BASE.contains(&name.as_str())
+                || (listed.contains(name) && !forge_core::config::is_credential_name(name))
+        })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
@@ -38,13 +42,21 @@ pub async fn capture(shell: &Path) -> Env {
         Ok(env) if env.contains_key("PATH") => env,
         Ok(_) => {
             tracing::warn!(shell = %shell.display(), "the login shell set no PATH; using forged's environment");
-            std::env::vars().collect()
+            own_env()
         }
         Err(e) => {
             tracing::warn!(shell = %shell.display(), error = %e, "can't read the login environment; using forged's");
-            std::env::vars().collect()
+            own_env()
         }
     }
+}
+
+/// forged's own environment, without the variables that aren't UTF-8
+/// (`std::env::vars` would panic on one).
+pub fn own_env() -> Env {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
 /// The login shell: `$SHELL`, else zsh (the macOS default).
@@ -133,6 +145,11 @@ mod tests {
         assert_eq!(
             names(for_command(&login, &["CARGO_HOME".to_string()])),
             ["CARGO_HOME", "PATH"]
+        );
+        assert_eq!(
+            names(for_command(&login, &["XAI_API_KEY".to_string()])),
+            ["PATH"],
+            "a credential is never passed, even listed"
         );
     }
 }

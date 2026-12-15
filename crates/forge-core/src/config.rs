@@ -30,6 +30,30 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
+/// Whether an environment variable's name says it holds a credential.
+///
+/// A part of it is `TOKEN`, `KEY`, `SECRET`, `AUTH`, `PASSWORD` and the
+/// like, or it ends in one (`PGPASSWORD`); `TOKENIZERS_PARALLELISM` isn't
+/// one. Bots' commands never get these from your shell (spec §16.2).
+pub fn is_credential_name(name: &str) -> bool {
+    const PARTS: &[&str] = &[
+        "TOKEN",
+        "KEY",
+        "SECRET",
+        "AUTH",
+        "PASSWORD",
+        "PASSWD",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "APIKEY",
+        "COOKIE",
+        "SESSION",
+    ];
+    const ENDS: &[&str] = &["TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY"];
+    let name = name.to_ascii_uppercase();
+    name.split('_').any(|part| PARTS.contains(&part)) || ENDS.iter().any(|end| name.ends_with(end))
+}
+
 /// The newest factory schema this build understands.
 pub const SCHEMA_VERSION: u32 = 2;
 

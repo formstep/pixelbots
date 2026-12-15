@@ -321,6 +321,17 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
             issues.push(rel, format!("permissions.commands[{n}]: {e}"));
         }
     }
+    for name in &config.permissions.env {
+        if super::is_credential_name(name) {
+            issues.push(
+                rel,
+                format!(
+                    "permissions.env: `{name}` looks like a credential; bots' commands never \
+                     get tokens from your shell (Forge holds them)"
+                ),
+            );
+        }
+    }
     for k in &config.context.knowledge {
         if !KNOWLEDGE_KINDS.contains(&k.as_str()) {
             issues.push(
@@ -574,6 +585,32 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
+    fn credentials_are_told_by_their_names() {
+        for name in [
+            "GITHUB_TOKEN",
+            "XAI_API_KEY",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SESSION_TOKEN",
+            "PGPASSWORD",
+            "NPM_TOKEN",
+            "SSH_AUTH_SOCK",
+            "client_secret",
+            "OPENAI_APIKEY",
+        ] {
+            assert!(crate::config::is_credential_name(name), "{name}");
+        }
+        for name in [
+            "PATH",
+            "CARGO_HOME",
+            "TOKENIZERS_PARALLELISM",
+            "KEYCHAIN_PROFILE",
+            "RUST_LOG",
+        ] {
+            assert!(!crate::config::is_credential_name(name), "{name}");
+        }
+    }
+
+    #[test]
     fn missing_forge_toml_says_what_it_expected() {
         let dir = factory(&[]);
         assert_eq!(
@@ -600,6 +637,7 @@ system_prompt = "../../secrets.md"
 knowledge = ["everything"]
 skills = ["playwright"]
 [permissions]
+env = ["CARGO_HOME", "GITHUB_TOKEN"]
 commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
 "#,
             ),
@@ -614,6 +652,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             "forge.toml: unknown field `colour`",
             "bots/qa/bot.toml: bot.id `tester` must match its folder name `qa`",
             "bots/qa/bot.toml: permissions.commands[0]: rule `npm test && rm -rf x` must be one command",
+            "bots/qa/bot.toml: permissions.env: `GITHUB_TOKEN` looks like a credential",
             "bots/qa/bot.toml: context.knowledge: `everything` isn't one of glossary, adr, briefs",
             "bots/qa/bot.toml: context.skills: `playwright` has no skills/playwright/SKILL.md",
             "bots/qa/bot.toml: context.system_prompt must be a path inside the bot's folder",

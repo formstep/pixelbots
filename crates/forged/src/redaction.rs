@@ -7,7 +7,7 @@
 //! whatever their source.
 
 use crate::daemon::Daemon;
-use crate::platform::secrets;
+use crate::platform::{login_env, secrets};
 use forge_core::redact::Redactor;
 use std::path::Path;
 
@@ -25,7 +25,8 @@ pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
             .map(|(_, v)| v.clone()),
     );
     values.extend(
-        std::env::vars()
+        login_env::own_env()
+            .into_iter()
             .filter(|(name, _)| looks_secret(name))
             .map(|(_, v)| v),
     );
@@ -70,9 +71,9 @@ fn dotenv_values(root: &Path) -> Vec<String> {
         let is_dotenv = name
             .to_str()
             .is_some_and(|n| n == ".env" || n.starts_with(".env."));
-        let small_file = entry
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.len() <= MAX_DOTENV);
+        // Through a symlink too: `cat .env` reads what it points to.
+        let small_file =
+            std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file() && m.len() <= MAX_DOTENV);
         if !is_dotenv || !small_file {
             continue;
         }
@@ -153,5 +154,21 @@ mod tests {
         let mut found = dotenv_values(dir.path());
         found.sort();
         assert_eq!(found, ["from-dot-env", "from-env-local"]);
+    }
+
+    #[test]
+    fn a_dotenv_that_is_a_symlink_is_read_where_it_points() {
+        let dir = tempfile::tempdir().unwrap();
+        forge_testkit::write(
+            dir.path(),
+            "secrets/prod.env",
+            "A=through-the-link
+",
+        );
+        let project = dir.path().join("app");
+        std::fs::create_dir_all(&project).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("secrets/prod.env"), project.join(".env"))
+            .unwrap();
+        assert_eq!(dotenv_values(&project), ["through-the-link"]);
     }
 }
