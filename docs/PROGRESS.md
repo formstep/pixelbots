@@ -104,13 +104,20 @@ ref named in another case or with letters the disk folds, every stash entry behi
 `update-ref -d refs/Stash`, a restore that didn't move refs back, and fetch and push by a
 remote's name refused in a project inside a larger repository; fixed in 93ae6a5–184e2dd,
 with snapshots for a symbolic ref and `stash drop 1` found on the way. Every fix has a test
-that fails without it. **Open:** a sixth review, of those fixes, got past them again (a
-symbolic ref to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name)
-and found a restore of `stash drop 'refs/stash@{1}'` that stops halfway. What a snapshot
-saves is read from the command's words, and git resolves names its own way, so each fix
-invited the next bypass; snapshots are being changed to come from the repository's state
-instead. M1 closes after that and one bounded review. What the reviews suggested is under
-"Follow-ups".
+that fails without it. A sixth review, of those fixes, got past them again (a symbolic ref
+to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name, a restore of
+`stash drop 'refs/stash@{1}'` that stopped halfway). What a snapshot saved was read from the
+command's words while git resolves names its own way, so snapshots now come from the
+repository's state: every local ref, stash entry and branch reflog is recorded before a git
+write and what it lost is kept after (d75507a–36d7d18, with a corpus scenario that replays
+every earlier reviewer's command). **Open:** a seventh review, bounded to blockers, found the
+state backstop holds every earlier bypass, but it broke three restores and relaxed a refusal;
+those are fixed (d4f0b93, c7fce94), each with a test that fails without its fix. It also found
+three losses older than the backstop (a commit only a reflog entry's old side keeps, shallow
+fetches, an older stash entry behind a broken newest one; ignored tests in
+`scenarios/review7.rs`) and dead code from the old design. Seven reviews have not ended
+clean, so whether the git net is good enough to close M1 is under "Needs you". What the
+reviews suggested is under "Follow-ups".
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
@@ -319,6 +326,25 @@ instead. M1 closes after that and one bounded review. What the reviews suggested
   removed, and each run makes a project under `~/.claude/projects/`. A `kill -9` right after
   the `result` event can cut Claude Code's last transcript writes.
 
+- From the seventh M1 review (the state backstop): the old words-based `snapshot::at_risk`
+  path is now reached only by a restore's own snapshot, and its unit tests test a path no bot
+  command takes; fold it into `git::state` (its refusal tests move with it). Every git write
+  pays two `git log -g` reads of every branch's reflog: about 185–250 ms per write in a small
+  repository against about 50 ms before, and 2.1 s with 3000 branches; read only reflogs that
+  changed (their files' sizes and times) and cache the rest. `HEAD`'s reflog and other
+  worktrees' `HEAD`s aren't watched (`update-ref --no-deref -d HEAD` drops detached work).
+  `git_input` spawns its stdin writer, orphaned on a timeout; `after` drops a failed delete of
+  the pending ref silently; bool modes (`write_commit(dated)`, `after(stopped)`) want enums; a
+  snapshot's kind still comes from the command's words. Also open: a pending ref leaks if
+  forged dies mid-command; tag reflogs aren't read; a moved annotated tag comes back
+  lightweight; a tag of a tree isn't kept; concurrent runs in one repository may attribute
+  each other's losses; a non-ASCII remote name in your config refuses every fetch.
+- The TUI against the design canvas (`scripts/tui_shots.sh`): what still differs needs data
+  the daemon doesn't send: a command's exit code on its tool line (`tool.called` has only a
+  status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
+  changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
+  and verbs for tools besides run, read, write and delete. `app.rs` is near 900 lines.
+
 ## Needs you
 
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
@@ -381,6 +407,21 @@ instead. M1 closes after that and one bounded review. What the reviews suggested
   - An edited command can be allowed once or denied, not kept as a rule (spec §8.4 says you can
     edit the command first, but the rules kept would be ones you weren't shown; keeping them
     needs a preview of the edited command's rules).
+- **The git safety net's bar, which decides whether M1 closes.** Seven reviews of the git
+  net never ended clean: the last one found no way past the new design (snapshots read from
+  the repository's state), but three older ways to lose a commit it can't keep (shallow
+  fetches like `fetch --depth=1`; a commit only the old side of a reflog entry keeps, after
+  your own `gc` expired older entries; an older stash entry behind a broken newest one), and
+  each review so far found something. Choose one:
+  - accept the backstop with its listed gaps and close M1 (shallow-fetch options can be
+    refused cheaply first);
+  - keep git open but ask about any git command outside a listed everyday set;
+  - or authorise more review rounds.
+  Also say yes or no to what spec §8.6 now says, which changed with the redesign: a restore
+  puts back only what its command changed (not your branch and files, unless the command
+  could discard files); a snapshot is taken around every git write and kept only if something
+  was lost, which costs about 0.2 s a write in a small repository and 2 s with thousands of
+  branches; a stash git can't read (a config `git log` refuses) stops every git write.
 - **Can a command you allow answer Forge's asks?** (fourth M1 review) Commands run as you
   without a sandbox (spec §16.9), so one you let a bot run (`make`, `cargo test`) can connect
   to forged's socket and answer another run's ask as you, or edit Forge's files. A sandbox

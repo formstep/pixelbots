@@ -27,19 +27,22 @@ claude.ai project "tbot". The repo copy of the spec is the one to keep up to dat
 
 ## 2. Where things stand (2026-12-15)
 
-**M1 (bots that change code safely) is built but not closed**: the git safety net's last
-review is open (below), and dogfooding waits on Onur. Bots run in
-Claude Code (below) with Forge's tools: files, and commands through the runner and the
-permission engine (team rules, personal grants, run grants, factory policies, `never` wins).
-An ask holds the bot's call open until you answer (once, this run, always here, always for
-the team, deny; the command editable), the git safety net refuses what a snapshot can't undo
-and snapshots the rest, command output is redacted, runs have budgets, factory files apply
-only when trusted, your `!` shell can be shared with bots, and the runs screen has a log.
-Six reviews of M1 ran (PROGRESS.md). The sixth bypassed the git safety net's snapshots again,
-because what a snapshot saves was read from the command's words while git resolves names its
-own way; snapshots are being changed to come from the repository's state (every local ref
-and stash entry before a git command that writes, what it lost kept after). The milestone's
-scenario is `m1_bots_change_code_safely`. 411 tests pass on macOS.
+**M1 (bots that change code safely) is built but not closed**: whether the git safety net
+is good enough is Onur's decision (PROGRESS.md, "Needs you"), and dogfooding waits on him.
+Bots run in Claude Code (below) with Forge's tools: files, and commands through the runner and
+the permission engine (team rules, personal grants, run grants, factory policies, `never`
+wins). An ask holds the bot's call open until you answer (once, this run, always here, always
+for the team, deny; the command editable), the git safety net refuses what a snapshot can't
+undo and keeps what a git command lost, command output is redacted, runs have budgets,
+factory files apply only when trusted, your `!` shell can be shared with bots, and the runs
+screen has a log. Seven reviews of M1 ran (PROGRESS.md). Snapshots now come from the
+repository's state (`forged/src/git/state.rs`): every local ref, stash entry and branch
+reflog is recorded before a git write, and what it lost is kept after; the corpus scenario
+`scenarios/backstop.rs` replays every earlier reviewer's command. The seventh review found
+three losses older than that design, kept as ignored tests in `scenarios/review7.rs`. The TUI
+was polished to match the design canvas; `scripts/tui_shots.sh` takes screenshots to compare.
+The milestone's scenario is `m1_bots_change_code_safely`. 455 tests pass on macOS (3 ignored
+for review 7, plus the live Claude Code test).
 
 **M0 (daemon and chat)** is everything on the spec's M0 list:
 
@@ -55,7 +58,7 @@ scenario is `m1_bots_change_code_safely`. 411 tests pass on macOS.
   loop or model API client. `forge.toml` may name a model (`sonnet`, `opus`). A fake `claude`
   (`forge-fake-claude`, `FORGE_CLAUDE`) runs the fake model for tests and trying Forge.
 - `forge` TUI: header with screens and the waiting count, sidebar with channels and bot chats
-  (one-line avatar and status), streamed replies in every open window, a confirm line before an
+  (avatar, name and status), streamed replies in every open window, a confirm line before an
   @mention starts a bot (the daemon's `channel.preview` says who and which model), runs screen
   with resume/discard, `/doctor`, reconnects when forged restarts.
 - `forge` CLI: `status`, `doctor`, `say`, `watch`, `runs`, `run show/resume/cancel/discard`,
@@ -118,13 +121,17 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
 
 ### Testing the TUI
 
-Render tests use ratatui's `TestBackend` (see `crates/forge/src/tui/view.rs`). For end-to-end
+Render tests use ratatui's `TestBackend` (see `crates/forge/src/tui/view/`). For end-to-end
 checks against a real daemon, `scripts/drive_tui.py` runs `forge` in a pseudo-terminal, types
 keys and prints the screen (`pip install pyte`):
 
 ```sh
 python3 scripts/drive_tui.py target/debug/forge "@developer hi" "\r" "\r" "wait:3" "show:after reply"
 ```
+
+To compare the TUI with the design canvas (`docs/design/`), `scripts/tui_shots.sh <folder>`
+runs a scripted bot through a throwaway daemon and saves each screen as HTML, and as PNG when
+Google Chrome is installed (set `PYTHON` to an interpreter with pyte).
 
 ## 4. Architecture map
 
