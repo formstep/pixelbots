@@ -447,6 +447,29 @@ async fn a_commit_in_a_factory_shared_with_a_worktree_waits_for_you() {
     assert_eq!(name_of(&client, "developer").await, "Developer");
 }
 
+/// A project in the factory's folder with a repository of its own shares
+/// no repository with the factory, but a bot's commands there can still
+/// reach the factory's files (`cd ..`): only the nested folders tell.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_in_a_factory_holding_a_repo_of_its_own_waits_for_you() {
+    let mut d = Daemon::start_with([], commit_all).await;
+    let project = d.factory_path().join("app");
+    std::fs::create_dir_all(&project).expect("a project folder");
+    git(&project, &["init", "-q"]);
+    d.link_in_local_toml(&project).await;
+    let f = d.factory_path();
+    let client = d.client().await;
+
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "rename"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [("bots/developer/bot.toml".into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
     let mut d = Daemon::start_with([], commit_all).await;
