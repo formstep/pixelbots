@@ -211,3 +211,31 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         only_once: p.only_once.as_deref().map(clear),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::GrantScope;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn nothing_is_answered_while_forged_shuts_down() {
+        let home = tempfile::tempdir().expect("a home");
+        let cfg = crate::daemon::DaemonConfig::in_dir(home.path().to_path_buf());
+        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        daemon.drain(Duration::ZERO).await;
+        let refused = resolve(
+            &daemon,
+            ApprovalResolveParams {
+                factory: None,
+                id: 1,
+                answer: GrantScope::Once,
+                command: None,
+            },
+        )
+        .await
+        .expect_err("refused while draining")
+        .into_rpc();
+        assert_eq!(refused.code, code::SHUTTING_DOWN);
+    }
+}

@@ -681,3 +681,77 @@ async fn a_keep_answer_keeps_only_rules_you_were_shown() {
         .await
         .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_policy_cap_on_files_leaves_only_once_or_deny() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "a.txt" })),
+            FakeTurn::call("", "delete_file", &json!({ "path": "a.txt" })),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\nfiles = { read = \"always\", delete = \"always\" }",
+            );
+            forge_testkit::write(f, "policies/caps.toml", "files = { delete = \"ask\" }\n");
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    forge_testkit::write(dir.path(), "a.txt", "a\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer tidy").await;
+    let shown = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert!(!permission(&shown).keepable(), "the card offers no rule");
+    let asked = shown.id;
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, asked, keep, None).await.unwrap_err();
+        assert_eq!(
+            (refused.code, refused.message.as_str()),
+            (
+                code::CONFLICT,
+                "a factory policy asks each time for files.delete; allow it once or deny it"
+            )
+        );
+    }
+    resolve(&client, asked, GrantScope::Deny, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    assert!(dir.path().join("a.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_factory_allows_nothing_but_takes_a_denial() {
+    let d = Daemon::start([command("echo hi"), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask(&mut notes).await;
+
+    // You trust a bot.toml that doesn't load: the factory can't be used.
+    bot_toml(d.factory_path(), "developer", "[[[");
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .unwrap();
+
+    for allow in [GrantScope::Once, GrantScope::Run, GrantScope::Mac] {
+        let refused = resolve(&client, asked, allow, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT);
+        assert!(
+            refused.message.starts_with("the factory can't be used"),
+            "{}",
+            refused.message
+        );
+    }
+    resolve(&client, asked, GrantScope::Deny, None)
+        .await
+        .unwrap();
+}

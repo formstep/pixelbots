@@ -43,6 +43,10 @@ impl App {
             return Vec::new();
         }
         let command = self.edit_for(id).map(String::from);
+        if answer.keeps() && command.is_some() {
+            self.note("an edited command can be allowed once (1) or denied (n)");
+            return Vec::new();
+        }
         self.edited = None;
         vec![Effect::Request(Request::Resolve {
             id,
@@ -227,6 +231,24 @@ pub(crate) mod tests {
             })]
         );
         assert_eq!(app.edited, None, "an edit is used once");
+    }
+
+    #[test]
+    fn an_edited_command_keeps_no_rule() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(
+            7,
+            "all",
+            "cargo test",
+            &["cargo test"],
+        )]));
+        press(&mut app, KeyCode::Char('e'));
+        type_text(&mut app, " -p shop");
+        press(&mut app, KeyCode::Enter);
+        for key in ['y', '2', '3', '4'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        assert_eq!(press(&mut app, KeyCode::Char('1')).len(), 1);
     }
 
     #[test]

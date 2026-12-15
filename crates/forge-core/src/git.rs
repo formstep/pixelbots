@@ -121,6 +121,11 @@ pub enum GitRefusal {
     ForgeRefs(String),
     #[error("`git {0}` is refused: it reads or writes files Forge doesn't check")]
     OtherFiles(String),
+    #[error(
+        "`git {0}` is refused: it deletes ignored files (like `.env`), which \
+         Forge's snapshot can't save; delete them by name instead"
+    )]
+    Unrecoverable(String),
 }
 
 /// Whether a command runs git: its program is `git`, by name or path.
@@ -234,6 +239,13 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     }
     if let Some(what) = other_files(sub, &rest) {
         return Err(GitRefusal::OtherFiles(what));
+    }
+    // A snapshot holds what git tracks or could: ignored files can't be
+    // brought back by `/git restore`.
+    if let Some(flag) = ['x', 'X'].into_iter().find(|f| has_short(&rest, *f))
+        && sub == "clean"
+    {
+        return Err(GitRefusal::Unrecoverable(format!("clean -{flag}")));
     }
 
     let action = if sub == "push" {
@@ -692,6 +704,26 @@ mod tests {
         );
         assert_eq!(action("git format-patch HEAD~1"), GitAction::Write);
         assert_eq!(action("git checkout --ours src/lib.rs"), GitAction::Write);
+    }
+
+    #[test]
+    fn refuses_cleaning_what_a_snapshot_cant_save() {
+        for cmd in [
+            "git clean -fdx",
+            "git clean -fX",
+            "git clean -x -f",
+            "git clean -n -x",
+        ] {
+            assert!(
+                matches!(git(cmd), Err(GitRefusal::Unrecoverable(_))),
+                "{cmd}: {:?}",
+                git(cmd)
+            );
+        }
+        assert_eq!(
+            git("git clean -fd").map(|c| c.destructive),
+            Ok(Some(Destructive::Clean))
+        );
     }
 
     #[test]

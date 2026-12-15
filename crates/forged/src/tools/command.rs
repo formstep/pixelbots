@@ -273,6 +273,10 @@ mod tests {
         );
         assert!(!go(&ws, "echo x", Some("../")).await.ok);
         assert!(!go(&ws, "echo x", Some("missing")).await.ok);
+        std::fs::write(ws.root().join("a.txt"), "x").unwrap();
+        let out = go(&ws, "echo x", Some("a.txt")).await;
+        assert_eq!(out.text, "`a.txt` isn't a folder.");
+        assert!(!out.ok);
         let out = go(&ws, "cat missing.txt", Some("sub")).await;
         assert!(out.text.ends_with("[exit code 1]"), "{}", out.text);
         assert!(!out.ok);

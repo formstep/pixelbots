@@ -3,8 +3,8 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, bot_toml, command, git, next_ask_of, reload, resolve, run_answering, run_to_end,
-    tool_results, trust,
+    Daemon, bot_toml, command, events, git, next_ask_of, reload, resolve, run_answering,
+    run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -314,4 +314,29 @@ async fn a_change_made_while_forged_was_stopped_waits_too() {
     rename(d.factory_path(), "Developer");
     reload(&client).await;
     assert!(pending(&client).await.is_empty(), "undone: nothing to ask");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_too_big_to_check_isnt_applied_or_asked_about() {
+    let d = Daemon::start([]).await;
+    let f = d.factory_path();
+    let client = d.client().await;
+
+    rename(f, "Huge");
+    let path = f.join("bots/developer/bot.toml");
+    let mut text = std::fs::read_to_string(&path).expect("bot.toml");
+    text.push_str("# ");
+    text.push_str(&"x".repeat(1024 * 1024));
+    text.push('\n');
+    std::fs::write(&path, text).expect("write");
+    reload(&client).await;
+    reload(&client).await;
+    assert!(pending(&client).await.is_empty(), "nothing to answer");
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+    let said = events(&client)
+        .await
+        .into_iter()
+        .filter(|e| e.data.to_string().contains("is over 1 MiB"))
+        .count();
+    assert_eq!(said, 1, "said once");
 }

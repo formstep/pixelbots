@@ -176,6 +176,15 @@ async fn check_answer(
         })?),
         (None, None) => None,
     };
+    // A denial runs nothing, so it needs no rules: it is taken even while
+    // the factory can't be loaded.
+    if answer == GrantScope::Deny {
+        return Ok(Resolution {
+            answer,
+            command: edited.map(String::from),
+            rules: Vec::new(),
+        });
+    }
     // What an `always` answer keeps, checked against the rules in force
     // now: a factory policy that asks each time, or a command no rule can
     // say, leaves only once or deny.
@@ -186,12 +195,12 @@ async fn check_answer(
     let asking = match &line {
         None => Vec::new(),
         Some(line) => match command::check(line, &in_force) {
-            (Check::Deny(_), decision) if answer.allows() => {
+            (Check::Deny(_), decision) => {
                 let why = format!("{}; it can't be allowed.", command::refusal(&decision));
                 return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
             }
             (Check::Ask(asking), _) => asking,
-            (Check::Allow | Check::Deny(_), _) => Vec::new(),
+            (Check::Allow, _) => Vec::new(),
         },
     };
     // A rule you keep is one you were shown: the card shows the rules of

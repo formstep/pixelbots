@@ -102,6 +102,12 @@ async fn grants_add_up_and_policies_cap_them() {
             command("head -n 1 src/lib.rs"),
             command("wc -l src/lib.rs"),
             command("cat src/lib.rs"),
+            // The policy's `never` hides the tool; a model may call it anyway.
+            FakeTurn::call(
+                "",
+                "delete_file",
+                &serde_json::json!({ "path": "src/lib.rs" }),
+            ),
             FakeTurn::text("Done."),
         ],
         |f| {
@@ -176,6 +182,14 @@ files = { delete = "never" }
         "the policy's `never` beats your grant"
     );
     assert_eq!(results[3], "$ cat src/lib.rs\nfn a() {}\n[exit code 0]");
+    assert_eq!(
+        results[4],
+        "This bot may never delete files (set in a factory policy)."
+    );
+    assert!(
+        dir.path().join("src/lib.rs").exists(),
+        "nothing was deleted"
+    );
     let granted: Vec<String> = events(&client)
         .await
         .into_iter()

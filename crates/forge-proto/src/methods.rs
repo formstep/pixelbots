@@ -736,4 +736,34 @@ mod tests {
         let extra = json!({ "tool": "run_command", "cwd": "/p", "granted": true });
         serde_json::from_value::<PermissionAsk>(extra).unwrap_err();
     }
+
+    #[test]
+    fn params_and_asks_refuse_fields_they_dont_know() {
+        fn both<T: serde::de::DeserializeOwned + std::fmt::Debug>(
+            ok: serde_json::Value,
+            field: &str,
+        ) {
+            if let Err(e) = serde_json::from_value::<T>(ok.clone()) {
+                panic!("{ok}: {e}");
+            }
+            let mut extra = ok;
+            extra[field] = json!(true);
+            serde_json::from_value::<T>(extra.clone()).expect_err(&extra.to_string());
+        }
+        both::<ShellRecordParams>(
+            json!({ "channel": "all", "command": "ls", "cwd": "/p", "output": "" }),
+            "shared",
+        );
+        both::<MessageShareParams>(json!({ "id": "m1" }), "channel");
+        let proposal = json!({ "bot": "developer", "file": "bots/developer/bot.toml",
+            "rules": ["cargo test"], "from_approval": 3 });
+        both::<ProposalAsk>(proposal.clone(), "accepted");
+        let budget = json!({ "budget": "tool_calls", "reached": "r", "more": "m" });
+        both::<BudgetAsk>(budget.clone(), "limit");
+        // Inside an ask too, where its kind is a field.
+        for (kind, mut fields) in [("proposal", proposal), ("budget", budget)] {
+            fields["kind"] = json!(kind);
+            both::<Ask>(fields, "granted");
+        }
+    }
 }
