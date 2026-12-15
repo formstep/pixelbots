@@ -336,5 +336,6 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         tokens_in: positive(r.tokens_in),
         tokens_out: positive(r.tokens_out),
         project: r.project.clone(),
+        card: r.card.map(positive),
     }
 }

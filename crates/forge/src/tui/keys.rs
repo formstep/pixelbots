@@ -439,6 +439,7 @@ pub(crate) mod tests {
             tokens_in: 0,
             tokens_out: 0,
             project: None,
+            card: None,
         }
     }
 

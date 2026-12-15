@@ -18,9 +18,12 @@ use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use agent::{Agent, End};
 use forge_core::authz::Authorization;
+use forge_core::budget::RunBudget;
+use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
+use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, file_changes, messages, run_messages, runs, steps};
+use forge_store::{StoreError, Tx, file_changes, messages, run_messages, runs, steps};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OwnedSemaphorePermit;
@@ -136,6 +139,29 @@ pub struct Start<'a> {
     pub authorization: Authorization,
 }
 
+/// The budgets a new run of `bot` starts with, and its token budget; a
+/// bot the factory doesn't have gets the factory's.
+pub fn budgets_for(factory: &Factory, bot: &str) -> (Option<RunBudget>, i64) {
+    let budget = factory
+        .bots
+        .get(bot)
+        .map(|bot| budgets::starting(factory, bot));
+    let tokens = budget.map_or(factory.forge.budgets.run_tokens, |b| b.limits.tokens);
+    (budget, i64::try_from(tokens).unwrap_or(i64::MAX))
+}
+
+/// Create a queued run whose conversation starts from `seed` instead of
+/// its channel's, in the caller's transaction: a card's task (spec
+/// §10.1), fixed as the card was when it started. [`spawn`] drives it once
+/// the transaction is in.
+pub fn queue(tx: &mut Tx<'_>, new: NewRun<'_>, seed: &[ChatMessage]) -> Result<Run, StoreError> {
+    let run = runs::insert(tx, new)?;
+    for m in seed {
+        journal::append(tx, &run.id, m)?;
+    }
+    Ok(run)
+}
+
 /// Create a run from the factory's current config and start driving it.
 pub async fn start(
     daemon: &Arc<Daemon>,
@@ -143,13 +169,7 @@ pub async fn start(
     req: Start<'_>,
 ) -> Result<Run, StoreError> {
     let loaded = host.loaded().map_err(StoreError::Conflict)?;
-    let budget = loaded
-        .factory
-        .bots
-        .get(req.bot)
-        .map(|bot| budgets::starting(&loaded.factory, bot));
-    let budget_tokens = budget.map_or(loaded.factory.forge.budgets.run_tokens, |b| b.limits.tokens);
-    let budget_tokens = i64::try_from(budget_tokens).unwrap_or(i64::MAX);
+    let (budget, budget_tokens) = budgets_for(&loaded.factory, req.bot);
     let id = daemon.ids.new_uuid().to_string();
     let (bot, channel) = (req.bot.to_string(), req.channel.to_string());
     let trigger = req.trigger_message.map(ToString::to_string);
@@ -275,7 +295,8 @@ async fn drive(
 
 /// Set a queued run up to be driven: its bot, `claude` and workspace, and
 /// its conversation, seeded from the channel on its first start and read
-/// back from the journal on a resume. The inner error says why it can't run.
+/// back from the journal on a resume, or when it was queued with its
+/// seed ([`queue`]). The inner error says why it can't run.
 async fn prepare(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,

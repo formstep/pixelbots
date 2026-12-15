@@ -12,7 +12,7 @@ mod wire;
 
 pub use board::{
     Actor, BoardInfo, BoardParams, CardCommentParams, CardCreateParams, CardDetail, CardEditParams,
-    CardInfo, CardMoveParams, CardParams, CommentInfo, Set,
+    CardInfo, CardMoveParams, CardParams, CardRun, CommentInfo, Set,
 };
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,

@@ -3,9 +3,11 @@
 //! Everything that comes through here is yours: the client is you, so every
 //! change is made as you and every comment is trusted as yours. Bots change
 //! cards through their own tools, as themselves. The store applies the rule
-//! that only you put a card in Ready.
+//! that only you put a card in Ready; each change starts, in its own
+//! transaction, the cards it brings into Ready ([`crate::board`]).
 
-use super::{Failure, admitting, host};
+use super::{Failure, admitting, host, run_status};
+use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::board::{self, Column, Due, Priority, Who};
@@ -13,11 +15,13 @@ use forge_core::chat::Trust;
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
     Actor, BoardInfo, BoardParams, CardColumn, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CommentInfo, EventRecord,
-    Set, code,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CommentInfo,
+    EventRecord, Set, code,
 };
 use forge_store::cards::{self, Card, Comment, Edit, NewCard};
-use forge_store::events;
+use forge_store::runs::Run;
+use forge_store::{Connection, StoreError, events, runs};
+use std::sync::Arc;
 
 /// The longest title, in characters.
 const MAX_TITLE: usize = 200;
@@ -28,18 +32,32 @@ const MAX_LABEL: usize = 40;
 const MAX_BLOCKERS: usize = 50;
 /// How much of a card's activity `card.show` returns: the newest.
 const ACTIVITY: u32 = 200;
+/// What of a card's runs its activity shows: how each ended or stopped.
+const RUN_ENDINGS: [&str; 5] = [
+    "run.completed",
+    "run.failed",
+    "run.cancelled",
+    "run.rejected",
+    "run.interrupted",
+];
 
 pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let project = project(&host, p.project.as_deref())?;
     let on = project.clone();
-    let found = host
+    let shown = host
         .store
-        .read(move |c| cards::on_board(c, on.as_deref()))
+        .read(move |c| {
+            let newest = runs::newest_by_card(c)?;
+            cards::on_board(c, on.as_deref())?
+                .iter()
+                .map(|card| Ok(card_info(card, newest.get(&card.number), &waits(c, card)?)))
+                .collect::<Result<Vec<_>, StoreError>>()
+        })
         .await?;
     Ok(BoardInfo {
         project,
-        cards: found.iter().map(card_info).collect(),
+        cards: shown,
     })
 }
 
@@ -49,15 +67,16 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
     let (card, comments, activity) = host
         .store
         .read(move |c| {
-            let card = cards::get(c, n)?;
+            let Some(card) = info(c, n)? else {
+                return Ok((None, Vec::new(), Vec::new()));
+            };
             let comments = cards::comments(c, n)?;
-            let activity = events::about(c, &cards::subject(n), ACTIVITY)?;
-            Ok((card, comments, activity))
+            Ok((Some(card), comments, activity(c, n)?))
         })
         .await?;
     let card = card.ok_or_else(|| missing(p.number))?;
     Ok(CardDetail {
-        card: card_info(&card),
+        card,
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
@@ -73,9 +92,27 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
     })
 }
 
-pub async fn create(daemon: &Daemon, p: CardCreateParams) -> Result<CardInfo, Failure> {
+/// A card's activity, oldest first: its own events, and how each run it
+/// started ended.
+fn activity(c: &Connection, n: i64) -> Result<Vec<events::Event>, StoreError> {
+    let mut all = events::about(c, &cards::subject(n), ACTIVITY)?;
+    for run in runs::of_card(c, n)? {
+        let about = events::about(c, &format!("run:{}", run.number), ACTIVITY)?;
+        all.extend(
+            about
+                .into_iter()
+                .filter(|e| RUN_ENDINGS.contains(&e.kind.as_str())),
+        );
+    }
+    all.sort_by_key(|e| e.seq);
+    let newest = all.len().saturating_sub(ACTIVITY as usize);
+    Ok(all.split_off(newest))
+}
+
+pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
+    let starter = starter(daemon, &host)?;
     let factory = factory(&host)?;
     let project = project(&host, p.project.as_deref())?;
     let title = title(&p.title)?;
@@ -86,7 +123,7 @@ pub async fn create(daemon: &Daemon, p: CardCreateParams) -> Result<CardInfo, Fa
     let blocked_by = blockers(&p.blocked_by)?;
     let (column, priority) = (column(p.column), priority(p.priority));
     let description = p.description;
-    let card = host
+    let (n, queued) = host
         .write(daemon.now_ms(), move |tx| {
             let new = NewCard {
                 project: project.as_deref(),
@@ -99,15 +136,18 @@ pub async fn create(daemon: &Daemon, p: CardCreateParams) -> Result<CardInfo, Fa
                 due,
                 blocked_by: &blocked_by,
             };
-            cards::create(tx, &new, &Who::You)
+            let card = cards::create(tx, &new, &Who::You)?;
+            Ok((card.number, starter.after(tx, None, &card)?))
         })
         .await?;
-    Ok(card_info(&card))
+    starting::drive(daemon, &host, queued);
+    shown(&host, n).await
 }
 
-pub async fn edit(daemon: &Daemon, p: CardEditParams) -> Result<CardInfo, Failure> {
+pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
+    let starter = starter(daemon, &host)?;
     let factory = factory(&host)?;
     if let Some(description) = &p.description {
         text("the description", description)?;
@@ -125,24 +165,31 @@ pub async fn edit(daemon: &Daemon, p: CardEditParams) -> Result<CardInfo, Failur
         blocked_by: p.blocked_by.as_deref().map(blockers).transpose()?,
     };
     let (n, version) = (number(p.number), number(p.version));
-    let card = host
+    let queued = host
         .write(daemon.now_ms(), move |tx| {
-            cards::edit(tx, n, version, &change, &Who::You)
+            let before = cards::get(tx.conn(), n)?;
+            let after = cards::edit(tx, n, version, &change, &Who::You)?;
+            starter.after(tx, before.as_ref(), &after)
         })
         .await?;
-    Ok(card_info(&card))
+    starting::drive(daemon, &host, queued);
+    shown(&host, n).await
 }
 
-pub async fn move_card(daemon: &Daemon, p: CardMoveParams) -> Result<CardInfo, Failure> {
+pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
+    let starter = starter(daemon, &host)?;
     let (n, version, to) = (number(p.number), number(p.version), column(p.column));
-    let card = host
+    let queued = host
         .write(daemon.now_ms(), move |tx| {
-            cards::move_to(tx, n, version, to, &Who::You)
+            let before = cards::get(tx.conn(), n)?;
+            let after = cards::move_to(tx, n, version, to, &Who::You)?;
+            starter.after(tx, before.as_ref(), &after)
         })
         .await?;
-    Ok(card_info(&card))
+    starting::drive(daemon, &host, queued);
+    shown(&host, n).await
 }
 
 pub async fn comment(daemon: &Daemon, p: CardCommentParams) -> Result<CommentInfo, Failure> {
@@ -160,6 +207,34 @@ pub async fn comment(daemon: &Daemon, p: CardCommentParams) -> Result<CommentInf
         })
         .await?;
     Ok(comment_info(&comment))
+}
+
+/// A card as it is now, with its newest run and what it waits for.
+async fn shown(host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
+    let found = host.store.read(move |c| info(c, n)).await?;
+    found.ok_or_else(|| missing(positive(n)))
+}
+
+fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
+    let Some(card) = cards::get(c, n)? else {
+        return Ok(None);
+    };
+    let newest = runs::of_card(c, n)?.pop();
+    Ok(Some(card_info(&card, newest.as_ref(), &waits(c, &card)?)))
+}
+
+fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
+    Ok(cards::waiting_for(c, card)?
+        .into_iter()
+        .map(positive)
+        .collect())
+}
+
+/// What starting cards needs, taken now: a change to a card may start
+/// one, which takes the factory's config.
+fn starter(daemon: &Daemon, host: &FactoryHost) -> Result<Starter, Failure> {
+    Starter::new(daemon, host)
+        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
 }
 
 /// The board a request is about: the project named, else the default
@@ -347,7 +422,7 @@ fn trust(t: Trust) -> forge_proto::Trust {
     }
 }
 
-fn card_info(c: &Card) -> CardInfo {
+fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
     CardInfo {
         number: positive(c.number),
         project: c.project.clone(),
@@ -363,6 +438,12 @@ fn card_info(c: &Card) -> CardInfo {
         created_by: actor(&c.created_by),
         created_at_ms: c.created_at,
         updated_at_ms: c.updated_at,
+        run: run.map(|r| CardRun {
+            number: positive(r.number),
+            bot: r.bot.clone(),
+            status: run_status(r.status),
+        }),
+        waits_for: waits_for.to_vec(),
     }
 }
 

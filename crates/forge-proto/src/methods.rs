@@ -375,6 +375,9 @@ pub struct RunSummary {
     /// The project the run works on, if any.
     #[serde(default)]
     pub project: Option<String>,
+    /// The card it works on, when a card in Ready started it (spec §10.1).
+    #[serde(default)]
+    pub card: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

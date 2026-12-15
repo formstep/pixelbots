@@ -5,7 +5,7 @@
 //! a client can't write as a bot or as you.
 
 use crate::methods::EventRecord;
-use crate::status::{CardColumn, CardPriority, Trust};
+use crate::status::{CardColumn, CardPriority, RunStatus, Trust};
 use serde::{Deserialize, Serialize};
 
 /// Who did something on the board, or is responsible for a card. On the
@@ -81,6 +81,23 @@ pub struct CardInfo {
     pub created_by: Actor,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    /// The newest run the card started, if any (spec §10.1): while it
+    /// goes, the card doesn't start another; once it ends, the card stays
+    /// where it is and shows how it ended.
+    #[serde(default)]
+    pub run: Option<CardRun>,
+    /// The cards it waits for that aren't done yet: in Ready, it starts
+    /// once they are.
+    #[serde(default)]
+    pub waits_for: Vec<u64>,
+}
+
+/// A run a card started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardRun {
+    pub number: u64,
+    pub bot: String,
+    pub status: RunStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,7 +126,7 @@ pub struct CommentInfo {
 }
 
 /// A card to make; on the default project's board without `project`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardCreateParams {
     #[serde(default)]
@@ -135,7 +152,7 @@ pub struct CardCreateParams {
 }
 
 /// A change to a card made from `version`; a field left out stays as it is.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardEditParams {
     #[serde(default)]
@@ -158,7 +175,7 @@ pub struct CardEditParams {
     pub blocked_by: Option<Vec<u64>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardMoveParams {
     #[serde(default)]
@@ -168,7 +185,7 @@ pub struct CardMoveParams {
     pub column: CardColumn,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardCommentParams {
     #[serde(default)]
@@ -206,6 +223,56 @@ mod tests {
         ] {
             serde_json::from_value::<CardEditParams>(bad.clone()).expect_err(&bad.to_string());
         }
+    }
+
+    #[test]
+    fn a_card_from_before_runs_reads_with_none_and_a_run_names_its_status() {
+        let card = json!({
+            "number": 61, "project": null, "column": "ready", "title": "x",
+            "description": "", "priority": "normal", "labels": [], "assignee": null,
+            "due": null, "blocked_by": [60], "version": 1, "created_by": "you",
+            "created_at_ms": 0, "updated_at_ms": 0,
+        });
+        let old: CardInfo = serde_json::from_value(card.clone()).expect("a card");
+        assert_eq!((old.run, old.waits_for), (None, Vec::new()));
+        let mut started = card.clone();
+        started["run"] = json!({ "number": 152, "bot": "developer", "status": "running" });
+        started["waits_for"] = json!([60]);
+        let started: CardInfo = serde_json::from_value(started).expect("a started card");
+        assert_eq!(
+            started.run,
+            Some(CardRun {
+                number: 152,
+                bot: "developer".into(),
+                status: RunStatus::Running
+            })
+        );
+        for bad in [
+            json!({ "number": 152, "bot": "developer", "status": "going" }),
+            json!({ "number": -1, "bot": "developer", "status": "running" }),
+            json!({ "number": 152, "status": "running" }),
+        ] {
+            let mut wrong = card.clone();
+            wrong["run"] = bad.clone();
+            serde_json::from_value::<CardInfo>(wrong).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_move_names_a_column_of_the_five() {
+        for column in ["doing", "Ready", "in progress", "", "archive"] {
+            let bad = json!({ "number": 1, "version": 1, "column": column });
+            serde_json::from_value::<CardMoveParams>(bad.clone()).expect_err(&bad.to_string());
+        }
+        for bad in [
+            json!({ "number": 1, "column": "done" }),
+            json!({ "number": 1, "version": 1 }),
+            json!({ "number": 1, "version": 1, "column": "done", "by": "forge" }),
+        ] {
+            serde_json::from_value::<CardMoveParams>(bad.clone()).expect_err(&bad.to_string());
+        }
+        let create = json!({ "title": "x", "column": "doing" });
+        serde_json::from_value::<CardCreateParams>(create).expect_err("an unknown column");
     }
 
     #[test]

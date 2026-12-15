@@ -158,3 +158,146 @@ async fn a_card_is_yours_or_a_known_bots_and_nobody_writes_as_someone_else() {
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
     assert_eq!(board.cards.len(), 1, "nothing refused was kept");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_names_a_column_a_known_bot_and_no_loop() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    for title in ["Export endpoint", "Export button"] {
+        let _: CardInfo = call(&client, method::CARD_CREATE, json!({ "title": title })).await;
+    }
+    let _: CardInfo = call(
+        &client,
+        method::CARD_EDIT,
+        json!({ "number": 2, "version": 1, "blocked_by": [1] }),
+    )
+    .await;
+    let refusals = [
+        (
+            method::CARD_MOVE,
+            json!({ "number": 1, "version": 1, "column": "doing" }),
+            code::INVALID_PARAMS,
+        ),
+        (
+            method::CARD_MOVE,
+            json!({ "number": 1, "version": 1, "column": "Done" }),
+            code::INVALID_PARAMS,
+        ),
+        (
+            method::CARD_MOVE,
+            json!({ "number": 1, "column": "done" }),
+            code::INVALID_PARAMS,
+        ),
+        (
+            method::CARD_MOVE,
+            json!({ "number": 9, "version": 1, "column": "done" }),
+            code::NOT_FOUND,
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 1, "assignee": { "to": { "bot": "ghost" } } }),
+            code::NOT_FOUND,
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 1, "assignee": { "to": "forge" } }),
+            code::INVALID_PARAMS,
+        ),
+        // #2 waits for #1: #1 waiting for #2 would go round.
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 1, "blocked_by": [2] }),
+            code::CONFLICT,
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 1, "blocked_by": [1] }),
+            code::CONFLICT,
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 1, "due": { "to": "2026-02-30" } }),
+            code::INVALID_PARAMS,
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "number": 1, "version": 7, "title": "Later" }),
+            code::CONFLICT,
+        ),
+        (
+            method::CARD_COMMENT,
+            json!({ "number": 9, "text": "hi" }),
+            code::NOT_FOUND,
+        ),
+    ];
+    for (name, params, expected) in refusals {
+        let (code, why) = refused(&client, name, params.clone()).await;
+        assert_eq!(code, expected, "{name} {params}: {why}");
+    }
+    let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
+    let kept: Vec<(u64, u64, Vec<u64>)> = board
+        .cards
+        .iter()
+        .map(|c| (c.number, c.version, c.blocked_by.clone()))
+        .collect();
+    assert_eq!(
+        kept,
+        [(1, 1, vec![]), (2, 2, vec![1])],
+        "nothing refused changed"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_belongs_to_its_factory() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let other = tempfile::tempdir().expect("another factory");
+    forge_testkit::write_factory(other.path());
+    let toml = forge_testkit::FORGE_TOML.replace("test-factory", "other-factory");
+    forge_testkit::write(other.path(), "forge.toml", &toml);
+    let _: Value = call(
+        &client,
+        method::FACTORY_REGISTER,
+        json!({ "path": other.path().display().to_string() }),
+    )
+    .await;
+    let here: CardInfo = call(
+        &client,
+        method::CARD_CREATE,
+        json!({ "factory": "test-factory", "title": "Export endpoint" }),
+    )
+    .await;
+    let there = json!("other-factory");
+    let refusals = [
+        (
+            method::CARD_SHOW,
+            json!({ "factory": there, "number": here.number }),
+        ),
+        (
+            method::CARD_MOVE,
+            json!({ "factory": there, "number": here.number, "version": 1, "column": "done" }),
+        ),
+        (
+            method::CARD_EDIT,
+            json!({ "factory": there, "number": here.number, "version": 1, "title": "x" }),
+        ),
+        (
+            method::CARD_COMMENT,
+            json!({ "factory": there, "number": here.number, "text": "hi" }),
+        ),
+        (
+            method::CARD_CREATE,
+            json!({ "factory": there, "title": "x", "blocked_by": [here.number] }),
+        ),
+        (
+            method::CARD_SHOW,
+            json!({ "factory": "nowhere", "number": here.number }),
+        ),
+    ];
+    for (name, params) in refusals {
+        let (code, why) = refused(&client, name, params.clone()).await;
+        assert_eq!(code, code::NOT_FOUND, "{name} {params}: {why}");
+    }
+    let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "factory": there })).await;
+    assert!(board.cards.is_empty(), "{board:?}");
+}

@@ -5,6 +5,7 @@
 //! socket that only your user can open.
 
 mod asks;
+mod board;
 pub mod bridge;
 mod context;
 mod daemon;
