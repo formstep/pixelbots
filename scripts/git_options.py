@@ -215,12 +215,12 @@ OVERRIDES = {
     # Forge's refs: mirrors fetch and push every ref.
     ("*", "mirror"): "!r",
     # Ignored files a snapshot can't save.
-    # Prunes local tags the remote doesn't have; tags keep no reflog.
-    ("fetch", "prune-tags"): "!u",
     ("clean", "x"): "!u",
     ("clean", "X"): "!u",
     ("clean", "e"): "!u",
     ("clean", "exclude"): "!u",
+    # Prunes local tags the remote doesn't have; tags keep no reflog.
+    ("fetch", "prune-tags"): "!u",
     # Read from a file in the project: checked on disk.
     ("*", "pathspec-from-file"): "@",
     ("commit", "F"): "@",

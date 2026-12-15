@@ -475,9 +475,14 @@ async fn a_repository_named_by_its_path_never_runs_its_own_programs() {
             write("x/refs/heads/.keep", ""),
             write("x/objects/info/.keep", ""),
             command("git push ./x HEAD:refs/heads/main"),
-            // This repository, spelled so it isn't `.`.
+            // This repository, spelled so it isn't `.`: `././.` is the
+            // workspace's own folder, which the file check refuses before
+            // git starts, whatever `protocol.file.allow` says.
             command("git push ././. :refs/heads/topic"),
             command("git clone ./x copy"),
+            // This repository through a symlink, which the file check
+            // allows: `protocol.file.allow` stops it.
+            command("git push self :refs/heads/topic"),
             FakeTurn::text("Done."),
         ],
         |f| {
@@ -499,12 +504,13 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
         &["commit", "-q", "--allow-empty", "-m", "unmerged"],
     );
     git(dir.path(), &["switch", "-q", "main"]);
+    std::os::unix::fs::symlink(".", dir.path().join("self")).unwrap();
     let root = d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer try", "completed").await;
     let results = last_results(&d);
     assert!(!marker.exists(), "the planted repo's config ran a program");
-    for result in [&results[4], &results[6]] {
+    for result in [&results[4], &results[6], &results[7]] {
         assert!(result.contains("transport 'file' not allowed"), "{result}");
     }
     assert!(results[5].contains("nothing was run"), "{}", results[5]);
