@@ -15,15 +15,16 @@ const MUTED: Color = Color::Rgb(0x8E, 0x92, 0x9B);
 const ACCENT: Color = Color::Rgb(0xD9, 0xA5, 0x5B);
 const GREEN: Color = Color::Rgb(0x86, 0xC7, 0x9A);
 const CORAL: Color = Color::Rgb(0xE3, 0x91, 0x87);
-/// Bots' hues: sky, violet, teal, rose, lime, sand. None is the accent,
-/// the green or the coral, which keep their meanings.
+/// Bots' hues: sky, violet, teal, rose, lime, orchid. None is the accent,
+/// the green or the coral, which keep their meanings, and none is near the
+/// accent, which is yours: a bot's name never passes for "you".
 const HUES: [Color; Theme::BOT_HUES] = [
     Color::Rgb(0x7F, 0xB4, 0xE0),
     Color::Rgb(0xB7, 0x9B, 0xE8),
     Color::Rgb(0x6F, 0xC7, 0xC1),
     Color::Rgb(0xE5, 0x9B, 0xC0),
     Color::Rgb(0xB5, 0xC8, 0x6A),
-    Color::Rgb(0xD8, 0xC0, 0x7A),
+    Color::Rgb(0xD9, 0x7F, 0xD9),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -96,6 +97,35 @@ impl Theme {
             selected: none.add_modifier(Modifier::REVERSED),
             picked: none.add_modifier(Modifier::REVERSED),
             bots: [none; Self::BOT_HUES],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far apart two colors are: the sum of their channels' distances.
+    fn apart(a: Color, b: Color) -> u32 {
+        let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else {
+            panic!("not RGB: {a:?} {b:?}");
+        };
+        [(r1, r2), (g1, g2), (b1, b2)]
+            .iter()
+            .map(|&(x, y)| u32::from(x.abs_diff(y)))
+            .sum()
+    }
+
+    #[test]
+    fn no_bots_hue_passes_for_yours_or_a_status() {
+        for hue in HUES {
+            assert!(apart(hue, ACCENT) >= 80, "{hue:?} is near your accent");
+            for status in [GREEN, CORAL] {
+                assert!(apart(hue, status) >= 60, "{hue:?} is near {status:?}");
+            }
+            for other in HUES.iter().filter(|&&o| o != hue) {
+                assert!(apart(hue, *other) >= 60, "{hue:?} is near {other:?}");
+            }
         }
     }
 }

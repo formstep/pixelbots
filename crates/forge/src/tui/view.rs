@@ -242,7 +242,7 @@ mod tests {
         );
         assert!(
             text.contains("  ·✢· developer"),
-            "at work, with rays: {text}"
+            "at work, spinning: {text}"
         );
         assert!(text.contains("      ● run #3"), "{text}");
         assert!(text.contains("   ❋  qa"), "idle, without: {text}");
@@ -312,7 +312,7 @@ mod tests {
         assert!(text.contains("# all"), "{text}");
         assert!(text.contains("developer"), "{text}");
         assert!(text.contains("Done."), "{text}");
-        assert!(!text.contains("╲│╱"), "no room for avatars: {text}");
+        assert!(!text.contains("╭───╮"), "no room for avatars: {text}");
     }
 
     #[test]
@@ -345,10 +345,10 @@ mod tests {
         let text = screen(&app, 120, 32);
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-        assert!(text.contains(" ╲│╱  developer"), "{text}");
-        assert!(text.contains(" ─✢─  I'll run the tests."), "{text}");
+        assert!(text.contains(" ╭───╮  developer"), "{text}");
+        assert!(text.contains(" │ ✢ │  I'll run the tests."), "{text}");
         assert!(text.contains(" · run #1"), "{text}");
-        assert!(text.contains(" ╱│╲  run      cargo test"), "{text}");
+        assert!(text.contains(" ╰───╯  run      cargo test"), "{text}");
         assert!(
             at("run      cargo test") < at("Fixed.") && at("Fixed.") < at("read     src/lib.rs"),
             "each call is under the message before it:\n{text}"

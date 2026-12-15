@@ -21,9 +21,9 @@ use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;
-/// The column left of the messages that says whose each is: a bot's
-/// spark, or the bar beside what you wrote.
-const GUTTER: u16 = 6;
+/// The column left of the messages where a bot's tile goes, and two
+/// blanks; yours have none, and "you" over them says whose they are.
+const GUTTER: u16 = 8;
 /// The column of what a tool did, after the tool's verb.
 const VERB: usize = 9;
 
@@ -347,25 +347,6 @@ impl Page<'_> {
         }
         let mut rows = vec![Row::new(self.gutter, head)];
         self.body(&e.text, &mut rows);
-        self.with_bar(rows)
-    }
-
-    /// `rows` with your bar in the gutter beside each, where there is a
-    /// gutter.
-    fn with_bar(&self, mut rows: Vec<Row>) -> Vec<Row> {
-        if self.gutter < GUTTER {
-            return rows;
-        }
-        let rest = usize::from(self.gutter).saturating_sub(2);
-        for row in &mut rows {
-            let mut spans = vec![
-                Span::styled(" ▌", self.t.accent),
-                Span::raw(" ".repeat(rest)),
-            ];
-            // The row's own indent was the gutter; the bar takes its place.
-            spans.extend(row.line.spans.drain(..).skip(1));
-            row.line = Line::from(spans);
-        }
         rows
     }
 
@@ -401,7 +382,7 @@ impl Page<'_> {
         if !foot.is_empty() {
             rows.push(Row::text(self.gutter, foot.join(" · "), t.muted));
         }
-        self.with_bar(rows)
+        rows
     }
 
     /// A bot's message: its avatar in the gutter, its name, when and in
@@ -452,15 +433,15 @@ impl Page<'_> {
         avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD)
     }
 
-    /// `rows` with the bot's three-line spark in the gutter beside them
-    /// (spec §17.4), where there is a gutter.
+    /// `rows` with the bot's tile in the gutter beside them (spec §17.4),
+    /// where there is a gutter.
     fn with_avatar(&self, bot: &str, motion: Motion, mut rows: Vec<Row>) -> Vec<Row> {
         if self.gutter < GUTTER {
             return rows;
         }
         let spark = avatar::block(self.app, self.t, bot, motion);
         rows.resize_with(rows.len().max(spark.len()), Row::blank);
-        let rest = usize::from(self.gutter).saturating_sub(4);
+        let rest = usize::from(self.gutter).saturating_sub(1 + avatar::TILE);
         for (row, part) in rows.iter_mut().zip(spark) {
             let mut spans = vec![Span::raw(" ")];
             spans.extend(part);
@@ -522,17 +503,21 @@ mod tests {
             &message(4, "all", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
-        for row in [" ▌    you ", " ▌    fix the build", " ▌    and the docs"] {
-            assert!(text.contains(row), "your bar is beside {row:?}:\n{text}");
+        for row in [
+            "│           you ",
+            "│           fix the build",
+            "│           and the docs",
+        ] {
+            assert!(text.contains(row), "nothing beside {row:?}:\n{text}");
         }
-        assert!(text.contains(" ╲│╱  developer"), "{text}");
-        assert!(text.contains(" ─✢─  Done."), "{text}");
+        assert!(text.contains(" ╭───╮  developer"), "{text}");
+        assert!(text.contains(" │ ✢ │  Done."), "{text}");
         assert!(
-            text.contains(" ─❋─  Checked."),
+            text.contains(" │ ❋ │  Checked."),
             "each bot its spark: {text}"
         );
         assert!(
-            text.contains("      forge "),
+            text.contains("        forge "),
             "no mark for a notice: {text}"
         );
 
@@ -540,11 +525,10 @@ mod tests {
         let painted = buffer(&app, &t, 120, 32);
         let hue = |id: &str| avatar::hue(&app, &t, id).fg.unwrap();
         assert_ne!(hue("developer"), hue("qa"), "each bot its hue");
-        assert_eq!(color_of(&text, &painted, "▌    you"), t.accent.fg.unwrap());
         assert_eq!(color_of(&text, &painted, "you 0"), t.accent.fg.unwrap());
         assert_eq!(color_of(&text, &painted, "developer 0"), hue("developer"));
         assert_eq!(
-            color_of(&text, &painted, "╲│╱  developer"),
+            color_of(&text, &painted, "╭───╮  developer"),
             hue("developer")
         );
         assert_eq!(color_of(&text, &painted, "qa 0"), hue("qa"));
@@ -574,7 +558,8 @@ mod tests {
         };
         assert_eq!(rows(&first, "Earlier."), rows(&later, "Earlier."));
         assert_ne!(rows(&first, "On it▍"), rows(&later, "On it▍"));
-        assert!(rows(&later, "On it▍")[1].contains("✢"), "{later}");
+        assert!(rows(&later, "On it▍")[1].contains("│ ✻ │"), "spun: {later}");
+        assert!(rows(&first, "On it▍")[0].contains("╭───╮"), "{first}");
     }
 
     #[test]

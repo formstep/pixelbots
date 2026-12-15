@@ -1,12 +1,14 @@
 //! Bots' avatars (spec §17.2, §17.4): each bot is a spark of its own, a
 //! center glyph and a hue no other bot of the team has, drawn on one line
-//! in lists and on three beside its messages. A working bot's spark is in
-//! its hue and twinkles with the TUI's tick; an idle one is grey and
-//! still. What a bot is doing is in the shape as well, so one still frame
-//! without color says it: rays for working, a badge for asking you (`◆`),
+//! in lists and in a rounded tile three lines high beside its messages
+//! (straight box lines, which join in every terminal font, where diagonal
+//! ones don't). A bot's spark is always in its hue; while the bot works
+//! it spins with the TUI's tick, and otherwise it's still. What a bot is
+//! doing is in the shape as well, so one still frame without color says
+//! it: dots either side for working, a badge for asking you (`◆`),
 //! interrupted (`■`) or queued (`…`), nothing for idle.
 //!
-//! The avatar is made from the bot's id, not from `bot.toml`'s `avatar`.
+//! The avatar is made from the bot's id; `bot.toml` doesn't set one.
 
 use super::Theme;
 use crate::tui::app::App;
@@ -18,21 +20,17 @@ use ratatui::text::Span;
 /// has an emoji form), and told apart without color.
 const CENTERS: [char; 12] = ['✻', '✶', '✽', '✢', '❋', '✺', '✷', '❉', '✦', '✹', '✤', '❊'];
 
-/// A working spark's side rays on one line, a frame each; none is blank,
-/// so any frame shows it's working.
-const RAYS: [char; 4] = ['·', '╌', '─', '╌'];
+/// A working spark's frames, one a tick: it grows and shrinks as if it
+/// spun. One cell wide each, none with an emoji form.
+const SPIN: [char; 8] = ['✢', '✶', '✻', '✽', '✻', '✶', '✢', '·'];
 
-/// A working spark on three lines, a frame each: its rays turn between
-/// the upright cross and the diagonal one.
-const TURNS: [[&str; 3]; 4] = [
-    [" │ ", "─ ─", " │ "],
-    ["╲│╱", "─ ─", "╱│╲"],
-    ["╲ ╱", "   ", "╱ ╲"],
-    ["╲│╱", "─ ─", "╱│╲"],
-];
+/// What a working spark shows this tick.
+fn spin(app: &App) -> char {
+    SPIN[app.frame % SPIN.len()]
+}
 
-/// The spark at rest: every ray.
-const WHOLE: [&str; 3] = TURNS[1];
+/// How wide the tile beside a message is, in cells.
+pub(super) const TILE: usize = 5;
 
 /// What a bot's spark looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,26 +102,22 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
         return vec![Span::styled(" · ", t.muted)];
     };
     let lit = t.bots[look.hue];
-    let center = look.center;
-    let badge = |mark: char, spark: Style, badge: Style| {
+    let still = |mark: char, badge: Style| {
         vec![
-            Span::styled(format!(" {center}"), spark),
+            Span::styled(format!(" {}", look.center), lit),
             Span::styled(mark.to_string(), badge),
         ]
     };
     match status {
-        BotStatus::Running => {
-            let ray = RAYS[app.frame % RAYS.len()];
-            vec![
-                Span::styled(ray.to_string(), lit),
-                Span::styled(center.to_string(), lit.add_modifier(Modifier::BOLD)),
-                Span::styled(ray.to_string(), lit),
-            ]
-        }
-        BotStatus::Waiting => badge('◆', lit, t.accent),
-        BotStatus::Interrupted => badge('■', t.muted, t.bad),
-        BotStatus::Queued => badge('…', t.muted, t.muted),
-        BotStatus::Idle => badge(' ', t.muted, t.muted),
+        BotStatus::Running => vec![
+            Span::styled("·", lit),
+            Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
+            Span::styled("·", lit),
+        ],
+        BotStatus::Waiting => still('◆', t.accent),
+        BotStatus::Interrupted => still('■', t.bad),
+        BotStatus::Queued => still('…', t.muted),
+        BotStatus::Idle => still(' ', lit),
     }
 }
 
@@ -136,33 +130,29 @@ pub(super) enum Motion {
     Writing,
 }
 
-/// A bot's avatar on three lines of three cells, for beside its messages.
+/// A bot's avatar beside its messages: its spark in a rounded tile of
+/// three lines, [`TILE`] cells wide, all in its hue. While it writes, the
+/// spark spins as a working one does in lists; the tile stays put. A bot
+/// the factory no longer has is a grey tile with a dot.
 pub(super) fn block(app: &App, t: &Theme, id: &str, motion: Motion) -> [Vec<Span<'static>>; 3] {
-    let Some(look) = look(&app.bots, id) else {
-        let dim = |s: &str| vec![Span::styled(s.to_string(), t.muted)];
-        return [dim("   "), dim(" · "), dim("   ")];
+    let (center, lit) = match look(&app.bots, id) {
+        Some(look) => (look.center, t.bots[look.hue]),
+        None => ('·', t.muted),
     };
-    let lit = t.bots[look.hue];
-    let rays = match motion {
-        Motion::Still => WHOLE,
-        Motion::Writing => TURNS[app.frame % TURNS.len()],
+    let spark = match motion {
+        Motion::Still => center,
+        Motion::Writing => spin(app),
     };
-    let row = |n: usize| -> Vec<Span<'static>> {
-        if n != 1 {
-            return vec![Span::styled(rays[n].to_string(), lit)];
-        }
-        let mut sides = rays[1].chars();
-        let (left, right) = (
-            sides.next().unwrap_or(' '),
-            sides.next_back().unwrap_or(' '),
-        );
+    let edge = |s: &str| vec![Span::styled(s.to_string(), lit)];
+    [
+        edge("╭───╮"),
         vec![
-            Span::styled(left.to_string(), lit),
-            Span::styled(look.center.to_string(), lit.add_modifier(Modifier::BOLD)),
-            Span::styled(right.to_string(), lit),
-        ]
-    };
-    [row(0), row(1), row(2)]
+            Span::styled("│ ", lit),
+            Span::styled(spark.to_string(), lit.add_modifier(Modifier::BOLD)),
+            Span::styled(" │", lit),
+        ],
+        edge("╰───╯"),
+    ]
 }
 
 #[cfg(test)]
@@ -229,12 +219,19 @@ mod tests {
 
     #[test]
     fn every_glyph_is_one_cell_wide() {
-        for c in CENTERS.iter().chain(&RAYS).chain(&['◆', '■', '…']) {
+        for c in CENTERS.iter().chain(&SPIN).chain(&['◆', '■', '…']) {
             assert_eq!(c.width(), Some(1), "{c}");
         }
-        for frame in TURNS {
-            for row in frame {
-                assert_eq!(row.width(), 3, "{row:?}");
+        let mut app = App::default();
+        app.bots = vec![bot("developer", BotStatus::Running)];
+        for frame in 0..SPIN.len() {
+            app.frame = frame;
+            for motion in [Motion::Still, Motion::Writing] {
+                for id in ["developer", "ghost"] {
+                    for row in block(&app, &Theme::plain(), id, motion) {
+                        assert_eq!(text(&row).width(), TILE, "{:?}", text(&row));
+                    }
+                }
             }
         }
     }
@@ -246,7 +243,6 @@ mod tests {
         let mut shapes = Vec::new();
         for status in [
             BotStatus::Idle,
-            BotStatus::Running,
             BotStatus::Queued,
             BotStatus::Waiting,
             BotStatus::Interrupted,
@@ -257,32 +253,41 @@ mod tests {
             assert_eq!(shown.width(), 3, "{shown:?}");
             shapes.push(shown.replace(center, "*"));
         }
-        assert_eq!(shapes, [" * ", "·*·", " *…", " *◆", " *■"]);
+        assert_eq!(shapes, [" * ", " *…", " *◆", " *■"]);
         app.bots = vec![bot("developer", BotStatus::Running)];
-        for frame in 0..RAYS.len() {
+        let mut frames = Vec::new();
+        for frame in 0..SPIN.len() {
             app.frame = frame;
             let shown = text(&line(&app, &plain, "developer"));
-            assert!(!shown.starts_with(' '), "frame {frame} has rays: {shown:?}");
+            assert!(
+                shown.starts_with('·') && shown.ends_with('·'),
+                "frame {frame} says it's working: {shown:?}"
+            );
+            frames.push(shown);
         }
+        frames.dedup();
+        assert!(frames.len() > 2, "it spins: {frames:?}");
     }
 
     #[test]
-    fn a_working_bot_is_in_its_hue_and_an_idle_one_is_grey() {
+    fn a_bot_is_in_its_hue_working_or_not() {
         let t = Theme::color();
         let mut app = App::default();
-        app.bots = vec![bot("developer", BotStatus::Running)];
+        for status in [BotStatus::Running, BotStatus::Idle] {
+            app.bots = vec![bot("developer", status)];
+            let hue = t.bots[look(&app.bots, "developer").unwrap().hue];
+            assert!(
+                line(&app, &t, "developer")
+                    .iter()
+                    .all(|s| s.style.fg == hue.fg),
+                "{status:?}"
+            );
+        }
+        app.bots = vec![bot("developer", BotStatus::Interrupted)];
         let hue = t.bots[look(&app.bots, "developer").unwrap().hue];
-        assert!(
-            line(&app, &t, "developer")
-                .iter()
-                .all(|s| s.style.fg == hue.fg)
-        );
-        app.bots = vec![bot("developer", BotStatus::Idle)];
-        assert!(
-            line(&app, &t, "developer")
-                .iter()
-                .all(|s| s.style.fg == t.muted.fg)
-        );
+        let shown = line(&app, &t, "developer");
+        assert_eq!(shown[0].style.fg, hue.fg, "the spark keeps its hue");
+        assert_eq!(shown[1].style.fg, t.bad.fg, "the badge has its own");
     }
 
     #[test]
@@ -291,18 +296,25 @@ mod tests {
         app.bots = vec![bot("developer", BotStatus::Running)];
         let t = Theme::plain();
         let rows = |app: &App, motion| block(app, &t, "developer", motion).map(|r| text(&r));
+        let center = look(&app.bots, "developer").unwrap().center;
         let still = rows(&app, Motion::Still);
-        assert_eq!((still[0].as_str(), still[2].as_str()), ("╲│╱", "╱│╲"));
+        assert_eq!(
+            still,
+            ["╭───╮".to_string(), format!("│ {center} │"), "╰───╯".into()],
+            "a tile of straight lines, the spark in its middle"
+        );
         let first = rows(&app, Motion::Writing);
         app.frame = 2;
         let later = rows(&app, Motion::Writing);
         assert_ne!(first, later, "it moves");
+        assert_eq!(first[0], still[0], "only the spark moves, not the tile");
         assert_eq!(
             rows(&app, Motion::Still),
             still,
             "a stored message's doesn't"
         );
-        assert_eq!(rows(&app, Motion::Still)[1].width(), 3);
         assert_eq!(text(&line(&app, &t, "ghost")), " · ");
+        let gone = block(&app, &t, "ghost", Motion::Still).map(|r| text(&r));
+        assert_eq!(gone[1], "│ · │");
     }
 }
