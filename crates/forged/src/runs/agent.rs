@@ -91,21 +91,33 @@ struct Started {
     summary: String,
 }
 
-/// What the gate decided for a call.
+/// What the gate decided for a call: settled now, or the run waits.
 enum Gate {
+    /// Settled now, and journaled as the call's step.
+    Now(Box<Settle>),
+    /// Asked you; the run waits.
+    Wait,
+    /// A question whose run is going on; the run waits for it.
+    Asking(String),
+}
+
+impl Gate {
+    fn now(settle: Settle) -> Self {
+        Self::Now(Box::new(settle))
+    }
+}
+
+/// A call settled now.
+enum Settle {
     Go(Box<Go>),
     /// Refused; the text is what the model is told.
     Refuse {
         text: String,
         decision: Option<permission_decisions::Decision>,
     },
-    /// Asked you; the run waits.
-    Wait,
     /// One of the bot's own tools, which need no permission (its skills
     /// and its memory).
     Own(OwnCall),
-    /// A question whose run is going on; the run waits for it.
-    Asking(String),
     /// Decided with its result: the answer to a question.
     Done(Outcome),
 }
@@ -260,11 +272,13 @@ impl Agent {
             return Ok(Settled::Answered { text, ok });
         }
 
-        let gate = self.gated(&key, &call).await?;
-        let (args, summary, side_effect, decision) = match &gate {
+        let settle = match self.gated(&key, &call).await? {
+            Gate::Now(settle) => *settle,
             Gate::Wait => return Ok(Settled::Asked),
-            Gate::Asking(child) => return Ok(Settled::Asking(child.clone())),
-            Gate::Done(outcome) => (
+            Gate::Asking(child) => return Ok(Settled::Asking(child)),
+        };
+        let (args, summary, side_effect, decision) = match &settle {
+            Settle::Done(outcome) => (
                 call.arguments.clone(),
                 tools::questions::summary(
                     &Call::parse(&call.name, &call.arguments)
@@ -274,19 +288,19 @@ impl Agent {
                 true,
                 None,
             ),
-            Gate::Go(go) => (
+            Settle::Go(go) => (
                 go.args.clone(),
                 go.call.summary(),
                 go.call.tool().side_effect(),
                 Some(go.decision.clone()),
             ),
-            Gate::Refuse { decision, .. } => (
+            Settle::Refuse { decision, .. } => (
                 call.arguments.clone(),
                 format!("{} (refused)", shorten(&call.name, 60)),
                 false,
                 decision.clone(),
             ),
-            Gate::Own(own) => {
+            Settle::Own(own) => {
                 let parsed = Call::Own(own.clone());
                 (
                     call.arguments.clone(),
@@ -327,12 +341,11 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
-        let outcome = match gate {
-            Gate::Go(go) => self.execute(*go, step.n).await,
-            Gate::Refuse { text, .. } => Outcome::refused(text),
-            Gate::Own(own) => self.own(own).await,
-            Gate::Done(outcome) => outcome,
-            Gate::Wait | Gate::Asking(_) => unreachable!("returned above"),
+        let outcome = match settle {
+            Settle::Go(go) => self.execute(*go, step.n).await,
+            Settle::Refuse { text, .. } => Outcome::refused(text),
+            Settle::Own(own) => self.own(own).await,
+            Settle::Done(outcome) => outcome,
         };
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
         Ok(Settled::Answered { text, ok })
@@ -348,18 +361,18 @@ impl Agent {
                 if self.run.mode == RunMode::Question
                     && !tools::questions::answer_only(parsed.tool()) =>
             {
-                Gate::Refuse {
+                Gate::now(Settle::Refuse {
                     text: tools::questions::ANSWER_ONLY.into(),
                     decision: None,
-                }
+                })
             }
-            Ok(Call::Own(own)) => Gate::Own(own),
+            Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
             Ok(Call::Ask(args)) => self.question(key, &args).await?,
             Ok(parsed) => self.gate(key, call, parsed).await?,
-            Err(why) => Gate::Refuse {
+            Err(why) => Gate::now(Settle::Refuse {
                 text: why,
                 decision: None,
-            },
+            }),
         })
     }
 
@@ -373,14 +386,14 @@ impl Agent {
         let decided = match self.decide(&call, &rules).await? {
             Ok(d) => d,
             Err(text) => {
-                return Ok(Gate::Refuse {
+                return Ok(Gate::now(Settle::Refuse {
                     text: if edited {
                         format!("You changed the command, and it can't run: {text}")
                     } else {
                         text
                     },
                     decision: None,
-                });
+                }));
             }
         };
         // The decision is shown in the log: no secrets in its target.
@@ -401,32 +414,32 @@ impl Agent {
             approval_id: approval.as_ref().map(|a| a.id),
         };
         let go = |decision: permission_decisions::Decision| {
-            Ok(Gate::Go(Box::new(Go {
+            Ok(Gate::now(Settle::Go(Box::new(Go {
                 call: call.clone(),
                 args: args.clone(),
                 ready: decided.ready.clone(),
                 edited,
                 decision,
                 hooks: rules.hooks(),
-            })))
+            }))))
         };
         // A `never` refuses even after an answer, and your denial of this
         // call stands even if the rules came to allow it while it waited.
         match (&decided.check, approval.map(|a| a.status)) {
-            (Check::Deny(text), _) => Ok(Gate::Refuse {
+            (Check::Deny(text), _) => Ok(Gate::now(Settle::Refuse {
                 text: text.clone(),
                 decision: Some(decision),
-            }),
+            })),
             (_, Some(ApprovalStatus::Rejected)) => {
                 decision.outcome = Verdict::Deny;
                 decision.source = Some(DecidedBy::You);
                 decision.matched_rule = None;
-                Ok(Gate::Refuse {
+                Ok(Gate::now(Settle::Refuse {
                     text: "You denied this; nothing was run. Don't try it another way; \
                            ask in the chat if you need it."
                         .into(),
                     decision: Some(decision),
-                })
+                }))
             }
             (Check::Allow, _) => go(decision),
             (Check::Ask(asking), None) => {
@@ -448,10 +461,10 @@ impl Agent {
                 go(decision)
             }
             (Check::Ask(_), Some(ApprovalStatus::Expired | ApprovalStatus::Superseded)) => {
-                Ok(Gate::Refuse {
+                Ok(Gate::now(Settle::Refuse {
                     text: "This ask was closed without an answer; nothing was run.".into(),
                     decision: None,
-                })
+                }))
             }
         }
     }

@@ -6,7 +6,7 @@
 //! starts a second one.
 
 use super::super::opening::Opening;
-use super::{Agent, Gate};
+use super::{Agent, Gate, Settle};
 use crate::context;
 use crate::tools::questions::{self as tool, AskBotArgs};
 use forge_core::authz::Authorization;
@@ -51,11 +51,11 @@ impl Agent {
             .await?;
         self.asked_tokens = u64::try_from(asked).unwrap_or_default();
         let secrets = self.secrets().await;
-        Ok(Gate::Done(tool::answered(
+        Ok(Gate::now(Settle::Done(tool::answered(
             child,
             reply.as_deref(),
             &secrets,
-        )))
+        ))))
     }
 
     /// While the run its question started goes on, this run waits for it.
@@ -164,10 +164,10 @@ impl Agent {
                 );
                 Ok(Gate::Asking(child.id))
             }
-            Err(text) => Ok(Gate::Refuse {
+            Err(text) => Ok(Gate::now(Settle::Refuse {
                 text,
                 decision: None,
-            }),
+            })),
         }
     }
 
