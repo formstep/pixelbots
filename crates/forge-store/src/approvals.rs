@@ -12,7 +12,7 @@
 use crate::{Result, StoreError, Tx};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, MentionAsk, PermissionAsk, ProposalAsk,
-    Resolution, TrustAsk,
+    Resolution, RunStartAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -59,6 +59,7 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::Trust(a) => serde_json::to_string(a),
         Ask::Proposal(a) => serde_json::to_string(a),
         Ask::Mention(a) => serde_json::to_string(a),
+        Ask::RunStart(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -73,6 +74,7 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::Trust => serde_json::from_str::<TrustAsk>(payload).map(Ask::Trust),
         ApprovalKind::Proposal => serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal),
         ApprovalKind::Mention => serde_json::from_str::<MentionAsk>(payload).map(Ask::Mention),
+        ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))

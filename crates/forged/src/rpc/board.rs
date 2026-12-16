@@ -462,15 +462,6 @@ fn actor(who: &Who) -> Actor {
     }
 }
 
-fn trust(t: Trust) -> forge_proto::Trust {
-    match t {
-        Trust::You => forge_proto::Trust::You,
-        Trust::Factory => forge_proto::Trust::Factory,
-        Trust::Bot => forge_proto::Trust::Bot,
-        Trust::External => forge_proto::Trust::External,
-    }
-}
-
 fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
     CardInfo {
         number: positive(c.number),
@@ -501,7 +492,7 @@ fn comment_info(c: &Comment) -> CommentInfo {
         id: positive(c.id),
         author: actor(&c.author),
         text: c.body.clone(),
-        trust: trust(c.trust),
+        trust: super::trust_label(c.trust),
         created_at_ms: c.created_at,
     }
 }

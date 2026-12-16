@@ -6,6 +6,7 @@
 
 use crate::board::BoardAction;
 use crate::budget::Exhausted;
+use crate::chat::Trust;
 use crate::run::FileOp;
 use crate::trust::DiskState;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,7 @@ pub enum Ask {
     Trust(TrustAsk),
     Proposal(ProposalAsk),
     Mention(MentionAsk),
+    RunStart(RunStartAsk),
 }
 
 impl Ask {
@@ -94,6 +96,7 @@ impl Ask {
             Self::Trust(_) => ApprovalKind::Trust,
             Self::Proposal(_) => ApprovalKind::Proposal,
             Self::Mention(_) => ApprovalKind::Mention,
+            Self::RunStart(_) => ApprovalKind::RunStart,
         }
     }
 }
@@ -120,15 +123,60 @@ pub struct MentionAsk {
 impl MentionAsk {
     /// What `bot` said in `channel`, kept to [`MENTION_TEXT`] characters.
     pub fn new(bot: &str, channel: &str, run: i64, said: &str) -> Self {
-        let mut text: String = said.chars().take(MENTION_TEXT).collect();
-        if said.chars().nth(MENTION_TEXT).is_some() {
-            text.push('…');
-        }
         Self {
             bot: bot.into(),
             channel: channel.into(),
             run,
-            text,
+            text: kept(said),
+        }
+    }
+}
+
+/// `said` kept to [`MENTION_TEXT`] characters, with `…` if it was longer.
+fn kept(said: &str) -> String {
+    let mut text: String = said.chars().take(MENTION_TEXT).collect();
+    if said.chars().nth(MENTION_TEXT).is_some() {
+        text.push('…');
+    }
+    text
+}
+
+/// A request for work from one bot to another: an `@bot` a bot wrote
+/// (spec §5.5, §6.2).
+///
+/// Approving it starts `bot` in `channel` with your approval (spec §7.5),
+/// asked by the message that mentions it; rejecting it starts nothing. A
+/// run asks each bot once, however often it mentions it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunStartAsk {
+    /// The bot it would start.
+    pub bot: String,
+    /// The bot whose message mentions it.
+    pub by: String,
+    pub channel: String,
+    /// The run that wrote the message, by number.
+    pub run: i64,
+    /// The message, by id: the run it starts is asked by it.
+    pub message: String,
+    /// What the message says, at most [`MENTION_TEXT`] characters of it.
+    pub text: String,
+    /// Whose words the message is: a bot's, or from outside.
+    pub trust: Trust,
+}
+
+impl RunStartAsk {
+    /// `by`'s message `message` in `channel`, from its run `run`, asking
+    /// `bot` for work; what it says is kept to [`MENTION_TEXT`] characters.
+    pub fn new(bot: &str, by: &str, channel: &str, run: i64, message: &str, said: &str) -> Self {
+        Self {
+            bot: bot.into(),
+            by: by.into(),
+            channel: channel.into(),
+            run,
+            message: message.into(),
+            text: kept(said),
+            trust: Trust::Bot,
         }
     }
 }

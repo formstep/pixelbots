@@ -18,6 +18,12 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for {}", p.rules.join(", "), p.file),
         Ask::Mention(m) => format!("mentioned you in #{}: {}", m.channel, first_line(&m.text)),
+        Ask::RunStart(r) => format!(
+            "asks {} for work in #{}: {}",
+            r.bot,
+            r.channel,
+            first_line(&r.text)
+        ),
     };
     clean(&text)
 }
@@ -28,6 +34,7 @@ pub fn yes_no(ask: &Ask) -> Option<(&'static str, &'static str)> {
     match ask {
         Ask::Budget(_) => Some(("go on", "stop the run")),
         Ask::Mention(_) => Some(("seen", "dismiss it")),
+        Ask::RunStart(_) => Some(("start it", "start nothing")),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             Some((yes, no))

@@ -707,6 +707,7 @@ impl App {
                         | forge_proto::Ask::Budget(_)
                         | forge_proto::Ask::Trust(_)
                         | forge_proto::Ask::Mention(_)
+                        | forge_proto::Ask::RunStart(_)
                 )
             })
             .collect();

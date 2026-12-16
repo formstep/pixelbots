@@ -16,6 +16,7 @@ mod me;
 mod permits;
 mod platform;
 mod redaction;
+mod requests;
 mod rpc;
 mod runner;
 mod runs;

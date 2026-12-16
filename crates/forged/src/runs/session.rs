@@ -14,7 +14,7 @@ use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use crate::host::post_notice;
 use crate::sessions::{Link, SessionCall};
-use forge_core::approval::MentionAsk;
+use forge_core::approval::{MentionAsk, RunStartAsk};
 use forge_core::budget::Next;
 use forge_core::chat::mentions;
 use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
@@ -685,6 +685,15 @@ impl Agent {
             let ask = MentionAsk::new(&self.run.bot, &self.run.channel, self.run.number, text);
             (ask, self.daemon.ids.new_uuid().to_string())
         });
+        let (by, number) = (&self.run.bot, self.run.number);
+        let requests: Vec<(RunStartAsk, String)> = self
+            .bots_asked(text)
+            .iter()
+            .map(|bot| {
+                let ask = RunStartAsk::new(bot, by, &self.run.channel, number, &message_id, text);
+                (ask, self.daemon.ids.new_uuid().to_string())
+            })
+            .collect();
         let (run_id, bot, channel, said) = (
             self.run.id.clone(),
             self.run.bot.clone(),
@@ -713,6 +722,9 @@ impl Agent {
                 if let Some((ask, notice_id)) = mention {
                     crate::me::mentioned(tx, ask, &run_id, &notice_id)?;
                 }
+                for (ask, notice_id) in requests {
+                    crate::requests::requested(tx, ask, &run_id, &notice_id)?;
+                }
                 Ok(())
             })
             .await?;
@@ -730,6 +742,19 @@ impl Agent {
                 .is_some_and(|l| l.factory.bots.contains_key(name))
         };
         mentions(text).iter().any(|m| self.daemon.me.is(m, is_bot))
+    }
+
+    /// The bots `text` asks for work (spec §5.5): every bot of the factory
+    /// it mentions but this run's own. `@all` isn't one: written by a bot,
+    /// it asks nobody.
+    fn bots_asked(&self, text: &str) -> Vec<String> {
+        let Ok(loaded) = self.host.loaded() else {
+            return Vec::new();
+        };
+        mentions(text)
+            .into_iter()
+            .filter(|m| *m != self.run.bot && loaded.factory.bots.contains_key(m.as_str()))
+            .collect()
     }
 
     /// Add a message to the run's journal.

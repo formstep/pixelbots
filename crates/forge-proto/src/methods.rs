@@ -3,7 +3,7 @@
 use crate::notices::ApprovalNotice;
 use crate::status::{
     ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
-    RunStatus, SnapshotKind, StepKind, StepStatus, TrustChange, Visibility, WaitReason,
+    RunStatus, SnapshotKind, StepKind, StepStatus, Trust, TrustChange, Visibility, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 
@@ -561,6 +561,9 @@ pub enum Ask {
     /// A bot mentioned you: `once` (seen) or `deny` (dismissed) clears it,
     /// and nothing else happens.
     Mention(MentionAsk),
+    /// A bot asked another bot for work: `once` starts that bot with your
+    /// approval, `deny` starts nothing.
+    RunStart(RunStartAsk),
 }
 
 impl Ask {
@@ -571,6 +574,7 @@ impl Ask {
             Self::Trust(_) => ApprovalKind::Trust,
             Self::Proposal(_) => ApprovalKind::Proposal,
             Self::Mention(_) => ApprovalKind::Mention,
+            Self::RunStart(_) => ApprovalKind::RunStart,
         }
     }
 }
@@ -586,6 +590,26 @@ pub struct MentionAsk {
     /// What it said, cut to 500 characters; the whole message is in the
     /// channel.
     pub text: String,
+}
+
+/// A request for work from one bot to another: an `@bot` a bot wrote
+/// (spec §5.5, §6.2). Approving it starts `bot` in `channel`, asked by the
+/// message that mentions it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunStartAsk {
+    /// The bot it would start.
+    pub bot: String,
+    /// The bot whose message mentions it.
+    pub by: String,
+    pub channel: String,
+    /// The run that wrote the message, by number.
+    pub run: i64,
+    /// What the message says, cut to 500 characters; the whole message is
+    /// in the channel.
+    pub text: String,
+    /// Whose words the message is: a bot's, or from outside.
+    pub trust: Trust,
 }
 
 /// Rules an `always for the team` answer proposes for a bot's `bot.toml`.

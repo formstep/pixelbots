@@ -50,6 +50,8 @@ mod ref_names;
 mod refs;
 #[path = "scenarios/replies.rs"]
 mod replies;
+#[path = "scenarios/requests.rs"]
+mod requests;
 #[path = "scenarios/restore.rs"]
 mod restore;
 #[path = "scenarios/review7.rs"]

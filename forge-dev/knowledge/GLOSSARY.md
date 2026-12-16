@@ -18,6 +18,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Bot chat | A one-to-one conversation with a bot, the channel `@<bot-id>`. | `chat::bot_chat` |
 | Handle | Your name for bots to mention, beside `@you`: a slug kept on this Mac (`forge me <handle>`), never in a factory, so each teammate has their own. It can't be `you`, `forge` or a bot's id (spec §6.2). | `forged::me`, `me.get`, `me.set` |
 | Mention (of you) | A bot writing `@you` or your handle: what it said goes to Waiting, once per run, and starts nothing; answering marks it seen or dismisses it. | `ApprovalKind::Mention`, `forged::me::mentioned` |
+| Request for work | An `@bot` a bot writes (spec §5.5): it starts nothing by itself but waits for you as a run-start approval, once per run and bot, with a notice where it was written. Approving starts that bot in that channel with your approval (`you_approved`), reading the message fenced as the bot's words; it never works a card the message names. Rejecting starts nothing. | `ApprovalKind::RunStart`, `forged::requests`, `rpc/approvals/request.rs` |
 | @all | What you write in a channel to ask every bot in it at once: one run each, confirmed like any mention. Written by a bot it starts nothing. No bot id or handle may be `all` (spec §6.2). | `forge_core::chat::EVERYONE` |
 | Run | One execution of one bot for one request. | `runs` table, `RunStatus` |
 | Step | One saved unit inside a run: a model call (one message of the run's session) or a tool call. | `run_steps` table, `StepKind` |

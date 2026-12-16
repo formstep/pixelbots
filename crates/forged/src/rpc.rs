@@ -311,6 +311,18 @@ pub(crate) fn snapshot_kind(k: forge_core::git::SnapshotKind) -> forge_proto::Sn
     }
 }
 
+/// Where a piece of content came from (spec §16.1), as clients read it.
+fn trust_label(t: forge_core::chat::Trust) -> forge_proto::Trust {
+    use forge_core::chat::Trust as D;
+    use forge_proto::Trust as W;
+    match t {
+        D::You => W::You,
+        D::Factory => W::Factory,
+        D::Bot => W::Bot,
+        D::External => W::External,
+    }
+}
+
 fn trust_change(c: forge_core::approval::TrustChange) -> forge_proto::TrustChange {
     use forge_core::approval::TrustChange as D;
     use forge_proto::TrustChange as W;

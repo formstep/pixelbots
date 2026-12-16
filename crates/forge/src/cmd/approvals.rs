@@ -34,7 +34,8 @@ pub enum ApprovalCommand {
 
 /// The five answers to a permission ask (spec §8.4). A budget ask takes
 /// `once` (go on) or `deny` (stop the run), a trust ask `once` (apply the
-/// change) or `deny` (keep the version in force).
+/// change) or `deny` (keep the version in force), a run start `once` (start
+/// the bot a bot asked for) or `deny` (start nothing).
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Answer {
     /// Allow this one call.

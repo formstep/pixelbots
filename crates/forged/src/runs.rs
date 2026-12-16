@@ -19,6 +19,7 @@ use crate::local::Project;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use agent::{Agent, End};
+use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::board::Who;
 use forge_core::budget::RunBudget;
@@ -27,7 +28,9 @@ use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, Tx, cards, file_changes, messages, run_messages, runs, steps};
+use forge_store::{
+    StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
+};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OwnedSemaphorePermit;
@@ -144,6 +147,9 @@ pub struct Start<'a> {
     /// The cards your message names as `#62` (spec §6.2), in order: the
     /// first whose bot this is becomes the run's card if it can.
     pub cards: &'a [i64],
+    /// The run-start approval your answer approves (spec §7.5): answered in
+    /// the transaction that makes the run, so two answers start it once.
+    pub approved: Option<i64>,
 }
 
 /// The budgets a new run of `bot` starts with, and its token budget; a
@@ -187,9 +193,13 @@ pub async fn start(
     let default = host.local.default_project();
     let linked = host.local.projects();
     let named = req.cards.to_vec();
+    let approved = req.approved;
     let notice_id = daemon.ids.new_uuid().to_string();
     let run = host
         .write(daemon.now_ms(), move |tx| {
+            if let Some(id) = approved {
+                approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
+            }
             // Decided with the run, so two messages naming the card at once
             // give it one run.
             let work = card_to_work(tx.conn(), &named, &bot, &linked)?;
@@ -519,6 +529,19 @@ async fn conversation(
             .await?;
         if let Some(text) = context::cards_named(&named, run.card) {
             seed.push(ChatMessage::user(text));
+        }
+        // A bot's request you approved (spec §5.5): what it asks, fenced as
+        // a bot's words.
+        if run.authorization == Authorization::YouApproved {
+            let trigger = run.trigger_message.clone();
+            let asked = host
+                .store
+                .read(move |c| trigger.map(|id| messages::get(c, &id)).transpose())
+                .await?
+                .flatten();
+            if let Some(m) = asked.filter(|m| m.author_kind == "bot") {
+                seed.push(ChatMessage::user(context::requested(&m.author, &m.text)));
+            }
         }
         let (run_id, saved) = (run.id.clone(), seed.clone());
         host.write(daemon.now_ms(), move |tx| {

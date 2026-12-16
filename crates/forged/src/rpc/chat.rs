@@ -172,6 +172,7 @@ async fn publish(
             trigger_message: Some(&message.id),
             authorization: Authorization::YouConfirmed,
             cards: &cards,
+            approved: None,
         };
         started.push(run_summary(&runs::start(daemon, host, start).await?));
     }
@@ -356,7 +357,7 @@ fn loaded(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<crate::host::Loa
         .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
 }
 
-fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
+pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
     let exists = match bot_of_chat(channel) {
         Some(bot) => factory.bots.contains_key(bot),
         None => factory.channel(channel).is_some(),

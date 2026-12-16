@@ -121,6 +121,20 @@ pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Roo
             let said = clean(&m.text);
             yes_no(&mut card, &[&title, &said], ["seen", "dismiss it"]);
         }
+        Ask::RunStart(r) => {
+            let (bot, by) = (clean(&r.bot), clean(&r.by));
+            let title = format!("{by} asks {bot} for work in #{}", clean(&r.channel));
+            let said = clean(&r.text);
+            let what = format!(
+                "A bot can't start another bot: starting {bot} is yours to approve. It would \
+                 read {by}'s message as {by}'s words, not yours."
+            );
+            yes_no(
+                &mut card,
+                &[&title, &said, &what],
+                ["start it", "start nothing"],
+            );
+        }
         Ask::Proposal(_) => return Vec::new(),
     }
     card.done()
