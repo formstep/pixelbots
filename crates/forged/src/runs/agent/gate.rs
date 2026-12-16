@@ -18,7 +18,7 @@ use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
-use forge_core::secret::{SecretGrants, SecretName};
+use forge_core::secret::SecretGrants;
 use forge_llm::ToolCall;
 use forge_store::runs;
 use forge_store::{StoreError, approvals, permission_decisions};
@@ -184,12 +184,15 @@ impl Agent {
         };
         // A `never` refuses even after an answer, and your denial of this
         // call stands even if the rules came to allow it while it waited.
-        match (&decided.check, approval.as_ref().map(|a| a.status)) {
+        match (
+            &decided.check,
+            approval.as_ref().map(|a| (a.status, &a.ask)),
+        ) {
             (Check::Deny(text), _) => Ok(Gate::now(Settle::Refuse {
                 text: text.clone(),
                 decision: Some(decision),
             })),
-            (_, Some(ApprovalStatus::Rejected)) => {
+            (_, Some((ApprovalStatus::Rejected, _))) => {
                 decision.outcome = Verdict::Deny;
                 decision.source = Some(DecidedBy::You);
                 decision.matched_rule = None;
@@ -212,15 +215,11 @@ impl Agent {
                 self.ask(asked, decision).await?;
                 Ok(Gate::Wait)
             }
-            (Check::Ask(_), Some(ApprovalStatus::Pending)) => Ok(Gate::Wait),
-            (Check::Ask(_), Some(ApprovalStatus::Approved)) => {
-                if let Some(secret) = approval.as_ref().and_then(|a| unasked(a, &decided.ready)) {
+            (Check::Ask(_), Some((ApprovalStatus::Pending, _))) => Ok(Gate::Wait),
+            (Check::Ask(_), Some((ApprovalStatus::Approved, ask))) => {
+                if let Some(text) = gives_unnamed(ask, &decided.ready, edited) {
                     return Ok(Gate::now(Settle::Refuse {
-                        text: format!(
-                            "Nothing was run: the command would be given the secret `{secret}`, \
-                             which the person wasn't shown when they allowed it. Run it again to \
-                             ask them with it."
-                        ),
+                        text,
                         decision: None,
                     }));
                 }
@@ -229,7 +228,7 @@ impl Agent {
                 decision.matched_rule = None;
                 go(decision)
             }
-            (Check::Ask(_), Some(ApprovalStatus::Expired | ApprovalStatus::Superseded)) => {
+            (Check::Ask(_), Some((ApprovalStatus::Expired | ApprovalStatus::Superseded, _))) => {
                 Ok(Gate::now(Settle::Refuse {
                     text: "This ask was closed without an answer; nothing was run.".into(),
                     decision: None,
@@ -442,21 +441,27 @@ impl Agent {
     }
 }
 
-/// A secret the call would be given that its ask didn't name: one granted
-/// while the ask waited, or to the command as you edited it.
-fn unasked(approval: &approvals::Approval, ready: &Ready) -> Option<SecretName> {
-    let (Ready::Command(prepared) | Ready::Browser(BrowserCall { prepared, .. })) = ready else {
+/// Why a command you allowed doesn't run, if it would be given a secret its
+/// ask didn't name: one granted while the ask waited, or to the command as
+/// you `edited` it. The bot is told what to run so the next ask names it.
+fn gives_unnamed(ask: &Ask, ready: &Ready, edited: bool) -> Option<String> {
+    let (Ask::Permission(asked), Ready::Command(prepared)) = (ask, ready) else {
         return None;
     };
-    let named: &[String] = match &approval.ask {
-        Ask::Permission(PermissionAsk {
-            target: AskTarget::Command { given, .. },
-            ..
-        }) => given,
-        _ => &[],
-    };
-    let mut given = prepared.given.names().into_iter();
-    given.find(|name| !named.iter().any(|n| n == name.as_str()))
+    let secret = prepared.given.unnamed(asked.target.given())?;
+    Some(if edited {
+        let line = &prepared.shown;
+        format!(
+            "Nothing was run: the person changed the command to `{line}`, which would be given \
+             the secret `{secret}`, and what they were shown didn't name it. Run `{line}` to ask \
+             them with it."
+        )
+    } else {
+        format!(
+            "Nothing was run: the command would be given the secret `{secret}`, which the person \
+             wasn't shown when they allowed it. Run it again to ask them with it."
+        )
+    })
 }
 
 /// A command line the model asked to run, and what it's checked against.

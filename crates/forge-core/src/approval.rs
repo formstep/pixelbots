@@ -302,6 +302,14 @@ impl AskTarget {
             Self::Command { .. } | Self::File { .. } | Self::Tool { .. } => None,
         }
     }
+
+    /// The secrets the ask named, as given to the command it's about.
+    pub fn given(&self) -> &[String] {
+        match self {
+            Self::Command { given, .. } => given,
+            Self::File { .. } | Self::Card { .. } | Self::Comment { .. } | Self::Tool { .. } => &[],
+        }
+    }
 }
 
 /// What an answer that keeps a rule (run, Mac, team) would keep.

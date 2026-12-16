@@ -291,7 +291,8 @@ fn given(asked: &forge_proto::ApprovalInfo) -> &[String] {
 /// An ask says which secrets your OK gives. One granted to the command
 /// while the ask waited isn't among them: after a restart, when the run
 /// reads its bot's grants again, your answer doesn't give it. The bot runs
-/// the command again, and that ask names it.
+/// the command again, and that ask names it. An answer that would keep a
+/// rule, so that nothing asks again, isn't taken.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_secret_granted_while_an_ask_waits_isnt_given_by_its_answer() {
     let mut d = Daemon::start_with(
@@ -326,6 +327,17 @@ async fn a_secret_granted_while_an_ask_waits_isnt_given_by_its_answer() {
     drop((client, notes));
     d.restart().await;
     let (client, mut notes) = d.watcher().await;
+    for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, first.id, kept, None)
+            .await
+            .expect_err("the card named no secret");
+        assert_eq!(refused.code, code::CONFLICT, "{kept:?}");
+        assert_eq!(
+            refused.message,
+            "the command would now be given the secret `STRIPE_TEST_KEY`, which the card didn't \
+             name; allow it once or deny it"
+        );
+    }
     resolve(&client, first.id, GrantScope::Once, None)
         .await
         .expect("once");
@@ -352,17 +364,21 @@ async fn a_secret_granted_while_an_ask_waits_isnt_given_by_its_answer() {
 }
 
 /// A command you edited into one that's given a secret isn't run by the
-/// answer to an ask that named none.
+/// answer to an ask that named none. The bot is told the command you wrote,
+/// so it asks with that one, and the ask names the secret.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_gives_no_secret_its_ask_didnt_name() {
-    let d = Daemon::start_with([command("echo hi"), FakeTurn::text("Done.")], |f| {
-        bot_toml(
-            f,
-            "developer",
-            "[permissions]\ncommands = [{ rule = \"env\", mode = \"ask\" }]\n\
-             secrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]",
-        );
-    })
+    let d = Daemon::start_with(
+        [command("echo hi"), command("env"), FakeTurn::text("Done.")],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\ncommands = [{ rule = \"env\", mode = \"ask\" }]\n\
+                 secrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]",
+            );
+        },
+    )
     .await;
     let dir = tempfile::tempdir().expect("a project");
     d.link(dir.path()).await;
@@ -374,8 +390,25 @@ async fn an_edit_gives_no_secret_its_ask_didnt_name() {
     resolve(&client, ask.id, GrantScope::Once, Some("env"))
         .await
         .expect("once");
-    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    let again = loop {
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        if asked.id != ask.id {
+            break asked;
+        }
+    };
     let seen = sent(&d);
-    assert!(seen.contains("would be given the secret"), "{seen}");
+    assert!(
+        seen.contains(
+            "Nothing was run: the person changed the command to `env`, which would be given the \
+             secret `STRIPE_TEST_KEY`, and what they were shown didn't name it. Run `env`"
+        ),
+        "{seen}"
+    );
     assert!(!seen.contains("STRIPE_TEST_KEY="), "{seen}");
+    assert_eq!(given(&again), ["STRIPE_TEST_KEY"]);
+    resolve(&client, again.id, GrantScope::Once, None)
+        .await
+        .expect("once");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    assert!(sent(&d).contains("STRIPE_TEST_KEY=[redacted]"));
 }

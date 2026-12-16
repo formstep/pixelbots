@@ -4,6 +4,7 @@
 //! names, never their values.
 
 use crate::platform::secrets::Store;
+use forge_core::browser::is_forge;
 use forge_core::command::CommandLine;
 use forge_core::ids::Slug;
 use forge_core::secret::{SecretGrants, SecretName};
@@ -23,7 +24,12 @@ pub fn account(factory: &Slug, name: &SecretName) -> String {
 }
 
 impl Given {
+    /// What `grants` gives the commands of `line`. A `forge browser` line
+    /// is given nothing: forged runs it itself.
     pub fn new(grants: &SecretGrants, line: &CommandLine) -> Self {
+        if line.segments.iter().any(|seg| is_forge(&seg.argv)) {
+            return Self::default();
+        }
         Self(grants.for_line(line))
     }
 
@@ -35,6 +41,13 @@ impl Given {
     pub fn names(&self) -> Vec<SecretName> {
         let all: BTreeSet<&SecretName> = self.0.iter().flatten().collect();
         all.into_iter().cloned().collect()
+    }
+
+    /// The first secret given that isn't among `named`, the ones an ask
+    /// named: your answer to that ask doesn't give it.
+    pub fn unnamed(&self, named: &[String]) -> Option<SecretName> {
+        let mut given = self.names().into_iter();
+        given.find(|name| !named.iter().any(|n| n == name.as_str()))
     }
 
     /// The commands of `line` that are given a secret, as an ask shows them.
@@ -129,6 +142,42 @@ mod tests {
         given.values(&store, &other, &line).unwrap_err();
         let none = Given::new(&grants(), &parse("env").unwrap());
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_secret_its_ask_didnt_name_is_found_beside_one_it_did() {
+        let both = ["DATABASE_URL", "STRIPE_TEST_KEY"].map(|name| SecretGrantToml {
+            name: SecretName::new(name).unwrap(),
+            commands: vec!["npm test".into()],
+        });
+        let grants = SecretGrants::parse(&both).unwrap();
+        let given = Given::new(&grants, &parse("npm test").unwrap());
+        let unnamed = |named: &[&str]| {
+            let named: Vec<String> = named.iter().map(ToString::to_string).collect();
+            given.unnamed(&named).map(|name| name.to_string())
+        };
+        assert_eq!(unnamed(&[]).as_deref(), Some("DATABASE_URL"));
+        assert_eq!(
+            unnamed(&["DATABASE_URL"]).as_deref(),
+            Some("STRIPE_TEST_KEY")
+        );
+        assert_eq!(
+            unnamed(&["STRIPE_TEST_KEY"]).as_deref(),
+            Some("DATABASE_URL")
+        );
+        assert_eq!(unnamed(&["STRIPE_TEST_KEY", "DATABASE_URL"]), None);
+        assert_eq!(Given::default().unnamed(&[]), None);
+    }
+
+    #[test]
+    fn a_browser_command_is_given_nothing_whatever_is_granted() {
+        let granted = [SecretGrantToml {
+            name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
+            commands: vec!["forge browser goto …".into()],
+        }];
+        let grants = SecretGrants::parse(&granted).unwrap();
+        let line = parse("forge browser goto http://localhost:3000").unwrap();
+        assert!(Given::new(&grants, &line).is_empty());
     }
 
     #[test]

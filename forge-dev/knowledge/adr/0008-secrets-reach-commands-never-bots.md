@@ -28,6 +28,9 @@ model. In Forge, anything in a model's context can be leaked by injected instruc
     (§8.6), or on the Secrets page.
 - **A tainted run asks before a command of its gets a secret**, as it asks before sending
   anything outside (§16.1).
+- **An answer gives only the secrets its ask named.** A secret granted while the ask waited,
+  or to the command as you edited it, isn't given: the command isn't run, and the bot's next
+  ask names it. An answer that would keep a rule for such a command isn't taken.
 - **A secret that isn't set on this Mac** stops the command. The bot is told the name, and
   the Secrets page shows it missing.
 - **Per-factory names:** a secret is kept in the Keychain under the factory's name
