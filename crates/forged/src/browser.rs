@@ -111,6 +111,10 @@ impl Browsers {
                 .entry(order.run_id.to_string())
                 .or_default(),
         );
+        // Before its browser starts, if it has none yet.
+        if order.tainted {
+            slot.gate.close();
+        }
         let mut held = slot.browser.lock().await;
         if held.is_none() {
             match Browser::start(cfg, order.profile, Arc::clone(&slot.gate)).await {
@@ -132,10 +136,15 @@ impl Browsers {
         if let Some(why) = browser.gone() {
             browser.close().await;
             *held = None;
-            return Done::said(
-                false,
-                format!("{why} `forge browser goto` an address to start again."),
-            );
+            // What the page reached still taints the run: its gate closed
+            // as that was read, and the next browser has the same one.
+            return Done {
+                outside: done.outside,
+                ..Done::said(
+                    false,
+                    format!("{why} `forge browser goto` an address to start again."),
+                )
+            };
         }
         done
     }
@@ -336,9 +345,6 @@ impl Browser {
     }
 
     async fn run(&mut self, order: &Order<'_>) -> Done {
-        if order.tainted {
-            self.gate.close();
-        }
         // Nothing the bot does from here reaches what's been cut.
         self.gate.settled().await;
         let reads_page = !matches!(

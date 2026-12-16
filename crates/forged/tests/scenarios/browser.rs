@@ -396,11 +396,11 @@ async fn a_run_tainted_otherwise_asks_before_its_browser_opens_a_page_from_outsi
     assert!(results[0].contains("denied"), "{results:?}");
 }
 
-/// A bot's answer that came of untrusted content taints the run that asked,
-/// and closes its browser as it does: not at the run's next browser command.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_tainted_answer_closes_the_askers_browser_at_once() {
-    let site = Site::start().await;
+/// qa, whose page goes outside once the site lets it, has asked developer a
+/// question. The answering run is tainted by `taint`, if any, before it
+/// answers. Returns once qa has its answer and waits for you with its
+/// browser still open, and then its page has tried.
+async fn knocks_after_its_answer(site: &Site, taint: Option<&'static str>) -> Answered {
     let d = Daemon::start_with(
         [
             command(&format!("forge browser goto {}", site.at("/knock"))),
@@ -428,26 +428,26 @@ async fn a_tainted_answer_closes_the_askers_browser_at_once() {
     crate::harness::post(&client, "all", "@qa which one?").await;
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
     assert_eq!(ask.run, Some(2), "the answering run asks");
-    let store = d.store();
-    let answering = store
-        .read(|c| forge_store::runs::by_number(c, 2))
-        .await
-        .expect("the store reads")
-        .expect("the answering run");
-    store
-        .write(1, move |tx| {
-            forge_store::runs::taint(tx, &answering.id, "a test")
-        })
-        .await
-        .expect("tainted");
+    if let Some(why) = taint {
+        let store = d.store();
+        let answering = store
+            .read(|c| forge_store::runs::by_number(c, 2))
+            .await
+            .expect("the store reads")
+            .expect("the answering run");
+        store
+            .write(1, move |tx| {
+                forge_store::runs::taint(tx, &answering.id, why)
+            })
+            .await
+            .expect("tainted");
+    }
     resolve(&client, ask.id, GrantScope::Once, None)
         .await
         .expect("allowed");
 
-    // The asker has its answer, and waits for you with its browser open.
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
-    assert_eq!(ask.run, Some(1));
-    assert!(run_detail(&client, 1).await.run.tainted);
+    assert_eq!(ask.run, Some(1), "the asker has its answer, and asks");
     site.knock.store(true, Ordering::SeqCst);
     for _ in 0..200 {
         if site.served("/tried") {
@@ -456,11 +456,38 @@ async fn a_tainted_answer_closes_the_askers_browser_at_once() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(site.served("/tried"), "the page tried to go outside");
-    assert_eq!(site.reached_outside(), Vec::<String>::new());
+    let tainted = run_detail(&client, 1).await.run.tainted;
+    let outside = site.reached_outside();
     resolve(&client, ask.id, GrantScope::Deny, None)
         .await
         .expect("denied");
     crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    Answered { tainted, outside }
+}
+
+/// The asker once its page had tried to go outside.
+struct Answered {
+    tainted: bool,
+    outside: Vec<String>,
+}
+
+/// A bot's answer that came of untrusted content taints the run that asked,
+/// and closes its browser as it does: not at the run's next browser command.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_answer_closes_the_askers_browser_at_once() {
+    let site = Site::start().await;
+    let asker = knocks_after_its_answer(&site, Some("a test")).await;
+    assert!(asker.tainted);
+    assert_eq!(asker.outside, Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clean_answer_leaves_the_askers_browser_open() {
+    let site = Site::start().await;
+    let asker = knocks_after_its_answer(&site, None).await;
+    assert!(!asker.tainted, "nothing it was told has read the page");
+    let knocked = format!("outside.test:{} /knocked", site.port);
+    assert_eq!(asker.outside, [knocked]);
 }
 
 /// A run's browser stays open while the run waits for you, but not across

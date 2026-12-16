@@ -752,6 +752,34 @@ async fn a_browser_belongs_to_its_run_and_ends_with_it() {
     assert!(!runs.folder("r1").exists() && !runs.folder("r2").exists());
 }
 
+/// A browser that ends while a command runs still tells what its page
+/// reached: the run is tainted by it, as its gate is closed by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_browser_that_ends_in_a_command_still_tells_what_it_reached() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    runs.ok("r1", &format!("goto {}", site.at("/two")), false)
+        .await;
+    let forever = format!(
+        "eval 'fetch(\"{}\").catch(() => {{}}).then(() => new Promise(() => {{}}))'",
+        site.outside("/reached")
+    );
+    let killed = async {
+        until("the fetch", || !site.reached_outside().is_empty()).await;
+        // Its processes, and only its: they name its own profile folder.
+        let profile = runs.folder("r1");
+        let kill = tokio::process::Command::new("pkill")
+            .args(["-9", "-f"])
+            .arg(&profile)
+            .status();
+        assert!(kill.await.unwrap().success(), "Chrome was killed");
+    };
+    let (done, ()) = tokio::join!(runs.go("r1", &forever, false), killed);
+    assert!(!done.ok, "{}", done.text);
+    assert!(done.text.contains("to start again"), "{}", done.text);
+    assert_eq!(done.outside, outside_test());
+}
+
 /// Chrome is driven over a pipe: when forged's end closes, however forged
 /// ended, Chrome ends too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
