@@ -383,10 +383,16 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX artifacts_by_path ON artifacts(repo_path)
         WHERE origin_type = 'factory';
     ",
+    // 24: a skill change is an ask of its own kind, not a proposal that
+    // reads as one only if it isn't the other.
+    r"
+    UPDATE approvals SET kind = 'skill_change'
+        WHERE kind = 'proposal' AND json_extract(payload, '$.skill') IS NOT NULL;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 23;
+pub const SCHEMA_VERSION: u32 = 24;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -508,6 +514,43 @@ mod tests {
         let old = crate::messages::history(&conn, "all", None, 10).unwrap();
         assert_eq!(old[0].approval, None);
         assert!(dir.path().join("backups/before-schema-16.db").exists());
+    }
+
+    #[test]
+    fn skill_changes_from_before_they_had_a_kind_get_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..23] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 23).unwrap();
+        for (id, payload) in [
+            (
+                1,
+                r#"{"bot":"qa","skill":"test-design","reason":"r","tainted":false}"#,
+            ),
+            (
+                2,
+                r#"{"bot":"qa","file":"bots/qa/bot.toml","rules":["ls"],"from_approval":1}"#,
+            ),
+        ] {
+            conn.execute(
+                "INSERT INTO approvals (id, kind, status, requested_by, payload, created_at)
+                 VALUES (?1, 'proposal', 'pending', 'qa', ?2, 1)",
+                rusqlite::params![id, payload],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kinds: Vec<String> = conn
+            .prepare("SELECT kind FROM approvals ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(kinds, ["skill_change", "proposal"]);
+        assert!(dir.path().join("backups/before-schema-24.db").exists());
     }
 
     #[test]

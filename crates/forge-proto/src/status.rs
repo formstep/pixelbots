@@ -150,6 +150,7 @@ wire_enum!(
         Escalation => "escalation",
         Budget => "budget",
         Mention => "mention",
+        SkillChange => "skill_change",
     }
 );
 
@@ -324,7 +325,8 @@ mod tests {
                 "reconnect",
                 "escalation",
                 "budget",
-                "mention"
+                "mention",
+                "skill_change"
             ]
         );
         assert_eq!(

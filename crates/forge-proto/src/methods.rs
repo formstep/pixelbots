@@ -600,7 +600,8 @@ impl Ask {
             Self::Permission(_) => ApprovalKind::Permission,
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
-            Self::Proposal(_) | Self::SkillChange(_) => ApprovalKind::Proposal,
+            Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::SkillChange(_) => ApprovalKind::SkillChange,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
         }

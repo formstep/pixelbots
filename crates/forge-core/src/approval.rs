@@ -35,6 +35,8 @@ str_enum!(
         /// A bot that mentioned you in what it said (spec §6.2): to read,
         /// then clear.
         Mention => "mention",
+        /// A change a bot proposes to one of its skills (spec §5.4).
+        SkillChange => "skill_change",
     }
 );
 
@@ -96,7 +98,8 @@ impl Ask {
             Self::Permission(_) => ApprovalKind::Permission,
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
-            Self::Proposal(_) | Self::SkillChange(_) => ApprovalKind::Proposal,
+            Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::SkillChange(_) => ApprovalKind::SkillChange,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
         }
@@ -528,9 +531,9 @@ impl Closed {
 
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
-    /// it ends: a proposal is about a file, not about the run.
+    /// it ends: a proposal or a skill change is about a file, not the run.
     pub fn outlives_its_run(self) -> bool {
-        self == Self::Proposal
+        matches!(self, Self::Proposal | Self::SkillChange)
     }
 }
 

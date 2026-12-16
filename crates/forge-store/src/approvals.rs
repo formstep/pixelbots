@@ -73,10 +73,10 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         }
         ApprovalKind::Budget => serde_json::from_str::<BudgetAsk>(payload).map(Ask::Budget),
         ApprovalKind::Trust => serde_json::from_str::<TrustAsk>(payload).map(Ask::Trust),
-        // A skill change, else rules for the team (the only proposals before).
-        ApprovalKind::Proposal => serde_json::from_str::<SkillChangeAsk>(payload)
-            .map(Ask::SkillChange)
-            .or_else(|_| serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal)),
+        ApprovalKind::Proposal => serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal),
+        ApprovalKind::SkillChange => {
+            serde_json::from_str::<SkillChangeAsk>(payload).map(Ask::SkillChange)
+        }
         ApprovalKind::Mention => serde_json::from_str::<MentionAsk>(payload).map(Ask::Mention),
         ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
         other => return Err(format!("a {other} ask isn't built yet")),
@@ -438,6 +438,19 @@ mod tests {
                         ..permission("", &proposal)
                     },
                 )?;
+                let change = Ask::SkillChange(SkillChangeAsk::new(
+                    "developer",
+                    "test-design",
+                    "Name the cases.",
+                    false,
+                ));
+                ask(
+                    tx,
+                    NewApproval {
+                        call_key: None,
+                        ..permission("", &change)
+                    },
+                )?;
                 ask(tx, permission("r/2/0", &asking()))
             })
             .await
@@ -456,8 +469,12 @@ mod tests {
             .read(|c| with_status(c, ApprovalStatus::Pending, 10))
             .await
             .unwrap();
-        assert_eq!(proposals.len(), 1, "a proposal outlives its run");
-        assert_eq!(proposals[0].kind(), ApprovalKind::Proposal);
+        let kinds: Vec<ApprovalKind> = proposals.iter().map(Approval::kind).collect();
+        assert_eq!(
+            kinds,
+            [ApprovalKind::Proposal, ApprovalKind::SkillChange],
+            "a proposal and a skill change outlive their run"
+        );
         let late = store
             .write(7, move |tx| {
                 answer(tx, id, &answered(GrantScope::Once), "you")
@@ -521,7 +538,8 @@ mod tests {
             .unwrap();
         let asks: Vec<&Ask> = pending.iter().map(|a| &a.ask).collect();
         assert_eq!(asks, [&rules, &change]);
-        assert!(pending.iter().all(|a| a.kind() == ApprovalKind::Proposal));
+        let kinds: Vec<ApprovalKind> = pending.iter().map(Approval::kind).collect();
+        assert_eq!(kinds, [ApprovalKind::Proposal, ApprovalKind::SkillChange]);
 
         let id = asked.id;
         let (kept, waiting) = store

@@ -898,7 +898,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `file_changes(id, run_id, project_id, path, op, before_hash, after_hash, at)`
 - `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
 - `run_grants(run_id, rule_json)`
-- `approvals(id, kind run_start|permission|gate|interrupted|proposal|trust|reconnect|escalation|budget|mention, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
+- `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
 - `proposals(id, kind skill|glossary_term|adr|automation|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
 - `memories(id, bot_id, user_actor_id, body, tags, source_run_id, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
