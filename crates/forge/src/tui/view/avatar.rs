@@ -1,8 +1,6 @@
 //! Bots' avatars (spec §17.2, §17.4): each bot is a spark of its own, a
 //! center glyph and a hue no other bot of the team has, drawn on one line
-//! in lists and in a rounded tile three lines high beside its messages
-//! (straight box lines, which join in every terminal font, where diagonal
-//! ones don't). A bot's spark is always in its hue; while the bot works
+//! in lists and as one cell left of its name over its messages. A bot's spark is always in its hue; while the bot works
 //! it spins with the TUI's tick, and otherwise it's still. What a bot is
 //! doing is in the shape as well, so one still frame without color says
 //! it: dots either side for working, a badge for asking you (`◆`),
@@ -28,9 +26,6 @@ const SPIN: [char; 8] = ['✢', '✶', '✻', '✽', '✻', '✶', '✢', '·'];
 fn spin(app: &App) -> char {
     SPIN[app.frame % SPIN.len()]
 }
-
-/// How wide the tile beside a message is, in cells.
-pub(super) const TILE: usize = 5;
 
 /// What a bot's spark looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,38 +116,25 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
     }
 }
 
-/// Whether a three-line avatar moves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Motion {
-    /// Beside a message it wrote: its spark, in its hue.
-    Still,
-    /// Beside the reply it's writing now: twinkling.
-    Writing,
+/// A bot's spark in one cell, left of its name over a message it wrote:
+/// still, in its hue. A bot the factory no longer has is a grey dot.
+pub(super) fn mark(app: &App, t: &Theme, id: &str) -> Span<'static> {
+    match look(&app.bots, id) {
+        Some(look) => Span::styled(look.center.to_string(), lit(t, look)),
+        None => Span::styled("·", t.muted),
+    }
 }
 
-/// A bot's avatar beside its messages: its spark in a rounded tile of
-/// three lines, [`TILE`] cells wide, all in its hue. While it writes, the
-/// spark spins as a working one does in lists; the tile stays put. A bot
-/// the factory no longer has is a grey tile with a dot.
-pub(super) fn block(app: &App, t: &Theme, id: &str, motion: Motion) -> [Vec<Span<'static>>; 3] {
-    let (center, lit) = match look(&app.bots, id) {
-        Some(look) => (look.center, t.bots[look.hue]),
-        None => ('·', t.muted),
-    };
-    let spark = match motion {
-        Motion::Still => center,
-        Motion::Writing => spin(app),
-    };
-    let edge = |s: &str| vec![Span::styled(s.to_string(), lit)];
-    [
-        edge("╭───╮"),
-        vec![
-            Span::styled("│ ", lit),
-            Span::styled(spark.to_string(), lit.add_modifier(Modifier::BOLD)),
-            Span::styled(" │", lit),
-        ],
-        edge("╰───╯"),
-    ]
+/// A bot's spark over the reply it's writing now: spinning with the tick,
+/// as a working one does in lists.
+pub(super) fn mark_writing(app: &App, t: &Theme, id: &str) -> Span<'static> {
+    let style = look(&app.bots, id).map_or(t.muted, |look| lit(t, look));
+    Span::styled(spin(app).to_string(), style)
+}
+
+/// A spark's own style: its bot's hue, bold.
+fn lit(t: &Theme, look: Look) -> Style {
+    t.bots[look.hue].add_modifier(Modifier::BOLD)
 }
 
 #[cfg(test)]
@@ -226,11 +208,10 @@ mod tests {
         app.bots = vec![bot("developer", BotStatus::Running)];
         for frame in 0..SPIN.len() {
             app.frame = frame;
-            for motion in [Motion::Still, Motion::Writing] {
-                for id in ["developer", "ghost"] {
-                    for row in block(&app, &Theme::plain(), id, motion) {
-                        assert_eq!(text(&row).width(), TILE, "{:?}", text(&row));
-                    }
+            for id in ["developer", "ghost"] {
+                for mark in [mark, mark_writing] {
+                    let shown = mark(&app, &Theme::plain(), id);
+                    assert_eq!(shown.content.width(), 1, "{:?}", shown.content);
                 }
             }
         }
@@ -291,30 +272,26 @@ mod tests {
     }
 
     #[test]
-    fn the_spark_beside_a_reply_being_written_turns_with_the_tick() {
+    fn the_spark_over_a_reply_being_written_turns_with_the_tick() {
         let mut app = App::default();
         app.bots = vec![bot("developer", BotStatus::Running)];
-        let t = Theme::plain();
-        let rows = |app: &App, motion| block(app, &t, "developer", motion).map(|r| text(&r));
-        let center = look(&app.bots, "developer").unwrap().center;
-        let still = rows(&app, Motion::Still);
-        assert_eq!(
-            still,
-            ["╭───╮".to_string(), format!("│ {center} │"), "╰───╯".into()],
-            "a tile of straight lines, the spark in its middle"
-        );
-        let first = rows(&app, Motion::Writing);
+        let t = Theme::color();
+        let look = look(&app.bots, "developer").unwrap();
+        let still = mark(&app, &t, "developer");
+        assert_eq!(still.content, look.center.to_string(), "its own spark");
+        assert_eq!(still.style.fg, t.bots[look.hue].fg, "in its hue");
+        let first = mark_writing(&app, &t, "developer");
         app.frame = 2;
-        let later = rows(&app, Motion::Writing);
-        assert_ne!(first, later, "it moves");
-        assert_eq!(first[0], still[0], "only the spark moves, not the tile");
+        let later = mark_writing(&app, &t, "developer");
+        assert_ne!(first.content, later.content, "it moves");
+        assert_eq!(later.style.fg, t.bots[look.hue].fg, "in its hue still");
         assert_eq!(
-            rows(&app, Motion::Still),
+            mark(&app, &t, "developer"),
             still,
             "a stored message's doesn't"
         );
         assert_eq!(text(&line(&app, &t, "ghost")), " · ");
-        let gone = block(&app, &t, "ghost", Motion::Still).map(|r| text(&r));
-        assert_eq!(gone[1], "│ · │");
+        let gone = mark(&app, &t, "ghost");
+        assert_eq!((gone.content.as_ref(), gone.style), ("·", t.muted));
     }
 }

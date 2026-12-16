@@ -94,7 +94,12 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run(cli)) {
+    let done = runtime.block_on(run(cli));
+    // Everything the command needed is done; what may still sit on a
+    // blocking thread (a `!` completion listing a folder on a share that
+    // no longer answers) isn't waited for.
+    runtime.shutdown_background();
+    match done {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("forge: {e:#}");

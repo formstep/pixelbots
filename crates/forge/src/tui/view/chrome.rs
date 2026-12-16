@@ -148,9 +148,14 @@ fn place(app: &App) -> String {
     }
 }
 
-/// The rule above the footer, and the footer: keys on the left, losing
-/// their last items first, and on the right, always, how Forge's
-/// background service is doing: in full where everything fits, else short.
+/// Blank columns kept between the footer's keys and its state.
+const BETWEEN: usize = 3;
+
+/// The rule above the footer, and the footer: keys on the left and, on the
+/// right, always, how Forge's background service is doing: in full where
+/// every key fits beside it, shorter while the keys said nowhere else do,
+/// and in a word before those go. How to send and how to move stay on a
+/// narrow terminal.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, line: Rect) {
     hrule(frame, t, rule);
     let hints = hints(app);
@@ -158,12 +163,20 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     let all = hints_width(&hints.iter().collect::<Vec<_>>());
     let room_beside = |state: &[Span<'_>]| {
         let state: usize = state.iter().map(Span::width).sum();
-        width.saturating_sub(state + 2 * MARGIN + 2)
+        width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
-    let mut state = service(app, t, Words::Full);
-    if room_beside(&state) < all {
-        state = service(app, t, Words::Short);
-    }
+    // The keys the composer's own line names can go before the state
+    // shrinks to a word; the rest can't.
+    let unsaid: Vec<&Hint> = hints
+        .iter()
+        .filter(|(key, _)| !SAID_BY_COMPOSER.contains(&key.as_ref()))
+        .collect();
+    let needed = [(Words::Full, all), (Words::Short, hints_width(&unsaid))];
+    let state = needed
+        .into_iter()
+        .map(|(words, keys)| (service(app, t, words), keys))
+        .find(|(state, keys)| room_beside(state) >= *keys)
+        .map_or_else(|| service(app, t, Words::Least), |(state, _)| state);
     let state_width: usize = state.iter().map(Span::width).sum();
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
     spans.extend(fit_hints(&hints, room_beside(&state), t));
@@ -177,33 +190,47 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
 /// How much the footer's state says.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Words {
+    /// `● Forge's background service is running · 1 bot working · …`
     Full,
+    /// `● Forge is on · 1 bot working`
     Short,
+    /// `● on`: a glyph and a word, where the keys need the room.
+    Least,
 }
 
 /// Forge's background service (`forged`) in plain words: whether it's
 /// running, how many bots are at work, and what waits on you.
 fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
-    let full = words == Words::Full;
     let one = |text: &str, style| vec![Span::styled(text.to_string(), style)];
+    let by = |full: &str, short: &str, least: &str, style| {
+        one(
+            match words {
+                Words::Full => full,
+                Words::Short => short,
+                Words::Least => least,
+            },
+            style,
+        )
+    };
     match &app.connection {
         Connection::Connected { .. } => {
-            let name = if full {
-                "● Forge's background service is running"
-            } else {
-                "● Forge is on"
-            };
+            let mut spans = by(
+                "● Forge's background service is running",
+                "● Forge is on",
+                "● on",
+                t.good,
+            );
+            if words == Words::Least {
+                return spans;
+            }
             let work = match app.running() {
                 0 => "no bot working".to_string(),
                 1 => "1 bot working".to_string(),
                 n => format!("{n} bots working"),
             };
-            let mut spans = vec![
-                Span::styled(name, t.good),
-                Span::styled(format!(" · {work}"), t.muted),
-            ];
+            spans.push(Span::styled(format!(" · {work}"), t.muted));
             // The header counts them too; here only where there's room.
-            if full && app.waiting() > 0 {
+            if words == Words::Full && app.waiting() > 0 {
                 spans.push(Span::styled(" · ", t.muted));
                 spans.push(Span::styled(
                     format!("◆ {} waiting on you", app.waiting()),
@@ -212,13 +239,18 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
             }
             spans
         }
-        Connection::Connecting if full => one("○ starting Forge's background service…", t.muted),
-        Connection::Connecting => one("○ starting Forge…", t.muted),
-        Connection::Lost if full => one(
+        Connection::Connecting => by(
+            "○ starting Forge's background service…",
+            "○ starting Forge…",
+            "○ starting…",
+            t.muted,
+        ),
+        Connection::Lost => by(
             "× Forge's background service isn't running · starting it again…",
+            "× Forge is off · starting it…",
+            "× off",
             t.bad,
         ),
-        Connection::Lost => one("× Forge is off · starting it…", t.bad),
         Connection::NoFactory => one("○ no factory yet", t.muted),
         Connection::Refused(_) => one("× no factory open", t.bad),
     }

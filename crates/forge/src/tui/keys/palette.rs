@@ -1,83 +1,95 @@
-//! The command palette (spec §6.4, mockup `Palette`): while what you type
-//! in a chat starts with `/`, the commands it could be show above the
-//! composer, narrowed as you type. ↑/↓ pick one, tab fills it in, Enter
-//! runs it, esc closes the palette.
+//! The keys of the completion list (spec §6.4, §17.3, mockup `Palette`):
+//! while what you type in a chat can be completed, the list shows above
+//! the composer, narrowed as you type. ↑/↓ pick an item and tab fills it
+//! in. Enter runs a `/` command, accepts an `@`, and runs a `!` line as
+//! typed unless you picked something; esc closes the list. What the list
+//! holds is `completion`'s.
 
-use crate::tui::app::{App, Composer, Effect, Focus, Screen};
+use crate::tui::app::{App, Composer, Effect};
 use crate::tui::commands::{self, Command};
+use crate::tui::completion::{Completion, Item, What};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-/// What the palette shows.
-#[derive(Debug, Clone)]
-pub struct Palette {
-    /// The word typed after `/`.
-    pub word: String,
-    /// The commands it starts, in the palette's order.
-    pub shown: Vec<&'static Command>,
-    /// The one Enter runs, an index into `shown`: the one you picked while
-    /// it shows, else the first.
-    pub selected: usize,
-}
-
 impl App {
-    /// The palette, while a chat's composer holds a `/` command you're
-    /// writing.
-    pub fn palette(&self) -> Option<Palette> {
-        let typed = self.command_typed()?;
-        let word = typed.split_whitespace().next().unwrap_or_default();
-        let shown = commands::matching(word);
-        let selected = shown
-            .iter()
-            .position(|c| Some(c.name) == self.picked)
-            .unwrap_or(0);
-        Some(Palette {
-            word: word.to_string(),
-            shown,
-            selected,
-        })
-    }
-
-    /// What follows `/` in the composer, while you write a command there.
-    fn command_typed(&self) -> Option<&str> {
-        if self.screen != Screen::Chat || self.focus != Focus::Typing {
-            return None;
-        }
-        match &self.composer {
-            Composer::Draft(text) => text.trim_start().strip_prefix('/'),
-            Composer::Confirm { .. } | Composer::AskEdit { .. } => None,
-        }
-    }
-
-    /// A key while the palette shows; `None` for a key it leaves to the
-    /// composer (letters, backspace).
+    /// A key while the list shows; `None` for a key it leaves to the
+    /// composer (letters, backspace, an Enter that sends).
     pub(super) fn palette_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
-        let palette = self.palette()?;
-        let pick = |at: usize| palette.shown.get(at).map(|c| c.name);
+        let list = self.completion()?;
+        let pick = |at: usize| list.items.get(at).map(|item| item.insert.clone());
         match key.code {
-            KeyCode::Up => self.picked = pick(palette.selected.saturating_sub(1)),
-            KeyCode::Down => self.picked = pick(palette.selected + 1).or(self.picked),
-            KeyCode::Tab => self.fill_in(&palette),
-            KeyCode::Esc => self.composer.clear(),
-            KeyCode::Enter => return Some(self.run_selected(&palette)),
+            KeyCode::Up => self.completing.picked = pick(list.selected.saturating_sub(1)),
+            KeyCode::Down => {
+                self.completing.picked = pick(list.selected + 1).or(pick(list.selected));
+            }
+            KeyCode::Tab => self.fill_in(&list),
+            KeyCode::Esc => self.close(list.what),
+            KeyCode::Enter => return self.enter(&list),
             _ => return None,
         }
         Some(Vec::new())
     }
 
-    /// Put the selected command's name in the composer, keeping what you
-    /// typed after it.
-    fn fill_in(&mut self, palette: &Palette) {
-        let Some(command) = palette.shown.get(palette.selected) else {
-            return;
-        };
-        let rest = self.typed_args().to_string();
-        self.composer = Composer::Draft(format!("/{} {rest}", command.name));
+    /// Esc: a command you started is dropped; a list over a message or a
+    /// `!` line closes and what you wrote stays.
+    fn close(&mut self, what: What) {
+        match what {
+            What::Commands | What::Arguments => self.composer.clear(),
+            What::Mentions | What::References | What::Shell => {
+                self.completing.closed = Some(self.composer.text().to_string());
+            }
+        }
     }
 
-    /// Enter: run the selected command with what you typed after it; one
-    /// that needs arguments you haven't typed is filled in instead.
-    fn run_selected(&mut self, palette: &Palette) -> Vec<Effect> {
-        let Some(command) = palette.shown.get(palette.selected) else {
+    /// Enter while the list shows; `None` when it sends or runs what you
+    /// typed as it is.
+    fn enter(&mut self, list: &Completion) -> Option<Vec<Effect>> {
+        let picked = self.completing.picked.is_some();
+        list.selected()?;
+        match list.what {
+            What::Commands => return Some(self.run_selected(list)),
+            // A word you chose goes in; else what you typed runs. A word
+            // the command can't run without isn't guessed: it waits.
+            What::Arguments | What::Shell if picked => self.fill_in(list),
+            What::Arguments if list.word.is_empty() && self.needs_a_word() => {}
+            What::Arguments | What::Shell => return None,
+            // A name written out in full is sent, not completed again,
+            // even when a longer name starts with it.
+            What::Mentions | What::References
+                if !picked && list.items.iter().any(|i| i.label == list.word) =>
+            {
+                return None;
+            }
+            What::Mentions | What::References => self.fill_in(list),
+        }
+        Some(Vec::new())
+    }
+
+    /// Put the selected item in the composer. A command's name keeps what
+    /// you typed after it.
+    fn fill_in(&mut self, list: &Completion) {
+        let Some(item) = list.selected() else {
+            return;
+        };
+        let text = match list.what {
+            What::Commands => format!("/{} {}", item.insert, self.typed_args()),
+            What::Arguments | What::Mentions | What::References | What::Shell => self.with(item),
+        };
+        self.composer = Composer::Draft(text);
+        self.completing.picked = None;
+    }
+
+    /// The composer's text with `item` in place of the word it completes.
+    fn with(&self, item: &Item) -> String {
+        let text = self.composer.text();
+        let kept = text.get(..item.from).unwrap_or(text);
+        format!("{kept}{}", item.insert)
+    }
+
+    /// Enter on a command's name: run the selected command with what you
+    /// typed after it; one that needs arguments you haven't typed is
+    /// filled in instead.
+    fn run_selected(&mut self, list: &Completion) -> Vec<Effect> {
+        let Some(command) = selected_command(list) else {
             let typed = self.composer.take();
             let typed = typed.trim_start().trim_start_matches('/').to_string();
             return commands::run(self, &typed);
@@ -88,7 +100,7 @@ impl App {
             .map(String::from)
             .collect();
         if command.needs_args() && args.is_empty() {
-            self.fill_in(palette);
+            self.fill_in(list);
             return Vec::new();
         }
         self.composer.take();
@@ -96,13 +108,28 @@ impl App {
         command.run(self, &args)
     }
 
+    /// Whether the command being written can't run with the words typed
+    /// so far: it needs arguments and has none.
+    fn needs_a_word(&self) -> bool {
+        let typed = self.composer.text().trim_start();
+        let name = typed.trim_start_matches('/').split_whitespace().next();
+        let command = name.and_then(commands::named);
+        command.is_some_and(Command::needs_args) && self.typed_args().is_empty()
+    }
+
     /// What you typed after the command's word.
     fn typed_args(&self) -> &str {
-        let typed = self.command_typed().unwrap_or_default().trim_start();
+        let typed = self.composer.text().trim_start();
+        let typed = typed.strip_prefix('/').unwrap_or(typed).trim_start();
         typed
             .split_once(char::is_whitespace)
             .map_or("", |(_, rest)| rest.trim_start())
     }
+}
+
+/// The command the list has selected, while it lists commands.
+fn selected_command(list: &Completion) -> Option<&'static Command> {
+    commands::named(&list.selected()?.insert)
 }
 
 #[cfg(test)]
@@ -111,16 +138,22 @@ mod tests {
     use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
 
-    fn names(app: &App) -> Vec<&'static str> {
-        app.palette()
-            .map(|p| p.shown.iter().map(|c| c.name).collect())
+    fn names(app: &App) -> Vec<String> {
+        let list = app.completion();
+        list.map(|l| l.items.into_iter().map(|i| i.insert).collect())
             .unwrap_or_default()
+    }
+
+    /// What tab would fill in.
+    fn selected(app: &App) -> String {
+        let list = app.completion().expect("the list shows");
+        list.selected().expect("an item").insert.clone()
     }
 
     #[test]
     fn slash_opens_the_palette_and_typing_narrows_it() {
         let mut app = with_bots();
-        assert!(app.palette().is_none());
+        assert!(app.completion().is_none());
         type_text(&mut app, "/");
         assert_eq!(names(&app).len(), crate::tui::commands::COMMANDS.len());
         type_text(&mut app, "res");
@@ -129,15 +162,15 @@ mod tests {
         press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
-        assert!(app.palette().is_none(), "gone with the slash");
+        assert!(app.completion().is_none(), "gone with the slash");
 
         app.focus = Focus::Navigating;
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(app.focus, Focus::Typing);
-        assert!(app.palette().is_some(), "from browsing too");
+        assert!(app.completion().is_some(), "from browsing too");
         press(&mut app, KeyCode::Esc);
         assert!(
-            app.palette().is_none() && app.composer.is_empty(),
+            app.completion().is_none() && app.composer.is_empty(),
             "esc closes"
         );
         assert_eq!(app.focus, Focus::Typing, "and you keep typing");
@@ -150,8 +183,7 @@ mod tests {
         for key in [KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Up] {
             press(&mut app, key);
         }
-        let picked = app.palette().unwrap();
-        assert_eq!(picked.shown[picked.selected].name, "asks");
+        assert_eq!(selected(&app), "asks");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::LoadAsks)]
@@ -170,16 +202,12 @@ mod tests {
         for _ in 0..crate::tui::commands::COMMANDS.len() {
             press(&mut app, KeyCode::Down);
         }
-        let last = app.palette().unwrap();
-        assert_eq!(
-            last.shown[last.selected].name, "quit",
-            "down stops at the end"
-        );
+        assert_eq!(selected(&app), "quit", "down stops at the end");
         ctrl(&mut app, 'u');
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(
-            app.palette().unwrap().selected,
+            app.completion().unwrap().selected,
             0,
             "opened again at the top"
         );
@@ -196,9 +224,9 @@ mod tests {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");
-        let narrowed = app.palette().unwrap();
         assert_eq!(
-            narrowed.shown[narrowed.selected].name, "resume",
+            selected(&app),
+            "resume",
             "a pick still shown stays picked as you type"
         );
     }
@@ -251,7 +279,7 @@ mod tests {
             effects.extend(app.update(posted(seq, &said)));
         }
         assert!(effects.is_empty(), "{effects:?}");
-        assert!(app.palette().is_none() && app.composer.is_empty());
+        assert!(app.completion().is_none() && app.composer.is_empty());
         assert_eq!(
             app.entries().last().unwrap().text,
             "/new-channel heist developer"
@@ -265,7 +293,7 @@ mod tests {
             id: 4,
             text: "/quit".into(),
         };
-        assert!(app.palette().is_none());
+        assert!(app.completion().is_none());
         assert!(
             !press(&mut app, KeyCode::Enter).contains(&Effect::Quit),
             "the edit is kept, nothing quits"

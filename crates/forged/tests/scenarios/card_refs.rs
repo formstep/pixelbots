@@ -102,6 +102,29 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
     }
 }
 
+/// The TUI draws as a link exactly the cards forged gives a bot: its copy
+/// of the rule (it depends on forge-proto only) says what forge-core's
+/// does, on every case either refuses.
+#[test]
+fn the_tui_links_the_cards_forged_reads() {
+    let texts = [
+        "#62 then (#7), #61. and #62 again",
+        "page#62 #62abc #62-x #62_x #62# ##62 &#62; # 62 #all # #",
+        "#0 #1234567890123 #123456789012",
+        "run #5 Runs  #6 (run\n#7) overrun #8 run: #9 rerun #10 run#11",
+        "é #62, ünï #63\t#64\n#65!",
+        "#1 #2 #3 #4 #5 #6 #7",
+        "x.#62 \"#63\" [#64] (#65)",
+    ];
+    for text in texts {
+        let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(text)
+            .into_iter()
+            .map(|(at, n)| (at, u64::try_from(n).expect("positive")))
+            .collect();
+        assert_eq!(forge::cards::card_spans(text), core, "{text:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
     let d = Daemon::start([FakeTurn::text("On it."), FakeTurn::text("Read it.")]).await;

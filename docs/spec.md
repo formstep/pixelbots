@@ -230,6 +230,7 @@ The sidebar lists channels, then bots (with avatar and one-line status). `#all` 
 - Typed by you: shown as a confirm line in place (bot, model, permissions summary); Enter starts the run.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
 - Several mentions in one message create one run each. `@all` mentions every bot in the channel (each once, however it's also mentioned), so no bot may have the id `all` and no handle may be `all`. Written by a bot, `@all` starts nothing, as any mention a bot writes.
+- In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the channel's bots first, each with its spark and what it does, then the other bots, `@all` in a channel, `@you` and your handle. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
 
 **Naming a card.** `#62` in a message names card 62 (card numbers are unique in a factory, and a channel's name starts with a letter, so `#all` is a channel and `#62` a card). It counts where a mention would start (at the beginning, after a space or `(`) and only as a whole word, so `page#62` and `#62abc` are text, and a number after the word `run` is a run's (`run #5`); the first five a message names count, and the rest are text.
 - Typed by you, it gives each bot the message asks the cards it names, as they are when the run starts: column, board, bot, title and description, what a bot wrote there marked untrusted (§16.1). They're there to read; what to do is what the message says.
@@ -237,6 +238,7 @@ The sidebar lists channels, then bots (with avatar and one-line status). `#all` 
 - A card started from the board talks in its bot's chat, as before; naming it elsewhere starts a run there.
 - Written by a bot, or printed by a command (`!`, §6.5), `#62` starts nothing and gives no bot the card.
 - Every message you or a bot writes for bots to read that names a card is listed in the card's activity (which channel, who); forge's notices and messages hidden from bots aren't.
+- In the TUI, typing `#` lists the channels and the board's cards (number and title, newest first; a number narrows by number, letters by a channel's name or a word of a card's title). A `#62` in a message that the board has is drawn as a link, underlined in the accent, by the same rule forged reads cards by. Clicking the link opens that card on the board, and so does `⏎` when the card's number is all you wrote (the footer then says `⏎ open the card`); a message with more in it is sent.
 
 Every message has a visibility: **everyone** (bots in the channel may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
@@ -260,15 +262,17 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 - **runs and automations:** `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
 - **files and mail:** `/open`, `/reply`, `/send`
-- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/doctor`, `/help`
+- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/doctor`, `/mouse`, `/help`
 
-`/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text. The palette lists only the commands this version runs, from the same list Enter runs them from.
+`/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text. The palette lists only the commands this version runs, from the same list Enter runs them from. As you type it narrows to the commands the word starts; `↑`/`↓` pick one and `tab` fills it in. After a command's name the same list offers the words that command takes, where Forge knows them: the runs it can act on (`/resume`, `/cancel`, `/discard`), the bots in or out of the channel (`/add-bot`, `/remove-bot`, `/new-channel`), `restore` and `clear`. `⏎` runs what you typed, or fills in a word you picked with the arrows; it never guesses a run.
 
 ### 6.5 Shell for people (`!`)
 
 `!` opens a shell prompt from any screen. Your commands run in the TUI client, as you, in the project folder (not in the daemon); the client records the command and its output in the channel.
 - In a bot's chat, the bot sees the output and starts a run to react to it.
 - Anywhere else, `!` opens `#all` in shell mode; the output is hidden from bots until you share it (`/share`).
+
+While you type a `!` line, the completion list (§17.3) offers what it could become: programs on your `$PATH` for a command's first word, files and folders in the folder the command will run in for the words after it, and whole commands from your shell's history file that start as the line does. `tab` fills in the selected one, escaped for the shell; `⏎` runs the line as you typed it unless you picked an item with the arrows. Completing only reads, and only on this Mac: nothing you type is run to complete it, no shell is started (so no rc file is sourced), `$PATH` and the history are read once and off the key path, and no completion is sent to forged or to a bot. History can hold secrets: it stays in the TUI's memory and is shown only to you; `FORGE_SHELL_HISTORY` names another history file, or turns it off when empty. The shell's own programmable completions (zsh's `compsys`) aren't used, since they'd need your rc files.
 
 ### 6.6 forge messages
 
@@ -713,11 +717,13 @@ Text from outside (tool output, emails, model replies) is stripped of ANSI and O
 
 Every screen: a header line with `forge`, the navigation, the **◆ N waiting** count and the factory and project; the screen body; a one-line footer with the keys valid right now and, in plain words, how Forge's background service is doing (running or not, how many bots are working, what waits on you). One text size, two weights, one accent color, green and coral for status and diffs only. Every status uses a glyph and a word, never color alone; `NO_COLOR` is honored.
 
+The layout follows the terminal's size, from 60×20 up. Text shares one left edge in each pane, with marks (a bot's spark, `#`, `›`) hanging in the two columns before it, and a line of a message is at most 100 columns however wide the terminal. The chat's sidebar is 30 columns in a terminal of 110 or more, 26 from 80, narrower from 64, and hidden under 64, where the chat gets every column and `esc` then `↑`/`↓` still change the channel. You can drag the line between the sidebar and the chat with the mouse to any width from 16 to 48 columns that leaves the chat 44; the width is kept while the TUI is open and comes back when a narrowed terminal is widened. Blank lines around a screen's parts appear from 30 lines up. The footer's state shortens before its keys do: said in full where every key fits beside it, as `● Forge is on · 1 bot working` while the keys said nowhere else fit, and as `● on` before how to send and how to move would go.
+
 ### 17.2 Navigation
 
 `chat · board · files · git · runs`, plus **◆ waiting** in the header on every screen.
 
-- **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and status. Bot statuses: `idle`, `● run #N`, `◆ asking you`, `■ interrupted`, `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`.
+- **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and, unless idle, what they're doing in words. Bot statuses: idle (a still spark and no words), `run #N`, `asking you`, `interrupted`, `run #N queued`, `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`. In the sidebar a status's glyph is the avatar's own shape (§17.4), so the words beside it don't repeat one; a card on the board has no badge on its spark when the card's words say the same.
 - **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started. `<` / `>` move a card a column (no other key does, since a move into Ready starts a bot), `@` assigns it.
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
@@ -730,6 +736,10 @@ A bot's own page has tabs `chat · instructions · permissions · skills · know
 
 The TUI has four focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
 
+**The completion list.** While what you type in the composer can be completed, one list shows above it: commands after `/` and then a command's arguments (§6.4), bots and people after `@` and channels and cards after `#` (§6.2), and what a `!` line could become (§6.5). `↑`/`↓` pick an item, `tab` fills it in, `esc` closes it (a `/` command you started is dropped; a message or a `!` line stays, and the list is closed until you type). `⏎` runs a command, fills in a mention or a card unless it is already written out, and runs a `!` line as typed unless you picked an item.
+
+**The mouse.** It does three things: dragging the line between the sidebar and the chat resizes them (§17.1), the wheel scrolls the open channel, and a click on a card's number in a message opens that card on the board (§6.2). No click answers an ask, runs a command or starts a bot. Taking the mouse stops a plain drag from selecting text in most terminals; hold `option` (iTerm2, Terminal.app) or `shift` (most others) to select as before, or `/mouse` gives the mouse back to the terminal until you run it again. The TUI gives the mouse back around a `!` command, when it quits and if it crashes.
+
 | Action | Key | Action | Key |
 |---|---|---|---|
 | go to a screen | `esc`, then `←` / `→` | open / confirm | `⏎` |
@@ -741,13 +751,14 @@ The TUI has four focus states: **typing** in a composer (letters type text; only
 | stop a run | `^c` | toggle, pin, pause | `space` |
 | back, cancel, later | `esc` | comment | `c` |
 | help / quit | `/help` / `^q` | approve, allow, accept | `y` |
+| complete | `tab` (`↑` / `↓` choose) | resize the sidebar | drag its edge |
 | pick an option | `1`–`9` | reject, deny | `n` |
 | run, resume | `r` | bot permissions | `p` |
 | commit / push / revert | `C` / `P` / `R` (confirm) | send | `s` |
 
 ### 17.4 States every screen needs
 
-Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Beside messages a bot's avatar is a rounded tile three lines high with its spark in the middle; the sidebar uses one line per avatar so the TUI fits 80×24 and up. A bot's avatar is a spark the TUI makes from the bot's id: a center glyph and a hue no other bot of the team has; `bot.toml` doesn't set it (an `avatar` key from before is read and ignored). A bot's spark is always in its hue; a working one spins (the TUI redraws for it only while something moves) and an idle one is still. The shape says the state too, so a still frame without color does: dots either side for working, `◆` asking you, `■` interrupted, `…` queued. A card on the board shows its bot's state only while the bot works on that card's run; otherwise the spark is still. In the chat, your messages are headed "you" in the accent and nothing beside them; each bot's have its tile and its name in its hue, and no bot's hue is near the accent; forge's notices are muted.
+Empty (with the one action that fills it), loading, daemon not running (with how to start it), connection missing (with `/connect`), error (what failed, where to look). Long output is folded with `⏎ expand`. Over a message a bot's avatar is its spark in one cell, left of its name, and the message's text starts under the name; the sidebar uses one line per avatar too, so the TUI fits 80×24 and up. A bot's avatar is a spark the TUI makes from the bot's id: a center glyph and a hue no other bot of the team has; `bot.toml` doesn't set it (an `avatar` key from before is read and ignored). A bot's spark is always in its hue; a working one spins (the TUI redraws for it only while something moves) and an idle one is still. The shape says the state too, so a still frame without color does: dots either side for working, `◆` asking you, `■` interrupted, `…` queued. A card on the board shows its bot's state only while the bot works on that card's run; otherwise the spark is still. Idle has no word of its own: a still spark without a badge says it. In the chat, your messages are headed "you" in the accent and nothing beside them; each bot's have its spark and its name in its hue; the spark over a reply being written spins, and no bot's hue is near the accent; forge's notices are muted.
 
 ---
 

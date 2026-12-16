@@ -291,7 +291,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
     let mut room = room;
     let name = match &card.assignee {
         Some(Actor::Bot(id)) => {
-            spans.extend(avatar(app, t, id, on_this_card(app, card, id)));
+            spans.extend(avatar(app, t, id, card));
             room = room.saturating_sub(AVATAR);
             clean(id)
         }
@@ -315,15 +315,23 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
 /// A bot's avatar and the space after it, in columns.
 const AVATAR: usize = 4;
 
-/// A bot's one-line avatar as the sidebar draws it, and a space; still and
-/// grey unless the bot is at work on this card (`live`), so a done card
-/// doesn't twinkle for its bot's work on another one.
-fn avatar(app: &App, t: &Theme, id: &str, live: bool) -> Vec<Span<'static>> {
-    let mut spans = if live {
-        super::avatar::line(app, t, id)
-    } else {
-        super::avatar::line_as(app, t, id, BotStatus::Idle)
-    };
+/// A bot's one-line avatar and a space. It shows what the bot is doing
+/// only while the bot is on this card's run, so a done card doesn't
+/// twinkle for its bot's work on another one; and it has no badge when
+/// the card's own words beside it say the same with the same glyph.
+fn avatar(app: &App, t: &Theme, id: &str, card: &CardInfo) -> Vec<Span<'static>> {
+    let bot = app.bots.iter().find(|b| b.id == id);
+    let doing = bot
+        .filter(|_| on_this_card(app, card, id))
+        .map_or(BotStatus::Idle, |b| b.status);
+    let said_beside = matches!(
+        (doing, card.run.as_ref().map(|r| r.status)),
+        (BotStatus::Waiting, Some(RunStatus::Waiting))
+            | (BotStatus::Interrupted, Some(RunStatus::Interrupted))
+            | (BotStatus::Queued, Some(RunStatus::Queued))
+    );
+    let status = if said_beside { BotStatus::Idle } else { doing };
+    let mut spans = super::avatar::line_as(app, t, id, status);
     spans.push(Span::raw(" "));
     spans
 }
@@ -541,7 +549,10 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
             Span::styled(key, t.strong),
         ];
         match choice {
-            Choice::Bot(id) => spans.extend(avatar(app, t, id, true)),
+            Choice::Bot(id) => {
+                spans.extend(super::avatar::line(app, t, id));
+                spans.push(Span::raw(" "));
+            }
             Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(AVATAR))),
         }
         spans.push(Span::styled(clean(choice.name()), t.text));
@@ -626,7 +637,22 @@ pub(super) mod tests {
             }
         }
         let shown = screen(&app, 164, 40);
-        assert!(shown.contains(" ✢◆ developer · "), "{shown}");
+        assert!(shown.contains(" ✢◆ developer · ● run #152"), "{shown}");
+        // Once the card's own words say it asks, the spark has no badge.
+        let mut asking = cards();
+        for card in &mut asking.cards {
+            if let Some(run) = &mut card.run {
+                run.status = RunStatus::Waiting;
+            }
+        }
+        app.update(Msg::Board(BoardMsg::Loaded(asking)));
+        let shown = screen(&app, 164, 40);
+        assert!(
+            shown.contains(" ✢  ◆ run #152 asks you"),
+            "one ◆, not two: {shown}"
+        );
+        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        let shown = screen(&app, 164, 40);
         assert!(shown.contains(" ✢  developer · waits for #61"), "{shown}");
         assert!(shown.contains("nothing in review"));
         assert!(

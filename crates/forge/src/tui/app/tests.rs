@@ -112,7 +112,10 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory("all".into())),
             Effect::Request(Request::LoadProject),
-            Effect::Request(Request::LoadActivity)
+            Effect::Request(Request::LoadMe),
+            Effect::Request(Request::LoadShellFolder),
+            Effect::Request(Request::LoadActivity),
+            Effect::Request(Request::Board(BoardCall::Load))
         ]
     );
 }

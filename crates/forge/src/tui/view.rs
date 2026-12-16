@@ -18,11 +18,32 @@ mod text;
 use super::app::{App, Screen};
 use super::theme::Theme;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 
 /// The height from which a screen's parts get blank lines around them, as
 /// on the design canvas; a shorter terminal gets every line for content.
 const ROOMY: u16 = 30;
+
+/// The card named by the link drawn at `column`, `row` of the chat
+/// screen, if one is there.
+pub fn card_at(app: &App, column: u16, row: u16) -> Option<u64> {
+    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
+    let [_, _, body, _, _] = parts(all);
+    chat::card_at(app, body, column, row)
+}
+
+/// The header and its rule, the screen's body, the footer's rule and the
+/// footer.
+fn parts(area: Rect) -> [Rect; 5] {
+    Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_in(frame, app, &Theme::from_env());
@@ -32,14 +53,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     // The TUI's own background, whatever the terminal's theme is.
     let area = frame.area();
     frame.buffer_mut().set_style(area, t.canvas);
-    let [header, under, body, over, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
     chrome::footer(frame, app, t, over, footer);
     match app.screen {
@@ -244,8 +258,9 @@ mod tests {
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
         );
-        assert!(text.contains("      ● run #3"), "{text}");
+        assert!(text.contains("      run #3"), "{text}");
         assert!(text.contains("   ❋  qa"), "idle, without: {text}");
+        assert!(!text.contains("idle"), "a still spark says idle: {text}");
         assert!(text.contains("fix the build"));
         assert!(text.contains("developer  ● writing · run #1"), "{text}");
         assert!(text.contains("On it, looking at▍"));
@@ -308,11 +323,25 @@ mod tests {
         let mut app = app();
         app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
         let text = screen(&app, 60, 20);
-        assert!(!text.contains("channels"), "{text}");
+        assert!(
+            !text.contains('┬') && !text.contains("\n  channels"),
+            "{text}"
+        );
         assert!(text.contains("# all"), "{text}");
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .starts_with("  ⏎ send   esc screens, channels"),
+            "how to send and to move stay: {text}"
+        );
+        assert!(
+            text.trim_end().ends_with("● on"),
+            "the state in a word: {text}"
+        );
         assert!(text.contains("developer"), "{text}");
         assert!(text.contains("Done."), "{text}");
-        assert!(!text.contains("╭───╮"), "no room for avatars: {text}");
+        assert!(text.contains("✢ developer"), "its spark stays: {text}");
     }
 
     #[test]
@@ -323,9 +352,10 @@ mod tests {
             .collect();
         app.update(Msg::Bots(many));
         let text = screen(&app, 120, 24);
-        assert!(text.contains("   ✹◆ bot-8 ◆ asking you"), "{text}");
+        assert!(text.contains("   ✹◆ bot-8 asking you"), "{text}");
         let tall = screen(&app, 120, 40);
-        assert!(tall.contains("      ◆ asking you"), "{tall}");
+        assert!(tall.contains("   ✹◆ bot-8  "), "{tall}");
+        assert!(tall.contains("      asking you"), "{tall}");
     }
 
     #[test]
@@ -345,10 +375,10 @@ mod tests {
         let text = screen(&app, 120, 32);
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-        assert!(text.contains(" ╭───╮  developer"), "{text}");
-        assert!(text.contains(" │ ✢ │  I'll run the tests."), "{text}");
+        assert!(text.contains("│   ✢ developer "), "{text}");
+        assert!(text.contains("│     I'll run the tests."), "{text}");
         assert!(text.contains(" · run #1"), "{text}");
-        assert!(text.contains(" ╰───╯  run      cargo test"), "{text}");
+        assert!(text.contains("│     run      cargo test"), "{text}");
         assert!(
             at("run      cargo test") < at("Fixed.") && at("Fixed.") < at("read     src/lib.rs"),
             "each call is under the message before it:\n{text}"

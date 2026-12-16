@@ -16,11 +16,22 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let effects = self.handle(key);
-        // A pick lasts while the palette shows; opened again, it starts at
+        let mut effects = self.handle(key);
+        // A pick lasts while the list shows; opened again, it starts at
         // the top.
-        if self.palette().is_none() {
-            self.picked = None;
+        if self.completion().is_none() {
+            self.completing.picked = None;
+        }
+        // A list you closed stays closed only until what you wrote changes.
+        if self.completing.closed.as_deref() != Some(self.composer.text()) {
+            self.completing.closed = None;
+        }
+        // What a `!` line could become is worked out off the key path.
+        if let Some(line) = self.shell_line_to_complete() {
+            effects.push(Effect::Complete {
+                line,
+                folder: self.shell_folder.clone(),
+            });
         }
         effects
     }
@@ -156,6 +167,12 @@ impl App {
             self.composer.clear();
             return commands::run(self, command);
         }
+        // A card's number and nothing else: you're going to it, not
+        // telling the channel its number.
+        if let Some(card) = self.card_alone(&text) {
+            self.composer.clear();
+            return self.open_card(card);
+        }
         if self.composer_mode() == ComposerMode::Confirm || !text.contains('@') {
             return self.send();
         }
@@ -166,26 +183,27 @@ impl App {
         })]
     }
 
-    /// ^c: stop the selected run on the runs screen, else the newest live run here.
+    /// ^c: stop the run [`App::run_to_stop`] names.
     fn stop_run(&mut self) -> Vec<Effect> {
+        let run = self.run_to_stop();
+        run.map(|n| Effect::Request(Request::Cancel(n)))
+            .into_iter()
+            .collect()
+    }
+
+    /// The run ^c stops: the selected one on the runs screen, the selected
+    /// card's on the board, else the newest live run in the open channel.
+    pub(super) fn run_to_stop(&self) -> Option<u64> {
         let run = match self.screen {
             Screen::Runs => self.runs.get(self.run_cursor),
-            Screen::Board => {
-                let live = self.board.live_run();
-                return live
-                    .map(|n| Effect::Request(Request::Cancel(n)))
-                    .into_iter()
-                    .collect();
-            }
+            Screen::Board => return self.board.live_run(),
             Screen::Chat => self
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
             Screen::Files | Screen::Git => None,
         };
-        run.map(|r| Effect::Request(Request::Cancel(r.number)))
-            .into_iter()
-            .collect()
+        run.map(|r| r.number)
     }
 
     /// `/resume` without a run: resume the newest interrupted run in this channel.
@@ -575,7 +593,7 @@ pub(crate) mod tests {
         crate::tui::keys::asks::tests::settle(&mut app);
         assert!(app.live_card().is_some());
         press(&mut app, KeyCode::Char('/'));
-        assert!(app.palette().is_some(), "/ is never an answer");
+        assert!(app.completion().is_some(), "/ is never an answer");
         assert!(app.answering.is_empty() && app.later.is_empty());
     }
 

@@ -1,20 +1,28 @@
-//! The command palette (spec §6.4, mockup `Palette`): a panel over the
-//! bottom of the chat, above the composer, with the commands what you
-//! typed could be, in their groups, the picked one lit.
+//! The completion list (spec §6.4, §17.3, mockup `Palette`): a panel over
+//! the bottom of the chat, above the composer, with what you're typing
+//! could become, the picked one lit. Commands show in their groups under
+//! what you typed; a command's arguments, the bots an `@` could ask and
+//! what a `!` could run are a plain list, a line each.
 
 use super::Theme;
+use super::avatar;
 use super::rows::{Row, paint};
 use super::text::{cell, tail_cut};
-use crate::tui::commands::{Command, Group};
-use crate::tui::keys::palette::Palette;
+use crate::tui::app::App;
+use crate::tui::commands::{self, Command, Group};
+use crate::tui::completion::{Completion, Item, Kind, What};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 use ratatui::widgets::Clear;
 use unicode_width::UnicodeWidthStr;
 
-/// Blank columns inside the panel, left and right.
-const PAD: u16 = 2;
+/// Blank columns inside the panel, left and right: its text starts on
+/// the edge the messages' text is on, a mark hanging before it as a
+/// bot's spark hangs before its name.
+const PAD: u16 = 4;
+/// The columns a mark and the space after it take.
+const MARK: u16 = 2;
 /// The column a command's words start in, after its name and arguments.
 const NAME: usize = 25;
 /// Columns between the two columns of groups.
@@ -22,10 +30,39 @@ const GAP: u16 = 4;
 /// The narrowest a column of groups gets before there's only one.
 const COLUMN: u16 = 51;
 
-/// Draw the palette at the bottom of `area`.
-pub(super) fn palette(frame: &mut Frame<'_>, p: &Palette, t: &Theme, area: Rect) {
-    let (rows, picked) = rows(p, t, area.width);
-    let rows = fitted(rows, picked, usize::from(area.height), t);
+/// The commands the list shows, as the palette groups them.
+struct Palette {
+    /// The word typed after `/`.
+    word: String,
+    shown: Vec<&'static Command>,
+    /// The one Enter runs, an index into `shown`.
+    selected: usize,
+}
+
+/// The most lines a plain list shows; the rest scroll.
+const LIST_LINES: usize = 8;
+
+/// Draw the list at the bottom of `area`.
+pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &Theme, area: Rect) {
+    let rows = match list.what {
+        What::Commands => {
+            let p = Palette {
+                word: list.word.clone(),
+                shown: list
+                    .items
+                    .iter()
+                    .filter_map(|item| commands::named(&item.insert))
+                    .collect(),
+                selected: list.selected,
+            };
+            let (rows, picked) = rows(&p, t, area.width);
+            fitted(rows, picked, usize::from(area.height), t)
+        }
+        What::Arguments | What::Mentions | What::References | What::Shell => {
+            let height = usize::from(area.height).min(LIST_LINES);
+            plain(app, list, t, area.width, height)
+        }
+    };
     let height = u16::try_from(rows.len())
         .unwrap_or(u16::MAX)
         .min(area.height);
@@ -37,6 +74,66 @@ pub(super) fn palette(frame: &mut Frame<'_>, p: &Palette, t: &Theme, area: Rect)
     frame.render_widget(Clear, panel);
     frame.buffer_mut().set_style(panel, t.panel);
     paint(frame, panel, &rows);
+}
+
+/// A plain list in at most `height` lines, scrolled so the picked item
+/// shows: each item's mark, its label and what it is. The last line says
+/// how many are below when they don't all fit.
+fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
+    let inner = usize::from(width.saturating_sub(PAD * 2));
+    let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
+    let widest = list.items.iter().map(|i| i.label.width()).max();
+    // Labels share a column, at most three fifths of the line.
+    let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
+    let from = (list.selected + 2)
+        .saturating_sub(height)
+        .min(list.items.len().saturating_sub(height));
+    // The line that says what's below takes the place of an item.
+    let hidden = list.items.len().saturating_sub(from + height);
+    let below = hidden + usize::from(hidden > 0);
+    let mut rows: Vec<Row> = list
+        .items
+        .iter()
+        .enumerate()
+        .skip(from)
+        .take(height)
+        .map(|(i, item)| {
+            let picked = i == list.selected;
+            let mut spans = Vec::new();
+            if marks {
+                spans.extend([mark(app, item, t), Span::raw(" ")]);
+            }
+            let room = inner.saturating_sub(label);
+            spans.extend([
+                Span::styled(cell(&item.label, label), t.text),
+                Span::styled(
+                    tail_cut(&item.about, room),
+                    if picked { t.text } else { t.muted },
+                ),
+            ]);
+            let indent = if marks { PAD - MARK } else { PAD };
+            let row = Row::new(indent, spans);
+            if picked {
+                row.fill(0, width, t.picked)
+            } else {
+                row
+            }
+        })
+        .collect();
+    if below > 0
+        && let Some(last) = rows.last_mut()
+    {
+        *last = Row::text(PAD, format!("↓ {below} more"), t.muted);
+    }
+    rows
+}
+
+/// What stands before an item's label: a bot's spark, or nothing.
+fn mark(app: &App, item: &Item, t: &Theme) -> Span<'static> {
+    match item.kind {
+        Kind::Bot => avatar::mark(app, t, item.label.trim_start_matches('@')),
+        _ => Span::raw(" "),
+    }
 }
 
 /// The lines above the commands: a blank, what you typed, a rule.
@@ -280,6 +377,71 @@ mod tests {
         type_text(&mut app, "z");
         let text = screen(&app, 164, 40);
         assert!(text.contains("no command starts with /newz"), "{text}");
+    }
+
+    #[test]
+    fn an_at_lists_bots_with_their_sparks_above_the_composer() {
+        let mut app = app();
+        type_text(&mut app, "ask @");
+        for (width, height) in [(60, 20), (80, 24), (164, 40)] {
+            let text = screen(&app, width, height);
+            let rows: Vec<&str> = text.lines().collect();
+            let at = |needle: &str| {
+                let found = rows.iter().position(|r| r.contains(needle));
+                found.unwrap_or_else(|| panic!("no {needle:?} at {width}x{height}:\n{text}"))
+            };
+            assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
+            assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
+            assert_eq!(at("@you"), at("every bot in this channel") + 1);
+            assert!(at("@you") < at("› ask @"), "over the composer: {text}");
+            assert!(text.contains("tab fill in"), "{text}");
+        }
+        let t = Theme::color();
+        let lit = buffer(&app, &t, 80, 24);
+        let text = screen(&app, 80, 24);
+        let row = |needle: &str| {
+            let y = text.lines().position(|l| l.contains(needle)).unwrap();
+            u16::try_from(y).unwrap()
+        };
+        assert_eq!(lit[(40, row("@developer"))].bg, t.picked.bg.unwrap());
+        assert_eq!(lit[(40, row("@qa"))].bg, t.panel.bg.unwrap());
+        crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+        let lit = buffer(&app, &t, 80, 24);
+        assert_eq!(lit[(40, row("@qa"))].bg, t.picked.bg.unwrap(), "↓ moves it");
+    }
+
+    #[test]
+    fn a_long_list_scrolls_to_the_picked_item_and_says_what_is_below() {
+        use crate::tui::completion::{Item, Kind};
+        let mut app = app();
+        type_text(&mut app, "!c");
+        let items = (0..20)
+            .map(|n| Item {
+                from: 0,
+                insert: format!("command-{n:02} "),
+                label: format!("command-{n:02}"),
+                about: "program".into(),
+                kind: Kind::Word,
+            })
+            .collect();
+        app.update(crate::tui::app::Msg::ShellCompleted {
+            line: "c".into(),
+            items,
+        });
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("command-00") && text.contains("command-06"));
+        assert!(!text.contains("command-07"), "eight lines at most: {text}");
+        assert!(text.contains("↓ 13 more"), "{text}");
+        assert!(text.contains("⏎ run   esc close"), "{text}");
+        for _ in 0..19 {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+        }
+        let text = screen(&app, 80, 24);
+        assert!(
+            text.contains("command-19") && !text.contains("more"),
+            "{text}"
+        );
+        assert!(!text.contains("command-11"), "{text}");
     }
 
     #[test]

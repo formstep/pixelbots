@@ -1,5 +1,7 @@
 //! The chat sidebar (spec §17.2, mockup `Main`): what waits on you,
-//! channels, then each bot with its spark on one line and its status.
+//! channels, then each bot with its spark and, unless it's idle, what
+//! it's doing in words. The spark's shape is the status's glyph, so the
+//! words don't repeat one.
 
 use super::Theme;
 use super::avatar;
@@ -21,9 +23,11 @@ const AVATAR: usize = 4;
 pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = area.width.saturating_sub(MARGIN * 2);
     let top = usize::from(area.height >= super::ROOMY);
-    let rows_wanted = top + 6 + app.channels.len() + 2 * app.bots.len();
-    // Two lines a bot when they all fit; else one, so every bot shows on a
-    // small terminal (spec §17.4).
+    let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
+    let rows_wanted = top + 6 + app.channels.len() + app.bots.len() + busy.count();
+    // A second line for what a bot is doing when they all fit; else it
+    // goes beside the name, so every bot shows on a small terminal (spec
+    // §17.4).
     let roomy = rows_wanted <= usize::from(area.height);
     let navigating = app.focus == Focus::Navigating && app.screen == Screen::Chat;
     let mut rows = vec![Row::blank(); top];
@@ -91,12 +95,15 @@ fn avatar(app: &App, bot: &BotInfo, t: &Theme) -> Vec<Span<'static>> {
     spans
 }
 
-/// A bot on two lines: its avatar and name, then its status.
+/// A bot with room: its avatar and name, then what it's doing on a line
+/// of its own. An idle bot is its name alone; its still spark says so.
 fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'static>>> {
     let room = usize::from(width).saturating_sub(AVATAR);
-    let (status, style) = status(bot, t);
     let mut first = avatar(app, bot, t);
     first.push(Span::styled(tail_cut(&bot.id, room), t.strong));
+    let Some((status, style)) = status(bot, t) else {
+        return vec![first];
+    };
     vec![
         first,
         vec![
@@ -111,24 +118,26 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
     let room = usize::from(width).saturating_sub(AVATAR);
     let name = tail_cut(&bot.id, room);
     let left = room.saturating_sub(name.width() + 1);
-    let (status, style) = status(bot, t);
     let mut spans = avatar(app, bot, t);
     spans.push(Span::styled(name, t.strong));
-    if bot.status != BotStatus::Idle && left >= 3 {
+    if let Some((status, style)) = status(bot, t)
+        && left >= 3
+    {
         spans.push(Span::styled(format!(" {}", tail_cut(&status, left)), style));
     }
     spans
 }
 
-/// The statuses of spec §17.2, each a glyph and a word.
-fn status(bot: &BotInfo, t: &Theme) -> (String, Style) {
-    match (bot.status, bot.run) {
-        (BotStatus::Running, Some(n)) => (format!("● run #{n}"), t.good),
-        (BotStatus::Running, None) => ("● running".into(), t.good),
-        (BotStatus::Queued, Some(n)) => (format!("● run #{n} queued"), t.muted),
-        (BotStatus::Queued, None) => ("● queued".into(), t.muted),
-        (BotStatus::Waiting, _) => ("◆ asking you".into(), t.accent),
-        (BotStatus::Interrupted, _) => ("■ interrupted".into(), t.bad),
-        (BotStatus::Idle, _) => ("idle".into(), t.muted),
-    }
+/// What a bot is doing, in words (spec §17.2); the glyph that goes with
+/// them is its avatar's shape. Nothing for an idle bot.
+fn status(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+    Some(match (bot.status, bot.run) {
+        (BotStatus::Running, Some(n)) => (format!("run #{n}"), t.good),
+        (BotStatus::Running, None) => ("working".into(), t.good),
+        (BotStatus::Queued, Some(n)) => (format!("run #{n} queued"), t.muted),
+        (BotStatus::Queued, None) => ("queued".into(), t.muted),
+        (BotStatus::Waiting, _) => ("asking you".into(), t.accent),
+        (BotStatus::Interrupted, _) => ("interrupted".into(), t.bad),
+        (BotStatus::Idle, _) => return None,
+    })
 }

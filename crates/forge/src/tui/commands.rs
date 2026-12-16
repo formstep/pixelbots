@@ -8,6 +8,7 @@
 
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::channels;
+use super::completion::{self, Offers};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -74,6 +75,8 @@ pub struct Command {
     pub args: Args,
     pub about: &'static str,
     pub group: Group,
+    /// The words its arguments can be, for the list to complete them.
+    pub offers: Option<Offers>,
     /// What it does with the words after its name; `None` if they don't
     /// fit it.
     run: fn(&mut App, &[&str]) -> Option<Vec<Effect>>,
@@ -117,6 +120,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "open the board",
         group: Group::Board,
+        offers: None,
         run: |app, _| Some(app.show(Screen::Board, Focus::Within)),
     },
     Command {
@@ -125,6 +129,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "open runs",
         group: Group::Runs,
+        offers: None,
         run: |app, _| Some(app.show(Screen::Runs, Focus::Within)),
     },
     Command {
@@ -133,6 +138,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "show the asks you put off",
         group: Group::Runs,
+        offers: None,
         run: |app, _| Some(asks(app)),
     },
     Command {
@@ -141,6 +147,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::May("run"),
         about: "resume a stopped run, or the one stopped here",
         group: Group::Runs,
+        offers: Some(completion::interrupted_runs),
         run: |app, args| match args {
             [] => Some(app.resume_here()),
             _ => on_run(args, Request::Resume),
@@ -152,6 +159,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Needs("run"),
         about: "stop a run",
         group: Group::Runs,
+        offers: Some(completion::active_runs),
         run: |_, args| on_run(args, Request::Cancel),
     },
     Command {
@@ -160,6 +168,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Needs("run"),
         about: "discard an interrupted run",
         group: Group::Runs,
+        offers: Some(completion::interrupted_runs),
         run: |_, args| on_run(args, Request::Discard),
     },
     Command {
@@ -168,6 +177,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::May("restore snapshot"),
         about: "list or restore snapshots",
         group: Group::Git,
+        offers: Some(completion::git_words),
         run: git,
     },
     Command {
@@ -176,6 +186,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "open the chat",
         group: Group::Forge,
+        offers: None,
         run: |app, _| Some(app.show(Screen::Chat, Focus::Typing)),
     },
     Command {
@@ -184,6 +195,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "show bots your newest hidden shell output",
         group: Group::Forge,
+        offers: None,
         run: |app, _| Some(app.share_here()),
     },
     Command {
@@ -192,6 +204,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Needs("name bots…"),
         about: "add a channel; after ` : ` say what it's for",
         group: Group::Forge,
+        offers: Some(completion::bots_for_a_channel),
         run: channels::create,
     },
     Command {
@@ -200,6 +213,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Text("what it's for"),
         about: "say what this channel is for; `clear` takes it away",
         group: Group::Forge,
+        offers: Some(completion::instruction_words),
         run: channels::instructions,
     },
     Command {
@@ -208,6 +222,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Needs("bots…"),
         about: "add bots to this channel",
         group: Group::Forge,
+        offers: Some(completion::bots_outside),
         run: channels::add,
     },
     Command {
@@ -216,7 +231,17 @@ pub const COMMANDS: &[Command] = &[
         args: Args::Needs("bots…"),
         about: "take bots out of this channel",
         group: Group::Forge,
+        offers: Some(completion::bots_inside),
         run: channels::remove,
+    },
+    Command {
+        name: "mouse",
+        also: &[],
+        args: Args::None,
+        about: "let the terminal have the mouse, to select text; again takes it back",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Some(mouse(app)),
     },
     Command {
         name: "doctor",
@@ -224,6 +249,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "check Forge's background service and this Mac",
         group: Group::Forge,
+        offers: None,
         run: |_, _| Some(vec![Effect::Request(Request::Doctor)]),
     },
     Command {
@@ -232,6 +258,7 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "how to move around and ask for things",
         group: Group::Forge,
+        offers: None,
         run: |app, _| {
             for line in HELP {
                 app.note(line);
@@ -245,17 +272,20 @@ pub const COMMANDS: &[Command] = &[
         args: Args::None,
         about: "leave forge",
         group: Group::Forge,
+        offers: None,
         run: |_, _| Some(vec![Effect::Quit]),
     },
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 4] = [
+const HELP: [&str; 5] = [
     "esc, then ←/→ change the screen (chat, board, files, git, runs) and ↑/↓ the channel or bot; \
      ⏎ or typing writes again",
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
      shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
+    "drag the line beside the sidebar to resize it · the wheel scrolls · to select text hold \
+     option (shift in some terminals), or /mouse gives the terminal its mouse back",
     "^c stops the run here · ^q leaves forge; the bots keep working",
 ];
 
@@ -298,6 +328,23 @@ fn asks(app: &mut App) -> Vec<Effect> {
         app.note("nothing waits on you");
     }
     vec![Effect::Request(Request::LoadAsks)]
+}
+
+/// `/mouse`: give the mouse back to the terminal, so a plain drag selects
+/// text as it did, or take it again to drag the divider and scroll.
+fn mouse(app: &mut App) -> Vec<Effect> {
+    app.mouse_captured = !app.mouse_captured;
+    app.panes.dragging = false;
+    app.note(if app.mouse_captured {
+        "forge has the mouse: drag the line beside the sidebar, scroll with the wheel"
+    } else {
+        "the terminal has the mouse: drag selects text · /mouse takes it back"
+    });
+    vec![if app.mouse_captured {
+        Effect::CaptureMouse
+    } else {
+        Effect::ReleaseMouse
+    }]
 }
 
 /// `request` for the run `args` names: `7` or `#7`.

@@ -162,6 +162,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [x] TUI navigation and look: `esc`, then `←`/`→` between screens and `↑`/`↓` between
   channels and bots; `/` opens commands from every screen; a spark per bot that turns while
   it works; the footer says in words whether Forge's background service runs.
+- [x] TUI polish, responsive layout and completion (dd92a5f and the commits after it on
+  `worktree-agent-a84d1345946e62cb4`): a bot's spark sits left of its name over a message
+  (no tile); one text edge per pane with marks hanging before it; message lines stop at 100
+  columns; the sidebar narrows, hides under 64 columns and is resized by dragging its edge;
+  the footer's state shortens before its keys go; one completion list for `/` commands and
+  their arguments, `@` mentions and `!` shell lines (programs on `$PATH`, paths, shell
+  history; read-only, on this Mac, never sent to forged). Screenshots before and after at
+  60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
 - [ ] Files screen collections; artifacts
 - [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
 - [ ] Trust labels on content and tainted runs (§16.1)
@@ -467,6 +475,28 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   ignored, and `BotInfo` lost the field (protocol 7, which older clients refuse); a card on
   the board shows its bot's state only while the bot works on that card (spec §5.1, §17.4;
   f2b8b7b and the commit after it).
+- **TUI polish, mouse and completion** (spec §6.2, §6.4, §6.5, §17.1–§17.4 reworded; accept
+  or reword). Decide:
+  - *Mouse capture is on by default.* It's what lets you drag the sidebar's edge and scroll
+    with the wheel, but a plain drag no longer selects text in most terminals: hold `option`
+    (iTerm2, Terminal.app) or `shift`, or `/mouse` gives the mouse back until you run it
+    again. Say if you'd rather have it off by default, or remembered between sessions (the
+    dragged width and `/mouse` last only while the TUI is open).
+  - *`!` completion reads your shell's history file* (`$HISTFILE`, else `~/.zsh_history` or
+    `~/.bash_history`; the last 512 KiB, once, kept in memory). It can hold secrets: lines
+    show only in the list above the composer when what you typed starts one, never go to
+    forged or a bot, and `FORGE_SHELL_HISTORY=` (empty) turns it off. zsh's own programmable
+    completions aren't used: they'd need your rc files sourced.
+  - *The sidebar shows no `idle`* and a status's glyph is the avatar's shape (`✢◆ developer`
+    over `asking you`, not `◆ asking you`): spec §17.2 listed the glyphs with the words.
+  - *`^c stop run` is in the footer only while a run here can be stopped*, and the Runs
+    screen's detail no longer repeats it.
+  - *Cards in chat (`#62`).* `#` completes channels and cards, a `#62` the board has is a
+    link (by forge-core's `card_spans`, the rule forged reads cards by), and a click opens it. The chat has no message cursor, so "Enter on
+    a message" is built as: `⏎` on a draft that is only a card's number opens the card
+    instead of sending it. Say if you'd rather have a cursor over messages. The TUI now
+    loads the board on connecting (it used to wait for your first visit) to know the cards.
+  - *`@all` is offered by `@` completion* in channels.
 - **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
   see [design/channels.md](design/channels.md), which also lists the decisions for what
   isn't built (inbox, tool limit per channel, rituals).

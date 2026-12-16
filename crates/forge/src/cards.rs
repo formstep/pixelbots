@@ -8,6 +8,7 @@
 use crate::glyphs;
 use crate::text::clean;
 use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus};
+use std::ops::Range;
 
 /// What shows under a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +112,61 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
                 .map_err(|_bad| format!("`{n}` isn't a card number; write them as #61, #62"))
         })
         .collect()
+}
+
+/// Every `#62` in `text` that names a card, with where it is in bytes.
+///
+/// The client's copy of forge-core's `chat::card_spans`, the rule forged
+/// gives bots a message's cards by (spec §6.2), so a card is drawn as a
+/// link where a bot is given it: the client depends on forge-proto only.
+/// A test in forged checks the two agree. A reference starts at the
+/// beginning or after whitespace or `(`, is digits only, ends where a word
+/// would (not before a letter, digit, `-`, `_` or `#`), and isn't a run's
+/// number (after the word `run` or `runs`). Zero and more than 12 digits
+/// are text.
+pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
+    let mut out = Vec::new();
+    let mut before: Option<char> = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
+        before = Some(c);
+        if !starts {
+            continue;
+        }
+        let mut end = at + 1;
+        while let Some((i, d)) = chars.peek().copied().filter(|(_, d)| d.is_ascii_digit()) {
+            end = i + d.len_utf8();
+            before = Some(d);
+            chars.next();
+        }
+        let digits = &text[at + 1..end];
+        let word_goes_on = chars
+            .peek()
+            .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
+        if digits.is_empty()
+            || digits.len() > 12
+            || word_goes_on
+            || before_a_run_number(&text[..at])
+        {
+            continue;
+        }
+        if let Ok(n) = digits.parse::<u64>()
+            && n > 0
+        {
+            out.push((at..end, n));
+        }
+    }
+    out
+}
+
+/// Whether a `#5` right after `text` is a run's number: `text` ends with
+/// the word `run` or `runs`, in any case, and then a space.
+pub fn before_a_run_number(text: &str) -> bool {
+    let before = text.trim_end();
+    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
+    before.len() < text.len()
+        && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
 /// One entry of a card's activity in words, e.g. `you moved it to ready`.

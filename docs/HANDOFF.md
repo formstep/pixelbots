@@ -52,6 +52,10 @@ reflog is recorded before a git write, and what it lost is kept after; the corpu
 losses older than that design: shallow fetches are refused, and two gaps Onur accepted are
 ignored tests in `scenarios/review7.rs`. The TUI
 was polished to match the design canvas; `scripts/tui_shots.sh` takes screenshots to compare.
+Its layout follows the terminal's size (60×20 and up; `tui/panes.rs`), the sidebar's edge drags
+with the mouse (`tui/mouse.rs`; `/mouse` gives the mouse back), and one completion list above
+the composer completes `/` commands and their arguments, `@` mentions and `!` shell lines
+(`tui/completion.rs`, `tui/shell/complete.rs`: read-only, on this Mac, never sent to forged).
 The milestone's scenario is `m1_bots_change_code_safely`. 579 tests pass on macOS (2 ignored
 for review 7, plus the live Claude Code test).
 

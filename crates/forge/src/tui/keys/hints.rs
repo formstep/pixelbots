@@ -3,6 +3,7 @@
 
 use super::board;
 use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
+use crate::tui::completion::What;
 use forge_proto::{Ask, AskTarget};
 use std::borrow::Cow;
 
@@ -32,41 +33,63 @@ pub fn hints(app: &App) -> Vec<Hint> {
         }
         return permission(&card.ask);
     }
-    if app.palette().is_some() {
-        return fixed(&[
-            ("↑/↓", "select"),
-            ("tab", "fill in"),
-            ("⏎", "run"),
-            ("esc", "close"),
-        ]);
+    if let Some(list) = app.completion() {
+        return completing(app, list.what);
     }
     match (app.screen.focus(app.focus), app.screen) {
-        (Focus::Typing, _) => typing(mode),
+        (Focus::Typing, _) => typing(app, mode),
         (Focus::Navigating, screen) => navigating(screen),
         (Focus::Within, Screen::Board) => board::hints(app),
         (Focus::Within, _) => runs(app),
     }
 }
 
+/// The keys of the completion list: the same four, Enter by what it
+/// would do with what you've typed.
+fn completing(app: &App, what: What) -> Vec<Hint> {
+    let opens = app.completing.picked.is_none() && app.card_alone(app.composer.text()).is_some();
+    let enter = match what {
+        What::Commands | What::Arguments | What::Shell => "run",
+        What::References if opens => "open the card",
+        What::Mentions | What::References => "complete",
+    };
+    fixed(&[
+        ("↑/↓", "select"),
+        ("tab", "fill in"),
+        ("⏎", enter),
+        ("esc", "close"),
+    ])
+}
+
 /// Writing in the composer.
-fn typing(mode: ComposerMode) -> Vec<Hint> {
-    fixed(match mode {
-        ComposerMode::Shell => &[
+fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
+    match mode {
+        ComposerMode::Shell => fixed(&[
             ("⏎", "run in your shell"),
             ("esc", "screens, channels"),
             ("^u", "clear"),
-        ],
-        ComposerMode::Confirm => &[("⏎", "start"), ("esc", "edit")],
-        // How to move comes second: a narrow footer keeps it.
-        _ => &[
-            ("⏎", "send"),
-            ("esc", "screens, channels"),
-            ("@", "ask a bot"),
-            ("/", "commands"),
-            ("!", "shell"),
-            ("^c", "stop run"),
-        ],
-    })
+        ]),
+        ComposerMode::Confirm => fixed(&[("⏎", "start"), ("esc", "edit")]),
+        _ => {
+            // How to move comes second: a narrow footer keeps it.
+            let enter = match app.card_alone(app.composer.text()) {
+                Some(_) => "open the card",
+                None => "send",
+            };
+            let mut keys = fixed(&[
+                ("⏎", enter),
+                ("esc", "screens, channels"),
+                ("@", "ask a bot"),
+                ("/", "commands"),
+                ("!", "shell"),
+            ]);
+            // Only while there is a run here for it to stop.
+            if app.run_to_stop().is_some() {
+                keys.extend(fixed(&[("^c", "stop run")]));
+            }
+            keys
+        }
+    }
 }
 
 /// Moving around: the arrows first, then how to get back to work.
@@ -128,4 +151,58 @@ fn permission(ask: &Ask) -> Vec<Hint> {
     }
     keys.push(("esc", "later"));
     fixed(&keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tui::app::Msg;
+    use crate::tui::keys::tests::{hint_line, run, with_bots};
+    use forge_proto::RunStatus;
+
+    #[test]
+    fn stopping_a_run_is_offered_only_while_one_runs_here() {
+        let mut app = with_bots();
+        assert!(!hint_line(&app).contains("^c"), "{}", hint_line(&app));
+        app.update(Msg::Runs(vec![run(1, "ops", RunStatus::Running)]));
+        assert!(!hint_line(&app).contains("^c"), "it runs elsewhere");
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
+        assert!(
+            hint_line(&app).ends_with("^c stop run"),
+            "{}",
+            hint_line(&app)
+        );
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+        assert!(!hint_line(&app).contains("^c"), "it ended");
+    }
+
+    #[test]
+    fn enter_says_it_opens_the_card_when_a_card_is_all_you_wrote() {
+        use crate::tui::board::BoardMsg;
+        use crate::tui::board::tests::board;
+        use crate::tui::keys::tests::type_text;
+
+        let mut app = with_bots();
+        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        type_text(&mut app, "#6");
+        assert!(
+            hint_line(&app).contains("⏎ complete"),
+            "{}",
+            hint_line(&app)
+        );
+        type_text(&mut app, "1");
+        assert!(app.completion().is_some(), "the list still says which card");
+        assert!(
+            hint_line(&app).contains("⏎ open the card"),
+            "{}",
+            hint_line(&app)
+        );
+        type_text(&mut app, " ");
+        assert!(
+            hint_line(&app).starts_with("⏎ open the card"),
+            "{}",
+            hint_line(&app)
+        );
+        type_text(&mut app, "is late");
+        assert!(hint_line(&app).starts_with("⏎ send"), "{}", hint_line(&app));
+    }
 }

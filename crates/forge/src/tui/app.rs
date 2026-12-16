@@ -4,8 +4,10 @@
 
 use super::activity::Activity;
 use super::board::{Board, BoardCall, BoardMsg};
+use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
+use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use crate::replies::{Replies, Stream};
 use forge::text::clean;
@@ -16,6 +18,7 @@ use forge_proto::{
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +53,18 @@ pub enum Effect {
         channel: String,
         command: String,
     },
+    /// Work out what the `!` line you're typing could become, off the key
+    /// path and on this Mac only; the answer is [`Msg::ShellCompleted`].
+    /// Never a call to forged.
+    Complete {
+        line: String,
+        /// Where `!` runs, if known yet: paths complete from there.
+        folder: Option<PathBuf>,
+    },
+    /// Take the mouse from the terminal (`/mouse`).
+    CaptureMouse,
+    /// Give the mouse back to the terminal (`/mouse`).
+    ReleaseMouse,
     Quit,
 }
 
@@ -73,6 +88,10 @@ pub enum Request {
     LoadRun(u64),
     /// Load the project interactive runs work on, for the header.
     LoadProject,
+    /// Load your handle, to complete `@` with.
+    LoadMe,
+    /// Load the folder your `!` commands run in, to complete paths from.
+    LoadShellFolder,
     /// Load the tool calls of the log, to show under bots' messages.
     LoadActivity,
     /// Load the permission asks waiting on you.
@@ -140,6 +159,15 @@ pub enum Msg {
     Run(Box<RunDetail>),
     /// The factory's default project, if it has one.
     Project(Option<String>),
+    /// The folder your `!` commands run in.
+    ShellFolder(PathBuf),
+    /// Your handle on this Mac, if you set one (spec §6.2).
+    Me(Option<String>),
+    /// What a `!` line could become, from the runtime.
+    ShellCompleted {
+        line: String,
+        items: Vec<Item>,
+    },
     /// `tool.called` events from the log.
     Activity(Vec<EventRecord>),
     Asks(Vec<ApprovalInfo>),
@@ -157,6 +185,11 @@ pub enum Msg {
     Note(String),
     /// Time passed while something on screen moves: the next frame.
     Tick,
+    /// The terminal's size, at the start and whenever it changes.
+    Resized {
+        width: u16,
+        height: u16,
+    },
     /// forged's reply to your answer to an ask: that it took it, or why it
     /// refused (then the ask is yours to answer again).
     Answered {
@@ -259,11 +292,20 @@ pub struct App {
     pub shown: Option<(u64, Instant)>,
     /// The Board screen.
     pub board: Board,
-    /// The command you picked in the palette with ↑/↓, while it shows;
-    /// none, the first it shows.
-    pub picked: Option<&'static str>,
+    /// The completion list's memory: what you picked or closed, and what
+    /// your `!` line could become.
+    pub completing: Completing,
+    /// Your handle, if you set one: `@` completes it beside `@you`.
+    pub handle: Option<String>,
+    /// The folder your `!` commands run in, once forged said.
+    pub shell_folder: Option<PathBuf>,
     /// Which frame what moves on screen is at; a tick is one frame.
     pub frame: usize,
+    /// The terminal's size and how wide you dragged the sidebar.
+    pub panes: Panes,
+    /// Whether the TUI has the mouse (to drag the divider and scroll);
+    /// `/mouse` gives it back to the terminal, to select text as usual.
+    pub mouse_captured: bool,
 }
 
 impl Default for App {
@@ -294,8 +336,12 @@ impl Default for App {
             answering: HashSet::new(),
             shown: None,
             board: Board::default(),
-            picked: None,
+            completing: Completing::default(),
+            handle: None,
+            shell_folder: None,
             frame: 0,
+            panes: Panes::default(),
+            mouse_captured: true,
         }
     }
 }
@@ -359,6 +405,18 @@ impl App {
                 self.project = project;
                 Vec::new()
             }
+            Msg::ShellFolder(folder) => {
+                self.shell_folder = Some(folder);
+                Vec::new()
+            }
+            Msg::Me(handle) => {
+                self.handle = handle;
+                Vec::new()
+            }
+            Msg::ShellCompleted { line, items } => {
+                self.shell_completed(line, items);
+                Vec::new()
+            }
             Msg::Activity(events) => {
                 for e in &events {
                     self.activity.take(e);
@@ -373,13 +431,7 @@ impl App {
                 self.log.loaded(&search, events);
                 Vec::new()
             }
-            Msg::Doctor(checks) => {
-                for c in checks {
-                    let glyph = forge::glyphs::check(c.status);
-                    self.note(&format!("{glyph} {} · {}", c.name, c.detail));
-                }
-                Vec::new()
-            }
+            Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
                 self.note(&text);
@@ -389,18 +441,31 @@ impl App {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
-            Msg::Answered { id, reply } => {
-                match reply {
-                    // forged posts what you answered; nothing to add.
-                    Ok(()) => {}
-                    Err(why) => {
-                        self.answering.remove(&id);
-                        self.note(&format!("ask {id} is still open: {why}"));
-                    }
-                }
+            Msg::Resized { width, height } => {
+                (self.panes.width, self.panes.height) = (width, height);
                 Vec::new()
             }
+            Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// What `/doctor` found, a line a check.
+    fn doctored(&mut self, checks: &[Check]) -> Vec<Effect> {
+        for c in checks {
+            let glyph = forge::glyphs::check(c.status);
+            self.note(&format!("{glyph} {} · {}", c.name, c.detail));
+        }
+        Vec::new()
+    }
+
+    /// forged's reply to your answer to ask `id`: taken (it posts what you
+    /// answered; nothing to add), or refused, and the ask is yours again.
+    fn answer_replied(&mut self, id: u64, reply: Result<(), String>) -> Vec<Effect> {
+        if let Err(why) = reply {
+            self.answering.remove(&id);
+            self.note(&format!("ask {id} is still open: {why}"));
+        }
+        Vec::new()
     }
 
     /// forged answers but serves no factory here: say why once, not at
@@ -427,9 +492,13 @@ impl App {
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory(self.current.clone())),
             Effect::Request(Request::LoadProject),
+            Effect::Request(Request::LoadMe),
+            Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
         ];
-        effects.extend(board(self.board.reconnected()));
+        // The chat names cards (`#62`) and completes them, so the board
+        // is loaded with everything else and kept current from then on.
+        effects.extend(board(self.board.visit()));
         effects
     }
 
@@ -515,7 +584,10 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            "project.linked" => vec![Effect::Request(Request::LoadProject)],
+            "project.linked" => vec![
+                Effect::Request(Request::LoadProject),
+                Effect::Request(Request::LoadShellFolder),
+            ],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).

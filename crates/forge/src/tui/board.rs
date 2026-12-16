@@ -128,25 +128,17 @@ pub struct Board {
     /// A change sent to forged whose answer hasn't come.
     pub awaiting: Option<Awaiting>,
     pub notice: Option<Notice>,
-    /// You went to the board: from then on it's kept current.
+    /// The board was asked for (on connecting, since the chat names
+    /// cards, and on every visit): from then on it's kept current.
     pub visited: bool,
 }
 
 impl Board {
-    /// Arriving at the board: the board, loaded fresh, and the open card with it.
+    /// Connecting, or arriving at the board: the board, loaded fresh, and
+    /// the open card with it.
     pub fn visit(&mut self) -> Vec<BoardCall> {
         self.visited = true;
         self.reload()
-    }
-
-    /// What to load again after forged came back: as on a visit, if you
-    /// went to the board.
-    pub fn reconnected(&self) -> Vec<BoardCall> {
-        if self.visited {
-            self.reload()
-        } else {
-            Vec::new()
-        }
     }
 
     fn reload(&self) -> Vec<BoardCall> {
@@ -530,7 +522,6 @@ pub(crate) mod tests {
         };
         let mut b = Board::default();
         assert_eq!(b.heard(&event("card.moved")), [], "never visited");
-        assert_eq!(b.reconnected(), []);
         assert_eq!(b.visit(), [BoardCall::Load]);
         b.open = Some(61);
         let both = [BoardCall::Load, BoardCall::Open(61)];
@@ -539,7 +530,7 @@ pub(crate) mod tests {
         assert_eq!(b.heard(&event("run.running")), both, "queued no more");
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
-        assert_eq!(b.reconnected(), both);
+        assert_eq!(b.visit(), both, "and when forged comes back");
     }
 
     #[test]

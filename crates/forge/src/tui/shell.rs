@@ -3,7 +3,10 @@
 //! The TUI steps aside and your command runs on your own terminal, as you,
 //! in the project folder, through your login shell. `script(1)` gives it a
 //! real terminal and keeps a copy of what it printed, which the TUI then
-//! records in the channel as plain text.
+//! records in the channel as plain text. What a line could become while
+//! you type it is `complete`'s, which runs nothing.
+
+pub mod complete;
 
 use forge::text::screen_text;
 use std::fs::File;

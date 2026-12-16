@@ -263,7 +263,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
         Some(d) => {
             rows.push(Row::text(0, "steps, saved as they ran", t.muted));
             // The newest steps, if they don't all fit.
-            let hint = if r.status.is_active() || r.status == RunStatus::Interrupted {
+            let hint = if r.status == RunStatus::Interrupted {
                 2
             } else {
                 0
@@ -280,12 +280,13 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
             }
         }
     }
+    // What an interrupted run's keys do isn't in the footer's two words;
+    // a working run's `^c stop` is, so it isn't said twice.
     let keys: &[(&str, &str)] = match r.status {
         RunStatus::Interrupted => &[
             ("r", " resume from the last saved step · "),
             ("d", " discard"),
         ],
-        status if status.is_active() => &[("^c", " stop")],
         _ => &[],
     };
     if !keys.is_empty() {

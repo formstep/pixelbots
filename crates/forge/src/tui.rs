@@ -6,36 +6,38 @@
 mod activity;
 mod app;
 mod board;
+mod calls;
+mod cards;
 mod channels;
 mod commands;
+mod completion;
 mod composer;
 mod keys;
 mod log;
+mod mouse;
 mod notices;
+mod panes;
 mod screens;
 mod shell;
 mod theme;
 mod view;
 
 use crate::launch;
-use app::{App, Effect, Msg, Request};
-use board::{BoardCall, BoardMsg};
+use app::{App, Effect, Msg};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
-    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, DaemonStatus,
-    EventQueryParams, EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams,
-    HistoryParams, MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult,
-    ProjectInfo, RestoreResult, RunListParams, RunParams, RunSummary, ShellRecordParams,
-    SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
+    DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
+    SubscribeResult, method, notify,
 };
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind, MouseEvent,
+    MouseEventKind,
+};
 use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enable_raw_mode};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -48,7 +50,7 @@ const RETRY: Duration = Duration::from_secs(1);
 
 enum Input {
     Key(KeyEvent),
-    Redraw,
+    Mouse(MouseEvent),
     App(Msg),
 }
 
@@ -97,9 +99,32 @@ impl Session {
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
     let mut terminal = ratatui::init();
+    release_mouse_on_panic();
     let result = event_loop(&mut terminal, first, factory).await;
+    release_mouse();
     ratatui::restore();
     result
+}
+
+/// Take the mouse from the terminal. Best effort: a terminal without a
+/// mouse just doesn't report one.
+fn capture_mouse() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+}
+
+/// Give the mouse back to the terminal. Best effort, as taking it is.
+fn release_mouse() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableMouseCapture);
+}
+
+/// ratatui puts the screen back when the TUI panics, but not the mouse:
+/// give that back first, or the shell after it gets mouse reports as text.
+fn release_mouse_on_panic() {
+    let restore = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        release_mouse();
+        restore(info);
+    }));
 }
 
 async fn event_loop(
@@ -125,7 +150,22 @@ async fn event_loop(
         tx.clone(),
     ));
 
+    // What `!` lines complete from, read once: now, so it's there by the
+    // time you type one. Nobody waits for it; a completion asked for
+    // before it's done reads it itself.
+    let sources = Arc::new(OnceLock::new());
+    let warmed = Arc::clone(&sources);
+    tokio::task::spawn_blocking(move || {
+        warmed.get_or_init(shell::complete::Sources::load);
+    });
+
     let mut app = App::default();
+    let size = terminal.size()?;
+    app.update(Msg::Resized {
+        width: size.width,
+        height: size.height,
+    });
+    capture_mouse();
     // Calls to forged: dropped (cancelled) with the TUI; nobody needs
     // their answers then.
     let mut calls = JoinSet::new();
@@ -157,7 +197,7 @@ async fn event_loop(
         for input in inputs {
             let effects = match input {
                 Input::Key(key) => app.key(key),
-                Input::Redraw => Vec::new(),
+                Input::Mouse(mouse) => app.mouse(mouse),
                 Input::App(msg) => app.update(msg),
             };
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
@@ -166,9 +206,22 @@ async fn event_loop(
                     Effect::Quit => return finish_recording(&mut records).await,
                     Effect::Shell { channel, command } => {
                         let folder = shell_folder(&session).await;
+                        // Your command gets the terminal as it was: no mouse
+                        // reports typed into it.
+                        release_mouse();
                         let ran = set_aside(terminal, &gate, || {
                             shell::on_your_terminal(&command, &folder)
                         })?;
+                        if app.mouse_captured {
+                            capture_mouse();
+                        }
+                        // The window may have been resized meanwhile, with
+                        // nobody reading the terminal's events.
+                        let size = terminal.size()?;
+                        app.update(Msg::Resized {
+                            width: size.width,
+                            height: size.height,
+                        });
                         let shot = Shot {
                             channel,
                             command,
@@ -177,9 +230,14 @@ async fn event_loop(
                         };
                         records.spawn(record(shot, Arc::clone(&session), tx.clone()));
                     }
+                    Effect::CaptureMouse => capture_mouse(),
+                    Effect::ReleaseMouse => release_mouse(),
+                    Effect::Complete { line, folder } => {
+                        calls.spawn(complete(line, folder, Arc::clone(&sources), tx.clone()));
+                    }
                     // One short call each; the answer comes back through `tx`.
                     Effect::Request(request) => {
-                        calls.spawn(perform(request, Arc::clone(&session), tx.clone()));
+                        calls.spawn(calls::perform(request, Arc::clone(&session), tx.clone()));
                     }
                 }
             }
@@ -220,7 +278,10 @@ fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
         };
         let input = match event {
             Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => Input::Key(key),
-            Ok(Event::Resize(..)) => Input::Redraw,
+            // The pointer just moving does nothing here; passing it on
+            // would draw a still screen again at every move.
+            Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Moved => Input::Mouse(mouse),
+            Ok(Event::Resize(width, height)) => Input::App(Msg::Resized { width, height }),
             Ok(_) => continue,
             Err(_) => return,
         };
@@ -255,14 +316,39 @@ fn set_aside<T>(
     Ok(out)
 }
 
+/// What the `!` line you're typing could become (spec §6.5), worked out
+/// on a blocking thread from this Mac's folders, `$PATH` and shell
+/// history. It runs nothing and calls nobody: forged never sees it.
+async fn complete(
+    line: String,
+    folder: Option<PathBuf>,
+    sources: Arc<OnceLock<shell::complete::Sources>>,
+    tx: mpsc::UnboundedSender<Input>,
+) {
+    let typed = line.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        let folder = folder.or_else(|| std::env::current_dir().ok());
+        let sources = sources.get_or_init(shell::complete::Sources::load);
+        shell::complete::complete(&typed, &folder.unwrap_or_default(), sources)
+    });
+    if let Ok(items) = found.await {
+        // The TUI may have quit meanwhile; then nobody needs them.
+        let _ = tx.send(Input::App(Msg::ShellCompleted { line, items }));
+    }
+}
+
 /// Where your `!` commands run: the project you started the TUI in, else
 /// the factory's default project, else where you started it.
 async fn shell_folder(session: &Session) -> PathBuf {
+    match session.client() {
+        Some(client) => shell_folder_from(&client, session.factory()).await,
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    }
+}
+
+/// [`shell_folder`], asked of forged.
+async fn shell_folder_from(client: &Client, factory: Option<String>) -> PathBuf {
     let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let Some(client) = session.client() else {
-        return here;
-    };
-    let factory = session.factory();
     let projects: Vec<ProjectInfo> = client
         .call(method::PROJECT_LIST, FactoryParams { factory })
         .await
@@ -397,371 +483,9 @@ fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
     }
 }
 
-/// Do what the app asked and report back as a message.
-async fn perform(request: Request, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
-    let Some(client) = session.client() else {
-        let _ = tx.send(Input::App(unsent(&request)));
-        return;
-    };
-    let factory = session.factory();
-    let reply = match call(&client, factory, request).await {
-        Ok(Some(msg)) => msg,
-        Ok(None) => return,
-        Err(e) => Msg::Note(format!("forge: {e}")),
-    };
-    // The TUI may have quit meanwhile; then nobody needs the answer.
-    let _ = tx.send(Input::App(reply));
-}
-
-/// What the app hears about a request that never reached forged: an
-/// answer's card comes back to be answered again.
-fn unsent(request: &Request) -> Msg {
-    let why = "Forge's background service isn't connected yet".to_string();
-    match request {
-        Request::Resolve { id, .. } => Msg::Answered {
-            id: *id,
-            reply: Err(why),
-        },
-        Request::Board(call) => Msg::Board(board_refused(call, why)),
-        _ => Msg::Note(why),
-    }
-}
-
-/// A board call forged didn't take, said where the board shows it; a
-/// prompt you sent stays open.
-fn board_refused(call: &BoardCall, why: String) -> BoardMsg {
-    match call {
-        BoardCall::Load | BoardCall::Open(_) => BoardMsg::Failed(why),
-        BoardCall::Comment { .. } => BoardMsg::Commented(Err(why)),
-        BoardCall::Create { .. } | BoardCall::Edit(_) | BoardCall::Move { .. } => {
-            BoardMsg::Changed(Err(why))
-        }
-    }
-}
-
-/// Make a board call; whatever forged says comes back as a [`BoardMsg`].
-async fn board(client: &Client, factory: Option<String>, call: BoardCall) -> BoardMsg {
-    let reply = match call.clone() {
-        BoardCall::Load => client
-            .call(
-                method::BOARD_SHOW,
-                BoardParams {
-                    factory,
-                    project: None,
-                },
-            )
-            .await
-            .map(BoardMsg::Loaded),
-        BoardCall::Open(number) => client
-            .call(method::CARD_SHOW, CardParams { factory, number })
-            .await
-            .map(|d| BoardMsg::Opened(Box::new(d))),
-        BoardCall::Create { column, title } => {
-            let params = CardCreateParams {
-                factory,
-                project: None,
-                column,
-                title,
-                description: String::new(),
-                priority: CardPriority::Normal,
-                labels: Vec::new(),
-                assignee: None,
-                due: None,
-                blocked_by: Vec::new(),
-            };
-            changed_card(client.call(method::CARD_CREATE, params).await)
-        }
-        BoardCall::Edit(params) => changed_card(
-            client
-                .call(method::CARD_EDIT, CardEditParams { factory, ..params })
-                .await,
-        ),
-        BoardCall::Move {
-            number,
-            version,
-            column,
-        } => {
-            let params = CardMoveParams {
-                factory,
-                number,
-                version,
-                column,
-            };
-            changed_card(client.call(method::CARD_MOVE, params).await)
-        }
-        BoardCall::Comment { number, text } => {
-            let params = CardCommentParams {
-                factory,
-                number,
-                text,
-            };
-            client
-                .call::<_, CommentInfo>(method::CARD_COMMENT, params)
-                .await
-                .map(|_| BoardMsg::Commented(Ok(number)))
-        }
-    };
-    reply.unwrap_or_else(|e| board_refused(&call, e.to_string()))
-}
-
-fn changed_card(
-    reply: Result<CardInfo, forge::ClientError>,
-) -> Result<BoardMsg, forge::ClientError> {
-    reply.map(|c| BoardMsg::Changed(Ok(Box::new(c))))
-}
-
-async fn call(
-    client: &Client,
-    factory: Option<String>,
-    request: Request,
-) -> Result<Option<Msg>, forge::ClientError> {
-    let run = |run| RunParams {
-        factory: factory.clone(),
-        run,
-    };
-    Ok(Some(match request {
-        Request::Post { channel, text } => {
-            let params = PostParams {
-                factory,
-                channel,
-                text,
-            };
-            return post(client, params).await;
-        }
-        Request::Preview { channel, text } => preview(client, factory, channel, text).await?,
-        Request::LoadHistory(channel) => history(client, factory, channel).await?,
-        Request::LoadChannels => Msg::Channels(
-            client
-                .call(method::CHANNEL_LIST, FactoryParams { factory })
-                .await?,
-        ),
-        Request::LoadBots => Msg::Bots(
-            client
-                .call(method::BOT_LIST, FactoryParams { factory })
-                .await?,
-        ),
-        Request::LoadRuns => Msg::Runs(
-            client
-                .call(
-                    method::RUN_LIST,
-                    RunListParams {
-                        factory,
-                        limit: 200,
-                    },
-                )
-                .await?,
-        ),
-        Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
-        Request::LoadProject => project(client, factory).await?,
-        Request::LoadActivity => Msg::Activity(
-            client
-                .call(method::EVENT_QUERY, activity::query(factory))
-                .await?,
-        ),
-        Request::LoadAsks => return load_asks(client, factory).await.map(Some),
-        Request::Resolve {
-            id,
-            answer,
-            command,
-        } => {
-            let params = ApprovalResolveParams {
-                factory,
-                id,
-                answer,
-                command,
-            };
-            return Ok(Some(resolve(client, params).await));
-        }
-        Request::GitSnapshots => return snapshots(client, factory).await.map(Some),
-        Request::GitRestore(id) => {
-            let done: RestoreResult = client
-                .call(method::GIT_RESTORE, GitRestoreParams { factory, id })
-                .await?;
-            Msg::Note(crate::cmd::git::restored(&done))
-        }
-        Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
-        Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
-        Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
-        Request::Doctor => Msg::Doctor(client.call(method::DAEMON_DOCTOR, ()).await?),
-        Request::LoadLog(search) => {
-            let events = log_page(client, factory, &search).await?;
-            Msg::Log { search, events }
-        }
-        Request::Board(call) => Msg::Board(board(client, factory, call).await),
-        Request::NewChannel {
-            name,
-            bots,
-            instructions,
-        } => {
-            let params = ChannelCreateParams {
-                factory,
-                name,
-                bots,
-                instructions,
-            };
-            Msg::ChannelMade(client.call(method::CHANNEL_CREATE, params).await?)
-        }
-        Request::ChangeChannel { name, change } => {
-            change_channel(client, factory, name, change).await?
-        }
-        Request::Share(id) => {
-            let _: MessageInfo = client
-                .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
-                .await?;
-            Msg::Note("shared with the channel's bots".into())
-        }
-    }))
-}
-
-/// Which runs a message would start, before it's sent.
-async fn preview(
-    client: &Client,
-    factory: Option<String>,
-    channel: String,
-    text: String,
-) -> Result<Msg, forge::ClientError> {
-    let params = PostParams {
-        factory,
-        channel,
-        text: text.clone(),
-    };
-    let preview: PostPreview = client.call(method::CHANNEL_PREVIEW, params).await?;
-    Ok(Msg::Preview { text, preview })
-}
-
-/// Change what a channel is for, or its bots (`/instructions`, `/add-bot`,
-/// `/remove-bot`).
-async fn change_channel(
-    client: &Client,
-    factory: Option<String>,
-    name: String,
-    change: ChannelChange,
-) -> Result<Msg, forge::ClientError> {
-    let params = ChannelUpdateParams {
-        factory,
-        name,
-        change: change.clone(),
-    };
-    let now = client.call(method::CHANNEL_UPDATE, params).await?;
-    Ok(Msg::ChannelChanged { now, change })
-}
-
-/// The newest messages of a channel.
-async fn history(
-    client: &Client,
-    factory: Option<String>,
-    channel: String,
-) -> Result<Msg, forge::ClientError> {
-    let params = HistoryParams {
-        factory,
-        channel: channel.clone(),
-        before: None,
-        limit: 200,
-    };
-    let messages: Vec<MessageInfo> = client.call(method::CHANNEL_HISTORY, params).await?;
-    Ok(Msg::History { channel, messages })
-}
-
-/// The project interactive runs work on, if the factory has one.
-async fn project(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
-    let projects: Vec<ProjectInfo> = client
-        .call(method::PROJECT_LIST, FactoryParams { factory })
-        .await?;
-    let default = projects.into_iter().find(|p| p.default);
-    Ok(Msg::Project(default.map(|p| p.id)))
-}
-
-/// The newest page of the log matching `search` (spec §10.4).
-async fn log_page(
-    client: &Client,
-    factory: Option<String>,
-    search: &str,
-) -> Result<Vec<EventRecord>, forge::ClientError> {
-    client
-        .call(
-            method::EVENT_QUERY,
-            EventQueryParams {
-                factory,
-                after_seq: None,
-                before_seq: None,
-                kind: None,
-                text: Some(search.to_string()).filter(|s| !s.trim().is_empty()),
-                limit: 500,
-            },
-        )
-        .await
-}
-
-/// Post a message; a note only if it @mentions no bot by that name.
-async fn post(client: &Client, params: PostParams) -> Result<Option<Msg>, forge::ClientError> {
-    let posted: PostResult = client.call(method::CHANNEL_POST, params).await?;
-    if posted.unknown_mentions.is_empty() {
-        return Ok(None);
-    }
-    let names: Vec<String> = posted
-        .unknown_mentions
-        .iter()
-        .map(|m| format!("@{m}"))
-        .collect();
-    Ok(Some(Msg::Note(format!(
-        "no bot called {}",
-        names.join(", ")
-    ))))
-}
-
-/// The permission asks waiting on you.
-async fn load_asks(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
-    Ok(Msg::Asks(
-        client
-            .call(
-                method::APPROVAL_LIST,
-                ApprovalListParams {
-                    factory,
-                    all: false,
-                    limit: 100,
-                },
-            )
-            .await?,
-    ))
-}
-
-/// Answer an ask; a refusal gives its card back.
-async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
-    let id = params.id;
-    let answered: Result<ApprovalInfo, _> = client.call(method::APPROVAL_RESOLVE, params).await;
-    Msg::Answered {
-        id,
-        reply: answered.map(|_taken| ()).map_err(|e| e.to_string()),
-    }
-}
-
-/// The newest git snapshots, as a note.
-async fn snapshots(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
-    let found: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams { factory, limit: 5 },
-        )
-        .await?;
-    Ok(Msg::Note(if found.is_empty() {
-        "no snapshots yet".into()
-    } else {
-        found
-            .iter()
-            .map(|s| crate::cmd::git::line(s).trim().to_string())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }))
-}
-
-fn changed(run: &RunSummary) -> Msg {
-    Msg::Note(format!("run #{} is {}", run.number, run.status))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::GrantScope;
 
     /// forged refusing to subscribe is no factory yet only when its status
     /// lists none; else its reason is shown.
@@ -785,22 +509,5 @@ mod tests {
         for given in [Some(&one), None] {
             assert!(matches!(unserved("why".into(), given), Msg::Refused(w) if w == "why"));
         }
-    }
-
-    #[test]
-    fn an_answer_that_never_left_gives_its_card_back() {
-        let answer = Request::Resolve {
-            id: 7,
-            answer: GrantScope::Run,
-            command: None,
-        };
-        assert!(matches!(
-            unsent(&answer),
-            Msg::Answered {
-                id: 7,
-                reply: Err(_)
-            }
-        ));
-        assert!(matches!(unsent(&Request::LoadAsks), Msg::Note(_)));
     }
 }

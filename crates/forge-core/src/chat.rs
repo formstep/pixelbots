@@ -113,7 +113,11 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
         let word_goes_on = chars
             .peek()
             .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
-        if digits.is_empty() || digits.len() > 12 || word_goes_on || after_run(&text[..at]) {
+        if digits.is_empty()
+            || digits.len() > 12
+            || word_goes_on
+            || before_a_run_number(&text[..at])
+        {
             continue;
         }
         if let Ok(n) = digits.parse::<i64>()
@@ -125,9 +129,9 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
     out
 }
 
-/// Whether `text` ends with the word `run` or `runs`, in any case, and
-/// then a space: what a run's number follows.
-fn after_run(text: &str) -> bool {
+/// Whether a `#5` right after `text` is a run's number: `text` ends with
+/// the word `run` or `runs`, in any case, and then a space.
+pub fn before_a_run_number(text: &str) -> bool {
     let before = text.trim_end();
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()

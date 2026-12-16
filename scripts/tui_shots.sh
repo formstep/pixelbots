@@ -30,6 +30,10 @@ work=$(mktemp -d "${FORGE_SHOTS_TMP:-${TMPDIR:-/tmp}}/shots.XXXXXX")
 export FORGE_HOME="$work/h" FORGE_NO_LAUNCHD=1
 bin=${CARGO_TARGET_DIR:-$root/target}/debug
 export FORGE_CLAUDE="$bin/forge-fake-claude" FORGE_FAKE_MODEL="$work/m.sock"
+# No screenshot ever shows a line of your shell's history: `!` completes
+# from this file instead of yours.
+printf ': 1700000000:0;git status\n: 1700000001:0;cargo test --workspace\n' >"$work/history"
+export FORGE_SHELL_HISTORY="$work/history"
 forge="$bin/forge"
 python=${PYTHON:-python3}
 chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
@@ -85,7 +89,7 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "\r" "until:wants to run" "wait:1" "show:3-ask" \
   "2" "until:wants to read" "wait:1" "show:4-ask-file" \
   "2" "until:wants to write" "wait:1" "2" \
-  "until:passes (1 test)" "wait:2" "show:5-done" \
+  "until:Fixed:" "wait:2" "show:5-done" \
   "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
   "$esc" "$right" "$right" "wait:1" "show:17-files-soon" \
   "$right" "$right" "$down" "wait:1" "show:7-runs" \
