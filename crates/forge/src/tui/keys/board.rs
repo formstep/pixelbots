@@ -138,14 +138,13 @@ impl App {
             });
             return Vec::new();
         };
-        self.screen = Screen::Runs;
-        self.focus = Focus::Within;
+        let mut effects = self.show(Screen::Runs, Focus::Within);
         self.runs_tab = crate::tui::app::RunsTab::Runs;
         if let Some(at) = self.runs.iter().position(|r| r.number == n) {
             self.run_cursor = at;
-            return self.load_detail();
+            effects.extend(self.load_detail());
         }
-        vec![Effect::Request(Request::LoadRuns)]
+        effects
     }
 
     fn prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -673,7 +672,14 @@ pub(crate) mod tests {
             (app.screen, app.runs_tab, app.run_cursor),
             (Screen::Runs, RunsTab::Runs, 1)
         );
-        assert_eq!(opened, [Effect::Request(Request::LoadRun(152))]);
+        // Shown as any screen is, the runs load; then the run's steps.
+        assert_eq!(
+            opened,
+            [
+                Effect::Request(Request::LoadRuns),
+                Effect::Request(Request::LoadRun(152))
+            ]
+        );
 
         // A run that ended isn't stopped.
         app.screen = Screen::Board;

@@ -164,6 +164,13 @@ mod tests {
         assert_eq!(card(&asks), Some(2), "no reply comes after a restart");
         asks.bring_back();
         assert_eq!(card(&asks), Some(1), "/asks brings back what you put off");
+
+        // Put off, then answered from Waiting: a refused answer brings its
+        // card back to the chat, as any refused answer does.
+        asks.put_off(1);
+        asks.answer(1);
+        asks.refused(1);
+        assert_eq!(card(&asks), Some(1));
     }
 
     #[test]

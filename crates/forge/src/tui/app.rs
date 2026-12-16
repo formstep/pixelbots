@@ -390,6 +390,7 @@ impl App {
             }
             Msg::Event(e) => {
                 let mut effects = board(self.board.heard(&e));
+                effects.extend(self.screen_heard(&e));
                 effects.extend(self.event(e));
                 effects
             }
@@ -604,21 +605,10 @@ impl App {
                 }
                 Vec::new()
             }
-            "channel.created" | "factory.loaded" => {
-                let mut effects = vec![
-                    Effect::Request(Request::LoadChannels),
-                    Effect::Request(Request::LoadBots),
-                ];
-                // The factory's knowledge may have changed with it.
-                if self.screen == Screen::Files {
-                    effects.push(Self::load_files());
-                }
-                effects
-            }
-            // The Files screen shows pins as they are.
-            kind if kind.starts_with("artifact.") && self.screen == Screen::Files => {
-                vec![Self::load_files()]
-            }
+            "channel.created" | "factory.loaded" => vec![
+                Effect::Request(Request::LoadChannels),
+                Effect::Request(Request::LoadBots),
+            ],
             "project.linked" => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
@@ -627,10 +617,6 @@ impl App {
             // The sidebar counts each bot's waiting notes.
             "note.sent" | "note.delivered" | "note.returned" => {
                 vec![Effect::Request(Request::LoadBots)]
-            }
-            // The Memory tab shows them as they are.
-            kind if kind.starts_with("memory.") && self.screen == Screen::Memory => {
-                vec![self.memory.load()]
             }
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).
@@ -643,6 +629,30 @@ impl App {
                 ]
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// What the screen on show loads again for event `e`, so it shows
+    /// things as they are. The board, which the chat reads too, listens
+    /// from when it is first visited (`Board::heard`).
+    fn screen_heard(&self, e: &EventRecord) -> Vec<Effect> {
+        let kind = e.kind.as_str();
+        match self.screen {
+            // Pins, and the factory's knowledge, which a load may change.
+            Screen::Files
+                if kind.starts_with("artifact.")
+                    || matches!(kind, "channel.created" | "factory.loaded") =>
+            {
+                vec![Self::load_files()]
+            }
+            Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
+            Screen::Chat
+            | Screen::Board
+            | Screen::Runs
+            | Screen::Git
+            | Screen::Waiting
+            | Screen::Files
+            | Screen::Memory => Vec::new(),
         }
     }
 

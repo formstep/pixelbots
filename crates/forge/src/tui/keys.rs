@@ -44,22 +44,8 @@ impl App {
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
             KeyCode::Char('j') if ctrl => return self.step_channel(1),
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
-            KeyCode::PageUp if self.screen == Screen::Files => {
-                self.read_on(-10);
-                return Vec::new();
-            }
-            KeyCode::PageDown if self.screen == Screen::Files => {
-                self.read_on(10);
-                return Vec::new();
-            }
-            KeyCode::PageUp => {
-                self.scroll += 10;
-                return Vec::new();
-            }
-            KeyCode::PageDown => {
-                self.scroll = self.scroll.saturating_sub(10);
-                return Vec::new();
-            }
+            KeyCode::PageUp => return self.page(-10),
+            KeyCode::PageDown => return self.page(10),
             _ => {}
         }
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
@@ -126,16 +112,15 @@ impl App {
     /// Open the shell prompt (spec §6.5). In a bot's chat the bot sees what
     /// you run; anywhere else it goes to `#all`, hidden from bots.
     pub(in crate::tui) fn shell_here(&mut self) -> Vec<Effect> {
-        self.screen = Screen::Chat;
-        self.focus = Focus::Typing;
+        let mut effects = self.show(Screen::Chat, Focus::Typing);
         if matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm
         ) {
             self.note("the composer holds a draft; ^u clears it");
-            return Vec::new();
+            return effects;
         }
-        let effects = self.open_shell_channel();
+        effects.extend(self.open_shell_channel());
         self.composer = "!".into();
         effects
     }

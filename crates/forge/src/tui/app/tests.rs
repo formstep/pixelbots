@@ -412,3 +412,41 @@ fn frames_pass_only_while_something_moves() {
     app.update(delta("On it"));
     assert!(app.animating(), "a reply being written moves too");
 }
+
+#[test]
+fn the_screen_on_show_loads_again_what_an_event_changes() {
+    let heard = |app: &mut App, kind: &str| {
+        app.update(Msg::Event(EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 1,
+            kind: kind.into(),
+            subject: String::new(),
+            data: json!({}),
+        }))
+    };
+    let files = App::load_files();
+    let listed = [
+        Effect::Request(Request::LoadChannels),
+        Effect::Request(Request::LoadBots),
+    ];
+    let mut app = App::default();
+    assert_eq!(heard(&mut app, "artifact.pinned"), []);
+    assert_eq!(heard(&mut app, "factory.loaded"), listed);
+    assert_eq!(heard(&mut app, "memory.saved"), []);
+
+    app.screen = Screen::Files;
+    assert_eq!(
+        heard(&mut app, "artifact.pinned"),
+        std::slice::from_ref(&files)
+    );
+    let mut loaded = vec![files];
+    loaded.extend(listed.clone());
+    assert_eq!(heard(&mut app, "factory.loaded"), loaded);
+    assert_eq!(heard(&mut app, "channel.created"), loaded);
+
+    app.screen = Screen::Memory;
+    app.memory.bot = "qa".into();
+    assert_eq!(heard(&mut app, "memory.saved"), [app.memory.load()]);
+    assert_eq!(heard(&mut app, "artifact.pinned"), []);
+}

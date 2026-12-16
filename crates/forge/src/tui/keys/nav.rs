@@ -65,6 +65,18 @@ impl App {
         }
     }
 
+    /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
+    /// on (down) or back (up): the file on the Files screen, else the
+    /// chat.
+    pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
+        match self.screen {
+            Screen::Files => self.read_on(by),
+            // The chat's scroll counts lines up from the newest message.
+            _ => self.scroll = self.scroll.saturating_add_signed(-by),
+        }
+        Vec::new()
+    }
+
     /// Esc or ↑ at the top of a screen's own list: back to navigating.
     pub(in crate::tui) fn step_out(&mut self) {
         self.focus = Focus::Navigating;
@@ -106,8 +118,41 @@ impl App {
         let len = isize::try_from(rows.len()).unwrap_or(1);
         let here = isize::try_from(here).unwrap_or(0);
         let next = usize::try_from((here + by).rem_euclid(len)).unwrap_or(0);
-        self.screen = Screen::Chat;
-        self.focus = Screen::Chat.focus(self.focus);
-        self.open(&rows[next])
+        let mut effects = self.show(Screen::Chat, self.focus);
+        effects.extend(self.open(&rows[next]));
+        effects
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tui::app::Screen;
+    use crate::tui::keys::tests::{press, with_bots};
+    use ratatui::crossterm::event::KeyCode;
+
+    #[test]
+    fn page_keys_move_the_files_file_on_its_screen_and_the_chat_anywhere_else() {
+        let mut app = with_bots();
+        press(&mut app, KeyCode::PageUp);
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(app.scroll, 20, "up, back in the chat");
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(app.scroll, 10);
+        press(&mut app, KeyCode::PageDown);
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(app.scroll, 0, "never past the newest message");
+
+        app.screen = Screen::Board;
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(
+            app.scroll, 10,
+            "a screen with no text of its own pages the chat"
+        );
+
+        app.screen = Screen::Files;
+        press(&mut app, KeyCode::PageDown);
+        press(&mut app, KeyCode::PageDown);
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!((app.files.scroll, app.scroll), (10, 10));
     }
 }
