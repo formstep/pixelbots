@@ -5,7 +5,7 @@
 //! result. So a run driven again finds the run its call started, and never
 //! starts a second one.
 
-use super::super::given;
+use super::super::opening::Opening;
 use super::{Agent, Gate};
 use crate::context;
 use crate::tools::questions::{self as tool, AskBotArgs};
@@ -111,14 +111,12 @@ impl Agent {
                     )));
                 };
                 let you = you.as_ref().map(forge_core::Slug::as_str);
-                let mut seed =
-                    context::seed(factory, bot, None, &[], asker.project.as_deref(), you);
-                // Its memories that fit the question; notes wait for a run
-                // of its own.
-                let given =
-                    given::given(tx.conn(), &question.bot, &question.text, false, &secrets)?;
-                seed.extend(given.messages.iter().cloned());
-                seed.push(ChatMessage::user(context::question(
+                // Its memories are found for the question.
+                let seed = context::seed(factory, bot, None, &[], asker.project.as_deref(), you);
+                let (to, text) = (&question.bot, &question.text);
+                let mode = RunMode::Question;
+                let mut opening = Opening::new(tx.conn(), seed, to, text, mode, &secrets)?;
+                opening.push(ChatMessage::user(context::question(
                     &asker.bot,
                     asker.number,
                     &question.text,
@@ -142,10 +140,10 @@ impl Agent {
                         workspace_path: asker.workspace_path.as_deref(),
                         card: None,
                     },
-                    &seed,
+                    opening.messages(),
                 )?;
                 questions::link(tx, &child.id, &key)?;
-                given::gave(tx, &child.id, child.number, &given)?;
+                opening.opened(tx, &child.id, child.number)?;
                 runs::set_status(
                     tx,
                     &asker.id,

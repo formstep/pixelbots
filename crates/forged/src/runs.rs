@@ -8,8 +8,8 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
-pub mod given;
 mod journal;
+pub mod opening;
 mod replies;
 mod session;
 pub mod trust;
@@ -34,6 +34,7 @@ use forge_store::runs::{NewRun, Run};
 use forge_store::{
     StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
 };
+use opening::Opening;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OwnedSemaphorePermit;
@@ -611,7 +612,7 @@ async fn conversation(
             history.retain(|m| Some(&m.id) != run.trigger_message.as_ref());
         }
         let you = daemon.me.handle();
-        let mut seed = context::seed(
+        let seed = context::seed(
             factory,
             bot,
             Some(&run.channel),
@@ -619,15 +620,17 @@ async fn conversation(
             run.project.as_deref(),
             you.as_ref().map(forge_core::Slug::as_str),
         );
-        // The cards your message names, as they are now: journaled with the
-        // rest, so a resumed run reads what it started from.
+        // After what it reads: the cards your message names, as they are
+        // now, journaled with the rest, so a resumed run reads what it
+        // started from.
+        let mut after = Vec::new();
         let trigger = run.trigger_message.clone();
         let named = host
             .store
             .read(move |c| named_cards(c, trigger.as_deref()))
             .await?;
         if let Some(text) = context::cards_named(&named, run.card) {
-            seed.push(ChatMessage::user(text));
+            after.push(ChatMessage::user(text));
         }
         // What it reads that taints it (spec §16.1), marked as it's given.
         let mut sources = trust::of_messages(&history);
@@ -642,35 +645,31 @@ async fn conversation(
                 .await?
                 .flatten();
             if let Some(m) = asked.filter(|m| m.author_kind == "bot") {
-                seed.push(ChatMessage::user(context::requested(&m.author, &m.text)));
-                for source in trust::of_messages([&m]) {
-                    if !sources.contains(&source) {
-                        sources.push(source);
-                    }
-                }
+                after.push(ChatMessage::user(context::requested(&m.author, &m.text)));
+                sources.extend(trust::of_messages([&m]));
             }
         }
-        // After its instructions, what it's given (§5.2, §5.5): its
-        // memories found for the message that asked it, and the notes
-        // other bots left it, unless it only answers a question.
+        // Its memories are found for the message that asked it.
         let secrets = redaction::for_factory(daemon, host).await;
         let (run_id, number, bot_id) = (run.id.clone(), run.number, run.bot.clone());
-        let (trigger, with_notes) = (run.trigger_message.clone(), run.mode != RunMode::Question);
-        let seed = host
+        let (trigger, mode) = (run.trigger_message.clone(), run.mode);
+        let opening = host
             .write(daemon.now_ms(), move |tx| {
                 let request = request(tx.conn(), trigger.as_deref())?;
-                let given = given::given(tx.conn(), &bot_id, &request, with_notes, &secrets)?;
-                seed.splice(1..1, given.messages.iter().cloned());
-                for m in &seed {
+                let mut opening = Opening::new(tx.conn(), seed, &bot_id, &request, mode, &secrets)?;
+                for m in after {
+                    opening.push(m);
+                }
+                opening.read(sources);
+                for m in opening.messages() {
                     journal::append(tx, &run_id, m)?;
                 }
-                given::gave(tx, &run_id, number, &given)?;
-                trust::taint(tx, &run_id, &sources)?;
+                opening.opened(tx, &run_id, number)?;
                 runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
-                Ok(seed)
+                Ok(opening)
             })
             .await?;
-        return Ok(seed);
+        return Ok(opening.into_messages());
     }
     let run_id = run.id.clone();
     host.write(daemon.now_ms(), move |tx| {

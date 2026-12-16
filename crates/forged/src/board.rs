@@ -14,7 +14,7 @@ use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
-use crate::runs;
+use crate::runs::{self, opening::Opening};
 use forge_core::authz::Authorization;
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
@@ -133,14 +133,14 @@ impl Starter {
         let id = bot.config.bot.id.as_str();
         let you = self.you.as_ref().map(Slug::as_str);
         let named = project.map(|p| p.id.as_str());
-        let mut seed = context::seed(factory, bot, None, &[], named, you);
-        // After its instructions, what it's given (§5.2, §5.5): its
-        // memories found for the card, and the notes other bots left it.
+        // Its memories are found for the card.
         let request = format!("{}\n{}", card.title, card.description);
-        let given = runs::given::given(tx.conn(), id, &request, true, &self.secrets)?;
-        seed.extend(given.messages.iter().cloned());
+        let seed = context::seed(factory, bot, None, &[], named, you);
+        let mode = RunMode::Interactive;
+        let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
         let authors = cards::authors(tx.conn(), card.number)?;
-        seed.push(ChatMessage::user(context::card_task(card, &authors)));
+        opening.push(ChatMessage::user(context::card_task(card, &authors)));
+        opening.read(runs::trust::of_cards([card]));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
         let run_id = self.ids.new_uuid().to_string();
         let notice_id = self.ids.new_uuid().to_string();
@@ -150,7 +150,7 @@ impl Starter {
             bot: id,
             channel: &channel,
             authorization: Authorization::YouConfirmed,
-            mode: RunMode::Interactive,
+            mode,
             workspace: if project.is_some() {
                 WorkspaceKind::Checkout
             } else {
@@ -165,9 +165,8 @@ impl Starter {
             workspace_path: project.and_then(|p| p.path.to_str()),
             card: Some(card.number),
         };
-        let run = runs::queue(tx, new, &seed)?;
-        runs::given::gave(tx, &run.id, run.number, &given)?;
-        runs::trust::taint(tx, &run.id, &runs::trust::of_cards([card]))?;
+        let run = runs::queue(tx, new, opening.messages())?;
+        opening.opened(tx, &run.id, run.number)?;
         cards::started(tx, card, run.number, &bot.config.bot.id)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",
