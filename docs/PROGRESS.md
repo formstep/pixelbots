@@ -271,8 +271,25 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   refused where it's taken, even for an ask from before the taint; it asks before a `git push`
   whatever its rules allow (a `never` still refuses); it asks no bot a question
   (`scenarios/tainted.rs`; each refusal toggled).
-- [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
-  Waiting; qa's skill change shows as a diff and applies only when you accept it
+- [x] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
+  Waiting; qa's skill change shows as a diff and applies only when you accept it (the
+  scenario `comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`
+  and the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
+
+The thermo-nuclear review of M2 (80603a1..244afff; four reviewers: RPC, store and proto; the
+run engine and tools; forge-core; the TUI and CLI) found six security blockers and held
+fourteen structural findings as blockers. All are fixed (f5f5889..b8da50b), among them:
+- a tainted run asks before any git command that reaches another repository;
+- a step's summary is kept without secrets;
+- one check for characters you wouldn't see;
+- a comment and its runs are written in one transaction;
+- a comment's trust follows from its author;
+- one `KeyMode` for the keys and the footer, with a test that every key the footer names
+  does something.
+
+The four reviewers re-read the fixes (244afff..8458e2e) and each said "approval bar: yes".
+One regression they found is fixed in 7d24f20: your own Windows line ends were refused. What
+they left is under "Follow-ups".
 
 ## M3: MCP, the browser and secrets (spec §11, §16.2, ADR 7, ADR 8)
 
@@ -592,6 +609,29 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
       loaded.
     - The completion list's memory is reset after every key in `App::key`, not by the
       composer as its text changes.
+  - From the re-review:
+    - `SkillChangeAsk.skill` is a `String` that builds a path; it should be a `Slug`.
+    - `RunStartAsk.trust` is always `Bot`, and its `tainted` argument is overwritten by its
+      caller.
+    - `@dev_team` asks `dev`, while `#62_x` isn't a card.
+    - `rpc/chat.rs` works out `mentioned` from `mentions()` rather than from `Asked`, and
+      `chat` and `config` import each other (`Factory::asked` would end that).
+    - Skill descriptions drop hidden characters where other text refuses them.
+    - `NewChannelError` and `ChangeError` share a `Listed`, so they could be one error.
+    - `Action` repeats `Capability::as_str`, and rules are still kept as `files` and `board`.
+    - The proposal methods are still named `proposal.*` though they serve skill changes.
+    - Two key names are written into prose ("once (1) or deny (n)") rather than taken from
+      `answers()`.
+    - An edited command's refusal of the answers that keep a rule isn't one of
+      `answers()`' refusals.
+    - No test pins that a comment whose run can't start leaves no comment.
+    - `Outcome::writing` keeps a placeholder. `BoardWrite` copies fields of the run, and
+      `apply` drops the asks without a word when the run is missing.
+    - `Settle::Done` parses the call again, and `questions::summary` takes the answer back out
+      of its own `<answer>` text.
+    - `runs.rs` is 807 lines; `Planned` could be a module of its own.
+    - `notes::leave` and `questions::checked` repeat the same recipient checks.
+    - `card.created` doesn't carry `tainted`.
   - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
 
 ## Needs you
