@@ -445,6 +445,24 @@ The re-read of 62d9eb4..1b80f89 (2026-12-16) left three things open, in HANDOFF.
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
 
+## Nice to have, after 1.0
+
+Ideas to come back to. Not part of 1.0, not designed, and nothing here is decided.
+
+- **Community plugins and a marketplace** (Onur, 2026-12-16; to discuss). Someone makes a set
+  for a domain or a kind of business, and downloading it sets up the workspace in Forge, ready
+  to work.
+  - *What a plugin could hold:* bots, channels, instructions, files, MCP servers and other
+    integrations, and perhaps pages.
+  - *A second kind* changes Forge itself: themes, settings, fun extras, and existing behavior.
+  - *Start simple.* Perhaps only bots, channels and instructions, with no pages.
+  - *Already planned:* templates (§13.2, M6) bundle bots, skills, channels, automations and MCP
+    needs, installed with `/install` after a full preview, and the spec's v2 list has a template
+    registry (§1). So the first version may be templates plus a place to find them.
+  - *To settle:* whether a plugin and a template are one thing, whether pages belong in it, and
+    how far a plugin by a stranger may change what Forge does, since it must never loosen
+    what bots may do.
+
 ## Follow-ups found along the way
 
 - From review 12 (the board): decide why a card can't start once, on the server, as a typed
