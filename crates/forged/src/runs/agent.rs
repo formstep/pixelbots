@@ -652,14 +652,16 @@ impl Agent {
         );
         let (call_id, said, worked) = (call.id.clone(), outcome.text.clone(), outcome.ok);
         let (change, board) = (outcome.change.clone(), outcome.board.clone());
+        let proposal = outcome.proposal.clone();
         let snapshots = outcome.snapshots.clone();
         let (result, ok) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 // Written with its result, so once or not at all (§16.4).
-                let (said, ok) = match &board {
-                    Some(write) => tools::board::apply(tx, write, &secrets)?,
-                    None => (said, worked),
+                let (said, ok) = match (&board, &proposal) {
+                    (Some(write), _) => tools::board::apply(tx, write, &secrets)?,
+                    (None, Some(p)) => tools::skills::put(tx, p)?,
+                    (None, None) => (said, worked),
                 };
                 let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
                 let status = if ok {
@@ -741,20 +743,28 @@ impl Agent {
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now.
+    /// factory folder as it is now, or propose a change to it.
     async fn own(&self, call: SkillCall) -> Outcome {
         let skills = match self.bot() {
             Ok(bot) => bot.skills.clone(),
             Err(e) => return Outcome::refused(e.to_string()),
         };
         let (root, secrets) = (self.host.path.clone(), self.secrets().await);
-        let SkillCall::Read(args) = call;
-        tokio::task::spawn_blocking(move || tools::skills::read(&root, &skills, &args, &secrets))
-            .await
-            .unwrap_or_else(|e| {
-                tracing::error!(run = self.run.number, error = %e, "a tool panicked");
-                Outcome::refused("The tool failed unexpectedly; Forge logged it.")
-            })
+        let by = tools::skills::Proposer {
+            bot: self.run.bot.clone(),
+            run_id: self.run.id.clone(),
+            channel: self.run.channel.clone(),
+            notice_id: self.daemon.ids.new_uuid().to_string(),
+        };
+        tokio::task::spawn_blocking(move || match call {
+            SkillCall::Read(args) => tools::skills::read(&root, &skills, &args, &secrets),
+            SkillCall::Propose(args) => tools::skills::propose(&root, &skills, &args, by, &secrets),
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!(run = self.run.number, error = %e, "a tool panicked");
+            Outcome::refused("The tool failed unexpectedly; Forge logged it.")
+        })
     }
 
     /// The model the bot runs; `None` is Claude Code's default.

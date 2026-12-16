@@ -111,6 +111,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
+        method::PROPOSAL_GET => ok(approvals::skill::text(daemon, params(p)?).await?),
+        method::PROPOSAL_EDIT => ok(approvals::skill::edit(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),

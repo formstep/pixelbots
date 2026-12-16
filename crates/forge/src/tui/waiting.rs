@@ -56,7 +56,7 @@ impl Group {
             Ask::RunStart(_) => Self::RunStart,
             Ask::Mention(_) => Self::Mention,
             Ask::Trust(_) => Self::Trust,
-            Ask::Proposal(_) => Self::Proposal,
+            Ask::Proposal(_) | Ask::SkillChange(_) => Self::Proposal,
         }
     }
 }
@@ -135,7 +135,14 @@ impl App {
             (KeyCode::Char('d'), Some(Item::Run(n))) => {
                 vec![Effect::Request(Request::Discard(n))]
             }
-            (KeyCode::Char('e'), Some(Item::Ask(_))) => {
+            (KeyCode::Char('e'), Some(Item::Ask(id))) => {
+                let skill_change = self
+                    .asks
+                    .iter()
+                    .any(|a| a.id == id && matches!(a.ask, Ask::SkillChange(_)));
+                if skill_change {
+                    return Some(vec![Effect::EditProposal(id)]);
+                }
                 self.note("open it where it was asked (o) to edit its command");
                 Vec::new()
             }
@@ -394,6 +401,23 @@ mod tests {
         assert_eq!(
             (app.screen, app.current.as_str()),
             (Screen::Chat, "@developer")
+        );
+    }
+
+    #[test]
+    fn a_skill_change_is_edited_from_waiting_too() {
+        let change = crate::tui::keys::asks::tests::skill_change_ask(6);
+        let mut app = waiting_on(vec![change], &[]);
+        press(&mut app, KeyCode::Up);
+        settle(&mut app);
+        assert!(
+            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it · n reject it"),
+            "{}",
+            hint_line(&app)
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('e')),
+            [Effect::EditProposal(6)]
         );
     }
 

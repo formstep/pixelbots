@@ -143,14 +143,15 @@ impl Parts {
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        let asked = app
-            .card()
-            .map(|a| card(app, a, t, body.width, room))
-            .unwrap_or_default();
         let confirm = u16::from(app.composer.runs().is_some());
         let purpose = purpose_of(app, t, usize::from(inner.width));
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
         let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
+        let most = usize::from(inner.height.saturating_sub(fixed));
+        let asked = app
+            .card()
+            .map(|a| card(app, a, t, body.width, room, most))
+            .unwrap_or_default();
         // The card is never cut short for messages: they give way.
         let card_height = u16::try_from(asked.len())
             .unwrap_or(u16::MAX)

@@ -13,7 +13,7 @@ use forge_proto::{
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, EventQueryParams,
     EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
     MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo,
-    RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, method,
+    ProposalEditParams, RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, method,
 };
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -235,6 +235,7 @@ async fn call(
                 .await?;
             Msg::Note("shared with the channel's bots".into())
         }
+        Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
     }))
 }
 
@@ -373,6 +374,25 @@ async fn resolve(client: &Client, params: ApprovalResolveParams) -> Msg {
         id,
         reply: answered.map(|_taken| ()).map_err(|e| e.to_string()),
     }
+}
+
+/// Replace a skill change's text; its card shows the new text once
+/// `approval.edited` comes.
+async fn edit_text(
+    client: &Client,
+    factory: Option<String>,
+    id: u64,
+    content: String,
+) -> Result<Msg, forge::ClientError> {
+    let params = ProposalEditParams {
+        factory,
+        id,
+        content,
+    };
+    let _: ApprovalInfo = client.call(method::PROPOSAL_EDIT, params).await?;
+    Ok(Msg::Note(format!(
+        "your text replaces the proposed one in approval {id}"
+    )))
 }
 
 /// The newest git snapshots, as a note.

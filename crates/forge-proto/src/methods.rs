@@ -48,6 +48,10 @@ pub mod method {
     pub const APPROVAL_LIST: &str = "approval.list";
     pub const APPROVAL_GET: &str = "approval.get";
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
+    /// The text a skill change would write, to edit it.
+    pub const PROPOSAL_GET: &str = "proposal.get";
+    /// Change the text a skill change would write, before you answer it.
+    pub const PROPOSAL_EDIT: &str = "proposal.edit";
 
     pub const BOARD_SHOW: &str = "board.show";
     pub const BOARD_LIST: &str = "board.list";
@@ -564,6 +568,9 @@ pub enum Ask {
     /// A bot asked another bot for work: `once` starts that bot with your
     /// approval, `deny` starts nothing.
     RunStart(RunStartAsk),
+    /// A change a bot proposes to one of its skills, a proposal: `once`
+    /// writes it, `deny` changes nothing.
+    SkillChange(SkillChangeAsk),
 }
 
 impl Ask {
@@ -572,11 +579,80 @@ impl Ask {
             Self::Permission(_) => ApprovalKind::Permission,
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
-            Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::Proposal(_) | Self::SkillChange(_) => ApprovalKind::Proposal,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
         }
     }
+}
+
+/// A change a bot proposes to a skill it uses (spec §5.2): what it would
+/// change in the file as it is now, as a diff, folded around the changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillChangeAsk {
+    pub bot: String,
+    pub skill: String,
+    /// The file it changes, from the factory folder.
+    pub file: String,
+    /// Why, in the bot's words.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside.
+    pub tainted: bool,
+    /// From the file as it is to the proposed text: the changed lines with
+    /// a few around them; `gap` lines stand for unchanged ones left out.
+    #[serde(default)]
+    pub diff: Vec<DiffLine>,
+    /// Changed lines left out of `diff`, which is cut when long.
+    #[serde(default)]
+    pub more: u32,
+    /// Whether the file changed since the proposal was made: accepting it
+    /// is refused then.
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// One line of a diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiffLine {
+    pub kind: DiffKind,
+    /// Its number in the new text (`kept`, `added`) or the old (`removed`);
+    /// for a `gap`, how many unchanged lines it stands for.
+    pub line: u32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    Kept,
+    Added,
+    Removed,
+    Gap,
+}
+
+/// The text a skill change would write (`proposal.get`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalText {
+    /// The proposal's approval.
+    pub id: u64,
+    /// The file it would write, from the factory folder.
+    pub file: String,
+    pub content: String,
+}
+
+/// Your text for a skill change (`proposal.edit`): it replaces the bot's,
+/// checked as the bot's was, and the proposal still waits for your answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalEditParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// The proposal's approval.
+    pub id: u64,
+    pub content: String,
 }
 
 /// A bot that mentioned you (`@you`, or your handle) in what it said.

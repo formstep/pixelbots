@@ -5,7 +5,8 @@
 //! checked before it's stored (an edited command must parse and must not
 //! contain anything the bot may never run; an `always` answer needs rules
 //! that say what it allows); a budget, trust, mention or run-start ask is
-//! answered yes or no.
+//! answered yes or no, and so is a proposal, whose text you may edit first
+//! if it's a skill change (`proposal.edit`).
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
@@ -14,6 +15,7 @@ mod mention;
 mod permission;
 mod proposal;
 mod request;
+pub(super) mod skill;
 mod trust;
 
 use super::{Failure, admitting, host};
@@ -61,6 +63,7 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
         }
         let mut one = info(a, run.as_ref(), &redactors[&root]);
         request::describe(&host, &mut one);
+        skill::describe(&host, &mut one, &redactors[&root]).await;
         shown.push(one);
     }
     Ok(shown)
@@ -72,6 +75,7 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let mut shown = info(&a, run.as_ref(), &secrets);
     request::describe(&host, &mut shown);
+    skill::describe(&host, &mut shown, &secrets).await;
     Ok(shown)
 }
 
@@ -112,6 +116,7 @@ pub async fn resolve(
             request::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
+        Ask::SkillChange(ask) => skill::answer(daemon, &host, &approval, ask, &p).await,
     }
 }
 
@@ -202,6 +207,17 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             file: p.file.clone(),
             rules: p.rules.clone(),
             from_approval: u64::try_from(p.from_approval).unwrap_or_default(),
+        }),
+        // Its diff is [`skill::describe`]'s: it needs the file as it is.
+        Ask::SkillChange(s) => W::SkillChange(forge_proto::SkillChangeAsk {
+            bot: s.bot.clone(),
+            skill: s.skill.clone(),
+            file: s.file(),
+            reason: secrets.redact(&s.reason).into_owned(),
+            tainted: s.tainted,
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: m.bot.clone(),

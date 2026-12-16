@@ -1,5 +1,6 @@
-//! `forge approval <list|show|resolve>`: what waits on you, from a script.
-//! People answer in the TUI, where the ask appears in place.
+//! `forge approval <list|show|resolve|text|edit>`: what waits on you, from
+//! a script. People answer in the TUI, where the ask appears in place.
+//! A skill change's text is printed by `text` and replaced by `edit`.
 
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
@@ -8,9 +9,11 @@ use forge::asks::{what, yes_no};
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    GrantScope, Keep, RunDetail, RunParams, method,
+    DiffKind, GrantScope, Keep, ProposalEditParams, ProposalText, RunDetail, RunParams,
+    SkillChangeAsk, method,
 };
-use std::io::Write;
+use std::io::{Read, Write};
+use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub enum ApprovalCommand {
@@ -30,6 +33,12 @@ pub enum ApprovalCommand {
         #[arg(long)]
         command: Option<String>,
     },
+    /// Print the text a skill change would write.
+    Text { id: u64 },
+    /// Replace the text a skill change would write with a file's (`-`:
+    /// standard input), checked as the bot's was; it still waits for your
+    /// answer.
+    Edit { id: u64, file: PathBuf },
 }
 
 /// The five answers to a permission ask (spec §8.4). A budget ask takes
@@ -107,6 +116,34 @@ pub async fn approval(
             };
             resolve(&mut client, answer, std::io::stdout()).await?;
         }
+        ApprovalCommand::Text { id } => {
+            let text: ProposalText = client
+                .call(method::PROPOSAL_GET, ApprovalParams { factory, id })
+                .await?;
+            print!("{}", text.content);
+        }
+        ApprovalCommand::Edit { id, file } => {
+            let content = if file.as_os_str() == "-" {
+                let mut text = String::new();
+                std::io::stdin().read_to_string(&mut text)?;
+                text
+            } else {
+                std::fs::read_to_string(&file)?
+            };
+            let a: ApprovalInfo = client
+                .call(
+                    method::PROPOSAL_EDIT,
+                    ProposalEditParams {
+                        factory,
+                        id,
+                        content,
+                    },
+                )
+                .await?;
+            for shown in show(&a) {
+                println!("{shown}");
+            }
+        }
     }
     Ok(())
 }
@@ -181,6 +218,9 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             Keep::OnlyOnce(why) => out.push(format!("  answers: once · deny ({})", clean(why))),
         }
     }
+    if let Ask::SkillChange(s) = &a.ask {
+        out.extend(skill_change(a.id, s));
+    }
     if let Ask::Budget(b) = &a.ask {
         out.push(format!(
             "  answers: once (go on with {}) · deny (stop the run)",
@@ -192,6 +232,40 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     if let Some(answer) = a.answer {
         out.push(format!("  answered: {answer}"));
     }
+    out
+}
+
+/// A skill change's lines: its file, why, whether it's stale, and its
+/// diff from the file as it is.
+fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
+    let tainted = if s.tainted {
+        " (from a run that read content from outside)"
+    } else {
+        ""
+    };
+    let mut out = vec![
+        format!("  file:    {}{tainted}", clean(&s.file)),
+        format!("  reason:  {}", clean(&s.reason)),
+    ];
+    if s.stale {
+        out.push("  stale:   the file changed since; accepting it is refused".into());
+    }
+    out.push("  diff:".into());
+    for line in &s.diff {
+        let text = clean(&line.text);
+        out.push(match line.kind {
+            DiffKind::Added => format!("  {:>5} + {text}", line.line),
+            DiffKind::Removed => format!("  {:>5} - {text}", line.line),
+            DiffKind::Kept => format!("  {:>5}   {text}", line.line),
+            DiffKind::Gap => format!("        ⋯ {} unchanged", line.line),
+        });
+    }
+    if s.more > 0 {
+        out.push(format!("        ⋯ {} more changed lines", s.more));
+    }
+    out.push(format!(
+        "  edit:    forge approval text {id} > skill.md; then forge approval edit {id} skill.md"
+    ));
     out
 }
 
@@ -397,6 +471,57 @@ mod tests {
         assert_eq!(
             show(&factory)[2],
             "  board:   the factory's (in Backlog, as qa)"
+        );
+    }
+
+    #[test]
+    fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
+        use forge_proto::DiffLine;
+        let line = |kind, line, text: &str| DiffLine {
+            kind,
+            line,
+            text: text.into(),
+        };
+        let change = ApprovalInfo {
+            id: 5,
+            status: ApprovalStatus::Pending,
+            run: Some(2),
+            requested_by: "qa".into(),
+            channel: Some("all".into()),
+            ask: Ask::SkillChange(SkillChangeAsk {
+                bot: "qa".into(),
+                skill: "test-design".into(),
+                file: "skills/test-design/SKILL.md".into(),
+                reason: "it \u{1b}[2Jmissed a step".into(),
+                tainted: true,
+                diff: vec![
+                    line(DiffKind::Gap, 4, ""),
+                    line(DiffKind::Kept, 5, "# Test design"),
+                    line(DiffKind::Removed, 6, "Old."),
+                    line(DiffKind::Added, 6, "Seed \u{1b}]0;x\u{7}first."),
+                ],
+                more: 3,
+                stale: true,
+            }),
+            answer: None,
+            created_at_ms: 0,
+        };
+        assert_eq!(
+            show(&change),
+            [
+                "   5  pending   qa (run #2): proposes a change to the skill test-design",
+                "  file:    skills/test-design/SKILL.md (from a run that read content from outside)",
+                "  reason:  it missed a step",
+                "  stale:   the file changed since; accepting it is refused",
+                "  diff:",
+                "        ⋯ 4 unchanged",
+                "      5   # Test design",
+                "      6 - Old.",
+                "      6 + Seed first.",
+                "        ⋯ 3 more changed lines",
+                "  edit:    forge approval text 5 > skill.md; then forge approval edit 5 skill.md",
+                "  answers: once (accept it) · deny (reject it)",
+            ]
         );
     }
 }

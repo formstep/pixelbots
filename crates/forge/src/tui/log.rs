@@ -122,6 +122,7 @@ pub fn describe(e: &EventRecord) -> String {
             format!("{} in {}{waits}{error}", s("bot"), place(s("channel")))
         }
         "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
+        "approval.edited" => format!("you edited {}'s {}", s("requested_by"), s("kind")),
         kind if kind.starts_with("approval.") => {
             format!(
                 "{}'s {} ask is {}",

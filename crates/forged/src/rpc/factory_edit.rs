@@ -1,7 +1,9 @@
 //! Changing a file in the factory folder the one way Forge does (spec
 //! §8.6): `channels.toml` when you make or change a channel, a bot's
-//! `bot.toml` when you accept rules proposed for the team. Only you change
-//! them: a bot's session calls its tools and nothing else (`server`).
+//! `bot.toml` when you accept rules proposed for the team, a skill's
+//! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]). Only
+//! you change them: a bot's session calls its tools and nothing else
+//! (`server`).
 //!
 //! One change at a time (each reads the file and writes it back), to a file
 //! read only if it's a plain one inside the factory folder, in a factory
@@ -15,8 +17,9 @@ use super::Failure;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
+use forge_core::Slug;
 use forge_core::approval::{ApprovalStatus, Resolution};
-use forge_core::config::{Factory, Found, Issue, MAX_GUARDED};
+use forge_core::config::{self, Factory, Found, Issue, MAX_GUARDED};
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::code;
 use forge_store::{approvals, factory_files};
@@ -44,18 +47,7 @@ pub async fn change<T>(
 ) -> Result<T, Failure> {
     let _one_at_a_time = host.factory_file.lock().await;
     if let Some(a) = &answering {
-        let id = a.id;
-        let status = host
-            .store
-            .read(move |c| approvals::get(c, id))
-            .await?
-            .map(|a| a.status);
-        if status != Some(ApprovalStatus::Pending) {
-            return Err(Failure::new(
-                code::CONFLICT,
-                format!("approval {id} isn't waiting for an answer anymore"),
-            ));
-        }
+        pending(host, a.id).await?;
     }
     let (root, path) = (host.path.clone(), host.path.join(rel));
     let shown = rel.to_string();
@@ -82,6 +74,118 @@ pub async fn change<T>(
         ));
     }
     Ok(answer)
+}
+
+/// What [`rewrite_skill`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rewritten {
+    Written,
+    /// The file already says it: only the approval was answered.
+    Already,
+}
+
+/// Write `text` as `skill`'s `SKILL.md`, only while it's still the
+/// version whose SHA-256 is `base`, answering `answering` in the
+/// transaction after the write. Like [`change`]: one change at a time, the
+/// approval still pending before anything is read, a plain file inside the
+/// factory folder, and the factory loads after. `text` is awaited under
+/// the lock, so it's the text as it is then, never one an edit
+/// ([`while_pending`]) replaced meanwhile. Skills aren't guarded files:
+/// there's no trust to keep, and `base` is what keeps a change made since.
+pub async fn rewrite_skill(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    skill: &Slug,
+    base: &str,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<Rewritten, Failure> {
+    let rel = format!("skills/{skill}/SKILL.md");
+    let rel = rel.as_str();
+    debug_assert!(
+        !config::is_guarded(rel),
+        "a guarded file is trusted as it's written"
+    );
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let (root, path, shown) = (host.path.clone(), host.path.join(rel), rel.to_string());
+    let now = blocking(rel, move || read(&root, &path, &shown)).await?;
+    let Some(now) = now else {
+        return Err(Failure::new(
+            code::CONFLICT,
+            format!("{rel} isn't there anymore; reject the proposal"),
+        ));
+    };
+    let text = text.await?;
+    let done = if now == text {
+        Rewritten::Already
+    } else if crate::tools::skills::sha256(&now) == base {
+        let (root, key, bytes) = (host.path.clone(), rel.to_string(), text.into_bytes());
+        blocking(rel, move || {
+            let path = root.join(&key);
+            inside(&root, path.parent().unwrap_or(&root), &key)?;
+            replace(&root, &key, &bytes).map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("can't write {key} in the factory folder: {e}"),
+                )
+            })
+        })
+        .await?;
+        Rewritten::Written
+    } else {
+        return Err(Failure::new(
+            code::CONFLICT,
+            format!(
+                "{rel} changed since the proposal was made to it, and accepting it would undo \
+                 that change: reject it, and the bot can propose again from the file as it is"
+            ),
+        ));
+    };
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    if let Err(issues) = host.reload(daemon).await {
+        return Err(Failure::new(
+            code::CONFLICT,
+            format!(
+                "{rel} is changed, but the factory doesn't load now: {}",
+                first(&issues)
+            ),
+        ));
+    }
+    Ok(done)
+}
+
+/// Do `work` on a pending approval's stored text while no change is under
+/// way: it either comes before an answer that writes the file, or is
+/// refused after it.
+pub async fn while_pending<T: Send + 'static>(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    id: i64,
+    work: impl FnOnce(&mut forge_store::Tx<'_>) -> forge_store::Result<T> + Send + 'static,
+) -> Result<T, Failure> {
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, id).await?;
+    Ok(host.write(daemon.now_ms(), work).await?)
+}
+
+/// Refuse an approval that isn't pending anymore.
+async fn pending(host: &FactoryHost, id: i64) -> Result<(), Failure> {
+    let status = host
+        .store
+        .read(move |c| approvals::get(c, id))
+        .await?
+        .map(|a| a.status);
+    if status == Some(ApprovalStatus::Pending) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        code::CONFLICT,
+        format!("approval {id} isn't waiting for an answer anymore"),
+    ))
 }
 
 /// Answer an approval that changes no file (a proposal you reject), while

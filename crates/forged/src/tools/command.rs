@@ -200,6 +200,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         change: None,
         snapshots: finished.snapshots,
         board: None,
+        proposal: None,
     }
 }
 

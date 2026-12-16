@@ -3,20 +3,43 @@
 //! `SKILL.md`, or a file in its folder that `SKILL.md` points to. Only the
 //! skills the bot lists, only plain files inside the skill's folder, and
 //! only as forged reads them now: a change you accepted is read by the
-//! next call. Reading its own skills needs no permission.
+//! next call.
+//!
+//! `propose_skill_change` proposes a new text for one of them: skills are
+//! shared with the team through Git, so the change waits for you as a
+//! proposal, shown as a diff, and nothing changes until you accept it (the
+//! accept is `rpc/approvals/skill.rs`). The run goes on meanwhile. Neither
+//! tool needs a permission: reading is the bot's own instructions, and a
+//! proposal is itself the ask.
 
 use super::Outcome;
+use crate::host::post_approval_notice;
 use crate::inside::{self, ReadError};
-use forge_core::config::{MAX_SKILL, Skill};
+use forge_core::approval::{Ask, Notice, SkillChangeAsk};
+use forge_core::config::{MAX_SKILL, Skill, hides, read_skill};
 use forge_core::redact::Redactor;
+use forge_store::approvals::{self, NewApproval};
+use forge_store::proposals::{self, NewProposal};
+use forge_store::{StoreError, Tx, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::path::{Component, Path};
 
 /// A call of a skill tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkillCall {
     Read(ReadSkillArgs),
+    Propose(ProposeSkillArgs),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposeSkillArgs {
+    pub skill: String,
+    /// The whole new text of its SKILL.md.
+    pub content: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -33,6 +56,7 @@ impl SkillCall {
     pub fn target(&self) -> String {
         match self {
             Self::Read(a) => format!("{}/{}", a.skill, a.file.as_deref().unwrap_or(SKILL_MD)),
+            Self::Propose(a) => format!("{}/{SKILL_MD}", a.skill),
         }
     }
 }
@@ -54,6 +78,217 @@ pub fn spec() -> (&'static str, Value) {
             "additionalProperties": false
         }),
     )
+}
+
+/// What the model is told about `propose_skill_change`.
+pub fn propose_spec() -> (&'static str, Value) {
+    (
+        "Propose a change to one of your skills, when you found it wrong or missing a step: \
+         the whole new text of its SKILL.md, front matter included, with why. Skills are \
+         shared with the team, so the person sees the change as a diff and nothing changes \
+         until they accept it; go on with your work meanwhile. One proposal per skill waits \
+         at a time.",
+        json!({
+            "type": "object",
+            "properties": {
+                "skill": { "type": "string", "description": "The skill's name, e.g. `test-design`" },
+                "content": { "type": "string", "description": "The complete new SKILL.md" },
+                "reason": { "type": "string", "description": "Why, in a sentence or two, shown with the change" }
+            },
+            "required": ["skill", "content", "reason"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+/// A skill change, checked and ready to put in Waiting with the call's
+/// result, in one transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillProposal {
+    pub ask: SkillChangeAsk,
+    pub content: String,
+    /// The SHA-256 of the file it was made to, in hex.
+    pub base_sha256: String,
+    pub run_id: String,
+    pub channel: String,
+    pub notice_id: String,
+}
+
+/// The run that proposes, as a proposal records it.
+#[derive(Debug, Clone)]
+pub struct Proposer {
+    pub bot: String,
+    pub run_id: String,
+    pub channel: String,
+    pub notice_id: String,
+}
+
+/// Check a proposed skill change against `skills` in the factory at
+/// `root`. Refused: a skill the bot doesn't list, a text that's empty, too
+/// big, the same as the file's, or whose front matter doesn't name the
+/// skill, a text that holds a secret, and a file Forge won't read. Blocking:
+/// file system work.
+pub fn propose(
+    root: &Path,
+    skills: &[Skill],
+    args: &ProposeSkillArgs,
+    by: Proposer,
+    secrets: &Redactor,
+) -> Outcome {
+    let Some(skill) = skills.iter().find(|s| s.id.as_str() == args.skill) else {
+        let yours: Vec<&str> = skills.iter().map(|s| s.id.as_str()).collect();
+        return Outcome::refused(format!(
+            "`{}` isn't one of your skills; you may propose changes to: {}.",
+            args.skill,
+            yours.join(", ")
+        ));
+    };
+    let rel = format!("skills/{}/{SKILL_MD}", skill.id);
+    if let Err(why) = check_text(&skill.id, &args.content, secrets) {
+        return Outcome::refused(format!("Nothing was proposed: {why}."));
+    }
+    let reason = args.reason.trim();
+    if reason.is_empty() {
+        return Outcome::refused("Nothing was proposed: say why, in `reason`.");
+    }
+    if reason.chars().any(|c| c.is_control() || hides(c)) {
+        return Outcome::refused(
+            "Nothing was proposed: say why in plain words, on one line, with nothing hidden.",
+        );
+    }
+    if secrets.redact(reason) != reason {
+        return Outcome::refused(
+            "Nothing was proposed: the reason holds what looks like a secret; say it without.",
+        );
+    }
+    let now = match inside::read(root, &rel, MAX_SKILL) {
+        Ok(text) => text,
+        Err(e) => {
+            return Outcome::refused(format!("Nothing was proposed: {rel} can't be read: {e}."));
+        }
+    };
+    if now == args.content {
+        return Outcome::refused("Nothing was proposed: that's the skill's text as it is.");
+    }
+    let proposal = SkillProposal {
+        // Marked when it's put in Waiting, as the run is then.
+        ask: SkillChangeAsk::new(&by.bot, skill.id.as_str(), reason, true),
+        content: args.content.clone(),
+        base_sha256: sha256(&now),
+        run_id: by.run_id,
+        channel: by.channel,
+        notice_id: by.notice_id,
+    };
+    Outcome {
+        proposal: Some(proposal),
+        ..Outcome::done("", None)
+    }
+}
+
+/// Why a skill's new text can't be proposed (or kept by your edit), if it
+/// can't: empty, too big, characters a diff wouldn't show you (control
+/// characters but tabs and line ends, zero-width and direction ones),
+/// front matter that doesn't name the skill, or what looks like a secret,
+/// which Git would share.
+pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("the text is empty".into());
+    }
+    if text.len() > usize::try_from(MAX_SKILL).unwrap_or(usize::MAX) {
+        return Err(format!("the text is larger than {} KB", MAX_SKILL / 1024));
+    }
+    // A line end is `\n` or `\r\n`: a `\r` alone sends the cursor back
+    // over what the line said.
+    let unseen = |c: char| c.is_control() && !matches!(c, '\n' | '\t' | '\r') || hides(c);
+    let lone_cr = text.replace("\r\n", "\n").contains('\r').then_some('\r');
+    if let Some(c) = text.chars().find(|c| unseen(*c)).or(lone_cr) {
+        return Err(format!(
+            "the text holds a character a diff wouldn't show (U+{:04X})",
+            u32::from(c)
+        ));
+    }
+    read_skill(skill, text).map_err(|e| format!("the SKILL.md {e}"))?;
+    if secrets.redact(text) != text {
+        return Err(
+            "the text holds what looks like a secret; skills are shared through Git".into(),
+        );
+    }
+    Ok(())
+}
+
+/// The SHA-256 of a text, in hex.
+pub fn sha256(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+/// Put a checked skill change in Waiting, in the caller's transaction,
+/// with a notice in the run's channel: what the model is told, and whether
+/// it was proposed. A run proposes one change per skill at a time, marked
+/// tainted if the run has read content from outside by now (spec §16.1).
+pub fn put(tx: &mut Tx<'_>, p: &SkillProposal) -> Result<(String, bool), StoreError> {
+    let mut p = p.clone();
+    p.ask.tainted = runs::get(tx.conn(), &p.run_id)?.is_none_or(|r| r.tainted);
+    let file = p.ask.file();
+    if proposals::waiting_from(tx.conn(), &p.run_id, &file)? {
+        return Ok((
+            format!(
+                "Nothing was proposed: your change to `{}` still waits for the person; it \
+                 can be proposed again once they answer it.",
+                p.ask.skill
+            ),
+            false,
+        ));
+    }
+    let ask = Ask::SkillChange(p.ask.clone());
+    let approval = approvals::ask(
+        tx,
+        NewApproval {
+            ask: &ask,
+            run_id: Some(&p.run_id),
+            call_key: None,
+            requested_by: &p.ask.bot,
+            channel: Some(&p.channel),
+        },
+    )?;
+    let id = approval.id;
+    proposals::add(
+        tx,
+        NewProposal {
+            approval_id: id,
+            kind: "skill",
+            target_path: &file,
+            origin_run_id: Some(&p.run_id),
+            tainted: p.ask.tainted,
+            base_sha256: &p.base_sha256,
+            content: &p.content,
+        },
+    )?;
+    let what = format!(
+        "{} proposes a change to the skill {}",
+        p.ask.bot, p.ask.skill
+    );
+    let text = format!(
+        "{what}; it's in Waiting (approval {id}). Skills are shared with the team: nothing \
+         changes until you accept it."
+    );
+    let about = Notice::Asks { id, what };
+    post_approval_notice(
+        tx,
+        &p.notice_id,
+        &p.channel,
+        &text,
+        Some(&p.run_id),
+        "factory",
+        &about,
+    )?;
+    Ok((
+        format!(
+            "Proposed the change to `{}` (approval {id}). Nothing changes until the person \
+             accepts it; go on with your work.",
+            p.ask.skill
+        ),
+        true,
+    ))
 }
 
 /// Read a file of one of `skills` from the factory at `root`. Blocking:
@@ -180,5 +415,61 @@ mod tests {
             assert!(!refused.ok, "{a:?}");
             assert!(refused.text.contains(why), "{a:?}: {}", refused.text);
         }
+    }
+
+    /// A character a diff wouldn't show could hide what a skill tells a
+    /// model from the person who accepts it.
+    #[test]
+    fn a_skill_text_a_diff_would_hide_part_of_is_refused() {
+        let id = Slug::new("tests").unwrap();
+        let none = Redactor::new(Vec::<String>::new());
+        let base = "---\nname: tests\ndescription: d\n---\nRun them.\n";
+        let fine = [
+            base.to_string(),
+            base.replace('\n', "\r\n"),
+            base.replace("Run", "\tRun"),
+            format!("{base}Ünïcödé, emoji 🧪, CJK 测试.\n"),
+        ];
+        for text in &fine {
+            assert_eq!(check_text(&id, text, &none), Ok(()), "{text:?}");
+        }
+        for (hidden, code) in [
+            ('\u{E0041}', "U+E0041"),
+            ('\u{2060}', "U+2060"),
+            ('\u{2064}', "U+2064"),
+            ('\u{00AD}', "U+00AD"),
+            ('\u{061C}', "U+061C"),
+            ('\u{200D}', "U+200D"),
+            ('\u{202E}', "U+202E"),
+            ('\u{FEFF}', "U+FEFF"),
+            ('\u{1b}', "U+001B"),
+            ('\u{7f}', "U+007F"),
+            ('\r', "U+000D"),
+        ] {
+            let text = base.replace("Run them", &format!("Run{hidden} them"));
+            let why = check_text(&id, &text, &none).unwrap_err();
+            assert!(why.contains(code), "{code}: {why}");
+        }
+    }
+
+    /// Forge's own skills can each be changed by a proposal: none holds
+    /// what a proposed text may not.
+    #[test]
+    fn the_forge_dev_skills_pass_the_checks_a_proposal_gets() {
+        let skills =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev/skills");
+        let none = Redactor::new(Vec::<String>::new());
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&skills).unwrap() {
+            let folder = entry.unwrap().path();
+            let Ok(text) = std::fs::read_to_string(folder.join(SKILL_MD)) else {
+                continue;
+            };
+            let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+            let id = Slug::new(&name).unwrap();
+            assert_eq!(check_text(&id, &text, &none), Ok(()), "{name}");
+            seen += 1;
+        }
+        assert!(seen >= 4, "{seen}");
     }
 }

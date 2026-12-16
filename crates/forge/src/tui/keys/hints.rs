@@ -33,6 +33,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     }
     if let Some(card) = app.card() {
         if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
+            if matches!(card.ask, Ask::SkillChange(_)) {
+                return fixed(&[("y", yes), ("e", "edit it"), ("n", no), ("esc", "later")]);
+            }
             return fixed(&[("y", yes), ("n", no), ("esc", "later")]);
         }
         return permission(&card.ask);
@@ -150,6 +153,9 @@ fn waiting(app: &App) -> Vec<Hint> {
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Ask(_)), Some(card)) => match forge::asks::yes_no(&card.ask) {
+            Some((yes, no)) if matches!(card.ask, Ask::SkillChange(_)) => {
+                keys.extend(fixed(&[("y", yes), ("e", "edit it"), ("n", no)]));
+            }
             Some((yes, no)) => keys.extend(fixed(&[("y", yes), ("n", no)])),
             None => keys.extend(
                 permission(&card.ask)

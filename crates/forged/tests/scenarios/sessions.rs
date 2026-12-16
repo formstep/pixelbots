@@ -133,6 +133,11 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::APPROVAL_RESOLVE,
             json!({ "id": ask, "answer": "once" }),
         ),
+        (method::PROPOSAL_GET, json!({ "id": ask })),
+        (
+            method::PROPOSAL_EDIT,
+            json!({ "id": ask, "content": "---\nname: x\ndescription: y\n---\n" }),
+        ),
         (method::SUBSCRIBE, json!({ "deltas": true })),
     ]
 }

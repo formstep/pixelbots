@@ -29,8 +29,8 @@ pub use methods::{
     SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
 };
 pub use methods::{
-    ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams, MentionAsk,
-    RunStartAsk,
+    ChannelChange, ChannelCreateParams, ChannelUpdateParams, DiffKind, DiffLine, MeInfo,
+    MeSetParams, MentionAsk, ProposalEditParams, ProposalText, RunStartAsk, SkillChangeAsk,
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
@@ -43,9 +43,11 @@ pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 /// The oldest protocol this build still speaks.
 ///
+/// 9: an approval may be a `skill_change` (a proposal), which an older
+/// client can't read; `proposal.get` and `proposal.edit` are new.
 /// 8: an approval may be a `run_start` (a bot asked another bot for work),
 /// which an older client can't read.
 /// 7: a bot has no `avatar` any more (the TUI makes a spark from its id),
@@ -56,7 +58,7 @@ pub const PROTOCOL_VERSION: u32 = 8;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 8;
+pub const MIN_PROTOCOL_VERSION: u32 = 9;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

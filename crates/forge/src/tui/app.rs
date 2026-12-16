@@ -62,6 +62,9 @@ pub enum Effect {
         /// Where `!` runs, if known yet: paths complete from there.
         folder: Option<PathBuf>,
     },
+    /// Open a skill change's text in your editor; what you save replaces
+    /// it (`proposal.edit`).
+    EditProposal(u64),
     /// Take the mouse from the terminal (`/mouse`).
     CaptureMouse,
     /// Give the mouse back to the terminal (`/mouse`).
@@ -102,6 +105,11 @@ pub enum Request {
         id: u64,
         answer: GrantScope,
         command: Option<String>,
+    },
+    /// Replace a skill change's text with yours.
+    EditProposal {
+        id: u64,
+        content: String,
     },
     /// List the git snapshots, as a note.
     GitSnapshots,

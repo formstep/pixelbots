@@ -124,14 +124,37 @@ fn unquoted(value: &str) -> String {
     value.split(" #").next().unwrap_or(value).trim().to_string()
 }
 
+/// Whether `c` is drawn as nothing or reorders the text around it.
+///
+/// Zero-width characters, invisible operators, fillers, tags, direction
+/// marks and overrides could hide what a text says from the person reading
+/// it, and still be read by a model.
+pub fn hides(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
 /// `text` as one line of at most `max` characters: whitespace runs become
 /// one space, and characters that move the cursor, hide or reorder text
 /// are dropped.
 fn one_line(text: &str, max: usize) -> String {
-    let hidden = |c: char| {
-        c.is_control() && !c.is_whitespace()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-    };
+    let hidden = |c: char| c.is_control() && !c.is_whitespace() || hides(c);
     let shown: String = text.chars().filter(|c| !hidden(*c)).collect();
     let words: Vec<&str> = shown.split_whitespace().collect();
     let line = words.join(" ");

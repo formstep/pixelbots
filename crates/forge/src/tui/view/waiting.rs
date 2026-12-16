@@ -70,7 +70,9 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         .iter()
         .position(|(_, i)| Some(*i) == selected)
         .unwrap_or(0);
-    let full = detail(app, t, selected, inner.width, room);
+    // The selected item gets all but a row of the list and the gap above.
+    let most = usize::from(inner.height).saturating_sub(rows.len() + 2);
+    let full = detail(app, t, selected, inner.width, room, most);
     // The selected item comes first: its answers are what its keys do.
     // The list gets what's left, around the selected row, and the title
     // only if everything else fits.
@@ -154,11 +156,18 @@ fn where_(channel: &str) -> String {
 }
 
 /// The selected item in full: an ask's card, or an interrupted run.
-fn detail(app: &App, t: &Theme, selected: Option<Item>, width: u16, room: Room) -> Vec<Row> {
+fn detail(
+    app: &App,
+    t: &Theme,
+    selected: Option<Item>,
+    width: u16,
+    room: Room,
+    most: usize,
+) -> Vec<Row> {
     match selected {
         Some(Item::Ask(_)) => app
             .card()
-            .map(|a| card(app, a, t, width, room))
+            .map(|a| card(app, a, t, width, room, most))
             .unwrap_or_default(),
         Some(Item::Run(n)) => {
             let Some(run) = app.runs.iter().find(|r| r.number == n) else {
@@ -320,6 +329,49 @@ mod tests {
         assert!(!shown.contains('\u{1b}'), "cleaned: {shown}");
         assert!(shown.contains("y accept it"), "{shown}");
         assert!(shown.contains("n reject it"), "{shown}");
+    }
+
+    #[test]
+    fn a_selected_skill_change_shows_its_diff_and_its_keys() {
+        let change = crate::tui::keys::asks::tests::skill_change_ask(3);
+        let mut app = waiting(vec![change], &[]);
+        app.drawn(std::time::Instant::now());
+        let text = screen(&app, 120, 40);
+        let shown = super::super::tests::flat(&text);
+        assert!(shown.contains("› proposal"), "{shown}");
+        assert!(
+            shown.contains("qa proposes a change to the skill test-design"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("6 + Seed the test database first."),
+            "{shown}"
+        );
+        assert!(shown.contains("e edit it"), "{shown}");
+
+        // A diff longer than the screen leaves room for the answers.
+        let mut long = crate::tui::keys::asks::tests::skill_change_ask(3);
+        if let Ask::SkillChange(s) = &mut long.ask {
+            s.diff = (1..=40)
+                .map(|n| forge_proto::DiffLine {
+                    kind: forge_proto::DiffKind::Added,
+                    line: n,
+                    text: format!("line {n}"),
+                })
+                .collect();
+        }
+        let mut app = waiting(vec![long], &[]);
+        app.drawn(std::time::Instant::now());
+        let text = screen(&app, 80, 24);
+        let shown = super::super::tests::flat(&text);
+        for said in [
+            "› proposal",
+            "1 + line 1",
+            "more lines of the diff",
+            "n reject it",
+        ] {
+            assert!(shown.contains(said), "{said}:\n{text}");
+        }
     }
 
     #[test]

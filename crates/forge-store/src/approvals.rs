@@ -12,7 +12,7 @@
 use crate::{Result, StoreError, Tx};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, MentionAsk, PermissionAsk, ProposalAsk,
-    Resolution, RunStartAsk, TrustAsk,
+    Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::Proposal(a) => serde_json::to_string(a),
         Ask::Mention(a) => serde_json::to_string(a),
         Ask::RunStart(a) => serde_json::to_string(a),
+        Ask::SkillChange(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -72,7 +73,10 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         }
         ApprovalKind::Budget => serde_json::from_str::<BudgetAsk>(payload).map(Ask::Budget),
         ApprovalKind::Trust => serde_json::from_str::<TrustAsk>(payload).map(Ask::Trust),
-        ApprovalKind::Proposal => serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal),
+        // A skill change, else rules for the team (the only proposals before).
+        ApprovalKind::Proposal => serde_json::from_str::<SkillChangeAsk>(payload)
+            .map(Ask::SkillChange)
+            .or_else(|_| serde_json::from_str::<ProposalAsk>(payload).map(Ask::Proposal)),
         ApprovalKind::Mention => serde_json::from_str::<MentionAsk>(payload).map(Ask::Mention),
         ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
         other => return Err(format!("a {other} ask isn't built yet")),
@@ -233,6 +237,18 @@ pub fn answer(
         resolved_by,
         "approval.resolved",
     )
+}
+
+/// What an approval asks was changed by you (a proposal's text);
+/// announced as `approval.edited`.
+pub fn edited(tx: &mut Tx<'_>, id: i64) -> Result<()> {
+    let approval = must_get(tx.conn(), id)?;
+    tx.event(
+        "approval.edited",
+        &subject(&approval),
+        event_data(&approval),
+    )?;
+    Ok(())
 }
 
 /// Close a pending approval without an answer; announced as
@@ -448,6 +464,105 @@ mod tests {
             })
             .await;
         late.expect_err("an expired ask can't be answered");
+    }
+
+    /// A skill change is a proposal too; rules proposed before it still
+    /// read as rules, and the text a skill change would write is kept apart
+    /// from its ask.
+    #[tokio::test]
+    async fn a_skill_change_and_rules_for_the_team_are_both_proposals() {
+        let (_dir, store) = store().await;
+        let rules = Ask::Proposal(ProposalAsk {
+            bot: "developer".into(),
+            file: "bots/developer/bot.toml".into(),
+            rules: vec!["ls".into()],
+            from_approval: 1,
+        });
+        let change = Ask::SkillChange(SkillChangeAsk::new(
+            "qa",
+            "test-design",
+            "the seeding step was missing",
+            true,
+        ));
+        let stored = change.clone();
+        let (asked, _) = store
+            .write(5, move |tx| {
+                insert_run(tx, "r")?;
+                // As a rules proposal was stored before skill changes were.
+                tx.conn().execute(
+                    "INSERT INTO approvals (kind, status, requested_by, payload, created_at)
+                     VALUES ('proposal', 'pending', 'developer', ?1, 1)",
+                    [r#"{"bot":"developer","file":"bots/developer/bot.toml","rules":["ls"],"from_approval":1}"#],
+                )?;
+                let new = |ask| NewApproval {
+                    call_key: None,
+                    ..permission("", ask)
+                };
+                let change = ask(tx, new(&stored))?;
+                crate::proposals::add(
+                    tx,
+                    crate::proposals::NewProposal {
+                        approval_id: change.id,
+                        kind: "skill",
+                        target_path: "skills/test-design/SKILL.md",
+                        origin_run_id: Some("r"),
+                        tainted: true,
+                        base_sha256: "ab",
+                        content: "new text",
+                    },
+                )?;
+                Ok(change)
+            })
+            .await
+            .unwrap();
+        let pending = store
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
+            .await
+            .unwrap();
+        let asks: Vec<&Ask> = pending.iter().map(|a| &a.ask).collect();
+        assert_eq!(asks, [&rules, &change]);
+        assert!(pending.iter().all(|a| a.kind() == ApprovalKind::Proposal));
+
+        let id = asked.id;
+        let (kept, waiting) = store
+            .read(move |c| {
+                Ok((
+                    crate::proposals::by_approval(c, id)?,
+                    crate::proposals::waiting_from(c, "r", "skills/test-design/SKILL.md")?,
+                ))
+            })
+            .await
+            .unwrap();
+        let kept = kept.unwrap();
+        assert_eq!(
+            (
+                kept.content.as_str(),
+                kept.base_sha256.as_str(),
+                kept.tainted
+            ),
+            ("new text", "ab", true)
+        );
+        assert!(waiting);
+        let ((), events) = store
+            .write(6, move |tx| {
+                crate::proposals::set_content(tx, id, "your text")?;
+                answer(tx, id, &answered(GrantScope::Deny), "you").map(drop)
+            })
+            .await
+            .unwrap();
+        let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["approval.edited", "approval.resolved"]);
+        let (kept, waiting) = store
+            .read(move |c| {
+                Ok((
+                    crate::proposals::by_approval(c, id)?,
+                    crate::proposals::waiting_from(c, "r", "skills/test-design/SKILL.md")?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(kept.unwrap().content, "your text");
+        assert!(!waiting, "answered, it waits no more");
     }
 
     #[tokio::test]

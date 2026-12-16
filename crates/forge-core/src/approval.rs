@@ -86,6 +86,8 @@ pub enum Ask {
     Proposal(ProposalAsk),
     Mention(MentionAsk),
     RunStart(RunStartAsk),
+    /// A change a bot proposes to one of its skills: a proposal too.
+    SkillChange(SkillChangeAsk),
 }
 
 impl Ask {
@@ -94,7 +96,7 @@ impl Ask {
             Self::Permission(_) => ApprovalKind::Permission,
             Self::Budget(_) => ApprovalKind::Budget,
             Self::Trust(_) => ApprovalKind::Trust,
-            Self::Proposal(_) => ApprovalKind::Proposal,
+            Self::Proposal(_) | Self::SkillChange(_) => ApprovalKind::Proposal,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
         }
@@ -403,6 +405,40 @@ pub struct ProposalAsk {
     pub rules: Vec<String>,
     /// The permission ask whose answer proposed it.
     pub from_approval: i64,
+}
+
+/// A change a bot proposes to a skill it uses (spec §5.2).
+///
+/// Accepting it writes the proposed text as `skills/<skill>/SKILL.md`, if
+/// the file is still the one the change was made to; rejecting it changes
+/// nothing. The text and that file's version are kept with the proposal,
+/// not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillChangeAsk {
+    pub bot: String,
+    pub skill: String,
+    /// Why, in the bot's words, at most [`MENTION_TEXT`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl SkillChangeAsk {
+    pub fn new(bot: &str, skill: &str, reason: &str, tainted: bool) -> Self {
+        Self {
+            bot: bot.into(),
+            skill: skill.into(),
+            reason: kept(reason),
+            tainted,
+        }
+    }
+
+    /// The file it changes, from the factory folder.
+    pub fn file(&self) -> String {
+        format!("skills/{}/SKILL.md", self.skill)
+    }
 }
 
 /// Your answer, as stored with the approval.

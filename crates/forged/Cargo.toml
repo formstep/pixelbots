@@ -17,6 +17,7 @@ nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+similar.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "process", "sync", "signal", "time"] }
 tokio-util.workspace = true

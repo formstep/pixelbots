@@ -12,6 +12,7 @@ mod channels;
 mod commands;
 mod completion;
 mod composer;
+mod editor;
 mod keys;
 mod log;
 mod mouse;
@@ -24,7 +25,7 @@ mod view;
 mod waiting;
 
 use crate::launch;
-use app::{App, Effect, Msg};
+use app::{App, Effect, Msg, Request};
 use forge::Client;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
@@ -231,6 +232,13 @@ async fn event_loop(
                         };
                         records.spawn(record(shot, Arc::clone(&session), tx.clone()));
                     }
+                    Effect::EditProposal(id) => {
+                        let edit = editing(terminal, &gate, &session, &mut app, id).await?;
+                        if let Some(request) = edit {
+                            let session = Arc::clone(&session);
+                            calls.spawn(calls::perform(request, session, tx.clone()));
+                        }
+                    }
                     Effect::CaptureMouse => capture_mouse(),
                     Effect::ReleaseMouse => release_mouse(),
                     Effect::Complete { line, folder } => {
@@ -315,6 +323,62 @@ fn set_aside<T>(
     drop(held);
     gate.resume();
     Ok(out)
+}
+
+/// Edit a skill change's text in your editor, the terminal given back
+/// after as it was; the edit to send, if you changed it. What went wrong
+/// is a note.
+async fn editing(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    session: &Session,
+    app: &mut App,
+    id: u64,
+) -> anyhow::Result<Option<Request>> {
+    release_mouse();
+    let done = edit_proposal(terminal, gate, session, id).await;
+    if app.mouse_captured {
+        capture_mouse();
+    }
+    let size = terminal.size()?;
+    app.update(Msg::Resized {
+        width: size.width,
+        height: size.height,
+    });
+    Ok(match done {
+        Ok(None) => {
+            app.note("nothing changed: the text is as it was");
+            None
+        }
+        Err(e) => {
+            app.note(&format!("{e}"));
+            None
+        }
+        Ok(edit) => edit,
+    })
+}
+
+/// Open a skill change's text, as forged has it now, in your editor on
+/// your terminal; what you save is the edit to send.
+async fn edit_proposal(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    session: &Session,
+    id: u64,
+) -> anyhow::Result<Option<Request>> {
+    let Some(client) = session.client() else {
+        anyhow::bail!("Forge's background service isn't connected yet");
+    };
+    let params = forge_proto::ApprovalParams {
+        factory: session.factory(),
+        id,
+    };
+    let text: forge_proto::ProposalText = client.call(method::PROPOSAL_GET, params).await?;
+    let editor = editor::yours();
+    let saved = set_aside(terminal, gate, || {
+        editor::edit_with(&editor, &text.content, ".md")
+    })??;
+    Ok(saved.map(|content| Request::EditProposal { id, content }))
 }
 
 /// What the `!` line you're typing could become (spec §6.5), worked out

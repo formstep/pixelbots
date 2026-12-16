@@ -12,7 +12,7 @@ pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
 pub use files::{FileChange, FileMemory};
-pub use skills::SkillCall;
+pub use skills::{SkillCall, SkillProposal};
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
@@ -35,6 +35,7 @@ pub enum Tool {
     CreateCard,
     CommentOnCard,
     ReadSkill,
+    ProposeSkillChange,
 }
 
 /// The permission a call needs.
@@ -51,7 +52,7 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -60,6 +61,7 @@ impl Tool {
         Self::CreateCard,
         Self::CommentOnCard,
         Self::ReadSkill,
+        Self::ProposeSkillChange,
     ];
 
     pub fn name(self) -> &'static str {
@@ -72,6 +74,7 @@ impl Tool {
             Self::CreateCard => "create_card",
             Self::CommentOnCard => "comment_on_card",
             Self::ReadSkill => "read_skill",
+            Self::ProposeSkillChange => "propose_skill_change",
         }
     }
 
@@ -89,6 +92,7 @@ impl Tool {
                 | Self::RunCommand
                 | Self::CreateCard
                 | Self::CommentOnCard
+                | Self::ProposeSkillChange
         )
     }
 
@@ -100,7 +104,7 @@ impl Tool {
             Self::RunCommand => Access::Command,
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
-            Self::ReadSkill => Access::Skills,
+            Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
         }
     }
 
@@ -110,6 +114,7 @@ impl Tool {
             Self::CreateCard => board::spec(BoardAction::CreateCard),
             Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadSkill => skills::spec(),
+            Self::ProposeSkillChange => skills::propose_spec(),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -320,6 +325,9 @@ impl Call {
             Tool::ReadSkill => Self::Skill(SkillCall::Read(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
+            Tool::ProposeSkillChange => Self::Skill(SkillCall::Propose(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
         })
     }
 
@@ -330,6 +338,7 @@ impl Call {
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Skill(SkillCall::Read(_)) => Tool::ReadSkill,
+            Self::Skill(SkillCall::Propose(_)) => Tool::ProposeSkillChange,
         }
     }
 
@@ -360,6 +369,8 @@ pub struct Outcome {
     /// A board write still to make: it's made with the call's result, in
     /// one transaction, and what it says replaces `text` and `ok`.
     pub board: Option<BoardWrite>,
+    /// A skill change to put in Waiting, the same way.
+    pub proposal: Option<SkillProposal>,
 }
 
 impl Outcome {
@@ -370,6 +381,7 @@ impl Outcome {
             change,
             snapshots: Vec::new(),
             board: None,
+            proposal: None,
         }
     }
 
@@ -380,6 +392,7 @@ impl Outcome {
             change: None,
             snapshots: Vec::new(),
             board: None,
+            proposal: None,
         }
     }
 
@@ -392,6 +405,7 @@ impl Outcome {
             change: None,
             snapshots: Vec::new(),
             board: Some(write),
+            proposal: None,
         }
     }
 }

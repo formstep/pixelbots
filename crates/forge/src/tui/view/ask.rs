@@ -8,15 +8,23 @@ use super::text::{tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::trust_words;
 use forge::text::clean;
-use forge_proto::{ApprovalInfo, Ask, AskTarget, BudgetAsk, Keep, PermissionAsk, ProposalAsk};
+use forge_proto::{
+    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, Keep, PermissionAsk, ProposalAsk,
+    SkillChangeAsk,
+};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::fmt::Write as _;
+use unicode_width::UnicodeWidthChar;
 
 /// Blank columns inside the card's edge.
 const PAD: u16 = 2;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
+/// The most lines of a skill change's diff a card shows.
+const DIFF_LINES: usize = 40;
+/// The most rows one line of a diff takes, wrapped; the rest is cut.
+const LINE_ROWS: usize = 3;
 
 /// How much room the card has: with blank lines around its parts, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,17 +87,72 @@ impl Card<'_> {
 
     /// The exact command or file action, in a box of its own.
     fn inset(&mut self, lead: &str, what: &str) {
-        let (t, width) = (self.t, self.width);
+        let t = self.t;
         let inner = self.inner().saturating_sub(2);
         let what = clean(what).replace('\n', " ");
         let lines = wrap_styled(&[(lead, t.muted), (&what, t.text)], inner);
         for line in lines {
-            let row = Row::new(PAD + 1, line.spans);
-            self.rows.push(row.fill(0, width, t.panel).fill(
-                PAD,
-                width.saturating_sub(PAD * 2),
-                t.inset,
-            ));
+            self.inset_row(line.spans);
+        }
+    }
+
+    /// One row of the box [`Card::inset`] draws.
+    fn inset_row(&mut self, spans: Vec<Span<'static>>) {
+        let (t, width) = (self.t, self.width);
+        let row = Row::new(PAD + 1, spans);
+        self.rows.push(row.fill(0, width, t.panel).fill(
+            PAD,
+            width.saturating_sub(PAD * 2),
+            t.inset,
+        ));
+    }
+
+    /// A line of a diff, in the box: its number, `+`, `-` or a space, then
+    /// the line with its spaces kept, cut where it's wider than the card.
+    fn diff_line(&mut self, line: &DiffLine) {
+        let t = self.t;
+        let (sign, style) = match line.kind {
+            DiffKind::Added => ('+', t.good),
+            DiffKind::Removed => ('-', t.bad),
+            DiffKind::Kept => (' ', t.muted),
+            DiffKind::Gap => {
+                let s = if line.line == 1 { "" } else { "s" };
+                let gap = format!("     ⋯ {} unchanged line{s}", line.line);
+                self.inset_row(vec![Span::styled(gap, t.muted)]);
+                return;
+            }
+        };
+        let lead = format!("{:>4} {sign} ", line.line);
+        let text = clean(&line.text).replace('\t', "    ");
+        let room = self.inner().saturating_sub(2 + lead.len()).max(2);
+        let mut pieces = cut(&text, room);
+        if pieces.len() > LINE_ROWS {
+            pieces.truncate(LINE_ROWS);
+            if let Some(last) = pieces.last_mut() {
+                last.pop();
+                last.push('…');
+            }
+        }
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let lead = if i == 0 {
+                lead.clone()
+            } else {
+                " ".repeat(lead.len())
+            };
+            self.inset_row(vec![
+                Span::styled(lead, t.muted),
+                Span::styled(piece, style),
+            ]);
+        }
+    }
+
+    /// An empty card like this one, to put a part together apart.
+    fn part(&self) -> Self {
+        Self {
+            t: self.t,
+            width: self.width,
+            room: self.room,
+            rows: Vec::new(),
         }
     }
 
@@ -99,8 +162,16 @@ impl Card<'_> {
     }
 }
 
-/// The card for an ask, `width` columns wide.
-pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Room) -> Vec<Row> {
+/// The card for an ask, `width` columns wide. A skill change's diff is
+/// cut to fit the card in `most` rows, so its answers stay on screen.
+pub(super) fn card(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+) -> Vec<Row> {
     let mut card = Card {
         t,
         width,
@@ -148,8 +219,102 @@ pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Roo
             );
         }
         Ask::Proposal(p) => proposal(&mut card, p),
+        Ask::SkillChange(s) => skill_change(&mut card, a.id, s, most),
     }
     card.done()
+}
+
+/// `text` in pieces at most `width` columns wide, spaces kept; an empty
+/// text is one empty piece.
+fn cut(text: &str, width: usize) -> Vec<String> {
+    let mut pieces = vec![String::new()];
+    let mut used = 0;
+    for c in text.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w > width && used > 0 {
+            pieces.push(String::new());
+            used = 0;
+        }
+        if let Some(piece) = pieces.last_mut() {
+            piece.push(c);
+        }
+        used += w;
+    }
+    pieces
+}
+
+/// A change a bot proposes to one of its skills (spec §5.2): why, the
+/// diff from the file as it is, and the answers. Nothing changes until you
+/// accept it.
+fn skill_change(card: &mut Card<'_>, id: u64, s: &SkillChangeAsk, most: usize) {
+    let t = card.t;
+    let title = format!("{} proposes a change to the skill {}", s.bot, s.skill);
+    card.text(&[(&title, t.strong)]);
+    if s.tainted {
+        card.text(&[
+            (&s.file, t.muted),
+            (" · from a run that read content from outside", t.bad),
+        ]);
+    } else {
+        card.text(&[(&s.file, t.muted)]);
+    }
+    card.text(&[("why: ", t.muted), (&s.reason, t.text)]);
+    card.gap();
+    let mut end = card.part();
+    skill_change_answers(&mut end, s);
+    // What the diff may take: the rest, but for the card's last gap and
+    // a line saying what's left out.
+    let closing = usize::from(card.room == Room::Roomy);
+    let fits = most.saturating_sub(card.rows.len() + end.rows.len() + closing);
+    let more = |left: usize| {
+        format!("{left} more lines of the diff: `forge approval show {id}` shows them")
+    };
+    let notice = {
+        let mut most_left = card.part();
+        most_left.text(&[(
+            &more(s.diff.len() + usize::try_from(s.more).unwrap_or(0)),
+            t.muted,
+        )]);
+        most_left.rows.len()
+    };
+    let mut diff = card.part();
+    let mut shown = 0;
+    for line in s.diff.iter().take(DIFF_LINES) {
+        let before = diff.rows.len();
+        diff.diff_line(line);
+        if diff.rows.len() + notice > fits {
+            diff.rows.truncate(before);
+            break;
+        }
+        shown += 1;
+    }
+    let left = s.diff.len() - shown + usize::try_from(s.more).unwrap_or(usize::MAX);
+    card.rows.append(&mut diff.rows);
+    if left > 0 {
+        card.text(&[(&more(left), t.muted)]);
+    }
+    card.rows.append(&mut end.rows);
+}
+
+/// What accepting a skill change does, and its answers.
+fn skill_change_answers(card: &mut Card<'_>, s: &SkillChangeAsk) {
+    let t = card.t;
+    card.gap();
+    if s.stale {
+        let stale = format!(
+            "The file changed since: accepting is refused. Reject it, and {} can propose \
+             again from the file as it is.",
+            s.bot
+        );
+        card.text(&[(&stale, t.bad)]);
+    }
+    let what = "Skills are shared with the team: accepting writes it into the file, \
+                uncommitted; commit and push it to share it. Rejecting changes nothing.";
+    card.text(&[(what, t.muted)]);
+    card.gap();
+    card.keyed("y", t.accent, &[("accept it", t.text)]);
+    card.keyed("e", t.muted, &[("edit it first", t.text)]);
+    card.keyed("n", t.muted, &[("reject it", t.text)]);
 }
 
 /// A permission ask (spec §8.4): what the bot wants, the exact command,
@@ -339,6 +504,99 @@ mod tests {
             "n reject it",
         ] {
             assert!(flat.contains(said), "{said}:\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
+        let mut app = app();
+        show(
+            &mut app,
+            vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
+        );
+        let text = screen(&app, 100, 40);
+        let flat = flat(&text);
+        for said in [
+            "qa proposes a change to the skill test-design",
+            "skills/test-design/SKILL.md",
+            "why: My first attempt failed on data it didn't create.",
+            "⋯ 4 unchanged lines",
+            "6 - One behaviour per test.",
+            "6 + Seed the test database first.",
+            "nothing",
+            "y accept it",
+            "e edit it first",
+            "n reject it",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
+        for kept in [
+            "5   # Test design",
+            "7 +     cargo run --bin seed -- --reset",
+        ] {
+            assert!(text.contains(kept), "spaces kept, {kept}:\n{text}");
+        }
+        assert!(!flat.contains("from outside"), "{text}");
+        assert!(!flat.contains("changed since"), "{text}");
+
+        // A tainted run's change says so; a stale one says accepting fails;
+        // a long diff says how much is left out.
+        let mut marked = crate::tui::keys::asks::tests::skill_change_ask(6);
+        if let Ask::SkillChange(s) = &mut marked.ask {
+            s.tainted = true;
+            s.stale = true;
+            s.more = 12;
+        }
+        let mut app = super::super::tests::app();
+        show(&mut app, vec![marked]);
+        let text = screen(&app, 100, 40);
+        let flat = super::super::tests::flat(&text);
+        for said in [
+            "from a run that read content from outside",
+            "The file changed since: accepting is refused.",
+            "12 more lines of the diff: `forge approval show 6` shows them",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
+    }
+
+    /// A diff taller than the screen is cut to fit, so the card's answers
+    /// stay on it; a line wider than the card takes at most three rows.
+    #[test]
+    fn a_long_skill_change_is_cut_to_keep_its_answers_on_screen() {
+        use forge_proto::{DiffKind, DiffLine};
+        let mut long = crate::tui::keys::asks::tests::skill_change_ask(6);
+        if let Ask::SkillChange(s) = &mut long.ask {
+            s.diff = (1..=40)
+                .map(|n| DiffLine {
+                    kind: DiffKind::Added,
+                    line: n,
+                    text: format!("line {n}"),
+                })
+                .collect();
+            s.diff[1].text = "x".repeat(5000);
+            s.more = 7;
+        }
+        for (width, height) in [(80, 24), (120, 40)] {
+            let mut app = app();
+            show(&mut app, vec![long.clone()]);
+            let text = screen(&app, width, height);
+            let flat = flat(&text);
+            for said in [
+                "qa proposes a change to the skill test-design",
+                "1 + line 1",
+                "more lines of the diff: `forge approval show 6` shows them",
+                "y accept it",
+                "e edit it first",
+                "n reject it",
+            ] {
+                assert!(flat.contains(said), "{width}x{height} {said}:\n{text}");
+            }
+            if height > 24 {
+                let wide = text.lines().filter(|l| l.contains("xxxx")).count();
+                assert_eq!(wide, 3, "{text}");
+                assert!(text.contains("x…"), "cut where it's left out:\n{text}");
+            }
         }
     }
 

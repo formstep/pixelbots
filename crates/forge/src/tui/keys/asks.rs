@@ -63,12 +63,19 @@ impl App {
         })]
     }
 
-    /// A budget ask (go on once more, or stop the run, spec §7.3) or a
-    /// trust ask (apply the change, or keep the version in force, §8.6).
+    /// A budget ask (go on once more, or stop the run, spec §7.3), a
+    /// trust ask (apply the change, or keep the version in force, §8.6) or
+    /// a proposal (accept it or reject it; a skill change's text you may
+    /// edit first, §5.2).
     fn yes_no_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         let answer = match key.code {
             KeyCode::Char('y' | '1') => GrantScope::Once,
             KeyCode::Char('n') => GrantScope::Deny,
+            KeyCode::Char('e')
+                if matches!(self.card().map(|a| &a.ask), Some(Ask::SkillChange(_))) =>
+            {
+                return vec![Effect::EditProposal(id)];
+            }
             KeyCode::Esc => {
                 self.later.insert(id);
                 return Vec::new();
@@ -419,6 +426,60 @@ pub(crate) mod tests {
                 from_approval: 3,
             }),
             ..ask(id, "all", "", &[])
+        }
+    }
+
+    /// A skill change qa proposed (spec §5.2), with its diff.
+    pub(crate) fn skill_change_ask(id: u64) -> ApprovalInfo {
+        use forge_proto::{DiffKind, DiffLine};
+        let line = |kind, line, text: &str| DiffLine {
+            kind,
+            line,
+            text: text.into(),
+        };
+        ApprovalInfo {
+            requested_by: "qa".into(),
+            ask: Ask::SkillChange(forge_proto::SkillChangeAsk {
+                bot: "qa".into(),
+                skill: "test-design".into(),
+                file: "skills/test-design/SKILL.md".into(),
+                reason: "My first attempt failed on data it didn't create.".into(),
+                tainted: false,
+                diff: vec![
+                    line(DiffKind::Gap, 4, ""),
+                    line(DiffKind::Kept, 5, "# Test design"),
+                    line(DiffKind::Removed, 6, "One behaviour per test."),
+                    line(DiffKind::Added, 6, "Seed the test database first."),
+                    line(DiffKind::Added, 7, "    cargo run --bin seed -- --reset"),
+                ],
+                more: 0,
+                stale: false,
+            }),
+            ..ask(id, "all", "", &[])
+        }
+    }
+
+    /// A skill change is accepted or rejected, and its text edited first
+    /// in your editor; nothing else answers it.
+    #[test]
+    fn a_skill_change_is_accepted_rejected_or_edited_first() {
+        let mut app = with_bots();
+        show(&mut app, vec![skill_change_ask(6)]);
+        assert_eq!(
+            hint_line(&app),
+            "y accept it · e edit it · n reject it · esc later"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('e')),
+            [Effect::EditProposal(6)]
+        );
+        for key in ['2', '3', '4'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![skill_change_ask(6)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
     }
 

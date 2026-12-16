@@ -181,15 +181,27 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   history; read-only, on this Mac, never sent to forged). Screenshots before and after at
   60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
 - [ ] Files screen collections; artifacts
-- [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
-  Built: rules proposed for the team ("always, shared with the team") are accepted or rejected
-  in Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
+- [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
+  Rules proposed for the team ("always, shared with the team") are accepted or rejected in
+  Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
   trusted as yours and uncommitted, only while that file is the version in force, nothing
   says never and no factory policy asks each time for them, and none holds a secret; a link
   is never followed, and accept, reject and a second accept never cross (`config::grants`,
-  `rpc/factory_edit.rs`, `scenarios/proposals.rs`, each refusal toggled). A proposal is
-  taken as it is, like the kept answer that made it. Left: skills reach no bot yet (spec
-  §5.2), so skill proposals, their diff and their edit come next.
+  `rpc/factory_edit.rs`, `scenarios/proposals.rs`). A bot is told its skills and reads one
+  with `read_skill`; `propose_skill_change` leaves the whole new `SKILL.md` waiting as a
+  proposal (store table `proposals`, migration 18, protocol 9) while the run goes on, shown
+  in Waiting, the chat and `forge approval show` as a diff from the file as it is. Refused:
+  a skill the bot doesn't list, empty, too big or unchanged text, front matter that doesn't
+  name the skill, characters a diff wouldn't show, a secret in the text or the reason, a
+  second change to the same skill while one waits. You may replace its text (`e` opens your
+  editor; `forge approval text|edit`; `proposal.get`/`proposal.edit`), checked the same way.
+  Accepting writes it only over the version it was made to, never through a link, never with
+  a secret the project knows by then; an edit and an accept never cross; rejecting changes
+  nothing. A tainted run's change is marked (`scenarios/skill_changes.rs`, each refusal
+  toggled but the write-side folder check, a backstop behind the read's, toggled with it).
+  Proposals are listed and answered as approvals (under "Needs you"). Glossary terms and
+  ADRs (domain-expert, M6), automations (M4) and retro proposals (M6) come with their
+  milestones.
 - [ ] Trust labels on content and tainted runs (§16.1)
 - [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
@@ -473,6 +485,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
+- **Proposals are approvals** (spec Appendix A `proposal` RPC and `proposals` table; accept or
+  say otherwise): a proposal is listed and answered with `approval.list/get/resolve` (`once`
+  accepts, `deny` rejects), and `proposal.get`/`proposal.edit` fetch and replace a skill
+  change's text, instead of `proposal list, get, accept, reject, edit`. The `proposals` table
+  keeps the proposed text and the SHA-256 of the file it was made to (accepting is refused if
+  the file changed since) where Appendix A has `diff_ref`; the diff is worked out from the
+  file as it is when shown. Its `status` is its approval's. Say if you want the separate
+  `proposal.*` methods too.
 - **Waiting opens from the chat** (spec §17.2, worded; accept or reword): `↑` above the
   sidebar's first channel, as the mockup's sidebar row suggests; there's no key for it from
   other screens (`^j`/`^k` and `/` still work there).

@@ -277,10 +277,26 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN reply INTEGER;
     CREATE INDEX messages_by_run ON messages(run_id, reply);
     ",
+    // 18: M2 — what a proposal would write (spec Appendix A): a skill's
+    // new text, and the version of the file it was made to; its approval
+    // says whether it waits, was accepted or was rejected.
+    r"
+    CREATE TABLE proposals (
+        id            INTEGER PRIMARY KEY,
+        kind          TEXT NOT NULL,             -- skill
+        target_path   TEXT NOT NULL,             -- from the factory folder
+        origin_run_id TEXT REFERENCES runs(id),
+        tainted       INTEGER NOT NULL DEFAULT 0,
+        base_sha256   TEXT NOT NULL,             -- the file it was made to
+        content       TEXT NOT NULL,             -- the file's proposed text
+        approval_id   INTEGER NOT NULL UNIQUE REFERENCES approvals(id)
+    );
+    CREATE INDEX proposals_by_run ON proposals(origin_run_id, target_path);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 17;
+pub const SCHEMA_VERSION: u32 = 18;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

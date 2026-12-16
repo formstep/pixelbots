@@ -62,6 +62,8 @@ mod review7;
 mod sessions;
 #[path = "scenarios/shell.rs"]
 mod shell;
+#[path = "scenarios/skill_changes.rs"]
+mod skill_changes;
 #[path = "scenarios/skills.rs"]
 mod skills;
 #[path = "scenarios/trust.rs"]
