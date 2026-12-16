@@ -147,7 +147,17 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   linked, and unlinked projects); the store could return a change's before and after instead
   of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit while a
   card is in Ready. Where it differs from the spec is under "Needs you".
-- [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there
+- [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
+  Built: a bot's `@bot` waits as a run-start approval, once per run and bot, and approving it
+  starts the bot with `you_approved` in the same transaction that answers it, reading the
+  request fenced as a bot's words (91a5184; protocol 8; `scenarios/requests.rs`, each refusal
+  toggled); the TUI's Waiting, `↑` above the sidebar's first channel, lists permission,
+  budget, run-start, mention and trust asks and interrupted runs by kind, oldest first, answers
+  them with their cards' keys, and holds its selection by item (e821be8). Left: proposals
+  can't be answered yet (the Proposals item below), so Waiting leaves them out and counts
+  alike everywhere; a bot's `@bot` in a card comment starts nothing yet (the usable-when
+  item); gates (M5), questions (`bot.ask`, below), reconnects (M3) and escalations (M7) have
+  no source yet. Mentions found in your `!` output are under "Needs you".
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
@@ -452,6 +462,15 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
+- **Mentions in your `!` output** (spec §6.2, §16.1): the spec says a mention found in
+  untrusted content goes to Waiting. The only untrusted text Forge takes in itself today is
+  what your `!` commands print (logs, `git log`, test output), which is often full of
+  `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
+  you want them listed as run starts marked external (one per message and bot), or left
+  until mail and error sources arrive (M4, M7), where the spec's examples come from.
+- **Waiting opens from the chat** (spec §17.2, worded; accept or reword): `↑` above the
+  sidebar's first channel, as the mockup's sidebar row suggests; there's no key for it from
+  other screens (`^j`/`^k` and `/` still work there).
 - **Cards named in chat** (spec §6.2, §10.1; your call on 2026-12-16): `#62` in a message names
   card 62. Every bot you ask reads the card; when one is the card's bot, its run is the card's
   run, in the card's project, and the card moves to In progress (from Backlog, Ready or Review). Refused (the bot still
