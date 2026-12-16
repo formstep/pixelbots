@@ -302,6 +302,9 @@ pub struct BotInfo {
     pub status: BotStatus,
     #[serde(default)]
     pub run: Option<u64>,
+    /// How many notes from other bots wait for its next run (spec §5.5).
+    #[serde(default)]
+    pub notes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

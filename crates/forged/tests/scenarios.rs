@@ -40,6 +40,8 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/notes.rs"]
+mod notes;
 #[path = "scenarios/projects.rs"]
 mod projects;
 #[path = "scenarios/proposals.rs"]

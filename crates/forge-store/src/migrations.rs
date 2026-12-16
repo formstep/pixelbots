@@ -330,10 +330,29 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO memories_fts(rowid, body, tags) VALUES (new.id, new.body, new.tags);
     END;
     ",
+    // 20: M2 — notes one bot leaves another (spec §5.5, Appendix A):
+    // delivered into the other bot's next run, applied when that run
+    // completes, sent again if it doesn't.
+    r"
+    CREATE TABLE notes (
+        id               INTEGER PRIMARY KEY,
+        from_bot         TEXT NOT NULL,
+        to_bot           TEXT NOT NULL,
+        body             TEXT NOT NULL,
+        origin_run_id    TEXT REFERENCES runs(id),
+        tainted          INTEGER NOT NULL DEFAULT 0,
+        status           TEXT NOT NULL DEFAULT 'sent', -- sent | delivered | applied | expired
+        delivered_run_id TEXT REFERENCES runs(id),
+        created_at       INTEGER NOT NULL,
+        applied_at       INTEGER
+    );
+    CREATE INDEX notes_waiting ON notes(to_bot, status, id);
+    CREATE INDEX notes_by_run ON notes(delivered_run_id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 19;
+pub const SCHEMA_VERSION: u32 = 20;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

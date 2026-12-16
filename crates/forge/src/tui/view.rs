@@ -133,6 +133,7 @@ mod tests {
             description: "writes and fixes the code".into(),
             status,
             run,
+            notes: 0,
         }
     }
 
@@ -360,6 +361,25 @@ mod tests {
         let tall = screen(&app, 120, 40);
         assert!(tall.contains("   ✹◆ bot-8  "), "{tall}");
         assert!(tall.contains("      asking you"), "{tall}");
+    }
+
+    #[test]
+    fn the_sidebar_counts_a_bots_waiting_notes() {
+        let mut app = app();
+        let notes = |mut b: BotInfo, n| {
+            b.notes = n;
+            b
+        };
+        app.update(Msg::Bots(vec![
+            notes(bot("developer", BotStatus::Running, Some(3)), 2),
+            notes(bot("qa", BotStatus::Idle, None), 1),
+        ]));
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("run #3 · 2 notes"), "{text}");
+        assert!(
+            text.contains("1 note"),
+            "an idle bot shows its note: {text}"
+        );
     }
 
     #[test]

@@ -91,7 +91,8 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "run_command",
             "create_card",
             "comment_on_card",
-            "save_memory"
+            "save_memory",
+            "leave_note"
         ]
     );
     assert!(requests[0].messages[0].content.contains("project `app`"));
@@ -200,7 +201,15 @@ async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
 
     let requests = d.fake.requests();
     let offered: Vec<&str> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(offered, ["create_card", "comment_on_card", "save_memory"]);
+    assert_eq!(
+        offered,
+        [
+            "create_card",
+            "comment_on_card",
+            "save_memory",
+            "leave_note"
+        ]
+    );
     assert_eq!(
         tool_results(&requests[1].messages),
         ["This run has no project folder to work in; link one with `forge project link`."]

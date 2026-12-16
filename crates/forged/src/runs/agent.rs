@@ -663,6 +663,7 @@ impl Agent {
                     Some(Write::Board(w)) => tools::board::apply(tx, w, &secrets)?,
                     Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
+                    Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     None => (said, worked),
                 };
                 let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
@@ -739,7 +740,7 @@ impl Agent {
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never_board(action),
                 Access::Skills => has_skills,
-                Access::Memory => true,
+                Access::Own => true,
             })
             .map(Tool::spec)
             .collect())
@@ -754,6 +755,21 @@ impl Agent {
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
+            }
+            OwnCall::LeaveNote(args) => {
+                let secrets = self.secrets().await;
+                let by = tools::notes::Sender {
+                    bot: &self.run.bot,
+                    run_id: &self.run.id,
+                    bots: self
+                        .loaded
+                        .factory
+                        .bots
+                        .keys()
+                        .map(forge_core::Slug::as_str)
+                        .collect(),
+                };
+                return tools::notes::leave(&args, &by, &secrets);
             }
         };
         let skills = match self.bot() {

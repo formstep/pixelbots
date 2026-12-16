@@ -149,6 +149,7 @@ mod tests {
             description: String::new(),
             status,
             run: None,
+            notes: 0,
         }
     }
 

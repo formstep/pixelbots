@@ -8,6 +8,7 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
+pub mod given;
 mod journal;
 mod replies;
 mod session;
@@ -30,7 +31,7 @@ use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{
-    StoreError, Tx, approvals, cards, file_changes, memories, messages, run_messages, runs, steps,
+    StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -531,18 +532,6 @@ async fn conversation(
         if let Some(text) = context::cards_named(&named, run.card) {
             seed.push(ChatMessage::user(text));
         }
-        // The bot's memories found for the message that asked it (§5.2),
-        // after its instructions.
-        let (bot_id, trigger) = (run.bot.clone(), run.trigger_message.clone());
-        let found = host
-            .store
-            .read(move |c| recall(c, &bot_id, trigger.as_deref()))
-            .await?;
-        let secrets = redaction::for_factory(daemon, host).await;
-        let recalled = context::recalled(&found, &secrets);
-        if let Some(r) = &recalled {
-            seed.insert(1, ChatMessage::user(r.text.clone()));
-        }
         // A bot's request you approved (spec §5.5): what it asks, fenced as
         // a bot's words.
         if run.authorization == Authorization::YouApproved {
@@ -556,17 +545,25 @@ async fn conversation(
                 seed.push(ChatMessage::user(context::requested(&m.author, &m.text)));
             }
         }
-        let (run_id, saved) = (run.id.clone(), seed.clone());
-        host.write(daemon.now_ms(), move |tx| {
-            for m in &saved {
-                journal::append(tx, &run_id, m)?;
-            }
-            if let Some(r) = &recalled {
-                remembered(tx, &run_id, r)?;
-            }
-            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
-        })
-        .await?;
+        // After its instructions, what it's given (§5.2, §5.5): its
+        // memories found for the message that asked it, and the notes
+        // other bots left it, unless it only answers a question.
+        let secrets = redaction::for_factory(daemon, host).await;
+        let (run_id, number, bot_id) = (run.id.clone(), run.number, run.bot.clone());
+        let (trigger, with_notes) = (run.trigger_message.clone(), run.mode != RunMode::Question);
+        let seed = host
+            .write(daemon.now_ms(), move |tx| {
+                let request = request(tx.conn(), trigger.as_deref())?;
+                let given = given::given(tx.conn(), &bot_id, &request, with_notes, &secrets)?;
+                seed.splice(1..1, given.messages.iter().cloned());
+                for m in &seed {
+                    journal::append(tx, &run_id, m)?;
+                }
+                given::gave(tx, &run_id, number, &given)?;
+                runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
+                Ok(seed)
+            })
+            .await?;
         return Ok(seed);
     }
     let run_id = run.id.clone();
@@ -577,34 +574,15 @@ async fn conversation(
     stored.iter().map(journal::to_chat).collect()
 }
 
-/// The memories of `bot` found for the message that started its run.
-fn recall(
-    conn: &forge_store::Connection,
-    bot: &str,
-    trigger: Option<&str>,
-) -> Result<Vec<memories::Memory>, StoreError> {
-    let Some(message) = trigger
+/// The text of the message that started a run, if one did: what its
+/// memories are searched by.
+fn request(conn: &forge_store::Connection, trigger: Option<&str>) -> Result<String, StoreError> {
+    Ok(trigger
         .map(|id| messages::get(conn, id))
         .transpose()?
         .flatten()
-    else {
-        return Ok(Vec::new());
-    };
-    memories::search(conn, bot, &message.text, None, context::MEMORY_LIMIT)
-}
-
-/// In the transaction that journals a run's seed: the memories it starts
-/// with are used once more, and one marked `!` taints it (spec §16.1).
-pub fn remembered(
-    tx: &mut Tx<'_>,
-    run_id: &str,
-    recalled: &context::Recalled,
-) -> Result<(), StoreError> {
-    memories::used(tx, &recalled.ids)?;
-    if recalled.tainted {
-        runs::taint(tx, run_id)?;
-    }
-    Ok(())
+        .map(|m| m.text)
+        .unwrap_or_default())
 }
 
 /// The cards the message that started a run names as `#62`, each with

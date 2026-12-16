@@ -139,9 +139,24 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
     spans
 }
 
-/// What a bot is doing, in words (spec §17.2); the glyph that goes with
-/// them is its avatar's shape. Nothing for an idle bot.
+/// What a bot is doing, in words (spec §17.2), then the notes waiting for
+/// it (` · 1 note`); the glyph that goes with them is its avatar's shape.
+/// Nothing for an idle bot with no notes.
 fn status(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+    let notes = match bot.notes {
+        0 => None,
+        1 => Some("1 note".to_string()),
+        n => Some(format!("{n} notes")),
+    };
+    match (doing(bot, t), notes) {
+        (Some((words, style)), Some(notes)) => Some((format!("{words} · {notes}"), style)),
+        (None, Some(notes)) => Some((notes, t.muted)),
+        (doing, None) => doing,
+    }
+}
+
+/// What a bot is doing, in words. Nothing for an idle bot.
+fn doing(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
     Some(match (bot.status, bot.run) {
         (BotStatus::Running, Some(n)) => (format!("run #{n}"), t.good),
         (BotStatus::Running, None) => ("working".into(), t.good),

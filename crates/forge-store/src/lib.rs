@@ -22,6 +22,7 @@ pub mod git_snapshots;
 pub mod memories;
 pub mod messages;
 mod migrations;
+pub mod notes;
 pub mod permission_decisions;
 pub mod proposals;
 pub mod run_grants;

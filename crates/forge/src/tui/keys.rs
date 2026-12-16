@@ -266,6 +266,7 @@ pub(crate) mod tests {
                 description: String::new(),
                 status: BotStatus::Idle,
                 run: None,
+                notes: 0,
             })
             .collect();
         app.update(Msg::Bots(bots));

@@ -23,7 +23,6 @@ use forge_core::run::{RunMode, WorkspaceKind};
 use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
-use forge_store::memories;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx};
 use std::sync::Arc;
@@ -135,14 +134,11 @@ impl Starter {
         let you = self.you.as_ref().map(Slug::as_str);
         let named = project.map(|p| p.id.as_str());
         let mut seed = context::seed(factory, bot, None, &[], named, you);
-        // The bot's memories found for the card (§5.2), after its
-        // instructions.
+        // After its instructions, what it's given (§5.2, §5.5): its
+        // memories found for the card, and the notes other bots left it.
         let request = format!("{}\n{}", card.title, card.description);
-        let found = memories::search(tx.conn(), id, &request, None, context::MEMORY_LIMIT)?;
-        let recalled = context::recalled(&found, &self.secrets);
-        if let Some(r) = &recalled {
-            seed.push(ChatMessage::user(r.text.clone()));
-        }
+        let given = runs::given::given(tx.conn(), id, &request, true, &self.secrets)?;
+        seed.extend(given.messages.iter().cloned());
         let authors = cards::authors(tx.conn(), card.number)?;
         seed.push(ChatMessage::user(context::card_task(card, &authors)));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
@@ -170,9 +166,7 @@ impl Starter {
             card: Some(card.number),
         };
         let run = runs::queue(tx, new, &seed)?;
-        if let Some(r) = &recalled {
-            runs::remembered(tx, &run.id, r)?;
-        }
+        runs::given::gave(tx, &run.id, run.number, &given)?;
         cards::started(tx, card, run.number, &bot.config.bot.id)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",

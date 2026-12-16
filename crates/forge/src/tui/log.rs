@@ -125,6 +125,7 @@ pub fn describe(e: &EventRecord) -> String {
         "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
         "approval.edited" => format!("you edited {}'s {}", s("requested_by"), s("kind")),
         "memory.saved" | "memory.updated" | "memory.deleted" => memory_line(e),
+        "note.sent" | "note.delivered" | "note.applied" | "note.returned" => note_line(e),
         kind if kind.starts_with("approval.") => {
             format!(
                 "{}'s {} ask is {}",
@@ -161,6 +162,33 @@ fn memory_line(e: &EventRecord) -> String {
     }
 }
 
+/// A note's trail (spec §5.5): sent → delivered to run N → applied.
+fn note_line(e: &EventRecord) -> String {
+    let d = &e.data;
+    let (from, to) = (
+        d["from"].as_str().unwrap_or("a bot"),
+        d["to"].as_str().unwrap_or("a bot"),
+    );
+    let run = d["run"].as_i64().unwrap_or_default();
+    match e.kind.as_str() {
+        "note.sent" => {
+            let mark = if d["tainted"] == true {
+                ", marked ! (after untrusted content)"
+            } else {
+                ""
+            };
+            let at = d["from_run"]
+                .as_i64()
+                .map(|n| format!(" in run #{n}"))
+                .unwrap_or_default();
+            format!("{from} left {to} a note{at}{mark}")
+        }
+        "note.delivered" => format!("{from}'s note delivered to {to}'s run #{run}"),
+        "note.applied" => format!("{from}'s note applied: {to}'s run #{run} completed"),
+        _ => format!("{from}'s note goes to {to}'s next run: run #{run} didn't complete"),
+    }
+}
+
 /// What an event is about, as chat says it: `run #3`, `#all`, `ask 7`.
 pub fn subject(e: &EventRecord) -> String {
     let text = match e.subject.split_once(':') {
@@ -169,6 +197,7 @@ pub fn subject(e: &EventRecord) -> String {
         Some(("approval", id)) => format!("ask {id}"),
         Some(("git_snapshot", id)) => format!("snapshot {id}"),
         Some(("memory", id)) => format!("memory {id}"),
+        Some(("note", id)) => format!("note {id}"),
         Some(("file", path)) => path.to_string(),
         _ => e.subject.clone(),
     };
@@ -261,6 +290,32 @@ mod tests {
         let mut e = event(1, "memory.saved", json!({}));
         e.subject = "memory:7".into();
         assert_eq!(subject(&e), "memory 7");
+    }
+
+    #[test]
+    fn a_notes_trail_reads_as_words() {
+        let said = |kind: &str, data: Value| describe(&event(1, kind, data));
+        let sent = json!({ "from": "domain-expert", "to": "qa", "from_run": 4, "run": null, "tainted": true });
+        assert_eq!(
+            said("note.sent", sent),
+            "domain-expert left qa a note in run #4, marked ! (after untrusted content)"
+        );
+        let given = json!({ "from": "domain-expert", "to": "qa", "from_run": 4, "run": 9, "tainted": false });
+        assert_eq!(
+            said("note.delivered", given.clone()),
+            "domain-expert's note delivered to qa's run #9"
+        );
+        assert_eq!(
+            said("note.applied", given.clone()),
+            "domain-expert's note applied: qa's run #9 completed"
+        );
+        assert_eq!(
+            said("note.returned", given),
+            "domain-expert's note goes to qa's next run: run #9 didn't complete"
+        );
+        let mut e = event(1, "note.sent", json!({}));
+        e.subject = "note:3".into();
+        assert_eq!(subject(&e), "note 3");
     }
 
     #[test]

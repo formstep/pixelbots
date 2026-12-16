@@ -286,6 +286,7 @@ pub fn set_status(
     tx.event(&format!("run.{to}"), &subject(&run), event_data(&run))?;
     if to.is_terminal() {
         crate::approvals::expire_for_run(tx, id)?;
+        crate::notes::run_ended(tx, id, run.number, to == RunStatus::Completed)?;
     }
     Ok(run)
 }

@@ -624,6 +624,10 @@ impl App {
                 Effect::Request(Request::LoadShellFolder),
             ],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
+            // The sidebar counts each bot's waiting notes.
+            "note.sent" | "note.delivered" | "note.returned" => {
+                vec![Effect::Request(Request::LoadBots)]
+            }
             // The Memory tab shows them as they are.
             kind if kind.starts_with("memory.") && self.screen == Screen::Memory => {
                 vec![self.memory.load()]

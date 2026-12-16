@@ -298,10 +298,10 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
     let loaded = host
         .loaded()
         .map_err(|why| Failure::new(code::CONFLICT, why))?;
-    let open = host
+    let (open, notes) = host
         .store
         .read(|c| {
-            forge_store::runs::with_status(
+            let open = forge_store::runs::with_status(
                 c,
                 &[
                     RunStatus::Queued,
@@ -309,7 +309,8 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                     RunStatus::Waiting,
                     RunStatus::Interrupted,
                 ],
-            )
+            )?;
+            Ok((open, forge_store::notes::waiting_by_bot(c)?))
         })
         .await?;
     Ok(loaded
@@ -326,6 +327,10 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                 description: b.config.bot.description.clone(),
                 status: bot_status(current.map(|r| r.status)),
                 run: current.and_then(|r| u64::try_from(r.number).ok()),
+                notes: notes
+                    .iter()
+                    .find_map(|(to, n)| (to == id).then_some(*n))
+                    .unwrap_or(0),
             }
         })
         .collect())
