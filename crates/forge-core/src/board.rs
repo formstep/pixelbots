@@ -220,8 +220,6 @@ pub enum Refusal {
     OnlyYouStartCards,
     #[error("only you change what a card in Ready is about: it starts its bot as it is")]
     OnlyYouChangeReadyCards,
-    #[error("only you write what is trusted as yours")]
-    OnlyYouWriteAsYou,
 }
 
 /// Whether `by` may make `change` (spec §9.3).
@@ -246,13 +244,16 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
     }
 }
 
-/// Whether `author` may write a comment trusted as `trust` (spec §16.1):
-/// only you write what is trusted as yours, so a bot's comment never
-/// passes for yours.
-pub fn check_comment(author: &Who, trust: Trust) -> Result<(), Refusal> {
-    match (author, trust) {
-        (Who::Bot(_) | Who::Forge, Trust::You) => Err(Refusal::OnlyYouWriteAsYou),
-        _ => Ok(()),
+/// How far a comment is trusted, by who wrote it (spec §16.1).
+///
+/// Only yours is trusted as yours, a bot's as a bot's, Forge's as the
+/// factory's. It follows from the author, so no caller can pass a bot's
+/// comment off as anyone else's.
+pub fn comment_trust(author: &Who) -> Trust {
+    match author {
+        Who::You => Trust::You,
+        Who::Bot(_) => Trust::Bot,
+        Who::Forge => Trust::Factory,
     }
 }
 
@@ -389,15 +390,15 @@ mod tests {
 
     #[test]
     fn only_you_write_what_is_trusted_as_yours() {
-        assert_eq!(check_comment(&Who::You, Trust::You), Ok(()));
+        assert_eq!(comment_trust(&Who::You), Trust::You);
         for by in [bot("qa"), Who::Forge] {
-            assert_eq!(
-                check_comment(&by, Trust::You),
-                Err(Refusal::OnlyYouWriteAsYou),
-                "{by:?}"
-            );
+            assert_ne!(comment_trust(&by), Trust::You, "{by:?}");
         }
-        assert_eq!(check_comment(&bot("qa"), Trust::Bot), Ok(()));
+        assert_eq!(
+            comment_trust(&bot("qa")),
+            Trust::Bot,
+            "nor as the factory's"
+        );
     }
 
     #[test]

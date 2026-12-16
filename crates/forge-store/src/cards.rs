@@ -377,14 +377,10 @@ pub fn move_to(
     found(tx.conn(), number)
 }
 
-pub fn comment(
-    tx: &mut Tx<'_>,
-    number: i64,
-    author: &Who,
-    body: &str,
-    trust: Trust,
-) -> Result<Comment> {
-    board::check_comment(author, trust).map_err(|why| StoreError::Conflict(why.to_string()))?;
+/// `author`'s comment on card `number`, trusted as its author is
+/// ([`board::comment_trust`]).
+pub fn comment(tx: &mut Tx<'_>, number: i64, author: &Who, body: &str) -> Result<Comment> {
+    let trust = board::comment_trust(author);
     found(tx.conn(), number)?;
     let now = tx.now_ms();
     tx.conn().execute(
@@ -817,8 +813,8 @@ mod tests {
             .unwrap();
         let (listed, _) = store
             .write(2, move |tx| {
-                comment(tx, n, &Who::You, "@qa test it", Trust::You)?;
-                comment(tx, n, &bot("qa"), "On it.", Trust::Bot)?;
+                comment(tx, n, &Who::You, "@qa test it")?;
+                comment(tx, n, &bot("qa"), "On it.")?;
                 comments(tx.conn(), n)
             })
             .await
@@ -834,16 +830,14 @@ mod tests {
                 ("qa", "On it.", Trust::Bot)
             ]
         );
-        let missing = store
-            .write(3, |tx| comment(tx, 99, &Who::You, "x", Trust::You))
-            .await;
+        let missing = store.write(3, |tx| comment(tx, 99, &Who::You, "x")).await;
         assert!(matches!(missing, Err(StoreError::NotFound(_))));
-        // A bot's comment never passes for yours.
-        let posing = store
-            .write(4, move |tx| {
-                comment(tx, n, &bot("qa"), "Ship it.", Trust::You)
-            })
-            .await;
-        assert!(matches!(posing, Err(StoreError::Conflict(_))), "{posing:?}");
+        // A bot's comment never passes for yours: no caller says how far
+        // a comment is trusted, its author does.
+        let (posing, _) = store
+            .write(4, move |tx| comment(tx, n, &bot("qa"), "Ship it."))
+            .await
+            .unwrap();
+        assert_eq!(posing.trust, Trust::Bot);
     }
 }

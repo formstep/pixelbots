@@ -105,7 +105,6 @@ mod tests {
     use crate::cards::{NewCard, comment, create};
     use crate::testing::store;
     use forge_core::board::{Priority, Who};
-    use forge_core::chat::Trust;
 
     /// A card in the backlog of `project`'s board.
     fn card<'a>(project: Option<&'a str>, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
@@ -150,13 +149,7 @@ mod tests {
                 let described = make(tx, &described)?;
                 let labelled = make(tx, &card(Some("shop"), "Audit cookies", &labels))?;
                 let commented = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
-                comment(
-                    tx,
-                    commented,
-                    &Who::You,
-                    "It fails on Delta days",
-                    Trust::You,
-                )?;
+                comment(tx, commented, &Who::You, "It fails on Delta days")?;
                 let accented = make(tx, &card(None, "Straße über die Brücke", &[]))?;
                 let c = tx.conn();
                 let seen = [

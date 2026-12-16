@@ -16,7 +16,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::requests::on_card;
 use crate::rpc::stored;
 use forge_core::board::{self, Who};
-use forge_core::chat::{Asked, Trust, Writer, card_refs, mentions};
+use forge_core::chat::{Asked, Writer, card_refs, mentions};
 use forge_proto::{CardCommentParams, CommentResult, PostPreview};
 use forge_store::cards;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ pub async fn comment(daemon: &Arc<Daemon>, p: CardCommentParams) -> Result<Comme
     // together: a card that's gone, or a run that can't start, keeps none.
     let (comment, made) = host
         .write(daemon.now_ms(), move |tx| {
-            let comment = cards::comment(tx, n, &Who::You, &body, Trust::You)?;
+            let comment = cards::comment(tx, n, &Who::You, &body)?;
             let mut made = Vec::with_capacity(asks.len());
             for ask in &asks {
                 made.extend(ask.write(tx)?.1);

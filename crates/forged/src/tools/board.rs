@@ -14,7 +14,7 @@
 use crate::requests::{self, Said};
 use forge_core::Slug;
 use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
-use forge_core::chat::{Asked, Trust};
+use forge_core::chat::Asked;
 use forge_core::ids::IdGen;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, NewCard};
@@ -261,7 +261,7 @@ pub fn apply(
             })
         }
         Write::Comment { card, text } => {
-            let written = refused(cards::comment(tx, card, &by, &text, Trust::Bot))?;
+            let written = refused(cards::comment(tx, card, &by, &text))?;
             if written.is_ok()
                 && let Some(run) = runs::get(tx.conn(), &w.run_id)?
             {
