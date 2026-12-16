@@ -27,6 +27,7 @@ use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
+use forge_core::text::marked;
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval};
 use forge_store::runs;
@@ -176,8 +177,14 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
         .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no approval {id}")))
 }
 
-/// An approval as clients see it: what a bot wrote is shown with secrets
-/// removed (spec §16.2).
+/// Words of a bot's, a server's or a file's, as an ask shows them: without
+/// secrets (spec §16.2), and with a mark for each character you wouldn't
+/// see, so your OK covers nothing you weren't shown.
+fn shown(text: &str, secrets: &Redactor) -> String {
+    marked(&secrets.redact(text)).into_owned()
+}
+
+/// An approval as clients see it.
 fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalInfo {
     ApprovalInfo {
         id: wire(a.id),
@@ -196,6 +203,8 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
 
 fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     use forge_proto::Ask as W;
+    let shown = |text: &str| shown(text, secrets);
+    let all = |texts: &[String]| texts.iter().map(|t| shown(t)).collect();
     match ask {
         Ask::Permission(p) => W::Permission(permission_info(p, secrets)),
         Ask::Budget(b) => W::Budget(forge_proto::BudgetAsk {
@@ -204,14 +213,14 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             more: b.more.clone(),
         }),
         Ask::Trust(t) => W::Trust(forge_proto::TrustAsk {
-            path: t.path.clone(),
+            path: shown(&t.path),
             change: super::trust_change(t.change),
             sha256: t.sha256.to_string(),
         }),
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
             bot: p.bot.clone(),
             file: p.file.clone(),
-            rules: p.rules.clone(),
+            rules: all(&p.rules),
             from_approval: wire(p.from_approval),
         }),
         // Its diff is [`skill::describe`]'s: it needs the file as it is.
@@ -219,7 +228,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             bot: s.bot.clone(),
             skill: s.skill.clone(),
             file: s.file(),
-            reason: secrets.redact(&s.reason).into_owned(),
+            reason: shown(&s.reason),
             tainted: s.tainted,
             diff: Vec::new(),
             more: 0,
@@ -228,17 +237,17 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         // The server's own words: what it says its tools do.
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
             server: m.server.clone(),
-            reach: m.reach.clone(),
-            settings: m.settings.clone(),
+            reach: shown(&m.reach),
+            settings: all(&m.settings),
             known: m.known,
             tools: m
                 .tools
                 .iter()
                 .map(|t| forge_proto::McpToolAsked {
-                    name: t.name.clone(),
-                    description: secrets.redact(&t.description).into_owned(),
-                    arguments: t.arguments.clone(),
-                    schema: secrets.redact(&t.schema).into_owned(),
+                    name: shown(&t.name),
+                    description: shown(&t.description),
+                    arguments: all(&t.arguments),
+                    schema: shown(&t.schema),
                     changed: t.changed,
                 })
                 .collect(),
@@ -247,7 +256,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             bot: m.bot.clone(),
             channel: m.channel.clone(),
             run: m.run,
-            text: secrets.redact(&m.text).into_owned(),
+            text: shown(&m.text),
             tainted: m.tainted,
         }),
         Ask::RunStart(r) => W::RunStart(forge_proto::RunStartAsk {
@@ -255,7 +264,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             by: r.by.clone(),
             channel: r.channel.clone(),
             run: r.run,
-            text: secrets.redact(&r.text).into_owned(),
+            text: shown(&r.text),
             trust: super::trust_label(r.trust),
             // Said by [`request::describe`], which knows the factory.
             model: None,
@@ -265,9 +274,9 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     }
 }
 
-/// A permission ask with what a bot wrote cleared of secrets.
+/// A permission ask, with all a bot wrote as [`shown`].
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
-    let clear = |t: &str| secrets.redact(t).into_owned();
+    let shown = |text: &str| shown(text, secrets);
     let target = match &p.target {
         AskTarget::Command {
             line,
@@ -275,22 +284,22 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             cwd,
             given,
         } => forge_proto::AskTarget::Command {
-            line: clear(line),
-            asking: asking.iter().map(|a| clear(a)).collect(),
-            cwd: cwd.clone(),
+            line: shown(line),
+            asking: asking.iter().map(|a| shown(a)).collect(),
+            cwd: shown(cwd),
             given: given.clone(),
         },
         AskTarget::File { op, path } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
-            path: clear(path),
+            path: shown(path),
         },
         AskTarget::Card { project, title } => forge_proto::AskTarget::Card {
             project: project.clone(),
-            title: clear(title),
+            title: shown(title),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
             card: wire(*card),
-            text: clear(text),
+            text: shown(text),
         },
         AskTarget::Tool {
             server,
@@ -298,18 +307,18 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             arguments,
         } => forge_proto::AskTarget::Tool {
             server: server.clone(),
-            tool: clear(tool),
-            arguments: clear(arguments),
+            tool: shown(tool),
+            arguments: shown(arguments),
         },
     };
     let keep = match &p.keep {
-        Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| clear(r)).collect()),
-        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(clear(why)),
+        Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| shown(r)).collect()),
+        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(shown(why)),
     };
     forge_proto::PermissionAsk {
         tool: p.tool.clone(),
         target,
-        reason: p.reason.as_deref().map(clear),
+        reason: p.reason.as_deref().map(shown),
         keep,
     }
 }

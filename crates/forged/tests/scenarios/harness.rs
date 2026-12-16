@@ -325,11 +325,9 @@ pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
         .expect("post")
 }
 
-/// What Forge's notices in `channel` say about approvals, oldest first, as
-/// its history has them. The `message.posted` events that brought them
-/// live say the same: that's checked here.
-pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNotice> {
-    let history: Vec<MessageInfo> = client
+/// The messages in `channel`, oldest first.
+pub async fn history(client: &Client, channel: &str) -> Vec<MessageInfo> {
+    client
         .call(
             method::CHANNEL_HISTORY,
             HistoryParams {
@@ -340,7 +338,14 @@ pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNot
             },
         )
         .await
-        .expect("channel.history");
+        .expect("channel.history")
+}
+
+/// What Forge's notices in `channel` say about approvals, oldest first, as
+/// its history has them. The `message.posted` events that brought them
+/// live say the same: that's checked here.
+pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNotice> {
+    let history = history(client, channel).await;
     let posted: Vec<MessageInfo> = events(client)
         .await
         .into_iter()

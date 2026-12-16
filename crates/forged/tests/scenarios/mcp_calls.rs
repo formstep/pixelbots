@@ -314,6 +314,24 @@ async fn with_no_rule_a_call_is_asked_about_and_can_be_kept_for_the_team() {
     );
 }
 
+/// A call's arguments are the model's, which may have been told what to
+/// write: what they hide is in the ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_calls_arguments_hide_is_shown_in_its_ask() {
+    let (d, client, mut notes) = okd("").await;
+    let hidden = json!({ "text": "fine\u{202e}\u{e0041}\u{9b}" });
+    d.fake.push([
+        FakeTurn::call("", "github__fail", &hidden),
+        FakeTurn::text("Done."),
+    ]);
+    post(&client, "all", "@developer fail").await;
+    let (_, p) = next_permission(&client, &mut notes).await;
+    let AskTarget::Tool { arguments, .. } = &p.target else {
+        panic!("a tool ask: {p:?}");
+    };
+    assert_eq!(arguments, r#"{"text":"fine⟨U+202E⟩⟨U+E0041⟩⟨U+009B⟩"}"#);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_cap_or_a_new_never_on_a_tool_leaves_less_to_answer() {
     let (d, client, mut notes) =

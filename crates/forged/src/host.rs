@@ -14,6 +14,7 @@ use forge_core::chat::bot_chat;
 use forge_core::config::{Factory, Issue, load_factory_with};
 use forge_core::digest::sha256_hex;
 use forge_core::run::RunStatus;
+use forge_core::text::marked;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
 use forge_store::{Store, StoreError, Tx, channels, events, messages, snapshots};
@@ -348,8 +349,9 @@ pub fn post_notice(
 }
 
 /// Forge's notice about an approval (spec §8.4): the ask, posted where it
-/// arose, or your answer to it, saying which beside its words. `trust` is
-/// `bot` when it quotes a bot's command or reason.
+/// arose, or your answer to it, saying which beside its words. Its words
+/// may be all you read before you answer, so what you wouldn't see in them
+/// is marked. `trust` is `bot` when it quotes a bot's command or reason.
 pub fn post_approval_notice(
     tx: &mut Tx<'_>,
     id: &str,
@@ -359,10 +361,18 @@ pub fn post_approval_notice(
     trust: &str,
     about: &Notice,
 ) -> Result<(), StoreError> {
+    let about = match about {
+        Notice::Asks { id, what } => Notice::Asks {
+            id: *id,
+            what: marked(what).into_owned(),
+        },
+        Notice::Answers { id } => Notice::Answers { id: *id },
+    };
+    let text = marked(text);
     let message = NewMessage {
         trust,
-        approval: Some(about),
-        ..notice(id, channel, text, run_id)
+        approval: Some(&about),
+        ..notice(id, channel, &text, run_id)
     };
     messages::insert(tx, message)?;
     Ok(())

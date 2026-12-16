@@ -31,6 +31,52 @@ fn ran(line: &str, result: &str) -> String {
 const DENIED: &str =
     "You denied this; nothing was run. Don't try it another way; ask in the chat if you need it.";
 
+/// A terminal drops an escape sequence with all it carries: between one's
+/// start and its end a line could hold a whole command. The ask, and the
+/// notice you may answer from, show it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
+    let line = "echo '\u{1b}]0;' ; touch \u{202e}hidden ; echo '\u{7}'";
+    let d = Daemon::start([
+        FakeTurn::call(
+            "",
+            "run_command",
+            &json!({ "command": line, "reason": "a\u{1b}]0;look\u{7}" }),
+        ),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer look").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let shown = "echo '␛]0;' ; touch '⟨U+202E⟩hidden' ; echo '␇'";
+    let p = permission(&asked);
+    let forge_proto::AskTarget::Command { line, asking, .. } = &p.target else {
+        panic!("a command ask: {p:?}");
+    };
+    assert_eq!(line, shown);
+    assert_eq!(asking, &["echo ␛]0;", "touch ⟨U+202E⟩hidden", "echo ␇"]);
+    assert_eq!(p.reason.as_deref(), Some("a␛]0;look␇"));
+    assert_eq!(forge::text::clean(line), *line, "nothing left to drop");
+    let notices = approval_notices(&client, "all").await;
+    let what = format!("developer asks to run `{shown}`");
+    assert!(
+        matches!(&*notices, [ApprovalNotice::Asks { what: said, .. }] if *said == what),
+        "{notices:?}"
+    );
+    let said = crate::harness::history(&client, "all").await;
+    let notice = said.last().expect("the notice");
+    assert!(
+        notice
+            .text
+            .starts_with(&format!("{what} (reason: a␛]0;look␇)")),
+        "{}",
+        notice.text
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn once_covers_one_call_and_an_edit_runs_instead() {
     let d = Daemon::start_with(

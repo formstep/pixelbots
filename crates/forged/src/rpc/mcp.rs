@@ -5,6 +5,7 @@ use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
 use crate::mcp::{self, ServerError};
 use forge_core::config::{Instances, McpServer};
+use forge_core::text::marked;
 use forge_proto::{
     FactoryParams, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams,
     McpTestReport, McpToolInfo, code,
@@ -58,7 +59,8 @@ fn server(loaded: &crate::host::Loaded, id: &str) -> Result<McpServer, Failure> 
         })
 }
 
-/// A server's tools, as it lists them now.
+/// A server's tools, as it lists them now, with a mark for each character
+/// you wouldn't see.
 pub async fn tools(daemon: &Daemon, p: McpServerParams) -> Result<Vec<McpToolInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(&host)?;
@@ -76,8 +78,8 @@ pub async fn tools(daemon: &Daemon, p: McpServerParams) -> Result<Vec<McpToolInf
         .into_iter()
         .map(|t| McpToolInfo {
             offered: offered.contains(&(t.name.clone(), t.hash.clone())),
-            name: t.name,
-            description: t.description,
+            name: marked(&t.name).into_owned(),
+            description: marked(&t.description).into_owned(),
             hash: t.hash,
         })
         .collect())
