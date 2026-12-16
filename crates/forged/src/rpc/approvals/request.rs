@@ -17,6 +17,20 @@ use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
 use std::sync::Arc;
 
+/// What a run start would start, as a confirm line says it: the model the
+/// bot runs on and the project whose checkout it works in, as they are now.
+pub(super) fn describe(host: &FactoryHost, shown: &mut ApprovalInfo) {
+    let forge_proto::Ask::RunStart(ask) = &mut shown.ask else {
+        return;
+    };
+    if let Ok(loaded) = host.loaded()
+        && let Some(bot) = loaded.factory.bots.get(ask.bot.as_str())
+    {
+        ask.model = crate::context::model(&loaded.factory, bot);
+    }
+    ask.project = host.local.default_project().map(|p| p.id.to_string());
+}
+
 pub(super) async fn answer(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,

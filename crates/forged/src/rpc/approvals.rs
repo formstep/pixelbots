@@ -58,7 +58,9 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
             let secrets = redactor_for(daemon, run.as_ref()).await;
             redactors.insert(root.clone(), secrets);
         }
-        shown.push(info(a, run.as_ref(), &redactors[&root]));
+        let mut one = info(a, run.as_ref(), &redactors[&root]);
+        request::describe(&host, &mut one);
+        shown.push(one);
     }
     Ok(shown)
 }
@@ -67,7 +69,9 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
     let host = host(daemon, p.factory.as_deref())?;
     let (a, run) = find(&host, p.id).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
-    Ok(info(&a, run.as_ref(), &secrets))
+    let mut shown = info(&a, run.as_ref(), &secrets);
+    request::describe(&host, &mut shown);
+    Ok(shown)
 }
 
 /// Answer an ask. The run that waits for it goes on by itself.
@@ -217,6 +221,9 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             run: r.run,
             text: secrets.redact(&r.text).into_owned(),
             trust: super::trust_label(r.trust),
+            // Said by [`request::describe`], which knows the factory.
+            model: None,
+            project: None,
         }),
     }
 }

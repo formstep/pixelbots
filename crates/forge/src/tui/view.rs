@@ -477,7 +477,7 @@ mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("  ←/→ screens   ↑/↓ channels and bots   ⏎ or type to write  "),
+                .starts_with("  ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
         app.screen = Screen::Runs;

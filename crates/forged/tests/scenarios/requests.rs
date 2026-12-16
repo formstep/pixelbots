@@ -23,7 +23,11 @@ fn saying(text: &str) -> FakeTurn {
 /// developer may run `echo`.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
-        forge_testkit::write(f, "bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n");
+        forge_testkit::write(
+            f,
+            "bots/qa/bot.toml",
+            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
+        );
         forge_testkit::write(f, "bots/qa/system.md", "Test it.");
         forge_testkit::write(
             f,
@@ -121,6 +125,21 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
     assert_eq!(ask.run, i64::try_from(number).unwrap());
     assert_eq!(ask.text, "@qa please test the CSV export.");
     assert_eq!(ask.trust, Trust::Bot);
+    // What it would start, as your confirm line for `@qa` says it.
+    let preview: forge_proto::PostPreview = client
+        .call(
+            method::CHANNEL_PREVIEW,
+            forge_proto::PostParams {
+                factory: None,
+                channel: "all".into(),
+                text: "@qa hi".into(),
+            },
+        )
+        .await
+        .expect("channel.preview");
+    assert_eq!(ask.model.as_deref(), Some("opus"));
+    assert_eq!(ask.model, preview.runs[0].model);
+    assert_eq!(ask.project, None, "no project is linked");
     let said: Vec<String> = events(&client)
         .await
         .into_iter()

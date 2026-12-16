@@ -134,9 +134,9 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "asks",
-        also: &[],
+        also: &["waiting"],
         args: Args::None,
-        about: "show the asks you put off",
+        about: "open Waiting, and bring back the asks you put off",
         group: Group::Runs,
         offers: None,
         run: |app, _| Some(asks(app)),
@@ -324,10 +324,9 @@ pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
 fn asks(app: &mut App) -> Vec<Effect> {
     app.later.clear();
     app.answering.clear();
-    if app.asks.is_empty() {
-        app.note("nothing waits on you");
-    }
-    vec![Effect::Request(Request::LoadAsks)]
+    let mut effects = app.open_waiting();
+    effects.push(Effect::Request(Request::LoadAsks));
+    effects
 }
 
 /// `/mouse`: give the mouse back to the terminal, so a plain drag selects

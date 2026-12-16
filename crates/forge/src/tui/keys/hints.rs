@@ -100,7 +100,10 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
 fn navigating(screen: Screen) -> Vec<Hint> {
     let mut keys: Vec<(&str, &str)> = vec![("←/→", "screens")];
     match screen {
-        Screen::Chat => keys.extend([("↑/↓", "channels and bots"), ("⏎", "or type to write")]),
+        Screen::Chat => keys.extend([
+            ("↑/↓", "channels, bots, waiting"),
+            ("⏎", "or type to write"),
+        ]),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
         Screen::Files | Screen::Git | Screen::Waiting => {}

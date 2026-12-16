@@ -610,6 +610,12 @@ pub struct RunStartAsk {
     pub text: String,
     /// Whose words the message is: a bot's, or from outside.
     pub trust: Trust,
+    /// The model the bot would run on, as a confirm line says it.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The project whose checkout the run would work in; `None` for none.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// Rules an `always for the team` answer proposes for a bot's `bot.toml`.

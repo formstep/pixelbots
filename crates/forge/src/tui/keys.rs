@@ -459,7 +459,7 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↑/↓ channels and bots · ⏎ or type to write · / commands · ! shell · \
+            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · / commands · ! shell · \
              ^q quit"
         );
         assert_eq!(

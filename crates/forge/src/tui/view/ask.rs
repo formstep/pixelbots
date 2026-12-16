@@ -125,13 +125,25 @@ pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Roo
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in #{}", clean(&r.channel));
             let said = clean(&r.text);
+            let channel = clean(&r.channel);
+            let place = match r.project.as_deref() {
+                Some(project) => format!("in your checkout of {}", clean(project)),
+                None => "with no project folder".to_string(),
+            };
+            let would = match r.model.as_deref() {
+                Some(model) => format!(
+                    "would start {bot} on {} in #{channel}, {place}",
+                    clean(model)
+                ),
+                None => format!("would start {bot} in #{channel}, {place}"),
+            };
             let what = format!(
                 "A bot can't start another bot: starting {bot} is yours to approve. It would \
                  read {by}'s message as {by}'s words, not yours."
             );
             yes_no(
                 &mut card,
-                &[&title, &said, &what],
+                &[&title, &said, &would, &what],
                 ["start it", "start nothing"],
             );
         }

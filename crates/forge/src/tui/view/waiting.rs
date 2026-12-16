@@ -62,26 +62,26 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ],
     );
     let selected = app.waiting_selected();
-    let mut list: Vec<Row> = items
+    let list: Vec<Row> = items
         .iter()
         .map(|(group, item)| line(app, t, *group, *item, selected == Some(*item), inner.width))
         .collect();
-    // The selected item stays on screen in a long list.
     let at = items
         .iter()
         .position(|(_, i)| Some(*i) == selected)
         .unwrap_or(0);
-    let most = usize::from(inner.height / 2).max(3);
-    let from = (at + 1).saturating_sub(most);
-    list = list.into_iter().skip(from).take(most).collect();
     let full = detail(app, t, selected, inner.width, room);
-    // The title goes first when it's short of lines, then the end of the
-    // selected item: its answers come before the blank lines' room.
+    // The selected item comes first: its answers are what its keys do.
+    // The list gets what's left, around the selected row, and the title
+    // only if everything else fits.
     let height = usize::from(inner.height);
+    let left = height.saturating_sub(rows.len() + 1 + full.len()).max(1);
+    let shown = list.len().min(left);
+    let from = (at + 1).saturating_sub(shown).min(list.len() - shown);
     if rows.len() + 2 + list.len() + 1 + full.len() <= height {
         rows.extend([title, Row::blank()]);
     }
-    rows.extend(list);
+    rows.extend(list.into_iter().skip(from).take(shown));
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
@@ -123,7 +123,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     };
     let width = usize::from(width);
     let room = width.saturating_sub(2 + KIND);
-    let source = tail_cut(&source, room / 2);
+    // What it is goes before who and where, which the card says again.
+    let source = tail_cut(&source, room / 3);
     let what = tail_cut(&what, room.saturating_sub(source.width() + 2));
     let gap = room.saturating_sub(what.width() + source.width());
     let (mark, kind, text) = if picked {
@@ -207,6 +208,8 @@ mod tests {
                 run: 1,
                 text: "@product-owner is CSV what customers want?".into(),
                 trust: Trust::Bot,
+                model: Some("sonnet".into()),
+                project: Some("shop".into()),
             }),
             answer: None,
             created_at_ms: 0,
@@ -260,6 +263,24 @@ mod tests {
     }
 
     #[test]
+    fn a_long_list_shrinks_around_the_selected_item_so_its_answers_show() {
+        let asks: Vec<ApprovalInfo> = (1..=8)
+            .map(|id| ask(id, "all", &format!("cargo test {id}"), &["cargo test …"]))
+            .collect();
+        let mut app = waiting(asks, &[]);
+        for _ in 0..5 {
+            crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
+        }
+        let shown = screen(&app, 60, 20);
+        assert!(
+            shown.contains("› permission       run `cargo test 6`"),
+            "{shown}"
+        );
+        assert!(shown.contains("$ cargo test 6"), "its card:\n{shown}");
+        assert!(shown.contains("n  deny"), "its answers:\n{shown}");
+    }
+
+    #[test]
     fn a_selected_request_says_what_approving_does() {
         let mut app = waiting(vec![request(2)], &[]);
         app.drawn(std::time::Instant::now());
@@ -269,6 +290,10 @@ mod tests {
             "{shown}"
         );
         assert!(shown.contains("y start it"), "{shown}");
+        assert!(
+            shown.contains("would start product-owner on sonnet in #all, in your checkout of shop"),
+            "{shown}"
+        );
     }
 
     #[test]

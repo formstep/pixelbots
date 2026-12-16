@@ -208,6 +208,8 @@ mod tests {
                 run: 1,
                 text: "@qa test it".into(),
                 trust: Trust::Bot,
+                model: Some("sonnet".into()),
+                project: Some("shop".into()),
             }),
             answer: None,
             created_at_ms: at,
