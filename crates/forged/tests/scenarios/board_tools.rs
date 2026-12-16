@@ -290,7 +290,8 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
             "create_card",
             "comment_on_card",
             "save_memory",
-            "leave_note"
+            "leave_note",
+            "ask_bot"
         ]
     );
     assert_eq!(

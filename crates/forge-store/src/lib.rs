@@ -25,6 +25,7 @@ mod migrations;
 pub mod notes;
 pub mod permission_decisions;
 pub mod proposals;
+pub mod questions;
 pub mod run_grants;
 pub mod run_messages;
 pub mod runs;

@@ -15,7 +15,7 @@ use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
 use forge_core::chat::{EVERYONE, Visibility, bot_chat, bot_of_chat, card_refs, mentions};
 use forge_core::config::Factory;
-use forge_core::run::RunStatus;
+use forge_core::run::{RunStatus, WaitReason};
 use forge_proto::{
     BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
     PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams, code,
@@ -321,11 +321,16 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
             let id = b.config.bot.id.as_str();
             // The newest open run decides the status shown.
             let current = open.iter().rev().find(|r| r.bot == id);
+            // A run waiting for another bot's answer is still at work.
+            let status = current.map(|r| match (r.status, r.wait_reason) {
+                (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
+                (status, _) => status,
+            });
             BotInfo {
                 id: id.to_string(),
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
-                status: bot_status(current.map(|r| r.status)),
+                status: bot_status(status),
                 run: current.and_then(|r| u64::try_from(r.number).ok()),
                 notes: notes
                     .iter()

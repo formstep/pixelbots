@@ -70,6 +70,8 @@ wire_enum!(
         Gate => "gate",
         Budget => "budget",
         Provider => "provider",
+        /// For another bot's answer to its question.
+        Question => "question",
     }
 );
 
@@ -283,7 +285,7 @@ mod tests {
         );
         assert_eq!(
             wire_strings(WaitReason::ALL),
-            ["permission", "gate", "budget", "provider"]
+            ["permission", "gate", "budget", "provider", "question"]
         );
         assert_eq!(
             wire_strings(StepStatus::ALL),

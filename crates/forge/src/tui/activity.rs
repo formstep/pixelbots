@@ -106,6 +106,7 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "read_file" => "read",
         "write_file" => "write",
         "delete_file" => "delete",
+        "ask_bot" => "asked",
         other => other,
     };
     (clean(verb), target)

@@ -38,7 +38,7 @@ impl Agent {
         let ran = self.drive_started.elapsed().saturating_sub(self.held);
         let this_drive = u64::try_from(ran.as_millis()).unwrap_or(u64::MAX);
         Used {
-            tokens: self.tokens_used,
+            tokens: self.tokens_used.saturating_add(self.asked_tokens),
             tool_calls: self.tool_calls,
             wall_time_ms: u64::try_from(self.running_before_ms)
                 .unwrap_or_default()

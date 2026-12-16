@@ -48,9 +48,11 @@ pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 /// The oldest protocol this build still speaks.
 ///
+/// 10: a run may wait for another bot's answer to its question (wait
+/// reason `question`), which an older client can't read.
 /// 9: an approval may be a `skill_change` (a proposal), which an older
 /// client can't read; `proposal.get` and `proposal.edit` are new.
 /// 8: an approval may be a `run_start` (a bot asked another bot for work),
@@ -63,7 +65,7 @@ pub const PROTOCOL_VERSION: u32 = 9;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 9;
+pub const MIN_PROTOCOL_VERSION: u32 = 10;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

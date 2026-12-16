@@ -84,6 +84,7 @@ impl FactoryHost {
         if let Ok(loaded) = host.reload(daemon).await {
             let limit = loaded.factory.forge.budgets.max_concurrent_runs as usize;
             host.slots.add_permits(limit.saturating_sub(4));
+            host.slots.forget_permits(4usize.saturating_sub(limit));
         } else {
             tracing::warn!(factory = id, "factory is degraded");
         }

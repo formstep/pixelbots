@@ -3,7 +3,6 @@
 
 use super::{Failure, admitting, host, run_summary};
 use crate::daemon::Daemon;
-use crate::runs::StopKind;
 use forge_core::run::RunStatus;
 use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo, code,
@@ -47,17 +46,8 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
 pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
-    if run.status == RunStatus::Waiting {
-        // No step is running: cancel it in the store, then stop any task
-        // just handed the run by an answer (it sees the run has ended).
-        let cancelled = set(daemon, &host, &run, RunStatus::Cancelled).await?;
-        host.stop(&run.id, StopKind::Cancel);
-        return Ok(cancelled);
-    }
-    if host.stop(&run.id, StopKind::Cancel) {
-        return Ok(run_summary(&run));
-    }
-    set(daemon, &host, &run, RunStatus::Cancelled).await
+    let cancelled = crate::runs::cancel(daemon, &host, &run).await?;
+    Ok(run_summary(&cancelled))
 }
 
 /// Queue an interrupted or suspended run again; it continues from its journal.
@@ -88,7 +78,9 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
 pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
-    set(daemon, &host, &run, RunStatus::Cancelled).await
+    let discarded = set(daemon, &host, &run, RunStatus::Cancelled).await?;
+    crate::runs::end_questions(daemon, &host, &run.id).await?;
+    Ok(discarded)
 }
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {

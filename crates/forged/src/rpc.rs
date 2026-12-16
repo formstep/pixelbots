@@ -245,6 +245,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::Gate => W::Gate,
         D::Budget => W::Budget,
         D::Provider => W::Provider,
+        D::Question => W::Question,
     }
 }
 

@@ -17,7 +17,7 @@ use crate::sessions::{Link, SessionCall};
 use forge_core::approval::{MentionAsk, RunStartAsk};
 use forge_core::budget::Next;
 use forge_core::chat::mentions;
-use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, Role, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
 use forge_store::messages::{self, NewMessage};
@@ -111,6 +111,11 @@ impl Agent {
                     Settled::Answered { .. } => {}
                     // Your answer starts the run again.
                     Settled::Asked => return Ok(End::Waiting),
+                    Settled::Asking(child) => {
+                        if let Some(end) = self.await_answer(&child).await? {
+                            return Ok(end);
+                        }
+                    }
                 }
             }
             if self.control.is_stopped() {
@@ -207,6 +212,14 @@ impl Agent {
                 },
             },
         };
+        // The session ended while a call waited for a question's answer:
+        // the run waits on for it without the session.
+        if std::mem::take(&mut self.asking)
+            && matches!(end, End::Waiting)
+            && !self.control.is_stopped()
+        {
+            return Ok(Ended::Again);
+        }
         // The session ended while a call waited for you, and your answer
         // was handed to it: nobody else will take the run on.
         if given && matches!(end, End::Waiting) && !self.control.is_stopped() {
@@ -357,7 +370,12 @@ impl Agent {
             match self.settle(key.clone(), call.clone()).await? {
                 Settled::Answered { text, ok } => break (text, ok),
                 Settled::Asked => {
-                    if let Some(end) = self.hold(held).await? {
+                    if let Some(end) = self.hold(held, None).await? {
+                        return Ok(Some(end));
+                    }
+                }
+                Settled::Asking(child) => {
+                    if let Some(end) = self.hold(held, Some(&child)).await? {
                         return Ok(Some(end));
                     }
                 }
@@ -389,7 +407,7 @@ impl Agent {
             match self.check_budget(next).await? {
                 None => return Ok(None),
                 Some(End::Waiting) => {
-                    if let Some(end) = self.hold(held).await? {
+                    if let Some(end) = self.hold(held, None).await? {
                         return Ok(Some(end));
                     }
                     self.reload_budget().await?;
@@ -399,12 +417,19 @@ impl Agent {
         }
     }
 
-    /// Hold the session's call open until you answer, without a slot. The
-    /// run waits on as before if forged stops or the session ends first,
-    /// and your answer then takes it to a new session.
-    async fn hold(&mut self, held: &mut Held<'_>) -> Result<Option<End>, StoreError> {
+    /// Hold the session's call open until you answer, or until the run
+    /// `question` started has ended, without a slot. The run waits on as
+    /// before if forged stops or the session ends first, and your answer
+    /// then takes it to a new session; for a question, it waits on for the
+    /// answer without one.
+    async fn hold(
+        &mut self,
+        held: &mut Held<'_>,
+        question: Option<&str>,
+    ) -> Result<Option<End>, StoreError> {
         let since = std::time::Instant::now();
         self.slots = None;
+        self.asking = question.is_some();
         let ended = loop {
             tokio::select! {
                 biased;
@@ -414,7 +439,10 @@ impl Agent {
                         StopKind::Cancel => self.stopped(None),
                     });
                 }
-                () = self.control.answer() => break None,
+                answered = self.answer_for(question) => {
+                    answered?;
+                    break None;
+                }
                 event = held.session.next() => match event {
                     // It can't finish while its call is open: it's gone.
                     None | Some(Event::Done { .. }) => break Some(End::Waiting),
@@ -428,10 +456,46 @@ impl Agent {
             }
         };
         self.held += since.elapsed();
-        match ended {
-            Some(end) => Ok(Some(end)),
-            None => self.go_on().await,
+        if let Some(end) = ended {
+            return Ok(Some(end));
         }
+        self.asking = false;
+        self.go_on().await
+    }
+
+    /// Your answer to the run's ask, or the end of the run its question
+    /// started.
+    async fn answer_for(&self, question: Option<&str>) -> Result<(), StoreError> {
+        match question {
+            None => {
+                self.control.answer().await;
+                Ok(())
+            }
+            Some(child) => self.answer_of(child).await,
+        }
+    }
+
+    /// Wait, without a slot, for the run a question started to end; then
+    /// take a slot again and go on.
+    async fn await_answer(&mut self, child: &str) -> Result<Option<End>, StoreError> {
+        let since = std::time::Instant::now();
+        self.slots = None;
+        let stopped = tokio::select! {
+            biased;
+            () = self.control.cancelled() => true,
+            answered = self.answer_of(child) => {
+                answered?;
+                false
+            }
+        };
+        self.held += since.elapsed();
+        if stopped {
+            return Ok(Some(match self.control.stop_kind() {
+                StopKind::Suspend => End::Waiting,
+                StopKind::Cancel => self.stopped(None),
+            }));
+        }
+        self.go_on().await
     }
 
     /// Go on after your answer: take a slot again, and run.
@@ -639,6 +703,10 @@ impl Agent {
 
     /// Text the model is streaming, to whoever watches the run.
     fn forward(&mut self, text: String) {
+        // A run that answers a question says nothing in its channel.
+        if self.run.mode == RunMode::Question {
+            return;
+        }
         let reply = self.replies.piece();
         // No subscriber is fine: deltas are ephemeral; the reply is stored.
         let _ = self.host.deltas.send(RunDelta {
@@ -680,6 +748,12 @@ impl Agent {
     /// the run's journal.
     async fn said(&mut self, text: &str, reply: u32) -> Result<(), StoreError> {
         let message = ChatMessage::assistant(text);
+        // A run that answers a question answers the bot that asked (spec
+        // §5.5): only its journal keeps what it says, and its mentions ask
+        // nobody, since it can't start work.
+        if self.run.mode == RunMode::Question {
+            return self.journal(message).await;
+        }
         let message_id = self.daemon.ids.new_uuid().to_string();
         let mention = self.mentions_you(text).then(|| {
             let ask = MentionAsk::new(&self.run.bot, &self.run.channel, self.run.number, text);

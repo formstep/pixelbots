@@ -92,7 +92,8 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "create_card",
             "comment_on_card",
             "save_memory",
-            "leave_note"
+            "leave_note",
+            "ask_bot"
         ]
     );
     assert!(requests[0].messages[0].content.contains("project `app`"));
@@ -207,7 +208,8 @@ async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
             "create_card",
             "comment_on_card",
             "save_memory",
-            "leave_note"
+            "leave_note",
+            "ask_bot"
         ]
     );
     assert_eq!(

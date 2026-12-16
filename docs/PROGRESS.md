@@ -173,7 +173,26 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `e` edit in your editor, `a` add, `d` then `y` delete, `u` least used first to prune
   (store migration 19, `scenarios/memories.rs`, each refusal toggled). Taint itself is set by
   the Trust labels item below.
-- [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
+- [x] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3).
+  **Notes:** a bot leaves another a note with `leave_note`, freely, written with the call's
+  result and marked `!` if its run had read untrusted content. The other bot's next run is
+  given it after its memories, fenced as a bot's words and without the secrets known now (a
+  `!` one taints that run); it's read and marked delivered in the transaction that journals
+  the run's seed, so one run gets it, applied when that run completes and sent again if it
+  doesn't. The log shows the trail and the sidebar the count (` · 1 note`). Refused: to
+  yourself, to a bot that isn't there, a secret, text a memory couldn't hold, a 21st waiting
+  (store migration 20, `scenarios/notes.rs`). **Questions:** `ask_bot` starts the asked
+  bot's answer-only run (authorization `question`, depth + 1, no ask to you), linked to the
+  call so a run driven again, or after a restart, finds the one run its call started (unique
+  index, migration 21). The asking run waits without a slot (`waiting · question`, shown as at
+  work) and goes on with the answer, fenced as the bot's words; a tainted answer taints it,
+  and what the answering runs spent counts against its budget. The answering run reads only
+  (files, skills, a question within depth): the rest isn't offered and is refused; it says
+  nothing in the channel and its mentions ask nobody; it gets its memories but not the
+  notes. Refused: yourself, a bot that isn't there, past 3 deep, a run that has read untrusted
+  content, a secret. Stopping either run: the asker is told, or the answering runs stop with
+  it. One slot is enough (`max_concurrent_runs` below 4 now holds). Protocol 10
+  (`scenarios/questions.rs`; each refusal toggled).
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
   (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
   tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
@@ -499,6 +518,21 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
+- **Notes and questions** (spec §5.5, §16.1; accept or say otherwise):
+  - *The tools are `leave_note` and `ask_bot`*, as Forge's other tools are named, where the
+    spec says `bot.note` and `bot.ask`; every bot has both, as with memory.
+  - *"Applied"* is when the run a note was delivered to completes; if that run ends any other
+    way the note is sent again. Nothing sets `expired` yet: say if old notes should expire.
+    At most 20 notes wait for one bot, and a run is given at most 10.
+  - *A `!` note taints the run given it*, as a `!` memory does.
+  - *An answer-only run can't run commands*, even ones that only read, nor save memories,
+    leave notes or propose skill changes: "it can read, it cannot change anything".
+  - *A run that has read untrusted content asks no bot a question.* §16.1 says such a run
+    "can't start other bots except as a workflow step"; §20 rule 5 lets an answer-only
+    question start a run from bot-written text. The other way is to let tainted runs ask.
+  - *The exchange as a thread* (§5.5): the question and the first line of its answer show as
+    the asking bot's tool line under its message; the whole answer is in the answering run
+    (Runs screen), which says nothing in the channel. Say if you want the answer in chat.
 - **Memories** (spec §5.2, §5.3, §16.1; accept or say otherwise):
   - *A run given a `!` memory is tainted* (it has read what an untrusted run wrote). The
     spec doesn't say; the other way is to leave `!` memories out of what runs start with

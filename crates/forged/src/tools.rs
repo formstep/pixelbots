@@ -10,12 +10,14 @@ pub mod command;
 mod files;
 pub mod memory;
 pub mod notes;
+pub mod questions;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
 pub use files::{FileChange, FileMemory};
 pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
+pub use questions::AskBotArgs;
 pub use skills::{SkillCall, SkillProposal};
 
 use crate::git::Snapshot;
@@ -42,6 +44,7 @@ pub enum Tool {
     ProposeSkillChange,
     SaveMemory,
     LeaveNote,
+    AskBot,
 }
 
 /// The permission a call needs.
@@ -58,10 +61,12 @@ pub enum Access {
     /// None: the bot's own memory, saved freely (spec §5.4), and its
     /// notes to other bots (§5.5).
     Own,
+    /// None: a question to another bot, within depth (§5.5).
+    Ask,
 }
 
 impl Tool {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -73,6 +78,7 @@ impl Tool {
         Self::ProposeSkillChange,
         Self::SaveMemory,
         Self::LeaveNote,
+        Self::AskBot,
     ];
 
     pub fn name(self) -> &'static str {
@@ -88,6 +94,7 @@ impl Tool {
             Self::ProposeSkillChange => "propose_skill_change",
             Self::SaveMemory => "save_memory",
             Self::LeaveNote => "leave_note",
+            Self::AskBot => "ask_bot",
         }
     }
 
@@ -108,6 +115,7 @@ impl Tool {
                 | Self::ProposeSkillChange
                 | Self::SaveMemory
                 | Self::LeaveNote
+                | Self::AskBot
         )
     }
 
@@ -121,6 +129,7 @@ impl Tool {
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
+            Self::AskBot => Access::Ask,
         }
     }
 
@@ -133,6 +142,7 @@ impl Tool {
             Self::ProposeSkillChange => skills::propose_spec(),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
+            Self::AskBot => questions::spec(),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -215,6 +225,8 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
+    /// A question to another bot (spec §5.5).
+    Ask(AskBotArgs),
     /// One of the bot's own tools, which need no permission.
     Own(OwnCall),
 }
@@ -361,6 +373,7 @@ impl Call {
             Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
+            Tool::AskBot => Self::Ask(serde_json::from_str(arguments).map_err(bad)?),
         })
     }
 
@@ -374,6 +387,7 @@ impl Call {
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
+            Self::Ask(_) => Tool::AskBot,
         }
     }
 
@@ -386,6 +400,11 @@ impl Call {
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
+            Self::Ask(q) => Cow::Owned(format!(
+                "{}: {}",
+                q.bot.trim().trim_start_matches('@'),
+                q.question.trim()
+            )),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
@@ -420,6 +439,8 @@ pub enum Write {
     Memory(MemorySave),
     /// A note sent to another bot.
     Note(NoteSend),
+    /// The answer to a question, from the run (its id) it started.
+    Answer(String),
 }
 
 impl Outcome {

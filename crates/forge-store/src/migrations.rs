@@ -349,10 +349,18 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX notes_waiting ON notes(to_bot, status, id);
     CREATE INDEX notes_by_run ON notes(delivered_run_id);
     ",
+    // 21: M2 — a question's answer-only run (spec §5.5), linked to the
+    // call of the run that asked it: one run per call, however often the
+    // asking run is driven again.
+    r"
+    ALTER TABLE runs ADD COLUMN asked_by_call TEXT;
+    CREATE UNIQUE INDEX runs_by_question ON runs(parent_id, asked_by_call)
+        WHERE asked_by_call IS NOT NULL;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 20;
+pub const SCHEMA_VERSION: u32 = 21;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -46,6 +46,8 @@ mod notes;
 mod projects;
 #[path = "scenarios/proposals.rs"]
 mod proposals;
+#[path = "scenarios/questions.rs"]
+mod questions;
 #[path = "scenarios/ready.rs"]
 mod ready;
 #[path = "scenarios/redaction.rs"]

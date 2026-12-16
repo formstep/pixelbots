@@ -10,6 +10,7 @@
 //! session about the second instead of running it again.
 
 mod board;
+mod questions;
 
 use super::{RunControl, StopKind, journal};
 use crate::asks::{self, Asking};
@@ -32,7 +33,7 @@ use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
-use forge_core::run::{RunStatus, StepKind, StepStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
 use forge_store::file_changes::{self, NewFileChange};
@@ -79,6 +80,8 @@ pub enum Settled {
     Answered { text: String, ok: bool },
     /// It waits for your answer.
     Asked,
+    /// It waits for the answer of the run (its id) its question started.
+    Asking(String),
 }
 
 /// A call's step, journaled as started, and its line in the log.
@@ -101,6 +104,10 @@ enum Gate {
     /// One of the bot's own tools, which need no permission (its skills
     /// and its memory).
     Own(OwnCall),
+    /// A question whose run is going on; the run waits for it.
+    Asking(String),
+    /// Decided with its result: the answer to a question.
+    Done(Outcome),
 }
 
 /// The most of a bot's reason shown with an ask.
@@ -174,6 +181,12 @@ pub struct Agent {
     pub budget: RunBudget,
     /// Tokens spent so far, in and out.
     pub tokens_used: u64,
+    /// Tokens the runs its questions started have spent, which count
+    /// against it too (spec §5.5).
+    pub asked_tokens: u64,
+    /// Whether its session's call is held for a question's answer: if
+    /// the session ends meanwhile, the run waits on without it.
+    pub asking: bool,
     /// The run's slots, given back while it waits for you.
     pub slots: Option<super::Slots>,
     /// Time this drive spent waiting for you, which isn't running time.
@@ -247,16 +260,20 @@ impl Agent {
             return Ok(Settled::Answered { text, ok });
         }
 
-        let gate = match Call::parse(&call.name, &call.arguments) {
-            Ok(Call::Own(own)) => Gate::Own(own),
-            Ok(parsed) => self.gate(&key, &call, parsed).await?,
-            Err(why) => Gate::Refuse {
-                text: why,
-                decision: None,
-            },
-        };
+        let gate = self.gated(&key, &call).await?;
         let (args, summary, side_effect, decision) = match &gate {
             Gate::Wait => return Ok(Settled::Asked),
+            Gate::Asking(child) => return Ok(Settled::Asking(child.clone())),
+            Gate::Done(outcome) => (
+                call.arguments.clone(),
+                tools::questions::summary(
+                    &Call::parse(&call.name, &call.arguments)
+                        .map_or_else(|_| call.name.clone(), |c| c.summary()),
+                    outcome,
+                ),
+                true,
+                None,
+            ),
             Gate::Go(go) => (
                 go.args.clone(),
                 go.call.summary(),
@@ -311,10 +328,36 @@ impl Agent {
             Gate::Go(go) => self.execute(*go, step.n).await,
             Gate::Refuse { text, .. } => Outcome::refused(text),
             Gate::Own(own) => self.own(own).await,
-            Gate::Wait => unreachable!("returned above"),
+            Gate::Done(outcome) => outcome,
+            Gate::Wait | Gate::Asking(_) => unreachable!("returned above"),
         };
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
         Ok(Settled::Answered { text, ok })
+    }
+
+    /// What the gate decides for a call the model made: the bot's own
+    /// tools need no permission, a question is settled by itself, and the
+    /// rest are decided by the rules or your answer.
+    async fn gated(&mut self, key: &str, call: &ToolCall) -> Result<Gate, StoreError> {
+        Ok(match Call::parse(&call.name, &call.arguments) {
+            // A run that answers a question only reads (spec §5.5).
+            Ok(parsed)
+                if self.run.mode == RunMode::Question
+                    && !tools::questions::answer_only(parsed.tool()) =>
+            {
+                Gate::Refuse {
+                    text: tools::questions::ANSWER_ONLY.into(),
+                    decision: None,
+                }
+            }
+            Ok(Call::Own(own)) => Gate::Own(own),
+            Ok(Call::Ask(args)) => self.question(key, &args).await?,
+            Ok(parsed) => self.gate(key, call, parsed).await?,
+            Err(why) => Gate::Refuse {
+                text: why,
+                decision: None,
+            },
+        })
     }
 
     /// Decide a checked call: by the rules in force, or by your answer to
@@ -452,8 +495,9 @@ impl Agent {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
-            // Never decided by rules: `settle` runs them as the bot's own.
-            (Call::Own(_), _) => return Ok(Err(NOT_DECIDED.into())),
+            // Never decided by rules: `settle` runs them as the bot's own,
+            // and settles questions itself.
+            (Call::Own(_) | Call::Ask(_), _) => return Ok(Err(NOT_DECIDED.into())),
             (_, None) => return Ok(Err(NO_PROJECT.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
@@ -518,7 +562,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
-            Call::File(_) | Call::Own(_) => None,
+            Call::File(_) | Call::Own(_) | Call::Ask(_) => None,
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
@@ -664,6 +708,10 @@ impl Agent {
                     Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
+                    Some(Write::Answer(child)) => {
+                        tools::questions::put(tx, &run_id, child)?;
+                        (said, worked)
+                    }
                     None => (said, worked),
                 };
                 let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
@@ -741,7 +789,10 @@ impl Agent {
                 Access::Board(action) => !rules.never_board(action),
                 Access::Skills => has_skills,
                 Access::Own => true,
+                Access::Ask => self.run.depth < tools::questions::MAX_DEPTH,
             })
+            // A run that answers a question only reads (spec §5.5).
+            .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
             .map(Tool::spec)
             .collect())
     }

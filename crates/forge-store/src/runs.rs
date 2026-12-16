@@ -365,7 +365,8 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
         .filter(|r| {
-            r.status == RunStatus::Running || !r.wait_reason.is_some_and(WaitReason::is_for_you)
+            r.status == RunStatus::Running
+                || !r.wait_reason.is_some_and(WaitReason::outlives_forged)
         })
         .collect();
     let mut recovered = Vec::with_capacity(stuck.len());

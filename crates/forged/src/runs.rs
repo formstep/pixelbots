@@ -352,7 +352,58 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
                 .await;
         }
         host.untrack(&id, &control);
+        if let Err(e) = end_questions(&daemon, &host, &id).await {
+            tracing::error!(run = number, error = %e, "the runs its questions started go on");
+        }
     });
+}
+
+/// Stop a run you cancel: a live one is told to stop and ends itself;
+/// one that waits, or that nothing drives, is cancelled here, and so are
+/// the runs its questions started.
+pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Run, StoreError> {
+    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+        return Ok(run.clone());
+    }
+    let id = run.id.clone();
+    let cancelled = host
+        .write(daemon.now_ms(), move |tx| {
+            runs::set_status(tx, &id, RunStatus::Cancelled, None, None)
+        })
+        .await?;
+    // A task just handed the run by an answer sees it has ended.
+    host.stop(&run.id, StopKind::Cancel);
+    end_questions(daemon, host, &run.id).await?;
+    Ok(cancelled)
+}
+
+/// A run that has ended takes the runs its questions started with it
+/// (spec §5.5): none goes on answering nobody.
+pub async fn end_questions(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run_id: &str,
+) -> Result<(), StoreError> {
+    let id = run_id.to_string();
+    let open = host
+        .store
+        .read(move |c| {
+            let ended = runs::get(c, &id)?.is_none_or(|r| r.status.is_terminal());
+            if ended {
+                forge_store::questions::open(c, &id)
+            } else {
+                Ok(Vec::new())
+            }
+        })
+        .await?;
+    for child in open {
+        match Box::pin(cancel(daemon, host, &child)).await {
+            // It ended meanwhile.
+            Ok(_) | Err(StoreError::Conflict(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 async fn drive(
@@ -451,7 +502,7 @@ async fn prepare(
 
     let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
     let run_id = run.id.clone();
-    let (seen, tool_calls, sessions, last_reply) = host
+    let (seen, tool_calls, sessions, last_reply, asked_tokens) = host
         .store
         .read(move |c| {
             Ok((
@@ -459,6 +510,7 @@ async fn prepare(
                 steps::count(c, &run_id, StepKind::ToolCall)?,
                 steps::count(c, &run_id, StepKind::ModelCall)?,
                 messages::last_reply(c, &run_id)?,
+                forge_store::questions::tokens(c, &run_id)?,
             ))
         })
         .await?;
@@ -478,6 +530,8 @@ async fn prepare(
         tool_calls,
         budget,
         tokens_used: u64::try_from(run.tokens_in + run.tokens_out).unwrap_or_default(),
+        asked_tokens: u64::try_from(asked_tokens).unwrap_or_default(),
+        asking: false,
         slots: Some(slots),
         held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,
