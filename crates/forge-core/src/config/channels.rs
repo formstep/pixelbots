@@ -188,6 +188,7 @@ mod tests {
                 let bot = Bot {
                     config,
                     system_prompt: String::new(),
+                    skills: Vec::new(),
                 };
                 (Slug::new(*id).unwrap(), bot)
             })

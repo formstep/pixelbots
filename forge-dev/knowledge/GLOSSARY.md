@@ -55,7 +55,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Suspended | A run stopped at a step boundary by a clean shutdown; resumes by itself. | `RunStatus::Suspended` |
 | Config snapshot | The effective configuration a run started with, stored by content hash. | `config_snapshots` table |
 | Event | An entry in a factory's log: the outbox and the audit trail. | `events` table |
-| Skill | A reusable instruction package in the Agent Skills format (`SKILL.md`). | `skills/<id>/SKILL.md` |
+| Skill | A reusable instruction package in the Agent Skills format (`SKILL.md`, front matter with `name` and `description`). A bot's runs are told the name and description of each skill it lists, and read one with `read_skill` when it fits the work. | `skills/<id>/SKILL.md`, `config::Skill`, `tools/skills.rs` |
 | Knowledge | Shared documents a bot may read only if its config lists them. | `context.knowledge` |
 | forge | The client: CLI and TUI. | `crates/forge` |
 | forged | The daemon. | `crates/forged` |

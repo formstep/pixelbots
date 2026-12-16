@@ -5,6 +5,7 @@
 
 use super::guarded::is_guarded;
 use super::schema::{BotToml, ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
+use super::skills::{MAX_SKILL, Skill, read_skill};
 use super::{Bot, Factory, Issue, KNOWLEDGE_KINDS, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
 use crate::permissions::{CommandRule, Mode, RuleSource};
@@ -312,15 +313,17 @@ fn load_bot(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) ->
     let config: BotToml = read_toml(root, files, &rel, issues)?;
 
     let before = issues.0.len();
-    check_bot(root, folder, &rel, &config, issues);
+    check_bot(folder, &rel, &config, issues);
     let system_prompt = read_system_prompt(root, &rel_dir, &rel, &config, issues);
+    let skills = read_skills(root, &rel, &config, issues);
     (issues.0.len() == before).then_some(Bot {
         config,
         system_prompt,
+        skills,
     })
 }
 
-fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
+fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     if config.bot.id.as_str() != folder {
         issues.push(
             rel,
@@ -372,20 +375,6 @@ fn check_bot(root: &Path, folder: &str, rel: &str, config: &BotToml, issues: &mu
             );
         }
     }
-    for skill in &config.context.skills {
-        let file = root.join("skills").join(skill.as_str()).join("SKILL.md");
-        if !file.exists() {
-            issues.push(
-                rel,
-                format!("context.skills: `{skill}` has no skills/{skill}/SKILL.md"),
-            );
-        } else if !resolves_inside(root, &file) {
-            issues.push(
-                rel,
-                format!("context.skills: skills/{skill} points outside the factory folder"),
-            );
-        }
-    }
     if let Some(model) = &config.model.model {
         check_model(rel, "model.model", model, issues);
     }
@@ -412,6 +401,48 @@ fn check_budgets(rel: &str, b: &super::schema::BotBudgets, issues: &mut Issues) 
             "budgets.tokens and budgets.tool_calls must be at least 1",
         );
     }
+}
+
+/// The skills a bot lists, each from its `skills/<id>/SKILL.md`: a plain
+/// file inside the factory folder, no larger than [`MAX_SKILL`], whose
+/// front matter names it.
+fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) -> Vec<Skill> {
+    let mut skills = Vec::new();
+    for skill in &config.context.skills {
+        let file_rel = format!("skills/{skill}/SKILL.md");
+        let file = root.join(&file_rel);
+        if !file.exists() {
+            issues.push(
+                rel,
+                format!("context.skills: `{skill}` has no skills/{skill}/SKILL.md"),
+            );
+            continue;
+        }
+        if !resolves_inside(root, &file) {
+            issues.push(
+                rel,
+                format!("context.skills: skills/{skill} points outside the factory folder"),
+            );
+            continue;
+        }
+        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_SKILL);
+        if too_big {
+            issues.push(&file_rel, format!("is larger than {} KB", MAX_SKILL / 1024));
+            continue;
+        }
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) => {
+                issues.push(&file_rel, format!("can't be read: {e}"));
+                continue;
+            }
+        };
+        match read_skill(skill, &text) {
+            Ok(read) => skills.push(read),
+            Err(e) => issues.push(&file_rel, e.to_string()),
+        }
+    }
+    skills
 }
 
 fn read_system_prompt(
@@ -621,7 +652,10 @@ commands = [{ rule = "cargo test …", mode = "always" }]
                 "bots/product-owner/system.md",
                 "You turn requests into cards.",
             ),
-            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
             ("channels.toml", "[[channel]]\nname = \"incidents\"\n"),
         ]);
         let f = load_factory(dir.path()).unwrap();
@@ -721,6 +755,116 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
+    fn a_bots_skills_are_read_from_their_front_matter_and_refused_when_unusable() {
+        let po = Slug::new("product-owner").unwrap();
+        let ok = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            (
+                "bots/product-owner/system.md",
+                "You turn requests into cards.",
+            ),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: >\n  Ask hard questions\n  about a plan.\n---\n# Grill me\n",
+            ),
+        ]);
+        let f = load_factory(ok.path()).unwrap();
+        assert_eq!(
+            f.bots[&po].skills,
+            [Skill {
+                id: Slug::new("grill-me").unwrap(),
+                description: "Ask hard questions about a plan.".into(),
+            }]
+        );
+
+        let big = format!(
+            "---\nname: grill-me\ndescription: d\n---\n{}",
+            "x".repeat(usize::try_from(MAX_SKILL).unwrap())
+        );
+        for (text, why) in [
+            (
+                "# Grill me\n",
+                "skills/grill-me/SKILL.md: has no front matter",
+            ),
+            (
+                "---\nname: grill-me\n---\n",
+                "skills/grill-me/SKILL.md: its front matter has no `description`",
+            ),
+            (
+                "---\nname: grill-you\ndescription: d\n---\n",
+                "skills/grill-me/SKILL.md: its front matter's name `grill-you` isn't the skill's folder `grill-me`",
+            ),
+            (
+                big.as_str(),
+                "skills/grill-me/SKILL.md: is larger than 64 KB",
+            ),
+        ] {
+            let dir = factory(&[
+                ("forge.toml", FORGE),
+                ("bots/product-owner/bot.toml", PO),
+                (
+                    "bots/product-owner/system.md",
+                    "You turn requests into cards.",
+                ),
+                ("skills/grill-me/SKILL.md", text),
+            ]);
+            let msgs = messages(&dir).join("\n");
+            assert!(msgs.contains(why), "missing {why:?} in:\n{msgs}");
+        }
+
+        // A link to a skill outside the factory folder is never read.
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(
+            outside.path().join("SKILL.md"),
+            "---\nname: grill-me\ndescription: d\n---\n",
+        )
+        .unwrap();
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", PO),
+            (
+                "bots/product-owner/system.md",
+                "You turn requests into cards.",
+            ),
+        ]);
+        fs::create_dir_all(dir.path().join("skills")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("skills/grill-me")).unwrap();
+        let msgs = messages(&dir).join("\n");
+        assert!(
+            msgs.contains("context.skills: skills/grill-me points outside the factory folder"),
+            "{msgs}"
+        );
+    }
+
+    /// The factory whose bots develop Forge (spec §22) loads, its skills
+    /// with their descriptions.
+    #[test]
+    fn the_forge_dev_factory_loads_with_its_skills() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev");
+        let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
+        let reviewer = &f.bots[&Slug::new("reviewer").unwrap()];
+        let ids: Vec<&str> = reviewer.skills.iter().map(|s| s.id.as_str()).collect();
+        assert!(
+            ids.contains(&"thermo-nuclear-code-quality-review"),
+            "{ids:?}"
+        );
+        assert!(reviewer.skills.iter().all(|s| !s.description.is_empty()));
+        let developer = &f.bots[&Slug::new("developer").unwrap()];
+        let rust = developer
+            .skills
+            .iter()
+            .find(|s| s.id.as_str() == "rust-best-practices")
+            .unwrap();
+        assert!(
+            rust.description
+                .starts_with("Guide for writing idiomatic Rust code"),
+            "{}",
+            rust.description
+        );
+    }
+
+    #[test]
     fn reports_every_problem_at_once() {
         let dir = factory(&[
             (
@@ -775,7 +919,10 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ("forge.toml", FORGE),
             ("bots/product-owner/bot.toml", PO),
             ("bots/product-owner/system.md", "x"),
-            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
             (
                 "bots/intruder/bot.toml",
                 "[bot]\nid = \"intruder\"\nname = \"Intruder\"\n",
@@ -830,7 +977,10 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
                 &format!("{PO}\n[budgets]\nwall_time = \"0s\"\ntokens = 0\n"),
             ),
             ("bots/product-owner/system.md", "x"),
-            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
         ]);
         assert_eq!(
             messages(&dir),
@@ -892,7 +1042,10 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ("forge.toml", FORGE),
             ("bots/product-owner/bot.toml", PO),
             ("bots/product-owner/system.md", "Cards."),
-            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
             (
                 "bots/qa/bot.toml",
                 "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions.board]\ncreate_card = \"always\"\n",
@@ -947,7 +1100,10 @@ board = { comment = "never" }
             ("forge.toml", FORGE),
             ("bots/product-owner/bot.toml", PO),
             ("bots/product-owner/system.md", "Cards."),
-            ("skills/grill-me/SKILL.md", "---\nname: grill-me\n---\n"),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
             (
                 "policies/loose.toml",
                 r#"bots = ["ghost"]

@@ -23,7 +23,7 @@ use crate::rpc;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{
-    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, Tool,
+    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, SkillCall, Tool,
 };
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
@@ -49,6 +49,8 @@ pub const UNKNOWN_OUTCOME: &str =
 /// project folder.
 const NO_PROJECT: &str =
     "This run has no project folder to work in; link one with `forge project link`.";
+/// Never told: a bot's own tools aren't decided by rules.
+const NOT_DECIDED: &str = "This tool isn't decided by rules.";
 
 /// How the loop ended, other than by completing.
 #[derive(Debug)]
@@ -95,6 +97,8 @@ enum Gate {
     },
     /// Asked you; the run waits.
     Wait,
+    /// One of the bot's own tools, which need no permission (its skills).
+    Own(SkillCall),
 }
 
 /// The most of a bot's reason shown with an ask.
@@ -242,6 +246,7 @@ impl Agent {
         }
 
         let gate = match Call::parse(&call.name, &call.arguments) {
+            Ok(Call::Skill(own)) => Gate::Own(own),
             Ok(parsed) => self.gate(&key, &call, parsed).await?,
             Err(why) => Gate::Refuse {
                 text: why,
@@ -262,6 +267,15 @@ impl Agent {
                 false,
                 decision.clone(),
             ),
+            Gate::Own(own) => {
+                let parsed = Call::Skill(own.clone());
+                (
+                    call.arguments.clone(),
+                    parsed.summary(),
+                    parsed.tool().side_effect(),
+                    None,
+                )
+            }
         };
         let (run_id, subject, tool) = (
             self.run.id.clone(),
@@ -294,6 +308,7 @@ impl Agent {
         let outcome = match gate {
             Gate::Go(go) => self.execute(*go, step.n).await,
             Gate::Refuse { text, .. } => Outcome::refused(text),
+            Gate::Own(own) => self.own(own).await,
             Gate::Wait => unreachable!("returned above"),
         };
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
@@ -435,6 +450,8 @@ impl Agent {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            // Never decided by rules: `settle` runs them as the bot's own.
+            (Call::Skill(_), _) => return Ok(Err(NOT_DECIDED.into())),
             (_, None) => return Ok(Err(NO_PROJECT.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
@@ -499,7 +516,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
-            Call::File(_) => None,
+            Call::File(_) | Call::Skill(_) => None,
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
@@ -709,6 +726,7 @@ impl Agent {
     /// and none the bot may never use.
     pub(super) async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
         let in_project = self.workspace.is_some();
+        let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         Ok(Tool::ALL
             .into_iter()
@@ -716,9 +734,27 @@ impl Agent {
                 Access::Files(op) => in_project && !rules.never_files(op),
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never_board(action),
+                Access::Skills => has_skills,
             })
             .map(Tool::spec)
             .collect())
+    }
+
+    /// Run one of the bot's own tools: read one of its skills, from the
+    /// factory folder as it is now.
+    async fn own(&self, call: SkillCall) -> Outcome {
+        let skills = match self.bot() {
+            Ok(bot) => bot.skills.clone(),
+            Err(e) => return Outcome::refused(e.to_string()),
+        };
+        let (root, secrets) = (self.host.path.clone(), self.secrets().await);
+        let SkillCall::Read(args) = call;
+        tokio::task::spawn_blocking(move || tools::skills::read(&root, &skills, &args, &secrets))
+            .await
+            .unwrap_or_else(|e| {
+                tracing::error!(run = self.run.number, error = %e, "a tool panicked");
+                Outcome::refused("The tool failed unexpectedly; Forge logged it.")
+            })
     }
 
     /// The model the bot runs; `None` is Claude Code's default.

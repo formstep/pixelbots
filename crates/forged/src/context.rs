@@ -1,7 +1,9 @@
-//! What a bot sees (spec §5.2): its instructions, then the channel's recent
-//! conversation, or the card it works on. A run's journal starts from these
-//! seed messages; its session gets the first as its system prompt and the
-//! rest as its first message. Skills, knowledge and memories join in M2.
+//! What a bot sees (spec §5.2): its instructions and the skills it uses,
+//! then the channel's recent conversation, or the card it works on. A run's
+//! journal starts from these seed messages; its session gets the first as
+//! its system prompt and the rest as its first message. Each skill is named
+//! with its description; the bot reads one with `read_skill` when it's
+//! relevant. Knowledge and memories join later in M2.
 
 use forge_core::board::{Column, Who};
 use forge_core::config::{Bot, Factory};
@@ -250,13 +252,30 @@ fn system_prompt(factory: &Factory, bot: &Bot, project: Option<&str>, you: Optio
     format!(
         "You are {}, a bot in the Forge factory \"{}\".{about}\n\
          Messages from other participants start with their name, e.g. `you: ...`.\n\
-         {}{}{place}\n\n{}",
+         {}{}{place}\n\n{}{}",
         b.name,
         factory.forge.factory.name,
         reaching_you(you),
         team(factory, bot),
-        bot.system_prompt
+        bot.system_prompt,
+        skills(bot)
     )
+}
+
+/// The skills the bot uses, each with its description, after its
+/// instructions (spec §5.2); empty if it lists none.
+fn skills(bot: &Bot) -> String {
+    if bot.skills.is_empty() {
+        return String::new();
+    }
+    let mut text = String::from(
+        "\n\nYour skills, shared with your team through the factory's Git repo. When one's \
+         description fits the work, read it with `read_skill` first and follow it:",
+    );
+    for skill in &bot.skills {
+        let _ = write!(text, "\n- `{}`: {}", skill.id, skill.description);
+    }
+    text
 }
 
 #[cfg(test)]

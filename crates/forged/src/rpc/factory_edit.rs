@@ -14,14 +14,14 @@
 use super::Failure;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use crate::platform::realpath;
+use crate::inside::ReadError;
 use forge_core::approval::{ApprovalStatus, Resolution};
 use forge_core::config::{Factory, Found, Issue, MAX_GUARDED};
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::code;
 use forge_store::{approvals, factory_files};
-use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, Write};
+use std::path::Path;
 
 /// An approval your change answers, in the transaction that trusts it.
 pub struct Answering {
@@ -190,84 +190,46 @@ async fn write_trusted(
 }
 
 /// The file `rel` as it is; `None` if there's none. Read only if it's a
-/// plain file inside the factory folder: never through a link at its end,
-/// and never where a link on the way leads out of the folder.
+/// plain file inside the factory folder ([`crate::inside`]).
 fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> {
-    let not_plain = || {
-        Failure::new(
-            code::CONFLICT,
-            format!("{rel} isn't a plain file in the factory folder; Forge won't change it"),
-        )
-    };
-    let file = match realpath::open_read(path) {
-        Ok(file) => file,
+    match crate::inside::read(root, rel, MAX_GUARDED) {
+        Ok(text) => Ok(Some(text)),
         // No file: nothing read. Where its folder is missing too (a bot
         // that left), the edit decides; the write checks the folder again.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        Err(ReadError::NotFound) => {
             let folder = path.parent().unwrap_or(root);
             if folder.exists() {
                 inside(root, folder, rel)?;
             }
-            return Ok(None);
+            Ok(None)
         }
-        // A link (`O_NOFOLLOW` fails with ELOOP), a pipe or a device.
-        Err(e)
-            if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32)
-                || e.kind() == io::ErrorKind::InvalidInput =>
-        {
-            return Err(not_plain());
-        }
-        Err(e) => {
-            return Err(Failure::new(
-                code::INTERNAL,
-                format!("can't read {rel}: {e}"),
-            ));
-        }
-    };
-    let meta = file
-        .metadata()
-        .map_err(|e| Failure::new(code::INTERNAL, format!("can't read {rel}: {e}")))?;
-    if !meta.is_file() {
-        return Err(not_plain());
-    }
-    let actual = realpath::of(&file)
-        .map_err(|e| Failure::new(code::INTERNAL, format!("can't read {rel}: {e}")))?;
-    if !actual.starts_with(real_root(root, rel)?) {
-        return Err(not_plain());
-    }
-    if meta.len() > MAX_GUARDED {
-        return Err(Failure::new(
+        Err(ReadError::NotPlain) => Err(Failure::new(
+            code::CONFLICT,
+            format!("{rel} isn't a plain file in the factory folder; Forge won't change it"),
+        )),
+        Err(ReadError::TooBig(_)) => Err(Failure::new(
             code::CONFLICT,
             format!("{rel} is too big for Forge to change"),
-        ));
+        )),
+        Err(ReadError::Io(e)) => Err(Failure::new(
+            code::CONFLICT,
+            format!("can't read {rel}: {e}"),
+        )),
     }
-    let mut text = String::new();
-    file.take(MAX_GUARDED)
-        .read_to_string(&mut text)
-        .map_err(|e| Failure::new(code::CONFLICT, format!("can't read {rel}: {e}")))?;
-    Ok(Some(text))
-}
-
-/// The factory folder's real path.
-fn real_root(root: &Path, rel: &str) -> Result<PathBuf, Failure> {
-    let folder = realpath::open_read(root)
-        .and_then(|f| realpath::of(&f))
-        .map_err(|e| Failure::new(code::INTERNAL, format!("can't change {rel}: {e}")))?;
-    Ok(folder)
 }
 
 /// Refuse a folder that isn't really inside the factory folder.
 fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
-    let actual = realpath::open_read(folder)
-        .and_then(|f| realpath::of(&f))
-        .map_err(|e| Failure::new(code::CONFLICT, format!("can't change {rel}: {e}")))?;
-    if actual.starts_with(real_root(root, rel)?) {
-        Ok(())
-    } else {
-        Err(Failure::new(
+    match crate::inside::holds(root, folder) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::new(
             code::CONFLICT,
             format!("{rel} isn't in the factory folder; Forge won't change it"),
-        ))
+        )),
+        Err(e) => Err(Failure::new(
+            code::CONFLICT,
+            format!("can't change {rel}: {e}"),
+        )),
     }
 }
 

@@ -8,9 +8,11 @@
 pub mod board;
 pub mod command;
 mod files;
+pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
 pub use files::{FileChange, FileMemory};
+pub use skills::SkillCall;
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
@@ -32,6 +34,7 @@ pub enum Tool {
     RunCommand,
     CreateCard,
     CommentOnCard,
+    ReadSkill,
 }
 
 /// The permission a call needs.
@@ -43,10 +46,12 @@ pub enum Access {
     Command,
     /// `[permissions.board]` in `bot.toml`.
     Board(BoardAction),
+    /// None: the bot's own skills, offered when it lists some.
+    Skills,
 }
 
 impl Tool {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -54,6 +59,7 @@ impl Tool {
         Self::RunCommand,
         Self::CreateCard,
         Self::CommentOnCard,
+        Self::ReadSkill,
     ];
 
     pub fn name(self) -> &'static str {
@@ -65,6 +71,7 @@ impl Tool {
             Self::RunCommand => "run_command",
             Self::CreateCard => "create_card",
             Self::CommentOnCard => "comment_on_card",
+            Self::ReadSkill => "read_skill",
         }
     }
 
@@ -93,6 +100,7 @@ impl Tool {
             Self::RunCommand => Access::Command,
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
+            Self::ReadSkill => Access::Skills,
         }
     }
 
@@ -101,6 +109,7 @@ impl Tool {
         let (description, parameters) = match self {
             Self::CreateCard => board::spec(BoardAction::CreateCard),
             Self::CommentOnCard => board::spec(BoardAction::Comment),
+            Self::ReadSkill => skills::spec(),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -183,6 +192,7 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
+    Skill(SkillCall),
 }
 
 /// A call of one of the file tools.
@@ -307,6 +317,9 @@ impl Call {
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
+            Tool::ReadSkill => Self::Skill(SkillCall::Read(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
         })
     }
 
@@ -316,6 +329,7 @@ impl Call {
             Self::Command(_) => Tool::RunCommand,
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
+            Self::Skill(SkillCall::Read(_)) => Tool::ReadSkill,
         }
     }
 
@@ -325,6 +339,7 @@ impl Call {
             Self::File(f) => Cow::Borrowed(f.path()),
             Self::Command(a) => Cow::Borrowed(a.command.as_str()),
             Self::Board(b) => Cow::Owned(b.target()),
+            Self::Skill(s) => Cow::Owned(s.target()),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())

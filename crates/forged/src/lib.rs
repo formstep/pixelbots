@@ -11,6 +11,7 @@ mod context;
 mod daemon;
 mod git;
 mod host;
+mod inside;
 mod local;
 mod me;
 mod permits;

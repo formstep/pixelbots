@@ -11,6 +11,7 @@ mod grants;
 mod guarded;
 mod load;
 mod schema;
+mod skills;
 
 pub use channels::{
     Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, add_channel,
@@ -26,6 +27,7 @@ pub use schema::{
     FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
     PermissionsSection, PolicyToml, Sandbox, SetupSection,
 };
+pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
 use crate::board::BoardAction;
 use crate::chat::bot_of_chat;
@@ -88,6 +90,8 @@ pub struct Bot {
     pub config: BotToml,
     /// The contents of the bot's instructions file.
     pub system_prompt: String,
+    /// The skills it lists, in that order.
+    pub skills: Vec<Skill>,
 }
 
 impl Factory {
