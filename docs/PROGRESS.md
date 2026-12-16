@@ -365,8 +365,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
   it in, with a test that a command is never posted); `channel_made` asks for the channel
   list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
-  `channels.toml` gets the default mode, not the old file's. The loader reads files trust
-  doesn't guard (`system.md`) with a plain read, so a pipe put there hangs a reload.
+  `channels.toml` gets the default mode, not the old file's.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
@@ -561,6 +560,39 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   command ask can be a one-liner a newcomer can't judge (only its reason helps); product-owner
   can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
   first `list_files` each ask.
+
+- From the M2 review (thermo-nuclear, four reviewers, of 80603a1..244afff). Its blockers and
+  the structural findings it held as blockers are fixed (f5f5889..bd1d1e9). Left, as structure
+  rather than behavior, each in code a later milestone changes anyway:
+  - Approvals: answering one goes through a path per kind, and `ApprovalInfo` is built in two
+    steps (the stored row, then its notice). Fold them when M3 adds MCP and secret asks.
+  - `rpc/proposals` rewrites a skill with code that repeats `tools::skills`, and the RPC layer
+    imports from the tools: one module that writes a skill file, used by both.
+  - States kept as strings: a memory's `created_by`, a note's status, trust passed as `&str`.
+    Typed in the store, with migrations.
+  - `forge-proto/src/methods.rs` is 923 lines: split approvals out before it grows.
+  - A question to another bot sits in the agent loop as a flag and `await_answer`. It could be
+    a wait reason like an ask.
+  - `channels.toml` is rewritten line by line. `toml_edit` would keep any file's layout, but it
+    would also change which files Forge refuses to rewrite
+    (`refuses_a_file_it_cant_change_line_by_line_and_leaves_it`), so that is a decision to make.
+  - `StoredPermissionAsk` has 14 fields; group them as target, keep and decision.
+  - Splits the reviewer suggested:
+    - `config/load` into source, `forge.toml` and policies;
+    - `permissions` into capability and action.
+  - TUI:
+    - The mouse finds a link by the style of the cell clicked; the chat's rows should say
+      where their links are.
+    - Selection and scrolling are written once per list (a `Picked<Id>` and one
+      `rows::around`).
+    - Editing a line of text is written five times (one `LineInput`).
+    - `tui.rs` repeats its runtime setup and waits synchronously.
+    - `App.current` and event kinds are strings.
+    - Cleaning a bot's text is done in many places; it could happen once, as it's noted or
+      loaded.
+    - The completion list's memory is reset after every key in `App::key`, not by the
+      composer as its text changes.
+  - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
 
 ## Needs you
 
