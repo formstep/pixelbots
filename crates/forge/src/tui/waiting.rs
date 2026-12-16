@@ -126,7 +126,6 @@ impl App {
             (KeyCode::Up | KeyCode::Char('k'), _) => self.pick(-1),
             (KeyCode::Down | KeyCode::Char('j'), _) => self.pick(1),
             (KeyCode::Esc, _) => self.show(Screen::Chat, Focus::Navigating),
-            (KeyCode::Char('/'), _) => self.start_command(),
             (KeyCode::Char('o'), Some(item)) => self.open_source(item),
             (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
             (KeyCode::Char('d'), Some(Item::Run(n))) => {

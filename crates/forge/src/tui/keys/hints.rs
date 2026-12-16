@@ -2,7 +2,8 @@
 //! exactly the keys `keys` handles for the focus you're in, arrows first.
 
 use super::board;
-use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
+use super::mode::KeyMode;
+use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
 use crate::tui::completion::What;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
@@ -25,33 +26,37 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
-    let mode = app.composer_mode();
-    if let ComposerMode::AskEdit(_) = mode {
-        return fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]);
+    let mode = app.key_mode();
+    let mut keys = match mode {
+        KeyMode::AskEdit(_) => fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]),
+        KeyMode::Card { .. } => {
+            let mut keys = app
+                .card()
+                .map(|card| answers(&card.ask))
+                .unwrap_or_default();
+            keys.extend(fixed(&[("esc", "later")]));
+            keys
+        }
+        KeyMode::Completing(what) => completing(app, what),
+        KeyMode::Typing(composer) => typing(app, composer),
+        KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
+        KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
+            Screen::Board => board::hints(app),
+            Screen::Runs => runs(app),
+            Screen::Memory => memory(app),
+            Screen::Files => files(app),
+            Screen::Waiting => waiting(app),
+            Screen::Chat | Screen::Git => Vec::new(),
+        },
+    };
+    if mode.commands_and_shell() {
+        keys.extend(fixed(&[("/", "commands"), ("!", "shell")]));
     }
-    if app.screen == Screen::Waiting {
-        return waiting(app);
+    // Quitting is said where nothing else is: while moving around.
+    if let KeyMode::Navigating(_) = mode {
+        keys.extend(fixed(&[("^q", "quit")]));
     }
-    if app.screen == Screen::Memory {
-        return memory(app);
-    }
-    if app.screen == Screen::Files && app.focus == Focus::Within && app.card().is_none() {
-        return files(app);
-    }
-    if let Some(card) = app.card() {
-        let mut keys = answers(&card.ask);
-        keys.extend(fixed(&[("esc", "later")]));
-        return keys;
-    }
-    if let Some(list) = app.completion() {
-        return completing(app, list.what);
-    }
-    match (app.screen.focus(app.focus), app.screen) {
-        (Focus::Typing, _) => typing(app, mode),
-        (Focus::Navigating, screen) => navigating(screen, app.chat_bot().is_some()),
-        (Focus::Within, Screen::Board) => board::hints(app),
-        (Focus::Within, _) => runs(app),
-    }
+    keys
 }
 
 /// The keys of the completion list: the same four, Enter by what it
@@ -119,7 +124,6 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
     if screen == Screen::Chat && bot_chat {
         keys.push(("tab", "memory"));
     }
-    keys.extend([("/", "commands"), ("!", "shell"), ("^q", "quit")]);
     fixed(&keys)
 }
 
@@ -158,7 +162,7 @@ fn files(app: &App) -> Vec<Hint> {
     } else {
         "by folder"
     };
-    keys.extend([("t", group), ("!", "shell"), ("esc", "screens")]);
+    keys.extend([("t", group), ("esc", "screens")]);
     fixed(&keys)
 }
 
@@ -170,7 +174,6 @@ fn runs(app: &App) -> Vec<Hint> {
             ("↑/↓", "move"),
             ("f", "find"),
             ("tab", "runs"),
-            ("!", "shell"),
             ("esc", "screens"),
         ],
         RunsTab::Log => &[
@@ -185,7 +188,6 @@ fn runs(app: &App) -> Vec<Hint> {
             ("d", "discard"),
             ("^c", "stop"),
             ("tab", "log"),
-            ("!", "shell"),
             ("esc", "screens"),
         ],
     })

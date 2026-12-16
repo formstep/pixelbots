@@ -199,8 +199,6 @@ impl App {
                 }
             }
             KeyCode::Char('t') => self.files.folders = !self.files.folders,
-            KeyCode::Char('/') => return self.start_command(),
-            KeyCode::Char('!') => return self.shell_here(),
             _ => {}
         }
         Vec::new()

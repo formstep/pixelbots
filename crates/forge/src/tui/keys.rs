@@ -1,10 +1,10 @@
-//! What each key does, by screen and focus (spec §17.3).
-//!
-//! The footer shows exactly the keys handled here, from [`hints`].
+//! What each key does, by the mode the keys are in (spec §17.3): see
+//! [`mode::KeyMode`], which the footer's [`hints`] match on too.
 
 pub(crate) mod asks;
 mod board;
 mod hints;
+mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
@@ -12,6 +12,7 @@ mod runs;
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
 use forge_proto::RunStatus;
+use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -48,48 +49,65 @@ impl App {
             KeyCode::PageDown => return self.page(10),
             _ => {}
         }
-        if let ComposerMode::AskEdit(id) = self.composer_mode() {
-            return self.editing_key(key, id);
-        }
-        if self.screen == Screen::Waiting
-            && let Some(effects) = self.waiting_key(key)
-        {
-            return effects;
-        }
-        if let Some(id) = self.live_card() {
-            let arrow = matches!(
-                key.code,
-                KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
-            );
+        self.key_in(self.key_mode(), key)
+    }
+
+    /// A key in `mode`.
+    fn key_in(&mut self, mode: KeyMode, key: KeyEvent) -> Vec<Effect> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if mode.commands_and_shell() {
             match key.code {
-                // Neither answers an ask, so the card doesn't hold them.
-                KeyCode::Char('/') => return self.start_command(),
-                _ if arrow && self.focus == Focus::Navigating => {}
-                _ => return self.card_key(key, id),
+                KeyCode::Char('/') if !ctrl => return self.start_command(),
+                KeyCode::Char('!') if !ctrl => return self.shell_here(),
+                _ => {}
             }
         }
-        // A focus the screen doesn't have is read as the nearest it has.
-        match (self.screen.focus(self.focus), self.screen) {
-            (Focus::Typing, _) => self.typing(key),
-            (Focus::Navigating, _) => self.navigating(key),
-            (Focus::Within, Screen::Board) => self.board_key(key),
-            (Focus::Within, Screen::Runs) => self.runs_key(key),
-            // An ask's keys went to its card above.
-            (Focus::Within, Screen::Waiting) => Vec::new(),
-            (Focus::Within, Screen::Memory) => self.memory_key(key),
-            (Focus::Within, Screen::Files) => self.files_key(key),
-            // No other screen has a list to be in.
-            (Focus::Within, _) => {
-                self.step_out();
-                Vec::new()
+        match mode {
+            KeyMode::AskEdit(id) => self.editing_key(key, id),
+            KeyMode::Card { id, settled: true } => {
+                let arrow = matches!(
+                    key.code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+                );
+                let under = self.focus_mode();
+                match key.code {
+                    // Neither answers an ask, so the card doesn't hold them.
+                    KeyCode::Char('/') => self.start_command(),
+                    _ if arrow && matches!(under, KeyMode::Navigating(_)) => {
+                        self.key_in(under, key)
+                    }
+                    _ => self.card_key(key, id),
+                }
             }
+            KeyMode::Card { settled: false, .. } => self.key_in(self.focus_mode(), key),
+            KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
+            KeyMode::Typing(_) => self.typing(key),
+            KeyMode::Navigating(_) => self.navigating(key),
+            // Each screen's list takes what it's writing or confirming
+            // first.
+            KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
+                Screen::Board => self.board_key(key),
+                Screen::Runs => self.runs_key(key),
+                Screen::Memory => self.memory_key(key),
+                Screen::Files => self.files_key(key),
+                // Its selected ask's keys are its card's.
+                Screen::Waiting => match self.waiting_key(key) {
+                    Some(effects) => effects,
+                    None => match self.live_card() {
+                        Some(id) => self.card_key(key, id),
+                        None => Vec::new(),
+                    },
+                },
+                // No other screen has a list to be in.
+                Screen::Chat | Screen::Git => {
+                    self.step_out();
+                    Vec::new()
+                }
+            },
         }
     }
 
     fn typing(&mut self, key: KeyEvent) -> Vec<Effect> {
-        if let Some(effects) = self.palette_key(key) {
-            return effects;
-        }
         match key.code {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();

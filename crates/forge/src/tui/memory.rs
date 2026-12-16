@@ -152,8 +152,6 @@ impl App {
                 self.memory.selected = None;
                 return vec![self.memory.load()];
             }
-            KeyCode::Char('/') => return self.start_command(),
-            KeyCode::Char('!') => return self.shell_here(),
             _ => {}
         }
         Vec::new()

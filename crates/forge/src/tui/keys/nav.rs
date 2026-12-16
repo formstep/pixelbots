@@ -28,8 +28,6 @@ impl App {
         match key.code {
             KeyCode::Left => return self.step_screen(-1),
             KeyCode::Right => return self.step_screen(1),
-            KeyCode::Char('!') if !ctrl => return self.shell_here(),
-            KeyCode::Char('/') if !ctrl => return self.start_command(),
             _ => {}
         }
         match (self.screen, key.code) {

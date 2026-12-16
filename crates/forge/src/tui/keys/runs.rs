@@ -36,8 +36,6 @@ impl App {
                     .into_iter()
                     .collect();
             }
-            KeyCode::Char('!') => return self.shell_here(),
-            KeyCode::Char('/') => return self.start_command(),
             _ => {}
         }
         Vec::new()
@@ -85,8 +83,6 @@ impl App {
                 return vec![Effect::Request(Request::LoadLog(String::new()))];
             }
             KeyCode::Esc => self.step_out(),
-            KeyCode::Char('!') => return self.shell_here(),
-            KeyCode::Char('/') => return self.start_command(),
             _ => {}
         }
         Vec::new()
@@ -128,7 +124,7 @@ mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "↑/↓ move · f find · esc clear search · tab runs"
+            "↑/↓ move · f find · esc clear search · tab runs · / commands · ! shell"
         );
         assert_eq!(
             press(&mut app, KeyCode::Esc),

@@ -67,8 +67,6 @@ impl App {
         }
         let card = self.board.current().cloned();
         let effects = match code {
-            KeyCode::Char('!') => self.shell_here(),
-            KeyCode::Char('/') => self.start_command(),
             KeyCode::Char('o') => self.open_run(),
             // Only these: a move into Ready starts a bot, so no key that's
             // pressed in passing moves a card.
@@ -365,7 +363,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Down);
         assert_eq!(app.focus, Focus::Within);
         assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · </> move"));
-        assert!(hint_line(&app).ends_with("esc screens"));
+        assert!(hint_line(&app).ends_with("esc screens · / commands · ! shell"));
         press(&mut app, KeyCode::Right);
         assert_eq!(
             app.screen,

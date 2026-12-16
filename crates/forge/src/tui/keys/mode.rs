@@ -1,0 +1,399 @@
+//! Who takes a key now (spec §17.3), worked out in one place: the keys
+//! (`App::handle`) and the footer (`hints`) both match on it, so they can't
+//! disagree on which keys are live.
+
+use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
+use crate::tui::completion::What;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyMode {
+    /// Editing an ask's command in the composer.
+    AskEdit(u64),
+    /// An ask's card in the chat (spec §17.3, focused card). It takes the
+    /// keys once it has been on screen long enough to be seen; until then
+    /// they go where they would without it.
+    Card { id: u64, settled: bool },
+    /// Writing in the composer with the completion list open.
+    Completing(What),
+    /// Writing in the composer.
+    Typing(ComposerMode),
+    /// Moving between screens, channels and bots.
+    Navigating(Screen),
+    /// In a screen's own list: letters act on what's selected.
+    Within(Screen),
+    /// In a screen's own list, writing or confirming: a board prompt, the
+    /// log's search, a memory's delete waiting for `y`. Letters are text
+    /// or the answer.
+    Entering(Screen),
+}
+
+impl KeyMode {
+    /// Whether `/` (commands) and `!` (the shell) are live: everywhere but
+    /// where letters are text or answer something.
+    pub fn commands_and_shell(self) -> bool {
+        matches!(self, Self::Navigating(_) | Self::Within(_))
+    }
+}
+
+impl App {
+    /// The mode the keys are in now.
+    pub fn key_mode(&self) -> KeyMode {
+        if let ComposerMode::AskEdit(id) = self.composer_mode() {
+            return KeyMode::AskEdit(id);
+        }
+        // Waiting's selected ask is answered in its list.
+        if self.screen != Screen::Waiting
+            && let Some(card) = self.card()
+        {
+            let id = card.id;
+            let settled = self.live_card() == Some(id);
+            return KeyMode::Card { id, settled };
+        }
+        self.focus_mode()
+    }
+
+    /// The mode the focus gives, as if no card were shown. A focus the
+    /// screen doesn't have is read as the nearest it has.
+    pub fn focus_mode(&self) -> KeyMode {
+        match self.screen.focus(self.focus) {
+            Focus::Typing => match self.completion() {
+                Some(list) => KeyMode::Completing(list.what),
+                None => KeyMode::Typing(self.composer_mode()),
+            },
+            Focus::Navigating => KeyMode::Navigating(self.screen),
+            Focus::Within if self.entering() => KeyMode::Entering(self.screen),
+            Focus::Within => KeyMode::Within(self.screen),
+        }
+    }
+
+    /// Whether the screen's list is writing or confirming something.
+    fn entering(&self) -> bool {
+        match self.screen {
+            Screen::Board => self.board.prompt.is_some(),
+            Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
+            Screen::Memory => self.memory.deleting.is_some(),
+            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Files => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The footer never names a key that does nothing: for an app in each
+    //! mode, every key a hint names is pressed on a fresh copy, and it
+    //! must ask forged for something or change what the app holds.
+
+    use super::KeyMode;
+    use crate::tui::app::{App, ComposerMode, Focus, Msg, RunsTab, Screen};
+    use crate::tui::completion::What;
+    use crate::tui::files::FilesMsg;
+    use crate::tui::files::tests::knowledge;
+    use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show, skill_change_ask};
+    use crate::tui::keys::board::tests::on_board;
+    use crate::tui::keys::hints;
+    use crate::tui::keys::tests::{press, run, type_text, with_bots};
+    use crate::tui::memory::tests::{listed, memory};
+    use forge_proto::RunStatus;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use std::time::Instant;
+
+    /// The keys a hint names. `↑/↓` and its kind name two keys, either of
+    /// which acts (one may be at an end); `1–4` names keys that each act.
+    fn keys(hint: &str) -> (Vec<KeyEvent>, bool) {
+        let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let either = |a, b| (vec![plain(a), plain(b)], false);
+        match hint {
+            "↑/↓" => either(KeyCode::Up, KeyCode::Down),
+            "←/→" => either(KeyCode::Left, KeyCode::Right),
+            "pgup/pgdn" => either(KeyCode::PageUp, KeyCode::PageDown),
+            "</>" => either(KeyCode::Char('<'), KeyCode::Char('>')),
+            "↓" => (vec![plain(KeyCode::Down)], true),
+            "⏎" => (vec![plain(KeyCode::Enter)], true),
+            "esc" => (vec![plain(KeyCode::Esc)], true),
+            "tab" => (vec![plain(KeyCode::Tab)], true),
+            "⇧tab" => (vec![plain(KeyCode::BackTab)], true),
+            "space" => (vec![plain(KeyCode::Char(' '))], true),
+            "any other key" => (vec![plain(KeyCode::Char('x'))], true),
+            _ if hint.starts_with('^') => {
+                let c = hint.chars().nth(1).expect("a letter after ^");
+                (
+                    vec![KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)],
+                    true,
+                )
+            }
+            _ if hint.contains('–') => {
+                let (from, to) = hint.split_once('–').expect("a range");
+                let (from, to): (u8, u8) = (from.parse().unwrap(), to.parse().unwrap());
+                let digits = (from..=to).map(|d| plain(KeyCode::Char(char::from(b'0' + d))));
+                (digits.collect(), true)
+            }
+            _ => {
+                let mut chars = hint.chars();
+                let c = chars.next().expect("a key");
+                assert!(chars.next().is_none(), "a key the test can't press: {hint}");
+                (vec![plain(KeyCode::Char(c))], true)
+            }
+        }
+    }
+
+    /// Whether `key` does something to the app `fixture` makes.
+    fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
+        let mut app = fixture();
+        let before = format!("{app:?}");
+        let effects = app.key(key);
+        !effects.is_empty() || format!("{app:?}") != before
+    }
+
+    fn on(screen: Screen, focus: Focus) -> App {
+        let mut app = with_bots();
+        app.show(screen, focus);
+        app
+    }
+
+    fn files(focus: Focus) -> App {
+        let mut app = on(Screen::Files, focus);
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok("# Glossary\n".repeat(40)),
+        }));
+        app
+    }
+
+    fn runs(tab: RunsTab) -> App {
+        let mut app = with_bots();
+        app.update(Msg::Runs(vec![
+            run(1, "all", RunStatus::Running),
+            run(2, "all", RunStatus::Completed),
+        ]));
+        app.show(Screen::Runs, Focus::Within);
+        if tab == RunsTab::Log {
+            press(&mut app, KeyCode::Tab);
+            let event = |seq| forge_proto::EventRecord {
+                seq,
+                factory: "acme".into(),
+                ts_ms: seq,
+                kind: "run.queued".into(),
+                subject: String::new(),
+                data: serde_json::json!({}),
+            };
+            app.update(Msg::Log {
+                search: String::new(),
+                events: vec![event(1), event(2)],
+            });
+        }
+        app
+    }
+
+    fn memories() -> App {
+        let mut app = with_bots();
+        app.current = "@developer".into();
+        app.focus = Focus::Navigating;
+        press(&mut app, KeyCode::Tab);
+        app.update(listed(vec![
+            memory(1, "uses SQLite"),
+            memory(2, "port 8080"),
+        ]));
+        app
+    }
+
+    fn card(asks: Vec<forge_proto::ApprovalInfo>) -> App {
+        let mut app = with_bots();
+        show(&mut app, asks);
+        app
+    }
+
+    fn permission() -> App {
+        card(vec![ask(7, "all", "cargo test", &["cargo test"])])
+    }
+
+    type Fixture = (&'static str, fn() -> App);
+
+    /// An app in every mode the keys can be in, and on every screen.
+    const FIXTURES: &[Fixture] = &[
+        ("typing, empty", with_bots),
+        ("typing, a message", || {
+            let mut app = with_bots();
+            type_text(&mut app, "hi");
+            app
+        }),
+        ("typing, a shell line", || {
+            let mut app = with_bots();
+            type_text(&mut app, "!ls");
+            app
+        }),
+        ("completing a command", || {
+            let mut app = with_bots();
+            type_text(&mut app, "/");
+            app
+        }),
+        ("navigating the chat", || {
+            on(Screen::Chat, Focus::Navigating)
+        }),
+        ("navigating a bot's chat", || {
+            let mut app = on(Screen::Chat, Focus::Navigating);
+            app.current = "@developer".into();
+            app
+        }),
+        ("navigating the board", || {
+            on(Screen::Board, Focus::Navigating)
+        }),
+        ("navigating files", || files(Focus::Navigating)),
+        ("navigating git", || on(Screen::Git, Focus::Navigating)),
+        ("navigating runs", || on(Screen::Runs, Focus::Navigating)),
+        ("in the board's cards", on_board),
+        ("in an open card", || {
+            let mut app = on_board();
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
+        ("adding a card", || {
+            let mut app = on_board();
+            press(&mut app, KeyCode::Char('a'));
+            type_text(&mut app, "x");
+            app
+        }),
+        ("in files", || files(Focus::Within)),
+        ("in the runs", || runs(RunsTab::Runs)),
+        ("in the log", || runs(RunsTab::Log)),
+        ("searching the log", || {
+            let mut app = runs(RunsTab::Log);
+            press(&mut app, KeyCode::Char('f'));
+            type_text(&mut app, "x");
+            app
+        }),
+        ("in a bot's memory", memories),
+        ("deleting a memory", || {
+            let mut app = memories();
+            press(&mut app, KeyCode::Char('d'));
+            app
+        }),
+        ("a permission ask", permission),
+        ("a permission ask no rule can keep", || {
+            card(vec![ask(7, "all", "echo hi", &[])])
+        }),
+        ("a permission ask not yet seen", || {
+            let mut app = with_bots();
+            app.update(Msg::Asks(vec![ask(
+                7,
+                "all",
+                "cargo test",
+                &["cargo test"],
+            )]));
+            app.drawn(Instant::now());
+            app
+        }),
+        ("a budget ask", || card(vec![budget_ask(5, "all")])),
+        ("a skill change", || card(vec![skill_change_ask(6)])),
+        ("editing an ask's command", || {
+            let mut app = permission();
+            press(&mut app, KeyCode::Char('e'));
+            app
+        }),
+        ("waiting, an ask selected", || {
+            let mut app = with_bots();
+            app.update(Msg::Asks(vec![ask(
+                3,
+                "@developer",
+                "cargo test",
+                &["cargo test"],
+            )]));
+            app.open_waiting();
+            settle(&mut app);
+            app
+        }),
+        ("waiting, a run selected", || {
+            let mut app = with_bots();
+            app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+            app.open_waiting();
+            app
+        }),
+    ];
+
+    /// Hints that name a key which, in that state, does nothing yet: `⏎`
+    /// says what it will do once you've written something.
+    const SAID_AHEAD: &[(&str, &str)] = &[("typing, empty", "⏎")];
+
+    #[test]
+    fn every_key_the_footer_names_does_something() {
+        let mut idle = Vec::new();
+        for (name, fixture) in FIXTURES {
+            for (key, label) in hints::hints(&fixture()) {
+                if SAID_AHEAD.contains(&(*name, key.as_ref())) {
+                    continue;
+                }
+                let (presses, each) = keys(&key);
+                let acted: Vec<bool> = presses.iter().map(|k| acts(*fixture, *k)).collect();
+                let ok = if each {
+                    acted.iter().all(|a| *a)
+                } else {
+                    acted.iter().any(|a| *a)
+                };
+                if !ok {
+                    idle.push(format!("{name}: {key} {label}"));
+                }
+            }
+        }
+        assert!(
+            idle.is_empty(),
+            "hinted keys that do nothing:\n{}",
+            idle.join("\n")
+        );
+    }
+
+    #[test]
+    fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
+        let fixtures = [
+            "adding a card",
+            "searching the log",
+            "deleting a memory",
+            "editing an ask's command",
+            "a permission ask",
+        ];
+        for (name, fixture) in FIXTURES.iter().filter(|(n, _)| fixtures.contains(n)) {
+            for c in ['/', '!'] {
+                let mut app = fixture();
+                let screen = app.screen;
+                press(&mut app, KeyCode::Char(c));
+                let opened = match c {
+                    '/' => app.completion().is_some(),
+                    _ => app.composer_mode() == ComposerMode::Shell,
+                };
+                // A focused card lets `/` by (spec §17.3): it answers nothing.
+                let passes = *name == "a permission ask" && c == '/';
+                assert_eq!(opened, passes, "{name}: {c}");
+                if !passes {
+                    assert_eq!(app.screen, screen, "{name}: {c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_fixtures_cover_every_mode() {
+        let modes: Vec<KeyMode> = FIXTURES.iter().map(|(_, f)| f().key_mode()).collect();
+        let has = |want: fn(&KeyMode) -> bool| modes.iter().any(want);
+        assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
+        assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
+        assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
+        assert!(has(|m| matches!(m, KeyMode::Completing(What::Commands))));
+        assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
+        assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));
+        assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Shell)));
+        for screen in Screen::ALL {
+            assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
+        }
+        for screen in [
+            Screen::Board,
+            Screen::Files,
+            Screen::Runs,
+            Screen::Waiting,
+            Screen::Memory,
+        ] {
+            assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
+        }
+        for screen in [Screen::Board, Screen::Runs, Screen::Memory] {
+            assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
+        }
+    }
+}
