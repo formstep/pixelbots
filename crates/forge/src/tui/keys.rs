@@ -623,7 +623,11 @@ pub(crate) mod tests {
         assert!(app.live_card().is_some());
         press(&mut app, KeyCode::Char('/'));
         assert!(app.completion().is_some(), "/ is never an answer");
-        assert!(app.answering.is_empty() && app.later.is_empty());
+        assert_eq!(
+            app.asks.card_in("all").map(|a| a.id),
+            Some(7),
+            "neither put off nor answered"
+        );
     }
 
     #[test]

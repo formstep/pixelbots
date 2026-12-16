@@ -341,8 +341,7 @@ pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
 /// Bring back the asks you put off, and any answer still without a reply
 /// (forged refuses a second answer).
 fn asks(app: &mut App) -> Vec<Effect> {
-    app.later.clear();
-    app.answering.clear();
+    app.asks.bring_back();
     let mut effects = app.open_waiting();
     effects.push(Effect::Request(Request::LoadAsks));
     effects

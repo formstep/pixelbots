@@ -5,7 +5,8 @@ use super::board;
 use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
 use crate::tui::completion::What;
 use crate::tui::waiting::Item;
-use forge_proto::{Ask, AskTarget};
+use forge::asks::{Act, Answer};
+use forge_proto::{Ask, GrantScope};
 use std::borrow::Cow;
 
 /// Keys the composer's placeholder names too: the first hints a narrow
@@ -38,13 +39,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
         return files(app);
     }
     if let Some(card) = app.card() {
-        if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
-            if matches!(card.ask, Ask::SkillChange(_)) {
-                return fixed(&[("y", yes), ("e", "edit it"), ("n", no), ("esc", "later")]);
-            }
-            return fixed(&[("y", yes), ("n", no), ("esc", "later")]);
-        }
-        return permission(&card.ask);
+        let mut keys = answers(&card.ask);
+        keys.extend(fixed(&[("esc", "later")]));
+        return keys;
     }
     if let Some(list) = app.completion() {
         return completing(app, list.what);
@@ -194,25 +191,18 @@ fn runs(app: &App) -> Vec<Hint> {
     })
 }
 
-/// The keys of a permission ask's card: the answers that keep a rule only
-/// if a rule can be kept, editing only for a command.
 /// Waiting: how to move, the selected item's answers (an ask's from its
 /// card; an interrupted run's resume and discard), then how to leave.
 fn waiting(app: &App) -> Vec<Hint> {
     let mut keys = fixed(&[("↑/↓", "item")]);
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
-        (Some(Item::Ask(_)), Some(card)) => match forge::asks::yes_no(&card.ask) {
-            Some((yes, no)) if matches!(card.ask, Ask::SkillChange(_)) => {
-                keys.extend(fixed(&[("y", yes), ("e", "edit it"), ("n", no)]));
-            }
-            Some((yes, no)) => keys.extend(fixed(&[("y", yes), ("n", no)])),
-            None => keys.extend(
-                permission(&card.ask)
-                    .into_iter()
-                    .filter(|(k, _)| k != "e" && k != "esc"),
-            ),
-        },
+        // A command is edited where it was asked, not here.
+        (Some(Item::Ask(_)), Some(card)) => keys.extend(
+            answers(&card.ask)
+                .into_iter()
+                .filter(|(k, _)| k != "e" || !matches!(card.ask, Ask::Permission(_))),
+        ),
         _ => {}
     }
     if app.waiting_selected().is_some() {
@@ -222,21 +212,32 @@ fn waiting(app: &App) -> Vec<Hint> {
     keys
 }
 
-fn permission(ask: &Ask) -> Vec<Hint> {
-    let Ask::Permission(p) = ask else {
-        return Vec::new();
-    };
-    let mut keys: Vec<(&str, &str)> = if p.keepable() {
-        vec![("1–4", "allow"), ("y", "allow for this run")]
-    } else {
-        vec![("1", "allow once")]
-    };
-    keys.push(("n", "deny"));
-    if matches!(p.target, AskTarget::Command { .. }) {
-        keys.push(("e", "edit command"));
+/// The answers an ask takes (see [`forge::asks::answers`]), each by its
+/// key. A footer has room for one hint for a permission ask's allows when
+/// some keep a rule: `1–4 allow`, then `y` for the one recommended, for
+/// this run; the card says each.
+fn answers(ask: &Ask) -> Vec<Hint> {
+    let offered: Vec<Answer> = forge::asks::answers(ask)
+        .into_iter()
+        .filter(Answer::offered)
+        .collect();
+    let keeps = offered
+        .iter()
+        .any(|a| a.act == Act::Answer(GrantScope::Run));
+    let allows = offered.iter().filter(|a| a.key().is_ascii_digit()).count();
+    let mut keys = Vec::new();
+    for a in offered {
+        let hint: Hint = match a.act {
+            Act::Answer(GrantScope::Once) if keeps => {
+                (format!("1–{allows}").into(), "allow".into())
+            }
+            Act::Answer(GrantScope::Run) => ("y".into(), a.label),
+            Act::Answer(GrantScope::Mac | GrantScope::Team) => continue,
+            _ => (a.key().to_string().into(), a.label),
+        };
+        keys.push(hint);
     }
-    keys.push(("esc", "later"));
-    fixed(&keys)
+    keys
 }
 
 #[cfg(test)]

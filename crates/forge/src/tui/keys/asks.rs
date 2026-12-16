@@ -2,87 +2,67 @@
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
 use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request};
-use forge_proto::{Ask, AskTarget, GrantScope};
+use forge::asks::{Act, answers};
+use forge_proto::{Ask, AskTarget, PermissionAsk};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
-    /// A permission ask has the keys: answer it, edit its command, or put
-    /// it off (spec §8.4, mockup `QaChat`).
+    /// An ask's card has the keys of its answers (see
+    /// [`forge::asks::answers`]), and esc puts it off (spec §8.4, mockup
+    /// `QaChat`). An answer that keeps a rule takes no edited command.
     pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
-        let permission = match self.card().map(|a| &a.ask) {
-            Some(Ask::Permission(p)) => p.clone(),
-            Some(_) => return self.yes_no_key(key, id),
-            None => return Vec::new(),
+        let Some(ask) = self.card().map(|a| a.ask.clone()) else {
+            return Vec::new();
         };
-        let answer = match key.code {
-            KeyCode::Char('1') => GrantScope::Once,
-            KeyCode::Char('2' | 'y') => GrantScope::Run,
-            KeyCode::Char('3') => GrantScope::Mac,
-            KeyCode::Char('4') => GrantScope::Team,
-            KeyCode::Char('n') => GrantScope::Deny,
-            KeyCode::Char('e') => {
-                let asked = match &permission.target {
-                    AskTarget::Command { line, .. } => Some(line.clone()),
-                    AskTarget::File { .. } | AskTarget::Card { .. } | AskTarget::Comment { .. } => {
-                        None
-                    }
-                };
-                if let Some(command) =
-                    asked.map(|line| self.edit_for(id).map_or(line, String::from))
-                {
-                    self.composer = Composer::AskEdit { id, text: command };
-                    self.focus = Focus::Typing;
-                }
-                return Vec::new();
-            }
+        let c = match key.code {
             KeyCode::Esc => {
-                self.later.insert(id);
+                self.asks.put_off(id);
                 return Vec::new();
             }
+            KeyCode::Char(c) => c,
             _ => return Vec::new(),
         };
-        if answer.keeps() && !permission.keepable() {
-            self.note("no rule can keep this; allow it once (1) or deny it (n)");
+        let Some(answer) = answers(&ask).into_iter().find(|a| a.keys.contains(&c)) else {
+            return Vec::new();
+        };
+        if let Some(why) = &answer.refused {
+            self.note(why);
             return Vec::new();
         }
+        let scope = match answer.act {
+            Act::Answer(scope) => scope,
+            Act::Edit => return self.edit_ask(id, &ask),
+        };
         let command = self.edit_for(id).map(String::from);
-        if answer.keeps() && command.is_some() {
+        if scope.keeps() && command.is_some() {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
-        self.answered(id, answer, command)
-    }
-
-    /// Send an answer; its card goes until forged replies.
-    fn answered(&mut self, id: u64, answer: GrantScope, command: Option<String>) -> Vec<Effect> {
-        self.answering.insert(id);
+        self.asks.answer(id);
         vec![Effect::Request(Request::Resolve {
             id,
-            answer,
+            answer: scope,
             command,
         })]
     }
 
-    /// A budget ask (go on once more, or stop the run, spec §7.3), a
-    /// trust ask (apply the change, or keep the version in force, §8.6) or
-    /// a proposal (accept it or reject it; a skill change's text you may
-    /// edit first, §5.2).
-    fn yes_no_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
-        let answer = match key.code {
-            KeyCode::Char('y' | '1') => GrantScope::Once,
-            KeyCode::Char('n') => GrantScope::Deny,
-            KeyCode::Char('e')
-                if matches!(self.card().map(|a| &a.ask), Some(Ask::SkillChange(_))) =>
-            {
-                return vec![Effect::Edit(Editing::Proposal(id))];
+    /// Edit what ask `id` asks before you answer: a command in the
+    /// composer, from your last edit of it; a skill change's text in your
+    /// editor (spec §5.2).
+    fn edit_ask(&mut self, id: u64, ask: &Ask) -> Vec<Effect> {
+        match ask {
+            Ask::Permission(PermissionAsk {
+                target: AskTarget::Command { line, .. },
+                ..
+            }) => {
+                let text = self.edit_for(id).unwrap_or(line).to_string();
+                self.composer = Composer::AskEdit { id, text };
+                self.focus = Focus::Typing;
+                Vec::new()
             }
-            KeyCode::Esc => {
-                self.later.insert(id);
-                return Vec::new();
-            }
-            _ => return Vec::new(),
-        };
-        self.answered(id, answer, None)
+            Ask::SkillChange(_) => vec![Effect::Edit(Editing::Proposal(id))],
+            _ => Vec::new(),
+        }
     }
 
     /// Editing an ask's command in the composer: Enter keeps the edit for
@@ -91,7 +71,7 @@ impl App {
         match key.code {
             KeyCode::Enter => {
                 let command = self.composer.take().trim().to_string();
-                self.edited = (!command.is_empty()).then_some((id, command));
+                self.asks.edited(id, command);
             }
             KeyCode::Esc => self.composer = Composer::default(),
             KeyCode::Backspace => {
@@ -129,7 +109,7 @@ pub(crate) mod tests {
         let earlier = Instant::now()
             .checked_sub(CARD_SETTLE)
             .expect("the clock is past the settle time");
-        app.shown = None;
+        app.asks.unseen();
         app.drawn(earlier);
     }
 
@@ -259,7 +239,7 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char('1')), [edited]);
 
         app.update(Msg::Asks(Vec::new()));
-        assert_eq!(app.edited, None, "the edit goes with its ask");
+        assert_eq!(app.edit_for(7), None, "the edit goes with its ask");
     }
 
     #[test]
@@ -468,7 +448,7 @@ pub(crate) mod tests {
         show(&mut app, vec![skill_change_ask(6)]);
         assert_eq!(
             hint_line(&app),
-            "y accept it · e edit it · n reject it · esc later"
+            "y accept it · e edit it first · n reject it · esc later"
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
@@ -524,7 +504,10 @@ pub(crate) mod tests {
     fn a_budget_ask_goes_on_or_stops() {
         let mut app = with_bots();
         show(&mut app, vec![budget_ask(5, "all")]);
-        assert_eq!(hint_line(&app), "y go on · n stop the run · esc later");
+        assert_eq!(
+            hint_line(&app),
+            "y go on with 2 more tool calls · n stop the run · esc later"
+        );
         assert!(
             press(&mut app, KeyCode::Char('3')).is_empty(),
             "no rule to keep"

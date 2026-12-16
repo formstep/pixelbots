@@ -20,9 +20,9 @@ impl App {
             None => Some(entry.text.clone()),
             Some(ApprovalNotice::Asks { id, what }) => {
                 // Its card is on screen, or you just answered on it.
-                if self.card().is_some_and(|card| card.id == *id) || self.answering.contains(id) {
+                if self.card().is_some_and(|card| card.id == *id) || self.asks.answering(*id) {
                     None
-                } else if self.asks.iter().any(|a| a.id == *id) {
+                } else if self.asks.get(*id).is_some() {
                     Some(format!("{what} · waits for you · /asks shows it"))
                 } else if answered(*id, &entries[index + 1..]) {
                     None
@@ -115,7 +115,7 @@ mod tests {
         let mut app = App::default();
         asked(&mut app, 1);
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        app.answering.insert(7);
+        app.asks.answer(7);
         assert!(app.card().is_none(), "the card went with the answer");
         assert_eq!(app.notice(0), None, "forged's reply is on its way");
     }
@@ -131,7 +131,7 @@ mod tests {
         );
         show(&mut app, vec![budget_ask(5, "all")]);
         assert_eq!(app.notice(0), None, "the card says it");
-        app.later.insert(5);
+        app.asks.put_off(5);
         assert_eq!(
             app.notice(0),
             Some(format!("{BUDGET} · waits for you · /asks shows it"))
@@ -143,7 +143,7 @@ mod tests {
         let mut app = App::default();
         asked(&mut app, 1);
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        app.later.insert(7);
+        app.asks.put_off(7);
         assert_eq!(
             app.notice(0).as_deref(),
             Some("developer asks to run `cargo test` · waits for you · /asks shows it")

@@ -6,11 +6,11 @@ use super::Theme;
 use super::rows::Row;
 use super::text::{tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
-use forge::asks::trust_words;
+use forge::asks::{Act, Answer, answers, trust_words};
 use forge::text::{clean, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, Keep, PermissionAsk, ProposalAsk,
-    SkillChangeAsk,
+    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, GrantScope, Keep, PermissionAsk,
+    ProposalAsk, SkillChangeAsk,
 };
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -62,6 +62,16 @@ impl Card<'_> {
     /// §16.8).
     fn text(&mut self, parts: &[(&str, Style)]) {
         self.keyed("", self.t.muted, parts);
+    }
+
+    /// The answers `ask` takes (see [`answers`]), each by its key, the
+    /// first marked as the one you'd most likely give.
+    fn answers(&mut self, ask: &Ask) {
+        let t = self.t;
+        for (i, a) in answers(ask).into_iter().filter(Answer::offered).enumerate() {
+            let style = if i == 0 { t.accent } else { t.muted };
+            self.keyed(&a.key().to_string(), style, &[(&a.label, t.text)]);
+        }
     }
 
     /// An answer: its key, then what it does, wrapped beside the key.
@@ -183,16 +193,16 @@ pub(super) fn card(
         Ask::Permission(p) => permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
         Ask::Trust(ask) => {
-            let (title, yes, no) = trust_words(ask);
+            let (title, _, _) = trust_words(ask);
             let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-            yes_no(&mut card, &[&title, why], None, [yes, no]);
+            yes_no(&mut card, &[&title, why], None, &a.ask);
         }
         Ask::Mention(m) => {
             let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
             let said = clean(&m.text);
             let why = format!("! {} had read content from outside", clean(&m.bot));
             let why = m.tainted.then_some(why.as_str());
-            yes_no(&mut card, &[&title, &said], why, ["seen", "dismiss it"]);
+            yes_no(&mut card, &[&title, &said], why, &a.ask);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
@@ -221,11 +231,11 @@ pub(super) fn card(
                 &mut card,
                 &[&title, &said, &would, &what],
                 r.tainted.then_some(why.as_str()),
-                ["start it", "start nothing"],
+                &a.ask,
             );
         }
-        Ask::Proposal(p) => proposal(&mut card, p),
-        Ask::SkillChange(s) => skill_change(&mut card, a.id, s, most),
+        Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
+        Ask::SkillChange(s) => skill_change(&mut card, a, s, most),
     }
     card.done()
 }
@@ -252,7 +262,8 @@ fn cut(text: &str, width: usize) -> Vec<String> {
 /// A change a bot proposes to one of its skills (spec §5.2): why, the
 /// diff from the file as it is, and the answers. Nothing changes until you
 /// accept it.
-fn skill_change(card: &mut Card<'_>, id: u64, s: &SkillChangeAsk, most: usize) {
+fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk, most: usize) {
+    let id = a.id;
     let t = card.t;
     let title = format!("{} proposes a change to the skill {}", s.bot, s.skill);
     card.text(&[(&title, t.strong)]);
@@ -267,7 +278,7 @@ fn skill_change(card: &mut Card<'_>, id: u64, s: &SkillChangeAsk, most: usize) {
     card.text(&[("why: ", t.muted), (&s.reason, t.text)]);
     card.gap();
     let mut end = card.part();
-    skill_change_answers(&mut end, s);
+    skill_change_answers(&mut end, &a.ask, s);
     // What the diff may take: the rest, but for the card's last gap and
     // a line saying what's left out.
     let closing = usize::from(card.room == Room::Roomy);
@@ -303,7 +314,7 @@ fn skill_change(card: &mut Card<'_>, id: u64, s: &SkillChangeAsk, most: usize) {
 }
 
 /// What accepting a skill change does, and its answers.
-fn skill_change_answers(card: &mut Card<'_>, s: &SkillChangeAsk) {
+fn skill_change_answers(card: &mut Card<'_>, ask: &Ask, s: &SkillChangeAsk) {
     let t = card.t;
     card.gap();
     if s.stale {
@@ -318,9 +329,7 @@ fn skill_change_answers(card: &mut Card<'_>, s: &SkillChangeAsk) {
                 uncommitted; commit and push it to share it. Rejecting changes nothing.";
     card.text(&[(what, t.muted)]);
     card.gap();
-    card.keyed("y", t.accent, &[("accept it", t.text)]);
-    card.keyed("e", t.muted, &[("edit it first", t.text)]);
-    card.keyed("n", t.muted, &[("reject it", t.text)]);
+    card.answers(ask);
 }
 
 /// A permission ask (spec §8.4): what the bot wants, the exact command,
@@ -371,50 +380,62 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     }
     card.text(&[(&context, t.muted)]);
     card.gap();
-    card.keyed("1", t.muted, &[("allow once", t.text)]);
-    match &p.keep {
-        Keep::Rules(rules) => {
-            let keep = rules.join(", ");
-            card.keyed(
-                "2",
-                t.accent,
-                &[("allow for this run", t.text), (" · recommended", t.accent)],
-            );
-            card.keyed(
-                "3",
+    let keep = match &p.keep {
+        Keep::Rules(rules) => rules.join(", "),
+        Keep::OnlyOnce(_) => String::new(),
+    };
+    for answer in answers(&a.ask).into_iter().filter(Answer::offered) {
+        let key = answer.key().to_string();
+        let label = answer.label.as_ref();
+        match answer.act {
+            Act::Answer(GrantScope::Run) => {
+                card.keyed(
+                    &key,
+                    t.accent,
+                    &[(label, t.text), (" · recommended", t.accent)],
+                );
+            }
+            Act::Answer(GrantScope::Mac) => card.keyed(
+                &key,
                 t.muted,
                 &[
                     ("always allow ", t.text),
                     (&keep, t.strong),
                     (&format!(" for {bot}, on this Mac"), t.text),
                 ],
-            );
-            card.keyed(
-                "4",
+            ),
+            Act::Answer(GrantScope::Team) => card.keyed(
+                &key,
                 t.muted,
                 &[
-                    ("always allow, and share with the team", t.text),
+                    (label, t.text),
                     (&format!(" · proposes bots/{bot}/bot.toml"), t.muted),
                 ],
-            );
+            ),
+            // Waiting answers it as asked; its command is edited where it
+            // was asked.
+            Act::Edit if app.screen == Screen::Waiting => {}
+            Act::Edit => {
+                card.gap();
+                card.text(&[
+                    ("you can edit the command first · ", t.muted),
+                    (&key, t.strong),
+                    (" edit", t.muted),
+                ]);
+            }
+            Act::Answer(_) => card.keyed(&key, t.muted, &[(label, t.text)]),
         }
-        Keep::OnlyOnce(why) => card.text(&[(&format!("only once or deny: {why}"), t.muted)]),
-    }
-    card.keyed("n", t.muted, &[("deny", t.text)]);
-    // Waiting answers it as asked; its command is edited where it was asked.
-    if matches!(p.target, AskTarget::Command { .. }) && app.screen != Screen::Waiting {
-        card.gap();
-        card.text(&[
-            ("you can edit the command first · ", t.muted),
-            ("e", t.strong),
-            (" edit", t.muted),
-        ]);
+        if answer.act == Act::Answer(GrantScope::Once)
+            && let Keep::OnlyOnce(why) = &p.keep
+        {
+            card.text(&[(&format!("only once or deny: {why}"), t.muted)]);
+        }
     }
 }
 
 /// Rules proposed for the team (spec §8.4): what would be added to the
 /// bot's `bot.toml`, as a diff, and what accepting does.
-fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
+fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
     let t = card.t;
     let title = format!("{} proposes a rule for the team", p.bot);
     card.text(&[(&title, t.strong)]);
@@ -424,20 +445,19 @@ fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
     }
     let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
                 share it. Rejecting changes nothing.";
-    yes_no(card, &[what], None, ["accept it", "reject it"]);
+    yes_no(card, &[what], None, ask);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
 fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = format!("{} reached {}{run}", a.requested_by, b.reached);
-    let more = format!("go on with {}", b.more);
-    yes_no(card, &[&title], None, [&more, "stop the run"]);
+    yes_no(card, &[&title], None, &a.ask);
 }
 
 /// An ask answered `y` or `n`: its title, a warning under it if there's
-/// one, any lines that explain it, then what each key does.
-fn yes_no(card: &mut Card<'_>, text: &[&str], warn: Option<&str>, [yes, no]: [&str; 2]) {
+/// one, any lines that explain it, then its answers.
+fn yes_no(card: &mut Card<'_>, text: &[&str], warn: Option<&str>, ask: &Ask) {
     let t = card.t;
     for (i, part) in text.iter().enumerate() {
         card.text(&[(part, if i == 0 { t.strong } else { t.muted })]);
@@ -449,8 +469,7 @@ fn yes_no(card: &mut Card<'_>, text: &[&str], warn: Option<&str>, [yes, no]: [&s
         }
     }
     card.gap();
-    card.keyed("y", t.accent, &[(yes, t.text)]);
-    card.keyed("n", t.muted, &[(no, t.text)]);
+    card.answers(ask);
 }
 
 #[cfg(test)]

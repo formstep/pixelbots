@@ -94,10 +94,10 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// and who, where and when at the right edge.
 fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16) -> Row {
     let (what, source) = match item {
-        Item::Ask(id) => app.asks.iter().find(|a| a.id == id).map_or_else(
+        Item::Ask(id) => app.asks.get(id).map_or_else(
             || (String::new(), String::new()),
             |a| {
-                let what = if app.answering.contains(&id) {
+                let what = if app.asks.answering(id) {
                     "answering…".to_string()
                 } else {
                     forge::asks::what(a)

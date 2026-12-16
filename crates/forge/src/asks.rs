@@ -2,7 +2,8 @@
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
 use crate::text::{clean, place};
-use forge_proto::{ApprovalInfo, Ask, AskTarget, TrustAsk, TrustChange};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, PermissionAsk, TrustAsk, TrustChange};
+use std::borrow::Cow;
 
 /// What is asked, in a few words, e.g. ``run `cargo test` `` or
 /// `reached its time limit (1 minute)`.
@@ -40,20 +41,103 @@ fn mark(tainted: bool) -> &'static str {
     if tainted { "! " } else { "" }
 }
 
-/// What `once` and `deny` do, for an ask that is only yes or no; `None`
-/// for one that is answered otherwise.
-pub fn yes_no(ask: &Ask) -> Option<(&'static str, &'static str)> {
+/// What an answer does: answers the ask with a scope (`once` and `deny` are
+/// yes and no), or edits what was asked before you answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Answer(GrantScope),
+    Edit,
+}
+
+/// One answer an ask takes, the same wherever it's offered: the TUI's
+/// keys, footer and card, and the CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// The keys that give it in the TUI; the first is the one shown.
+    pub keys: &'static [char],
+    pub act: Act,
+    /// What it does, in a few words.
+    pub label: Cow<'static, str>,
+    /// Why it can't be given to this ask, if it can't: it isn't offered,
+    /// and its key says why.
+    pub refused: Option<String>,
+}
+
+impl Answer {
+    fn new(keys: &'static [char], act: Act, label: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            keys,
+            act,
+            label: label.into(),
+            refused: None,
+        }
+    }
+
+    /// The key shown for it.
+    pub fn key(&self) -> char {
+        self.keys.first().copied().unwrap_or(' ')
+    }
+
+    /// Whether it's offered: it isn't refused.
+    pub fn offered(&self) -> bool {
+        self.refused.is_none()
+    }
+}
+
+/// The answers `ask` takes, in the order they're shown (spec §8.4, §7.3,
+/// §8.6).
+/// - A permission ask: allow once; allow for this run, always on this Mac,
+///   or always for the team, which keep a rule and are refused when no
+///   rule can keep it; deny; and, for a command, editing it first.
+/// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
+///   skill change's text can be edited first.
+pub fn answers(ask: &Ask) -> Vec<Answer> {
+    let yes_no = |yes: Cow<'static, str>, no: &'static str| {
+        let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
+        if matches!(ask, Ask::SkillChange(_)) {
+            answers.push(Answer::new(&['e'], Act::Edit, "edit it first"));
+        }
+        answers.push(Answer::new(&['n'], Act::Answer(GrantScope::Deny), no));
+        answers
+    };
     match ask {
-        Ask::Budget(_) => Some(("go on", "stop the run")),
-        Ask::Mention(_) => Some(("seen", "dismiss it")),
-        Ask::RunStart(_) => Some(("start it", "start nothing")),
-        Ask::Proposal(_) | Ask::SkillChange(_) => Some(("accept it", "reject it")),
+        Ask::Permission(p) => permission(p),
+        Ask::Budget(b) => yes_no(
+            format!("go on with {}", clean(&b.more)).into(),
+            "stop the run",
+        ),
+        Ask::Mention(_) => yes_no("seen".into(), "dismiss it"),
+        Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
+        Ask::Proposal(_) | Ask::SkillChange(_) => yes_no("accept it".into(), "reject it"),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
-            Some((yes, no))
+            yes_no(yes.into(), no)
         }
-        Ask::Permission(_) => None,
     }
+}
+
+fn permission(p: &PermissionAsk) -> Vec<Answer> {
+    let refused = (!p.keepable())
+        .then(|| "no rule can keep this; allow it once (1) or deny it (n)".to_string());
+    let keeping = |keys, scope, label| Answer {
+        refused: refused.clone(),
+        ..Answer::new(keys, Act::Answer(scope), label)
+    };
+    let mut answers = vec![
+        Answer::new(&['1'], Act::Answer(GrantScope::Once), "allow once"),
+        keeping(&['2', 'y'], GrantScope::Run, "allow for this run"),
+        keeping(&['3'], GrantScope::Mac, "always allow on this Mac"),
+        keeping(
+            &['4'],
+            GrantScope::Team,
+            "always allow, and share with the team",
+        ),
+        Answer::new(&['n'], Act::Answer(GrantScope::Deny), "deny"),
+    ];
+    if matches!(p.target, AskTarget::Command { .. }) {
+        answers.push(Answer::new(&['e'], Act::Edit, "edit command"));
+    }
+    answers
 }
 
 /// The first line of what a bot said, for a one-line summary.
@@ -90,7 +174,7 @@ pub fn trust_words(ask: &TrustAsk) -> (String, &'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{ApprovalStatus, Keep, PermissionAsk};
+    use forge_proto::{ApprovalStatus, Keep};
 
     fn asked(target: AskTarget) -> ApprovalInfo {
         ApprovalInfo {

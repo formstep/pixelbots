@@ -335,7 +335,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
 #[test]
 fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
     let mut app = App::default();
-    app.answering.insert(7);
+    app.asks.answer(7);
     app.update(Msg::Answered {
         id: 7,
         reply: Ok(()),
@@ -349,7 +349,7 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
         app.entries()[0].text,
         "ask 7 is still open: it was answered already"
     );
-    assert!(!app.answering.contains(&7), "its card comes back");
+    assert!(!app.asks.answering(7), "its card comes back");
 }
 
 #[test]

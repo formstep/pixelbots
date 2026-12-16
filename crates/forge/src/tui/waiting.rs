@@ -10,7 +10,7 @@
 //! takes its place is new on screen, and its card settles before it takes
 //! a key (spec §17.3).
 
-use crate::tui::app::{App, Editing, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use forge_proto::{ApprovalInfo, Ask, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -110,10 +110,7 @@ impl App {
         let Item::Ask(id) = self.waiting_selected()? else {
             return None;
         };
-        if self.answering.contains(&id) {
-            return None;
-        }
-        self.asks.iter().find(|a| a.id == id)
+        self.asks.unanswered(id)
     }
 
     /// Open Waiting, at the item it had selected.
@@ -135,14 +132,11 @@ impl App {
             (KeyCode::Char('d'), Some(Item::Run(n))) => {
                 vec![Effect::Request(Request::Discard(n))]
             }
-            (KeyCode::Char('e'), Some(Item::Ask(id))) => {
-                let skill_change = self
-                    .asks
-                    .iter()
-                    .any(|a| a.id == id && matches!(a.ask, Ask::SkillChange(_)));
-                if skill_change {
-                    return Some(vec![Effect::Edit(Editing::Proposal(id))]);
-                }
+            // A command is edited where it was asked; any other edit is
+            // the card's.
+            (KeyCode::Char('e'), Some(Item::Ask(_)))
+                if matches!(self.card().map(|a| &a.ask), Some(Ask::Permission(_))) =>
+            {
                 self.note("open it where it was asked (o) to edit its command");
                 Vec::new()
             }
@@ -172,11 +166,7 @@ impl App {
     /// `o`: the channel the item arose in, in the chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         let channel = match item {
-            Item::Ask(id) => self
-                .asks
-                .iter()
-                .find(|a| a.id == id)
-                .and_then(|a| a.channel.clone()),
+            Item::Ask(id) => self.asks.get(id).and_then(|a| a.channel.clone()),
             Item::Run(n) => self
                 .runs
                 .iter()
@@ -194,7 +184,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Editing, Msg};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, Trust};
@@ -413,7 +403,7 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it · n reject it"),
+            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it first · n reject it"),
             "{}",
             hint_line(&app)
         );

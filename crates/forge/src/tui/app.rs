@@ -3,6 +3,7 @@
 //! That keeps every behavior testable without a screen or a daemon.
 
 use super::activity::Activity;
+use super::asks::Asks;
 use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
@@ -311,17 +312,8 @@ pub struct App {
     pub scroll: usize,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
-    /// Permission asks waiting on you, oldest first.
-    pub asks: Vec<ApprovalInfo>,
-    /// Asks you put off with esc; they stay under waiting.
-    pub later: HashSet<u64>,
-    /// Your edited command for an ask, used by the answer you pick next;
-    /// kept until the ask is gone, so a refused answer loses no edit.
-    pub edited: Option<(u64, String)>,
-    /// Asks you answered whose reply hasn't come: they show no card.
-    pub answering: HashSet<u64>,
-    /// The card last drawn, and when it first was.
-    pub shown: Option<(u64, Instant)>,
+    /// The asks waiting on you, and what you did with each so far.
+    pub asks: Asks,
     /// The item Waiting has selected.
     pub waiting_at: Selection,
     /// The Board screen.
@@ -368,11 +360,7 @@ impl Default for App {
             composer: Composer::default(),
             scroll: 0,
             last_seq: 0,
-            asks: Vec::new(),
-            later: HashSet::new(),
-            edited: None,
-            answering: HashSet::new(),
-            shown: None,
+            asks: Asks::default(),
             waiting_at: Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
@@ -505,7 +493,7 @@ impl App {
     /// answered; nothing to add), or refused, and the ask is yours again.
     fn answer_replied(&mut self, id: u64, reply: Result<(), String>) -> Vec<Effect> {
         if let Err(why) = reply {
-            self.answering.remove(&id);
+            self.asks.refused(id);
             self.note(&format!("ask {id} is still open: {why}"));
         }
         Vec::new()
@@ -527,7 +515,7 @@ impl App {
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();
-        self.answering.clear();
+        self.asks.reconnected();
         let mut effects = vec![
             Effect::Request(Request::LoadChannels),
             Effect::Request(Request::LoadBots),
@@ -548,11 +536,7 @@ impl App {
     /// The screen was drawn at `at`: a card first shown now starts settling.
     pub fn drawn(&mut self, at: Instant) {
         let card = self.card().map(|a| a.id);
-        self.shown = match (self.shown, card) {
-            (Some((shown, since)), Some(id)) if shown == id => Some((shown, since)),
-            (_, Some(id)) => Some((id, at)),
-            (_, None) => None,
-        };
+        self.asks.drawn(card, at);
     }
 
     /// The card that takes keys now: one drawn and on screen for
@@ -560,10 +544,7 @@ impl App {
     /// seen).
     pub fn live_card(&self) -> Option<u64> {
         let id = self.card()?.id;
-        match self.shown {
-            Some((shown, since)) if shown == id && since.elapsed() >= CARD_SETTLE => Some(id),
-            _ => None,
-        }
+        self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
     /// The daemon said what a message would start: confirm @mentions first,
@@ -756,17 +737,13 @@ impl App {
         self.runs.iter().find(|r| r.id == id).map(|r| r.number)
     }
 
-    /// The asks waiting on you, as loaded: what you noted about asks that
-    /// are gone goes with them.
+    /// The asks waiting on you, as loaded: an ask's command you were
+    /// editing goes with the ask.
     fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
-        self.asks = asks;
-        let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
-        self.later.retain(|id| open.contains(id));
-        self.answering.retain(|id| open.contains(id));
-        if matches!(self.composer, Composer::AskEdit { id, .. } if !open.contains(&id)) {
+        self.asks.take(asks);
+        if matches!(self.composer, Composer::AskEdit { id, .. } if self.asks.get(id).is_none()) {
             self.composer = Composer::default();
         }
-        self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
     }
 
     /// How many things wait on you (spec §17.2): what Waiting lists.
@@ -788,11 +765,7 @@ impl App {
         if self.screen != Screen::Chat || writing {
             return None;
         }
-        self.asks.iter().find(|a| {
-            a.channel.as_deref() == Some(self.current.as_str())
-                && !self.later.contains(&a.id)
-                && !self.answering.contains(&a.id)
-        })
+        self.asks.card_in(&self.current)
     }
 
     /// What the composer holds.
@@ -802,10 +775,7 @@ impl App {
 
     /// Your edit of the card's command, if you made one.
     pub fn edit_for(&self, id: u64) -> Option<&str> {
-        self.edited
-            .as_ref()
-            .filter(|(edited, _)| *edited == id)
-            .map(|(_, command)| command.as_str())
+        self.asks.edit_for(id)
     }
 }
 

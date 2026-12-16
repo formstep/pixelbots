@@ -5,12 +5,12 @@
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::asks::{what, yes_no};
+use forge::asks::{Act, answers, what};
 use forge::text::{clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, GrantScope, Keep, ProposalEditParams, ProposalText, RunDetail, RunParams,
-    SkillChangeAsk, method,
+    DiffKind, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText, RunDetail,
+    RunParams, SkillChangeAsk, method,
 };
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -212,29 +212,43 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             AskTarget::File { .. } => {}
         }
-        match &p.keep {
-            Keep::Rules(rules) => {
-                out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
-                out.push("  answers: once · run · mac · team · deny".into());
-            }
-            Keep::OnlyOnce(why) => out.push(format!("  answers: once · deny ({})", clean(why))),
+        if let Keep::Rules(rules) = &p.keep {
+            out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
         }
     }
     if let Ask::SkillChange(s) = &a.ask {
         out.extend(skill_change(a.id, s));
     }
-    if let Ask::Budget(b) = &a.ask {
-        out.push(format!(
-            "  answers: once (go on with {}) · deny (stop the run)",
-            clean(&b.more)
-        ));
-    } else if let Some((yes, no)) = yes_no(&a.ask) {
-        out.push(format!("  answers: once ({yes}) · deny ({no})"));
-    }
+    out.push(answers_line(&a.ask));
     if let Some(answer) = a.answer {
         out.push(format!("  answered: {answer}"));
     }
     out
+}
+
+/// The answers `forge approvals answer` takes for an ask, by the scope
+/// you name: a permission ask's as they are, anyone else's with what each
+/// does. One a rule can't keep says why.
+fn answers_line(ask: &Ask) -> String {
+    let permission = matches!(ask, Ask::Permission(_));
+    let all = answers(ask);
+    let offered: Vec<String> = all
+        .iter()
+        .filter(|a| a.offered())
+        .filter_map(|a| match a.act {
+            Act::Answer(scope) if permission => Some(scope.as_str().to_string()),
+            Act::Answer(scope) => Some(format!("{} ({})", scope.as_str(), a.label)),
+            Act::Edit => None,
+        })
+        .collect();
+    let answers = offered.join(" · ");
+    match ask {
+        Ask::Permission(PermissionAsk {
+            keep: Keep::OnlyOnce(why),
+            ..
+        }) => format!("  answers: {answers} ({})", clean(why)),
+        _ => format!("  answers: {answers}"),
+    }
 }
 
 /// A skill change's lines: its file, why, whether it's stale, and its
