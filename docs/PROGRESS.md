@@ -274,14 +274,19 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
 
-## M3: MCP (spec §11)
+## M3: MCP and the browser (spec §11, ADR 7)
 
 - [ ] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
   schema hashes
 - [ ] OAuth with tokens in the Keychain; `/connect`
-- [ ] Trust for new servers and changed tools; MCP tools as permissions; per-run instances
-- [ ] Usable when: qa screenshots a page at two widths through the Chrome MCP with
-  run-JavaScript asking; a remote OAuth server survives a daemon restart
+- [ ] Trust for new servers and changed tools; MCP tools as permissions, offered through
+  Forge's own MCP server to every bot whose rules don't forbid them; per-run instances
+- [ ] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
+  with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
+  images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
+  asks before opening one
+- [ ] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
+  with `forge browser eval` asking; a remote OAuth server survives a daemon restart
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 

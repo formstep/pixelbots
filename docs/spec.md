@@ -25,7 +25,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 
 ## 2. Scope of v1
 
-**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth), each server set up once and shared by the bots allowed to use it; a browser for bots (`forge browser`); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
 
 **v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
 
@@ -147,10 +147,14 @@ commands = [
   { rule = "cargo test",             mode = "always" },
   { rule = "npm test",               mode = "always" },
   { rule = "npx playwright test …",  mode = "ask" },
+  { rule = "forge browser goto …",   mode = "always" },   # the bot's browser (§11)
+  { rule = "forge browser snapshot", mode = "always" },
+  { rule = "forge browser click …",  mode = "always" },
+  { rule = "forge browser screenshot …", mode = "always" },
+  { rule = "forge browser eval …",   mode = "ask" },
 ]
 mcp = [
-  { server = "chrome", tools = ["navigate", "click", "type", "screenshot"], mode = "always" },
-  { server = "chrome", tools = ["evaluate"], mode = "ask" },
+  { server = "github", tools = ["get_pull_request", "list_issues"], mode = "always" },
 ]
 files = { read = "always", write = "always", delete = "ask" }
 git   = { read = "always", write = "always", push = "always", hooks = "never" }
@@ -188,10 +192,10 @@ Forge suggests these at first launch (§13). None are hard-coded: each is an ord
 | **product-owner** | Answers in `#all` when you @mention it. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
 | **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
 | **developer** | Implements cards and fixes. | files, git, project build/test commands |
-| **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, Chrome MCP |
+| **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
 | **reviewer** | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
 | **ops** | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
-| **designer** | Makes HTML mocks (kept in Files › designs), checks them in a browser, reviews UI changes. | create designs, Chrome MCP |
+| **designer** | Makes HTML mocks (kept in Files › designs), checks them in a browser, reviews UI changes. | create designs, `forge browser` |
 | **retro-bot** | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
 
 Optional: **architect** for design reviews and a weekly architecture check.
@@ -340,8 +344,8 @@ Each run records its authorization, config snapshot, factory commit (and *dirty*
 
 | Kind | Examples | Rule format |
 |---|---|---|
-| Commands | `cargo test`, `npx playwright test …` | exact words, or a prefix ending in `…` |
-| MCP tools | `chrome.navigate`, `sentry.get_issue` | server + tool names |
+| Commands | `cargo test`, `npx playwright test …`, `forge browser goto …` | exact words, or a prefix ending in `…` |
+| MCP tools | `github.get_pull_request`, `sentry.get_issue` | server + tool names |
 | Files | read, write, delete | per action, optionally per path glob |
 | Git | read, write (commit, branch), push, hooks | per action |
 | Board, chat, knowledge | create card, comment, propose a glossary term | per action |
@@ -485,7 +489,9 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 
 ## 11. Integrations
 
-**MCP** (in v1): Forge is an MCP client for local (stdio) and remote (Streamable HTTP, with OAuth) servers, using the official Rust SDK behind Forge's own types. Servers are listed in `mcp/servers.toml` without secrets; credentials live in the macOS Keychain (`/connect <server>`). A new server, or a tool whose schema changed, needs your OK before use. Every MCP tool is a permission (§8). Tool results are untrusted input. Stateful servers (e.g. a browser) get one instance per run.
+**MCP** (in v1): Forge is an MCP client for local (stdio) and remote (Streamable HTTP, with OAuth) servers, using the official Rust SDK behind Forge's own types. A server is set up once for the factory: listed in `mcp/servers.toml` without secrets, with its credentials in the macOS Keychain (`/connect <server>` signs in or stores its token). Bots reach MCP tools only through Forge's own MCP server, which offers each run the tools its bot's rules don't forbid, so a server works for every bot allowed to use it, whatever runs the bot (§12). A new server, or a tool whose schema changed, needs your OK before use. Every MCP tool is a permission (§8). Tool results are untrusted input. Stateful servers get one instance per run.
+
+**The browser** (in v1): bots browse with `forge browser`, a command the runner runs inside forged itself (§8.2), never looked up on `PATH` and never part of a pipeline or redirect, so it is ruled, asked about, journaled and redacted like any command. A run's first `forge browser` command starts a headless Chrome of the run's own, with a throwaway profile in the run's folder: never your Chrome profile, cookies or sign-ins. It stays up between commands, so the element refs a snapshot gives (`@e1`) still mean the same elements, and stops when the run ends. Its commands are `goto <url>`, `snapshot` (the page's text, with its elements as refs), `click @e3`, `fill @e1 <text>`, `press <key>`, `viewport <width>x<height>`, `screenshot <path>` (a PNG in the workspace, which the bot sees by reading the file), `console` and `eval <javascript>`. A page from anywhere but `localhost` is external content (§16.1): reading it taints the run, and a tainted run asks before it opens one. Bots learn the commands from the built-in `browser` skill. `/doctor` says which Chrome it uses.
 
 **GitHub and Sentry** (built in): anything that gates a merge or starts a workflow uses their APIs directly from forged, not through a bot or the model: PR creation, required checks, merge with a pinned SHA, Sentry issue polling and release health. Bots may still use the GitHub and Sentry MCP servers for reading.
 
@@ -603,7 +609,7 @@ Eight crates, not sixteen:
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | chat and tool-call types; the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, tool cache, schema hashing | core |
-| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
+| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
 | `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
@@ -768,7 +774,7 @@ Empty (with the one action that fills it), loading, daemon not running (with how
 - **Determinism:** clock, id generation and randomness are injected; core code never reads the system clock.
 - **Fake model** with scripted turns (text, tool calls, errors, chunk boundaries), driving a **fake `claude`** that speaks Claude Code's headless protocol and calls Forge's tools through `forged mcp`, so every scenario takes the path real bots take; a **replay** feeds a stored run back exactly; `forge run replay <run>` exposes it for debugging.
 - **Claude Code:** tests with the real CLI are opt-in (`FORGE_LIVE_CLAUDE=1`), because they spend your subscription.
-- **Fakes:** an MCP server (stdio and HTTP, crashes, slow calls, OAuth), temporary git repos, GitHub and Sentry over a mock HTTP server.
+- **Fakes:** an MCP server (stdio and HTTP, crashes, slow calls, OAuth), temporary git repos, GitHub and Sentry over a mock HTTP server. Browser tests drive a headless Chrome against pages the test serves on `localhost`.
 - **Scenario tests:** an in-process daemon on a temporary socket, driven through the real client, with snapshots of the event log.
 - **Chaos tests:** kill the daemon at random step boundaries; assert no side effect happens twice and every unknown outcome is shown.
 - **Permission engine:** table tests from TOML fixtures; property tests and fuzzing for the command parser.
@@ -787,7 +793,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 | **M0** | Daemon and chat (3 wk): forged under launchd, socket and versioning, factory register and validate, bots from Git, streaming OpenAI-compatible adapter with a Keychain key, `#all` and bot chats, run journal, suspend, interrupt and resume, config snapshots, event log and subscriptions, `/doctor`, fake provider | You `kill -9` the daemon mid-reply; it restarts, the run shows interrupted, and `r` resumes it. Two TUI windows stream the same reply. |
 | **M1** | Bots that change code safely (5 wk): file tools with the stale-write check, command parser and runner, environment capture, permission engine with all ask scopes and personal and team rules, git safety net and snapshot refs, your `!` shell, the log tab, run budgets, factory-file trust | developer fixes a failing test in your checkout after one ask for `cargo test`. `cargo test && rm -rf x` is refused. A `bot.toml` edited by a command isn't applied until you confirm. A bot's `reset --hard` can be restored. |
 | **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
-| **M3** | MCP (3 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances | qa screenshots a page at two widths through the Chrome MCP with run-JavaScript asking. A remote OAuth server survives a daemon restart. |
+| **M3** | MCP and the browser (4 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances; `forge browser` with a headless Chrome per run | qa screenshots a page at two widths with `forge browser` and reads them, with `forge browser eval` asking. A remote OAuth server survives a daemon restart. |
 | **M4** | Automations and worktrees (5 wk): automation files and all triggers, guards and breaker, automation host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
 | **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, product-owner intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
 | **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, automations off. A retro proposal opens the right form. |
@@ -809,7 +815,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 8. No bot can change the factory repo except through a proposal you accept.
 9. A daemon crash mid-run never repeats a side effect; unknown outcomes are shown.
 10. Memories, notes, questions and skill proposals work as specified, with taint marks.
-11. MCP servers connect (stdio and OAuth), and their tools are gated by permissions.
+11. MCP servers connect (stdio and OAuth), set up once and shared by the bots allowed to use them, and their tools are gated by permissions. Bots browse with `forge browser`, each run in a browser of its own.
 12. Automations fire once per event on the automation host only, catch up once after sleep, and trip their breaker after 5 failures.
 13. build-feature turns a request into a spec, cards and a reviewed PR in a worktree.
 14. heal-incident turns a Sentry issue into a PR with a proven regression test; auto-merge happens only under every §9.5 rule; a regression after deploy is reverted once.
