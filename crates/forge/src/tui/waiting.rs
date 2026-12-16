@@ -10,7 +10,7 @@
 //! takes its place is new on screen, and its card settles before it takes
 //! a key (spec §17.3).
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Editing, Effect, Focus, Request, Screen};
 use forge_proto::{ApprovalInfo, Ask, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -141,7 +141,7 @@ impl App {
                     .iter()
                     .any(|a| a.id == id && matches!(a.ask, Ask::SkillChange(_)));
                 if skill_change {
-                    return Some(vec![Effect::EditProposal(id)]);
+                    return Some(vec![Effect::Edit(Editing::Proposal(id))]);
                 }
                 self.note("open it where it was asked (o) to edit its command");
                 Vec::new()
@@ -417,7 +417,7 @@ mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
-            [Effect::EditProposal(6)]
+            [Effect::Edit(Editing::Proposal(6))]
         );
     }
 

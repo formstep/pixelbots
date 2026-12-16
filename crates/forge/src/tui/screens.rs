@@ -14,6 +14,8 @@ pub enum Screen {
     /// Everything waiting on you: not in the header's order, but opened
     /// from the chat's sidebar (spec §17.2).
     Waiting,
+    /// A bot's memories: its page's Memory tab, opened from its chat.
+    Memory,
 }
 
 impl Screen {
@@ -28,27 +30,33 @@ impl Screen {
             Self::Git => "git",
             Self::Runs => "runs",
             Self::Waiting => "waiting",
+            Self::Memory => "memory",
         }
     }
 
-    /// Its place in [`Screen::ALL`]; Waiting's is the chat's, which it
-    /// opens from.
+    /// Its place in [`Screen::ALL`]; Waiting's and Memory's are the
+    /// chat's, which they open from.
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
 
     /// Whether it has a list of its own for the keys to step into.
     pub fn has_list(self) -> bool {
-        matches!(self, Self::Board | Self::Runs | Self::Waiting)
+        matches!(
+            self,
+            Self::Board | Self::Runs | Self::Waiting | Self::Memory
+        )
     }
 
     /// The focus this screen can have that is nearest to `wanted`: only the
     /// chat has a composer to type in, only the board and the runs a list
-    /// of their own, and Waiting is only a list.
+    /// of their own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) | (Self::Files | Self::Git, _) => Focus::Navigating,
-            (Self::Waiting, _) | (Self::Board | Self::Runs, Focus::Typing) => Focus::Within,
+            (Self::Waiting | Self::Memory, _) | (Self::Board | Self::Runs, Focus::Typing) => {
+                Focus::Within
+            }
             (_, wanted) => wanted,
         }
     }

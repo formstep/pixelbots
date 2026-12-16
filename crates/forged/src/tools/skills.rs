@@ -12,7 +12,7 @@
 //! tool needs a permission: reading is the bot's own instructions, and a
 //! proposal is itself the ask.
 
-use super::Outcome;
+use super::{Outcome, Write};
 use crate::host::post_approval_notice;
 use crate::inside::{self, ReadError};
 use forge_core::approval::{Ask, Notice, SkillChangeAsk};
@@ -179,10 +179,7 @@ pub fn propose(
         channel: by.channel,
         notice_id: by.notice_id,
     };
-    Outcome {
-        proposal: Some(proposal),
-        ..Outcome::done("", None)
-    }
+    Outcome::writing(Write::SkillChange(proposal))
 }
 
 /// Why a skill's new text can't be proposed (or kept by your edit), if it

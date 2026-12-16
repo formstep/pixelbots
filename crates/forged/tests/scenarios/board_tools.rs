@@ -284,7 +284,10 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
     // No project linked: your card and the bot's are on the factory's board.
     yours(&client, "Docs for the API").await;
     run_to_end(&client, &mut notes, "@developer docs", "completed").await;
-    assert_eq!(offered(&d, 0), ["create_card", "comment_on_card"]);
+    assert_eq!(
+        offered(&d, 0),
+        ["create_card", "comment_on_card", "save_memory"]
+    );
     assert_eq!(
         last_results(&d),
         [

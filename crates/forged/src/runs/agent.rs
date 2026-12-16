@@ -23,7 +23,8 @@ use crate::rpc;
 use crate::runner;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::{
-    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, SkillCall, Tool,
+    self, Access, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall, SkillCall,
+    Tool, Write,
 };
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
@@ -97,8 +98,9 @@ enum Gate {
     },
     /// Asked you; the run waits.
     Wait,
-    /// One of the bot's own tools, which need no permission (its skills).
-    Own(SkillCall),
+    /// One of the bot's own tools, which need no permission (its skills
+    /// and its memory).
+    Own(OwnCall),
 }
 
 /// The most of a bot's reason shown with an ask.
@@ -246,7 +248,7 @@ impl Agent {
         }
 
         let gate = match Call::parse(&call.name, &call.arguments) {
-            Ok(Call::Skill(own)) => Gate::Own(own),
+            Ok(Call::Own(own)) => Gate::Own(own),
             Ok(parsed) => self.gate(&key, &call, parsed).await?,
             Err(why) => Gate::Refuse {
                 text: why,
@@ -268,7 +270,7 @@ impl Agent {
                 decision.clone(),
             ),
             Gate::Own(own) => {
-                let parsed = Call::Skill(own.clone());
+                let parsed = Call::Own(own.clone());
                 (
                     call.arguments.clone(),
                     parsed.summary(),
@@ -451,7 +453,7 @@ impl Agent {
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own.
-            (Call::Skill(_), _) => return Ok(Err(NOT_DECIDED.into())),
+            (Call::Own(_), _) => return Ok(Err(NOT_DECIDED.into())),
             (_, None) => return Ok(Err(NO_PROJECT.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
@@ -516,7 +518,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
-            Call::File(_) | Call::Skill(_) => None,
+            Call::File(_) | Call::Own(_) => None,
         };
         let ask = PermissionAsk {
             tool: call.tool().name().to_string(),
@@ -651,17 +653,17 @@ impl Agent {
             self.run.project.clone(),
         );
         let (call_id, said, worked) = (call.id.clone(), outcome.text.clone(), outcome.ok);
-        let (change, board) = (outcome.change.clone(), outcome.board.clone());
-        let proposal = outcome.proposal.clone();
+        let (change, write) = (outcome.change.clone(), outcome.write.clone());
         let snapshots = outcome.snapshots.clone();
         let (result, ok) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 // Written with its result, so once or not at all (§16.4).
-                let (said, ok) = match (&board, &proposal) {
-                    (Some(write), _) => tools::board::apply(tx, write, &secrets)?,
-                    (None, Some(p)) => tools::skills::put(tx, p)?,
-                    (None, None) => (said, worked),
+                let (said, ok) = match &write {
+                    Some(Write::Board(w)) => tools::board::apply(tx, w, &secrets)?,
+                    Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
+                    Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
+                    None => (said, worked),
                 };
                 let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
                 let status = if ok {
@@ -737,14 +739,23 @@ impl Agent {
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never_board(action),
                 Access::Skills => has_skills,
+                Access::Memory => true,
             })
             .map(Tool::spec)
             .collect())
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now, or propose a change to it.
-    async fn own(&self, call: SkillCall) -> Outcome {
+    /// factory folder as it is now, propose a change to it, or save a
+    /// memory.
+    async fn own(&self, call: OwnCall) -> Outcome {
+        let call = match call {
+            OwnCall::Skill(call) => call,
+            OwnCall::SaveMemory(args) => {
+                let secrets = self.secrets().await;
+                return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
+            }
+        };
         let skills = match self.bot() {
             Ok(bot) => bot.skills.clone(),
             Err(e) => return Outcome::refused(e.to_string()),

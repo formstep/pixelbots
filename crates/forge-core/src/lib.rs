@@ -45,6 +45,7 @@ pub mod config;
 pub mod digest;
 pub mod git;
 pub mod ids;
+pub mod memory;
 pub mod permissions;
 pub mod redact;
 pub mod run;

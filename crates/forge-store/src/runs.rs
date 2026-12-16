@@ -290,6 +290,20 @@ pub fn set_status(
     Ok(run)
 }
 
+/// Mark a run tainted: it has read untrusted content (spec §16.1). A mark
+/// is never taken back; announced as `run.tainted` the first time.
+pub fn taint(tx: &mut Tx<'_>, id: &str) -> Result<()> {
+    let changed = tx.conn().execute(
+        "UPDATE runs SET tainted = 1, updated_at = ?2 WHERE id = ?1 AND tainted = 0",
+        params![id, tx.now_ms()],
+    )?;
+    if changed > 0 {
+        let run = must_get(tx.conn(), id)?;
+        tx.event("run.tainted", &subject(&run), event_data(&run))?;
+    }
+    Ok(())
+}
+
 /// The run, if it still waits: an answer is taken only then. Checked
 /// inside the transaction that stores the answer, since the run may have
 /// been cancelled since it asked.

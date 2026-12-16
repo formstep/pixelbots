@@ -9,6 +9,7 @@ mod card;
 mod chat;
 mod chrome;
 mod log;
+mod memory;
 mod palette;
 mod rows;
 mod runs;
@@ -63,6 +64,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Runs => runs::runs(frame, app, t, body),
         Screen::Files | Screen::Git => chrome::soon(frame, app, t, body),
         Screen::Waiting => waiting::waiting(frame, app, t, body),
+        Screen::Memory => memory::memory(frame, app, t, body),
     }
 }
 

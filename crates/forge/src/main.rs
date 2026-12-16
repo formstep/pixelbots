@@ -65,6 +65,9 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
+    /// A bot's memories: see, search, write, edit and delete them.
+    #[command(subcommand)]
+    Memory(cmd::memory::MemoryCommand),
     /// Snapshots saved before bots' destructive git commands, and restoring them.
     #[command(subcommand)]
     Git(cmd::git::GitCommand),
@@ -128,6 +131,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
                 Command::Approval(c) => cmd::approvals::approval(client, factory, c).await,
                 Command::Git(c) => cmd::git::git(&client, factory, c).await,
+                Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, c).await,

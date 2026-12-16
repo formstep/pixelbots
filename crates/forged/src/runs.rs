@@ -16,6 +16,7 @@ use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Project;
+use crate::redaction;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use agent::{Agent, End};
@@ -29,7 +30,7 @@ use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{
-    StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
+    StoreError, Tx, approvals, cards, file_changes, memories, messages, run_messages, runs, steps,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -530,6 +531,18 @@ async fn conversation(
         if let Some(text) = context::cards_named(&named, run.card) {
             seed.push(ChatMessage::user(text));
         }
+        // The bot's memories found for the message that asked it (§5.2),
+        // after its instructions.
+        let (bot_id, trigger) = (run.bot.clone(), run.trigger_message.clone());
+        let found = host
+            .store
+            .read(move |c| recall(c, &bot_id, trigger.as_deref()))
+            .await?;
+        let secrets = redaction::for_factory(daemon, host).await;
+        let recalled = context::recalled(&found, &secrets);
+        if let Some(r) = &recalled {
+            seed.insert(1, ChatMessage::user(r.text.clone()));
+        }
         // A bot's request you approved (spec §5.5): what it asks, fenced as
         // a bot's words.
         if run.authorization == Authorization::YouApproved {
@@ -548,6 +561,9 @@ async fn conversation(
             for m in &saved {
                 journal::append(tx, &run_id, m)?;
             }
+            if let Some(r) = &recalled {
+                remembered(tx, &run_id, r)?;
+            }
             runs::set_status(tx, &run_id, RunStatus::Running, None, None)
         })
         .await?;
@@ -559,6 +575,36 @@ async fn conversation(
     })
     .await?;
     stored.iter().map(journal::to_chat).collect()
+}
+
+/// The memories of `bot` found for the message that started its run.
+fn recall(
+    conn: &forge_store::Connection,
+    bot: &str,
+    trigger: Option<&str>,
+) -> Result<Vec<memories::Memory>, StoreError> {
+    let Some(message) = trigger
+        .map(|id| messages::get(conn, id))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(Vec::new());
+    };
+    memories::search(conn, bot, &message.text, None, context::MEMORY_LIMIT)
+}
+
+/// In the transaction that journals a run's seed: the memories it starts
+/// with are used once more, and one marked `!` taints it (spec §16.1).
+pub fn remembered(
+    tx: &mut Tx<'_>,
+    run_id: &str,
+    recalled: &context::Recalled,
+) -> Result<(), StoreError> {
+    memories::used(tx, &recalled.ids)?;
+    if recalled.tainted {
+        runs::taint(tx, run_id)?;
+    }
+    Ok(())
 }
 
 /// The cards the message that started a run names as `#62`, each with

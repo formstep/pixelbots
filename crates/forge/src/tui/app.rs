@@ -7,6 +7,7 @@ use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
+use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::waiting::Selection;
@@ -14,8 +15,8 @@ use crate::replies::{Replies, Stream};
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalNotice, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord,
-    GrantScope, MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
-    ToolCalled,
+    GrantScope, MemoryList, MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus,
+    RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -62,14 +63,25 @@ pub enum Effect {
         /// Where `!` runs, if known yet: paths complete from there.
         folder: Option<PathBuf>,
     },
-    /// Open a skill change's text in your editor; what you save replaces
-    /// it (`proposal.edit`).
-    EditProposal(u64),
+    /// Open a text in your editor, setting the TUI aside until you close
+    /// it.
+    Edit(Editing),
     /// Take the mouse from the terminal (`/mouse`).
     CaptureMouse,
     /// Give the mouse back to the terminal (`/mouse`).
     ReleaseMouse,
     Quit,
+}
+
+/// What your editor opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Editing {
+    /// A skill change's text, by approval; what you save replaces it
+    /// (`proposal.edit`).
+    Proposal(u64),
+    /// A memory, or an empty one; what you save is kept (`memory.update`,
+    /// `memory.create`).
+    Memory(MemoryEdit),
 }
 
 /// A call to forged.
@@ -134,6 +146,8 @@ pub enum Request {
     },
     /// Load the newest page of the log for a search.
     LoadLog(String),
+    /// A bot's memories, for its Memory tab.
+    Memory(MemoryCall),
     Board(BoardCall),
 }
 
@@ -185,6 +199,11 @@ pub enum Msg {
     Log {
         search: String,
         events: Vec<EventRecord>,
+    },
+    /// A bot's memories, for its Memory tab.
+    Memories {
+        bot: String,
+        list: MemoryList,
     },
     Preview {
         text: String,
@@ -303,6 +322,8 @@ pub struct App {
     pub waiting_at: Selection,
     /// The Board screen.
     pub board: Board,
+    /// The Memory tab of a bot.
+    pub memory: MemoryTab,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -348,6 +369,7 @@ impl Default for App {
             shown: None,
             waiting_at: Selection::default(),
             board: Board::default(),
+            memory: MemoryTab::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
@@ -443,6 +465,7 @@ impl App {
                 self.log.loaded(&search, events);
                 Vec::new()
             }
+            Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
@@ -601,6 +624,10 @@ impl App {
                 Effect::Request(Request::LoadShellFolder),
             ],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadAsks)],
+            // The Memory tab shows them as they are.
+            kind if kind.starts_with("memory.") && self.screen == Screen::Memory => {
+                vec![self.memory.load()]
+            }
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).
                 if let Ok(run) = RunChanged::deserialize(&e.data) {

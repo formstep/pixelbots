@@ -31,6 +31,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if app.screen == Screen::Waiting {
         return waiting(app);
     }
+    if app.screen == Screen::Memory {
+        return memory(app);
+    }
     if let Some(card) = app.card() {
         if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
             if matches!(card.ask, Ask::SkillChange(_)) {
@@ -45,7 +48,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     }
     match (app.screen.focus(app.focus), app.screen) {
         (Focus::Typing, _) => typing(app, mode),
-        (Focus::Navigating, screen) => navigating(screen),
+        (Focus::Navigating, screen) => navigating(screen, app.chat_bot().is_some()),
         (Focus::Within, Screen::Board) => board::hints(app),
         (Focus::Within, _) => runs(app),
     }
@@ -99,8 +102,9 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     }
 }
 
-/// Moving around: the arrows first, then how to get back to work.
-fn navigating(screen: Screen) -> Vec<Hint> {
+/// Moving around: the arrows first, then how to get back to work. In a
+/// bot's chat, `tab` opens its memory.
+fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
     let mut keys: Vec<(&str, &str)> = vec![("←/→", "screens")];
     match screen {
         Screen::Chat => keys.extend([
@@ -109,9 +113,30 @@ fn navigating(screen: Screen) -> Vec<Hint> {
         ]),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
-        Screen::Files | Screen::Git | Screen::Waiting => {}
+        Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => {}
+    }
+    if screen == Screen::Chat && bot_chat {
+        keys.push(("tab", "memory"));
     }
     keys.extend([("/", "commands"), ("!", "shell"), ("^q", "quit")]);
+    fixed(&keys)
+}
+
+/// On a bot's Memory tab: a delete waits for `y`.
+fn memory(app: &App) -> Vec<Hint> {
+    if app.memory.deleting.is_some() {
+        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
+    }
+    let order = if app.memory.least_used {
+        "newest first"
+    } else {
+        "least used first"
+    };
+    let mut keys = vec![("↑/↓", "memories")];
+    if app.memory.current().is_some() {
+        keys.extend([("e", "edit"), ("d", "delete")]);
+    }
+    keys.extend([("a", "add"), ("u", order), ("tab", "chat"), ("esc", "back")]);
     fixed(&keys)
 }
 

@@ -15,6 +15,7 @@ mod composer;
 mod editor;
 mod keys;
 mod log;
+mod memory;
 mod mouse;
 mod notices;
 mod panes;
@@ -25,12 +26,13 @@ mod view;
 mod waiting;
 
 use crate::launch;
-use app::{App, Effect, Msg, Request};
+use app::{App, Editing, Effect, Msg, Request};
 use forge::Client;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
 };
+use memory::{MemoryCall, MemoryEdit};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind, MouseEvent,
@@ -232,8 +234,8 @@ async fn event_loop(
                         };
                         records.spawn(record(shot, Arc::clone(&session), tx.clone()));
                     }
-                    Effect::EditProposal(id) => {
-                        let edit = editing(terminal, &gate, &session, &mut app, id).await?;
+                    Effect::Edit(what) => {
+                        let edit = editing(terminal, &gate, &session, &mut app, what).await?;
                         if let Some(request) = edit {
                             let session = Arc::clone(&session);
                             calls.spawn(calls::perform(request, session, tx.clone()));
@@ -325,18 +327,21 @@ fn set_aside<T>(
     Ok(out)
 }
 
-/// Edit a skill change's text in your editor, the terminal given back
-/// after as it was; the edit to send, if you changed it. What went wrong
-/// is a note.
+/// Edit a skill change's or a memory's text in your editor, the terminal
+/// given back after as it was; what to send, if you changed it. What went
+/// wrong is a note.
 async fn editing(
     terminal: &mut DefaultTerminal,
     gate: &KeyGate,
     session: &Session,
     app: &mut App,
-    id: u64,
+    what: Editing,
 ) -> anyhow::Result<Option<Request>> {
     release_mouse();
-    let done = edit_proposal(terminal, gate, session, id).await;
+    let done = match what {
+        Editing::Proposal(id) => edit_proposal(terminal, gate, session, id).await,
+        Editing::Memory(memory) => edit_memory(terminal, gate, memory),
+    };
     if app.mouse_captured {
         capture_mouse();
     }
@@ -356,6 +361,20 @@ async fn editing(
         }
         Ok(edit) => edit,
     })
+}
+
+/// Open a memory's text, or nothing for a new one, in your editor on your
+/// terminal; what you save is kept.
+fn edit_memory(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    memory: MemoryEdit,
+) -> anyhow::Result<Option<Request>> {
+    let editor = editor::yours();
+    let saved = set_aside(terminal, gate, || {
+        editor::edit_with(&editor, &memory.text, ".md")
+    })??;
+    Ok(saved.map(|text| Request::Memory(MemoryCall::Save(MemoryEdit { text, ..memory }))))
 }
 
 /// Open a skill change's text, as forged has it now, in your editor on

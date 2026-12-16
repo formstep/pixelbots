@@ -3,9 +3,10 @@
 //! as the bot on that board: its project's, or the factory's own.
 
 use super::{Agent, Decided, Ready};
+use crate::asks;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
 use crate::tools::command::Check;
-use crate::{asks, tools::Outcome};
+use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::AskTarget;
 use forge_core::board::BoardAction;
@@ -63,11 +64,11 @@ impl Agent {
     /// on the run's board.
     pub(super) fn board_write(&self, call: BoardCall) -> Outcome {
         match Slug::new(&self.run.bot) {
-            Ok(by) => Outcome::board(BoardWrite {
+            Ok(by) => Outcome::writing(Write::Board(BoardWrite {
                 call,
                 by,
                 board: self.run.project.clone(),
-            }),
+            })),
             // Never as anyone else: a run whose bot isn't a bot id writes nothing.
             Err(e) => Outcome::refused(format!("This run's bot can't write on the board: {e}.")),
         }

@@ -235,6 +235,25 @@ pub const COMMANDS: &[Command] = &[
         run: channels::remove,
     },
     Command {
+        name: "memory",
+        also: &[],
+        args: Args::May("bot"),
+        about: "open a bot's memory; in a bot's chat, its own",
+        group: Group::Forge,
+        offers: Some(completion::a_bot),
+        run: |app, args| match args {
+            [] => {
+                if let Some(bot) = app.chat_bot().map(String::from) {
+                    return Some(app.open_memory(&bot));
+                }
+                app.note("whose memory? `/memory <bot>`, or `tab` in a bot's chat");
+                Some(Vec::new())
+            }
+            [bot] => Some(app.open_memory(bot.trim_start_matches('@'))),
+            _ => None,
+        },
+    },
+    Command {
         name: "mouse",
         also: &[],
         args: Args::None,

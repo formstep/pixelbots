@@ -381,6 +381,14 @@ pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
     })
 }
 
+/// The bot whose memory `/memory` opens: one of them.
+pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
+    if !before.is_empty() {
+        return Vec::new();
+    }
+    bots(app, before, |_| true)
+}
+
 /// The bots `/new-channel` can start with: after the channel's name, and
 /// before the ` : ` that starts what it's for.
 pub fn bots_for_a_channel(app: &App, before: &[&str]) -> Vec<Item> {

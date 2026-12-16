@@ -5,6 +5,7 @@
 
 mod board;
 mod events;
+mod memory;
 mod methods;
 mod notices;
 pub mod paths;
@@ -18,6 +19,10 @@ pub use board::{
     CommentInfo, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
+pub use memory::{
+    MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
+    MemoryUpdateParams,
+};
 pub use methods::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,

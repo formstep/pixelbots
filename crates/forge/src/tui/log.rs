@@ -104,6 +104,7 @@ pub fn describe(e: &EventRecord) -> String {
             format!("{outcome} {} `{}`", s("capability"), s("target"))
         }
         "run.granted" => granted(s("grant")),
+        "run.tainted" => format!("{} read untrusted content", s("bot")),
         "file.written" | "file.deleted" => s("path").to_string(),
         "git.snapshot" => format!("{} saved before `{}`", s("git_ref"), s("command")),
         "git.restored" => format!("snapshot {} put back", d["id"]),
@@ -123,6 +124,7 @@ pub fn describe(e: &EventRecord) -> String {
         }
         "approval.requested" => format!("{} asks: {}", s("requested_by"), s("kind")),
         "approval.edited" => format!("you edited {}'s {}", s("requested_by"), s("kind")),
+        "memory.saved" | "memory.updated" | "memory.deleted" => memory_line(e),
         kind if kind.starts_with("approval.") => {
             format!(
                 "{}'s {} ask is {}",
@@ -136,6 +138,29 @@ pub fn describe(e: &EventRecord) -> String {
     clean(&text).replace('\n', " ")
 }
 
+/// A memory saved, edited or deleted (spec §5.3, §10.4).
+fn memory_line(e: &EventRecord) -> String {
+    let d = &e.data;
+    let bot = d["bot"].as_str().unwrap_or("a bot");
+    match e.kind.as_str() {
+        "memory.saved" if d["created_by"] == "you" => format!("you wrote a memory for {bot}"),
+        "memory.saved" => {
+            let run = d["run"]
+                .as_i64()
+                .map(|n| format!(" in run #{n}"))
+                .unwrap_or_default();
+            let mark = if d["tainted"] == true {
+                ", marked ! (after untrusted content)"
+            } else {
+                ""
+            };
+            format!("{bot} saved a memory{run}{mark}")
+        }
+        "memory.updated" => format!("you edited {bot}'s memory"),
+        _ => format!("you deleted {bot}'s memory"),
+    }
+}
+
 /// What an event is about, as chat says it: `run #3`, `#all`, `ask 7`.
 pub fn subject(e: &EventRecord) -> String {
     let text = match e.subject.split_once(':') {
@@ -143,6 +168,7 @@ pub fn subject(e: &EventRecord) -> String {
         Some(("channel", name)) => place(name),
         Some(("approval", id)) => format!("ask {id}"),
         Some(("git_snapshot", id)) => format!("snapshot {id}"),
+        Some(("memory", id)) => format!("memory {id}"),
         Some(("file", path)) => path.to_string(),
         _ => e.subject.clone(),
     };
@@ -206,6 +232,35 @@ mod tests {
             subject: "run:1".into(),
             data,
         }
+    }
+
+    #[test]
+    fn memory_saves_edits_and_deletes_read_as_words() {
+        let said = |kind: &str, data: Value| describe(&event(1, kind, data));
+        let by_bot = json!({ "bot": "qa", "run": 12, "tainted": false, "created_by": "bot" });
+        assert_eq!(said("memory.saved", by_bot), "qa saved a memory in run #12");
+        let marked = json!({ "bot": "qa", "run": 12, "tainted": true, "created_by": "bot" });
+        assert_eq!(
+            said("memory.saved", marked),
+            "qa saved a memory in run #12, marked ! (after untrusted content)"
+        );
+        let yours = json!({ "bot": "qa", "run": null, "tainted": false, "created_by": "you" });
+        assert_eq!(
+            said("memory.saved", yours.clone()),
+            "you wrote a memory for qa"
+        );
+        assert_eq!(
+            said("memory.updated", yours.clone()),
+            "you edited qa's memory"
+        );
+        assert_eq!(said("memory.deleted", yours), "you deleted qa's memory");
+        assert_eq!(
+            said("run.tainted", json!({ "bot": "qa" })),
+            "qa read untrusted content"
+        );
+        let mut e = event(1, "memory.saved", json!({}));
+        e.subject = "memory:7".into();
+        assert_eq!(subject(&e), "memory 7");
     }
 
     #[test]

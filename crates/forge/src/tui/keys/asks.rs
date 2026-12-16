@@ -1,7 +1,7 @@
 //! The keys of an ask shown in place: a permission ask (spec §8.4), a
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
-use crate::tui::app::{App, Composer, Effect, Focus, Request};
+use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request};
 use forge_proto::{Ask, AskTarget, GrantScope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -74,7 +74,7 @@ impl App {
             KeyCode::Char('e')
                 if matches!(self.card().map(|a| &a.ask), Some(Ask::SkillChange(_))) =>
             {
-                return vec![Effect::EditProposal(id)];
+                return vec![Effect::Edit(Editing::Proposal(id))];
             }
             KeyCode::Esc => {
                 self.later.insert(id);
@@ -111,7 +111,7 @@ impl App {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::tui::app::{App, CARD_SETTLE, Effect, Msg, Request};
+    use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Msg, Request};
     use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
     use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, TrustChange};
     use ratatui::crossterm::event::KeyCode;
@@ -471,7 +471,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
-            [Effect::EditProposal(6)]
+            [Effect::Edit(Editing::Proposal(6))]
         );
         for key in ['2', '3', '4'] {
             assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");

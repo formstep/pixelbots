@@ -12,6 +12,7 @@ use super::{Failure, admitting, host, run_status};
 use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::redaction;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::chat::Trust;
 use forge_core::{Slug, config::Factory};
@@ -297,7 +298,8 @@ async fn started_by(
     host: &Arc<FactoryHost>,
     change: impl FnOnce(&mut Tx<'_>) -> Result<(Option<Card>, Card), StoreError> + Send + 'static,
 ) -> Result<CardInfo, Failure> {
-    let starter = Starter::new(daemon, host)
+    let secrets = redaction::for_factory(daemon, host).await;
+    let starter = Starter::new(daemon, host, secrets)
         .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
     let (n, queued) = host
         .write(daemon.now_ms(), move |tx| {

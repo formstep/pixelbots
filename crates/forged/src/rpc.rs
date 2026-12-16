@@ -12,6 +12,7 @@ mod factory;
 mod factory_edit;
 mod git;
 mod me;
+mod memory;
 mod projects;
 mod runs;
 mod secrets;
@@ -113,6 +114,11 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
         method::PROPOSAL_GET => ok(approvals::skill::text(daemon, params(p)?).await?),
         method::PROPOSAL_EDIT => ok(approvals::skill::edit(daemon, params(p)?).await?),
+        method::MEMORY_LIST => ok(memory::list(daemon, params(p)?).await?),
+        method::MEMORY_SEARCH => ok(memory::search(daemon, params(p)?).await?),
+        method::MEMORY_CREATE => ok(memory::create(daemon, params(p)?).await?),
+        method::MEMORY_UPDATE => ok(memory::update(daemon, params(p)?).await?),
+        method::MEMORY_DELETE => ok(memory::delete(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),

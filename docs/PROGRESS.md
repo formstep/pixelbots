@@ -158,7 +158,21 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   bot's `@bot` in a card comment starts nothing yet (the usable-when
   item); gates (M5), questions (`bot.ask`, below), reconnects (M3) and escalations (M7) have
   no source yet. Mentions found in your `!` output are under "Needs you".
-- [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
+- [x] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot.
+  A bot saves a note with `save_memory` (no ask), written with the call's result; whether
+  its run is tainted is read in that transaction and marks it `!`. A run starts with the
+  bot's memories that share words with its request (the message, or the card's title and
+  description; SQLite FTS5, stemmed, best match then newest; at most 8 and 6000 characters),
+  after its instructions, each fenced as data and without the secrets known now; they count
+  as used, and a `!` one taints the run (`run.tainted`). Private to the bot; a deleted one is
+  gone from every list and run. Refused, for a bot's save and for yours: empty or longer
+  than 2000 characters, a character you wouldn't see, a secret in the text or the tags (with
+  every linked project's `.env`), more than 8 tags or one that isn't a plain word, and an
+  501st memory. `memory.list/search/create/update/delete` (bots can't call them), `forge
+  memory`, the log's lines, and the Memory tab (`tab` in a bot's chat, or `/memory`): read,
+  `e` edit in your editor, `a` add, `d` then `y` delete, `u` least used first to prune
+  (store migration 19, `scenarios/memories.rs`, each refusal toggled). Taint itself is set by
+  the Trust labels item below.
 - [ ] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3)
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
   (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
@@ -485,6 +499,21 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
+- **Memories** (spec §5.2, §5.3, §16.1; accept or say otherwise):
+  - *A run given a `!` memory is tainted* (it has read what an untrusted run wrote). The
+    spec doesn't say; the other way is to leave `!` memories out of what runs start with
+    until you edit or delete them.
+  - *Every bot has memory.* §5.2 gives a run its memories "only if the bot's config lists
+    it", but `bot.toml` has no key for it; say if you want one (e.g. `[context] memory =
+    false`).
+  - *"What that run had read"* (§5.3) is kept as the run that saved it and its `!`, which
+    Appendix A's columns allow; the run's steps say the rest. A list of what it read would
+    need a column.
+  - *The tool is `save_memory`*, as Forge's other tools are named, where §5.3 says
+    `memory.save`.
+  - *The Memory tab* is the only tab of a bot's page so far (§17.2): `tab` in the bot's chat,
+    or `/memory`, opens it, and `tab` or `esc` goes back. The rest of the page comes with
+    its items.
 - **Proposals are approvals** (spec Appendix A `proposal` RPC and `proposals` table; accept or
   say otherwise): a proposal is listed and answered with `approval.list/get/resolve` (`once`
   accepts, `deny` rejects), and `proposal.get`/`proposal.edit` fetch and replace a skill

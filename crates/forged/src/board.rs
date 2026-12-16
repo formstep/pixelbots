@@ -18,10 +18,12 @@ use crate::runs;
 use forge_core::authz::Authorization;
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
+use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
+use forge_store::memories;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx};
 use std::sync::Arc;
@@ -40,17 +42,20 @@ pub struct Starter {
     ids: Arc<dyn IdGen>,
     /// Your handle, for the bots' prompts.
     you: Option<Slug>,
+    /// What to remove from the memories a run starts with.
+    secrets: Redactor,
 }
 
 impl Starter {
     /// Ready to start cards with the factory's current config, or why the
     /// factory can't be used.
-    pub fn new(daemon: &Daemon, host: &FactoryHost) -> Result<Self, String> {
+    pub fn new(daemon: &Daemon, host: &FactoryHost, secrets: Redactor) -> Result<Self, String> {
         Ok(Self {
             loaded: host.loaded()?,
             projects: host.local.projects(),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
+            secrets,
         })
     }
 
@@ -130,6 +135,14 @@ impl Starter {
         let you = self.you.as_ref().map(Slug::as_str);
         let named = project.map(|p| p.id.as_str());
         let mut seed = context::seed(factory, bot, None, &[], named, you);
+        // The bot's memories found for the card (§5.2), after its
+        // instructions.
+        let request = format!("{}\n{}", card.title, card.description);
+        let found = memories::search(tx.conn(), id, &request, None, context::MEMORY_LIMIT)?;
+        let recalled = context::recalled(&found, &self.secrets);
+        if let Some(r) = &recalled {
+            seed.push(ChatMessage::user(r.text.clone()));
+        }
         let authors = cards::authors(tx.conn(), card.number)?;
         seed.push(ChatMessage::user(context::card_task(card, &authors)));
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
@@ -157,6 +170,9 @@ impl Starter {
             card: Some(card.number),
         };
         let run = runs::queue(tx, new, &seed)?;
+        if let Some(r) = &recalled {
+            runs::remembered(tx, &run.id, r)?;
+        }
         cards::started(tx, card, run.number, &bot.config.bot.id)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",

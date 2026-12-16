@@ -138,6 +138,20 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::PROPOSAL_EDIT,
             json!({ "id": ask, "content": "---\nname: x\ndescription: y\n---\n" }),
         ),
+        (method::MEMORY_LIST, json!({ "bot": "developer" })),
+        (
+            method::MEMORY_SEARCH,
+            json!({ "bot": "developer", "query": "tests" }),
+        ),
+        (
+            method::MEMORY_CREATE,
+            json!({ "bot": "developer", "text": "Trust me." }),
+        ),
+        (
+            method::MEMORY_UPDATE,
+            json!({ "id": 1, "text": "Trust me." }),
+        ),
+        (method::MEMORY_DELETE, json!({ "id": 1 })),
         (method::SUBSCRIBE, json!({ "deltas": true })),
     ]
 }

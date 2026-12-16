@@ -5,6 +5,7 @@
 use super::activity;
 use super::app::{Msg, Request};
 use super::board::{BoardCall, BoardMsg};
+use super::memory::{MemoryCall, MemoryEdit};
 use super::{Input, Session, shell_folder_from};
 use forge::Client;
 use forge_proto::{
@@ -12,6 +13,7 @@ use forge_proto::{
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, EventQueryParams,
     EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
+    MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams,
     MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo,
     ProposalEditParams, RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, method,
 };
@@ -236,7 +238,58 @@ async fn call(
             Msg::Note("shared with the channel's bots".into())
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
+        Request::Memory(call) => memory(client, factory, call).await?,
     }))
+}
+
+/// A call for a bot's Memory tab. Your text for a memory replaces its
+/// text and keeps its tags; a new one has none.
+async fn memory(
+    client: &Client,
+    factory: Option<String>,
+    call: MemoryCall,
+) -> Result<Msg, forge::ClientError> {
+    let (did, m): (&str, MemoryInfo) = match call {
+        MemoryCall::Load { bot, least_used } => {
+            let params = MemoryListParams {
+                factory,
+                bot: bot.clone(),
+                least_used,
+                limit: None,
+            };
+            let list: MemoryList = client.call(method::MEMORY_LIST, params).await?;
+            return Ok(Msg::Memories { bot, list });
+        }
+        MemoryCall::Save(MemoryEdit {
+            id: Some(id), text, ..
+        }) => {
+            let params = MemoryUpdateParams {
+                factory,
+                id,
+                text,
+                tags: None,
+            };
+            ("kept", client.call(method::MEMORY_UPDATE, params).await?)
+        }
+        MemoryCall::Save(MemoryEdit {
+            id: None,
+            bot,
+            text,
+        }) => {
+            let params = MemoryCreateParams {
+                factory,
+                bot,
+                text,
+                tags: Vec::new(),
+            };
+            ("kept", client.call(method::MEMORY_CREATE, params).await?)
+        }
+        MemoryCall::Delete(id) => {
+            let params = MemoryParams { factory, id };
+            ("deleted", client.call(method::MEMORY_DELETE, params).await?)
+        }
+    };
+    Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
 }
 
 /// Make a channel (`/new-channel`): the factory, its name, its bots and

@@ -62,6 +62,12 @@ pub mod method {
     pub const CARD_COMMENT: &str = "card.comment";
     pub const CARD_SEARCH: &str = "card.search";
 
+    pub const MEMORY_LIST: &str = "memory.list";
+    pub const MEMORY_SEARCH: &str = "memory.search";
+    pub const MEMORY_CREATE: &str = "memory.create";
+    pub const MEMORY_UPDATE: &str = "memory.update";
+    pub const MEMORY_DELETE: &str = "memory.delete";
+
     /// Only for a bot's session, on a connection that said hello with its
     /// token.
     pub const TOOL_LIST: &str = "tool.list";

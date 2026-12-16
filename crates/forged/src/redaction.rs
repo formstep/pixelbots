@@ -7,15 +7,27 @@
 //! whatever their source.
 
 use crate::daemon::Daemon;
+use crate::host::FactoryHost;
 use crate::platform::{login_env, secrets};
 use forge_core::redact::Redactor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The most of a `.env` file read for its values.
 const MAX_DOTENV: u64 = 256 * 1024;
 
 /// A redactor for a run working in `root`, or for text about no project.
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
+    with_dotenv(daemon, root.map(Path::to_path_buf).into_iter().collect()).await
+}
+
+/// A redactor for text about any project of the factory, such as a bot's
+/// memories: with the `.env` values of every project linked to it here.
+pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
+    let roots = host.local.projects().into_iter().map(|p| p.path).collect();
+    with_dotenv(daemon, roots).await
+}
+
+async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
     let mut values = secrets::seen();
     let login = daemon.login_env().await;
     values.extend(
@@ -30,11 +42,15 @@ pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
             .filter(|(name, _)| looks_secret(name))
             .map(|(_, v)| v),
     );
-    if let Some(root) = root {
-        let root = root.to_path_buf();
-        let found = tokio::task::spawn_blocking(move || dotenv_values(&root))
-            .await
-            .unwrap_or_default();
+    if !roots.is_empty() {
+        let found = tokio::task::spawn_blocking(move || {
+            roots
+                .iter()
+                .flat_map(|r| dotenv_values(r))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
         values.extend(found);
     }
     Redactor::new(values)

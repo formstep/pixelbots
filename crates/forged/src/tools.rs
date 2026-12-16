@@ -8,10 +8,12 @@
 pub mod board;
 pub mod command;
 mod files;
+pub mod memory;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
 pub use files::{FileChange, FileMemory};
+pub use memory::{MemorySave, SaveMemoryArgs};
 pub use skills::{SkillCall, SkillProposal};
 
 use crate::git::Snapshot;
@@ -36,6 +38,7 @@ pub enum Tool {
     CommentOnCard,
     ReadSkill,
     ProposeSkillChange,
+    SaveMemory,
 }
 
 /// The permission a call needs.
@@ -49,10 +52,12 @@ pub enum Access {
     Board(BoardAction),
     /// None: the bot's own skills, offered when it lists some.
     Skills,
+    /// None: the bot's own memory, saved freely (spec §5.4).
+    Memory,
 }
 
 impl Tool {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -62,6 +67,7 @@ impl Tool {
         Self::CommentOnCard,
         Self::ReadSkill,
         Self::ProposeSkillChange,
+        Self::SaveMemory,
     ];
 
     pub fn name(self) -> &'static str {
@@ -75,6 +81,7 @@ impl Tool {
             Self::CommentOnCard => "comment_on_card",
             Self::ReadSkill => "read_skill",
             Self::ProposeSkillChange => "propose_skill_change",
+            Self::SaveMemory => "save_memory",
         }
     }
 
@@ -93,6 +100,7 @@ impl Tool {
                 | Self::CreateCard
                 | Self::CommentOnCard
                 | Self::ProposeSkillChange
+                | Self::SaveMemory
         )
     }
 
@@ -105,6 +113,7 @@ impl Tool {
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
+            Self::SaveMemory => Access::Memory,
         }
     }
 
@@ -115,6 +124,7 @@ impl Tool {
             Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
+            Self::SaveMemory => memory::spec(),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -197,7 +207,15 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
+    /// One of the bot's own tools, which need no permission.
+    Own(OwnCall),
+}
+
+/// A call of one of the bot's own tools: its skills and its memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnCall {
     Skill(SkillCall),
+    SaveMemory(SaveMemoryArgs),
 }
 
 /// A call of one of the file tools.
@@ -322,10 +340,13 @@ impl Call {
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
-            Tool::ReadSkill => Self::Skill(SkillCall::Read(
+            Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(
                 serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::ProposeSkillChange => Self::Skill(SkillCall::Propose(
+            ))),
+            Tool::ProposeSkillChange => Self::Own(OwnCall::Skill(SkillCall::Propose(
+                serde_json::from_str(arguments).map_err(bad)?,
+            ))),
+            Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
         })
@@ -337,8 +358,9 @@ impl Call {
             Self::Command(_) => Tool::RunCommand,
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
-            Self::Skill(SkillCall::Read(_)) => Tool::ReadSkill,
-            Self::Skill(SkillCall::Propose(_)) => Tool::ProposeSkillChange,
+            Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
+            Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
+            Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
         }
     }
 
@@ -348,7 +370,8 @@ impl Call {
             Self::File(f) => Cow::Borrowed(f.path()),
             Self::Command(a) => Cow::Borrowed(a.command.as_str()),
             Self::Board(b) => Cow::Owned(b.target()),
-            Self::Skill(s) => Cow::Owned(s.target()),
+            Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
+            Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.tool().name())
@@ -366,11 +389,21 @@ pub struct Outcome {
     pub change: Option<FileChange>,
     /// Snapshots of what git commands lost, to record.
     pub snapshots: Vec<Snapshot>,
-    /// A board write still to make: it's made with the call's result, in
-    /// one transaction, and what it says replaces `text` and `ok`.
-    pub board: Option<BoardWrite>,
-    /// A skill change to put in Waiting, the same way.
-    pub proposal: Option<SkillProposal>,
+    /// What's still to write: it's written with the call's result, in one
+    /// transaction, so once or not at all, and what it says replaces
+    /// `text` and `ok`.
+    pub write: Option<Write>,
+}
+
+/// A write a call makes with its result (see [`Outcome::write`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Write {
+    /// A card created or commented on.
+    Board(BoardWrite),
+    /// A skill change put in Waiting.
+    SkillChange(SkillProposal),
+    /// A memory saved.
+    Memory(MemorySave),
 }
 
 impl Outcome {
@@ -380,8 +413,7 @@ impl Outcome {
             text: text.into(),
             change,
             snapshots: Vec::new(),
-            board: None,
-            proposal: None,
+            write: None,
         }
     }
 
@@ -391,21 +423,19 @@ impl Outcome {
             text: text.into(),
             change: None,
             snapshots: Vec::new(),
-            board: None,
-            proposal: None,
+            write: None,
         }
     }
 
-    /// A board call allowed to go ahead: written with its result, which
+    /// A call allowed to go ahead that writes with its result, which
     /// replaces this text.
-    pub fn board(write: BoardWrite) -> Self {
+    pub fn writing(write: Write) -> Self {
         Self {
             ok: false,
             text: "Nothing was written.".into(),
             change: None,
             snapshots: Vec::new(),
-            board: Some(write),
-            proposal: None,
+            write: Some(write),
         }
     }
 }

@@ -82,6 +82,7 @@ impl App {
             (Focus::Within, Screen::Runs) => self.runs_key(key),
             // An ask's keys went to its card above.
             (Focus::Within, Screen::Waiting) => Vec::new(),
+            (Focus::Within, Screen::Memory) => self.memory_key(key),
             // No other screen has a list to be in.
             (Focus::Within, _) => {
                 self.step_out();
@@ -115,7 +116,7 @@ impl App {
 
     /// Open the shell prompt (spec §6.5). In a bot's chat the bot sees what
     /// you run; anywhere else it goes to `#all`, hidden from bots.
-    fn shell_here(&mut self) -> Vec<Effect> {
+    pub(in crate::tui) fn shell_here(&mut self) -> Vec<Effect> {
         self.screen = Screen::Chat;
         self.focus = Focus::Typing;
         if matches!(
@@ -208,7 +209,7 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files | Screen::Git | Screen::Waiting => None,
+            Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => None,
         };
         run.map(|r| r.number)
     }

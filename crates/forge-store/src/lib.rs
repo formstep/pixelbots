@@ -19,6 +19,7 @@ pub mod events;
 pub mod factory_files;
 pub mod file_changes;
 pub mod git_snapshots;
+pub mod memories;
 pub mod messages;
 mod migrations;
 pub mod permission_decisions;

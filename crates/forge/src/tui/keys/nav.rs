@@ -17,7 +17,9 @@ impl App {
         match screen {
             Screen::Board => board(self.board.visit()),
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
-            Screen::Chat | Screen::Files | Screen::Git | Screen::Waiting => Vec::new(),
+            Screen::Chat | Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => {
+                Vec::new()
+            }
         }
     }
 
@@ -35,6 +37,12 @@ impl App {
             (Screen::Chat, KeyCode::Up) => return self.move_channel(-1),
             (Screen::Chat, KeyCode::Down) => return self.move_channel(1),
             (Screen::Chat, KeyCode::Enter | KeyCode::Backspace) => self.focus = Focus::Typing,
+            // A bot's chat is its page's first tab; its memory the next.
+            (Screen::Chat, KeyCode::Tab) => {
+                if let Some(bot) = self.chat_bot().map(String::from) {
+                    return self.open_memory(&bot);
+                }
+            }
             // Typing writes: no letter is a command here.
             (Screen::Chat, KeyCode::Char(c)) if !ctrl => {
                 self.focus = Focus::Typing;

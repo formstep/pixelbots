@@ -293,10 +293,47 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX proposals_by_run ON proposals(origin_run_id, target_path);
     ",
+    // 19: M2 — memories (spec §5.3, Appendix A): a bot's private notes,
+    // with the run that saved them and whether it had read untrusted text,
+    // found by full-text search. A deleted one is kept out of every list.
+    r"
+    CREATE TABLE memories (
+        id            INTEGER PRIMARY KEY,
+        bot_id        TEXT NOT NULL,
+        user_actor_id TEXT,                     -- your handle when you last wrote it
+        body          TEXT NOT NULL,
+        tags          TEXT NOT NULL DEFAULT '', -- space-separated
+        source_run_id TEXT REFERENCES runs(id),
+        tainted       INTEGER NOT NULL DEFAULT 0,
+        created_by    TEXT NOT NULL,            -- bot | you
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        last_used_at  INTEGER,
+        use_count     INTEGER NOT NULL DEFAULT 0,
+        deleted_at    INTEGER
+    );
+    CREATE INDEX memories_by_bot ON memories(bot_id, deleted_at, updated_at);
+    CREATE VIRTUAL TABLE memories_fts USING fts5(
+        body, tags, content = 'memories', content_rowid = 'id',
+        tokenize = 'porter unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER memories_fts_insert AFTER INSERT ON memories BEGIN
+        INSERT INTO memories_fts(rowid, body, tags) VALUES (new.id, new.body, new.tags);
+    END;
+    CREATE TRIGGER memories_fts_delete AFTER DELETE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, body, tags)
+        VALUES ('delete', old.id, old.body, old.tags);
+    END;
+    CREATE TRIGGER memories_fts_update AFTER UPDATE OF body, tags ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, body, tags)
+        VALUES ('delete', old.id, old.body, old.tags);
+        INSERT INTO memories_fts(rowid, body, tags) VALUES (new.id, new.body, new.tags);
+    END;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 18;
+pub const SCHEMA_VERSION: u32 = 19;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

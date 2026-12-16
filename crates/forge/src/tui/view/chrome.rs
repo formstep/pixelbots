@@ -85,7 +85,7 @@ pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let what = match app.screen {
         Screen::Files => "Files (documents, designs, the glossary) aren't in this version yet.",
         Screen::Git => "Git (branches, pull requests, commits, diffs) isn't in this version yet.",
-        Screen::Chat | Screen::Board | Screen::Runs | Screen::Waiting => return,
+        Screen::Chat | Screen::Board | Screen::Runs | Screen::Waiting | Screen::Memory => return,
     };
     let lines = [
         Line::from(Span::styled(what, t.text)),
