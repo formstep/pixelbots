@@ -30,6 +30,7 @@ mod trust;
 mod workspace;
 
 pub use daemon::{Daemon, DaemonConfig};
+pub use platform::secrets::Store as SecretStore;
 
 use anyhow::Context;
 use std::sync::Arc;

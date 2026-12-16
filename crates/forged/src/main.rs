@@ -45,8 +45,17 @@ fn main() -> anyhow::Result<()> {
         .with_ansi(false)
         .init();
 
-    let data_dir = args.data_dir.unwrap_or_else(forge_proto::paths::data_dir);
+    // Only your installed Forge, in its default home, uses the Keychain.
+    let (data_dir, secrets) = if let Some(dir) = args.data_dir {
+        let store = forged::SecretStore::files(&dir);
+        (dir, store)
+    } else {
+        let dir = forge_proto::paths::data_dir();
+        let store = forged::SecretStore::installed(&dir);
+        (dir, store)
+    };
     let cfg = forged::DaemonConfig {
+        secrets,
         claude: args.claude,
         // The fake `claude`'s settings, for a development daemon.
         session_env: std::env::vars()

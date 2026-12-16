@@ -2,17 +2,20 @@
 
 use super::Failure;
 use crate::daemon::Daemon;
-use crate::platform::secrets;
 use forge_proto::{SecretInfo, SecretNameParams, SecretSetParams, code};
 
+fn refused(e: impl std::fmt::Display) -> Failure {
+    Failure::new(code::INVALID_PARAMS, e.to_string())
+}
+
 pub fn set(daemon: &Daemon, p: SecretSetParams) -> Result<SecretInfo, Failure> {
-    let source = secrets::set(&daemon.cfg.data_dir, &p.name, &p.value)
-        .map_err(|e| Failure::new(code::INVALID_PARAMS, format!("{e:#}")))?;
-    tracing::info!(name = %p.name, store = source.as_str(), "secret stored");
+    let store = &daemon.cfg.secrets;
+    store.set(&p.name, &p.value).map_err(refused)?;
+    tracing::info!(name = %p.name, store = store.as_str(), "secret stored");
     Ok(SecretInfo {
         name: p.name,
         present: true,
-        source: Some(source.as_str().into()),
+        source: Some(store.as_str().into()),
     })
 }
 
@@ -24,10 +27,10 @@ pub fn list(_daemon: &Daemon) -> Vec<SecretInfo> {
 }
 
 pub fn delete(daemon: &Daemon, p: SecretNameParams) -> Result<SecretInfo, Failure> {
-    secrets::delete(&daemon.cfg.data_dir, &p.name)
-        .map_err(|e| Failure::new(code::INVALID_PARAMS, format!("{e:#}")))?;
+    let store = &daemon.cfg.secrets;
+    store.delete(&p.name).map_err(refused)?;
     Ok(SecretInfo {
-        present: secrets::get(&daemon.cfg.data_dir, &p.name).is_some(),
+        present: store.get(&p.name).map_err(refused)?.is_some(),
         source: None,
         name: p.name,
     })

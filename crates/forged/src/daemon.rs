@@ -2,6 +2,7 @@
 
 use crate::host::FactoryHost;
 use crate::platform::login_env::{self, Env};
+use crate::platform::secrets::Store;
 use anyhow::Context;
 use forge_core::{Clock, IdGen, SystemClock, UuidV7};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,9 @@ pub struct DaemonConfig {
     /// The login environment commands take their variables from. `None`
     /// captures it from your login shell the first time a command runs.
     pub login_env: Option<Env>,
+    /// Where secret values are kept: files in `data_dir` unless this is
+    /// your installed Forge.
+    pub secrets: Store,
 }
 
 impl DaemonConfig {
@@ -39,6 +43,7 @@ impl DaemonConfig {
     pub fn in_dir(data_dir: PathBuf) -> Self {
         Self {
             socket: data_dir.join(forge_proto::paths::SOCKET_FILE),
+            secrets: Store::files(&data_dir),
             data_dir,
             claude: None,
             bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),

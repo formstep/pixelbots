@@ -123,7 +123,9 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
   `export FORGE_HOME=$(mktemp -d) FORGE_NO_LAUNCHD=1`. Without `FORGE_NO_LAUNCHD=1`, `forge`
   installs a login item on macOS; don't, unless Onur asks. Don't read or change
   `~/Library/Application Support/forge`, `~/Library/LaunchAgents/local.forge.forged.plist` or the
-  Keychain entries under the service `forge`.
+  Keychain entries under the service `forge`. A daemon with a `FORGE_HOME` (or `--data-dir`)
+  keeps secrets in files in that home and never uses the Keychain; only the installed Forge,
+  in its default home, does.
 - **Don't spend Onur's Claude subscription without his OK.** Develop with the fake `claude`:
   `export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude` after `cargo build --bins`
   (`FORGE_FAKE_DELAY_MS` sets its speed). Tests with the real Claude Code are opt-in
