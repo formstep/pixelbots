@@ -11,6 +11,7 @@
 
 mod board;
 mod gate;
+mod mcp;
 mod questions;
 
 use super::{RunControl, StopKind, journal};
@@ -218,7 +219,7 @@ impl Agent {
             Settle::Go(go) => (
                 go.args.clone(),
                 go.call.summary(),
-                go.call.tool().side_effect(),
+                go.call.side_effect(),
                 Some(go.decision.clone()),
             ),
             Settle::Refuse { decision, .. } => (
@@ -232,7 +233,7 @@ impl Agent {
                 (
                     call.arguments.clone(),
                     parsed.summary(),
-                    parsed.tool().side_effect(),
+                    parsed.side_effect(),
                     None,
                 )
             }
@@ -284,6 +285,7 @@ impl Agent {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
             (Ready::Board(call), _) => return self.board_write(call),
+            (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Command(prepared), Some(ws)) if prepared.browser.is_some() => {
                 self.browse(&prepared, ws).await
@@ -529,12 +531,12 @@ impl Agent {
 
     /// The tools offered: the file and command tools only with a project
     /// folder, the board tools always (the factory's board has no folder),
-    /// and none the bot may never use.
+    /// the MCP servers' tools you OK'd, and none the bot may never use.
     pub(super) async fn tool_specs(&self) -> Result<Vec<ToolSpec>, StoreError> {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
-        Ok(Tool::ALL
+        let mut specs: Vec<ToolSpec> = Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
                 Access::Files(op) => in_project && !rules.never(Action::File(op)),
@@ -547,7 +549,18 @@ impl Agent {
             // A run that answers a question only reads (spec §5.5).
             .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
             .map(Tool::spec)
-            .collect())
+            .collect();
+        self.ask_new_servers().await?;
+        if self.run.mode != RunMode::Question {
+            let offered = self.offered().await?;
+            specs.extend(
+                offered
+                    .iter()
+                    .filter(|o| !rules.never_tool(o.server.as_str(), &o.tool))
+                    .map(tools::mcp::Offered::spec),
+            );
+        }
+        Ok(specs)
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the

@@ -318,8 +318,25 @@ they left is under "Follow-ups".
   Tested against the fake's own OAuth server (registration, PKCE, tokens that last 2 s,
   refresh tokens that work once) in `forge-mcp/tests/oauth.rs` and `scenarios/mcp_connect.rs`,
   where a sign-in survives two restarts with a refresh between; each refusal toggled.
-- [ ] Trust for new servers and changed tools; MCP tools as permissions, offered through
-  Forge's own MCP server to every bot whose rules don't forbid them; per-run instances
+- [x] Trust for new servers and changed tools; MCP tools as permissions, offered through
+  Forge's own MCP server to every bot whose rules don't forbid them; per-run instances. A
+  server's tools are offered only as you OK'd them, of the server as its entry is now: a run
+  that starts while a server is new (or its entry changed) asks about it by its command line
+  or address, and Forge doesn't start it for bots before you OK it; then its tools are listed
+  and asked about in Waiting, each in the server's own words (`forge mcp tools` asks about
+  both at once). Later listings ask about new and changed tools, once per set: a set you
+  turned down isn't asked again until it changes, and an OK is for the entry shown. A run is
+  offered each OK'd tool as `<server>__<tool>` (a name Claude Code can't take isn't offered),
+  but none a rule says never for, and none in a run answering a question. Each call is a
+  permission like a command (`[[permissions.mcp]]`, a server's tools or named ones; policies
+  only cap): asked about by default, `server.tool` kept for the run, this Mac or the team; a
+  tainted run asks each time and keeps nothing; a never refuses even after an answer. The
+  server must list the version offered, else the call is refused and the new version asked
+  about. What a server returns, a failure too, taints the run in the transaction that gives it
+  to the model, redacted and cut at 100 000 characters, with its first PNG or JPEG (told by
+  its bytes) as an image; what a server that can't be reached said goes to the log, not to a
+  clean run. `instances = "per-run"` runs one instance per run, stopped as it ends.
+  `scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`; each refusal toggled.
 - [x] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
   with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
   images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
@@ -712,6 +729,15 @@ they left is under "Follow-ups".
   ask yet. The spec's `mcp_servers` columns `status`, `last_error` and `oauth_secret_ref`
   aren't kept: a server's state is the running instance's, and its connection is found by
   the factory and server (`<factory>/mcp/<server>`), so nothing points at it.
+- **MCP tools in a run** (spec §11; accept or say otherwise): a run is offered the tools you
+  OK'd when its session starts (Claude Code lists tools once), so one you OK while a session
+  goes on is offered from its next. "Needs your OK before use" is read as: Forge doesn't start
+  a server for bots before you OK it. A run that starts while a server is one you haven't
+  OK'd as its entry is now asks about it by its command line or address alone; once you OK
+  it, Forge lists its tools and asks about them (two asks for a new server). `forge mcp
+  tools` and `forge mcp test` start it when you run them, OK'd or not, and ask about it and
+  its tools at once. A tool the server no longer lists stays offered until a call of it is
+  refused for that.
 
 - **Mentions in your `!` output** (spec §6.2, §16.1): the spec says a mention found in
   untrusted content goes to Waiting. The only untrusted text Forge takes in itself today is
@@ -720,8 +746,9 @@ they left is under "Follow-ups".
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
 - **Tainted runs** (spec §16.1; accept or say otherwise):
-  - *What's external today* is the shell output you share; mail, web, MCP results and
-    production errors arrive with M3, M4 and M7 and are labelled there. A bot's own command
+  - *What's external today* is the shell output you share, what an MCP server returns (a
+    failure too) and pages from outside this Mac (M3); mail and production errors arrive with
+    M4 and M7 and are labelled there. A bot's own command
     output and the files it reads aren't: they come from your project as the bot works on it,
     and labelling them would taint nearly every run (none could keep an `always` answer). Say
     if you want a bot's command output counted as a log (§16.1 lists logs).
@@ -739,7 +766,8 @@ they left is under "Follow-ups".
     refuse them, as a tainted run's `ask_bot` is.
   - *"Can't send anything outside without asking"* covers `git push`, the only sender Forge
     can tell today; other programs that reach the network (`curl`, `gh`) go by their rules.
-    MCP tools that send (M3) will ask the same way.
+    A tainted run's every call of an MCP server's tool asks, whatever its rule: a server's
+    tool may send anything, and what it says of itself (`readOnlyHint`) is only its claim.
   - *"Can't widen any permission"*: its asks are answered once or denied, for the run too
     (a run grant widens it); rules kept before the taint still apply.
 - **Notes and questions** (spec §5.5, §16.1; accept or say otherwise):

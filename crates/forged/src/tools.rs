@@ -3,11 +3,13 @@
 //!
 //! The agent loop journals every call as a step and checks its permission
 //! first; this module parses a call and does the work. The file and command
-//! tools work in the run's project folder; the board tools on its board.
+//! tools work in the run's project folder; the board tools on its board;
+//! an MCP server's tools where the server is (spec §11).
 
 pub mod board;
 pub mod command;
 pub(crate) mod files;
+pub mod mcp;
 pub mod memory;
 pub mod notes;
 pub mod questions;
@@ -229,6 +231,8 @@ pub enum Call {
     Ask(AskBotArgs),
     /// One of the bot's own tools, which need no permission.
     Own(OwnCall),
+    /// A tool of one of the factory's MCP servers.
+    Mcp(mcp::McpCall),
 }
 
 /// A call of one of the bot's own tools: its skills and its memory.
@@ -377,8 +381,23 @@ impl Call {
         })
     }
 
-    pub fn tool(&self) -> Tool {
-        match self {
+    /// Check a call the model made of one of Forge's tools or of an MCP
+    /// server's tool it's `offered` now. The error is what the model is
+    /// told.
+    pub fn parse_offered(
+        name: &str,
+        arguments: &str,
+        offered: &[mcp::Offered],
+    ) -> Result<Self, String> {
+        match offered.iter().find(|o| o.name == name) {
+            Some(tool) => tool.call(arguments).map(Self::Mcp),
+            None => Self::parse(name, arguments),
+        }
+    }
+
+    /// Which of Forge's tools it calls; none for an MCP server's.
+    pub fn tool(&self) -> Option<Tool> {
+        Some(match self {
             Self::File(f) => f.tool(),
             Self::Command(_) => Tool::RunCommand,
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
@@ -388,7 +407,25 @@ impl Call {
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Ask(_) => Tool::AskBot,
+            Self::Mcp(_) => return None,
+        })
+    }
+
+    /// The name the model called it by.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Mcp(call) => call.name(),
+            _ => self
+                .tool()
+                .map(|t| t.name().to_string())
+                .unwrap_or_default(),
         }
+    }
+
+    /// Whether it may change something outside the run. What an MCP
+    /// server says of its tool is only a claim: every call of one may.
+    pub fn side_effect(&self) -> bool {
+        self.tool().is_none_or(Tool::side_effect)
     }
 
     /// One line for the run's journal, e.g. `write_file src/lib.rs`.
@@ -405,9 +442,10 @@ impl Call {
                 q.bot.trim().trim_start_matches('@'),
                 q.question.trim()
             )),
+            Self::Mcp(call) => Cow::Owned(call.arguments_json()),
         };
         let target: String = target.chars().take(200).collect();
-        format!("{} {target}", self.tool().name())
+        format!("{} {target}", self.name())
     }
 }
 

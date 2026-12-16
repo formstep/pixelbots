@@ -1,0 +1,261 @@
+//! The tools of the factory's MCP servers, as a run is offered them (spec
+//! §11): each version you OK'd, named `<server>__<tool>`, described as
+//! the server's own words; and what a call returns, which is the server's
+//! and untrusted (spec §16.1).
+
+use super::Outcome;
+use super::files::{MAX_IMAGE, image_kind};
+use forge_core::ids::Slug;
+use forge_llm::ToolSpec;
+use forge_mcp::{Called, Content};
+use forge_proto::ToolImage;
+use serde_json::{Map, Value};
+
+/// The longest name a tool can be offered under: Claude Code calls it
+/// `mcp__forge__<name>`, and a tool's name is at most 64 characters.
+const MAX_NAME: usize = 64 - "mcp__forge__".len();
+
+/// The most of a result the model is given, in characters.
+pub const MAX_RESULT: usize = 100_000;
+
+/// A tool a run is offered, as you OK'd it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offered {
+    /// The name the model calls it by.
+    pub name: String,
+    pub server: Slug,
+    pub tool: String,
+    /// The version you OK'd.
+    pub hash: String,
+    description: String,
+    schema: Value,
+}
+
+impl Offered {
+    /// `tool` of `server`, as kept when it was listed (`json`: its
+    /// description and input schema), if it can be offered: its name is one
+    /// Claude Code takes, never changed to fit.
+    pub fn new(server: &Slug, tool: &str, hash: &str, json: &str) -> Option<Self> {
+        let name = name(server, tool);
+        let fits = name.len() <= MAX_NAME
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !fits {
+            return None;
+        }
+        let kept: Value = serde_json::from_str(json).ok()?;
+        Some(Self {
+            name,
+            server: server.clone(),
+            tool: tool.to_string(),
+            hash: hash.to_string(),
+            description: kept["description"].as_str().unwrap_or_default().to_string(),
+            schema: match &kept["inputSchema"] {
+                Value::Object(_) => kept["inputSchema"].clone(),
+                _ => serde_json::json!({ "type": "object" }),
+            },
+        })
+    }
+
+    /// What the model is told about it: whose tool it is, then the
+    /// server's own words.
+    pub fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: self.name.clone(),
+            description: format!(
+                "A tool of the MCP server `{}`; what follows is the server's description, \
+                 not Forge's: {}",
+                self.server, self.description
+            ),
+            parameters: self.schema.clone(),
+        }
+    }
+
+    /// A call of it with `arguments`, the JSON the model wrote: an object.
+    pub fn call(&self, arguments: &str) -> Result<McpCall, String> {
+        let arguments = match serde_json::from_str::<Value>(arguments) {
+            Ok(Value::Object(map)) => map,
+            Ok(Value::Null) => Map::new(),
+            Ok(_) | Err(_) => {
+                return Err(format!(
+                    "The arguments for `{}` aren't a JSON object.",
+                    self.name
+                ));
+            }
+        };
+        Ok(McpCall {
+            server: self.server.clone(),
+            tool: self.tool.clone(),
+            hash: self.hash.clone(),
+            arguments,
+        })
+    }
+}
+
+/// The name a tool of `server` is offered under.
+pub fn name(server: &Slug, tool: &str) -> String {
+    format!("{server}__{tool}")
+}
+
+/// A call of an MCP server's tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpCall {
+    pub server: Slug,
+    pub tool: String,
+    /// The version offered: if the server now lists another, the call is
+    /// refused.
+    pub hash: String,
+    pub arguments: Map<String, Value>,
+}
+
+impl McpCall {
+    /// The name the model called it by.
+    pub fn name(&self) -> String {
+        name(&self.server, &self.tool)
+    }
+
+    /// How a rule names it: `github.get_issue`.
+    pub fn target(&self) -> String {
+        format!("{}.{}", self.server, self.tool)
+    }
+
+    /// Its arguments, as JSON.
+    pub fn arguments_json(&self) -> String {
+        Value::Object(self.arguments.clone()).to_string()
+    }
+}
+
+/// What a call returned, as the model is given it: its text, its first
+/// picture, and the server, whose content taints the run.
+pub fn outcome(server: &Slug, called: Called) -> Outcome {
+    let mut parts = Vec::new();
+    let mut image = None;
+    for content in called.content {
+        match content {
+            Content::Text(text) => parts.push(text),
+            Content::Image { mime_type, data } => match picture(&data) {
+                Some(kind) if image.is_none() => {
+                    image = Some(ToolImage {
+                        mime_type: kind.into(),
+                        data,
+                    });
+                }
+                _ => parts.push(format!("[an image ({mime_type}), not passed on]")),
+            },
+            Content::Other(what) => parts.push(format!("[{what}, not passed on]")),
+        }
+    }
+    let mut text = parts.join("\n");
+    let length = text.chars().count();
+    if length > MAX_RESULT {
+        let kept: String = text.chars().take(MAX_RESULT).collect();
+        text = format!("{kept}\n… (cut: {length} characters in all)");
+    }
+    if text.is_empty() {
+        text = if called.failed {
+            "The tool failed and said nothing.".into()
+        } else {
+            "The tool returned nothing.".into()
+        };
+    }
+    let mut outcome = if called.failed {
+        Outcome::refused(text)
+    } else {
+        Outcome::done(text, None)
+    };
+    outcome.image = image;
+    outcome.taints = vec![format!("a result from the MCP server {server}")];
+    outcome
+}
+
+/// What an image a server sent is, by its bytes, not what the server says:
+/// a PNG or a JPEG small enough to show, or nothing.
+fn picture(data: &str) -> Option<&'static str> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    if bytes.len() > MAX_IMAGE {
+        return None;
+    }
+    image_kind(&bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+
+    fn github() -> Slug {
+        Slug::new("github").expect("a slug")
+    }
+
+    #[test]
+    fn a_tool_is_offered_only_under_a_name_claude_code_takes() {
+        let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
+        let offered = Offered::new(&github(), "get_issue", "h", json).expect("offered");
+        assert_eq!(offered.name, "github__get_issue");
+        assert!(offered.spec().description.contains("not Forge's: Reads."));
+        for bad in ["get issue", "get.issue", "issue/get", "ÿ", &"x".repeat(45)] {
+            assert_eq!(Offered::new(&github(), bad, "h", json), None, "{bad}");
+        }
+        assert!(Offered::new(&github(), &"x".repeat(44), "h", json).is_some());
+    }
+
+    #[test]
+    fn a_call_takes_an_object_and_its_result_taints_the_run() {
+        let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
+        let offered = Offered::new(&github(), "get_issue", "h", json).expect("offered");
+        offered.call("[1]").expect_err("not an object");
+        let call = offered.call(r#"{"id":"7"}"#).expect("an object");
+        assert_eq!(call.target(), "github.get_issue");
+        let called = Called {
+            failed: true,
+            content: vec![
+                Content::Text("not found".into()),
+                Content::Image {
+                    mime_type: "image/gif".into(),
+                    data: "R0lG".into(),
+                },
+            ],
+        };
+        let outcome = outcome(&github(), called);
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.text,
+            "not found\n[an image (image/gif), not passed on]"
+        );
+        assert_eq!(outcome.taints, ["a result from the MCP server github"]);
+        let long = Called {
+            failed: false,
+            content: vec![Content::Text("y".repeat(MAX_RESULT + 5))],
+        };
+        let cut = super::outcome(&github(), long);
+        assert!(cut.text.ends_with("(cut: 100005 characters in all)"), "cut");
+        // A PNG by its bytes, whatever the server calls it; the first only.
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n....");
+        let not_png = base64::engine::general_purpose::STANDARD.encode(b"<svg onload=x>");
+        let image = |mime_type: &str, data: &str| Content::Image {
+            mime_type: mime_type.into(),
+            data: data.into(),
+        };
+        let pictured = Called {
+            failed: false,
+            content: vec![
+                image("image/png", &not_png),
+                image("image/gif", &png),
+                image("image/png", &png),
+                image("image/png", "not base64!"),
+            ],
+        };
+        let pictured = super::outcome(&github(), pictured);
+        assert_eq!(
+            pictured.text,
+            "[an image (image/png), not passed on]\n[an image (image/png), not passed on]\n\
+             [an image (image/png), not passed on]"
+        );
+        let shown = pictured.image.expect("an image");
+        assert_eq!((shown.mime_type.as_str(), shown.data), ("image/png", png));
+    }
+}

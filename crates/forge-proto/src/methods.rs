@@ -800,11 +800,13 @@ impl PermissionAsk {
         matches!(self.keep, Keep::Rules(_))
     }
 
-    /// Whether it asks for a board action, which a bot does as itself.
-    pub fn target_is_board(&self) -> bool {
+    /// Whether it works on this Mac as whoever the run works as: you, in
+    /// an interactive run (spec §8.6). A bot writes on the board as itself,
+    /// and an MCP server's tool acts as the server does.
+    pub fn works_as_the_run(&self) -> bool {
         matches!(
             self.target,
-            AskTarget::Card { .. } | AskTarget::Comment { .. }
+            AskTarget::Command { .. } | AskTarget::File { .. }
         )
     }
 }
@@ -836,6 +838,13 @@ pub enum AskTarget {
     /// A comment the bot would write on card `card`, as the bot: the start
     /// of a long one, saying how long it is.
     Comment { card: u64, text: String },
+    /// A call of an MCP server's tool, with its arguments as JSON (the
+    /// start of long ones).
+    Tool {
+        server: String,
+        tool: String,
+        arguments: String,
+    },
 }
 
 /// What an answer that keeps a rule would keep.

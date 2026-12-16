@@ -13,7 +13,7 @@ use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The fake's tools file: each tool's name and description.
-fn tools(f: &Path, listed: &[(&str, &str)]) {
+pub fn tools(f: &Path, listed: &[(&str, &str)]) {
     let tools: Vec<_> = listed
         .iter()
         .map(|(name, says)| {
@@ -29,7 +29,7 @@ fn tools(f: &Path, listed: &[(&str, &str)]) {
 }
 
 /// `github`, the fake, with `extra` words on its command line.
-fn servers_toml(f: &Path, extra: &str) {
+pub fn servers_toml(f: &Path, extra: &str) {
     let fake = env!("CARGO_BIN_EXE_forge-fake-mcp");
     let config = f.join("github.json");
     forge_testkit::write(
@@ -43,7 +43,7 @@ fn servers_toml(f: &Path, extra: &str) {
 }
 
 /// Each tool `mcp.tools` lists, and whether bots may be offered it.
-async fn offered(client: &Client) -> Vec<(String, bool)> {
+pub async fn offered(client: &Client) -> Vec<(String, bool)> {
     let tools: Vec<McpToolInfo> = client
         .call(
             method::MCP_TOOLS,
@@ -65,8 +65,8 @@ fn names(listed: &[(String, bool)], offered: bool) -> Vec<&str> {
         .collect()
 }
 
-/// The open asks about MCP tools.
-async fn open_asks(client: &Client) -> Vec<ApprovalInfo> {
+/// The open asks of `kind`.
+pub async fn open_asks(client: &Client, kind: ApprovalKind) -> Vec<ApprovalInfo> {
     let open: Vec<ApprovalInfo> = client
         .call(
             method::APPROVAL_LIST,
@@ -78,14 +78,12 @@ async fn open_asks(client: &Client) -> Vec<ApprovalInfo> {
         )
         .await
         .expect("approval.list");
-    open.into_iter()
-        .filter(|a| a.ask.kind() == ApprovalKind::McpTools)
-        .collect()
+    open.into_iter().filter(|a| a.ask.kind() == kind).collect()
 }
 
 /// The next ask about MCP tools after ask `after`: a watcher started
 /// after a restart is told of the earlier ones too.
-async fn next_tools_ask(
+pub async fn next_tools_ask(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     after: u64,
@@ -142,7 +140,11 @@ async fn a_servers_tools_are_offered_only_once_you_ok_them_as_they_are() {
     assert_eq!(ask.tools[0].description, "Reads an issue.");
     assert_eq!(ask.tools[0].arguments, ["id"]);
     offered(&client).await;
-    assert_eq!(open_asks(&client).await.len(), 1, "asked once");
+    assert_eq!(
+        open_asks(&client, ApprovalKind::McpTools).await.len(),
+        1,
+        "asked once"
+    );
 
     resolve(&client, id, GrantScope::Once, None)
         .await
@@ -175,7 +177,10 @@ async fn a_servers_tools_are_offered_only_once_you_ok_them_as_they_are() {
         .await
         .expect("turned down");
     assert_eq!(names(&offered(&client).await, true), ["list_issues"]);
-    assert!(open_asks(&client).await.is_empty(), "not asked again");
+    assert!(
+        open_asks(&client, ApprovalKind::McpTools).await.is_empty(),
+        "not asked again"
+    );
 
     // An entry that points somewhere else is a server you haven't OK'd:
     // nothing it has is offered until you do.

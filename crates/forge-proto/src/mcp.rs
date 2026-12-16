@@ -100,7 +100,9 @@ pub struct McpTestReport {
 /// An MCP server's tools that bots aren't offered until you OK them.
 ///
 /// Every tool of a server you haven't OK'd as `mcp/servers.toml` now has
-/// it, else the ones new or changed since (spec §11).
+/// it, else the ones new or changed since (spec §11). Without tools, a
+/// server you haven't OK'd that Forge hasn't started: its tools are asked
+/// about once you OK it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpToolsAsk {
     pub server: String,
@@ -109,6 +111,13 @@ pub struct McpToolsAsk {
     /// Whether you OK'd the server as its entry now is.
     pub known: bool,
     pub tools: Vec<McpToolAsked>,
+}
+
+impl McpToolsAsk {
+    /// Whether it asks about the server alone, before it's started.
+    pub fn server_only(&self) -> bool {
+        !self.known && self.tools.is_empty()
+    }
 }
 
 /// A tool asked about, as the model would be shown it.

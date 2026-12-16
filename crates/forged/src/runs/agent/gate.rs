@@ -98,6 +98,8 @@ pub(super) enum Ready {
     /// A board call, checked against the run's board; it's checked there
     /// again as it's written.
     Board(BoardCall),
+    /// A call of an MCP server's tool, of the version offered.
+    Mcp(tools::mcp::McpCall),
 }
 
 impl Agent {
@@ -105,25 +107,28 @@ impl Agent {
     /// tools need no permission, a question is settled by itself, and the
     /// rest are decided by the rules or your answer.
     pub(super) async fn gated(&mut self, key: &str, call: &ToolCall) -> Result<Gate, StoreError> {
-        Ok(match Call::parse(&call.name, &call.arguments) {
-            // A run that answers a question only reads (spec §5.5).
-            Ok(parsed)
-                if self.run.mode == RunMode::Question
-                    && !tools::questions::answer_only(parsed.tool()) =>
-            {
-                Gate::now(Settle::Refuse {
-                    text: tools::questions::ANSWER_ONLY.into(),
+        let offered = self.offered().await?;
+        Ok(
+            match Call::parse_offered(&call.name, &call.arguments, &offered) {
+                // A run that answers a question only reads (spec §5.5).
+                Ok(parsed)
+                    if self.run.mode == RunMode::Question
+                        && !parsed.tool().is_some_and(tools::questions::answer_only) =>
+                {
+                    Gate::now(Settle::Refuse {
+                        text: tools::questions::ANSWER_ONLY.into(),
+                        decision: None,
+                    })
+                }
+                Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
+                Ok(Call::Ask(args)) => self.question(key, &args).await?,
+                Ok(parsed) => self.gate(key, call, parsed).await?,
+                Err(why) => Gate::now(Settle::Refuse {
+                    text: why,
                     decision: None,
-                })
-            }
-            Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
-            Ok(Call::Ask(args)) => self.question(key, &args).await?,
-            Ok(parsed) => self.gate(key, call, parsed).await?,
-            Err(why) => Gate::now(Settle::Refuse {
-                text: why,
-                decision: None,
-            }),
-        })
+                }),
+            },
+        )
     }
 
     /// Decide a checked call: by the rules in force, or by your answer to
@@ -261,6 +266,7 @@ impl Agent {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
             (Call::Own(_) | Call::Ask(_), _) => return Ok(Err(NOT_DECIDED.into())),
@@ -315,10 +321,10 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
-            Call::File(_) | Call::Own(_) | Call::Ask(_) => None,
+            Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::Mcp(_) => None,
         };
         let mut ask = PermissionAsk {
-            tool: call.tool().name().to_string(),
+            tool: call.name(),
             target,
             reason: reason.map(|r| shorten(r.trim(), MAX_REASON)),
             keep,
@@ -417,6 +423,7 @@ impl Agent {
                 board::ask_target(b, self.run.project.as_deref(), secrets),
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
+            Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
         }
     }
 }

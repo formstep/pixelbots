@@ -225,4 +225,19 @@ mod tests {
             "{refused}"
         );
     }
+
+    #[test]
+    fn a_grant_for_an_mcp_tool_is_kept_for_that_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Local::open(dir.path()).unwrap();
+        let dev = slug("developer");
+        let create = Grant::Mcp {
+            server: "github".into(),
+            tool: "create_issue".into(),
+            mode: forge_core::permissions::Mode::Always,
+        };
+        local.grant(&dev, create.clone()).unwrap();
+        let again = Local::open(dir.path()).unwrap();
+        assert_eq!(again.grants(&dev), [create]);
+    }
 }

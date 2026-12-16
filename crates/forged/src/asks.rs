@@ -20,6 +20,8 @@ pub enum Asking<'a> {
     },
     /// A file or board action.
     Action(Action),
+    /// A tool of an MCP server.
+    Tool { server: &'a str, tool: &'a str },
 }
 
 /// Why a tainted run's ask can't be answered with a rule (spec §16.1).
@@ -42,6 +44,12 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             return Keep::OnlyOnce(format!("a factory policy asks each time for {action}"));
         }
         Asking::Action(action) => return Keep::Rules(vec![action.to_string()]),
+        Asking::Tool { server, tool } if rules.capped_tool(server, tool) => {
+            return Keep::OnlyOnce(format!(
+                "a factory policy asks each time for {server}.{tool}"
+            ));
+        }
+        Asking::Tool { server, tool } => return Keep::Rules(vec![format!("{server}.{tool}")]),
         Asking::Command { line, asking } => (line, asking),
     };
     // A redirect is a file action: the file rules decide it each time.
@@ -112,6 +120,17 @@ pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
             "{bot} asks to create the card \"{title}\" on {}",
             board_name(project.as_deref())
         ),
+        AskTarget::Tool {
+            server,
+            tool,
+            arguments,
+        } => {
+            let mut said: String = arguments.chars().take(MAX_COMMENT_IN_LINE).collect();
+            if said.len() < arguments.len() {
+                said.push('…');
+            }
+            format!("{bot} asks to call `{tool}` of the MCP server `{server}` with {said}")
+        }
         AskTarget::Comment { card, text } => {
             let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut said: String = line.chars().take(MAX_COMMENT_IN_LINE).collect();
@@ -146,6 +165,7 @@ pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> Stri
         (None, AskTarget::File { op, path }) => format!("{op} `{path}`"),
         (None, AskTarget::Card { title, .. }) => format!("the card \"{title}\""),
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
+        (None, AskTarget::Tool { server, tool, .. }) => format!("`{server}.{tool}`"),
     };
     let rules = resolution
         .rules

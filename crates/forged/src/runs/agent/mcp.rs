@@ -1,0 +1,187 @@
+//! A run's calls of MCP servers' tools (spec §11): offered only as you
+//! OK'd them, decided by the bot's rule for the tool, asked about each time
+//! once the run has read untrusted content (spec §16.1), and refused if the
+//! server now lists another version than the one offered.
+
+use super::{Agent, Decided, Ready};
+use crate::asks::{self, Asking};
+use crate::mcp::ServerError;
+use crate::tools::command::Check;
+use crate::tools::mcp::{McpCall, Offered};
+use crate::tools::{self, Outcome};
+use forge_core::approval::{AskTarget, Keep};
+use forge_core::config::McpServer;
+use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
+use forge_core::redact::Redactor;
+use forge_store::StoreError;
+use std::time::Duration;
+
+impl Agent {
+    /// The tools of the factory's MCP servers the run may call by name:
+    /// the versions you OK'd, of each server as its entry is now.
+    pub(super) async fn offered(&self) -> Result<Vec<Offered>, StoreError> {
+        let servers: Vec<McpServer> = self.loaded.factory.mcp.values().cloned().collect();
+        if servers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let stored = self
+            .host
+            .store
+            .read(move |c| {
+                servers
+                    .into_iter()
+                    .map(|s| Ok((crate::mcp::trust::offered(c, &s)?, s.id)))
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .await?;
+        Ok(stored
+            .into_iter()
+            .flat_map(|(tools, server)| {
+                tools
+                    .into_iter()
+                    .filter_map(move |t| Offered::new(&server, &t.name, &t.hash, &t.json))
+            })
+            .collect())
+    }
+
+    /// Ask you about the servers you haven't OK'd as they are now: a run
+    /// is offered their tools once you OK them and then their tools.
+    pub(super) async fn ask_new_servers(&self) -> Result<(), StoreError> {
+        let servers: Vec<McpServer> = self.loaded.factory.mcp.values().cloned().collect();
+        crate::mcp::trust::ask_new(&self.daemon, &self.host, &servers).await
+    }
+
+    /// Decide a call of an MCP server's tool: a `never` refuses it first;
+    /// then the server must list the version offered, or it's refused
+    /// before any ask (the inner error, for the model) and the new one is
+    /// asked about; then the rule allows it or asks, and a run that read
+    /// untrusted content asks each time.
+    pub(super) async fn decide_mcp(
+        &self,
+        call: &McpCall,
+        rules: &RuleSet,
+    ) -> Result<Result<Decided, String>, StoreError> {
+        let target = call.target();
+        let decision = rules.decide_tool(call.server.as_str(), &call.tool);
+        let check = match decision.verdict {
+            Verdict::Deny => Check::Deny(format!(
+                "This bot may never call `{target}` (set in {}).",
+                decision.source.map_or("its rules", RuleSource::place)
+            )),
+            verdict => {
+                if let Err(why) = self.as_offered(call).await {
+                    return Ok(Err(why));
+                }
+                if verdict == Verdict::Allow && !self.tainted().await? {
+                    Check::Allow
+                } else {
+                    Check::Ask(vec![target.clone()])
+                }
+            }
+        };
+        Ok(Ok(Decided {
+            check,
+            capability: Capability::Mcp,
+            target,
+            rule: None,
+            source: decision.source,
+            ready: Ready::Mcp(call.clone()),
+        }))
+    }
+
+    /// Whether the server lists the tool as it was offered. Listing it
+    /// asks you about a version you haven't OK'd.
+    async fn as_offered(&self, call: &McpCall) -> Result<(), String> {
+        let server = self.server(call)?;
+        let listed = crate::mcp::tools(&self.daemon, &self.host, server, Some(&self.run.id))
+            .await
+            .map_err(|e| match e {
+                // What went wrong is the server's to say: not for the
+                // model of a run it hasn't tainted.
+                ServerError::Mcp(..) => {
+                    tracing::warn!(run = self.run.number, error = %e, "an MCP server wasn't listed");
+                    format!(
+                        "`{}` can't be called: the MCP server `{}` can't be reached now \
+                         (`forge mcp test {}` says why).",
+                        call.target(),
+                        call.server,
+                        call.server
+                    )
+                }
+                e => format!("`{}` can't be called: {e}.", call.target()),
+            })?;
+        match listed.iter().find(|t| t.name == call.tool) {
+            Some(tool) if tool.hash == call.hash => Ok(()),
+            Some(_) => Err(format!(
+                "Not called: the MCP server `{}` now describes `{}` differently from the \
+                 version offered to you, and you may call it only once that version is OK'd.",
+                call.server, call.tool
+            )),
+            None => Err(format!(
+                "Not called: the MCP server `{}` doesn't list `{}` any more.",
+                call.server, call.tool
+            )),
+        }
+    }
+
+    fn server(&self, call: &McpCall) -> Result<&McpServer, String> {
+        self.loaded.factory.mcp.get(&call.server).ok_or_else(|| {
+            format!(
+                "Not called: `{}` isn't in mcp/servers.toml any more.",
+                call.server
+            )
+        })
+    }
+
+    /// Call the tool, on the run's own instance of a server that keeps
+    /// state, for at most the run's tool time; stopping the run drops the
+    /// call. Whatever the server says, a failure too, taints the run.
+    pub(super) async fn call_mcp(&self, call: McpCall) -> Outcome {
+        let target = call.target();
+        let server = match self.server(&call) {
+            Ok(server) => server,
+            Err(why) => return Outcome::refused(why),
+        };
+        let transport = match crate::mcp::transport(&self.daemon, &self.host, server).await {
+            Ok(transport) => transport,
+            Err(e) => return Outcome::refused(format!("`{target}` can't be called: {e}.")),
+        };
+        let instance = crate::mcp::instance(&self.host, server, Some(&self.run.id));
+        let limit = Duration::from_millis(self.budget.limits.tool_timeout_ms);
+        let called = tokio::select! {
+            called = self.daemon.mcp.call(&instance, &transport, &call.tool, call.arguments, limit) => called,
+            () = self.control.token.cancelled() => {
+                return Outcome::refused("The run was stopped; the call was dropped.");
+            }
+        };
+        match called {
+            Ok(called) => tools::mcp::outcome(&call.server, called),
+            Err(e) => {
+                let mut outcome = Outcome::refused(format!("`{target}` failed: {e}"));
+                outcome.taints = vec![format!("an error from the MCP server {}", call.server)];
+                outcome
+            }
+        }
+    }
+}
+
+/// What an ask about a call of an MCP server's tool shows, and what an
+/// `always` answer would keep: a rule for the tool.
+pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (AskTarget, Keep) {
+    let arguments = secrets.redact(&call.arguments_json()).into_owned();
+    (
+        AskTarget::Tool {
+            server: call.server.to_string(),
+            tool: call.tool.clone(),
+            arguments: asks::shown_comment(&arguments),
+        },
+        asks::keepable(
+            Asking::Tool {
+                server: call.server.as_str(),
+                tool: &call.tool,
+            },
+            rules,
+            secrets,
+        ),
+    )
+}

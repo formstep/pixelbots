@@ -16,7 +16,7 @@ use forge_core::approval::{
 };
 use forge_core::board::BoardAction;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{Action, Grant, Mode};
+use forge_core::permissions::{Action, Grant, Mode, RuleSet};
 use forge_core::redact::Redactor;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
@@ -158,9 +158,10 @@ async fn store(
 
 /// What an answer is to: the file or board action asked about, or the
 /// command as asked or as you edited it.
-enum Answering {
+enum Answering<'a> {
     Action(Action),
     Command(CommandLine),
+    Tool { server: &'a str, tool: &'a str },
 }
 
 /// Check an answer against what was asked and the rules in force now.
@@ -178,7 +179,13 @@ async fn check_answer(
         .map(str::trim)
         .filter(|c| !c.is_empty());
     let answering = match (&ask.target, edited) {
-        (AskTarget::File { .. } | AskTarget::Card { .. } | AskTarget::Comment { .. }, Some(_)) => {
+        (
+            AskTarget::File { .. }
+            | AskTarget::Card { .. }
+            | AskTarget::Comment { .. }
+            | AskTarget::Tool { .. },
+            Some(_),
+        ) => {
             return Err(Failure::new(
                 code::INVALID_PARAMS,
                 "only a command can be edited",
@@ -187,6 +194,7 @@ async fn check_answer(
         (AskTarget::File { op, .. }, None) => Answering::Action(Action::File(*op)),
         (AskTarget::Card { .. }, None) => Answering::Action(Action::Board(BoardAction::CreateCard)),
         (AskTarget::Comment { .. }, None) => Answering::Action(Action::Board(BoardAction::Comment)),
+        (AskTarget::Tool { server, tool, .. }, None) => Answering::Tool { server, tool },
         (AskTarget::Command { .. }, Some(edited)) => {
             Answering::Command(parse(edited).map_err(|e| {
                 Failure::new(
@@ -227,25 +235,7 @@ async fn check_answer(
     // say, or nothing left to ask leaves only once or deny.
     let loaded = crate::rpc::loaded(host)?;
     let in_force = permits::for_run(host, &loaded.factory, run).await?;
-    let keep = match &answering {
-        Answering::Action(action) => asks::keepable(Asking::Action(*action), &in_force, secrets),
-        Answering::Command(line) => {
-            let asking = match command::check(line, &in_force) {
-                (Check::Deny(_), decision) => {
-                    let why = format!("{}; it can't be allowed.", command::refusal(&decision));
-                    return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
-                }
-                (Check::Ask(asking), _) => asking,
-                (Check::Allow, _) => Vec::new(),
-            };
-            let asking = Asking::Command {
-                line,
-                asking: &asking,
-            };
-            asks::keepable(asking, &in_force, secrets)
-        }
-    };
-    let rules = match keep {
+    let rules = match keepable(&answering, &in_force, secrets)? {
         _ if !answer.keeps() => Vec::new(),
         Keep::Rules(rules) => rules,
         Keep::OnlyOnce(why) => {
@@ -262,6 +252,42 @@ async fn check_answer(
         answer,
         command: edited.map(String::from),
         rules,
+    })
+}
+
+/// What an `always` answer would keep under the rules in force now; a
+/// `never` that now covers what was asked refuses any answer but deny.
+fn keepable(
+    answering: &Answering<'_>,
+    in_force: &RuleSet,
+    secrets: &Redactor,
+) -> Result<Keep, Failure> {
+    Ok(match answering {
+        Answering::Action(action) => asks::keepable(Asking::Action(*action), in_force, secrets),
+        Answering::Tool { server, tool } => {
+            if in_force.never_tool(server, tool) {
+                return Err(Failure::new(
+                    code::CONFLICT,
+                    format!("a rule now says never for {server}.{tool}; it can't be allowed"),
+                ));
+            }
+            asks::keepable(Asking::Tool { server, tool }, in_force, secrets)
+        }
+        Answering::Command(line) => {
+            let asking = match command::check(line, in_force) {
+                (Check::Deny(_), decision) => {
+                    let why = format!("{}; it can't be allowed.", command::refusal(&decision));
+                    return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
+                }
+                (Check::Ask(asking), _) => asking,
+                (Check::Allow, _) => Vec::new(),
+            };
+            let asking = Asking::Command {
+                line,
+                asking: &asking,
+            };
+            asks::keepable(asking, in_force, secrets)
+        }
     })
 }
 
@@ -318,5 +344,10 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
                 mode: Mode::Always,
             })
             .collect(),
+        AskTarget::Tool { server, tool, .. } => vec![Grant::Mcp {
+            server: server.clone(),
+            tool: tool.clone(),
+            mode: Mode::Always,
+        }],
     }
 }

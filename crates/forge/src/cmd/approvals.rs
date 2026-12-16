@@ -214,6 +214,9 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
                 let text = clean(text).replace('\n', "\n           ");
                 out.push(format!("  comment: {text}"));
             }
+            AskTarget::Tool { arguments, .. } => {
+                out.push(format!("  with:    {}", clean(arguments)));
+            }
             AskTarget::File { .. } => {}
         }
         if let Keep::Rules(rules) = &p.keep {

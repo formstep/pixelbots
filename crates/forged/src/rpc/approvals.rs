@@ -290,6 +290,15 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             card: wire(*card),
             text: clear(text),
         },
+        AskTarget::Tool {
+            server,
+            tool,
+            arguments,
+        } => forge_proto::AskTarget::Tool {
+            server: server.clone(),
+            tool: clear(tool),
+            arguments: clear(arguments),
+        },
     };
     let keep = match &p.keep {
         Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| clear(r)).collect()),

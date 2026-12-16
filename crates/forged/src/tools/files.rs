@@ -23,7 +23,7 @@ const SHOWN_TAIL: usize = 16 * 1024;
 const MAX_READ: u64 = 8 * 1024 * 1024;
 /// The largest image shown to the model, in bytes: its base64 stays under
 /// the 5 MB an image may be.
-const MAX_IMAGE: usize = 3_750_000;
+pub(crate) const MAX_IMAGE: usize = 3_750_000;
 /// The most entries `list_files` returns.
 const MAX_ENTRIES: usize = 1000;
 
@@ -96,7 +96,7 @@ pub fn read(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
 }
 
 /// A PNG or a JPEG, told by its first bytes, never by its name.
-fn image_kind(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn image_kind(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {

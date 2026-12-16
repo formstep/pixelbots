@@ -116,6 +116,8 @@ impl Ask {
 ///
 /// Every tool of a server you haven't OK'd as `mcp/servers.toml` now has
 /// it, else the tools that are new or changed since you did (spec §11).
+/// Without tools, a server you haven't OK'd that Forge hasn't started:
+/// its tools are listed, and asked about, once you OK it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpToolsAsk {
@@ -128,6 +130,13 @@ pub struct McpToolsAsk {
     /// it has is asked about.
     pub known: bool,
     pub tools: Vec<McpToolAsked>,
+}
+
+impl McpToolsAsk {
+    /// Whether it asks about the server alone, before it's started.
+    pub fn server_only(&self) -> bool {
+        !self.known && self.tools.is_empty()
+    }
 }
 
 /// One tool asked about, as the model would be shown it.
@@ -268,6 +277,13 @@ pub enum AskTarget {
     },
     /// A comment the bot would write on card `card`, as the ask shows it.
     Comment { card: i64, text: String },
+    /// A call of an MCP server's tool, with its arguments as JSON, as the
+    /// ask shows them.
+    Tool {
+        server: String,
+        tool: String,
+        arguments: String,
+    },
 }
 
 impl AskTarget {
@@ -276,7 +292,7 @@ impl AskTarget {
         match self {
             Self::Card { .. } => Some(BoardAction::CreateCard),
             Self::Comment { .. } => Some(BoardAction::Comment),
-            Self::Command { .. } | Self::File { .. } => None,
+            Self::Command { .. } | Self::File { .. } | Self::Tool { .. } => None,
         }
     }
 }
@@ -302,8 +318,8 @@ impl Keep {
 }
 
 /// A permission ask as stored, one flat JSON object; it reads back only
-/// as a command, a file action, a card or a comment, with rules or a
-/// reason there are none.
+/// as a command, a file action, a card, a comment or a tool call, with
+/// rules or a reason there are none.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredPermissionAsk {
@@ -331,6 +347,12 @@ struct StoredPermissionAsk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mcp_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arguments: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rules: Vec<String>,
@@ -344,9 +366,26 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
     fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
         let board = (s.board, s.project, s.title, s.card, s.text);
         let no_board = matches!(board, (None, None, None, None, None));
+        let tool = (s.server, s.mcp_tool, s.arguments);
+        let no_tool = matches!(tool, (None, None, None));
         // Only a command names commands, a folder to run in, or secrets.
         let only_its_own = s.asking.is_empty() && s.cwd.is_empty() && s.given.is_empty();
         let target = match (s.command, s.file_op, s.path, board) {
+            (None, None, None, _) if no_board && only_its_own => match tool {
+                (Some(server), Some(tool), Some(arguments)) => AskTarget::Tool {
+                    server,
+                    tool,
+                    arguments,
+                },
+                _ => return Err("a tool call's ask names its server, tool and arguments".into()),
+            },
+            _ if !no_tool => {
+                return Err(
+                    "a permission ask is one command, file action, card, comment \
+                            or tool call"
+                        .into(),
+                );
+            }
             (Some(line), None, None, _) if no_board => AskTarget::Command {
                 line,
                 asking: s.asking,
@@ -409,6 +448,9 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             title: None,
             card: None,
             text: None,
+            server: None,
+            mcp_tool: None,
+            arguments: None,
             reason: a.reason,
             rules,
             only_once,
@@ -429,6 +471,14 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             }
             AskTarget::Comment { card, text } => {
                 (stored.card, stored.text) = (Some(card), Some(text));
+            }
+            AskTarget::Tool {
+                server,
+                tool,
+                arguments,
+            } => {
+                (stored.server, stored.mcp_tool, stored.arguments) =
+                    (Some(server), Some(tool), Some(arguments));
             }
         }
         stored
@@ -764,6 +814,46 @@ mod tests {
             json!({ "tool": "t", "command": "ls", "card": 3, "rules": ["x"] }),
             json!({ "tool": "t", "file_op": "delete", "path": "a", "text": "x",
                 "rules": ["x"] }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn a_tool_calls_ask_is_stored_flat_and_reads_back_only_whole() {
+        use serde_json::json;
+        let call = PermissionAsk {
+            tool: "github__get_issue".into(),
+            target: AskTarget::Tool {
+                server: "github".into(),
+                tool: "get_issue".into(),
+                arguments: r#"{"id":"7"}"#.into(),
+            },
+            reason: None,
+            keep: Keep::Rules(vec!["github.get_issue".into()]),
+        };
+        let stored = json!({ "tool": "github__get_issue", "server": "github",
+            "mcp_tool": "get_issue", "arguments": r#"{"id":"7"}"#,
+            "rules": ["github.get_issue"] });
+        assert_eq!(serde_json::to_value(&call).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            call
+        );
+        for bad in [
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "arguments": "{}", "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "command": "ls", "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "file_op": "delete", "path": "a", "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "board": "comment", "card": 3, "text": "x", "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "given": ["K"], "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "cwd": "/p", "rules": ["x"] }),
+            json!({ "tool": "t", "command": "ls", "server": "github", "rules": ["x"] }),
         ] {
             serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
         }

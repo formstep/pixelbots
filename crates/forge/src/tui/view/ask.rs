@@ -258,6 +258,17 @@ fn mcp_tools(card: &mut Card<'_>, ask: &Ask, m: &forge_proto::McpToolsAsk) {
             clean(&tool.arguments.join(", "))
         ));
     }
+    if m.server_only() {
+        text.push(
+            "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
+             only once you OK it, and then asks about its tools."
+                .into(),
+        );
+        let text: Vec<&str> = text.iter().map(String::as_str).collect();
+        let warn = "! Its command line or address is the factory's; OK it only if you know it.";
+        yes_no(card, &text, Some(warn), ask);
+        return;
+    }
     text.push(
         "Bots are offered only these versions; each call is still ruled by their \
          permissions."
@@ -389,12 +400,15 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
             format!("{bot} wants to comment on card #{card}, which it isn't allowed to yet"),
             format!("as {bot}"),
         ),
+        AskTarget::Tool { server, tool, .. } => (
+            format!("{bot} wants to call {tool} of the MCP server {server}"),
+            format!("on {server}, as you connected it"),
+        ),
     };
     // An interactive run's commands and files are worked as you, not in a
     // sandbox (spec §8.6); a bot writes on the board as itself.
     let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
-    let on_board = p.target_is_board();
-    if run.is_some_and(|r| r.mode == "interactive") && !on_board {
+    if run.is_some_and(|r| r.mode == "interactive") && p.works_as_the_run() {
         context.push_str(" · as you");
     }
     if app.edit_for(a.id).is_some() {
@@ -409,6 +423,7 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         AskTarget::File { op, path } => card.inset(&format!("{op} "), path),
         AskTarget::Card { title, .. } => card.inset("card ", title),
         AskTarget::Comment { text, .. } => card.inset("“", &format!("{text}”")),
+        AskTarget::Tool { arguments, .. } => card.inset("with ", arguments),
     }
     card.text(&[(&context, t.muted)]);
     card.gap();
@@ -510,7 +525,7 @@ mod tests {
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::run;
     use crate::tui::view::tests::{app, flat, screen};
-    use forge_proto::{Ask, AskTarget, RunStatus};
+    use forge_proto::{Ask, AskTarget, Keep, RunStatus};
 
     /// A board ask from qa's interactive run 1.
     fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
@@ -751,5 +766,43 @@ mod tests {
             );
             assert!(flat.contains("3 always allow board.create_card for qa"));
         }
+    }
+
+    #[test]
+    fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
+        let mut asked = board_ask(AskTarget::Tool {
+            server: "github".into(),
+            tool: "create_issue".into(),
+            arguments: "{\"title\":\"Flaky \u{1b}[2Jtest\"}".into(),
+        });
+        if let Ask::Permission(p) = &mut asked.ask {
+            p.tool = "github__create_issue".into();
+            p.reason = None;
+            p.keep = Keep::Rules(vec!["github.create_issue".into()]);
+        }
+        let mut app = app();
+        let mut interactive = run(1, "all", RunStatus::Waiting);
+        interactive.mode = "interactive".into();
+        app.update(Msg::Runs(vec![interactive]));
+        show(&mut app, vec![asked]);
+        let text = screen(&app, 100, 30);
+        let flat = flat(&text);
+        for said in [
+            "qa wants to call create_issue of the MCP server github",
+            r#"with {"title":"Flaky test"}"#,
+            "on github, as you connected it",
+            "3 always allow github.create_issue for qa",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
+        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
+        assert!(
+            !flat.contains("· as you"),
+            "the server acts, not the run:\n{text}"
+        );
+        assert!(
+            !flat.contains("e edit"),
+            "only a command is edited:\n{text}"
+        );
     }
 }

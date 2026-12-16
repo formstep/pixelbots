@@ -137,7 +137,8 @@ async fn m1_bots_change_code_safely() {
                 forge_proto::AskTarget::Command { asking, .. } => Some(asking),
                 forge_proto::AskTarget::File { .. }
                 | forge_proto::AskTarget::Card { .. }
-                | forge_proto::AskTarget::Comment { .. } => None,
+                | forge_proto::AskTarget::Comment { .. }
+                | forge_proto::AskTarget::Tool { .. } => None,
             },
             _ => None,
         })

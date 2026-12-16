@@ -16,6 +16,7 @@ pub fn what(a: &ApprovalInfo) -> String {
             AskTarget::File { op, path } => format!("{op} `{path}`"),
             AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
+            AskTarget::Tool { server, tool, .. } => format!("call {tool} of MCP server {server}"),
         },
         Ask::Budget(b) => format!("reached {}", b.reached),
         Ask::Trust(t) => trust_words(t).0,
@@ -157,7 +158,12 @@ fn first_line(text: &str) -> &str {
 pub fn mcp_tools_words(ask: &McpToolsAsk) -> String {
     let names: Vec<&str> = ask.tools.iter().map(|t| t.name.as_str()).collect();
     let tools = if names.len() == 1 { "tool" } else { "tools" };
-    if ask.known {
+    if ask.server_only() {
+        format!(
+            "MCP server {} ({}) to OK before Forge starts it",
+            ask.server, ask.reach
+        )
+    } else if ask.known {
         format!(
             "MCP server {} has new or changed {tools}: {}",
             ask.server,

@@ -42,6 +42,8 @@ mod held;
 mod log;
 #[path = "scenarios/mcp.rs"]
 mod mcp;
+#[path = "scenarios/mcp_calls.rs"]
+mod mcp_calls;
 #[path = "scenarios/mcp_connect.rs"]
 mod mcp_connect;
 #[path = "scenarios/mcp_trust.rs"]

@@ -16,6 +16,7 @@ use forge_store::approvals::{self, NewApproval};
 use forge_store::mcp::{self as stored, StoredTool};
 use forge_store::{Connection, StoreError, Tx, channels};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 /// Where asks about tools are posted.
 const CHANNEL: &str = "all";
@@ -28,6 +29,69 @@ pub fn entry(server: &McpServer) -> String {
 /// The tools of `server` bots may be offered: the versions you OK'd.
 pub fn offered(conn: &Connection, server: &McpServer) -> Result<Vec<StoredTool>, StoreError> {
     stored::offered(conn, server.id.as_str(), &entry(server))
+}
+
+/// Ask you about each of `servers` you haven't OK'd as its entry is now,
+/// by its entry alone: a server isn't started for bots before you OK it
+/// (spec §11), and nothing else would tell you of one that's new. An ask
+/// about it that's open, or that you turned down, isn't asked again.
+pub async fn ask_new(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    servers: &[McpServer],
+) -> Result<(), StoreError> {
+    let asks: Vec<McpToolsAsk> = servers
+        .iter()
+        .map(|s| McpToolsAsk {
+            server: s.id.to_string(),
+            reach: super::reach(s),
+            entry: entry(s),
+            known: false,
+            tools: Vec::new(),
+        })
+        .collect();
+    let new = |c: &Connection, ask: &McpToolsAsk| {
+        Ok::<_, StoreError>(stored::trusted_server(c, &ask.server)?.as_ref() != Some(&ask.entry))
+    };
+    let checking = asks.clone();
+    let any = host
+        .store
+        .read(move |c| {
+            for ask in &checking {
+                if new(c, ask)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .await?;
+    if !any {
+        return Ok(());
+    }
+    let notice_ids: Vec<String> = asks
+        .iter()
+        .map(|_| daemon.ids.new_uuid().to_string())
+        .collect();
+    host.write(daemon.now_ms(), move |tx| {
+        for (ask, notice_id) in asks.iter().zip(&notice_ids) {
+            if new(tx.conn(), ask)? {
+                raise(tx, ask, notice_id)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// After you OK a server by its entry alone, list its tools, so you're
+/// asked about them.
+pub fn list_okd(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, server: McpServer) {
+    let (daemon, host) = (Arc::clone(daemon), Arc::clone(host));
+    tokio::spawn(async move {
+        if let Err(e) = super::tools(&daemon, &host, &server, None).await {
+            tracing::warn!(server = %server.id, error = %e, "an OK'd server's tools weren't listed");
+        }
+    });
 }
 
 /// Ask you about `server`'s tools as just listed, unless you OK'd every
@@ -93,9 +157,20 @@ fn set(ask: &McpToolsAsk) -> (&str, BTreeSet<(&str, &str)>) {
     (ask.entry.as_str(), tools.collect())
 }
 
-/// Ask about `ask`'s tools, closing open asks about other sets of the
-/// server's; with nothing to ask, close them all.
+/// Whether `earlier` asked what `ask` would: the same versions, or, for
+/// an ask about the server alone, anything about the same entry.
+fn same(earlier: &McpToolsAsk, ask: &McpToolsAsk) -> bool {
+    if ask.server_only() {
+        earlier.entry == ask.entry
+    } else {
+        set(earlier) == set(ask)
+    }
+}
+
+/// Ask `ask`, closing open asks about the server's other versions; with
+/// nothing to ask (no tool of a server you OK'd), close them all.
 fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), StoreError> {
+    let nothing = ask.known && ask.tools.is_empty();
     let mut asked_already = false;
     for status in [ApprovalStatus::Pending, ApprovalStatus::Rejected] {
         for earlier in approvals::of_kind(tx.conn(), ApprovalKind::McpTools, status)? {
@@ -105,14 +180,14 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
             if about.server != ask.server {
                 continue;
             }
-            if !ask.tools.is_empty() && set(about) == set(ask) {
+            if !nothing && same(about, ask) {
                 asked_already = true;
             } else if status == ApprovalStatus::Pending {
                 approvals::close(tx, earlier.id, Closed::Superseded, "forge")?;
             }
         }
     }
-    if asked_already || ask.tools.is_empty() {
+    if asked_already || nothing {
         return Ok(());
     }
     channels::ensure(tx, CHANNEL, "factory")?;
@@ -128,7 +203,13 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     )?;
     let (server, count) = (&ask.server, ask.tools.len());
     let tools = if count == 1 { "tool" } else { "tools" };
-    let what = if ask.known {
+    let what = if ask.server_only() {
+        format!(
+            "The MCP server `{server}` (`{}`) is new, or its entry in mcp/servers.toml changed; \
+             Forge doesn't start it for bots until you OK it, and then asks about its tools",
+            ask.reach
+        )
+    } else if ask.known {
         format!(
             "The MCP server `{server}` has {count} new or changed {tools}; bots aren't offered \
              them until you OK them"

@@ -24,7 +24,7 @@ pub(super) async fn answer(
 ) -> Result<ApprovalInfo, Failure> {
     // Only for the server you were shown: an entry that changed since may
     // be another server.
-    if yes == YesNo::Yes {
+    let server = if yes == YesNo::Yes {
         let loaded = host
             .loaded()
             .map_err(|why| Failure::new(code::CONFLICT, why))?;
@@ -32,8 +32,9 @@ pub(super) async fn answer(
             .factory
             .mcp
             .values()
-            .find(|s| s.id.as_str() == ask.server);
-        if now.is_none_or(|s| trust::entry(s) != ask.entry) {
+            .find(|s| s.id.as_str() == ask.server)
+            .filter(|s| trust::entry(s) == ask.entry);
+        let Some(now) = now else {
             return Err(Failure::new(
                 code::CONFLICT,
                 format!(
@@ -42,8 +43,13 @@ pub(super) async fn answer(
                     ask.server
                 ),
             ));
-        }
-    }
+        };
+        Some(now.clone())
+    } else {
+        None
+    };
+    // OK'd by its entry alone: its tools are listed then, to be asked about.
+    let listing = server.filter(|_| ask.server_only());
     let resolution = Resolution::yes_no(yes);
     let text = answered(ask, yes);
     let notice_id = daemon.ids.new_uuid().to_string();
@@ -65,6 +71,9 @@ pub(super) async fn answer(
             Ok::<_, StoreError>(answered)
         })
         .await?;
+    if let Some(server) = listing {
+        trust::list_okd(daemon, host, server);
+    }
     let secrets = redactor_for(daemon, None).await;
     Ok(info(&answered, None, &secrets))
 }
@@ -74,6 +83,13 @@ fn answered(ask: &McpToolsAsk, yes: YesNo) -> String {
     let (server, count) = (&ask.server, ask.tools.len());
     let tools = if count == 1 { "tool" } else { "tools" };
     match yes {
+        YesNo::Yes if ask.server_only() => {
+            format!("You OK'd `{server}`; Forge lists its tools now and asks you about them.")
+        }
+        YesNo::No if ask.server_only() => format!(
+            "You turned down `{server}`; Forge doesn't start it for bots, and doesn't ask \
+             again until its entry changes."
+        ),
         YesNo::Yes => format!("You OK'd {count} {tools} of `{server}`; bots may be offered them."),
         YesNo::No => format!(
             "You turned down {count} {tools} of `{server}`; bots aren't offered them, and they \
