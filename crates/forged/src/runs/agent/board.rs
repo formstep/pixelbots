@@ -11,7 +11,7 @@ use forge_core::Slug;
 use forge_core::approval::AskTarget;
 use forge_core::board::BoardAction;
 use forge_core::chat::Asked;
-use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::StoreError;
 
@@ -26,7 +26,7 @@ impl Agent {
         rules: &RuleSet,
     ) -> Result<Result<Decided, String>, StoreError> {
         let action = call.action();
-        let decision = rules.decide_board(action);
+        let decision = rules.decide(Action::Board(action));
         let check = match decision.verdict {
             Verdict::Deny => Check::Deny(format!(
                 "This bot may never {} (set in {}).",

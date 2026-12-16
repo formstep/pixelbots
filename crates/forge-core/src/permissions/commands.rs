@@ -159,7 +159,7 @@ impl RuleSet {
                     | RedirectKind::ErrAppend => FileOp::Write,
                     RedirectKind::ErrToOut => return None,
                 };
-                let decided = self.decide_file(op);
+                let decided = self.decide(super::Action::File(op));
                 Some(RedirectDecision {
                     op,
                     target: r.target.clone(),

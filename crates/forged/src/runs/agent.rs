@@ -31,7 +31,7 @@ use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
-use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
@@ -621,7 +621,7 @@ impl Agent {
                     op: f.op(),
                     path: decided.target.clone(),
                 },
-                asks::keepable(Asking::File(f.op()), rules, secrets),
+                asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),
             Ready::Command(p) => (
                 AskTarget::Command {
@@ -640,7 +640,7 @@ impl Agent {
             ),
             Ready::Board(b) => (
                 board::ask_target(b, self.run.project.as_deref(), secrets),
-                asks::keepable(Asking::Board(b.action()), rules, secrets),
+                asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
         }
     }
@@ -813,9 +813,9 @@ impl Agent {
         Ok(Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
-                Access::Files(op) => in_project && !rules.never_files(op),
+                Access::Files(op) => in_project && !rules.never(Action::File(op)),
                 Access::Command => in_project,
-                Access::Board(action) => !rules.never_board(action),
+                Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
                 Access::Ask => self.run.depth < tools::questions::MAX_DEPTH,
@@ -929,7 +929,7 @@ fn decide_file(
     rules: &RuleSet,
 ) -> Result<Decided, String> {
     let op = file.op();
-    let decision = rules.decide_file(op);
+    let decision = rules.decide(Action::File(op));
     let check = match decision.verdict {
         Verdict::Deny => Check::Deny(format!(
             "This bot may never {op} files (set in {}).",

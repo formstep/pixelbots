@@ -139,8 +139,25 @@ fn combine(rules: &[(Mode, RuleSource)]) -> (Verdict, Option<usize>) {
     }
 }
 
-/// The decision for one action (a file access, a board action), and where
-/// it came from.
+/// A file or board action. Each is decided on its own by the rules for it
+/// (spec §8.1), where a command's rules match its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    File(FileOp),
+    Board(BoardAction),
+}
+
+impl std::fmt::Display for Action {
+    /// As a rule names it: `files.delete`, `board.comment`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(op) => write!(f, "files.{op}"),
+            Self::Board(action) => write!(f, "board.{action}"),
+        }
+    }
+}
+
+/// The decision for one [`Action`], and where it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionDecision {
     pub verdict: Verdict,
@@ -195,27 +212,28 @@ impl RuleSet {
         }
     }
 
-    pub fn decide_file(&self, op: FileOp) -> ActionDecision {
-        ActionDecision::of(&self.file_modes(op).collect::<Vec<_>>())
+    /// Decide an action by its rules (`[permissions.files]`,
+    /// `[permissions.board]`).
+    pub fn decide(&self, action: Action) -> ActionDecision {
+        ActionDecision::of(&self.modes(action))
     }
 
-    fn file_modes(&self, op: FileOp) -> impl Iterator<Item = (Mode, RuleSource)> + '_ {
-        self.files
-            .iter()
-            .filter(move |r| r.op == op)
-            .map(|r| (r.mode, r.source))
-    }
-
-    /// Decide a board action by its rules (`[permissions.board]`).
-    pub fn decide_board(&self, action: BoardAction) -> ActionDecision {
-        ActionDecision::of(&self.board_modes(action).collect::<Vec<_>>())
-    }
-
-    fn board_modes(&self, action: BoardAction) -> impl Iterator<Item = (Mode, RuleSource)> + '_ {
-        self.board
-            .iter()
-            .filter(move |r| r.action == action)
-            .map(|r| (r.mode, r.source))
+    /// The modes of the rules for `action`, with where each came from.
+    fn modes(&self, action: Action) -> Vec<(Mode, RuleSource)> {
+        match action {
+            Action::File(op) => self
+                .files
+                .iter()
+                .filter(|r| r.op == op)
+                .map(|r| (r.mode, r.source))
+                .collect(),
+            Action::Board(action) => self
+                .board
+                .iter()
+                .filter(|r| r.action == action)
+                .map(|r| (r.mode, r.source))
+                .collect(),
+        }
     }
 
     /// Whether a factory policy asks each time for this command, so no
@@ -226,14 +244,10 @@ impl RuleSet {
         })
     }
 
-    /// Whether a factory policy asks each time for this file action.
-    pub fn capped_file(&self, op: FileOp) -> bool {
-        capped(self.file_modes(op))
-    }
-
-    /// Whether a factory policy asks each time for this board action.
-    pub fn capped_board(&self, action: BoardAction) -> bool {
-        capped(self.board_modes(action))
+    /// Whether a factory policy asks each time for this action, so no grant
+    /// can let it through.
+    pub fn capped(&self, action: Action) -> bool {
+        capped(self.modes(action).into_iter())
     }
 
     /// Why `grant` can't be kept as a team rule under these rules, if it
@@ -255,16 +269,8 @@ impl RuleSet {
                     format!("`{}`", rule.text),
                 )
             }
-            Grant::Files { op, .. } => (
-                self.capped_file(*op),
-                self.never_files(*op),
-                format!("files.{op}"),
-            ),
-            Grant::Board { action, .. } => (
-                self.capped_board(*action),
-                self.never_board(*action),
-                format!("board.{action}"),
-            ),
+            Grant::Files { op, .. } => self.keeping(Action::File(*op)),
+            Grant::Board { action, .. } => self.keeping(Action::Board(*action)),
         };
         if never {
             Some(format!("a rule says never for {what}"))
@@ -275,14 +281,15 @@ impl RuleSet {
         }
     }
 
-    /// Whether a file access is never allowed, so its tool isn't offered.
-    pub fn never_files(&self, op: FileOp) -> bool {
-        self.decide_file(op).verdict == Verdict::Deny
+    /// Whether a rule caps `action`, whether one says never for it, and how
+    /// a rule names it: what [`Self::cant_keep`] needs of an action.
+    fn keeping(&self, action: Action) -> (bool, bool, String) {
+        (self.capped(action), self.never(action), action.to_string())
     }
 
-    /// Whether a board action is never allowed, so its tool isn't offered.
-    pub fn never_board(&self, action: BoardAction) -> bool {
-        self.decide_board(action).verdict == Verdict::Deny
+    /// Whether an action is never allowed, so its tool isn't offered.
+    pub fn never(&self, action: Action) -> bool {
+        self.decide(action).verdict == Verdict::Deny
     }
 
     pub fn extend(&mut self, other: Self) {
@@ -559,8 +566,8 @@ mod tests {
             !rules.capped_command(&argv("wget https://x")),
             "a team ask isn't a cap"
         );
-        assert!(rules.capped_file(FileOp::Delete));
-        assert!(!rules.capped_file(FileOp::Write));
+        assert!(rules.capped(Action::File(FileOp::Delete)));
+        assert!(!rules.capped(Action::File(FileOp::Write)));
     }
 
     #[test]
@@ -634,17 +641,27 @@ mod tests {
             ..RuleSet::default()
         };
         assert_eq!(
-            rules.decide_file(FileOp::Write),
+            rules.decide(Action::File(FileOp::Write)),
             ActionDecision {
                 verdict: Verdict::Allow,
                 source: Some(RuleSource::PersonalGrant)
             }
         );
-        assert_eq!(rules.decide_file(FileOp::Delete).verdict, Verdict::Ask);
-        assert_eq!(rules.decide_file(FileOp::Read).verdict, Verdict::Deny);
-        assert!(rules.never_files(FileOp::Read) && !rules.never_files(FileOp::Write));
         assert_eq!(
-            RuleSet::default().decide_file(FileOp::Read).verdict,
+            rules.decide(Action::File(FileOp::Delete)).verdict,
+            Verdict::Ask
+        );
+        assert_eq!(
+            rules.decide(Action::File(FileOp::Read)).verdict,
+            Verdict::Deny
+        );
+        assert!(
+            rules.never(Action::File(FileOp::Read)) && !rules.never(Action::File(FileOp::Write))
+        );
+        assert_eq!(
+            RuleSet::default()
+                .decide(Action::File(FileOp::Read))
+                .verdict,
             Verdict::Ask
         );
     }
@@ -673,9 +690,12 @@ mod tests {
         ];
         for allow in allows {
             let open = board(&[(CreateCard, Mode::Always, allow)]);
-            assert_eq!(open.decide_board(CreateCard).verdict, Verdict::Allow);
             assert_eq!(
-                open.decide_board(Comment).verdict,
+                open.decide(Action::Board(CreateCard)).verdict,
+                Verdict::Allow
+            );
+            assert_eq!(
+                open.decide(Action::Board(Comment)).verdict,
                 Verdict::Ask,
                 "an allow for one action allows no other"
             );
@@ -685,33 +705,35 @@ mod tests {
                     (CreateCard, Mode::Always, allow),
                     (CreateCard, Mode::Never, *never),
                 ]);
-                let d = rules.decide_board(CreateCard);
+                let d = rules.decide(Action::Board(CreateCard));
                 assert_eq!(
                     (d.verdict, d.source),
                     (Verdict::Deny, Some(*never)),
                     "{allow:?} {never:?}"
                 );
-                assert!(rules.never_board(CreateCard));
+                assert!(rules.never(Action::Board(CreateCard)));
             }
             // A policy's `ask` caps it, and no grant lifts the cap.
             let capped = board(&[
                 (Comment, Mode::Always, allow),
                 (Comment, Mode::Ask, RuleSource::FactoryPolicy),
             ]);
-            assert_eq!(capped.decide_board(Comment).verdict, Verdict::Ask);
-            assert!(capped.capped_board(Comment) && !capped.capped_board(CreateCard));
+            assert_eq!(capped.decide(Action::Board(Comment)).verdict, Verdict::Ask);
+            assert!(
+                capped.capped(Action::Board(Comment)) && !capped.capped(Action::Board(CreateCard))
+            );
         }
         // A policy's `always` allows nothing, and a team `ask` is no cap.
         let policy = board(&[(Comment, Mode::Always, RuleSource::FactoryPolicy)]);
-        assert_eq!(policy.decide_board(Comment).verdict, Verdict::Ask);
+        assert_eq!(policy.decide(Action::Board(Comment)).verdict, Verdict::Ask);
         let team = board(&[(Comment, Mode::Ask, RuleSource::Bot)]);
-        assert!(!team.capped_board(Comment));
+        assert!(!team.capped(Action::Board(Comment)));
         assert_eq!(
-            RuleSet::default().decide_board(CreateCard).verdict,
+            RuleSet::default().decide(Action::Board(CreateCard)).verdict,
             Verdict::Ask,
             "anything not covered is asked about"
         );
-        assert!(!RuleSet::default().never_board(Comment));
+        assert!(!RuleSet::default().never(Action::Board(Comment)));
     }
 
     #[test]
@@ -723,7 +745,7 @@ mod tests {
             RuleSource::FactoryPolicy,
         )]));
         assert_eq!(
-            rules.decide_board(BoardAction::Comment).verdict,
+            rules.decide(Action::Board(BoardAction::Comment)).verdict,
             Verdict::Deny,
             "a policy's `never` added later still wins"
         );

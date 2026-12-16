@@ -16,9 +16,8 @@ use forge_core::approval::{
 };
 use forge_core::board::BoardAction;
 use forge_core::command::{CommandLine, parse};
-use forge_core::permissions::{Grant, Mode};
+use forge_core::permissions::{Action, Grant, Mode};
 use forge_core::redact::Redactor;
-use forge_core::run::FileOp;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{StoreError, run_grants, runs};
@@ -160,8 +159,7 @@ async fn store(
 /// What an answer is to: the file or board action asked about, or the
 /// command as asked or as you edited it.
 enum Answering {
-    File(FileOp),
-    Board(BoardAction),
+    Action(Action),
     Command(CommandLine),
 }
 
@@ -186,9 +184,9 @@ async fn check_answer(
                 "only a command can be edited",
             ));
         }
-        (AskTarget::File { op, .. }, None) => Answering::File(*op),
-        (AskTarget::Card { .. }, None) => Answering::Board(BoardAction::CreateCard),
-        (AskTarget::Comment { .. }, None) => Answering::Board(BoardAction::Comment),
+        (AskTarget::File { op, .. }, None) => Answering::Action(Action::File(*op)),
+        (AskTarget::Card { .. }, None) => Answering::Action(Action::Board(BoardAction::CreateCard)),
+        (AskTarget::Comment { .. }, None) => Answering::Action(Action::Board(BoardAction::Comment)),
         (AskTarget::Command { .. }, Some(edited)) => {
             Answering::Command(parse(edited).map_err(|e| {
                 Failure::new(
@@ -230,8 +228,7 @@ async fn check_answer(
     let loaded = crate::rpc::loaded(host)?;
     let in_force = permits::for_run(host, &loaded.factory, run).await?;
     let keep = match &answering {
-        Answering::File(op) => asks::keepable(Asking::File(*op), &in_force, secrets),
-        Answering::Board(action) => asks::keepable(Asking::Board(*action), &in_force, secrets),
+        Answering::Action(action) => asks::keepable(Asking::Action(*action), &in_force, secrets),
         Answering::Command(line) => {
             let asking = match command::check(line, &in_force) {
                 (Check::Deny(_), decision) => {

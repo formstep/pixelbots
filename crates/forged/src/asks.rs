@@ -5,11 +5,9 @@
 
 use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
-use forge_core::board::BoardAction;
 use forge_core::command::CommandLine;
-use forge_core::permissions::{RuleSet, Verdict, suggest_rule};
+use forge_core::permissions::{Action, RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
-use forge_core::run::FileOp;
 use std::fmt::Write as _;
 
 /// What an ask is about, to say what an `always` answer would keep.
@@ -20,8 +18,8 @@ pub enum Asking<'a> {
         line: &'a CommandLine,
         asking: &'a [String],
     },
-    File(FileOp),
-    Board(BoardAction),
+    /// A file or board action.
+    Action(Action),
 }
 
 /// Why a tainted run's ask can't be answered with a rule (spec §16.1).
@@ -40,16 +38,10 @@ const MAX_COMMENT_IN_LINE: usize = 120;
 /// reason says which, without secrets.
 pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
     let (line, asking) = match what {
-        Asking::File(op) if rules.capped_file(op) => {
-            return Keep::OnlyOnce(format!("a factory policy asks each time for files.{op}"));
+        Asking::Action(action) if rules.capped(action) => {
+            return Keep::OnlyOnce(format!("a factory policy asks each time for {action}"));
         }
-        Asking::File(op) => return Keep::Rules(vec![format!("files.{op}")]),
-        Asking::Board(action) if rules.capped_board(action) => {
-            return Keep::OnlyOnce(format!(
-                "a factory policy asks each time for board.{action}"
-            ));
-        }
-        Asking::Board(action) => return Keep::Rules(vec![format!("board.{action}")]),
+        Asking::Action(action) => return Keep::Rules(vec![action.to_string()]),
         Asking::Command { line, asking } => (line, asking),
     };
     // A redirect is a file action: the file rules decide it each time.
@@ -176,6 +168,8 @@ pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::board::BoardAction;
+    use forge_core::run::FileOp;
 
     fn ask() -> PermissionAsk {
         PermissionAsk {
@@ -226,7 +220,11 @@ mod tests {
             )
         );
         assert_eq!(
-            keepable(Asking::File(FileOp::Delete), &none, &secrets),
+            keepable(
+                Asking::Action(Action::File(FileOp::Delete)),
+                &none,
+                &secrets
+            ),
             Keep::Rules(vec!["files.delete".into()])
         );
     }
@@ -244,11 +242,19 @@ mod tests {
             ..RuleSet::default()
         };
         assert_eq!(
-            keepable(Asking::Board(BoardAction::Comment), &capped, &secrets),
+            keepable(
+                Asking::Action(Action::Board(BoardAction::Comment)),
+                &capped,
+                &secrets
+            ),
             Keep::OnlyOnce("a factory policy asks each time for board.comment".into())
         );
         assert_eq!(
-            keepable(Asking::Board(BoardAction::CreateCard), &capped, &secrets),
+            keepable(
+                Asking::Action(Action::Board(BoardAction::CreateCard)),
+                &capped,
+                &secrets
+            ),
             Keep::Rules(vec!["board.create_card".into()]),
             "the cap is on the other action"
         );

@@ -770,13 +770,18 @@ board = { comment = "never" }
         assert_eq!(from_policy(&qa), ["curl …", "git push --force …"]);
         assert_eq!(from_policy(&po), ["git push --force …"]);
         assert_eq!(
-            po.decide_file(crate::run::FileOp::Delete).verdict,
+            po.decide(crate::permissions::Action::File(crate::run::FileOp::Delete))
+                .verdict,
             crate::permissions::Verdict::Ask
         );
         let board = |set: &crate::permissions::RuleSet| {
             crate::board::BoardAction::ALL
                 .iter()
-                .map(|a| set.decide_board(*a).verdict.as_str())
+                .map(|a| {
+                    set.decide(crate::permissions::Action::Board(*a))
+                        .verdict
+                        .as_str()
+                })
                 .collect::<Vec<_>>()
         };
         // create_card, comment: the policy's `never` wins over everything;
