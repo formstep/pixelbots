@@ -6,14 +6,19 @@
 //! daemon's.
 
 use super::schema::{BotToml, CommandRuleToml};
-use crate::permissions::{Grant, Mode};
+use crate::permissions::{Grant, Mode, RuleSet};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 /// Why a grant can't be kept in a `bot.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GrantError {
-    /// It says `never` for this: never wins (spec §8.3), so the grant
-    /// would change nothing.
+    /// The rules in force can't keep it ([`RuleSet::cant_keep`]): a
+    /// `never` from anywhere, or a factory policy that asks each time.
+    #[error("{0}")]
+    CantKeep(String),
+    /// The file as it is now says `never` for this, though the rules it
+    /// was loaded with didn't: never wins (spec §8.3), so the grant would
+    /// change nothing.
     #[error("bot.toml says never for {0}; change that by hand if you mean it")]
     Never(String),
     /// The file doesn't read, or wouldn't read back as it should.
@@ -21,9 +26,13 @@ pub enum GrantError {
     Broken(String),
 }
 
-/// `text`, a `bot.toml`, with `grant` kept in its `[permissions]`. A grant
-/// it already has gives the text back as it was.
-pub fn grant_in_bot_toml(text: &str, grant: &Grant) -> Result<String, GrantError> {
+/// `text`, a `bot.toml`, with `grant` kept in its `[permissions]`, if
+/// `rules`, the bot's rules in force, can keep it. A grant it already has
+/// gives the text back as it was.
+pub fn grant_in_bot_toml(text: &str, grant: &Grant, rules: &RuleSet) -> Result<String, GrantError> {
+    if let Some(why) = rules.cant_keep(grant) {
+        return Err(GrantError::CantKeep(why));
+    }
     let before: BotToml = toml::from_str(text).map_err(|e| broken(e.message()))?;
     let expected = with_grant(&before, grant)?;
     if expected == before {
@@ -159,6 +168,11 @@ mod tests {
 
     const BOT: &str = "[bot]\nid = \"qa\"\nname = \"QA\"\n";
 
+    /// No rules in force: only the file can say never.
+    fn none() -> RuleSet {
+        RuleSet::default()
+    }
+
     fn command(rule: &str) -> Grant {
         Grant::Command {
             rule: rule.into(),
@@ -171,7 +185,7 @@ mod tests {
         let text = format!(
             "{BOT}\n# What qa may run.\n[permissions]\ncommands = [\n  {{ rule = \"cargo test\", mode = \"always\" }}, # tests\n]\n"
         );
-        let after = grant_in_bot_toml(&text, &command("npx playwright test …")).unwrap();
+        let after = grant_in_bot_toml(&text, &command("npx playwright test …"), &none()).unwrap();
         assert!(after.contains("# What qa may run."), "{after}");
         assert!(after.contains("# tests"), "{after}");
         let read: BotToml = toml::from_str(&after).unwrap();
@@ -186,7 +200,7 @@ mod tests {
 
     #[test]
     fn permissions_are_made_where_there_are_none() {
-        let after = grant_in_bot_toml(BOT, &command("cargo test")).unwrap();
+        let after = grant_in_bot_toml(BOT, &command("cargo test"), &none()).unwrap();
         let read: BotToml = toml::from_str(&after).unwrap();
         assert_eq!(read.permissions.commands.len(), 1);
 
@@ -196,6 +210,7 @@ mod tests {
                 op: FileOp::Delete,
                 mode: Mode::Always,
             },
+            &none(),
         )
         .unwrap();
         let read: BotToml = toml::from_str(&after).unwrap();
@@ -207,6 +222,7 @@ mod tests {
                 action: BoardAction::Comment,
                 mode: Mode::Always,
             },
+            &none(),
         )
         .unwrap();
         let read: BotToml = toml::from_str(&after).unwrap();
@@ -218,13 +234,14 @@ mod tests {
         let text = format!(
             "{BOT}\n[permissions.files]\nread = \"always\"\n\n[[permissions.commands]]\nrule = \"ls\"\nmode = \"always\"\n"
         );
-        let after = grant_in_bot_toml(&text, &command("cargo test")).unwrap();
+        let after = grant_in_bot_toml(&text, &command("cargo test"), &none()).unwrap();
         let after = grant_in_bot_toml(
             &after,
             &Grant::Files {
                 op: FileOp::Write,
                 mode: Mode::Always,
             },
+            &none(),
         )
         .unwrap();
         let read: BotToml = toml::from_str(&after).unwrap();
@@ -256,7 +273,36 @@ mod tests {
     fn a_grant_it_has_changes_nothing() {
         let text =
             format!("{BOT}\n[permissions]\ncommands = [{{ rule = \"ls\", mode = \"always\" }}]\n");
-        assert_eq!(grant_in_bot_toml(&text, &command("ls")).unwrap(), text);
+        assert_eq!(
+            grant_in_bot_toml(&text, &command("ls"), &none()).unwrap(),
+            text
+        );
+    }
+
+    /// The rules in force come first: a `never` from anywhere, or a factory
+    /// policy that asks each time, keeps the grant out of every file.
+    #[test]
+    fn a_grant_the_rules_in_force_cant_keep_is_never_written() {
+        use crate::permissions::{CommandRule, RuleSource};
+        let capped = RuleSet {
+            commands: vec![
+                CommandRule::parse("curl …", Mode::Ask, RuleSource::FactoryPolicy).unwrap(),
+                CommandRule::parse("rm …", Mode::Never, RuleSource::Bot).unwrap(),
+            ],
+            ..RuleSet::default()
+        };
+        assert_eq!(
+            grant_in_bot_toml(BOT, &command("curl https://x"), &capped),
+            Err(GrantError::CantKeep(
+                "a factory policy asks each time for `curl https://x`".into()
+            ))
+        );
+        assert_eq!(
+            grant_in_bot_toml(BOT, &command("rm -rf x"), &capped),
+            Err(GrantError::CantKeep(
+                "a rule says never for `rm -rf x`".into()
+            ))
+        );
     }
 
     #[test]
@@ -265,7 +311,7 @@ mod tests {
             "{BOT}\n[permissions]\ncommands = [{{ rule = \"rm …\", mode = \"never\" }}]\nfiles = {{ delete = \"never\" }}\nboard = {{ comment = \"never\" }}\n"
         );
         assert_eq!(
-            grant_in_bot_toml(&text, &command("rm …")),
+            grant_in_bot_toml(&text, &command("rm …"), &none()),
             Err(GrantError::Never("`rm …`".into()))
         );
         assert!(matches!(
@@ -274,7 +320,8 @@ mod tests {
                 &Grant::Files {
                     op: FileOp::Delete,
                     mode: Mode::Always
-                }
+                },
+                &none()
             ),
             Err(GrantError::Never(_))
         ));
@@ -284,7 +331,8 @@ mod tests {
                 &Grant::Board {
                     action: BoardAction::Comment,
                     mode: Mode::Always
-                }
+                },
+                &none()
             ),
             Err(GrantError::Never(_))
         ));
@@ -295,7 +343,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    grant_in_bot_toml(bad, &command("ls")),
+                    grant_in_bot_toml(bad, &command("ls"), &none()),
                     Err(GrantError::Broken(_))
                 ),
                 "{bad}"

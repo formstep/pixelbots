@@ -16,7 +16,7 @@ use crate::host::FactoryHost;
 use crate::rpc::wire;
 use forge_core::Slug;
 use forge_core::approval::{Ask, GrantScope, ProposalAsk, Resolution, YesNo};
-use forge_core::config::{GrantError, grant_in_bot_toml};
+use forge_core::config::grant_in_bot_toml;
 use forge_core::permissions::Grant;
 use forge_core::redact::Redactor;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
@@ -78,15 +78,10 @@ pub(super) async fn answer(
         })?;
         let mut text = text.to_string();
         for grant in &grants {
-            if let Some(why) = rules.cant_keep(grant) {
-                return Err(Failure::new(
-                    code::CONFLICT,
-                    secrets
-                        .redact(&format!("{why}; reject approval {id}"))
-                        .into_owned(),
-                ));
-            }
-            text = grant_in_bot_toml(&text, grant).map_err(|e| refused(&e))?;
+            text = grant_in_bot_toml(&text, grant, &rules).map_err(|e| {
+                let why = format!("{e}; reject approval {id}");
+                Failure::new(code::CONFLICT, secrets.redact(&why).into_owned())
+            })?;
         }
         Ok((text, ()))
     })
@@ -132,9 +127,4 @@ async fn proposed(
         ));
     }
     Ok(grants)
-}
-
-/// A grant `bot.toml` can't keep, said with the code a client acts on.
-fn refused(e: &GrantError) -> Failure {
-    Failure::new(code::CONFLICT, e.to_string())
 }
