@@ -213,6 +213,67 @@ async fn a_card_waiting_for_another_starts_once_that_one_is_done() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_edit_that_makes_a_card_in_ready_startable_starts_it_once() {
+    let d = Daemon::start([FakeTurn::text("Exported."), FakeTurn::text("Documented.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    // In Ready with nobody responsible: nothing starts.
+    let export: CardInfo = call(
+        &client,
+        method::CARD_CREATE,
+        json!({ "title": "Export orders", "column": "ready" }),
+    )
+    .await;
+    assert!(runs(&client).await.is_empty());
+    // An edit that changes nothing it starts on starts nothing.
+    let labelled: CardInfo = call(
+        &client,
+        method::CARD_EDIT,
+        json!({ "number": export.number, "version": export.version, "labels": ["csv"] }),
+    )
+    .await;
+    assert!(runs(&client).await.is_empty());
+
+    // You make developer responsible: it starts, once.
+    let assigned: CardInfo = call(
+        &client,
+        method::CARD_EDIT,
+        json!({
+            "number": export.number,
+            "version": labelled.version,
+            "assignee": { "to": { "bot": "developer" } },
+        }),
+    )
+    .await;
+    assert_eq!(assigned.column, CardColumn::InProgress, "{assigned:?}");
+    event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(runs(&client).await.len(), 1);
+
+    // A card in Ready waiting for one that isn't done starts once it no
+    // longer waits for it.
+    let docs: CardInfo = call(
+        &client,
+        method::CARD_CREATE,
+        json!({
+            "title": "Document the CSV columns",
+            "column": "ready",
+            "assignee": { "bot": "developer" },
+            "blocked_by": [export.number],
+        }),
+    )
+    .await;
+    assert_eq!(docs.run, None, "it waits");
+    let freed: CardInfo = call(
+        &client,
+        method::CARD_EDIT,
+        json!({ "number": docs.number, "version": docs.version, "blocked_by": [] }),
+    )
+    .await;
+    assert_eq!(freed.column, CardColumn::InProgress, "{freed:?}");
+    event(&mut notes, "run.completed", "run:2").await;
+    assert_eq!(runs(&client).await.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn edits_racing_on_one_version_change_the_card_once() {
     let d = Daemon::start([FakeTurn::text("On it.")]).await;
     let client = d.client().await;

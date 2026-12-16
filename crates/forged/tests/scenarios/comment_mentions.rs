@@ -520,3 +520,46 @@ async fn a_tainted_bots_comment_asks_with_its_mark() {
         "{mentioned:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rejected_request_leaves_the_bots_words_in_the_chat_as_its_without_secrets() {
+    let secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let d = daemon(vec![
+        comment(1, &format!("@qa check it with {secret}")),
+        FakeTurn::text("Asked."),
+        FakeTurn::text("Hi."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    card(&client, "Export orders as CSV", None).await;
+    run_to_end(&client, &mut notes, "@developer ask qa on #1", "completed").await;
+    let waiting = requests(&client).await;
+    let [(id, ask)] = waiting.as_slice() else {
+        panic!("one request: {waiting:?}");
+    };
+    assert!(!ask.text.contains(secret), "{}", ask.text);
+    let said = format!(
+        "On card #1: {}",
+        ask.text.trim_start_matches("On card #1: ")
+    );
+    assert_eq!(
+        said_in(&client, "@qa").await,
+        [("developer".into(), said.clone(), "bot".into())],
+        "passed on without the secret"
+    );
+
+    // Rejected, nothing starts, and the words stay in qa's chat as
+    // developer's: the next run there reads them as developer's message.
+    resolve(&client, *id, GrantScope::Deny, None)
+        .await
+        .expect("rejected");
+    assert_eq!(runs(&client).await.len(), 1);
+    let posted = post(&client, "@qa", "hi").await;
+    let qa = &posted.runs[0];
+    event(&mut notes, "run.completed", &format!("run:{}", qa.number)).await;
+    let read = requests_text(&d).pop().expect("qa's request");
+    assert!(read.contains(&format!("developer: {said}")), "{read}");
+    assert!(!read.contains(secret));
+    let qa = runs(&client).await.pop().expect("qa's run");
+    assert!(!qa.tainted, "a clean run's words taint nobody");
+}

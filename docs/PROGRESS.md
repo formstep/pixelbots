@@ -130,7 +130,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
-- [ ] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
+- [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
   (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
   start rules, `forge card`, the TUI board (`<` `>` move, `@` assigns), `card.search`
   and `board.list` with `forge card search|boards` (66f56c6..179e0f0); bots make cards and
@@ -139,14 +139,15 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   on a project not linked here starting its bot with no project, fixed in 0d37e51; from its
   suggestions, a bot's card text stays fenced after you edit it and the fence makes every `<`
   inert (32a584b), reordered blockers start nothing and a search is at most 200 characters
-  (d893b5b), and the start logic is in `cards/ready.rs` (651b374). Left: proposing a glossary
-  term (§8.1), product-owner's cards in Ready (M5, §9.3), a review of bots' board actions; from
-  review 12: decide why a card can't start once, on the server, as a typed `CardInfo` field
-  (the client works it out again in `forge/src/cards.rs`, and can't say "not linked");
-  `board.list` lists boards `board.show` can't open (the factory's own once a project is
-  linked, and unlinked projects); the store could return a change's before and after instead
-  of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit while a
-  card is in Ready. Where it differs from the spec is under "Needs you".
+  (d893b5b), and the start logic is in `cards/ready.rs` (651b374). From review 12 since: an
+  edit that makes a card in Ready startable (you assign its bot, drop what it waits for)
+  starts it once (`scenarios/ready.rs`); forged refusing a subscription isn't shown as forged
+  down (`subscribe_failed`, 26ba9a4's flag, tested); what `board.show` does with each board
+  `board.list` lists is pinned (`each_listed_board_opens_or_says_why_not`) and under "Needs
+  you". A comment's `@bot` asks (the Waiting item). Proposing a glossary term (§8.1) comes
+  with domain-expert (M6), product-owner's cards in Ready with build-feature (M5, §9.3); bots'
+  board actions are in the M2 review's scope; review 12's other two suggestions are
+  follow-ups. Where it differs from the spec is under "Needs you".
 - [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
   Built: a bot's `@bot` waits as a run-start approval, once per run and bot, and approving it
   starts the bot with `you_approved` in the same transaction that answers it, reading the
@@ -156,7 +157,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
   the team are listed and answered there and in the chat too (the Proposals item). Mentions
   in card comments (`rpc/comments.rs`, `requests::from_comment`; `scenarios/comment_mentions.rs`,
-  each refusal toggled): your comment's `@bot` goes to that bot's chat as your message
+  each refusal toggled but the write-side "only once written" check, a backstop behind the
+  card check made in the same transaction): your comment's `@bot` goes to that bot's chat as your message
   `On card #N: …` and starts it there as that message would, as the card's run if it's the
   card's bot; the TUI shows what it starts first (`card.comment_preview`), `⏎` comments and
   starts, `esc` goes back to writing, and an edit asks again. A bot's comment's `@bot` goes
@@ -304,6 +306,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
 - [ ] First launch interview and bot suggestions from the `starter` template
+- [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
+  its own permission; §5.4), shown as a diff and applied only when you accept them
 - [ ] Setup routines, one bot at a time, postponable
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
 - [ ] retro-bot retros and proposals that open the right form
@@ -335,6 +339,11 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
 
 ## Follow-ups found along the way
+
+- From review 12 (the board): decide why a card can't start once, on the server, as a typed
+  `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
+  linked"); the store could return a change's before and after instead of the caller reading
+  `before`.
 
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
   Runs screens have their own keys); a terminal too short for the palette cuts its last rows,
@@ -615,7 +624,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   it may be a bot's words, and comes with the card instead. `@all` in a comment asks nobody
   (a card has no channel) and the TUI says so. A run you approve from a bot's comment doesn't
   get the card, as for any `#N` a bot writes (§6.2). New in §14.2: `card.comment_preview`,
-  and `card.comment` answers with the runs it started (protocol 11, unreleased, so no bump).
+  and `card.comment` answers with the runs it started (protocol 11, unreleased, so no bump);
+  §6.2 has a sentence for it. A bot's comment is passed on to the bot it asks at once, as its
+  messages are, so it stays in that bot's chat even if you reject the request; it reads as
+  that bot's message there, and taints a reader only if its run was tainted. The other way
+  is to hide it from bots until you approve. A bot that may comment without asking can so
+  write into any bot's chat by mentioning it.
 - **Files** (spec §10.2, §14.2, Appendix A; accept or say otherwise):
   - *Made by runs and brought in are empty.* The store keeps such files and the screen groups
     them, but nothing makes one: the spec's RPC is `artifact list, get, pin`, with no tool for
@@ -743,7 +757,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   changed: there are no `boards` or `columns` tables (a board is the factory's own or a
   project's, and the columns are the five fixed ones, so neither needs a row); the methods are
   `board.show` and `card.edit` (which also assigns) where the table says `card.update` and
-  `card.assign`.
+  `card.assign`. `board.list` lists the factory's own board even once a project is linked,
+  but `board.show` with no project then opens the default project's, so the factory's own
+  board can't be opened (its cards are found by `card.search` and opened by `card.show`); a
+  project not linked here is listed with its counts and refused by `board.show` ("link it
+  with `forge project link`"). Say if the factory's own board should open by name, or not be
+  listed once a project is linked.
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps

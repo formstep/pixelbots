@@ -428,3 +428,43 @@ async fn every_board_is_listed_with_its_counts_linked_or_not() {
     let (code, why) = refused(&client, method::BOARD_LIST, json!({ "factory": "nowhere" })).await;
     assert_eq!(code, code::NOT_FOUND, "{why}");
 }
+
+/// What `board.show` does with each board `board.list` lists. Pinned as it
+/// is: once a project is linked, no project means the default project's
+/// board, so the factory's own can't be opened (its cards are found by
+/// `card.search` and `card.show`); a project not linked here is refused
+/// with how to link it.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_listed_board_opens_or_says_why_not() {
+    let (_d, client, _folders) = three_boards().await;
+    let boards: Vec<BoardSummary> = call(&client, method::BOARD_LIST, json!({})).await;
+    let mut opened = Vec::new();
+    for b in &boards {
+        let params = json!({ "project": b.project });
+        match client
+            .call::<_, BoardInfo>(method::BOARD_SHOW, params)
+            .await
+        {
+            Ok(shown) => opened.push((b.project.clone(), Ok(shown.project))),
+            Err(forge::ClientError::Rpc(e)) => {
+                opened.push((b.project.clone(), Err((e.code, e.message))));
+            }
+            Err(e) => panic!("board.show: {e}"),
+        }
+    }
+    assert_eq!(
+        opened,
+        [
+            (None, Ok(Some("app".to_string()))),
+            (Some("app".into()), Ok(Some("app".into()))),
+            (
+                Some("legacy".into()),
+                Err((
+                    code::NOT_FOUND,
+                    "there's no project `legacy`; link it with `forge project link`".into()
+                ))
+            ),
+            (Some("web".into()), Ok(Some("web".into()))),
+        ]
+    );
+}
