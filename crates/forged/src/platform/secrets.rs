@@ -163,6 +163,21 @@ impl Store {
         }
     }
 
+    /// Replace what's kept under `account` with `value`, trimmed, if
+    /// anything is: `false` if nothing is, and then nothing is kept.
+    pub fn replace(&self, account: &str, value: &str) -> Result<bool, StoreError> {
+        check(account)?;
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(StoreError::Empty);
+        }
+        self.remember(value);
+        match &self.place {
+            Place::Keychain => keychain::replace(account, value),
+            Place::Files(dir) => files::replace(dir, account, value),
+        }
+    }
+
     /// Remove what's kept under `account`; nothing there is fine.
     pub fn delete(&self, account: &str) -> Result<(), StoreError> {
         check(account)?;
@@ -212,6 +227,16 @@ mod keychain {
             .map_err(|e| StoreError::Keychain(e.to_string()))
     }
 
+    /// The Keychain has no "only if it's there" here: what's deleted
+    /// between the look and the write is kept again, which is why
+    /// `/disconnect` deletes twice.
+    pub fn replace(account: &str, value: &str) -> Result<bool, StoreError> {
+        if get(account)?.is_none() {
+            return Ok(false);
+        }
+        set(account, value).map(|()| true)
+    }
+
     pub fn delete(account: &str) -> Result<(), StoreError> {
         match passwords::delete_generic_password(SERVICE, account) {
             Err(e) if e.code() != NOT_FOUND => Err(StoreError::Keychain(e.to_string())),
@@ -233,6 +258,10 @@ mod keychain {
     }
 
     pub fn set(_account: &str, _value: &str) -> Result<(), StoreError> {
+        Err(none())
+    }
+
+    pub fn replace(_account: &str, _value: &str) -> Result<bool, StoreError> {
         Err(none())
     }
 
@@ -269,6 +298,22 @@ mod files {
             .open(path)?;
         f.write_all(value.as_bytes())?;
         Ok(())
+    }
+
+    pub fn replace(dir: &Path, account: &str, value: &str) -> Result<bool, StoreError> {
+        // Opened only if it's there, never made.
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(dir.join(account));
+        match f {
+            Ok(mut f) => {
+                f.write_all(value.as_bytes())?;
+                Ok(true)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     pub fn delete(dir: &Path, account: &str) -> Result<(), StoreError> {
@@ -350,6 +395,37 @@ mod tests {
         }
         assert!(matches!(store.set("acme/X", "  "), Err(StoreError::Empty)));
         assert!(!home.path().join("x").exists());
+    }
+
+    #[test]
+    fn a_value_is_replaced_only_where_one_is_kept() {
+        let home = tempfile::tempdir().expect("a home");
+        let store = Store::files(home.path());
+        // Beside one that is: its folder is there.
+        store.set("acme/mcp/other", "other-value").expect("set");
+        assert!(
+            !store
+                .replace("acme/mcp/docs", "first-value")
+                .expect("replace")
+        );
+        assert_eq!(store.get("acme/mcp/docs").expect("get"), None, "none made");
+        store.set("acme/mcp/docs", "first-value").expect("set");
+        assert!(
+            store
+                .replace("acme/mcp/docs", " second-value\n")
+                .expect("replace")
+        );
+        assert_eq!(
+            store.get("acme/mcp/docs").expect("get").as_deref(),
+            Some("second-value")
+        );
+        assert!(matches!(
+            store.replace("acme/mcp/docs", "  "),
+            Err(StoreError::Empty)
+        ));
+        store
+            .replace("../out", "a-value-here")
+            .expect_err("a bad name");
     }
 
     #[test]

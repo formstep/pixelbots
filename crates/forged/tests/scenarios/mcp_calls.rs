@@ -12,7 +12,8 @@ use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalKind, Ask, AskTarget, ChannelCreateParams, ChannelInfo, FactoryParams, GrantScope,
-    Keep, McpServerInfo, Notification, PermissionAsk, code, method,
+    Keep, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, Notification,
+    PermissionAsk, code, method,
 };
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -273,6 +274,13 @@ async fn with_no_rule_a_call_is_asked_about_and_can_be_kept_for_the_team() {
     let number = post(&client, "all", "@developer fail").await.runs[0].number;
     let (id, p) = next_permission(&client, &mut notes).await;
     assert_eq!(p.keep, Keep::Rules(vec!["github.fail".into()]));
+    let edit = resolve(&client, id, GrantScope::Once, Some("rm -rf /"))
+        .await
+        .expect_err("only a command is edited");
+    assert_eq!(
+        (edit.code, edit.message.as_str()),
+        (code::INVALID_PARAMS, "only a command can be edited")
+    );
     resolve(&client, id, GrantScope::Team, None)
         .await
         .expect("allowed, and proposed for the team");
@@ -507,5 +515,71 @@ async fn a_run_answering_a_question_is_offered_no_servers_tools_and_cant_call_th
     assert!(
         said[0].starts_with("Not run: you're answering another bot's question"),
         "{said:?}"
+    );
+}
+
+/// A server disconnected since you OK'd its tools isn't called, nor
+/// started without its keys: the run is told how to connect it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_of_a_server_disconnected_since_is_refused_with_how_to_connect_it() {
+    let fake = env!("CARGO_BIN_EXE_forge-fake-mcp");
+    let d = Daemon::start_with([], move |f| {
+        tools(f, &TOOLS);
+        forge_testkit::write(
+            f,
+            "mcp/servers.toml",
+            &format!(
+                "[[server]]\nid = \"github\"\ncommand = [\"{fake}\", \"{}\"]\n\
+                 secrets = [\"GH_TOKEN\"]\n",
+                f.join("github.json").display()
+            ),
+        );
+        bot_toml(
+            f,
+            "developer",
+            "[[permissions.mcp]]\nserver = \"github\"\ntools = [\"echo\"]\nmode = \"always\"",
+        );
+    })
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let _: McpConnectReply = client
+        .call(
+            method::MCP_CONNECT,
+            McpConnectParams {
+                factory: None,
+                server: "github".into(),
+                values: [("GH_TOKEN".to_string(), "gh_scenario_value_7".to_string())].into(),
+            },
+        )
+        .await
+        .expect("connected");
+    offered(&client).await;
+    let (id, _) = next_tools_ask(&client, &mut notes, 0).await;
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let () = client
+        .call(
+            method::MCP_DISCONNECT,
+            McpServerParams {
+                factory: None,
+                server: "github".into(),
+            },
+        )
+        .await
+        .expect("disconnected");
+
+    d.fake.push([
+        FakeTurn::call("", "github__echo", &json!({ "text": "hi" })),
+        FakeTurn::text("Done."),
+    ]);
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    assert_eq!(
+        last_results(&d),
+        [
+            "`github.echo` can't be called: `github` isn't connected on this Mac: `/connect \
+             github`."
+        ]
     );
 }

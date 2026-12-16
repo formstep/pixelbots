@@ -25,6 +25,7 @@ use crate::rpc;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, OwnCall, SkillCall, Tool, Write};
 use crate::workspace::Workspace;
+use forge_core::browser::BrowserCommand;
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::Action;
@@ -287,9 +288,7 @@ impl Agent {
             (Ready::Board(call), _) => return self.board_write(call),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
-            (Ready::Command(prepared), Some(ws)) if prepared.browser.is_some() => {
-                self.browse(&prepared, ws).await
-            }
+            (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
             (Ready::Command(prepared), Some(ws)) => {
                 let env = match self.bot() {
                     Ok(bot) => self.command_env(bot).await,
@@ -341,10 +340,7 @@ impl Agent {
     /// screenshot is written to the workspace as a file tool writes; the
     /// hosts outside this Mac a page loaded from taint the run with the
     /// result.
-    async fn browse(&self, prepared: &Prepared, ws: Workspace) -> Outcome {
-        let Some(command) = &prepared.browser else {
-            return Outcome::refused("This isn't a `forge browser` command.");
-        };
+    async fn browse(&self, command: &BrowserCommand, ws: Workspace) -> Outcome {
         let tainted = match self.tainted().await {
             Ok(tainted) => tainted,
             Err(e) => return Outcome::refused(format!("Forge can't tell what this run read: {e}")),
@@ -559,7 +555,7 @@ impl Agent {
             specs.extend(
                 offered
                     .iter()
-                    .filter(|o| !rules.never_tool(o.server.as_str(), &o.tool))
+                    .filter(|o| !rules.never_tool(o.server.id.as_str(), &o.tool))
                     .map(tools::mcp::Offered::spec),
             );
         }

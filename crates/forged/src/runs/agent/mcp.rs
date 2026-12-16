@@ -30,7 +30,7 @@ impl Agent {
             .read(move |c| {
                 servers
                     .into_iter()
-                    .map(|s| Ok((crate::mcp::trust::offered(c, &s)?, s.id)))
+                    .map(|s| Ok((crate::mcp::trust::offered(c, &s)?, s)))
                     .collect::<Result<Vec<_>, StoreError>>()
             })
             .await?;
@@ -62,7 +62,7 @@ impl Agent {
         rules: &RuleSet,
     ) -> Result<Result<Decided, String>, StoreError> {
         let target = call.target();
-        let decision = rules.decide_tool(call.server.as_str(), &call.tool);
+        let decision = rules.decide_tool(call.server.id.as_str(), &call.tool);
         let check = match decision.verdict {
             Verdict::Deny => Check::Deny(format!(
                 "This bot may never call `{target}` (set in {}).",
@@ -92,8 +92,7 @@ impl Agent {
     /// Whether the server lists the tool as it was offered. Listing it
     /// asks you about a version you haven't OK'd.
     async fn as_offered(&self, call: &McpCall) -> Result<(), String> {
-        let server = self.server(call)?;
-        let listed = crate::mcp::tools(&self.daemon, &self.host, server, Some(&self.run.id))
+        let listed = crate::mcp::tools(&self.daemon, &self.host, &call.server, Some(&self.run.id))
             .await
             .map_err(|e| match e {
                 // What went wrong is the server's to say: not for the
@@ -104,8 +103,8 @@ impl Agent {
                         "`{}` can't be called: the MCP server `{}` can't be reached now \
                          (`forge mcp test {}` says why).",
                         call.target(),
-                        call.server,
-                        call.server
+                        call.server.id,
+                        call.server.id
                     )
                 }
                 e => format!("`{}` can't be called: {e}.", call.target()),
@@ -115,22 +114,13 @@ impl Agent {
             Some(_) => Err(format!(
                 "Not called: the MCP server `{}` now describes `{}` differently from the \
                  version offered to you, and you may call it only once that version is OK'd.",
-                call.server, call.tool
+                call.server.id, call.tool
             )),
             None => Err(format!(
                 "Not called: the MCP server `{}` doesn't list `{}` any more.",
-                call.server, call.tool
+                call.server.id, call.tool
             )),
         }
-    }
-
-    fn server(&self, call: &McpCall) -> Result<&McpServer, String> {
-        self.loaded.factory.mcp.get(&call.server).ok_or_else(|| {
-            format!(
-                "Not called: `{}` isn't in mcp/servers.toml any more.",
-                call.server
-            )
-        })
     }
 
     /// Call the tool, on the run's own instance of a server that keeps
@@ -138,27 +128,33 @@ impl Agent {
     /// call. Whatever the server says, a failure too, taints the run.
     pub(super) async fn call_mcp(&self, call: McpCall) -> Outcome {
         let target = call.target();
-        let server = match self.server(&call) {
-            Ok(server) => server,
-            Err(why) => return Outcome::refused(why),
-        };
+        let server = &call.server;
+        let instance = crate::mcp::instance(&self.host, server, Some(&self.run.id));
+        let fence = self.daemon.mcp.fence(&instance);
         let transport = match crate::mcp::transport(&self.daemon, &self.host, server).await {
             Ok(transport) => transport,
             Err(e) => return Outcome::refused(format!("`{target}` can't be called: {e}.")),
         };
-        let instance = crate::mcp::instance(&self.host, server, Some(&self.run.id));
         let limit = Duration::from_millis(self.budget.limits.tool_timeout_ms);
+        let called = self.daemon.mcp.call(
+            &instance,
+            &transport,
+            fence,
+            &call.tool,
+            call.arguments,
+            limit,
+        );
         let called = tokio::select! {
-            called = self.daemon.mcp.call(&instance, &transport, &call.tool, call.arguments, limit) => called,
+            called = called => called,
             () = self.control.token.cancelled() => {
                 return Outcome::refused("The run was stopped; the call was dropped.");
             }
         };
         match called {
-            Ok(called) => tools::mcp::outcome(&call.server, called, &self.secrets().await),
+            Ok(called) => tools::mcp::outcome(&call.server.id, called, &self.secrets().await),
             Err(e) => {
                 let mut outcome = Outcome::refused(format!("`{target}` failed: {e}"));
-                outcome.taints = vec![format!("an error from the MCP server {}", call.server)];
+                outcome.taints = vec![format!("an error from the MCP server {}", call.server.id)];
                 outcome
             }
         }
@@ -171,13 +167,13 @@ impl Agent {
 pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (AskTarget, Keep) {
     (
         AskTarget::Tool {
-            server: call.server.to_string(),
+            server: call.server.id.to_string(),
             tool: call.tool.clone(),
             arguments: secrets.redact(&call.arguments_json()).into_owned(),
         },
         asks::keepable(
             Asking::Tool {
-                server: call.server.as_str(),
+                server: call.server.id.as_str(),
                 tool: &call.tool,
             },
             rules,
@@ -203,7 +199,15 @@ mod tests {
             Value::String("s3cr3t-value-of-forge".into()),
         );
         let call = McpCall {
-            server: Slug::new("github").expect("a slug"),
+            server: McpServer {
+                id: Slug::new("github").expect("a slug"),
+                reach: forge_core::config::Reach::Url {
+                    url: "https://github.example/mcp".into(),
+                    auth: forge_core::config::Auth::None,
+                },
+                env: Vec::new(),
+                instances: forge_core::config::Instances::Shared,
+            },
             tool: "push".into(),
             hash: "h".into(),
             arguments,

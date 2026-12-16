@@ -110,6 +110,7 @@ pub async fn transport(
                     store: daemon.cfg.secrets.clone(),
                     account: kept::account(&host.id, server),
                     server: server.clone(),
+                    signing_in: false,
                 })),
                 _ => return Err(not_connected()),
             },
@@ -138,10 +139,11 @@ pub async fn tools(
     run: Option<&str>,
 ) -> Result<Vec<Tool>, ServerError> {
     let instance = instance(host, server, run);
+    let fence = daemon.mcp.fence(&instance);
     let transport = transport(daemon, host, server).await?;
     let tools = daemon
         .mcp
-        .tools(&instance, &transport)
+        .tools(&instance, &transport, fence)
         .await
         .map_err(|e| match e {
             McpError::SignedOut => ServerError::NotConnected(server.id.clone()),
@@ -274,6 +276,7 @@ async fn sign_in(
         store: daemon.cfg.secrets.clone(),
         account: account.clone(),
         server: server.clone(),
+        signing_in: true,
     };
     let sign_in = SignIn::start(url, Arc::new(kept))
         .await
@@ -298,7 +301,8 @@ async fn connected_now(daemon: &Daemon, host: &FactoryHost, server: &McpServer) 
 }
 
 /// `/disconnect`: forget what this Mac keeps for `server`, give up a
-/// sign-in under way, and stop it.
+/// sign-in under way, and stop it. What a call read before it starts
+/// nothing (see [`forge_mcp::Fence`]).
 pub async fn disconnect(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -306,12 +310,18 @@ pub async fn disconnect(
 ) -> Result<(), ServerError> {
     let account = kept::account(&host.id, server);
     daemon.sign_ins.cancel(&account);
-    daemon
-        .cfg
-        .secrets
-        .delete(&account)
-        .map_err(|e| ServerError::Kept(server.id.clone(), e))?;
+    let forget = || {
+        daemon
+            .cfg
+            .secrets
+            .delete(&account)
+            .map_err(|e| ServerError::Kept(server.id.clone(), e))
+    };
+    forget()?;
     daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
+    // A sign-in refreshed as it was forgotten replaces only what's kept,
+    // but it may have read it just before; nothing runs now that could.
+    forget()?;
     journal(daemon, host, server, "mcp.disconnected").await;
     Ok(())
 }
@@ -343,3 +353,6 @@ async fn journal(daemon: &Daemon, host: &FactoryHost, server: &McpServer, kind: 
         tracing::warn!(server = %server.id, error = %e, "not journaled");
     }
 }
+
+#[cfg(test)]
+mod tests;

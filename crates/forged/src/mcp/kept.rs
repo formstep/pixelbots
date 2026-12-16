@@ -72,6 +72,26 @@ pub fn read(store: &Store, account: &str, server: &McpServer) -> Result<Found, S
     Ok(Found::Given(kept.given))
 }
 
+/// Replace what's kept for `server` with `given`, if anything is: `false`
+/// if nothing is.
+pub fn replace(
+    store: &Store,
+    account: &str,
+    server: &McpServer,
+    given: Given,
+) -> Result<bool, StoreError> {
+    remember(store, &given);
+    store.replace(account, &text(server, given)?)
+}
+
+fn text(server: &McpServer, given: Given) -> Result<String, StoreError> {
+    let kept = Kept {
+        bound: bound(server),
+        given,
+    };
+    serde_json::to_string(&kept).map_err(|e| StoreError::File(e.into()))
+}
+
 /// Keep `given` for `server`, where it is now.
 pub fn write(
     store: &Store,
@@ -80,12 +100,7 @@ pub fn write(
     given: Given,
 ) -> Result<(), StoreError> {
     remember(store, &given);
-    let kept = Kept {
-        bound: bound(server),
-        given,
-    };
-    let text = serde_json::to_string(&kept).map_err(|e| StoreError::File(e.into()))?;
-    store.set(account, &text)
+    store.set(account, &text(server, given)?)
 }
 
 /// Each value a server is given is redacted like any secret (spec §16.2):
@@ -112,6 +127,9 @@ pub struct OAuthKept {
     pub store: Store,
     pub account: String,
     pub server: McpServer,
+    /// A sign-in keeps what it's given; a refresh only replaces what's
+    /// kept, so one that runs into `/disconnect` keeps nothing.
+    pub signing_in: bool,
 }
 
 impl forge_mcp::Credentials for OAuthKept {
@@ -128,7 +146,15 @@ impl forge_mcp::Credentials for OAuthKept {
 
     fn save(&self, value: &str) -> Result<(), String> {
         let given = Given::OAuth(value.to_string());
-        write(&self.store, &self.account, &self.server, given).map_err(|e| e.to_string())
+        if self.signing_in {
+            return write(&self.store, &self.account, &self.server, given)
+                .map_err(|e| e.to_string());
+        }
+        match replace(&self.store, &self.account, &self.server, given) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("it was disconnected".into()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     fn clear(&self) -> Result<(), String> {
@@ -188,6 +214,7 @@ mod tests {
             store: store.clone(),
             account: account("acme", &here),
             server: here,
+            signing_in: true,
         };
         let sign_in = r#"{"client_id":"c","token_response":{"access_token":"at_kept_1","token_type":"bearer","refresh_token":"rt_kept_1"}}"#;
         kept.save(sign_in).expect("saved");
@@ -203,6 +230,47 @@ mod tests {
         moved.clear().expect("cleared");
         assert_eq!(
             read(&store, &moved.account, &moved.server).expect("read"),
+            Found::Nothing
+        );
+    }
+
+    /// A refresh replaces the sign-in that's kept; once `/disconnect`
+    /// forgot it, a refresh under way keeps nothing.
+    #[test]
+    fn a_refresh_after_a_disconnect_keeps_nothing() {
+        let home = tempfile::tempdir().expect("a home");
+        let store = Store::files(home.path());
+        let here = server("https://docs.example/mcp");
+        let signing_in = OAuthKept {
+            store: store.clone(),
+            account: account("acme", &here),
+            server: here,
+            signing_in: true,
+        };
+        let refreshing = OAuthKept {
+            signing_in: false,
+            ..OAuthKept {
+                store: store.clone(),
+                account: signing_in.account.clone(),
+                server: signing_in.server.clone(),
+                signing_in: true,
+            }
+        };
+        let token = |n: u8| {
+            format!(
+                r#"{{"client_id":"c","token_response":{{"access_token":"at_refresh_{n}","token_type":"bearer"}}}}"#
+            )
+        };
+        let refused = refreshing.save(&token(1)).expect_err("nothing to refresh");
+        assert_eq!(refused, "it was disconnected");
+        assert_eq!(refreshing.load().expect("loaded"), None);
+        signing_in.save(&token(2)).expect("signed in");
+        refreshing.save(&token(3)).expect("refreshed");
+        assert_eq!(refreshing.load().expect("loaded"), Some(token(3)));
+        store.delete(&signing_in.account).expect("disconnected");
+        refreshing.save(&token(4)).expect_err("disconnected");
+        assert_eq!(
+            read(&store, &signing_in.account, &signing_in.server).expect("read"),
             Found::Nothing
         );
     }

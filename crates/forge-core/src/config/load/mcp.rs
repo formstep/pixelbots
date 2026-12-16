@@ -70,7 +70,7 @@ pub enum Instances {
 }
 
 /// A server, checked.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct McpServer {
     pub id: Slug,
     pub reach: Reach,

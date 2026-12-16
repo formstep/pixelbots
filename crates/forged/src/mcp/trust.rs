@@ -87,9 +87,9 @@ pub async fn ask_new(
 /// After you OK a server by its entry alone, list its tools, so you're
 /// asked about them.
 pub fn list_okd(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, server: McpServer) {
-    let (daemon, host) = (Arc::clone(daemon), Arc::clone(host));
-    tokio::spawn(async move {
-        if let Err(e) = super::tools(&daemon, &host, &server, None).await {
+    let (listing, host) = (Arc::clone(daemon), Arc::clone(host));
+    daemon.in_background(async move {
+        if let Err(e) = super::tools(&listing, &host, &server, None).await {
             tracing::warn!(server = %server.id, error = %e, "an OK'd server's tools weren't listed");
         }
     });
@@ -229,4 +229,98 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     let text = format!("{what} (approval {id}).");
     let about = Notice::Asks { id, what };
     post_approval_notice(tx, notice_id, CHANNEL, &text, None, "factory", &about)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::DaemonConfig;
+    use forge_core::config::{Instances, Reach};
+    use forge_core::ids::Slug;
+    use std::time::{Duration, Instant};
+
+    fn alive(pid: i32) -> bool {
+        nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    }
+
+    /// A listing under way as forged stops ends with it, and so does the
+    /// server it was starting: nothing forged started outlives it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_listing_under_way_ends_with_forged_and_its_server_too() {
+        let home = tempfile::tempdir().expect("a home");
+        let cfg = DaemonConfig {
+            login_env: Some(crate::platform::login_env::Env::from([(
+                "PATH".to_string(),
+                "/usr/bin:/bin".to_string(),
+            )])),
+            ..DaemonConfig::in_dir(home.path().to_path_buf())
+        };
+        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let host = daemon.register("acme", &factory).await.expect("registered");
+        // A server that never answers: it's started, and waited for.
+        let pid_file = home.path().join("server.pid");
+        let server = McpServer {
+            id: Slug::new("silent").expect("a slug"),
+            reach: Reach::Command {
+                command: vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    format!("echo $$ > '{}'; exec sleep 30", pid_file.display()),
+                ],
+                secrets: Vec::new(),
+            },
+            env: Vec::new(),
+            instances: Instances::Shared,
+        };
+        list_okd(&daemon, &host, server);
+        let mut pid = None;
+        for _ in 0..200 {
+            pid = std::fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|p| p.trim().parse::<i32>().ok());
+            if pid.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let pid = pid.expect("the server started");
+        let began = Instant::now();
+        daemon.drain(Duration::ZERO).await;
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "forged waited for the listing"
+        );
+        for _ in 0..200 {
+            if !alive(pid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(!alive(pid), "the server a listing started outlived forged");
+        // And none is started once forged stops.
+        list_okd(
+            &daemon,
+            &host,
+            McpServer {
+                id: Slug::new("later").expect("a slug"),
+                reach: Reach::Command {
+                    command: vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        format!("touch '{}'", home.path().join("later").display()),
+                    ],
+                    secrets: Vec::new(),
+                },
+                env: Vec::new(),
+                instances: Instances::Shared,
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(
+            !home.path().join("later").exists(),
+            "started as forged stopped"
+        );
+    }
 }

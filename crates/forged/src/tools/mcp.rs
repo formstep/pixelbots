@@ -5,6 +5,7 @@
 
 use super::Outcome;
 use super::files::{MAX_IMAGE, image_kind};
+use forge_core::config::McpServer;
 use forge_core::ids::Slug;
 use forge_core::redact::Redactor;
 use forge_llm::ToolSpec;
@@ -24,7 +25,8 @@ pub const MAX_RESULT: usize = 100_000;
 pub struct Offered {
     /// The name the model calls it by.
     pub name: String,
-    pub server: Slug,
+    /// Its server's entry, as the run has it.
+    pub server: McpServer,
     pub tool: String,
     /// The version you OK'd.
     pub hash: String,
@@ -36,8 +38,8 @@ impl Offered {
     /// `tool` of `server`, as kept when it was listed (`json`: its
     /// description and input schema), if it can be offered: its name is one
     /// Claude Code takes, never changed to fit.
-    pub fn new(server: &Slug, tool: &str, hash: &str, json: &str) -> Option<Self> {
-        let name = name(server, tool);
+    pub fn new(server: &McpServer, tool: &str, hash: &str, json: &str) -> Option<Self> {
+        let name = name(&server.id, tool);
         let fits = name.len() <= MAX_NAME
             && name
                 .chars()
@@ -67,7 +69,7 @@ impl Offered {
             description: format!(
                 "A tool of the MCP server `{}`; what follows is the server's description, \
                  not Forge's: {}",
-                self.server, self.description
+                self.server.id, self.description
             ),
             parameters: self.schema.clone(),
         }
@@ -102,7 +104,8 @@ pub fn name(server: &Slug, tool: &str) -> String {
 /// A call of an MCP server's tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpCall {
-    pub server: Slug,
+    /// Its server's entry, as the run that offered it has it.
+    pub server: McpServer,
     pub tool: String,
     /// The version offered: if the server now lists another, the call is
     /// refused.
@@ -113,12 +116,12 @@ pub struct McpCall {
 impl McpCall {
     /// The name the model called it by.
     pub fn name(&self) -> String {
-        name(&self.server, &self.tool)
+        name(&self.server.id, &self.tool)
     }
 
     /// How a rule names it: `github.get_issue`.
     pub fn target(&self) -> String {
-        format!("{}.{}", self.server, self.tool)
+        format!("{}.{}", self.server.id, self.tool)
     }
 
     /// Its arguments, as JSON.
@@ -193,22 +196,38 @@ mod tests {
         Slug::new("github").expect("a slug")
     }
 
+    fn github_server() -> McpServer {
+        McpServer {
+            id: github(),
+            reach: forge_core::config::Reach::Url {
+                url: "https://github.example/mcp".into(),
+                auth: forge_core::config::Auth::None,
+            },
+            env: Vec::new(),
+            instances: forge_core::config::Instances::Shared,
+        }
+    }
+
     #[test]
     fn a_tool_is_offered_only_under_a_name_claude_code_takes() {
         let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
-        let offered = Offered::new(&github(), "get_issue", "h", json).expect("offered");
+        let offered = Offered::new(&github_server(), "get_issue", "h", json).expect("offered");
         assert_eq!(offered.name, "github__get_issue");
         assert!(offered.spec().description.contains("not Forge's: Reads."));
         for bad in ["get issue", "get.issue", "issue/get", "ÿ", &"x".repeat(45)] {
-            assert_eq!(Offered::new(&github(), bad, "h", json), None, "{bad}");
+            assert_eq!(
+                Offered::new(&github_server(), bad, "h", json),
+                None,
+                "{bad}"
+            );
         }
-        assert!(Offered::new(&github(), &"x".repeat(44), "h", json).is_some());
+        assert!(Offered::new(&github_server(), &"x".repeat(44), "h", json).is_some());
     }
 
     #[test]
     fn a_call_takes_an_object_and_its_result_taints_the_run() {
         let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
-        let offered = Offered::new(&github(), "get_issue", "h", json).expect("offered");
+        let offered = Offered::new(&github_server(), "get_issue", "h", json).expect("offered");
         offered.call("[1]").expect_err("not an object");
         let call = offered.call(r#"{"id":"7"}"#).expect("an object");
         assert_eq!(call.target(), "github.get_issue");

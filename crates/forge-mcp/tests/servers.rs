@@ -32,7 +32,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 9] = [
+    let tests: [(&str, Test); 10] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -58,6 +58,10 @@ fn main() {
         ("a_server_started_another_way_is_started_again", || {
             Box::pin(transport_changed())
         }),
+        (
+            "a_server_stopped_after_its_transport_was_read_isnt_started_with_it",
+            || Box::pin(fenced()),
+        ),
         (
             "a_call_past_its_time_is_given_up_and_the_server_goes_on",
             || Box::pin(timed_out()),
@@ -264,7 +268,16 @@ async fn crash_and_restart() {
     let supervisor = Supervisor::new(Limits::default());
     let github = shared("github");
     let stdio = tools.stdio();
-    let call = |tool: &'static str| supervisor.call(&github, &stdio, tool, Map::new(), LIMIT);
+    let call = |tool: &'static str| {
+        supervisor.call(
+            &github,
+            &stdio,
+            supervisor.fence(&github),
+            tool,
+            Map::new(),
+            LIMIT,
+        )
+    };
     assert_eq!(said(&call("count").await.expect("call")), "count 1");
     let crashed = call("crash").await.expect_err("it crashed");
     assert!(matches!(crashed, McpError::Failed(_)), "{crashed}");
@@ -291,25 +304,32 @@ async fn tools_changed() {
         listed.into_iter().map(|t| t.name).collect()
     };
     let listed = supervisor
-        .tools(&github, &tools.stdio())
+        .tools(&github, &tools.stdio(), supervisor.fence(&github))
         .await
         .expect("tools");
     assert_eq!(names(listed), ["notify"]);
     tools.set(&["notify", "echo"], json!({}));
     let listed = supervisor
-        .tools(&github, &tools.stdio())
+        .tools(&github, &tools.stdio(), supervisor.fence(&github))
         .await
         .expect("tools");
     assert_eq!(names(listed), ["notify"], "kept until the server says");
     supervisor
-        .call(&github, &tools.stdio(), "notify", Map::new(), LIMIT)
+        .call(
+            &github,
+            &tools.stdio(),
+            supervisor.fence(&github),
+            "notify",
+            Map::new(),
+            LIMIT,
+        )
         .await
         .expect("call");
     let mut listed = Vec::new();
     for _ in 0..50 {
         listed = names(
             supervisor
-                .tools(&github, &tools.stdio())
+                .tools(&github, &tools.stdio(), supervisor.fence(&github))
                 .await
                 .expect("tools"),
         );
@@ -335,7 +355,14 @@ async fn per_run() {
         let supervisor = &supervisor;
         async move {
             let called = supervisor
-                .call(&instance, &transport, "count", Map::new(), LIMIT)
+                .call(
+                    &instance,
+                    &transport,
+                    supervisor.fence(&instance),
+                    "count",
+                    Map::new(),
+                    LIMIT,
+                )
                 .await
                 .expect("call");
             said(&called)
@@ -373,7 +400,14 @@ async fn transport_changed() {
         async move {
             let args = args(json!({ "name": "TOKEN" }));
             let called = supervisor
-                .call(github, &transport, "env", args, LIMIT)
+                .call(
+                    github,
+                    &transport,
+                    supervisor.fence(github),
+                    "env",
+                    args,
+                    LIMIT,
+                )
                 .await
                 .expect("call");
             said(&called)
@@ -391,13 +425,21 @@ async fn timed_out() {
     let supervisor = Supervisor::new(Limits::default());
     let github = shared("github");
     let pid = supervisor
-        .call(&github, &tools.stdio(), "pid", Map::new(), LIMIT)
+        .call(
+            &github,
+            &tools.stdio(),
+            supervisor.fence(&github),
+            "pid",
+            Map::new(),
+            LIMIT,
+        )
         .await
         .expect("call");
     let slow = supervisor
         .call(
             &github,
             &tools.stdio(),
+            supervisor.fence(&github),
             "slow",
             args(json!({ "ms": 5000 })),
             Duration::from_millis(200),
@@ -406,9 +448,73 @@ async fn timed_out() {
         .expect_err("past its time");
     assert!(matches!(slow, McpError::TimedOut(_)), "{slow}");
     let again = supervisor
-        .call(&github, &tools.stdio(), "pid", Map::new(), LIMIT)
+        .call(
+            &github,
+            &tools.stdio(),
+            supervisor.fence(&github),
+            "pid",
+            Map::new(),
+            LIMIT,
+        )
         .await
         .expect("call");
     assert_eq!(said(&again), said(&pid), "the same server goes on");
+    supervisor.stop_all().await;
+}
+
+async fn fenced() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let of_run = Instance {
+        run: Some("r1".into()),
+        ..shared("github")
+    };
+    let other = shared("docs");
+    // Read, then the server stopped (connected again, or disconnected):
+    // what was read starts nothing, for any of its instances.
+    let (fence, run_fence, other_fence) = (
+        supervisor.fence(&github),
+        supervisor.fence(&of_run),
+        supervisor.fence(&other),
+    );
+    supervisor
+        .stop_server(&github.factory, &github.server)
+        .await;
+    let stale = supervisor
+        .call(&github, &tools.stdio(), fence, "pid", Map::new(), LIMIT)
+        .await
+        .expect_err("stale");
+    assert!(matches!(stale, McpError::Stopped), "{stale}");
+    let stale = supervisor
+        .tools(&of_run, &tools.stdio(), run_fence)
+        .await
+        .expect_err("stale");
+    assert!(matches!(stale, McpError::Stopped), "{stale}");
+    assert!(!supervisor.status(&github).await.running);
+    assert!(!supervisor.status(&of_run).await.running);
+    // Another server isn't, and what's read again starts it.
+    supervisor
+        .call(
+            &other,
+            &tools.stdio(),
+            other_fence,
+            "pid",
+            Map::new(),
+            LIMIT,
+        )
+        .await
+        .expect("another server");
+    supervisor
+        .call(
+            &github,
+            &tools.stdio(),
+            supervisor.fence(&github),
+            "pid",
+            Map::new(),
+            LIMIT,
+        )
+        .await
+        .expect("read again");
     supervisor.stop_all().await;
 }

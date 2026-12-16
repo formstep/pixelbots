@@ -16,7 +16,7 @@ mod tool;
 pub use auth::{Credentials, SignIn};
 pub use child::Launch;
 pub use connection::{Connection, Remote, RemoteAuth, Transport};
-pub use supervisor::{Instance, Limits, Status, Supervisor};
+pub use supervisor::{Fence, Instance, Limits, Status, Supervisor};
 pub use tool::{Called, Content, Tool, hash};
 
 use std::time::Duration;
@@ -41,4 +41,8 @@ pub enum McpError {
     /// Signing in to it didn't work.
     #[error("signing in failed: {0}")]
     SignIn(String),
+    /// It was stopped after what it's given was read: it was connected
+    /// again, or disconnected.
+    #[error("it was connected again or disconnected as it was about to start; try again")]
+    Stopped,
 }

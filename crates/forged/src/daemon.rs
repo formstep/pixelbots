@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 /// Runs at once across every factory (spec §14.1).
@@ -93,6 +94,10 @@ pub struct Daemon {
     pub sign_ins: crate::mcp::SignIns,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
+    /// Work forged does on its own, that no request waits for (listing an
+    /// OK'd server's tools): given up as forged stops, before the servers
+    /// it may start are stopped.
+    background: Mutex<JoinSet<()>>,
 }
 
 impl Daemon {
@@ -117,6 +122,7 @@ impl Daemon {
             mcp: forge_mcp::Supervisor::default(),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
+            background: Mutex::default(),
             cfg,
         });
         for reg in daemon.read_registry()?.factories {
@@ -252,6 +258,20 @@ impl Daemon {
         self.stop.cancelled().await;
     }
 
+    /// Do `work` in the background until it's done or forged stops; while
+    /// forged stops, it isn't started.
+    pub fn in_background(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let mut background = self
+            .background
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while background.try_join_next().is_some() {}
+        // Read under the lock `drain` takes the work under.
+        if !self.is_draining() {
+            background.spawn(work);
+        }
+    }
+
     /// Stop admitting runs and suspend running ones at their next step
     /// boundary, waiting at most `grace`.
     pub async fn drain(&self, grace: Duration) {
@@ -264,6 +284,16 @@ impl Daemon {
         while hosts.iter().any(|h| h.active_count() > 0) && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // What forged was doing on its own may start a server: it's given
+        // up first.
+        let mut background = std::mem::take(
+            &mut *self
+                .background
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        background.abort_all();
+        while background.join_next().await.is_some() {}
         // A suspended run's page is lost with forged; a resumed run opens
         // it again.
         self.browsers.close_all().await;

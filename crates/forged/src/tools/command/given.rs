@@ -130,4 +130,24 @@ mod tests {
         let none = Given::new(&grants(), &parse("env").unwrap());
         assert!(none.is_empty());
     }
+
+    #[test]
+    fn a_secret_that_cant_be_read_stops_the_line() {
+        let home = tempfile::tempdir().unwrap();
+        let store = Store::files(home.path());
+        // A folder where its value would be: there, but not a value.
+        std::fs::create_dir_all(home.path().join("secrets/acme/STRIPE_TEST_KEY")).unwrap();
+        let acme = Slug::new("acme").unwrap();
+        let line = parse("npm test").unwrap();
+        let refused = Given::new(&grants(), &line)
+            .values(&store, &acme, &line)
+            .unwrap_err();
+        assert!(
+            refused.starts_with(
+                "Nothing was run: `npm test` is given the secret `STRIPE_TEST_KEY`, which can't \
+                 be read here"
+            ),
+            "{refused}"
+        );
+    }
 }

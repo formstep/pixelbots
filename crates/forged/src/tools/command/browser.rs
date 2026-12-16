@@ -39,19 +39,19 @@ pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserCommand>, 
     Ok(Some(command))
 }
 
-/// The `forge browser goto` commands in `line` that open a page outside
-/// this Mac (spec §11, §16.1).
-pub(super) fn opens_outside(line: &CommandLine) -> Vec<String> {
-    line.segments
-        .iter()
-        .filter(|s| {
-            browser_words(&s.argv)
-                .and_then(|words| BrowserCommand::parse(words).ok())
-                .and_then(|c| c.opens().map(|url| !url.is_local()))
-                .unwrap_or(false)
-        })
-        .map(|s| s.argv.join(" "))
-        .collect()
+/// A `forge browser` command, which forged runs itself, and its line as
+/// it was checked.
+#[derive(Debug, Clone)]
+pub struct BrowserCall {
+    pub command: BrowserCommand,
+    pub prepared: super::Prepared,
+}
+
+/// The `forge browser goto` line that opens a page outside this Mac, if
+/// `command` is one (spec §11, §16.1).
+pub(super) fn opens_outside(command: &BrowserCommand, line: &CommandLine) -> Option<String> {
+    command.opens().filter(|url| !url.is_local())?;
+    line.segments.first().map(|s| s.argv.join(" "))
 }
 
 /// What taints a run whose browser loaded from `outside`: each host,
@@ -94,7 +94,10 @@ mod tests {
         (dir, ws)
     }
 
-    fn prepared(ws: &Workspace, line: &str) -> Result<super::super::Prepared, String> {
+    fn prepared(
+        ws: &Workspace,
+        line: &str,
+    ) -> Result<(super::super::Prepared, Option<BrowserCommand>), String> {
         let args = CommandArgs {
             command: line.into(),
             reason: None,
@@ -171,10 +174,10 @@ mod tests {
             let got = prepared(&ws, line).err().unwrap_or_default();
             assert!(got.starts_with(why), "{line}: {got}");
         }
-        let ok = prepared(&ws, "forge browser snapshot").unwrap();
-        assert_eq!(ok.browser, Some(BrowserCommand::Snapshot));
-        let ok = prepared(&ws, "ls").unwrap();
-        assert_eq!(ok.browser, None, "a line without Forge is any line");
+        let (_, browser) = prepared(&ws, "forge browser snapshot").unwrap();
+        assert_eq!(browser, Some(BrowserCommand::Snapshot));
+        let (_, browser) = prepared(&ws, "ls").unwrap();
+        assert_eq!(browser, None, "a line without Forge is any line");
     }
 
     /// A screenshot writes a file: its path is checked as a `>` redirect's
@@ -182,9 +185,9 @@ mod tests {
     #[test]
     fn a_screenshot_is_a_file_write_the_rules_decide() {
         let (dir, ws) = fixture();
-        let ok = prepared(&ws, "forge browser screenshot shots/a.png").unwrap();
+        let (ok, browser) = prepared(&ws, "forge browser screenshot shots/a.png").unwrap();
         assert_eq!(
-            ok.browser,
+            browser,
             Some(BrowserCommand::Screenshot("shots/a.png".into()))
         );
         assert_eq!(check(&ok.line, &rules(Mode::Always)).0, Check::Allow);
@@ -209,7 +212,7 @@ mod tests {
 
         // A file it hasn't read, or that changed since, isn't replaced.
         std::fs::write(ws.root().join("shots/old.png"), "x").unwrap();
-        let old = prepared(&ws, "forge browser screenshot shots/old.png").unwrap();
+        let (old, _) = prepared(&ws, "forge browser screenshot shots/old.png").unwrap();
         let why = check_redirect_writes(&old.line, &ws, &FileMemory::default()).unwrap_err();
         assert!(why.contains("you haven't read it"), "{why}");
     }
@@ -221,8 +224,13 @@ mod tests {
         let (_dir, ws) = fixture();
         let rules = rules(Mode::Always);
         let tainted = |line: &str| {
-            let p = prepared(&ws, line).unwrap();
-            tainted_check(check(&p.line, &rules).0, &p.line, &Given::default())
+            let (p, browser) = prepared(&ws, line).unwrap();
+            tainted_check(
+                check(&p.line, &rules).0,
+                &p.line,
+                &Given::default(),
+                browser.as_ref(),
+            )
         };
         assert_eq!(
             tainted("forge browser goto https://example.com/a"),
@@ -240,14 +248,14 @@ mod tests {
             tainted("forge browser eval 1+1"),
             Check::Ask(vec!["forge browser eval 1+1".into()])
         );
-        let p = prepared(&ws, "forge browser goto https://example.com/a").unwrap();
+        let (p, browser) = prepared(&ws, "forge browser goto https://example.com/a").unwrap();
         assert_eq!(
             check(&p.line, &rules).0,
             Check::Allow,
             "a clean run goes by its rules"
         );
         assert!(matches!(
-            p.browser,
+            browser,
             Some(BrowserCommand::Goto(ref u)) if *u == PageUrl::parse("https://example.com/a").unwrap()
         ));
     }

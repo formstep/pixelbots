@@ -29,11 +29,11 @@ pub async fn for_run(
     in_force(rules, &host.local.grants(&bot), &stored)
 }
 
-/// The secrets the run's bot's commands are given (spec §16.2). Like its
+/// The secrets a run's `bot`'s commands are given (spec §16.2). Like its
 /// rules, grants that can't be read are an error, never none.
-pub fn secrets_for(factory: &Factory, run: &Run) -> Result<SecretGrants, StoreError> {
+pub fn secrets_for(factory: &Factory, bot: &str) -> Result<SecretGrants, StoreError> {
     factory
-        .secret_grants(&bot_of(&run.bot)?)
+        .secret_grants(&bot_of(bot)?)
         .map_err(|e| StoreError::Conflict(format!("the bot's secrets can't be used: {e}")))
 }
 
@@ -72,6 +72,21 @@ mod tests {
         Grant::Command {
             rule: rule.into(),
             mode,
+        }
+    }
+
+    #[test]
+    fn a_bot_whose_secrets_cant_be_read_is_given_an_error_not_none() {
+        let dir = tempfile::tempdir().expect("a factory");
+        forge_testkit::write_factory(dir.path());
+        let factory = forge_core::config::load_factory(dir.path()).expect("it loads");
+        secrets_for(&factory, "developer").expect("a bot's grants");
+        for bot in ["gone", "../developer"] {
+            let refused = secrets_for(&factory, bot).expect_err(bot);
+            assert!(
+                matches!(refused, StoreError::Conflict(_) | StoreError::Corrupt(_)),
+                "{bot}: {refused}"
+            );
         }
     }
 

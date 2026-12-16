@@ -32,16 +32,18 @@ pub struct Prepared {
     /// The secrets its commands are given; none until its bot's grants are
     /// read.
     pub given: Given,
-    /// A `forge browser` command, which forged runs itself.
-    pub browser: Option<BrowserCommand>,
     /// The line as the bot wrote it, as you're shown it and may edit it:
     /// `line` may hold a screenshot's path as a `>` target too.
     pub shown: String,
 }
 
-/// Parse a command and check where it would run and write. The error is
+/// Parse a command and check where it would run and write; with the
+/// `forge browser` command it is, which forged runs itself. The error is
 /// what the model is told; nothing ran.
-pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
+pub fn prepare(
+    args: &CommandArgs,
+    ws: &Workspace,
+) -> Result<(Prepared, Option<BrowserCommand>), String> {
     let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
     let shown = line.to_string();
     let browser = browser::builtin(&mut line)?;
@@ -54,13 +56,13 @@ pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
         },
     };
     runner::check_line(ws, &line).map_err(|e| format!("{e}; nothing was run."))?;
-    Ok(Prepared {
+    let prepared = Prepared {
         line,
         cwd,
         given: Given::default(),
-        browser,
         shown,
-    })
+    };
+    Ok((prepared, browser))
 }
 
 /// A `>` or `>>` changes a file like `write_file` does, so the same
@@ -141,12 +143,18 @@ pub fn sends_outside(line: &CommandLine) -> Vec<String> {
         .collect()
 }
 
-/// A tainted run's check of `line` (spec §16.1): it can't send anything
-/// outside, give a command a secret, or open a page outside this Mac,
-/// without asking, whatever its rules allow. A `never` still refuses.
-pub fn tainted_check(check: Check, line: &CommandLine, given: &Given) -> Check {
+/// A tainted run's check of `line` (spec §16.1), the `browser` command if
+/// it's one: it can't send anything outside, give a command a secret, or
+/// open a page outside this Mac, without asking, whatever its rules allow.
+/// A `never` still refuses.
+pub fn tainted_check(
+    check: Check,
+    line: &CommandLine,
+    given: &Given,
+    browser: Option<&BrowserCommand>,
+) -> Check {
     let mut outside = sends_outside(line);
-    outside.extend(browser::opens_outside(line));
+    outside.extend(browser.and_then(|command| browser::opens_outside(command, line)));
     for command in given.commands(line) {
         if !outside.contains(&command) {
             outside.push(command);
@@ -311,7 +319,7 @@ mod tests {
             .push(CommandRule::parse("curl …", Mode::Ask, RuleSource::Bot).unwrap());
         let tainted = |cmd: &str| {
             let line = parse(cmd).unwrap();
-            tainted_check(check(&line, &rules).0, &line, &Given::default())
+            tainted_check(check(&line, &rules).0, &line, &Given::default(), None)
         };
         assert_eq!(
             tainted("git push origin main"),
@@ -348,7 +356,7 @@ mod tests {
         let tainted = |cmd: &str| {
             let line = parse(cmd).unwrap();
             let given = Given::new(&grants, &line);
-            tainted_check(check(&line, &rules).0, &line, &given)
+            tainted_check(check(&line, &rules).0, &line, &given, None)
         };
         assert_eq!(tainted("cargo test"), Check::Ask(vec!["cargo test".into()]));
         assert_eq!(
@@ -371,7 +379,7 @@ mod tests {
         let rules = rules();
         let tainted = |cmd: &str| {
             let line = parse(cmd).unwrap();
-            tainted_check(check(&line, &rules).0, &line, &Given::default())
+            tainted_check(check(&line, &rules).0, &line, &Given::default(), None)
         };
         for cmd in [
             "git fetch https://example.com/secret",
@@ -427,7 +435,7 @@ mod tests {
             cwd: cwd.map(String::from),
         };
         let prepared = match prepare(&args, ws) {
-            Ok(p) => p,
+            Ok((p, _)) => p,
             Err(why) => return Outcome::refused(why),
         };
         match check(&prepared.line, &rules()).0 {

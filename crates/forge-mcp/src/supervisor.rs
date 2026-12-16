@@ -141,11 +141,34 @@ impl Slot {
     }
 }
 
+/// What a server's transport was read under.
+///
+/// It counts how many times the server had been stopped as a whole
+/// ([`Supervisor::stop_server`]). A transport read before such a stop is
+/// stale, and nothing is started with it: what it carries may have been
+/// taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fence(u64);
+
 /// Every running server instance.
 #[derive(Debug, Default)]
 pub struct Supervisor {
-    slots: Mutex<HashMap<Instance, Arc<tokio::sync::Mutex<Slot>>>>,
+    slots: Mutex<Slots>,
     limits: Limits,
+}
+
+#[derive(Debug, Default)]
+struct Slots {
+    open: HashMap<Instance, Arc<tokio::sync::Mutex<Slot>>>,
+    /// How many times each server, by factory and name, was stopped.
+    stops: HashMap<(String, String), u64>,
+}
+
+impl Slots {
+    fn fence(&self, instance: &Instance) -> Fence {
+        let key = (instance.factory.clone(), instance.server.clone());
+        Fence(self.stops.get(&key).copied().unwrap_or(0))
+    }
 }
 
 impl Supervisor {
@@ -156,22 +179,44 @@ impl Supervisor {
         }
     }
 
-    fn slot(&self, instance: &Instance) -> Arc<tokio::sync::Mutex<Slot>> {
-        let mut slots = self
-            .slots
+    fn slots(&self) -> std::sync::MutexGuard<'_, Slots> {
+        self.slots
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(slots.entry(instance.clone()).or_default())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The fence to read `instance`'s transport under: take it first.
+    pub fn fence(&self, instance: &Instance) -> Fence {
+        self.slots().fence(instance)
+    }
+
+    fn slot(&self, instance: &Instance) -> Arc<tokio::sync::Mutex<Slot>> {
+        Arc::clone(self.slots().open.entry(instance.clone()).or_default())
+    }
+
+    /// `instance`'s slot, unless its server was stopped since `fence`.
+    fn fenced(
+        &self,
+        instance: &Instance,
+        fence: Fence,
+    ) -> Result<Arc<tokio::sync::Mutex<Slot>>, McpError> {
+        let mut slots = self.slots();
+        if slots.fence(instance) != fence {
+            return Err(McpError::Stopped);
+        }
+        Ok(Arc::clone(slots.open.entry(instance.clone()).or_default()))
     }
 
     /// The instance's tools: the ones listed last, unless the server said
-    /// they changed, starting it if it isn't running.
+    /// they changed, starting it if it isn't running. `transport` was read
+    /// under `fence`.
     pub async fn tools(
         &self,
         instance: &Instance,
         transport: &Transport,
+        fence: Fence,
     ) -> Result<Vec<Tool>, McpError> {
-        let slot = self.slot(instance);
+        let slot = self.fenced(instance, fence)?;
         let mut slot = slot.lock().await;
         let connection = slot.ready(transport, self.limits).await?;
         if let Some(tools) = &slot.tools
@@ -194,16 +239,17 @@ impl Supervisor {
 
     /// Call `tool` on the instance, starting it if it isn't running. Calls
     /// to one instance run side by side; the instance is held only while
-    /// it's made ready.
+    /// it's made ready. `transport` was read under `fence`.
     pub async fn call(
         &self,
         instance: &Instance,
         transport: &Transport,
+        fence: Fence,
         tool: &str,
         arguments: JsonObject,
         limit: Duration,
     ) -> Result<Called, McpError> {
-        let slot = self.slot(instance);
+        let slot = self.fenced(instance, fence)?;
         let connection = slot.lock().await.ready(transport, self.limits).await?;
         let called = connection.call(tool, arguments, limit).await;
         let mut slot = slot.lock().await;
@@ -243,12 +289,9 @@ impl Supervisor {
     /// Stop the instances that match, and forget them.
     async fn stop_where(&self, matches: impl Fn(&Instance) -> bool) {
         let stopped: Vec<_> = {
-            let mut slots = self
-                .slots
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let keys: Vec<Instance> = slots.keys().filter(|i| matches(i)).cloned().collect();
-            keys.iter().filter_map(|k| slots.remove(k)).collect()
+            let mut slots = self.slots();
+            let keys: Vec<Instance> = slots.open.keys().filter(|i| matches(i)).cloned().collect();
+            keys.iter().filter_map(|k| slots.open.remove(k)).collect()
         };
         for slot in stopped {
             slot.lock().await.stop().await;
@@ -266,8 +309,15 @@ impl Supervisor {
     }
 
     /// Stop a server's every instance in a factory: it changed, or you
-    /// signed out of it.
+    /// signed out of it. A transport read for it before now starts nothing.
     pub async fn stop_server(&self, factory: &str, server: &str) {
+        // Before its instances are forgotten: one made after that is
+        // fenced off already.
+        *self
+            .slots()
+            .stops
+            .entry((factory.to_string(), server.to_string()))
+            .or_default() += 1;
         self.stop_where(|i| i.factory == factory && i.server == server)
             .await;
     }

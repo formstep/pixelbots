@@ -9,6 +9,7 @@ use crate::host::post_approval_notice;
 use crate::permits;
 use crate::platform::secrets::Store;
 use crate::runner;
+use crate::tools::command::browser::BrowserCall;
 use crate::tools::command::{Check, Given, Prepared};
 use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
 use crate::workspace::Workspace;
@@ -95,6 +96,9 @@ pub(super) enum Ready {
     File(FileCall),
     /// A command, parsed and checked where it runs.
     Command(Prepared),
+    /// A `forge browser` command, which forged runs itself, checked as its
+    /// line.
+    Browser(BrowserCall),
     /// A board call, checked against the run's board; it's checked there
     /// again as it's written.
     Board(BoardCall),
@@ -275,7 +279,7 @@ impl Agent {
                 let args = args.clone();
                 let tainted = self.tainted().await?;
                 let factory = &self.loaded.factory;
-                let grants = permits::secrets_for(factory, &self.run)?;
+                let grants = permits::secrets_for(factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
@@ -403,7 +407,7 @@ impl Agent {
                 },
                 asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),
-            Ready::Command(p) => (
+            Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }) => (
                 AskTarget::Command {
                     line: p.shown.clone(),
                     asking: asking.to_vec(),
@@ -443,13 +447,13 @@ struct CommandIn<'a> {
 /// Check and decide a command line. Blocking: file system work, and the
 /// secret store.
 fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
-    let mut prepared = tools::command::prepare(cmd.args, cmd.ws)?;
+    let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws)?;
     prepared.given = Given::new(cmd.grants, &prepared.line);
     let (check, decision) = tools::command::check(&prepared.line, rules);
     // A run that has read untrusted content asks before it sends anything
     // outside, or gives a command a secret (spec §16.1, §16.2).
     let check = if tainted {
-        tools::command::tainted_check(check, &prepared.line, &prepared.given)
+        tools::command::tainted_check(check, &prepared.line, &prepared.given, browser.as_ref())
     } else {
         check
     };
@@ -477,7 +481,10 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
         target: prepared.shown.clone(),
         rule: deciding.and_then(|s| s.rule.clone()),
         source: deciding.and_then(|s| s.source),
-        ready: Ready::Command(prepared),
+        ready: match browser {
+            Some(command) => Ready::Browser(BrowserCall { command, prepared }),
+            None => Ready::Command(prepared),
+        },
     })
 }
 
