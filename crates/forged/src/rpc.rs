@@ -4,6 +4,7 @@
 //! `session.*` lives in `server`, because it's about the connection.
 
 mod approvals;
+mod artifacts;
 mod board;
 mod channels;
 mod chat;
@@ -119,6 +120,9 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MEMORY_CREATE => ok(memory::create(daemon, params(p)?).await?),
         method::MEMORY_UPDATE => ok(memory::update(daemon, params(p)?).await?),
         method::MEMORY_DELETE => ok(memory::delete(daemon, params(p)?).await?),
+        method::ARTIFACT_LIST => ok(artifacts::list(daemon, params(p)?).await?),
+        method::ARTIFACT_GET => ok(artifacts::get(daemon, params(p)?).await?),
+        method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),

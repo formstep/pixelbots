@@ -8,6 +8,7 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod files;
 mod log;
 mod memory;
 mod palette;
@@ -62,7 +63,8 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Chat => chat::chat(frame, app, t, body),
         Screen::Board => board::board(frame, app, t, body),
         Screen::Runs => runs::runs(frame, app, t, body),
-        Screen::Files | Screen::Git => chrome::soon(frame, app, t, body),
+        Screen::Files => files::files(frame, app, t, body),
+        Screen::Git => chrome::soon(frame, app, t, body),
         Screen::Waiting => waiting::waiting(frame, app, t, body),
         Screen::Memory => memory::memory(frame, app, t, body),
     }
@@ -522,22 +524,20 @@ mod tests {
     fn a_screen_not_built_yet_says_so_and_how_to_leave() {
         let mut app = app();
         app.focus = Focus::Navigating;
-        for (to, says) in [
-            (Screen::Files, "Files (documents, designs, the glossary)"),
-            (Screen::Git, "Git (branches, pull requests, commits, diffs)"),
-        ] {
-            app.screen = to;
-            let text = screen(&app, 100, 24);
-            assert!(text.contains(says), "{text}");
-            assert!(text.contains("←/→ go to another screen"), "{text}");
-            assert!(
-                text.lines()
-                    .last()
-                    .unwrap()
-                    .starts_with("  ←/→ screens   / commands   ! shell   ^q quit"),
-                "{text}"
-            );
-        }
+        app.screen = Screen::Git;
+        let text = screen(&app, 100, 24);
+        assert!(
+            text.contains("Git (branches, pull requests, commits, diffs)"),
+            "{text}"
+        );
+        assert!(text.contains("←/→ go to another screen"), "{text}");
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .starts_with("  ←/→ screens   / commands   ! shell   ^q quit"),
+            "{text}"
+        );
     }
 
     #[test]

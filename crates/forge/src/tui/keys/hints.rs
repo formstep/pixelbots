@@ -34,6 +34,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if app.screen == Screen::Memory {
         return memory(app);
     }
+    if app.screen == Screen::Files && app.focus == Focus::Within && app.card().is_none() {
+        return files(app);
+    }
     if let Some(card) = app.card() {
         if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
             if matches!(card.ask, Ask::SkillChange(_)) {
@@ -113,7 +116,8 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
         ]),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
-        Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => {}
+        Screen::Files => keys.push(("↓", "files")),
+        Screen::Git | Screen::Waiting | Screen::Memory => {}
     }
     if screen == Screen::Chat && bot_chat {
         keys.push(("tab", "memory"));
@@ -137,6 +141,27 @@ fn memory(app: &App) -> Vec<Hint> {
         keys.extend([("e", "edit"), ("d", "delete")]);
     }
     keys.extend([("a", "add"), ("u", order), ("tab", "chat"), ("esc", "back")]);
+    fixed(&keys)
+}
+
+/// In the Files screen's list: `space` pins the selected file or takes its
+/// pin off; `t` groups by folder or by what files are.
+fn files(app: &App) -> Vec<Hint> {
+    let mut keys = vec![("↑/↓", "files")];
+    match app.files.current() {
+        Some(a) if a.pinned => keys.push(("space", "unpin")),
+        Some(_) => keys.push(("space", "pin")),
+        None => {}
+    }
+    if app.files.text().is_some_and(Result::is_ok) {
+        keys.push(("pgup/pgdn", "read"));
+    }
+    let group = if app.files.folders {
+        "by what"
+    } else {
+        "by folder"
+    };
+    keys.extend([("t", group), ("!", "shell"), ("esc", "screens")]);
     fixed(&keys)
 }
 

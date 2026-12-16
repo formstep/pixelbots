@@ -62,6 +62,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Event | An entry in a factory's log: the outbox and the audit trail. | `events` table |
 | Skill | A reusable instruction package in the Agent Skills format (`SKILL.md`, front matter with `name` and `description`). A bot's runs are told the name and description of each skill it lists, and read one with `read_skill` when it fits the work. | `skills/<id>/SKILL.md`, `config::Skill`, `tools/skills.rs` |
 | Knowledge | Shared documents a bot may read only if its config lists them. | `context.knowledge` |
+| File (artifact) | Something to read on the Files screen: a knowledge file in the factory (the glossary, a decision, a spec), or one a run made or that was brought in. Asked for by id, pinned with `space`; a factory file shows its last commit's author and run. | `artifacts` table, `artifact.*`, `forge_core::files` |
 | forge | The client: CLI and TUI. | `crates/forge` |
 | forged | The daemon. | `crates/forged` |
 | Card | A piece of work on the board: title, description, priority, labels, assignee, due date, the cards it waits for, comments and its activity (its `card.*` events). Every change names the version it was made from. | `forge_store::cards`, `card.*` |

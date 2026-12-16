@@ -43,6 +43,7 @@ pub mod chat;
 pub mod command;
 pub mod config;
 pub mod digest;
+pub mod files;
 pub mod git;
 pub mod ids;
 pub mod memory;

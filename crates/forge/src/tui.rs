@@ -13,6 +13,7 @@ mod commands;
 mod completion;
 mod composer;
 mod editor;
+mod files;
 mod keys;
 mod log;
 mod memory;

@@ -49,6 +49,20 @@ wire_enum!(
     }
 );
 
+wire_enum!(
+    /// What a file is (spec §10.2).
+    ArtifactKind {
+        Glossary => "glossary",
+        Decision => "decision",
+        Brief => "brief",
+        Report => "report",
+        Design => "design",
+        Attachment => "attachment",
+        Image => "image",
+        Log => "log",
+    }
+);
+
 impl GrantScope {
     /// Whether the answer keeps a rule beyond this one call.
     pub fn keeps(self) -> bool {
@@ -355,6 +369,23 @@ mod tests {
                 "drop_reflog",
                 "delete_ref",
                 "restore"
+            ]
+        );
+    }
+
+    #[test]
+    fn artifact_kinds_are_pinned() {
+        assert_eq!(
+            wire_strings(ArtifactKind::ALL),
+            [
+                "glossary",
+                "decision",
+                "brief",
+                "report",
+                "design",
+                "attachment",
+                "image",
+                "log"
             ]
         );
     }

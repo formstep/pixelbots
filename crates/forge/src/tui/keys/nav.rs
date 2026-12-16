@@ -17,9 +17,8 @@ impl App {
         match screen {
             Screen::Board => board(self.board.visit()),
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
-            Screen::Chat | Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => {
-                Vec::new()
-            }
+            Screen::Files => vec![Self::load_files()],
+            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Memory => Vec::new(),
         }
     }
 
@@ -67,7 +66,7 @@ impl App {
     }
 
     /// Esc or ↑ at the top of a screen's own list: back to navigating.
-    pub(super) fn step_out(&mut self) {
+    pub(in crate::tui) fn step_out(&mut self) {
         self.focus = Focus::Navigating;
     }
 

@@ -5,11 +5,13 @@
 use super::activity;
 use super::app::{Msg, Request};
 use super::board::{BoardCall, BoardMsg};
+use super::files::{FilesCall, FilesMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::{Input, Session, shell_folder_from};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, BoardParams, CardCommentParams,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
+    ArtifactListParams, ArtifactParams, ArtifactPinParams, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, EventQueryParams,
     EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
@@ -167,17 +169,13 @@ async fn call(
                 .call(method::BOT_LIST, FactoryParams { factory })
                 .await?,
         ),
-        Request::LoadRuns => Msg::Runs(
-            client
-                .call(
-                    method::RUN_LIST,
-                    RunListParams {
-                        factory,
-                        limit: 200,
-                    },
-                )
-                .await?,
-        ),
+        Request::LoadRuns => {
+            let params = RunListParams {
+                factory,
+                limit: 200,
+            };
+            Msg::Runs(client.call(method::RUN_LIST, params).await?)
+        }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadMe => {
@@ -239,6 +237,7 @@ async fn call(
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
         Request::Memory(call) => memory(client, factory, call).await?,
+        Request::Files(call) => Msg::Files(files(client, factory, call).await?),
     }))
 }
 
@@ -290,6 +289,44 @@ async fn memory(
         }
     };
     Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
+}
+
+/// A call for the Files screen. A pin answers with the list as it is
+/// then; a file forged won't show answers with why.
+async fn files(
+    client: &Client,
+    factory: Option<String>,
+    call: FilesCall,
+) -> Result<FilesMsg, forge::ClientError> {
+    let list = |factory| ArtifactListParams { factory };
+    match call {
+        FilesCall::List => {
+            let listed = client.call(method::ARTIFACT_LIST, list(factory)).await?;
+            Ok(FilesMsg::Listed(listed))
+        }
+        FilesCall::Pin { id, pinned } => {
+            let params = ArtifactPinParams {
+                factory: factory.clone(),
+                id,
+                pinned,
+            };
+            let _: ArtifactInfo = client.call(method::ARTIFACT_PIN, params).await?;
+            let listed = client.call(method::ARTIFACT_LIST, list(factory)).await?;
+            Ok(FilesMsg::Listed(listed))
+        }
+        FilesCall::Get(id) => {
+            let params = ArtifactParams { factory, id };
+            let text = match client
+                .call::<_, ArtifactDetail>(method::ARTIFACT_GET, params)
+                .await
+            {
+                Ok(shown) => Ok(shown.text),
+                Err(forge::ClientError::Rpc(why)) => Err(why.message),
+                Err(e) => return Err(e),
+            };
+            Ok(FilesMsg::Shown { id, text })
+        }
+    }
 }
 
 /// Make a channel (`/new-channel`): the factory, its name, its bots and

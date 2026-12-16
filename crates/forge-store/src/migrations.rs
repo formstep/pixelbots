@@ -365,10 +365,28 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE cards ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
     ",
+    // 23: M2 — Files (spec §10.2, Appendix A): what there is to read. The
+    // factory's knowledge files have a row each, kept in step with the
+    // folder, so they can be pinned and asked for by id.
+    r"
+    CREATE TABLE artifacts (
+        id          INTEGER PRIMARY KEY,
+        kind        TEXT NOT NULL,     -- glossary | decision | brief | report | design | ...
+        title       TEXT NOT NULL,
+        blob_ref    TEXT,
+        repo_path   TEXT,              -- a factory file, relative to its root
+        origin_type TEXT NOT NULL,     -- factory | run | mail | upload
+        origin_id   TEXT,              -- the run's id, for a run's
+        pinned      INTEGER NOT NULL DEFAULT 0,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX artifacts_by_path ON artifacts(repo_path)
+        WHERE origin_type = 'factory';
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 22;
+pub const SCHEMA_VERSION: u32 = 23;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

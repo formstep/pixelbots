@@ -83,9 +83,13 @@ fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme) -> Vec<Span<'stat
 /// A screen that isn't built yet says so, and how to leave (spec §17.4).
 pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let what = match app.screen {
-        Screen::Files => "Files (documents, designs, the glossary) aren't in this version yet.",
         Screen::Git => "Git (branches, pull requests, commits, diffs) isn't in this version yet.",
-        Screen::Chat | Screen::Board | Screen::Runs | Screen::Waiting | Screen::Memory => return,
+        Screen::Chat
+        | Screen::Board
+        | Screen::Files
+        | Screen::Runs
+        | Screen::Waiting
+        | Screen::Memory => return,
     };
     let lines = [
         Line::from(Span::styled(what, t.text)),

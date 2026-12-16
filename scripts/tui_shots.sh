@@ -6,7 +6,7 @@
 # cargo project, asking before each new thing it does. Drives the TUI through
 # it in a pseudo-terminal and writes each screen as HTML, and as PNG when
 # Google Chrome is installed: the command palette, the confirm, the ask card,
-# the finished chat, a bot's chat, the runs and the log. Then a few cards go on the board, one of
+# the finished chat, a bot's chat, the files, the runs and the log. Then a few cards go on the board, one of
 # them moved to Ready, which starts the developer on it: the board, a card
 # open with its comments and activity, and the prompts; last, a channel made
 # with /new-channel. The canvas mockups are 1280x800 at 13px on
@@ -76,6 +76,14 @@ git -C "$work/demo" add .
 git -C "$work/demo" -c user.name=shots -c user.email=shots@example.invalid commit -qm "a failing test"
 
 "$forge" factory init "$work/acme" >/dev/null
+# Something to read on the Files screen besides the starter glossary.
+mkdir -p "$work/acme/knowledge/adr"
+cat >"$work/acme/knowledge/adr/0001-one-writer.md" <<'MD'
+# One writer per factory
+
+Forge keeps a factory's state in one SQLite database, written by one thread.
+Every change goes through it, so two runs never write over each other.
+MD
 "$forge" project link demo "$work/demo" >/dev/null
 "$python" "$root/scripts/tui_shots/model.py" "$FORGE_FAKE_MODEL" &
 model=$!
@@ -91,13 +99,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "2" "until:wants to write" "wait:1" "2" \
   "until:Fixed:" "wait:2" "show:5-done" \
   "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
-  "$esc" "$right" "$right" "wait:1" "show:17-files-soon" \
-  "$right" "$right" "$down" "wait:1" "show:7-runs" \
+  "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
+  "$esc" "$right" "$right" "$down" "wait:1" "show:7-runs" \
   "\t" "wait:1" "show:8-log" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
   "$esc" "wait:1" "show:16-navigating-90x26" \
-  "$right" "$right" "$right" "$right" "$down" "wait:1" "show:7-runs-90x26" \
+  "$right" "$right" "$down" "wait:1" "show:17-files-90x26" \
+  "$esc" "$right" "$right" "$down" "wait:1" "show:7-runs-90x26" \
   "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
 
 # The board: five cards; moving the export card to Ready starts the developer,

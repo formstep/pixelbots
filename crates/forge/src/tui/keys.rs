@@ -44,6 +44,14 @@ impl App {
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
             KeyCode::Char('j') if ctrl => return self.step_channel(1),
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
+            KeyCode::PageUp if self.screen == Screen::Files => {
+                self.read_on(-10);
+                return Vec::new();
+            }
+            KeyCode::PageDown if self.screen == Screen::Files => {
+                self.read_on(10);
+                return Vec::new();
+            }
             KeyCode::PageUp => {
                 self.scroll += 10;
                 return Vec::new();
@@ -83,6 +91,7 @@ impl App {
             // An ask's keys went to its card above.
             (Focus::Within, Screen::Waiting) => Vec::new(),
             (Focus::Within, Screen::Memory) => self.memory_key(key),
+            (Focus::Within, Screen::Files) => self.files_key(key),
             // No other screen has a list to be in.
             (Focus::Within, _) => {
                 self.step_out();

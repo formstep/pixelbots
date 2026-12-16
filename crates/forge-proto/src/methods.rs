@@ -68,6 +68,10 @@ pub mod method {
     pub const MEMORY_UPDATE: &str = "memory.update";
     pub const MEMORY_DELETE: &str = "memory.delete";
 
+    pub const ARTIFACT_LIST: &str = "artifact.list";
+    pub const ARTIFACT_GET: &str = "artifact.get";
+    pub const ARTIFACT_PIN: &str = "artifact.pin";
+
     /// Only for a bot's session, on a connection that said hello with its
     /// token.
     pub const TOOL_LIST: &str = "tool.list";

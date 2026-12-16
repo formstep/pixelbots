@@ -241,6 +241,41 @@ pub async fn committed(dir: &Path, env: &[(String, String)], rel: &str) -> Commi
     }
 }
 
+/// The last commit that changed a file: who made it, when, and the run its
+/// `Forge-Run` trailer names, if a bot's (spec §10.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastCommit {
+    pub author: String,
+    pub at_ms: i64,
+    pub run: Option<u64>,
+}
+
+/// The last commit that changed `rel`, a path relative to `dir`, a folder
+/// anywhere inside a repo; `None` if none did or git can't say. `env` must
+/// come from [`safe_env`].
+pub async fn last_commit(dir: &Path, env: &[(String, String)], rel: &str) -> Option<LastCommit> {
+    let format = "--format=%an%x00%at%x00%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
+    let out = git(
+        dir,
+        env,
+        &["--literal-pathspecs", "log", "-1", format, "--", rel],
+    )
+    .await
+    .ok()?;
+    let mut fields = out.split('\0');
+    let author = fields.next().filter(|a| !a.is_empty())?.to_string();
+    let at: i64 = fields.next()?.trim().parse().ok()?;
+    let run = fields.next().and_then(|r| {
+        let first = r.split(',').next()?.trim();
+        first.trim_start_matches('#').parse().ok()
+    });
+    Some(LastCommit {
+        author,
+        at_ms: at.saturating_mul(1000),
+        run,
+    })
+}
+
 /// Run one of Forge's own git commands; its trimmed stdout, or why it
 /// failed.
 async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<String, String> {

@@ -5,6 +5,7 @@
 
 mod board;
 mod events;
+mod files;
 mod memory;
 mod methods;
 mod notices;
@@ -19,6 +20,9 @@ pub use board::{
     CommentInfo, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
+pub use files::{
+    ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
+};
 pub use memory::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
     MemoryUpdateParams,
@@ -40,17 +44,19 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use status::{
-    ApprovalKind, ApprovalStatus, BotStatus, Budget, CardColumn, CardPriority, CheckStatus,
-    FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust,
-    TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, ArtifactKind, BotStatus, Budget, CardColumn, CardPriority,
+    CheckStatus, FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus,
+    Trust, TrustChange, Visibility, WaitReason,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 /// The oldest protocol this build still speaks.
 ///
+/// 11: `artifact.list`, `artifact.get` and `artifact.pin` (the Files
+/// screen) are new, which an older forged doesn't serve.
 /// 10: a run may wait for another bot's answer to its question (wait
 /// reason `question`), which an older client can't read.
 /// 9: an approval may be a `skill_change` (a proposal), which an older
@@ -65,7 +71,7 @@ pub const PROTOCOL_VERSION: u32 = 10;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 10;
+pub const MIN_PROTOCOL_VERSION: u32 = 11;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

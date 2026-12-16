@@ -6,6 +6,7 @@ use super::activity::Activity;
 use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
+use super::files::{FilesCall, FilesMsg, FilesTab};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
@@ -148,6 +149,8 @@ pub enum Request {
     LoadLog(String),
     /// A bot's memories, for its Memory tab.
     Memory(MemoryCall),
+    /// The Files screen's list, a file's text, or a pin.
+    Files(FilesCall),
     Board(BoardCall),
 }
 
@@ -225,6 +228,7 @@ pub enum Msg {
         reply: Result<(), String>,
     },
     Board(BoardMsg),
+    Files(FilesMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -324,6 +328,8 @@ pub struct App {
     pub board: Board,
     /// The Memory tab of a bot.
     pub memory: MemoryTab,
+    /// The Files screen.
+    pub files: FilesTab,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -370,6 +376,7 @@ impl Default for App {
             waiting_at: Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
+            files: FilesTab::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
@@ -466,6 +473,7 @@ impl App {
                 Vec::new()
             }
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
+            Msg::Files(msg) => self.files_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
@@ -615,10 +623,21 @@ impl App {
                 }
                 Vec::new()
             }
-            "channel.created" | "factory.loaded" => vec![
-                Effect::Request(Request::LoadChannels),
-                Effect::Request(Request::LoadBots),
-            ],
+            "channel.created" | "factory.loaded" => {
+                let mut effects = vec![
+                    Effect::Request(Request::LoadChannels),
+                    Effect::Request(Request::LoadBots),
+                ];
+                // The factory's knowledge may have changed with it.
+                if self.screen == Screen::Files {
+                    effects.push(Self::load_files());
+                }
+                effects
+            }
+            // The Files screen shows pins as they are.
+            kind if kind.starts_with("artifact.") && self.screen == Screen::Files => {
+                vec![Self::load_files()]
+            }
             "project.linked" => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),

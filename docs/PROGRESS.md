@@ -215,7 +215,18 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   their arguments, `@` mentions and `!` shell lines (programs on `$PATH`, paths, shell
   history; read-only, on this Mac, never sent to forged). Screenshots before and after at
   60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
-- [ ] Files screen collections; artifacts
+- [x] Files screen collections; artifacts (§10.2): the Files screen lists what there is to
+  read by collection (pinned; knowledge: glossary, decisions, specs; made by runs; brought in;
+  code), each file with who made it, in which run and when (for a factory file, its last
+  commit's author and `Forge-Run` trailer), the selected one beside the list, and the folder
+  tree one key away (`t`); `space` pins. Store table `artifacts` (migration 23, Appendix A),
+  kept in step with `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and `knowledge/briefs/` when
+  listed, so a pin outlives a reload and goes with a file that's renamed or deleted.
+  `artifact.list/get/pin` (protocol 11) ask for a file by id, never a path, and show it only
+  if it's a regular file inside the factory (no link), at most 256 KiB and text, without the
+  secrets known now (`scenarios/files.rs`; each refusal toggled). What runs make and what's
+  brought in have nothing to make them yet, and the code link has no Git screen to open
+  (under "Needs you").
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
   Rules proposed for the team ("always, shared with the team") are accepted or rejected in
   Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
@@ -586,6 +597,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   - *The Memory tab* is the only tab of a bot's page so far (§17.2): `tab` in the bot's chat,
     or `/memory`, opens it, and `tab` or `esc` goes back. The rest of the page comes with
     its items.
+- **Files** (spec §10.2, §14.2, Appendix A; accept or say otherwise):
+  - *Made by runs and brought in are empty.* The store keeps such files and the screen groups
+    them, but nothing makes one: the spec's RPC is `artifact list, get, pin`, with no tool for
+    a run to keep a report or a design (the designer's mocks, "kept in Files › designs", M5)
+    and no upload (mail is M4). Say how a run keeps a file (a tool, or the workflow engine
+    keeping a step's outputs) and whether you upload files (`artifact.add`, `forge file add`).
+  - *The code link has nowhere to go.* §10.2's "code (a link to today's changes in Git)" needs
+    the Git screen (§10.3), which no item in this list builds; Files says so. Say which
+    milestone builds it (it fits M4, with worktrees and native GitHub).
+  - *The glossary is shown as text*: the spec doesn't fix `GLOSSARY.md`'s format, so the
+    mockup's term list, and adding and editing terms (`a`, `e`), wait for the domain-expert's
+    glossary proposals (M6).
+  - *What's knowledge*: `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and the files directly in
+    `knowledge/briefs/`; a link is left out. A file's pin goes when it's renamed (a new file).
 - **Proposals are approvals** (spec Appendix A `proposal` RPC and `proposals` table; accept or
   say otherwise): a proposal is listed and answered with `approval.list/get/resolve` (`once`
   accepts, `deny` rejects), and `proposal.get`/`proposal.edit` fetch and replace a skill

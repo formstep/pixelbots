@@ -9,6 +9,7 @@ mod board;
 pub mod bridge;
 mod context;
 mod daemon;
+mod files;
 mod git;
 mod host;
 mod inside;

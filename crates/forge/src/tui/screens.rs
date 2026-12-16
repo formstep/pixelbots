@@ -6,7 +6,7 @@
 pub enum Screen {
     Chat,
     Board,
-    /// Arrives with its milestone; until then it says so.
+    /// What there is to read (spec §10.2).
     Files,
     /// Arrives with its milestone; until then it says so.
     Git,
@@ -44,19 +44,18 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Runs | Self::Waiting | Self::Memory
+            Self::Board | Self::Files | Self::Runs | Self::Waiting | Self::Memory
         )
     }
 
     /// The focus this screen can have that is nearest to `wanted`: only the
-    /// chat has a composer to type in, only the board and the runs a list
-    /// of their own, and Waiting and Memory are only lists.
+    /// chat has a composer to type in, only the board, files and runs a
+    /// list of their own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
-            (Self::Chat, Focus::Within) | (Self::Files | Self::Git, _) => Focus::Navigating,
-            (Self::Waiting | Self::Memory, _) | (Self::Board | Self::Runs, Focus::Typing) => {
-                Focus::Within
-            }
+            (Self::Chat, Focus::Within) | (Self::Git, _) => Focus::Navigating,
+            (Self::Waiting | Self::Memory, _)
+            | (Self::Board | Self::Files | Self::Runs, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
