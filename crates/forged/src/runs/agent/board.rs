@@ -4,14 +4,13 @@
 
 use super::{Agent, Decided, Ready};
 use crate::asks;
-use crate::requests::{Asked, CommentAsks};
+use crate::requests::Asks;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
 use crate::tools::command::Check;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::AskTarget;
 use forge_core::board::BoardAction;
-use forge_core::chat::mentions;
 use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::StoreError;
@@ -68,8 +67,8 @@ impl Agent {
         match Slug::new(&self.run.bot) {
             Ok(by) => {
                 let asks = match &call {
-                    BoardCall::Comment(a) => self.comment_asks(&a.text),
-                    BoardCall::CreateCard(_) => CommentAsks::default(),
+                    BoardCall::Comment(a) => self.asks(&a.text),
+                    BoardCall::CreateCard(_) => Asks::default(),
                 };
                 Outcome::writing(Write::Board(Box::new(BoardWrite {
                     call,
@@ -82,34 +81,6 @@ impl Agent {
             // Never as anyone else: a run whose bot isn't a bot id writes nothing.
             Err(e) => Outcome::refused(format!("This run's bot can't write on the board: {e}.")),
         }
-    }
-}
-
-impl Agent {
-    /// Who a comment would ask (spec §6.2): each bot of the factory it
-    /// mentions but this run's own (`@all` isn't one: written by a bot, it
-    /// asks nobody), and you.
-    fn comment_asks(&self, text: &str) -> CommentAsks {
-        let Ok(loaded) = self.host.loaded() else {
-            return CommentAsks::default();
-        };
-        let is_bot = |m: &str| loaded.factory.bots.contains_key(m);
-        let new_id = || self.daemon.ids.new_uuid().to_string();
-        let mut asks = CommentAsks::default();
-        for m in mentions(text) {
-            if is_bot(&m) {
-                if m != self.run.bot {
-                    asks.bots.push(Asked {
-                        bot: m,
-                        message: new_id(),
-                        notice: new_id(),
-                    });
-                }
-            } else if asks.you.is_none() && self.daemon.me.is(&m, is_bot) {
-                asks.you = Some(new_id());
-            }
-        }
-        asks
     }
 }
 

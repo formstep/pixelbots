@@ -9,23 +9,24 @@
 //! or one Forge stopped in the middle of) and resumes the session with a
 //! note saying what happened.
 
+mod resume;
+
 use super::StopKind;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use crate::host::post_notice;
+use crate::requests::{self, Asks, Said};
 use crate::sessions::{Link, SessionCall};
-use forge_core::approval::{MentionAsk, RunStartAsk};
 use forge_core::budget::Next;
-use forge_core::chat::mentions;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
-use forge_llm::{ChatMessage, Role, ToolCall};
+use forge_llm::{ChatMessage, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
 use forge_store::messages::{self, NewMessage};
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, runs};
+use resume::resume_note;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -755,80 +756,54 @@ impl Agent {
             return self.journal(message).await;
         }
         let message_id = self.daemon.ids.new_uuid().to_string();
-        let mention = self.mentions_you(text).then(|| {
-            let ask = MentionAsk::new(&self.run.bot, &self.run.channel, self.run.number, text);
-            (ask, self.daemon.ids.new_uuid().to_string())
-        });
-        let (by, number) = (&self.run.bot, self.run.number);
-        let requests: Vec<(RunStartAsk, String)> = self
-            .bots_asked(text)
-            .iter()
-            .map(|bot| {
-                let ask = RunStartAsk::new(bot, by, &self.run.channel, number, &message_id, text);
-                (ask, self.daemon.ids.new_uuid().to_string())
-            })
-            .collect();
-        let (run_id, bot, channel, said) = (
-            self.run.id.clone(),
-            self.run.bot.clone(),
-            self.run.channel.clone(),
+        let asks = self.asks(text);
+        let (ids, run, said) = (
+            Arc::clone(&self.daemon.ids),
+            self.run.clone(),
             text.to_string(),
         );
         let stored = message.clone();
         self.host
             .write(self.daemon.now_ms(), move |tx| {
-                super::journal::append(tx, &run_id, &stored)?;
+                super::journal::append(tx, &run.id, &stored)?;
                 messages::insert(
                     tx,
                     NewMessage {
                         id: &message_id,
-                        channel: &channel,
-                        author: &bot,
+                        channel: &run.channel,
+                        author: &run.bot,
                         author_kind: "bot",
                         trust: "bot",
                         text: &said,
-                        run_id: Some(&run_id),
+                        run_id: Some(&run.id),
                         reply: Some(reply),
                         visibility: forge_core::chat::Visibility::All,
                         approval: None,
                     },
                 )?;
-                if let Some((ask, notice_id)) = mention {
-                    crate::me::mentioned(tx, ask, &run_id, &notice_id)?;
-                }
-                for (ask, notice_id) in requests {
-                    crate::requests::requested(tx, ask, &run_id, &notice_id)?;
-                }
-                Ok(())
+                let here = Said::InChannel {
+                    message: &message_id,
+                };
+                requests::ask(tx, ids.as_ref(), &run, &asks, &said, here)
             })
             .await?;
         self.conversation.push(message);
         Ok(())
     }
 
-    /// Does `text` mention you (spec §6.2)? `@you` does; so does your
-    /// handle, unless a bot of the factory has that id.
-    fn mentions_you(&self, text: &str) -> bool {
+    /// What the run's words `text` ask (spec §5.5, §6.2): the bots of the
+    /// factory they mention but its own, and you (`@you`, or your handle
+    /// unless a bot has that id).
+    pub(super) fn asks(&self, text: &str) -> Asks {
         let loaded = self.host.loaded().ok();
         let is_bot = |name: &str| {
             loaded
                 .as_ref()
                 .is_some_and(|l| l.factory.bots.contains_key(name))
         };
-        mentions(text).iter().any(|m| self.daemon.me.is(m, is_bot))
-    }
-
-    /// The bots `text` asks for work (spec §5.5): every bot of the factory
-    /// it mentions but this run's own. `@all` isn't one: written by a bot,
-    /// it asks nobody.
-    fn bots_asked(&self, text: &str) -> Vec<String> {
-        let Ok(loaded) = self.host.loaded() else {
-            return Vec::new();
-        };
-        mentions(text)
-            .into_iter()
-            .filter(|m| *m != self.run.bot && loaded.factory.bots.contains_key(m.as_str()))
-            .collect()
+        Asks::of(text, &self.run.bot, is_bot, |m| {
+            self.daemon.me.is(m, is_bot)
+        })
     }
 
     /// Add a message to the run's journal.
@@ -921,97 +896,6 @@ impl Agent {
             })
             .collect())
     }
-
-    /// The run's own folder for its session: empty but for the session's
-    /// config, and the same each time, as `--resume` needs.
-    fn session_dir(&self) -> PathBuf {
-        self.daemon.cfg.data_dir.join("sessions").join(&self.run.id)
-    }
-
-    /// The system prompt the run started with: the first message of its
-    /// journal.
-    fn system_prompt(&self) -> String {
-        self.conversation
-            .iter()
-            .find(|m| m.role == Role::System)
-            .map(|m| m.content.clone())
-            .unwrap_or_default()
-    }
-
-    /// The results a stopped session may not have kept, as lines of a
-    /// resume note, in order: those of the calls of the last model message
-    /// that made calls, and any results after them. Claude Code keeps a
-    /// result once the model goes on to a new message; before that, a
-    /// stopped session may have lost it (it then says only that the call
-    /// was cut off). What the model says meanwhile doesn't count: it may
-    /// speak while a call waits for you. Repeating a result is harmless.
-    fn unseen_results(&self) -> Vec<String> {
-        let calls = |m: &ChatMessage| m.role == Role::Assistant && !m.tool_calls.is_empty();
-        let Some(last) = self.conversation.iter().rposition(calls) else {
-            return Vec::new();
-        };
-        let message = self.conversation[last]
-            .tool_calls
-            .last()
-            .and_then(|c| c.message.clone());
-        let from = match message {
-            Some(message) => self
-                .conversation
-                .iter()
-                .position(|m| {
-                    calls(m)
-                        && m.tool_calls
-                            .iter()
-                            .any(|c| c.message.as_ref() == Some(&message))
-                })
-                .unwrap_or(last),
-            None => last,
-        };
-        let made = &self.conversation[from..];
-        made.iter()
-            .filter(|m| m.role == Role::Tool)
-            .filter_map(|result| {
-                let call = made
-                    .iter()
-                    .flat_map(|m| &m.tool_calls)
-                    .find(|c| Some(&c.id) == result.tool_call_id.as_ref())?;
-                Some(missed_line(call, &result.content))
-            })
-            .collect()
-    }
-
-    /// A new session's message: the channel's recent conversation the run
-    /// was seeded with, as a transcript.
-    fn seed_message(&self) -> String {
-        self.conversation
-            .iter()
-            .filter(|m| m.role != Role::System)
-            .map(|m| match m.role {
-                Role::Assistant => format!("{} (you, earlier): {}", self.run.bot, m.content),
-                _ => m.content.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n")
-    }
-}
-
-/// What a resumed session is told first.
-fn resume_note(missed: &[String]) -> String {
-    let mut note = String::from(
-        "Forge paused this session (to ask a question, at a budget, or because it was \
-         stopped) and now goes on with it.",
-    );
-    if !missed.is_empty() {
-        note.push_str(" Here is what came of your last calls, in case the session lost it:\n");
-        note.push_str(&missed.join("\n"));
-    }
-    note
-}
-
-/// One call's line in a resume note.
-fn missed_line(call: &ToolCall, result: &str) -> String {
-    let args: String = call.arguments.chars().take(300).collect();
-    format!("- `{}` {args}:\n{result}", call.name)
 }
 
 fn count(tokens: u64) -> i64 {

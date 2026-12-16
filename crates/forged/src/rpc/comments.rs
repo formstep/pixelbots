@@ -6,7 +6,7 @@
 //! starts the bot there with your confirmation, as the card's own run if
 //! it's the card's bot. A card has no channel, so `@all` asks nobody; a
 //! mention of you starts nothing. A bot's comment asks through Waiting
-//! (`requests::from_comment`).
+//! (`requests::ask`).
 
 use super::board::{comment_info, missing, number, unfit};
 use super::chat::ask_in_chat;

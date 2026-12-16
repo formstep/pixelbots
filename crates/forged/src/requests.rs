@@ -10,29 +10,53 @@
 
 use crate::host::post_approval_notice;
 use forge_core::approval::{Ask, MentionAsk, Notice, RunStartAsk};
-use forge_core::chat::{Visibility, bot_chat};
+use forge_core::chat::{Visibility, bot_chat, mentions};
+use forge_core::ids::IdGen;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, runs};
 
-/// Who a bot's comment asks, worked out before it's written (spec §6.2):
-/// each bot of the factory it mentions but its own, and you if it mentions
-/// you, with the ids what's written for them gets.
+/// Who a bot's words ask (spec §5.5, §6.2): each bot of the factory they
+/// mention but the writer's own (`@all` is none: written by a bot, it asks
+/// nobody), and whether they mention you.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CommentAsks {
-    pub bots: Vec<Asked>,
-    /// The id of the notice that you're mentioned, if you are.
-    pub you: Option<String>,
+pub struct Asks {
+    pub bots: Vec<String>,
+    pub you: bool,
 }
 
-/// A bot a comment asks, and the ids of the message it's asked by and of
-/// the notice that says so.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Asked {
-    pub bot: String,
-    pub message: String,
-    pub notice: String,
+impl Asks {
+    /// What `text`, written by the bot `writer`, asks: `is_bot` says
+    /// whether a name is a bot's of the factory, `is_you` whether it's you.
+    pub fn of(
+        text: &str,
+        writer: &str,
+        is_bot: impl Fn(&str) -> bool,
+        is_you: impl Fn(&str) -> bool,
+    ) -> Self {
+        let mut asks = Self::default();
+        for m in mentions(text) {
+            if is_bot(&m) {
+                if m != writer {
+                    asks.bots.push(m);
+                }
+            } else if is_you(&m) {
+                asks.you = true;
+            }
+        }
+        asks
+    }
+}
+
+/// Where a bot's words that ask were written.
+#[derive(Debug, Clone, Copy)]
+pub enum Said<'a> {
+    /// As the message `message` in the run's channel.
+    InChannel { message: &'a str },
+    /// As a comment on card `card`: passed on to each bot it asks, in that
+    /// bot's chat.
+    OnCard(i64),
 }
 
 /// What a comment on card `number` says where it's passed on, in a bot's
@@ -48,53 +72,77 @@ fn key(run_id: &str, bot: &str) -> String {
     format!("start:{run_id}:{bot}")
 }
 
-/// A bot's comment `text` on `card`, written by `run` in the caller's
-/// transaction, asks as its message would (spec §5.5, §6.2): for each bot
-/// the run hasn't asked yet, the comment goes to that bot's chat as the
-/// run's message naming the card, and waits in Waiting as a request from
-/// there; a mention of you waits as one.
-pub fn from_comment(
+/// Put what `run`'s words `text` ask in Waiting, in the caller's
+/// transaction, which writes them (spec §5.5, §6.2): a request for each bot
+/// in `asks`, once per run and bot, and a mention of you, once per run.
+/// Written on a card, the words go to each bot's chat it asks as the run's
+/// message naming the card (unless the run asked that bot already), and
+/// are asked from there.
+pub fn ask(
     tx: &mut Tx<'_>,
+    ids: &dyn IdGen,
     run: &Run,
-    asks: &CommentAsks,
-    card: i64,
+    asks: &Asks,
     text: &str,
+    said: Said<'_>,
 ) -> Result<(), StoreError> {
-    let said = on_card(card, text);
-    for a in &asks.bots {
-        if approvals::by_call(tx.conn(), &key(&run.id, &a.bot))?.is_some() {
-            continue;
-        }
-        let channel = bot_chat(&a.bot);
-        messages::insert(
-            tx,
-            NewMessage {
-                id: &a.message,
-                channel: &channel,
-                author: &run.bot,
-                author_kind: "bot",
-                trust: "bot",
-                text: &said,
-                run_id: Some(&run.id),
-                reply: None,
-                visibility: Visibility::All,
-                approval: None,
-            },
-        )?;
-        let ask = RunStartAsk::new(&a.bot, &run.bot, &channel, run.number, &a.message, &said);
-        requested(tx, ask, &run.id, &a.notice)?;
+    let new_id = || ids.new_uuid().to_string();
+    let text = match said {
+        Said::InChannel { .. } => text.to_string(),
+        Said::OnCard(card) => on_card(card, text),
+    };
+    for bot in &asks.bots {
+        let (channel, message) = match said {
+            Said::InChannel { message } => (run.channel.clone(), message.to_string()),
+            Said::OnCard(_) => {
+                if approvals::by_call(tx.conn(), &key(&run.id, bot))?.is_some() {
+                    continue;
+                }
+                let (channel, message) = (bot_chat(bot), new_id());
+                pass_on(tx, run, &channel, &message, &text)?;
+                (channel, message)
+            }
+        };
+        let ask = RunStartAsk::new(bot, &run.bot, &channel, run.number, &message, &text);
+        requested(tx, ask, &run.id, &new_id())?;
     }
-    if let Some(notice) = &asks.you {
-        let ask = MentionAsk::new(&run.bot, &run.channel, run.number, &said);
-        crate::me::mentioned(tx, ask, &run.id, notice)?;
+    if asks.you {
+        let ask = MentionAsk::new(&run.bot, &run.channel, run.number, &text);
+        crate::me::mentioned(tx, ask, &run.id, &new_id())?;
     }
     Ok(())
+}
+
+/// `run`'s words `text`, as its message `id` in `channel`.
+fn pass_on(
+    tx: &mut Tx<'_>,
+    run: &Run,
+    channel: &str,
+    id: &str,
+    text: &str,
+) -> Result<(), StoreError> {
+    messages::insert(
+        tx,
+        NewMessage {
+            id,
+            channel,
+            author: &run.bot,
+            author_kind: "bot",
+            trust: "bot",
+            text,
+            run_id: Some(&run.id),
+            reply: None,
+            visibility: Visibility::All,
+            approval: None,
+        },
+    )
+    .map(drop)
 }
 
 /// Put a bot's request for work in Waiting: `ask.by`'s run `run_id`
 /// mentioned `ask.bot`. Neither the ask nor its notice is about the run, so
 /// the run goes on and ends as it would, and the ask outlives it.
-pub fn requested(
+fn requested(
     tx: &mut Tx<'_>,
     mut ask: RunStartAsk,
     run_id: &str,

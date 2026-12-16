@@ -718,12 +718,13 @@ impl Agent {
         let (call_id, said, worked) = (call.id.clone(), outcome.text.clone(), outcome.ok);
         let (change, write) = (outcome.change.clone(), outcome.write.clone());
         let snapshots = outcome.snapshots.clone();
+        let ids = Arc::clone(&self.daemon.ids);
         let (result, ok) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 // Written with its result, so once or not at all (§16.4).
                 let (said, ok) = match &write {
-                    Some(Write::Board(w)) => tools::board::apply(tx, w, &secrets)?,
+                    Some(Write::Board(w)) => tools::board::apply(tx, ids.as_ref(), w, &secrets)?,
                     Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,

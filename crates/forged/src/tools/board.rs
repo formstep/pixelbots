@@ -11,10 +11,11 @@
 //! Its rule (`[permissions.board]`) is decided by the run's gate; this
 //! module checks a call against the board and writes it.
 
-use crate::requests::{self, CommentAsks};
+use crate::requests::{self, Asks, Said};
 use forge_core::Slug;
 use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
 use forge_core::chat::Trust;
+use forge_core::ids::IdGen;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, NewCard};
 use forge_store::{Connection, StoreError, Tx, runs};
@@ -94,7 +95,7 @@ pub struct BoardWrite {
     /// factory's own.
     pub board: Option<String>,
     /// Who a comment asks with its mentions: asked only once it's written.
-    pub asks: CommentAsks,
+    pub asks: Asks,
 }
 
 /// What a checked call writes.
@@ -215,9 +216,11 @@ fn unfit(why: Unfit) -> String {
 }
 
 /// Write an allowed call in the caller's transaction, after checking it
-/// again there: what the model is told, and whether it was written.
+/// again there, with what a comment asks (`ids` names what that writes):
+/// what the model is told, and whether it was written.
 pub fn apply(
     tx: &mut Tx<'_>,
+    ids: &dyn IdGen,
     w: &BoardWrite,
     secrets: &Redactor,
 ) -> Result<(String, bool), StoreError> {
@@ -266,7 +269,7 @@ pub fn apply(
             if written.is_ok()
                 && let Some(run) = runs::get(tx.conn(), &w.run_id)?
             {
-                requests::from_comment(tx, &run, &w.asks, card, &text)?;
+                requests::ask(tx, ids, &run, &w.asks, &text, Said::OnCard(card))?;
             }
             written.map(|_| format!("Commented on card #{card}."))
         }
