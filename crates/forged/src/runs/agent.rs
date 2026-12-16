@@ -72,8 +72,13 @@ pub enum End {
 
 /// What became of a call.
 pub enum Settled {
-    /// It has its result: what the model is told, and whether it worked.
-    Answered { text: String, ok: bool },
+    /// It has its result: what the model is told, whether it worked, and
+    /// a picture it sees with it, which isn't kept.
+    Answered {
+        text: String,
+        ok: bool,
+        image: Option<forge_proto::ToolImage>,
+    },
     /// It waits for your answer.
     Asked,
     /// It waits for the answer of the run (its id) its question started.
@@ -187,7 +192,11 @@ impl Agent {
                 StepStatus::Finished | StepStatus::Failed => step.output.unwrap_or_default(),
             };
             let (text, ok) = self.answer(None, &call, Outcome::refused(text)).await?;
-            return Ok(Settled::Answered { text, ok });
+            return Ok(Settled::Answered {
+                text,
+                ok,
+                image: None,
+            });
         }
 
         let settle = match self.gated(&key, &call).await? {
@@ -259,14 +268,15 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
-        let outcome = match settle {
+        let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),
             Settle::Own(own) => self.own(own).await,
-            Settle::Done(outcome) => outcome,
+            Settle::Done(outcome) => *outcome,
         };
+        let image = outcome.image.take();
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
-        Ok(Settled::Answered { text, ok })
+        Ok(Settled::Answered { text, ok, image })
     }
 
     /// Run a call the gate let through.
@@ -275,6 +285,9 @@ impl Agent {
             // Written with its result (see `answer`).
             (Ready::Board(call), _) => return self.board_write(call),
             (_, None) => return Outcome::refused(NO_PROJECT),
+            (Ready::Command(prepared), Some(ws)) if prepared.browser.is_some() => {
+                self.browse(&prepared, ws).await
+            }
             (Ready::Command(prepared), Some(ws)) => {
                 let env = match self.bot() {
                     Ok(bot) => self.command_env(bot).await,
@@ -319,6 +332,53 @@ impl Agent {
                 outcome.text
             );
         }
+        outcome
+    }
+
+    /// Run a `forge browser` command in the run's browser (spec §11). A
+    /// screenshot is written to the workspace as a file tool writes; the
+    /// hosts outside this Mac a page loaded from taint the run with the
+    /// result.
+    async fn browse(&self, prepared: &Prepared, ws: Workspace) -> Outcome {
+        let Some(command) = &prepared.browser else {
+            return Outcome::refused("This isn't a `forge browser` command.");
+        };
+        let tainted = match self.tainted().await {
+            Ok(tainted) => tainted,
+            Err(e) => return Outcome::refused(format!("Forge can't tell what this run read: {e}")),
+        };
+        let profile = self.daemon.cfg.data_dir.join("browsers").join(&self.run.id);
+        let order = crate::browser::Order {
+            run_id: &self.run.id,
+            profile: &profile,
+            command,
+            tainted,
+            limit: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
+            stop: &self.control.token,
+        };
+        let done = self
+            .daemon
+            .browsers
+            .run(&self.daemon.cfg.browser, order)
+            .await;
+        let mut outcome = match (done.png, command.writes()) {
+            (Some(png), Some(path)) => {
+                let (memory, path) = (self.memory.clone(), path.to_string());
+                let said = done.text.clone();
+                tokio::task::spawn_blocking(move || {
+                    tools::files::put_screenshot(&ws, &memory, &path, &png, &said)
+                })
+                .await
+                .unwrap_or_else(|e| Outcome::refused(format!("The screenshot wasn't saved: {e}")))
+            }
+            _ if done.ok => Outcome::done(done.text, None),
+            _ => Outcome::refused(done.text),
+        };
+        outcome.taints = done
+            .outside
+            .iter()
+            .map(|host| format!("a page from {host}, in the browser"))
+            .collect();
         outcome
     }
 
@@ -381,6 +441,7 @@ impl Agent {
         );
         let (call_id, said, worked) = (call.id.clone(), outcome.text.clone(), outcome.ok);
         let (change, write) = (outcome.change.clone(), outcome.write.clone());
+        let taints = outcome.taints.clone();
         let snapshots = outcome.snapshots.clone();
         let ids = Arc::clone(&self.daemon.ids);
         let (result, ok) = self
@@ -398,6 +459,8 @@ impl Agent {
                     }
                     None => (said, worked),
                 };
+                // What it read taints the run as the result reaches it.
+                super::trust::taint(tx, &run_id, &taints)?;
                 let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
                 let status = if ok {
                     StepStatus::Finished

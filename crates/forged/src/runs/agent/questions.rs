@@ -51,11 +51,11 @@ impl Agent {
             .await?;
         self.asked_tokens = u64::try_from(asked).unwrap_or_default();
         let secrets = self.secrets().await;
-        Ok(Gate::now(Settle::Done(tool::answered(
+        Ok(Gate::now(Settle::Done(Box::new(tool::answered(
             child,
             reply.as_deref(),
             &secrets,
-        ))))
+        )))))
     }
 
     /// While the run its question started goes on, this run waits for it.

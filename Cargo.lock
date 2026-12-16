@@ -647,6 +647,7 @@ name = "forged"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "clap",
  "forge",
  "forge-core",

@@ -3,6 +3,7 @@
 //! by the command runner. Deciding and running are separate, so a line the
 //! rules ask about can wait for your answer before it starts.
 
+mod browser;
 pub mod given;
 
 pub use given::Given;
@@ -11,6 +12,7 @@ use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
+use forge_core::browser::BrowserCommand;
 use forge_core::command::{CommandLine, RedirectKind, parse};
 use forge_core::permissions::{
     CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,
@@ -30,12 +32,19 @@ pub struct Prepared {
     /// The secrets its commands are given; none until its bot's grants are
     /// read.
     pub given: Given,
+    /// A `forge browser` command, which forged runs itself.
+    pub browser: Option<BrowserCommand>,
+    /// The line as the bot wrote it, as you're shown it and may edit it:
+    /// `line` may hold a screenshot's path as a `>` target too.
+    pub shown: String,
 }
 
 /// Parse a command and check where it would run and write. The error is
 /// what the model is told; nothing ran.
 pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
-    let line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
+    let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
+    let shown = line.to_string();
+    let browser = browser::builtin(&mut line)?;
     let cwd = match args.cwd.as_deref() {
         None | Some("" | ".") => ws.root().to_path_buf(),
         Some(dir) => match ws.open_read(dir) {
@@ -49,6 +58,8 @@ pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
         line,
         cwd,
         given: Given::default(),
+        browser,
+        shown,
     })
 }
 
@@ -131,10 +142,11 @@ pub fn sends_outside(line: &CommandLine) -> Vec<String> {
 }
 
 /// A tainted run's check of `line` (spec §16.1): it can't send anything
-/// outside, or give a command a secret, without asking, whatever its rules
-/// allow. A `never` still refuses.
+/// outside, give a command a secret, or open a page outside this Mac,
+/// without asking, whatever its rules allow. A `never` still refuses.
 pub fn tainted_check(check: Check, line: &CommandLine, given: &Given) -> Check {
     let mut outside = sends_outside(line);
+    outside.extend(browser::opens_outside(line));
     for command in given.commands(line) {
         if !outside.contains(&command) {
             outside.push(command);
@@ -254,6 +266,8 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         change: None,
         snapshots: finished.snapshots,
         write: None,
+        taints: Vec::new(),
+        image: None,
     }
 }
 

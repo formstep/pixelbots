@@ -12,6 +12,8 @@ mod backstop;
 mod board;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
+#[path = "scenarios/browser.rs"]
+mod browser;
 #[path = "scenarios/budgets.rs"]
 mod budgets;
 #[path = "scenarios/card_refs.rs"]

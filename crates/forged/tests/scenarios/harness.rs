@@ -121,6 +121,11 @@ impl Daemon {
                     .chain(self.session_env.iter().cloned())
                     .collect(),
                 login_env: Some(login_env(self.home.path())),
+                // Pages "from outside" are served here.
+                browser: forged::BrowserConfig {
+                    chrome: None,
+                    resolve: vec![("outside.test".into(), std::net::Ipv4Addr::LOCALHOST.into())],
+                },
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }
         };

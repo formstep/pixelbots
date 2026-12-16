@@ -39,6 +39,31 @@ pub struct ToolCallParams {
 pub struct ToolCallResult {
     pub text: String,
     pub is_error: bool,
+    /// A picture the model sees beside the text: an image file it read.
+    /// Never kept: the run's journal has only the text, which describes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ToolImage>,
+}
+
+/// An image a tool gives the model, as MCP carries one.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolImage {
+    /// `image/png` or `image/jpeg`.
+    pub mime_type: String,
+    /// The image, base64.
+    pub data: String,
+}
+
+impl std::fmt::Debug for ToolImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ToolImage({}, {} base64 bytes)",
+            self.mime_type,
+            self.data.len()
+        )
+    }
 }
 
 #[cfg(test)]

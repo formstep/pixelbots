@@ -454,6 +454,19 @@ fn usage_json(input: u64, cached: u64, output: u64) -> Value {
     })
 }
 
+/// What the fake model is told of an MCP image block.
+fn image_line(block: &Value) -> String {
+    use base64::Engine as _;
+    let mime = block["mimeType"].as_str().unwrap_or("?");
+    match block["data"]
+        .as_str()
+        .map(|d| base64::engine::general_purpose::STANDARD.decode(d))
+    {
+        Some(Ok(bytes)) => format!("[image {mime}, {} bytes]", bytes.len()),
+        _ => format!("[image {mime} that doesn't decode]"),
+    }
+}
+
 fn now_s() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -563,7 +576,9 @@ impl Server {
     }
 
     /// Call a tool: its text, and whether it's an error. A server that's
-    /// gone is an error result, as Claude Code records it.
+    /// gone is an error result, as Claude Code records it. The fake model
+    /// reads only text, so an image comes to it as a line that says what
+    /// arrived: `[image image/png, 1234 bytes]`, once its data decodes.
     async fn call(&mut self, name: &str, arguments: Value) -> (String, bool) {
         let params = json!({ "name": name, "arguments": arguments });
         match self.request("tools/call", params).await {
@@ -572,7 +587,10 @@ impl Server {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter_map(|c| c["text"].as_str())
+                    .map(|c| match c["type"].as_str() {
+                        Some("image") => image_line(c),
+                        _ => c["text"].as_str().unwrap_or_default().to_string(),
+                    })
                     .collect::<Vec<_>>()
                     .join("\n");
                 (text, result["isError"].as_bool().unwrap_or(false))

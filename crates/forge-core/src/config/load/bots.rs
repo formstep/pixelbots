@@ -122,8 +122,9 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     check_budgets(rel, &config.budgets, issues);
 }
 
-/// Each secret granted once, to commands written as rules, and never also
-/// taken from your shell.
+/// Each secret granted once, to commands written as rules, never to Forge's
+/// own (`forge browser` runs inside forged, which takes no secret), and
+/// never also taken from your shell.
 fn check_secrets(rel: &str, perms: &PermissionsSection, issues: &mut Issues) {
     let mut seen = std::collections::BTreeSet::new();
     for (n, grant) in perms.secrets.iter().enumerate() {
@@ -141,8 +142,16 @@ fn check_secrets(rel: &str, perms: &PermissionsSection, issues: &mut Issues) {
             );
         }
         for rule in &grant.commands {
-            if let Err(e) = CommandRule::parse(rule, Mode::Always, RuleSource::Bot) {
-                issues.push(rel, format!("permissions.secrets[{n}]: {e}"));
+            match CommandRule::parse(rule, Mode::Always, RuleSource::Bot) {
+                Err(e) => issues.push(rel, format!("permissions.secrets[{n}]: {e}")),
+                Ok(r) if crate::browser::is_forge(&r.words) => issues.push(
+                    rel,
+                    format!(
+                        "permissions.secrets[{n}]: `{rule}` is Forge's own command, which is \
+                         given no secret"
+                    ),
+                ),
+                Ok(_) => {}
             }
         }
         if perms.env.iter().any(|v| v == name.as_str()) {
@@ -187,6 +196,14 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
     for skill in &config.context.skills {
         let file_rel = format!("skills/{skill}/SKILL.md");
         let file = root.join(&file_rel);
+        let builtin = crate::browser::builtin_skill(skill.as_str());
+        if let (false, Some(text)) = (root.join(format!("skills/{skill}")).exists(), builtin) {
+            match read_skill(skill, text) {
+                Ok(read) => skills.push(read),
+                Err(e) => issues.push(rel, format!("Forge's own `{skill}` skill {e}")),
+            }
+            continue;
+        }
         if !file.exists() {
             issues.push(
                 rel,

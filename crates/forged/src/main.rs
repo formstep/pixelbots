@@ -16,6 +16,11 @@ struct Args {
     #[arg(long, env = "FORGE_CLAUDE")]
     claude: Option<PathBuf>,
 
+    /// The Chrome runs' browsers use (`forge browser`). Default: Google
+    /// Chrome where it's installed.
+    #[arg(long, env = "FORGE_CHROME")]
+    chrome: Option<PathBuf>,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -57,6 +62,10 @@ fn main() -> anyhow::Result<()> {
     let cfg = forged::DaemonConfig {
         secrets,
         claude: args.claude,
+        browser: forged::BrowserConfig {
+            chrome: args.chrome,
+            ..forged::BrowserConfig::default()
+        },
         // The fake `claude`'s settings, for a development daemon.
         session_env: std::env::vars()
             .filter(|(name, _)| name.starts_with("FORGE_FAKE_"))

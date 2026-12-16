@@ -55,7 +55,25 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
         });
     }
     checks.push(claude(daemon).await);
+    checks.push(chrome(daemon));
     checks
+}
+
+/// Bots browse with `forge browser` in a headless Chrome (spec §11): which
+/// one?
+fn chrome(daemon: &Daemon) -> Check {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match crate::browser::find_chrome(daemon.cfg.browser.chrome.as_deref(), home.as_deref()) {
+        Some(chrome) => check("Chrome", CheckStatus::Ok, chrome.display().to_string()),
+        None => check(
+            "Chrome",
+            CheckStatus::Warn,
+            match &daemon.cfg.browser.chrome {
+                Some(given) => format!("{} isn't there; bots can't browse", given.display()),
+                None => "not installed; bots can't browse until you install Google Chrome".into(),
+            },
+        ),
+    }
 }
 
 /// Bots run in Claude Code on your subscription (ADR 0006): is it there,

@@ -368,9 +368,9 @@ impl Agent {
                 "the call just journaled ({id}) isn't the first without a result"
             )));
         };
-        let (text, ok) = loop {
+        let (text, ok, image) = loop {
             match self.settle(key.clone(), call.clone()).await? {
-                Settled::Answered { text, ok } => break (text, ok),
+                Settled::Answered { text, ok, image } => break (text, ok, image),
                 Settled::Asked => {
                     if let Some(end) = self.hold(held, None).await? {
                         return Ok(Some(end));
@@ -394,6 +394,7 @@ impl Agent {
         let _ = reply.send(ToolCallResult {
             text,
             is_error: !ok,
+            image,
         });
         Ok(None)
     }
@@ -529,6 +530,7 @@ impl Agent {
                            after it."
                         .into(),
                     is_error: true,
+                    image: None,
                 });
             }
         }

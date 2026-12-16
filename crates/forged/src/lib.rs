@@ -7,6 +7,7 @@
 mod asks;
 mod board;
 pub mod bridge;
+pub mod browser;
 mod context;
 mod daemon;
 mod files;
@@ -29,6 +30,7 @@ mod tools;
 mod trust;
 mod workspace;
 
+pub use browser::BrowserConfig;
 pub use daemon::{Daemon, DaemonConfig};
 pub use platform::secrets::Store as SecretStore;
 

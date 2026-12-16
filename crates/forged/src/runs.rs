@@ -391,7 +391,7 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
                 .await;
         }
         host.untrack(&id, &control);
-        if let Err(e) = end_questions(&daemon, &host, &id).await {
+        if let Err(e) = run_ended(&daemon, &host, &id).await {
             tracing::error!(run = number, error = %e, "the runs its questions started go on");
         }
     });
@@ -412,29 +412,34 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
         .await?;
     // A task just handed the run by an answer sees it has ended.
     host.stop(&run.id, StopKind::Cancel);
-    end_questions(daemon, host, &run.id).await?;
+    run_ended(daemon, host, &run.id).await?;
     Ok(cancelled)
 }
 
-/// A run that has ended takes the runs its questions started with it
-/// (spec §5.5): none goes on answering nobody.
-pub async fn end_questions(
+/// A run that has ended takes its browser with it (spec §11), and the
+/// runs its questions started (spec §5.5): none goes on answering nobody.
+/// A run that only waits for you keeps both.
+pub async fn run_ended(
     daemon: &Daemon,
     host: &FactoryHost,
     run_id: &str,
 ) -> Result<(), StoreError> {
     let id = run_id.to_string();
-    let open = host
+    let ended = host
         .store
         .read(move |c| {
             let ended = runs::get(c, &id)?.is_none_or(|r| r.status.is_terminal());
             if ended {
-                forge_store::questions::open(c, &id)
+                forge_store::questions::open(c, &id).map(Some)
             } else {
-                Ok(Vec::new())
+                Ok(None)
             }
         })
         .await?;
+    let Some(open) = ended else {
+        return Ok(());
+    };
+    daemon.browsers.close(run_id).await;
     for child in open {
         match Box::pin(cancel(daemon, host, &child)).await {
             // It ended meanwhile.

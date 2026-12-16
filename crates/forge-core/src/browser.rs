@@ -1,0 +1,520 @@
+//! `forge browser` (spec §11, ADR 7): the commands a bot browses with,
+//! read from the words of its command line, and which pages are the
+//! project's own.
+//!
+//! A bot's line that runs `forge browser …` runs nothing else: forged runs
+//! it itself, never a program found on `PATH`. A page is the project's own
+//! when its host is `localhost` or a loopback address; any other page is
+//! external content (spec §16.1). The test here is only the first one:
+//! where forged decides what the browser may reach, it looks again at the
+//! address Chrome itself connects to.
+
+use std::fmt;
+
+/// The built-in `browser` skill (spec §11): a bot that lists `browser`
+/// among its skills reads it unless its factory has a `skills/browser` of
+/// its own.
+pub const SKILL: &str = include_str!("browser/SKILL.md");
+
+/// The text of a skill built into Forge, by its id.
+pub fn builtin_skill(id: &str) -> Option<&'static str> {
+    (id == "browser").then_some(SKILL)
+}
+
+/// The longest text `fill` types or `eval` runs, in bytes.
+pub const MAX_TEXT: usize = 64 * 1024;
+/// The smallest and largest a viewport's side may be, in pixels.
+pub const VIEWPORT: std::ops::RangeInclusive<u32> = 100..=4096;
+
+/// One `forge browser` command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowserCommand {
+    /// Open a page.
+    Goto(PageUrl),
+    /// The page's text, with the elements a bot can act on as refs.
+    Snapshot,
+    Click(ElementRef),
+    /// Type `text` into an element, replacing what it holds.
+    Fill {
+        target: ElementRef,
+        text: String,
+    },
+    Press(Key),
+    Viewport {
+        width: u32,
+        height: u32,
+    },
+    /// A PNG of what the viewport shows, written to a workspace path.
+    Screenshot(String),
+    /// What the page logged since the last time.
+    Console,
+    /// Run JavaScript in the page; its value is the result.
+    Eval(String),
+}
+
+/// Why words aren't a `forge browser` command.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BrowserError {
+    #[error(
+        "`forge browser` needs a command: goto, snapshot, click, fill, press, viewport, \
+         screenshot, console or eval"
+    )]
+    Missing,
+    #[error(
+        "`forge browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
+         viewport, screenshot, console and eval"
+    )]
+    Unknown(String),
+    #[error("`forge browser {command}` takes {wants}")]
+    Usage {
+        command: &'static str,
+        wants: &'static str,
+    },
+    #[error("`{0}` isn't an element: use a ref a snapshot gave, like `@e3`")]
+    BadRef(String),
+    #[error(
+        "`{0}` isn't a key: name one (Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp, \
+         ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown) or give one character"
+    )]
+    BadKey(String),
+    #[error("`{0}` isn't a viewport: give `<width>x<height>`, each 100 to 4096 pixels")]
+    BadViewport(String),
+    #[error("a screenshot is a PNG: give a path that ends in `.png`")]
+    NotPng,
+    #[error("the text is over {MAX_TEXT} bytes")]
+    TooLong,
+    #[error("{0}")]
+    Url(#[from] UrlError),
+}
+
+/// Why an address can't be opened.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UrlError {
+    #[error("`{0}` isn't a web address: it starts with `http://` or `https://`")]
+    Scheme(String),
+    #[error("`{0}` has no host")]
+    NoHost(String),
+    #[error(
+        "`{0}` has a name or password before its host; the browser opens addresses without one"
+    )]
+    UserInfo(String),
+    #[error("`{0}` has a character a web address can't (a space, `\\` or a control character)")]
+    Character(String),
+    #[error("`{0}`'s host isn't plain ASCII; write it as its `xn--` form")]
+    NotAscii(String),
+    #[error("`{0}`'s port isn't a number")]
+    Port(String),
+}
+
+impl BrowserCommand {
+    /// The command in `words`, the ones after `forge browser`.
+    pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
+        let (command, rest) = words.split_first().ok_or(BrowserError::Missing)?;
+        let usage = |command, wants| BrowserError::Usage { command, wants };
+        let one = |command, wants| match rest {
+            [only] => Ok(only.as_str()),
+            _ => Err(usage(command, wants)),
+        };
+        let none = |command| {
+            if rest.is_empty() {
+                Ok(())
+            } else {
+                Err(usage(command, "nothing more"))
+            }
+        };
+        Ok(match command.as_str() {
+            "goto" => Self::Goto(PageUrl::parse(one("goto", "one address")?)?),
+            "snapshot" => none("snapshot").map(|()| Self::Snapshot)?,
+            "click" => Self::Click(ElementRef::parse(one("click", "one element, like `@e3`")?)?),
+            "fill" => match rest {
+                [target, text @ ..] if !text.is_empty() => Self::Fill {
+                    target: ElementRef::parse(target)?,
+                    text: bounded(text.join(" "))?,
+                },
+                _ => return Err(usage("fill", "an element and the text, like `@e1 hello`")),
+            },
+            "press" => Self::Press(Key::parse(one("press", "one key, like `Enter`")?)?),
+            "viewport" => {
+                let size = one("viewport", "a size, like `1280x800`")?;
+                let (width, height) = viewport(size)?;
+                Self::Viewport { width, height }
+            }
+            "screenshot" => {
+                let path = one("screenshot", "the path of a `.png` in the workspace")?;
+                let png = std::path::Path::new(path)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+                if !png {
+                    return Err(BrowserError::NotPng);
+                }
+                Self::Screenshot(path.to_string())
+            }
+            "console" => none("console").map(|()| Self::Console)?,
+            "eval" if rest.is_empty() => return Err(usage("eval", "the JavaScript to run")),
+            "eval" => Self::Eval(bounded(rest.join(" "))?),
+            other => return Err(BrowserError::Unknown(other.into())),
+        })
+    }
+
+    /// The page it opens, if it opens one.
+    pub fn opens(&self) -> Option<&PageUrl> {
+        match self {
+            Self::Goto(url) => Some(url),
+            _ => None,
+        }
+    }
+
+    /// The workspace file it writes, if it writes one.
+    pub fn writes(&self) -> Option<&str> {
+        match self {
+            Self::Screenshot(path) => Some(path),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `argv` runs Forge's own programs, `forge` or `forged`.
+///
+/// By any path, in any case (a Mac's disk doesn't tell `FORGE` from
+/// `forge`). A bot may run only `forge browser …`, which forged runs
+/// itself.
+pub fn is_forge(argv: &[String]) -> bool {
+    argv.first().is_some_and(|program| {
+        let name = program.rsplit('/').next().unwrap_or(program);
+        name.eq_ignore_ascii_case("forge") || name.eq_ignore_ascii_case("forged")
+    })
+}
+
+/// The words after `forge browser`, if `argv` is that command, spelled so:
+/// `forge`, not a path to it.
+pub fn browser_words(argv: &[String]) -> Option<&[String]> {
+    match argv {
+        [forge, browser, rest @ ..] if forge == "forge" && browser == "browser" => Some(rest),
+        _ => None,
+    }
+}
+
+fn bounded(text: String) -> Result<String, BrowserError> {
+    if text.len() > MAX_TEXT {
+        return Err(BrowserError::TooLong);
+    }
+    Ok(text)
+}
+
+fn viewport(size: &str) -> Result<(u32, u32), BrowserError> {
+    let bad = || BrowserError::BadViewport(size.into());
+    let (w, h) = size.split_once('x').ok_or_else(bad)?;
+    let pixels = |s: &str| {
+        s.parse::<u32>()
+            .ok()
+            .filter(|n| VIEWPORT.contains(n) && s.bytes().all(|b| b.is_ascii_digit()))
+    };
+    Ok((pixels(w).ok_or_else(bad)?, pixels(h).ok_or_else(bad)?))
+}
+
+/// An element a snapshot named: `@e3`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ElementRef(pub u32);
+
+impl ElementRef {
+    pub fn parse(word: &str) -> Result<Self, BrowserError> {
+        word.strip_prefix("@e")
+            .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse().ok())
+            .map(Self)
+            .ok_or_else(|| BrowserError::BadRef(word.into()))
+    }
+}
+
+impl fmt::Display for ElementRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@e{}", self.0)
+    }
+}
+
+/// A key `press` sends: a named one, or one character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key(String);
+
+/// The keys `press` knows by name.
+const NAMED_KEYS: &[&str] = &[
+    "Enter",
+    "Tab",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "Space",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+];
+
+impl Key {
+    pub fn parse(word: &str) -> Result<Self, BrowserError> {
+        let mut chars = word.chars();
+        let one = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control());
+        if one || NAMED_KEYS.contains(&word) {
+            Ok(Self(word.into()))
+        } else {
+            Err(BrowserError::BadKey(word.into()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// An address `goto` opens: `http` or `https`, with no name or password
+/// before its host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageUrl {
+    text: String,
+    /// Lowercase, without its port or brackets.
+    host: String,
+}
+
+impl PageUrl {
+    pub fn parse(text: &str) -> Result<Self, UrlError> {
+        if text
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+        {
+            return Err(UrlError::Character(text.into()));
+        }
+        let lower = text.to_ascii_lowercase();
+        let rest = ["http://", "https://"]
+            .iter()
+            .find_map(|scheme| lower.strip_prefix(scheme))
+            .ok_or_else(|| UrlError::Scheme(text.into()))?;
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(UrlError::UserInfo(text.into()));
+        }
+        let (host, port) = match authority.strip_prefix('[') {
+            Some(v6) => {
+                let (inside, after) = v6
+                    .split_once(']')
+                    .ok_or_else(|| UrlError::NoHost(text.into()))?;
+                (inside, after.strip_prefix(':'))
+            }
+            None => match authority.split_once(':') {
+                Some((host, port)) => (host, Some(port)),
+                None => (authority, None),
+            },
+        };
+        if port.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(UrlError::Port(text.into()));
+        }
+        if host.is_empty() {
+            return Err(UrlError::NoHost(text.into()));
+        }
+        if !host.is_ascii() {
+            return Err(UrlError::NotAscii(text.into()));
+        }
+        Ok(Self {
+            text: text.into(),
+            host: host.into(),
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// Its host as written, lowercase: `localhost`, `example.com`, `::1`.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// Whether it's plainly the project's own page: its host is
+    /// `localhost` or a loopback address, written the usual way. Anything
+    /// else counts as outside, even what Chrome would read as loopback.
+    pub fn is_local(&self) -> bool {
+        is_local_host(&self.host)
+    }
+}
+
+impl fmt::Display for PageUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+/// Whether `host`, as a browser connects to it, is this Mac: `localhost`,
+/// an address in 127.0.0.0/8, or `::1`. A name that merely resolves to
+/// loopback (`localhost.example.com`, `foo.localhost`) isn't.
+pub fn is_local_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host == "localhost" {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(String::from).collect()
+    }
+
+    fn parse(line: &str) -> Result<BrowserCommand, BrowserError> {
+        BrowserCommand::parse(&words(line))
+    }
+
+    #[test]
+    fn each_command_reads_its_words() {
+        assert_eq!(parse("snapshot"), Ok(BrowserCommand::Snapshot));
+        assert_eq!(parse("click @e3"), Ok(BrowserCommand::Click(ElementRef(3))));
+        assert_eq!(
+            parse("fill @e1 hello there"),
+            Ok(BrowserCommand::Fill {
+                target: ElementRef(1),
+                text: "hello there".into()
+            })
+        );
+        assert_eq!(
+            parse("viewport 375x812"),
+            Ok(BrowserCommand::Viewport {
+                width: 375,
+                height: 812
+            })
+        );
+        assert_eq!(
+            parse("screenshot shots/home.PNG"),
+            Ok(BrowserCommand::Screenshot("shots/home.PNG".into()))
+        );
+        assert_eq!(
+            parse("eval document.title"),
+            Ok(BrowserCommand::Eval("document.title".into()))
+        );
+        assert_eq!(parse("press Enter").unwrap(), parse("press Enter").unwrap());
+        parse("press a").unwrap();
+        let goto = parse("goto http://localhost:3000/a").unwrap();
+        assert_eq!(goto.opens().map(PageUrl::host), Some("localhost"));
+        assert_eq!(parse("screenshot a.png").unwrap().writes(), Some("a.png"));
+    }
+
+    #[test]
+    fn words_that_arent_a_command_are_refused() {
+        let refused = [
+            "",
+            "open http://localhost",
+            "snapshot now",
+            "click e3",
+            "click @e",
+            "click @e3x",
+            "click @e1 @e2",
+            "fill @e1",
+            "press Enter Tab",
+            "press F13",
+            "press enter",
+            "viewport 1280",
+            "viewport 99x800",
+            "viewport 1280x5000",
+            "viewport +1280x800",
+            "screenshot shot.jpg",
+            "screenshot shot",
+            "eval",
+            "console all",
+        ];
+        for line in refused {
+            let words: Vec<String> = if line.is_empty() {
+                Vec::new()
+            } else {
+                words(line)
+            };
+            assert!(BrowserCommand::parse(&words).is_err(), "{line}");
+        }
+        let long = format!("fill @e1 {}", "x".repeat(MAX_TEXT + 1));
+        assert_eq!(parse(&long), Err(BrowserError::TooLong));
+    }
+
+    #[test]
+    fn only_a_plain_web_address_is_opened() {
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "chrome://settings",
+            "about:blank",
+            "localhost:3000",
+            "http://",
+            "http://:80/",
+            "http://localhost@evil.com/",
+            "http://user:pw@localhost/",
+            "http://evil.com\\@localhost/",
+            "http://local host/",
+            "http://localhost\n.evil.com/",
+            "http://localhost:80a/",
+            "http://localhost:/",
+            "http://[::1/",
+            "http://exämple.com/",
+        ] {
+            assert!(PageUrl::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_localhost_and_loopback_are_the_projects_own() {
+        for local in [
+            "http://localhost",
+            "http://localhost:3000/a?b#c",
+            "HTTP://LocalHost:8080",
+            "https://127.0.0.1/",
+            "http://127.4.5.6:9/",
+            "http://[::1]:3000/",
+        ] {
+            assert!(PageUrl::parse(local).unwrap().is_local(), "{local}");
+        }
+        for outside in [
+            "http://localhost.evil.com/",
+            "http://evil.com/localhost",
+            "http://evil.com?localhost",
+            "http://foo.localhost/",
+            "http://localhost./",
+            "http://0x7f.1/",
+            "http://2130706433/",
+            "http://%6cocalhost/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://10.0.0.1/",
+            "https://example.com/",
+        ] {
+            let url = PageUrl::parse(outside).unwrap();
+            assert!(!url.is_local(), "{outside}");
+        }
+        assert!(is_local_host("[::1]") && is_local_host("::1"));
+        assert!(!is_local_host("0.0.0.0") && !is_local_host("localhost.evil.com"));
+    }
+
+    #[test]
+    fn only_forge_browser_spelled_so_is_the_browser() {
+        let argv = |line: &str| words(line);
+        assert!(browser_words(&argv("forge browser snapshot")).is_some());
+        assert!(browser_words(&argv("/usr/local/bin/forge browser snapshot")).is_none());
+        assert!(browser_words(&argv("forge say hi")).is_none());
+        assert!(browser_words(&argv("FORGE browser snapshot")).is_none());
+        for forge in [
+            "forge browser snapshot",
+            "forge approval resolve 1 team",
+            "/opt/homebrew/bin/forge status",
+            "./forged mcp",
+            "forged",
+            "FORGE say hi",
+            "/usr/local/bin/Forged",
+        ] {
+            assert!(is_forge(&argv(forge)), "{forge}");
+        }
+        assert!(!is_forge(&argv("forgery")) && !is_forge(&argv("cargo forge")));
+    }
+}

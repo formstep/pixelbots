@@ -145,6 +145,14 @@ pub fn propose(
         ));
     };
     let rel = format!("skills/{}/{SKILL_MD}", skill.id);
+    if is_builtin(root, skill) {
+        return Outcome::refused(format!(
+            "Nothing was proposed: `{0}` is Forge's own skill, which can't be changed here. \
+             Say in the chat what it should say instead: a factory with a skills/{0}/{SKILL_MD} \
+             of its own uses that one.",
+            skill.id
+        ));
+    }
     if let Err(why) = check_text(&skill.id, &args.content, secrets) {
         return Outcome::refused(format!("Nothing was proposed: {why}."));
     }
@@ -299,13 +307,26 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
         ));
     };
     let file = args.file.as_deref().unwrap_or(SKILL_MD);
+    let folder = root.join(format!("skills/{}", skill.id));
+    if let (true, Some(text)) = (
+        is_builtin(root, skill),
+        forge_core::browser::builtin_skill(skill.id.as_str()),
+    ) {
+        return if file == SKILL_MD {
+            Outcome::done(format!("{SKILL_MD} (built into Forge):\n{text}"), None)
+        } else {
+            Outcome::refused(format!(
+                "Forge's `{}` skill has only its {SKILL_MD}.",
+                skill.id
+            ))
+        };
+    }
     if !is_plain_relative(file) {
         return Outcome::refused(format!(
             "`{file}` must be a path inside the skill's folder, like `references/a.md`."
         ));
     }
     let rel = format!("skills/{}/{file}", skill.id);
-    let folder = root.join(format!("skills/{}", skill.id));
     let text = match inside::holds(root, &folder) {
         Ok(true) => inside::read(&folder, file, MAX_SKILL),
         Ok(false) => Err(ReadError::NotPlain),
@@ -315,6 +336,13 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
         Ok(text) => Outcome::done(format!("{rel}:\n{}", secrets.redact(&text)), None),
         Err(e) => Outcome::refused(format!("{rel} can't be read: {e}.")),
     }
+}
+
+/// Whether `skill` is Forge's own: one built in, which the factory at
+/// `root` has no folder for.
+fn is_builtin(root: &Path, skill: &Skill) -> bool {
+    forge_core::browser::builtin_skill(skill.id.as_str()).is_some()
+        && !root.join(format!("skills/{}", skill.id)).exists()
 }
 
 /// A relative path that stays where it starts: no `..`, no root.
@@ -411,6 +439,51 @@ mod tests {
             assert!(!refused.ok, "{a:?}");
             assert!(refused.text.contains(why), "{a:?}: {}", refused.text);
         }
+    }
+
+    #[test]
+    fn the_browser_skill_is_forges_own_unless_the_factory_has_one() {
+        let root = tempfile::tempdir().unwrap();
+        let skills = [skill("browser")];
+        let read = |a: ReadSkillArgs| read(root.path(), &skills, &a, &Redactor::default());
+        let own = read(args("browser", None));
+        assert!(
+            own.ok && own.text.contains("forge browser goto <url>"),
+            "{}",
+            own.text
+        );
+        assert!(!read(args("browser", Some("references/a.md"))).ok);
+        let by = Proposer {
+            bot: "qa".into(),
+            run_id: "r".into(),
+            channel: "all".into(),
+            notice_id: "n".into(),
+        };
+        let proposed = ProposeSkillArgs {
+            skill: "browser".into(),
+            content: "---\nname: browser\n---\nBetter.\n".into(),
+            reason: "clearer".into(),
+        };
+        let refused = propose(root.path(), &skills, &proposed, by, &Redactor::default());
+        assert!(
+            !refused.ok && refused.text.contains("`browser` is Forge's own skill"),
+            "{}",
+            refused.text
+        );
+        let folder = root.path().join("skills/browser");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "---\nname: browser\n---\nOurs.\n").unwrap();
+        assert_eq!(
+            read(args("browser", None)).text,
+            "skills/browser/SKILL.md:\n---\nname: browser\n---\nOurs.\n"
+        );
+    }
+
+    /// Forge's own skills pass the checks a factory's do.
+    #[test]
+    fn forges_built_in_skills_pass_the_checks_a_proposal_gets() {
+        let id = Slug::new("browser").unwrap();
+        check_text(&id, forge_core::browser::SKILL, &Redactor::default()).unwrap();
     }
 
     /// A character a diff wouldn't show could hide what a skill tells a

@@ -298,10 +298,21 @@ they left is under "Follow-ups".
 - [ ] OAuth with tokens in the Keychain; `/connect`
 - [ ] Trust for new servers and changed tools; MCP tools as permissions, offered through
   Forge's own MCP server to every bot whose rules don't forbid them; per-run instances
-- [ ] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
+- [x] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
   with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
   images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
-  asks before opening one
+  asks before opening one. A line that runs Forge must be one `forge browser` command alone;
+  it's ruled, asked about and journaled as a command, and a screenshot's path is a write the
+  bot's file rules decide. Chrome is driven over a pipe (it ends when forged does), with every
+  connection through a SOCKS proxy of the run's: a clean run's browser goes anywhere, and the
+  hosts outside this Mac that the page, its frames, popups and workers asked for come back
+  with the result and taint the run in its transaction; a tainted run's browser reaches only
+  this Mac, and a `goto` outside asks, then opens only that host while it loads. `read_file`
+  gives a PNG or JPEG to the model as an image (MCP image content), and the journal keeps
+  what it was, not its pixels. What a page says is redacted like any command's output, and
+  downloads are refused (the console says so). `/doctor` names the Chrome. Real-Chrome tests run in the gate
+  (`browser/tests.rs`: images, fetches, beacons, WebSockets, workers, service workers,
+  redirects, popups, odd addresses), with `scenarios/browser.rs`; each refusal toggled.
 - [x] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
   rules, its value only in those commands' environment, never the bot's; per-factory names in
   the Keychain; a tainted run asks first; a missing secret stops the command and names it; the
@@ -646,6 +657,31 @@ they left is under "Follow-ups".
 
 ## Needs you
 
+- **The browser** (spec §11, ADR 7; accept or say otherwise):
+  - *A `forge browser` line is that command alone*: with `&&`, `;` or `||` too it's refused,
+    not only in a pipe or with a redirect; any other way of running Forge's programs (`forge
+    say`, `forged`, a path to `forge`, `FORGE`) is refused too, so a bot reaches neither.
+  - *The run's first `forge browser` command starts its browser*, empty; `snapshot`, `click`,
+    `fill`, `press`, `screenshot` and `eval` say there's no page until a `goto`. After a
+    restart the page is gone and the bot is told so.
+  - *Its profile is in `browsers/<run>`* under the Forge home, not the run's folder (that's
+    Claude Code's session folder). The browser stays open while its run waits for you and
+    closes when the run ends, so a run interrupted and never resumed keeps its Chrome until
+    forged stops.
+  - *What taints*: any request the page, its frames, popups or workers make outside this Mac,
+    so a page on `localhost` that loads a font or script from a CDN taints its run. A tainted
+    run's browser reaches only this Mac, apart from a page you allow it to open while that
+    page loads; that page's own fonts and scripts from other hosts are refused.
+  - *Chrome's own requests* (Google's update, safe-browsing and search services) can't be
+    turned off with flags: a clean run's browser lets them out, a tainted run's refuses them.
+    They don't taint the run.
+  - *Pixels can't be redacted*: a screenshot of a page showing a secret reaches the model as
+    it is; text Forge returns is redacted as always.
+  - *Real Claude Code reading a screenshot* is checked only by an opt-in test that spends
+    your subscription: `FORGE_LIVE_CLAUDE=1 cargo test -p forged --test scenarios -- --ignored
+    live_claude_code_sees_the_screenshot_it_reads`. Run it once (it uses haiku).
+  - *Tests need Chrome*: the gate's browser tests start the installed Google Chrome.
+
 - **Mentions in your `!` output** (spec §6.2, §16.1): the spec says a mention found in
   untrusted content goes to Waiting. The only untrusted text Forge takes in itself today is
   what your `!` commands print (logs, `git log`, test output), which is often full of
@@ -952,7 +988,7 @@ they left is under "Follow-ups".
   - *A secret can't be named `CI` or start with `GIT_`* (Forge sets those for commands), nor
     be listed in `env` too: a value comes from Forge, never from your shell.
   - *Only a name some bot is granted can be set*, so what's set is always listed.
-- (M3) a Chrome MCP server and a remote MCP server with OAuth to test against.
+- (M3) a remote MCP server with OAuth to test against (bots' browser is Forge's own, ADR 7).
 - (M4, M5) a GitHub repository and token for PRs and checks.
 - (M7) a Sentry project and a staging environment for the drill.
 - (GA) an Apple Developer ID for signing and notarization.

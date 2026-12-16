@@ -38,6 +38,7 @@ macro_rules! str_enum {
 pub mod approval;
 pub mod authz;
 pub mod board;
+pub mod browser;
 pub mod budget;
 pub mod chat;
 pub mod command;

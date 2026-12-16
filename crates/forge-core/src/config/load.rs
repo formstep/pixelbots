@@ -565,6 +565,14 @@ commands = [{ rule = "cargo test …", mode = "always" }]
                 "permissions.secrets[0]: rule `npm test && env` must be one command",
             ),
             (
+                r#"secrets = [{ name = "K", commands = ["npm test", "forge browser goto …"] }]"#,
+                "permissions.secrets[0]: `forge browser goto …` is Forge's own command",
+            ),
+            (
+                r#"secrets = [{ name = "K", commands = ["/opt/bin/forged …"] }]"#,
+                "permissions.secrets[0]: `/opt/bin/forged …` is Forge's own command",
+            ),
+            (
                 "env = [\"DATABASE_URL\"]\nsecrets = [{ name = \"DATABASE_URL\", commands = [\"npm test\"] }]",
                 "permissions.secrets: `DATABASE_URL` is also in permissions.env",
             ),

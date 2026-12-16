@@ -217,10 +217,15 @@ async fn answer(forged: &Forged, msg: &Value) -> Result<Value, (i64, String)> {
                 .map_err(failed)?;
             let done: ToolCallResult =
                 serde_json::from_value(done).map_err(|e| (-32603, e.to_string()))?;
-            Ok(json!({
-                "content": [{ "type": "text", "text": done.text }],
-                "isError": done.is_error,
-            }))
+            let mut content = vec![json!({ "type": "text", "text": done.text })];
+            if let Some(image) = done.image {
+                content.push(json!({
+                    "type": "image",
+                    "data": image.data,
+                    "mimeType": image.mime_type,
+                }));
+            }
+            Ok(json!({ "content": content, "isError": done.is_error }))
         }
         other => Err((-32601, format!("there's no method `{other}`"))),
     }

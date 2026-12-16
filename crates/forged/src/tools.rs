@@ -7,7 +7,7 @@
 
 pub mod board;
 pub mod command;
-mod files;
+pub(crate) mod files;
 pub mod memory;
 pub mod notes;
 pub mod questions;
@@ -426,6 +426,12 @@ pub struct Outcome {
     /// transaction, so once or not at all, and what it says replaces
     /// `text` and `ok`.
     pub write: Option<Write>,
+    /// Untrusted content it read, each said in a few words: the run is
+    /// tainted by it in the transaction that gives it the result (spec
+    /// §16.1).
+    pub taints: Vec<String>,
+    /// A picture the model sees beside the text; never journaled.
+    pub image: Option<forge_proto::ToolImage>,
 }
 
 /// A write a call makes with its result (see [`Outcome::write`]).
@@ -452,6 +458,8 @@ impl Outcome {
             change,
             snapshots: Vec::new(),
             write: None,
+            taints: Vec::new(),
+            image: None,
         }
     }
 
@@ -462,6 +470,8 @@ impl Outcome {
             change: None,
             snapshots: Vec::new(),
             write: None,
+            taints: Vec::new(),
+            image: None,
         }
     }
 
@@ -474,6 +484,8 @@ impl Outcome {
             change: None,
             snapshots: Vec::new(),
             write: Some(write),
+            taints: Vec::new(),
+            image: None,
         }
     }
 }

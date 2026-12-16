@@ -21,6 +21,9 @@ const SHOWN_HEAD: usize = 16 * 1024;
 const SHOWN_TAIL: usize = 16 * 1024;
 /// Files larger than this aren't read at all.
 const MAX_READ: u64 = 8 * 1024 * 1024;
+/// The largest image shown to the model, in bytes: its base64 stays under
+/// the 5 MB an image may be.
+const MAX_IMAGE: usize = 3_750_000;
 /// The most entries `list_files` returns.
 const MAX_ENTRIES: usize = 1000;
 
@@ -79,6 +82,9 @@ pub fn read(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
         before: None,
         after: Some(sha256_hex(&bytes)),
     };
+    if let Some(kind) = image_kind(&bytes) {
+        return image(&shown, &bytes, kind, change);
+    }
     let Ok(text) = std::str::from_utf8(&bytes) else {
         let why = format!(
             "`{shown}` isn't text ({} bytes); it can't be shown.",
@@ -87,6 +93,53 @@ pub fn read(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
         return Outcome::done(why, Some(change));
     };
     Outcome::done(excerpt(&secrets.redact(text), args), Some(change))
+}
+
+/// A PNG or a JPEG, told by its first bytes, never by its name.
+fn image_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else {
+        None
+    }
+}
+
+/// An image the model sees with the result. The text, which is what's
+/// journaled, says what it is; the pixels are never kept, and Forge can't
+/// look in them for secrets.
+fn image(shown: &str, bytes: &[u8], mime_type: &str, change: FileChange) -> Outcome {
+    use base64::Engine as _;
+    if bytes.len() > MAX_IMAGE {
+        let why = format!(
+            "`{shown}` is an image of {} bytes; images over {MAX_IMAGE} bytes aren't shown.",
+            bytes.len()
+        );
+        return Outcome::done(why, Some(change));
+    }
+    // A PNG's size is in its header.
+    let size = if mime_type == "image/png" && bytes.len() >= 24 {
+        let edge = |at: usize| {
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        format!("{}x{}, ", edge(16), edge(20))
+    } else {
+        String::new()
+    };
+    let hash = change.after.clone().unwrap_or_default();
+    let text = format!(
+        "`{shown}` is an image ({mime_type}, {size}{} bytes, sha256 {}); it's shown with this \
+         result.",
+        bytes.len(),
+        hash.get(..12).unwrap_or(&hash)
+    );
+    let mut outcome = Outcome::done(text, Some(change));
+    outcome.image = Some(forge_proto::ToolImage {
+        mime_type: mime_type.into(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    });
+    outcome
 }
 
 fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
@@ -213,41 +266,77 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
 }
 
 pub fn write(ws: &Workspace, memory: &FileMemory, args: &WriteArgs) -> Outcome {
-    let opened = match ws.open_write(&args.path) {
-        Ok(opened) => opened,
-        Err(e) => return refused(&e),
-    };
+    match put(ws, memory, &args.path, args.content.as_bytes()) {
+        Ok(put) => {
+            let lines = args.content.lines().count();
+            let verb = if put.created { "Created" } else { "Wrote" };
+            Outcome::done(
+                format!("{verb} `{}` ({lines} lines).", put.shown),
+                Some(put.change),
+            )
+        }
+        Err(why) => Outcome::refused(why),
+    }
+}
+
+/// Write a screenshot's PNG to `path` as `write_file` writes (spec §11):
+/// the same checks, and the bot reads it with `read_file` to see it.
+pub fn put_screenshot(
+    ws: &Workspace,
+    memory: &FileMemory,
+    path: &str,
+    png: &[u8],
+    said: &str,
+) -> Outcome {
+    match put(ws, memory, path, png) {
+        Ok(put) => {
+            let kb = png.len().div_ceil(1024);
+            let mut text = format!(
+                "Saved a screenshot to `{}` ({kb} KB); read it with read_file to see it.",
+                put.shown
+            );
+            if !said.is_empty() {
+                text = format!("{text}\n{said}");
+            }
+            Outcome::done(text, Some(put.change))
+        }
+        Err(why) => Outcome::refused(format!("The screenshot wasn't saved: {why}")),
+    }
+}
+
+/// A file written whole.
+struct Put {
+    shown: String,
+    created: bool,
+    change: FileChange,
+}
+
+/// Replace what `path` holds with `bytes`, if the bot saw it as it is now
+/// (or it's new). The error is what the bot is told.
+fn put(ws: &Workspace, memory: &FileMemory, path: &str, bytes: &[u8]) -> Result<Put, String> {
+    let opened = ws.open_write(path).map_err(|e| format!("{e}."))?;
     let shown = ws.relative(&opened.real);
     let mut file = opened.file;
     let before = if opened.created {
         None
     } else {
-        match read_all(&file, &shown) {
-            Ok(bytes) => Some(sha256_hex(&bytes)),
-            Err(why) => return Outcome::refused(why),
-        }
+        Some(sha256_hex(&read_all(&file, &shown)?))
     };
-    if let Err(why) = unchanged(memory.get(&opened.real), before.as_deref(), &shown) {
-        return Outcome::refused(why);
-    }
-    let written = file
-        .set_len(0)
+    unchanged(memory.get(&opened.real), before.as_deref(), &shown)?;
+    file.set_len(0)
         .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(args.content.as_bytes()));
-    if let Err(e) = written {
-        return Outcome::refused(format!("`{shown}` can't be written: {e}"));
-    }
-    let lines = args.content.lines().count();
-    let verb = if opened.created { "Created" } else { "Wrote" };
-    Outcome::done(
-        format!("{verb} `{shown}` ({lines} lines)."),
-        Some(FileChange {
+        .and_then(|_| file.write_all(bytes))
+        .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
+    Ok(Put {
+        shown,
+        created: opened.created,
+        change: FileChange {
             path: key(&opened.real),
             op: FileOp::Write,
             before,
-            after: Some(sha256_hex(args.content.as_bytes())),
-        }),
-    )
+            after: Some(sha256_hex(bytes)),
+        },
+    })
 }
 
 pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
@@ -612,6 +701,46 @@ mod tests {
             "`logo.png` isn't text (4 bytes); it can't be shown."
         );
         assert!(out.change.is_some(), "a read binary file may be replaced");
+        assert!(out.image.is_none(), "a name isn't what makes an image");
+    }
+
+    /// A PNG or a JPEG goes to the model as an image; what's kept, the
+    /// text, only says what it was.
+    #[test]
+    fn an_image_is_shown_to_the_model_and_described_in_the_text() {
+        use base64::Engine as _;
+        let mut f = fixture();
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend([0, 0, 1, 0x77, 0, 0, 0, 0xC8, 8, 6, 0, 0, 0]);
+        std::fs::write(f.root.join("shot.png"), &png).unwrap();
+        let out = f.read("shot.png");
+        assert!(out.ok);
+        assert!(
+            out.text
+                .starts_with("`shot.png` is an image (image/png, 375x200, 29 bytes, sha256 "),
+            "{}",
+            out.text
+        );
+        let image = out.image.unwrap();
+        assert_eq!(image.mime_type, "image/png");
+        let sent = base64::engine::general_purpose::STANDARD
+            .decode(image.data)
+            .unwrap();
+        assert_eq!(sent, png);
+
+        std::fs::write(f.root.join("photo"), [0xFF, 0xD8, 0xFF, 0xE0, 1, 2]).unwrap();
+        assert_eq!(f.read("photo").image.unwrap().mime_type, "image/jpeg");
+
+        let mut big = png.clone();
+        big.resize(MAX_IMAGE + 1, 0);
+        std::fs::write(f.root.join("big.png"), &big).unwrap();
+        let out = f.read("big.png");
+        assert!(out.image.is_none());
+        assert!(
+            out.text.contains("images over 3750000 bytes aren't shown"),
+            "{}",
+            out.text
+        );
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub(super) enum Settle {
     /// and its memory).
     Own(OwnCall),
     /// Decided with its result: the answer to a question.
-    Done(Outcome),
+    Done(Box<Outcome>),
 }
 
 /// The most of a bot's reason shown with an ask.
@@ -399,7 +399,7 @@ impl Agent {
             ),
             Ready::Command(p) => (
                 AskTarget::Command {
-                    line: p.line.to_string(),
+                    line: p.shown.clone(),
                     asking: asking.to_vec(),
                     cwd: p.cwd.display().to_string(),
                     given: p.given.names().iter().map(ToString::to_string).collect(),
@@ -467,7 +467,7 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
     Ok(Decided {
         check,
         capability: Capability::Command,
-        target: prepared.line.to_string(),
+        target: prepared.shown.clone(),
         rule: deciding.and_then(|s| s.rule.clone()),
         source: deciding.and_then(|s| s.source),
         ready: Ready::Command(prepared),

@@ -50,7 +50,7 @@ pub use status::{
     CheckStatus, FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus,
     Trust, TrustChange, Visibility, WaitReason,
 };
-pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
+pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.

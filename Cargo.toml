@@ -22,6 +22,7 @@ forge-store = { path = "crates/forge-store" }
 forge-testkit = { path = "crates/forge-testkit" }
 
 anyhow = "1"
+base64 = "0.22"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
 jiff = "0.2"

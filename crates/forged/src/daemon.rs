@@ -36,6 +36,9 @@ pub struct DaemonConfig {
     /// Where secret values are kept: files in `data_dir` unless this is
     /// your installed Forge.
     pub secrets: Store,
+    /// Which Chrome runs' browsers use, and (tests only) names their
+    /// proxies look up themselves.
+    pub browser: crate::browser::BrowserConfig,
 }
 
 impl DaemonConfig {
@@ -49,6 +52,7 @@ impl DaemonConfig {
             bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),
             session_env: Vec::new(),
             login_env: None,
+            browser: crate::browser::BrowserConfig::default(),
         }
     }
 }
@@ -81,6 +85,8 @@ pub struct Daemon {
     login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
     /// Bots' sessions running now, by token.
     pub sessions: Arc<crate::sessions::Sessions>,
+    /// Runs' browsers (`forge browser`).
+    pub browsers: crate::browser::Browsers,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
 }
@@ -88,6 +94,9 @@ pub struct Daemon {
 impl Daemon {
     pub async fn start(cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        // Browsers' profiles a forged that stopped without closing them
+        // left behind: no browser outlives the forged that started it.
+        let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
             clock,
@@ -98,6 +107,7 @@ impl Daemon {
             stop: CancellationToken::new(),
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
+            browsers: crate::browser::Browsers::default(),
             me: crate::me::Me::open(&cfg.data_dir),
             cfg,
         });
@@ -246,6 +256,9 @@ impl Daemon {
         while hosts.iter().any(|h| h.active_count() > 0) && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // A suspended run's page is lost with forged; a resumed run opens
+        // it again.
+        self.browsers.close_all().await;
     }
 
     pub fn active_runs(&self) -> usize {
