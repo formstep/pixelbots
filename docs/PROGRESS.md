@@ -293,8 +293,18 @@ they left is under "Follow-ups".
 
 ## M3: MCP, the browser and secrets (spec §11, §16.2, ADR 7, ADR 8)
 
-- [ ] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
-  schema hashes
+- [x] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
+  schema hashes. Only `forge-mcp` sees rmcp. A local server starts in a process group of its
+  own, in a folder of Forge's, with only the basic variables of your login environment and
+  the ones its entry lists (never a credential); stopping it stops its group, and what it
+  last wrote to stderr says why it failed. The supervisor keeps one instance the factory's
+  runs share, or one per run (`instances = "per-run"`, stopped as the run ends), starts it
+  when first used and again after it stops (waiting 1 s, 2 s, … up to a minute while it keeps
+  failing), and lists its tools again only when the server says they changed. Each tool is
+  kept (`mcp_tools`) with the SHA-256 of everything the model is shown of it.
+  `mcp/servers.toml` is checked as it loads; `forge mcp servers|tools|test`. Tested against a
+  fake server run as a process and over HTTP (`forge-mcp/tests/servers.rs`) and in
+  `scenarios/mcp.rs`; each refusal toggled.
 - [ ] OAuth with tokens in the Keychain; `/connect`
 - [ ] Trust for new servers and changed tools; MCP tools as permissions, offered through
   Forge's own MCP server to every bot whose rules don't forbid them; per-run instances

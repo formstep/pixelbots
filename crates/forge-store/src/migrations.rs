@@ -398,10 +398,30 @@ const MIGRATIONS: &[&str] = &[
         last_used_at  INTEGER NOT NULL
     );
     ",
+    // 26: M3 — MCP servers (spec §11): the version of each server's entry
+    // you allowed, and each tool as its server listed it last, with the
+    // version of it you allowed.
+    r"
+    CREATE TABLE mcp_servers (
+        server_id     TEXT PRIMARY KEY,
+        trusted_hash  TEXT,
+        updated_at    INTEGER NOT NULL
+    );
+    CREATE TABLE mcp_tools (
+        server_id     TEXT NOT NULL,
+        tool_name     TEXT NOT NULL,
+        schema_hash   TEXT NOT NULL,
+        schema_json   TEXT NOT NULL,
+        trusted_hash  TEXT,
+        first_seen    INTEGER NOT NULL,
+        changed_at    INTEGER NOT NULL,
+        PRIMARY KEY (server_id, tool_name)
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -1,0 +1,449 @@
+//! forge-mcp against the fake server as a real process: started with
+//! `--fake-mcp <tools.json>`, this test binary is the server. It has no
+//! libtest harness, which would write to stdout, the protocol's channel; it
+//! runs each test as a task and reports them the way libtest does.
+
+use forge_mcp::{
+    Called, Connection, Content, Instance, Launch, Limits, McpError, Remote, Supervisor, Transport,
+};
+use nix::sys::signal::kill;
+use nix::unistd::Pid;
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+type Test = fn() -> Pin<Box<dyn Future<Output = ()> + Send>>;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--fake-mcp") {
+        let config = PathBuf::from(&args[2]);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let served = runtime.block_on(forge_mcp::fake::serve(
+            tokio::io::stdin(),
+            tokio::io::stdout(),
+            &config,
+        ));
+        std::process::exit(i32::from(served.is_err()));
+    }
+    let tests: [(&str, Test); 10] = [
+        ("a_local_server_lists_its_tools_and_answers_calls", || {
+            Box::pin(lists_and_calls())
+        }),
+        ("a_server_gets_only_the_environment_it_is_given", || {
+            Box::pin(environment())
+        }),
+        ("a_server_that_fails_to_start_says_why", || {
+            Box::pin(fails_to_start())
+        }),
+        ("stopping_a_server_stops_everything_it_started", || {
+            Box::pin(stops_its_group())
+        }),
+        ("a_crashed_server_starts_again_after_a_wait", || {
+            Box::pin(crash_and_restart())
+        }),
+        (
+            "tools_are_listed_again_when_the_server_says_they_changed",
+            || Box::pin(tools_changed()),
+        ),
+        ("a_runs_own_instance_is_apart_from_the_shared_one", || {
+            Box::pin(per_run())
+        }),
+        ("a_server_started_another_way_is_started_again", || {
+            Box::pin(transport_changed())
+        }),
+        (
+            "a_call_past_its_time_is_given_up_and_the_server_goes_on",
+            || Box::pin(timed_out()),
+        ),
+        ("a_remote_server_answers_over_http_with_its_token", || {
+            Box::pin(over_http())
+        }),
+    ];
+    let filter = args.iter().skip(1).find(|a| !a.starts_with('-'));
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let (mut passed, mut failed) = (0, 0);
+    for (name, test) in tests {
+        if filter.is_some_and(|f| !name.contains(f.as_str())) {
+            continue;
+        }
+        if runtime.block_on(runtime.spawn(test())).is_ok() {
+            println!("test {name} ... ok");
+            passed += 1;
+        } else {
+            println!("test {name} ... FAILED");
+            failed += 1;
+        }
+    }
+    let result = if failed == 0 { "ok" } else { "FAILED" };
+    println!("\ntest result: {result}. {passed} passed; {failed} failed");
+    std::process::exit(i32::from(failed > 0));
+}
+
+/// A tools file listing `names`, in a folder that lasts as long as it.
+struct Tools {
+    dir: tempfile::TempDir,
+}
+
+impl Tools {
+    fn new(names: &[&str]) -> Self {
+        let tools = Self {
+            dir: tempfile::tempdir().expect("a folder"),
+        };
+        tools.set(names, json!({}));
+        tools
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.path().join("tools.json")
+    }
+
+    /// List `names`, with whatever else `extra` says.
+    fn set(&self, names: &[&str], mut extra: Value) {
+        extra["tools"] = names
+            .iter()
+            .map(|n| {
+                json!({
+                    "name": n,
+                    "description": format!("Does {n}."),
+                    "inputSchema": { "type": "object" },
+                })
+            })
+            .collect();
+        std::fs::write(self.path(), extra.to_string()).expect("written");
+    }
+
+    fn launch(&self) -> Launch {
+        Launch {
+            command: vec![
+                std::env::current_exe()
+                    .expect("this test")
+                    .display()
+                    .to_string(),
+                "--fake-mcp".into(),
+                self.path().display().to_string(),
+            ],
+            env: vec![
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("TOKEN".into(), "t-1".into()),
+            ],
+            cwd: self.dir.path().to_path_buf(),
+        }
+    }
+
+    fn stdio(&self) -> Transport {
+        Transport::Stdio(self.launch())
+    }
+}
+
+fn args(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The text a call returned, all of it.
+fn said(called: &Called) -> String {
+    called
+        .content
+        .iter()
+        .filter_map(|c| match c {
+            Content::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn alive(pid: i32) -> bool {
+    kill(Pid::from_raw(pid), None).is_ok()
+}
+
+async fn until_gone(pid: i32) {
+    for _ in 0..100 {
+        if !alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{pid} is still running");
+}
+
+fn shared(server: &str) -> Instance {
+    Instance {
+        server: server.into(),
+        factory: "acme".into(),
+        run: None,
+    }
+}
+
+async fn lists_and_calls() {
+    let tools = Tools::new(&["echo", "image", "fail"]);
+    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    let listed = c.tools(LIMIT).await.expect("tools");
+    let names: Vec<&str> = listed.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["echo", "image", "fail"]);
+    assert_eq!(listed[0].description, "Does echo.");
+    assert_eq!(listed[0].hash.len(), 64);
+
+    let echoed = c
+        .call("echo", args(json!({ "a": 1 })), LIMIT)
+        .await
+        .expect("call");
+    assert!(!echoed.failed);
+    assert_eq!(said(&echoed), r#"{"a":1}"#);
+    let image = c.call("image", Map::new(), LIMIT).await.expect("call");
+    assert!(
+        matches!(&image.content[1], Content::Image { mime_type, .. } if mime_type == "image/png")
+    );
+    let fail = c.call("fail", Map::new(), LIMIT).await.expect("call");
+    assert!(fail.failed);
+    assert_eq!(said(&fail), "it failed as asked");
+    c.close().await;
+}
+
+async fn environment() {
+    let tools = Tools::new(&["env"]);
+    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    for (name, value) in [
+        ("TOKEN", "t-1"),
+        ("PATH", "/usr/bin:/bin"),
+        ("HOME", "(not set)"),
+    ] {
+        let got = c
+            .call("env", args(json!({ "name": name })), LIMIT)
+            .await
+            .expect("call");
+        assert_eq!(said(&got), value, "{name}");
+    }
+    c.close().await;
+}
+
+async fn fails_to_start() {
+    let tools = Tools::new(&[]);
+    tools.set(&[], json!({ "fail_start": "GITHUB_TOKEN isn't set" }));
+    let e = Connection::open(&tools.stdio(), LIMIT)
+        .await
+        .expect_err("it can't start");
+    assert!(matches!(e, McpError::Start(_)), "{e}");
+    assert!(e.to_string().contains("GITHUB_TOKEN isn't set"), "{e}");
+
+    let missing = Transport::Stdio(Launch {
+        command: vec!["no-such-server-anywhere".into()],
+        ..tools.launch()
+    });
+    let e = Connection::open(&missing, LIMIT)
+        .await
+        .expect_err("not found");
+    assert!(
+        e.to_string()
+            .contains("`no-such-server-anywhere` can't be started"),
+        "{e}"
+    );
+}
+
+async fn stops_its_group() {
+    let tools = Tools::new(&["spawn", "pid"]);
+    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    let sleeper: i32 = said(&c.call("spawn", Map::new(), LIMIT).await.expect("call"))
+        .parse()
+        .expect("a pid");
+    let server = i32::try_from(c.pid().expect("a pid")).expect("a pid");
+    assert!(alive(sleeper) && alive(server));
+    c.close().await;
+    until_gone(server).await;
+    until_gone(sleeper).await;
+}
+
+async fn crash_and_restart() {
+    let tools = Tools::new(&["crash", "count"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let stdio = tools.stdio();
+    let call = |tool: &'static str| supervisor.call(&github, &stdio, tool, Map::new(), LIMIT);
+    assert_eq!(said(&call("count").await.expect("call")), "count 1");
+    let crashed = call("crash").await.expect_err("it crashed");
+    assert!(matches!(crashed, McpError::Failed(_)), "{crashed}");
+    // Not started again at once.
+    let down = call("count").await.expect_err("it waits");
+    assert!(
+        matches!(&down, McpError::Down { retry_in, .. } if *retry_in <= Duration::from_secs(1)),
+        "{down}"
+    );
+    assert!(supervisor.status(&github).await.last_error.is_some());
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    // A new process: its count starts again.
+    assert_eq!(said(&call("count").await.expect("call")), "count 1");
+    let status = supervisor.status(&github).await;
+    assert!(status.running && status.last_error.is_none(), "{status:?}");
+    supervisor.stop_all().await;
+}
+
+async fn tools_changed() {
+    let tools = Tools::new(&["notify"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let names = |listed: Vec<forge_mcp::Tool>| -> Vec<String> {
+        listed.into_iter().map(|t| t.name).collect()
+    };
+    let listed = supervisor
+        .tools(&github, &tools.stdio())
+        .await
+        .expect("tools");
+    assert_eq!(names(listed), ["notify"]);
+    tools.set(&["notify", "echo"], json!({}));
+    let listed = supervisor
+        .tools(&github, &tools.stdio())
+        .await
+        .expect("tools");
+    assert_eq!(names(listed), ["notify"], "kept until the server says");
+    supervisor
+        .call(&github, &tools.stdio(), "notify", Map::new(), LIMIT)
+        .await
+        .expect("call");
+    let mut listed = Vec::new();
+    for _ in 0..50 {
+        listed = names(
+            supervisor
+                .tools(&github, &tools.stdio())
+                .await
+                .expect("tools"),
+        );
+        if listed.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(listed, ["notify", "echo"]);
+    supervisor.stop_all().await;
+}
+
+async fn per_run() {
+    let tools = Tools::new(&["count", "pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let of = |run: Option<&str>| Instance {
+        run: run.map(str::to_string),
+        ..shared("db")
+    };
+    let count = |run: Option<&'static str>| {
+        let instance = of(run);
+        let transport = tools.stdio();
+        let supervisor = &supervisor;
+        async move {
+            let called = supervisor
+                .call(&instance, &transport, "count", Map::new(), LIMIT)
+                .await
+                .expect("call");
+            said(&called)
+        }
+    };
+    assert_eq!(count(Some("r1")).await, "count 1");
+    assert_eq!(count(Some("r1")).await, "count 2");
+    assert_eq!(count(Some("r2")).await, "count 1");
+    assert_eq!(count(None).await, "count 1");
+    let r1 = supervisor
+        .status(&of(Some("r1")))
+        .await
+        .pid
+        .expect("running");
+    let r2 = supervisor
+        .status(&of(Some("r2")))
+        .await
+        .pid
+        .expect("running");
+    supervisor.stop_run("r1").await;
+    until_gone(i32::try_from(r1).expect("a pid")).await;
+    assert!(alive(i32::try_from(r2).expect("a pid")));
+    assert_eq!(count(Some("r2")).await, "count 2");
+    supervisor.stop_all().await;
+    until_gone(i32::try_from(r2).expect("a pid")).await;
+}
+
+async fn transport_changed() {
+    let tools = Tools::new(&["env"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let token = |transport: Transport| {
+        let supervisor = &supervisor;
+        let github = &github;
+        async move {
+            let args = args(json!({ "name": "TOKEN" }));
+            let called = supervisor
+                .call(github, &transport, "env", args, LIMIT)
+                .await
+                .expect("call");
+            said(&called)
+        }
+    };
+    assert_eq!(token(tools.stdio()).await, "t-1");
+    let mut launch = tools.launch();
+    launch.env[1].1 = "t-2".into();
+    assert_eq!(token(Transport::Stdio(launch)).await, "t-2");
+    supervisor.stop_all().await;
+}
+
+async fn timed_out() {
+    let tools = Tools::new(&["slow", "pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let pid = supervisor
+        .call(&github, &tools.stdio(), "pid", Map::new(), LIMIT)
+        .await
+        .expect("call");
+    let slow = supervisor
+        .call(
+            &github,
+            &tools.stdio(),
+            "slow",
+            args(json!({ "ms": 5000 })),
+            Duration::from_millis(200),
+        )
+        .await
+        .expect_err("past its time");
+    assert!(matches!(slow, McpError::TimedOut(_)), "{slow}");
+    let again = supervisor
+        .call(&github, &tools.stdio(), "pid", Map::new(), LIMIT)
+        .await
+        .expect("call");
+    assert_eq!(said(&again), said(&pid), "the same server goes on");
+    supervisor.stop_all().await;
+}
+
+async fn over_http() {
+    let tools = Tools::new(&["echo"]);
+    tools.set(&["echo"], json!({ "token": "abc" }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    let served = tokio::spawn(forge_mcp::fake::serve_http(listener, tools.path()));
+    let remote = |token: Option<&str>| {
+        Transport::Http(Remote {
+            url: url.clone(),
+            token: token.map(str::to_string),
+        })
+    };
+    let c = Connection::open(&remote(Some("abc")), LIMIT)
+        .await
+        .expect("open");
+    let listed = c.tools(LIMIT).await.expect("tools");
+    assert_eq!(listed[0].name, "echo");
+    let echoed = c
+        .call("echo", args(json!({ "b": 2 })), LIMIT)
+        .await
+        .expect("call");
+    assert_eq!(said(&echoed), r#"{"b":2}"#);
+    c.close().await;
+    let refused = Connection::open(&remote(None), LIMIT)
+        .await
+        .expect_err("no token");
+    assert!(matches!(refused, McpError::Start(_)), "{refused}");
+    served.abort();
+}

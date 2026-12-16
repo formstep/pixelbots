@@ -4,6 +4,7 @@
 //! a file that points elsewhere is an issue, never followed.
 
 mod bots;
+pub(super) mod mcp;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
@@ -121,6 +122,8 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default();
     let channels = check_channels(channels_file, &bots, &mut issues);
     let policies = load_policies(root, files, &bots, &mut issues);
+    let mcp = mcp::load(root, files, &mut issues);
+    mcp::check_rules(&bots, &mcp, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -139,6 +142,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             bots,
             channels,
             policies,
+            mcp,
         }),
         _ => Err(issues.0),
     }

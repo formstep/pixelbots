@@ -13,6 +13,7 @@ mod daemon;
 mod factory;
 mod factory_edit;
 mod git;
+mod mcp;
 mod me;
 mod memory;
 mod projects;
@@ -139,6 +140,10 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::SECRET_SET => ok(secrets::set(daemon, &params(p)?)?),
         method::SECRET_LIST => ok(secrets::list(daemon, params(p)?).await?),
         method::SECRET_DELETE => ok(secrets::delete(daemon, &params(p)?)?),
+
+        method::MCP_SERVERS => ok(mcp::servers(daemon, params(p)?).await?),
+        method::MCP_TOOLS => ok(mcp::tools(daemon, params(p)?).await?),
+        method::MCP_TEST => ok(mcp::test(daemon, params(p)?).await?),
 
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,

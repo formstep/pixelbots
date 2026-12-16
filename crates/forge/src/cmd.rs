@@ -5,6 +5,7 @@ pub mod approvals;
 pub mod cards;
 pub mod chat;
 pub mod git;
+pub mod mcp;
 pub mod memory;
 pub mod projects;
 pub mod runs;

@@ -1,16 +1,36 @@
-//! MCP client for Forge. Built in milestone M3 (spec §19) on the official
-//! Rust MCP SDK (`rmcp`): stdio and HTTP transports, OAuth tokens in the
-//! Keychain, a supervisor that restarts crashed servers, and a tool cache whose
-//! schema hashes let forged ask again when a server changes a tool.
-//!
-//! Until then this crate only holds the types the rest of Forge refers to.
+//! Forge's MCP client (spec §11), on the official Rust MCP SDK (`rmcp`),
+//! which nothing outside this crate sees: local servers over stdio, each in a
+//! process group of its own with only the environment it's given, and remote
+//! ones over Streamable HTTP; a supervisor that keeps one instance of each
+//! server, or one per run, and starts it again when it stops; and each
+//! tool's hash, so forged notices when a server changes what a tool says it
+//! does.
 
-use serde::{Deserialize, Serialize};
+mod child;
+mod connection;
+pub mod fake;
+mod supervisor;
+mod tool;
 
-/// How forged reaches an MCP server, from `mcp/servers.toml`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "transport", rename_all = "lowercase")]
-pub enum ServerSpec {
-    Stdio { command: Vec<String> },
-    Http { url: String },
+pub use child::Launch;
+pub use connection::{Connection, Remote, Transport};
+pub use supervisor::{Instance, Limits, Status, Supervisor};
+pub use tool::{Called, Content, Tool, hash};
+
+use std::time::Duration;
+
+/// Why a server couldn't be used.
+#[derive(Debug, thiserror::Error)]
+pub enum McpError {
+    /// It didn't start or connect.
+    #[error("it didn't start: {0}")]
+    Start(String),
+    /// A request to it failed.
+    #[error("it failed: {0}")]
+    Failed(String),
+    #[error("it didn't answer within {}s", .0.as_secs())]
+    TimedOut(Duration),
+    /// It failed lately and isn't started again yet.
+    #[error("{why}; Forge starts it again in {}s", .retry_in.as_secs().max(1))]
+    Down { why: String, retry_in: Duration },
 }

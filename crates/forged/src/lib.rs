@@ -15,6 +15,7 @@ mod git;
 mod host;
 mod inside;
 mod local;
+mod mcp;
 mod me;
 mod permits;
 mod platform;

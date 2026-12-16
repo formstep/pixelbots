@@ -87,6 +87,8 @@ pub struct Daemon {
     pub sessions: Arc<crate::sessions::Sessions>,
     /// Runs' browsers (`forge browser`).
     pub browsers: crate::browser::Browsers,
+    /// The factories' MCP servers that are running (spec §11).
+    pub mcp: forge_mcp::Supervisor,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
 }
@@ -97,6 +99,8 @@ impl Daemon {
         // Browsers' profiles a forged that stopped without closing them
         // left behind: no browser outlives the forged that started it.
         let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));
+        // Local MCP servers start in a folder of Forge's, not a project's.
+        let _ = std::fs::create_dir_all(cfg.data_dir.join("mcp"));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
             clock,
@@ -108,6 +112,7 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
+            mcp: forge_mcp::Supervisor::default(),
             me: crate::me::Me::open(&cfg.data_dir),
             cfg,
         });
@@ -259,6 +264,7 @@ impl Daemon {
         // A suspended run's page is lost with forged; a resumed run opens
         // it again.
         self.browsers.close_all().await;
+        self.mcp.stop_all().await;
     }
 
     pub fn active_runs(&self) -> usize {

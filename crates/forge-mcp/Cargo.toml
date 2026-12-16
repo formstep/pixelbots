@@ -7,8 +7,24 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-forge-core.workspace = true
+nix = { workspace = true, features = ["signal"] }
+rmcp.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-std", "rt-multi-thread"] }
+
+# The test binary is the fake server too, so it has no libtest harness,
+# which would write to stdout (see the file).
+[[test]]
+name = "servers"
+harness = false
 
 [lints]
 workspace = true

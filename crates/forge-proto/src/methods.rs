@@ -86,6 +86,13 @@ pub mod method {
     pub const SECRET_LIST: &str = "secret.list";
     pub const SECRET_DELETE: &str = "secret.delete";
 
+    /// The factory's MCP servers, and how each is now.
+    pub const MCP_SERVERS: &str = "mcp.servers";
+    /// A server's tools, as it lists them now (starting it if it isn't).
+    pub const MCP_TOOLS: &str = "mcp.tools";
+    /// Start a server and list its tools, to see that it works.
+    pub const MCP_TEST: &str = "mcp.test";
+
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";

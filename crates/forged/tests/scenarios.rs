@@ -40,6 +40,8 @@ mod harness;
 mod held;
 #[path = "scenarios/log.rs"]
 mod log;
+#[path = "scenarios/mcp.rs"]
+mod mcp;
 #[path = "scenarios/memories.rs"]
 mod memories;
 #[path = "scenarios/mentions.rs"]

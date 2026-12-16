@@ -81,6 +81,9 @@ enum Command {
     /// Mac's values (never shown).
     #[command(subcommand)]
     Secret(cmd::admin::SecretCommand),
+    /// The factory's MCP servers: whether each runs, and its tools.
+    #[command(subcommand)]
+    Mcp(cmd::mcp::McpCommand),
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -136,6 +139,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
+                Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

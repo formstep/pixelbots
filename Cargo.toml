@@ -28,6 +28,13 @@ clap = { version = "4", features = ["derive", "env"] }
 jiff = "0.2"
 nix = { version = "0.30", default-features = false }
 ratatui = "0.30"
+# The official MCP SDK, as a client only; Forge's own types wrap it (forge-mcp).
+rmcp = { version = "3.15", default-features = false, features = [
+    "client",
+    "transport-async-rw",
+    "transport-streamable-http-client-reqwest",
+    "reqwest",
+] }
 rpassword = "7"
 rusqlite = { version = "0.41", features = ["bundled"] }
 security-framework = "3"

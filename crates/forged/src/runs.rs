@@ -416,9 +416,9 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
     Ok(cancelled)
 }
 
-/// A run that has ended takes its browser with it (spec §11), and the
-/// runs its questions started (spec §5.5): none goes on answering nobody.
-/// A run that only waits for you keeps both.
+/// A run that has ended takes its browser and its own MCP servers with it
+/// (spec §11), and the runs its questions started (spec §5.5): none goes on
+/// answering nobody. A run that only waits for you keeps them all.
 pub async fn run_ended(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -440,6 +440,7 @@ pub async fn run_ended(
         return Ok(());
     };
     daemon.browsers.close(run_id).await;
+    daemon.mcp.stop_run(run_id).await;
     for child in open {
         match Box::pin(cancel(daemon, host, &child)).await {
             // It ended meanwhile.
