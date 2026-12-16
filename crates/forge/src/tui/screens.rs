@@ -16,6 +16,8 @@ pub enum Screen {
     Waiting,
     /// A bot's memories: its page's Memory tab, opened from its chat.
     Memory,
+    /// The secrets bots' commands are given (`/secrets`, spec §16.2).
+    Secrets,
 }
 
 impl Screen {
@@ -31,6 +33,7 @@ impl Screen {
             Self::Runs => "runs",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
+            Self::Secrets => "secrets",
         }
     }
 
@@ -44,7 +47,7 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Files | Self::Runs | Self::Waiting | Self::Memory
+            Self::Board | Self::Files | Self::Runs | Self::Waiting | Self::Memory | Self::Secrets
         )
     }
 
@@ -54,7 +57,7 @@ impl Screen {
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) | (Self::Git, _) => Focus::Navigating,
-            (Self::Waiting | Self::Memory, _)
+            (Self::Waiting | Self::Memory | Self::Secrets, _)
             | (Self::Board | Self::Files | Self::Runs, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }

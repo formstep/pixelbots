@@ -12,6 +12,7 @@ use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
+use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
 use forge::text::clean;
@@ -150,6 +151,8 @@ pub enum Request {
     LoadLog(String),
     /// A bot's memories, for its Memory tab.
     Memory(MemoryCall),
+    /// The Secrets page's list, or a value set or deleted.
+    Secrets(SecretCall),
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
@@ -209,6 +212,8 @@ pub enum Msg {
         bot: String,
         list: MemoryList,
     },
+    /// What forged said for the Secrets page.
+    Secrets(SecretsMsg),
     Preview {
         text: String,
         preview: PostPreview,
@@ -320,6 +325,8 @@ pub struct App {
     pub board: Board,
     /// The Memory tab of a bot.
     pub memory: MemoryTab,
+    /// The Secrets page.
+    pub secrets: SecretsPage,
     /// The Files screen.
     pub files: FilesTab,
     /// The completion list's memory: what you picked or closed, and what
@@ -364,6 +371,7 @@ impl Default for App {
             waiting_at: Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
+            secrets: SecretsPage::default(),
             files: FilesTab::default(),
             completing: Completing::default(),
             handle: None,
@@ -376,6 +384,17 @@ impl Default for App {
 }
 
 impl App {
+    /// A channel's messages, loaded: in time order with what's there.
+    fn history(&mut self, channel: String, messages: Vec<MessageInfo>) -> Vec<Effect> {
+        let log = self.logs.entry(channel).or_default();
+        log.loaded = true;
+        for m in messages {
+            log.push(entry(m));
+        }
+        log.entries.sort_by_key(|e| e.ts_ms);
+        Vec::new()
+    }
+
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
@@ -400,15 +419,7 @@ impl App {
                 self.replies.piece(d);
                 Vec::new()
             }
-            Msg::History { channel, messages } => {
-                let log = self.logs.entry(channel).or_default();
-                log.loaded = true;
-                for m in messages {
-                    log.push(entry(m));
-                }
-                log.entries.sort_by_key(|e| e.ts_ms);
-                Vec::new()
-            }
+            Msg::History { channel, messages } => self.history(channel, messages),
             Msg::Channels(list) => self.take_channels(list),
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
@@ -462,6 +473,7 @@ impl App {
                 Vec::new()
             }
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
+            Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
@@ -646,13 +658,18 @@ impl App {
                 vec![Self::load_files()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
+            // A bot.toml may grant another secret, or none.
+            Screen::Secrets if kind == "factory.loaded" => {
+                vec![Effect::Request(Request::Secrets(SecretCall::Load))]
+            }
             Screen::Chat
             | Screen::Board
             | Screen::Runs
             | Screen::Git
             | Screen::Waiting
             | Screen::Files
-            | Screen::Memory => Vec::new(),
+            | Screen::Memory
+            | Screen::Secrets => Vec::new(),
         }
     }
 

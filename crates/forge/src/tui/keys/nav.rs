@@ -18,7 +18,9 @@ impl App {
             Screen::Board => board(self.board.visit()),
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
             Screen::Files => vec![Self::load_files()],
-            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Memory => Vec::new(),
+            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {
+                Vec::new()
+            }
         }
     }
 

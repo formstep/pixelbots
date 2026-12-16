@@ -72,6 +72,7 @@ impl App {
             Screen::Board => self.board.prompt.is_some(),
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
             Screen::Memory => self.memory.deleting.is_some(),
+            Screen::Secrets => self.secrets.entering(),
             Screen::Chat | Screen::Git | Screen::Waiting | Screen::Files => false,
         }
     }
@@ -93,6 +94,7 @@ mod tests {
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
+    use crate::tui::secrets::tests::on_secrets;
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::time::Instant;
@@ -268,6 +270,24 @@ mod tests {
             press(&mut app, KeyCode::Char('d'));
             app
         }),
+        ("on the secrets page", on_secrets),
+        ("on a secret set here", || {
+            let mut app = on_secrets();
+            press(&mut app, KeyCode::Down);
+            app
+        }),
+        ("typing a secret's value", || {
+            let mut app = on_secrets();
+            press(&mut app, KeyCode::Char('s'));
+            type_text(&mut app, "x");
+            app
+        }),
+        ("deleting a secret", || {
+            let mut app = on_secrets();
+            press(&mut app, KeyCode::Down);
+            press(&mut app, KeyCode::Char('d'));
+            app
+        }),
         ("a permission ask", permission),
         ("a permission ask no rule can keep", || {
             card(vec![ask(7, "all", "echo hi", &[])])
@@ -347,6 +367,8 @@ mod tests {
             "adding a card",
             "searching the log",
             "deleting a memory",
+            "typing a secret's value",
+            "deleting a secret",
             "editing an ask's command",
             "a permission ask",
         ];
@@ -389,10 +411,11 @@ mod tests {
             Screen::Runs,
             Screen::Waiting,
             Screen::Memory,
+            Screen::Secrets,
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [Screen::Board, Screen::Runs, Screen::Memory] {
+        for screen in [Screen::Board, Screen::Runs, Screen::Memory, Screen::Secrets] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

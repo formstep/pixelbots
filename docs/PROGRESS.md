@@ -302,10 +302,16 @@ they left is under "Follow-ups".
   with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
   images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
   asks before opening one
-- [ ] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
+- [x] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
   rules, its value only in those commands' environment, never the bot's; per-factory names in
   the Keychain; a tainted run asks first; a missing secret stops the command and names it; the
-  journal keeps the names given; the Secrets page (`/secrets`)
+  journal keeps the names given; the Secrets page (`/secrets`). The store is the Keychain for
+  the installed daemon and 0600 files under the Forge home for a daemon with a home of its own
+  (2d3ac17), so development and tests never touch the Keychain. The value reaches only the
+  command it's granted to, not the next command of the line or of a pipe (7e1eb8d,
+  `scenarios/secrets.rs`; each refusal toggled). The Secrets page and `forge secret
+  set|list|delete` set, replace and delete values, typed hidden; granting from the page is a
+  follow-up, and which MCP servers use a secret comes with MCP.
 - [ ] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
   with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
   `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
@@ -634,6 +640,10 @@ they left is under "Follow-ups".
     - `card.created` doesn't carry `tainted`.
   - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
 
+- From secrets (M3): spec §16.2 lets you grant a secret on the Secrets page as well as in
+  `bot.toml`; the page only says how to grant one in `bot.toml` so far. Granting there would
+  be a change to the bot's `bot.toml` through `factory_edit`, as a team grant is.
+
 ## Needs you
 
 - **Mentions in your `!` output** (spec §6.2, §16.1): the spec says a mention found in
@@ -929,6 +939,19 @@ they left is under "Follow-ups".
   that to other people inside a product of their own needs Anthropic's terms checked first
   (ADR 0006).
 - **Watch launchd once on the Mac:** `kill -9` forged and see it come back by itself.
+- **Secrets on the installed Forge** (M3): development and test daemons keep secrets in files
+  under their home, so the Keychain store has only been tested by hand. Once, on the installed
+  Forge, run `forge secret set` for a granted name, look for it in Keychain Access (service
+  `forge`, account `<factory>/<NAME>`), then run `forge secret delete`.
+- **Where secrets are stricter than the spec** (§16.2; accept or say otherwise):
+  - *Only the command granted a secret gets it*, not the rest of its line: in `npm test &&
+    env`, `env` gets nothing, and neither does the next command of a pipe.
+  - *A missing secret stops the line before you're asked*, so you're never asked about a
+    command that couldn't run.
+  - *A tainted run's ask for a command given a secret is answered once*, like all its asks.
+  - *A secret can't be named `CI` or start with `GIT_`* (Forge sets those for commands), nor
+    be listed in `env` too: a value comes from Forge, never from your shell.
+  - *Only a name some bot is granted can be set*, so what's set is always listed.
 - (M3) a Chrome MCP server and a remote MCP server with OAuth to test against.
 - (M4, M5) a GitHub repository and token for PRs and checks.
 - (M7) a Sentry project and a staging environment for the drill.

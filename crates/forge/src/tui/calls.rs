@@ -7,6 +7,7 @@ use super::app::{Msg, Request};
 use super::board::{BoardCall, BoardMsg, Commented};
 use super::files::{FilesCall, FilesMsg};
 use super::memory::{MemoryCall, MemoryEdit};
+use super::secrets::{SecretCall, SecretsMsg};
 use super::{Input, Session, shell_folder_from};
 use forge::Client;
 use forge_proto::{
@@ -17,7 +18,8 @@ use forge_proto::{
     EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams,
     MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo,
-    ProposalEditParams, RestoreResult, RunListParams, RunParams, RunSummary, SnapshotInfo, method,
+    ProposalEditParams, RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams,
+    SecretSetParams, SnapshotInfo, method,
 };
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -260,6 +262,7 @@ async fn call(
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
         Request::Memory(call) => memory(client, factory, call).await?,
+        Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
     }))
 }
@@ -312,6 +315,38 @@ async fn memory(
         }
     };
     Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
+}
+
+/// A call for the Secrets page. A value goes to forged and nowhere else.
+async fn secrets(
+    client: &Client,
+    factory: Option<String>,
+    call: SecretCall,
+) -> Result<Msg, forge::ClientError> {
+    Ok(match call {
+        SecretCall::Load => Msg::Secrets(SecretsMsg::Listed(
+            client
+                .call(method::SECRET_LIST, FactoryParams { factory })
+                .await?,
+        )),
+        SecretCall::Set { name, value } => {
+            let params = SecretSetParams {
+                factory,
+                name: name.clone(),
+                value: value.reveal(),
+            };
+            let () = client.call(method::SECRET_SET, params).await?;
+            Msg::Secrets(SecretsMsg::Changed(format!("{name} set on this Mac")))
+        }
+        SecretCall::Delete(name) => {
+            let params = SecretNameParams {
+                factory,
+                name: name.clone(),
+            };
+            let () = client.call(method::SECRET_DELETE, params).await?;
+            Msg::Secrets(SecretsMsg::Changed(format!("{name} deleted from this Mac")))
+        }
+    })
 }
 
 /// A call for the Files screen. A pin answers with the list as it is

@@ -14,6 +14,7 @@ mod memory;
 mod palette;
 mod rows;
 mod runs;
+mod secrets;
 mod sidebar;
 mod text;
 mod waiting;
@@ -67,6 +68,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Git => chrome::soon(frame, app, t, body),
         Screen::Waiting => waiting::waiting(frame, app, t, body),
         Screen::Memory => memory::memory(frame, app, t, body),
+        Screen::Secrets => secrets::secrets(frame, app, t, body),
     }
 }
 

@@ -8,6 +8,7 @@ use forge_proto::{
     RestartParams, SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
     paths,
 };
+use std::io::IsTerminal;
 use std::path::Path;
 
 #[derive(Subcommand)]
@@ -42,7 +43,9 @@ pub enum FactoryCommand {
 #[derive(Subcommand)]
 pub enum SecretCommand {
     /// Set this Mac's value for a secret a bot is granted, e.g.
-    /// `STRIPE_TEST_KEY`. The value is read hidden.
+    /// `STRIPE_TEST_KEY`. The value is typed hidden, or read from standard
+    /// input's first line when that isn't a terminal (`op read … | forge
+    /// secret set NAME`).
     Set { name: String },
     /// The secrets the factory's bots are granted: where each is used and
     /// whether it's set here (names only).
@@ -190,7 +193,13 @@ pub async fn secret(
 ) -> anyhow::Result<()> {
     match command {
         SecretCommand::Set { name } => {
-            let value = rpassword::prompt_password(format!("{name}: "))?;
+            let value = if std::io::stdin().is_terminal() {
+                rpassword::prompt_password(format!("{name}: "))?
+            } else {
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line)?;
+                line
+            };
             let params = SecretSetParams {
                 factory,
                 name: name.clone(),

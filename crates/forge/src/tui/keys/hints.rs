@@ -44,6 +44,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Board => board::hints(app),
             Screen::Runs => runs(app),
             Screen::Memory => memory(app),
+            Screen::Secrets => secrets(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
             Screen::Chat | Screen::Git => Vec::new(),
@@ -119,7 +120,7 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
         Screen::Files => keys.push(("↓", "files")),
-        Screen::Git | Screen::Waiting | Screen::Memory => {}
+        Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {}
     }
     if screen == Screen::Chat && bot_chat {
         keys.push(("tab", "memory"));
@@ -142,6 +143,25 @@ fn memory(app: &App) -> Vec<Hint> {
         keys.extend([("e", "edit"), ("d", "delete")]);
     }
     keys.extend([("a", "add"), ("u", order), ("tab", "chat"), ("esc", "back")]);
+    fixed(&keys)
+}
+
+/// On the Secrets page: a value is typed hidden, a delete waits for `y`.
+fn secrets(app: &App) -> Vec<Hint> {
+    let page = &app.secrets;
+    if page.entering.is_some() {
+        return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
+    }
+    if page.deleting.is_some() {
+        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
+    }
+    let mut keys = vec![("↑/↓", "secrets")];
+    match page.current() {
+        Some(s) if s.set => keys.extend([("s", "replace"), ("d", "delete")]),
+        Some(_) => keys.push(("s", "set")),
+        None => {}
+    }
+    keys.push(("esc", "back"));
     fixed(&keys)
 }
 

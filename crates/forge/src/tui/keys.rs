@@ -89,6 +89,7 @@ impl App {
                 Screen::Board => self.board_key(key),
                 Screen::Runs => self.runs_key(key),
                 Screen::Memory => self.memory_key(key),
+                Screen::Secrets => self.secrets_key(key),
                 Screen::Files => self.files_key(key),
                 // Its selected ask's keys are its card's.
                 Screen::Waiting => match self.waiting_key(key) {
@@ -221,7 +222,9 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory => None,
+            Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {
+                None
+            }
         };
         run.map(|r| r.number)
     }

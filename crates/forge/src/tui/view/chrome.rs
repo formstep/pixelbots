@@ -89,7 +89,8 @@ pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         | Screen::Files
         | Screen::Runs
         | Screen::Waiting
-        | Screen::Memory => return,
+        | Screen::Memory
+        | Screen::Secrets => return,
     };
     let lines = [
         Line::from(Span::styled(what, t.text)),

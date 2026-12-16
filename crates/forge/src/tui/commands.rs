@@ -254,6 +254,15 @@ pub const COMMANDS: &[Command] = &[
         },
     },
     Command {
+        name: "secrets",
+        also: &[],
+        args: Args::None,
+        about: "the secrets bots' commands are given: set or delete this Mac's values",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Some(app.open_secrets()),
+    },
+    Command {
         name: "mouse",
         also: &[],
         args: Args::None,

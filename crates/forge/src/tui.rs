@@ -22,6 +22,7 @@ mod mouse;
 mod notices;
 mod panes;
 mod screens;
+mod secrets;
 mod shell;
 mod theme;
 mod view;
