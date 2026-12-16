@@ -106,7 +106,9 @@ pub fn list(conn: &Connection) -> Result<Vec<Artifact>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Pin a file, or take its pin off; `artifact.pinned` says which.
+/// Pin a file, or take its pin off; `artifact.pinned` says which, by id
+/// only: the title as stored may predate a secret known now, and events
+/// are served as they are.
 pub fn pin(tx: &mut Tx<'_>, id: i64, pinned: bool) -> Result<Artifact> {
     tx.conn().execute(
         "UPDATE artifacts SET pinned = ?2 WHERE id = ?1",
@@ -117,7 +119,7 @@ pub fn pin(tx: &mut Tx<'_>, id: i64, pinned: bool) -> Result<Artifact> {
     tx.event(
         "artifact.pinned",
         &format!("artifact:{id}"),
-        json!({ "id": id, "title": a.title, "pinned": pinned }),
+        json!({ "id": id, "pinned": pinned }),
     )?;
     Ok(a)
 }
@@ -207,6 +209,7 @@ mod tests {
             .unwrap();
         assert!(pinned.pinned);
         assert_eq!(events[0].kind, "artifact.pinned");
+        assert_eq!(events[0].data, json!({ "id": adr_id, "pinned": true }));
 
         // Retitled, it keeps its row and pin; the glossary is gone.
         let retitled = found(

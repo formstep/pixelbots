@@ -179,6 +179,27 @@ async fn publish(
     Ok((message, started))
 }
 
+/// Your comment asks `bot` (spec §6.2): `said`, the comment naming its
+/// card, goes to the bot's chat as your message and starts the bot there as
+/// your message would, as the card's own run if it's the card's bot.
+pub(super) async fn ask_in_chat(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    said: &str,
+    bot: &str,
+) -> Result<forge_proto::RunSummary, Failure> {
+    let channel = bot_chat(bot);
+    let new = Posted {
+        channel: &channel,
+        text: said,
+        from: Origin::You,
+    };
+    let (_, mut started) = publish(daemon, host, new, &[bot.to_string()]).await?;
+    started
+        .pop()
+        .ok_or_else(|| Failure::new(code::INTERNAL, format!("{bot} didn't start")))
+}
+
 /// The most of a shell command's output kept: its start and its end.
 const SHELL_HEAD: usize = 48 * 1024;
 const SHELL_TAIL: usize = 16 * 1024;

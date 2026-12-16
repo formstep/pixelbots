@@ -85,6 +85,7 @@ impl App {
                     self.board.prompt = Some(Prompt::Comment {
                         number: c.number,
                         text: String::new(),
+                        confirm: None,
                     });
                 }
                 Vec::new()
@@ -153,6 +154,13 @@ impl App {
             return Vec::new();
         };
         if key.code == KeyCode::Esc {
+            // Confirming a comment's runs, esc goes back to writing it.
+            if let Prompt::Comment { confirm, .. } = prompt
+                && confirm.is_some()
+            {
+                *confirm = None;
+                return Vec::new();
+            }
             self.board.prompt = None;
             self.board.awaiting = None;
             return Vec::new();
@@ -182,14 +190,15 @@ impl App {
             (KeyCode::Backspace, Prompt::Edit(form)) => form.pop(),
             (KeyCode::Char('u'), Prompt::Edit(form)) if ctrl => form.clear(),
             (KeyCode::Char(c), Prompt::Edit(form)) if !ctrl => form.push(c),
-            (code, Prompt::New { title: text, .. } | Prompt::Comment { text, .. }) => match code {
-                KeyCode::Backspace => {
-                    text.pop();
+            (code, Prompt::New { title, .. }) => {
+                edit_line(code, ctrl, title);
+            }
+            // An edit asks again what the comment would start.
+            (code, Prompt::Comment { text, confirm, .. }) => {
+                if edit_line(code, ctrl, text) {
+                    *confirm = None;
                 }
-                KeyCode::Char('u') if ctrl => text.clear(),
-                KeyCode::Char(c) if !ctrl => text.push(c),
-                _ => {}
-            },
+            }
             _ => {}
         }
         Vec::new()
@@ -205,10 +214,16 @@ impl App {
                 column: *column,
                 title: title.trim().to_string(),
             },
-            Some(Prompt::Comment { number, text }) if !text.trim().is_empty() => {
-                BoardCall::Comment {
-                    number: *number,
-                    text: text.trim().to_string(),
+            Some(Prompt::Comment {
+                number,
+                text,
+                confirm,
+            }) if !text.trim().is_empty() => {
+                let (number, text) = (*number, text.trim().to_string());
+                // First what its `@bot`s would start; confirmed, it's sent.
+                match confirm {
+                    Some(_) => BoardCall::Comment { number, text },
+                    None => BoardCall::CommentPreview { number, text },
                 }
             }
             Some(Prompt::Edit(form)) => match form.change() {
@@ -241,6 +256,19 @@ impl App {
     }
 }
 
+/// A key in a one-line prompt; whether it changed the line.
+fn edit_line(code: KeyCode, ctrl: bool, text: &mut String) -> bool {
+    match code {
+        KeyCode::Backspace => text.pop().is_some(),
+        KeyCode::Char('u') if ctrl => !std::mem::take(text).is_empty(),
+        KeyCode::Char(c) if !ctrl => {
+            text.push(c);
+            true
+        }
+        _ => false,
+    }
+}
+
 fn board(call: BoardCall) -> Vec<Effect> {
     vec![Effect::Request(Request::Board(call))]
 }
@@ -249,6 +277,9 @@ fn board(call: BoardCall) -> Vec<Effect> {
 pub fn hints(app: &App) -> Vec<Hint> {
     let pairs: &[(&'static str, &'static str)] = match &app.board.prompt {
         Some(Prompt::New { .. }) => &[("⏎", "add card"), ("esc", "cancel"), ("^u", "clear")],
+        Some(Prompt::Comment {
+            confirm: Some(_), ..
+        }) => &[("⏎", "comment and start"), ("esc", "edit")],
         Some(Prompt::Comment { .. }) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
         Some(Prompt::Edit(_)) => &[
             ("⏎", "save"),
@@ -295,9 +326,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, RunsTab};
     use crate::tui::board::tests::{board as cards, card, running};
-    use crate::tui::board::{BoardMsg, Choice};
-    use crate::tui::keys::tests::{ctrl, hint_line, press, run, type_text, with_bots};
-    use forge_proto::{Actor, CardColumn, RunStatus, Set};
+    use crate::tui::board::{BoardMsg, Choice, Commented};
+    use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
+    use forge_proto::{Actor, CardColumn, PostPreview, RunStatus, Set};
 
     /// The app on the board, loaded with the canvas's cards.
     pub(crate) fn on_board() -> App {
@@ -534,17 +565,94 @@ pub(crate) mod tests {
             "an empty comment isn't sent"
         );
         type_text(&mut app, "esc? no: q");
+        let asked = BoardCall::CommentPreview {
+            number: 64,
+            text: "esc? no: q".into(),
+        };
+        assert_eq!(call(&press(&mut app, KeyCode::Enter)), Some(&asked));
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "once");
+        let sent = app.update(Msg::Board(BoardMsg::Previewed {
+            number: 64,
+            text: "esc? no: q".into(),
+            preview: PostPreview {
+                mentioned: false,
+                runs: Vec::new(),
+                unknown_mentions: Vec::new(),
+            },
+        }));
+        assert_eq!(
+            call(&sent),
+            Some(&BoardCall::Comment {
+                number: 64,
+                text: "esc? no: q".into()
+            }),
+            "nobody mentioned: sent as it is"
+        );
+        app.update(Msg::Board(BoardMsg::Commented(Ok(Commented {
+            number: 64,
+            started: Vec::new(),
+            unknown: Vec::new(),
+        }))));
+        assert_eq!(app.board.prompt, None);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.board.open, app.screen), (None, Screen::Board));
+    }
+
+    #[test]
+    fn a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent() {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "@qa check @ghost");
+        press(&mut app, KeyCode::Enter);
+        let preview = |app: &mut App| {
+            app.update(Msg::Board(BoardMsg::Previewed {
+                number: 64,
+                text: "@qa check @ghost".into(),
+                preview: PostPreview {
+                    mentioned: true,
+                    runs: vec![planned("qa")],
+                    unknown_mentions: vec!["ghost".into()],
+                },
+            }))
+        };
+        assert_eq!(preview(&mut app), [], "nothing sent before you confirm");
+        let shown = crate::tui::view::tests::screen(&app, 120, 30);
+        assert!(
+            shown.contains("starts qa (sonnet), each in its chat · no bot @ghost"),
+            "{shown}"
+        );
+        assert!(hint_line(&app).starts_with("⏎ comment and start"));
+        // An edit asks again.
+        press(&mut app, KeyCode::Backspace);
+        assert!(!crate::tui::view::tests::screen(&app, 120, 30).contains("starts qa"));
+        type_text(&mut app, "t");
+        press(&mut app, KeyCode::Enter);
+        preview(&mut app);
+        // esc goes back to writing, keeping what you wrote.
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(
+            &app.board.prompt,
+            Some(Prompt::Comment { text, confirm: None, .. }) if text == "@qa check @ghost"
+        ));
+        press(&mut app, KeyCode::Enter);
+        preview(&mut app);
         assert_eq!(
             call(&press(&mut app, KeyCode::Enter)),
             Some(&BoardCall::Comment {
                 number: 64,
-                text: "esc? no: q".into()
+                text: "@qa check @ghost".into()
             })
         );
-        app.update(Msg::Board(BoardMsg::Commented(Ok(64))));
-        assert_eq!(app.board.prompt, None);
-        press(&mut app, KeyCode::Esc);
-        assert_eq!((app.board.open, app.screen), (None, Screen::Board));
+        app.update(Msg::Board(BoardMsg::Commented(Ok(Commented {
+            number: 64,
+            started: vec![("qa".into(), 152)],
+            unknown: vec!["ghost".into()],
+        }))));
+        assert_eq!(
+            app.board.notice.as_ref().map(|n| n.text.as_str()),
+            Some("commented on #64 · started qa as run #152 · asked nobody for @ghost")
+        );
     }
 
     #[test]

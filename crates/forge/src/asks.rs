@@ -1,7 +1,7 @@
 //! Asks in words (spec §8.4, §7.3, §8.6), the same in the TUI and the CLI.
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
-use crate::text::clean;
+use crate::text::{clean, place};
 use forge_proto::{ApprovalInfo, Ask, AskTarget, TrustAsk, TrustChange};
 
 /// What is asked, in a few words, e.g. ``run `cargo test` `` or
@@ -18,15 +18,26 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for the team in {}", p.rules.join(", "), p.file),
         Ask::SkillChange(s) => format!("proposes a change to the skill {}", s.skill),
-        Ask::Mention(m) => format!("mentioned you in #{}: {}", m.channel, first_line(&m.text)),
+        Ask::Mention(m) => format!(
+            "{}mentioned you in {}: {}",
+            mark(m.tainted),
+            place(&m.channel),
+            first_line(&m.text)
+        ),
         Ask::RunStart(r) => format!(
-            "asks {} for work in #{}: {}",
+            "{}asks {} for work in {}: {}",
+            mark(r.tainted),
             r.bot,
-            r.channel,
+            place(&r.channel),
             first_line(&r.text)
         ),
     };
     clean(&text)
+}
+
+/// `! ` for what a run wrote after reading untrusted content (spec §16.1).
+fn mark(tainted: bool) -> &'static str {
+    if tainted { "! " } else { "" }
 }
 
 /// What `once` and `deny` do, for an ask that is only yes or no; `None`

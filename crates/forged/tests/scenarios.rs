@@ -22,6 +22,8 @@ mod channel_changes;
 mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
+#[path = "scenarios/comment_mentions.rs"]
+mod comment_mentions;
 #[path = "scenarios/files.rs"]
 mod files;
 #[path = "scenarios/git.rs"]

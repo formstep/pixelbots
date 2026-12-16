@@ -11,6 +11,7 @@
 //! Its rule (`[permissions.board]`) is decided by the run's gate; this
 //! module checks a call against the board and writes it.
 
+use crate::requests::{self, CommentAsks};
 use forge_core::Slug;
 use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
 use forge_core::chat::Trust;
@@ -92,6 +93,8 @@ pub struct BoardWrite {
     /// The run's project, whose board it writes on; `None` is the
     /// factory's own.
     pub board: Option<String>,
+    /// Who a comment asks with its mentions: asked only once it's written.
+    pub asks: CommentAsks,
 }
 
 /// What a checked call writes.
@@ -258,8 +261,15 @@ pub fn apply(
                 )
             })
         }
-        Write::Comment { card, text } => refused(cards::comment(tx, card, &by, &text, Trust::Bot))?
-            .map(|_| format!("Commented on card #{card}.")),
+        Write::Comment { card, text } => {
+            let written = refused(cards::comment(tx, card, &by, &text, Trust::Bot))?;
+            if written.is_ok()
+                && let Some(run) = runs::get(tx.conn(), &w.run_id)?
+            {
+                requests::from_comment(tx, &run, &w.asks, card, &text)?;
+            }
+            written.map(|_| format!("Commented on card #{card}."))
+        }
     };
     Ok(match written {
         Ok(text) => (text, true),

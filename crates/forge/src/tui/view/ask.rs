@@ -7,7 +7,7 @@ use super::rows::Row;
 use super::text::{tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::trust_words;
-use forge::text::clean;
+use forge::text::{clean, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, Keep, PermissionAsk, ProposalAsk,
     SkillChangeAsk,
@@ -185,36 +185,42 @@ pub(super) fn card(
         Ask::Trust(ask) => {
             let (title, yes, no) = trust_words(ask);
             let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-            yes_no(&mut card, &[&title, why], [yes, no]);
+            yes_no(&mut card, &[&title, why], None, [yes, no]);
         }
         Ask::Mention(m) => {
-            let title = format!("{} mentioned you in #{}", clean(&m.bot), clean(&m.channel));
+            let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
             let said = clean(&m.text);
-            yes_no(&mut card, &[&title, &said], ["seen", "dismiss it"]);
+            let why = format!("! {} had read content from outside", clean(&m.bot));
+            let why = m.tainted.then_some(why.as_str());
+            yes_no(&mut card, &[&title, &said], why, ["seen", "dismiss it"]);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
-            let title = format!("{by} asks {bot} for work in #{}", clean(&r.channel));
+            let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
             let said = clean(&r.text);
-            let channel = clean(&r.channel);
-            let place = match r.project.as_deref() {
+            let channel = place(&r.channel);
+            let folder = match r.project.as_deref() {
                 Some(project) => format!("in your checkout of {}", clean(project)),
                 None => "with no project folder".to_string(),
             };
             let would = match r.model.as_deref() {
                 Some(model) => format!(
-                    "would start {bot} on {} in #{channel}, {place}",
+                    "would start {bot} on {} in {channel}, {folder}",
                     clean(model)
                 ),
-                None => format!("would start {bot} in #{channel}, {place}"),
+                None => format!("would start {bot} in {channel}, {folder}"),
             };
             let what = format!(
                 "A bot can't start another bot: starting {bot} is yours to approve. It would \
                  read {by}'s message as {by}'s words, not yours."
             );
+            let why = format!(
+                "! {by} had read content from outside: {bot} would count as having read it too"
+            );
             yes_no(
                 &mut card,
                 &[&title, &said, &would, &what],
+                r.tainted.then_some(why.as_str()),
                 ["start it", "start nothing"],
             );
         }
@@ -418,7 +424,7 @@ fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
     }
     let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
                 share it. Rejecting changes nothing.";
-    yes_no(card, &[what], ["accept it", "reject it"]);
+    yes_no(card, &[what], None, ["accept it", "reject it"]);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
@@ -426,15 +432,21 @@ fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = format!("{} reached {}{run}", a.requested_by, b.reached);
     let more = format!("go on with {}", b.more);
-    yes_no(card, &[&title], [&more, "stop the run"]);
+    yes_no(card, &[&title], None, [&more, "stop the run"]);
 }
 
-/// An ask answered `y` or `n`: its title, any lines that explain it, then
-/// what each key does.
-fn yes_no(card: &mut Card<'_>, text: &[&str], [yes, no]: [&str; 2]) {
+/// An ask answered `y` or `n`: its title, a warning under it if there's
+/// one, any lines that explain it, then what each key does.
+fn yes_no(card: &mut Card<'_>, text: &[&str], warn: Option<&str>, [yes, no]: [&str; 2]) {
     let t = card.t;
     for (i, part) in text.iter().enumerate() {
         card.text(&[(part, if i == 0 { t.strong } else { t.muted })]);
+        // A warning goes under the title.
+        if i == 0
+            && let Some(warn) = warn
+        {
+            card.text(&[(warn, t.bad)]);
+        }
     }
     card.gap();
     card.keyed("y", t.accent, &[(yes, t.text)]);

@@ -263,7 +263,11 @@ pub async fn last_commits(
     folder: &str,
 ) -> HashMap<String, LastCommit> {
     let format = "--format=%x01%an%x00%at%x00%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
+    // Names as they are, not quoted with octal escapes; a name git still
+    // quotes (a `"`, `\` or control character in it) shows no commit.
     let args = [
+        "-c",
+        "core.quotePath=false",
         "--literal-pathspecs",
         "log",
         LAST_COMMITS,

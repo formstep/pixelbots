@@ -60,6 +60,8 @@ pub mod method {
     pub const CARD_EDIT: &str = "card.edit";
     pub const CARD_MOVE: &str = "card.move";
     pub const CARD_COMMENT: &str = "card.comment";
+    /// Which runs a comment's `@bot`s would start, to confirm them.
+    pub const CARD_COMMENT_PREVIEW: &str = "card.comment_preview";
     pub const CARD_SEARCH: &str = "card.search";
 
     pub const MEMORY_LIST: &str = "memory.list";
@@ -685,6 +687,9 @@ pub struct MentionAsk {
     /// What it said, cut to 500 characters; the whole message is in the
     /// channel.
     pub text: String,
+    /// The run had read untrusted content when it said it: shown as `!`.
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 /// A request for work from one bot to another: an `@bot` a bot wrote
@@ -711,6 +716,10 @@ pub struct RunStartAsk {
     /// The project whose checkout the run would work in; `None` for none.
     #[serde(default)]
     pub project: Option<String>,
+    /// The run had read untrusted content when it wrote the message: shown
+    /// as `!`.
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 /// Rules an `always for the team` answer proposes for a bot's `bot.toml`.

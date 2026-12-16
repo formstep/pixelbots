@@ -120,6 +120,9 @@ pub struct MentionAsk {
     pub run: i64,
     /// What it said, at most [`MENTION_TEXT`] characters of it.
     pub text: String,
+    /// The run had read untrusted content when it said it (spec §16.1).
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 impl MentionAsk {
@@ -130,6 +133,7 @@ impl MentionAsk {
             channel: channel.into(),
             run,
             text: kept(said),
+            tainted: false,
         }
     }
 }
@@ -165,6 +169,10 @@ pub struct RunStartAsk {
     pub text: String,
     /// Whose words the message is: a bot's, or from outside.
     pub trust: Trust,
+    /// The run had read untrusted content when it wrote the message (spec
+    /// §16.1).
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 impl RunStartAsk {
@@ -179,6 +187,7 @@ impl RunStartAsk {
             message: message.into(),
             text: kept(said),
             trust: Trust::Bot,
+            tainted: false,
         }
     }
 }

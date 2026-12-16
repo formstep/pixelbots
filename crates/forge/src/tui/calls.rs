@@ -4,7 +4,7 @@
 
 use super::activity;
 use super::app::{Msg, Request};
-use super::board::{BoardCall, BoardMsg};
+use super::board::{BoardCall, BoardMsg, Commented};
 use super::files::{FilesCall, FilesMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::{Input, Session, shell_folder_from};
@@ -13,7 +13,7 @@ use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentInfo, EventQueryParams,
+    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
     EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams,
     MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo,
@@ -61,7 +61,9 @@ fn unsent(request: &Request) -> Msg {
 fn board_refused(call: &BoardCall, why: String) -> BoardMsg {
     match call {
         BoardCall::Load | BoardCall::Open(_) => BoardMsg::Failed(why),
-        BoardCall::Comment { .. } => BoardMsg::Commented(Err(why)),
+        BoardCall::Comment { .. } | BoardCall::CommentPreview { .. } => {
+            BoardMsg::Commented(Err(why))
+        }
         BoardCall::Create { .. } | BoardCall::Edit(_) | BoardCall::Move { .. } => {
             BoardMsg::Changed(Err(why))
         }
@@ -125,9 +127,30 @@ async fn board(client: &Client, factory: Option<String>, call: BoardCall) -> Boa
                 text,
             };
             client
-                .call::<_, CommentInfo>(method::CARD_COMMENT, params)
+                .call::<_, CommentResult>(method::CARD_COMMENT, params)
                 .await
-                .map(|_| BoardMsg::Commented(Ok(number)))
+                .map(|done| {
+                    BoardMsg::Commented(Ok(Commented {
+                        number,
+                        started: done.runs.into_iter().map(|r| (r.bot, r.number)).collect(),
+                        unknown: done.unknown_mentions,
+                    }))
+                })
+        }
+        BoardCall::CommentPreview { number, text } => {
+            let params = CardCommentParams {
+                factory,
+                number,
+                text: text.clone(),
+            };
+            client
+                .call(method::CARD_COMMENT_PREVIEW, params)
+                .await
+                .map(|preview| BoardMsg::Previewed {
+                    number,
+                    text,
+                    preview,
+                })
         }
     };
     reply.unwrap_or_else(|e| board_refused(&call, e.to_string()))

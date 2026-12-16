@@ -14,12 +14,11 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use forge_core::board::{self, Column, Due, Priority, Who};
-use forge_core::chat::Trust;
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
-    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
-    CardSearchParams, ColumnCounts, CommentInfo, EventRecord, FactoryParams, Set, code,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams, CardDetail,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
+    ColumnCounts, CommentInfo, EventRecord, FactoryParams, Set, code,
 };
 use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
@@ -246,19 +245,6 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
     .await
 }
 
-pub async fn comment(daemon: &Daemon, p: CardCommentParams) -> Result<CommentInfo, Failure> {
-    admitting(daemon)?;
-    let host = host(daemon, p.factory.as_deref())?;
-    let body = board::comment(&p.text).map_err(unfit)?;
-    let n = number(p.number);
-    let comment = host
-        .write(daemon.now_ms(), move |tx| {
-            cards::comment(tx, n, &Who::You, &body, Trust::You)
-        })
-        .await?;
-    Ok(comment_info(&comment))
-}
-
 /// A card as it is now, with its newest run and what it waits for.
 async fn shown(host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
     let found = host.store.read(move |c| info(c, n)).await?;
@@ -341,12 +327,12 @@ fn invalid(why: impl Into<String>) -> Failure {
     Failure::new(code::INVALID_PARAMS, why)
 }
 
-fn missing(number: u64) -> Failure {
+pub(super) fn missing(number: u64) -> Failure {
     Failure::new(code::NOT_FOUND, format!("there's no card #{number}"))
 }
 
 /// What a card would say doesn't fit: the request is refused.
-fn unfit(why: board::Unfit) -> Failure {
+pub(super) fn unfit(why: board::Unfit) -> Failure {
     invalid(why.to_string())
 }
 
@@ -410,7 +396,7 @@ fn set_to<T, U>(
     })
 }
 
-fn number(n: u64) -> i64 {
+pub(super) fn number(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
@@ -490,7 +476,7 @@ fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
     }
 }
 
-fn comment_info(c: &Comment) -> CommentInfo {
+pub(super) fn comment_info(c: &Comment) -> CommentInfo {
     CommentInfo {
         id: positive(c.id),
         author: actor(&c.author),

@@ -224,6 +224,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             channel: m.channel.clone(),
             run: m.run,
             text: secrets.redact(&m.text).into_owned(),
+            tainted: m.tainted,
         }),
         Ask::RunStart(r) => W::RunStart(forge_proto::RunStartAsk {
             bot: r.bot.clone(),
@@ -235,6 +236,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             // Said by [`request::describe`], which knows the factory.
             model: None,
             project: None,
+            tainted: r.tainted,
         }),
     }
 }

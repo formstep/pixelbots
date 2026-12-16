@@ -4,6 +4,16 @@
 //! characters, so they can't move the cursor, rewrite the screen, set the
 //! window title or hide links.
 
+/// A channel as you'd write it, cleaned: `#all`, or a bot's chat as
+/// `@developer`.
+pub fn place(channel: &str) -> String {
+    if channel.starts_with('@') {
+        clean(channel)
+    } else {
+        format!("#{}", clean(channel))
+    }
+}
+
 /// Remove ANSI/OSC escape sequences and control characters, keeping
 /// newlines and tabs.
 pub fn clean(s: &str) -> String {

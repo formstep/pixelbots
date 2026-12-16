@@ -207,6 +207,7 @@ mod tests {
             requested_by: "developer".into(),
             channel: Some("all".into()),
             ask: Ask::RunStart(RunStartAsk {
+                tainted: false,
                 bot: "qa".into(),
                 by: "developer".into(),
                 channel: "all".into(),
@@ -224,6 +225,7 @@ mod tests {
     fn mention(id: u64, at: i64) -> ApprovalInfo {
         ApprovalInfo {
             ask: Ask::Mention(MentionAsk {
+                tainted: false,
                 bot: "developer".into(),
                 channel: "all".into(),
                 run: 1,

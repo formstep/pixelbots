@@ -220,6 +220,7 @@ async fn a_files_text_goes_out_without_secrets() {
 async fn a_factory_in_a_projects_repository_shows_its_commits() {
     let d = Daemon::start_nested([], |project| {
         forge_testkit::write(project, "forge-dev/knowledge/adr/0001-a.md", "# Use A\n");
+        forge_testkit::write(project, "forge-dev/knowledge/adr/0002-café.md", "# Café\n");
         git(project, &["init", "-q"]);
         git(project, &["add", "."]);
         git(project, &["commit", "-qm", "a\n\nForge-Run: #7"]);
@@ -231,6 +232,9 @@ async fn a_factory_in_a_projects_repository_shows_its_commits() {
     assert_eq!((a.by.as_deref(), a.run), (Some("Test"), Some(7)));
     let shown = get(&client, a.id).await.expect("shown");
     assert_eq!(shown.artifact.by.as_deref(), Some("Test"));
+    // A name git would quote is found by its name.
+    let cafe = by_path(&listed, "knowledge/adr/0002-café.md");
+    assert_eq!((cafe.by.as_deref(), cafe.run), (Some("Test"), Some(7)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

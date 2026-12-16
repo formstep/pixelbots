@@ -71,7 +71,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{delta, message, posted};
@@ -87,13 +87,13 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
-    pub(super) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
+    pub(crate) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|f| draw_in(f, app, t)).unwrap();
         terminal.backend().buffer().clone()
     }
 
-    pub(super) fn screen(app: &App, width: u16, height: u16) -> String {
+    pub(crate) fn screen(app: &App, width: u16, height: u16) -> String {
         buffer(app, &Theme::color(), width, height)
             .content()
             .chunks(usize::from(width))

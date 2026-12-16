@@ -204,12 +204,7 @@ pub fn activity(e: &EventRecord) -> String {
         "card.commented" => format!("{by} commented"),
         "card.mentioned" => {
             let channel = e.data["channel"].as_str().unwrap_or("?");
-            let place = if channel.starts_with('@') {
-                channel.to_string()
-            } else {
-                format!("#{channel}")
-            };
-            format!("{by} mentioned it in {place}")
+            format!("{by} mentioned it in {}", crate::text::place(channel))
         }
         "card.started" => {
             let bot = e.data["bot"].as_str().unwrap_or("its bot");

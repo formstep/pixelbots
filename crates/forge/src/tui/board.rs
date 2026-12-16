@@ -12,8 +12,26 @@ pub use form::{Field, Form};
 
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord, Set,
+    Actor, BoardInfo, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord, PlannedRun,
+    PostPreview, Set,
 };
+
+/// A comment made: on which card, the runs its `@bot`s started, by bot,
+/// and the mentions that asked nobody.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commented {
+    pub number: u64,
+    pub started: Vec<(String, u64)>,
+    pub unknown: Vec<String>,
+}
+
+/// What a comment's `@bot`s would start (spec §6.2), to confirm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Confirm {
+    pub runs: Vec<PlannedRun>,
+    /// Mentions that would ask nobody.
+    pub unknown: Vec<String>,
+}
 
 /// The columns, left to right.
 pub const COLUMNS: &[CardColumn] = CardColumn::ALL;
@@ -35,6 +53,11 @@ pub enum BoardCall {
         version: u64,
         column: CardColumn,
     },
+    /// Which runs a comment's `@bot`s would start, to confirm them.
+    CommentPreview {
+        number: u64,
+        text: String,
+    },
     Comment {
         number: u64,
         text: String,
@@ -48,7 +71,13 @@ pub enum BoardMsg {
     Opened(Box<CardDetail>),
     /// A change was made, and the card is now as given; or why not.
     Changed(Result<Box<CardInfo>, String>),
-    Commented(Result<u64, String>),
+    Commented(Result<Commented, String>),
+    /// What a comment would start, for the comment `text` on `number`.
+    Previewed {
+        number: u64,
+        text: String,
+        preview: PostPreview,
+    },
     /// The board or a card couldn't be loaded.
     Failed(String),
 }
@@ -64,6 +93,9 @@ pub enum Prompt {
     Comment {
         number: u64,
         text: String,
+        /// What its `@bot`s would start, once forged said: `⏎` then
+        /// comments and starts them, `esc` goes back to writing.
+        confirm: Option<Confirm>,
     },
     Edit(Box<Form>),
     /// Who a card is for: one of `choices`, the one at `at` highlighted.
@@ -167,6 +199,11 @@ impl Board {
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
             BoardMsg::Commented(reply) => self.commented(reply),
+            BoardMsg::Previewed {
+                number,
+                text,
+                preview,
+            } => return self.previewed(number, text, preview),
             BoardMsg::Failed(why) => {
                 self.notice = Some(Notice {
                     text: clean(&why),
@@ -315,15 +352,55 @@ impl Board {
         }
     }
 
-    pub fn commented(&mut self, reply: Result<u64, String>) {
+    /// forged said what the comment you're writing would start: with an
+    /// `@` in it, it waits for you to confirm; else it's sent.
+    pub fn previewed(&mut self, number: u64, text: String, preview: PostPreview) -> Vec<BoardCall> {
+        let Some(Prompt::Comment {
+            number: writing,
+            text: written,
+            confirm,
+        }) = &mut self.prompt
+        else {
+            self.awaiting = None;
+            return Vec::new();
+        };
+        if *writing != number || written.trim() != text {
+            // You changed it meanwhile: it's yours to send again.
+            self.awaiting = None;
+            return Vec::new();
+        }
+        if !preview.mentioned {
+            return vec![BoardCall::Comment { number, text }];
+        }
+        self.awaiting = None;
+        *confirm = Some(Confirm {
+            runs: preview.runs,
+            unknown: preview.unknown_mentions,
+        });
+        Vec::new()
+    }
+
+    pub fn commented(&mut self, reply: Result<Commented, String>) {
         let awaited = self.awaiting.take();
         match reply {
-            Ok(number) => {
+            Ok(done) => {
                 if awaited == Some(Awaiting::Prompt) {
                     self.prompt = None;
                 }
+                let mut said = vec![format!("commented on #{}", done.number)];
+                for (bot, run) in &done.started {
+                    said.push(format!("started {} as run #{run}", clean(bot)));
+                }
+                if !done.unknown.is_empty() {
+                    let names: Vec<String> = done
+                        .unknown
+                        .iter()
+                        .map(|m| format!("@{}", clean(m)))
+                        .collect();
+                    said.push(format!("asked nobody for {}", names.join(", ")));
+                }
                 self.notice = Some(Notice {
-                    text: format!("commented on #{number}"),
+                    text: said.join(" · "),
                     refused: false,
                 });
             }
@@ -480,6 +557,7 @@ pub(crate) mod tests {
         b.prompt = Some(Prompt::Comment {
             number: 61,
             text: "Needs a header row.".into(),
+            confirm: None,
         });
         b.awaiting = Some(Awaiting::Prompt);
         b.commented(Err("there's no card #61\u{1b}[2J".into()));
@@ -492,7 +570,11 @@ pub(crate) mod tests {
             })
         );
         b.awaiting = Some(Awaiting::Prompt);
-        b.commented(Ok(61));
+        b.commented(Ok(Commented {
+            number: 61,
+            started: Vec::new(),
+            unknown: Vec::new(),
+        }));
         assert_eq!(b.prompt, None);
 
         let started = running(

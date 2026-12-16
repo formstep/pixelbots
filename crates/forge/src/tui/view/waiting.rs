@@ -12,7 +12,7 @@ use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut};
 use crate::tui::app::App;
 use crate::tui::waiting::{Group, Item};
-use forge::text::clean;
+use forge::text::{clean, place};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -103,7 +103,7 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
                     forge::asks::what(a)
                 };
                 let mut source = vec![clean(&a.requested_by)];
-                source.extend(a.channel.as_deref().map(where_));
+                source.extend(a.channel.as_deref().map(place));
                 source.push(clock(a.created_at_ms));
                 (what, source.join(" · "))
             },
@@ -116,7 +116,7 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
                     format!(
                         "{} · {} · {}",
                         clean(&r.bot),
-                        where_(&r.channel),
+                        place(&r.channel),
                         clock(r.updated_at_ms)
                     ),
                 )
@@ -146,15 +146,6 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     )
 }
 
-/// A channel as you'd write it: `#all`, or a bot's chat as `@developer`.
-fn where_(channel: &str) -> String {
-    if channel.starts_with('@') {
-        clean(channel)
-    } else {
-        format!("#{}", clean(channel))
-    }
-}
-
 /// The selected item in full: an ask's card, or an interrupted run.
 fn detail(
     app: &App,
@@ -179,7 +170,7 @@ fn detail(
                     format!(
                         "{}'s run #{n} in {} stopped when Forge did.",
                         clean(&run.bot),
-                        where_(&run.channel)
+                        place(&run.channel)
                     ),
                     t.strong,
                 ),
@@ -211,6 +202,7 @@ mod tests {
             requested_by: "developer".into(),
             channel: Some("all".into()),
             ask: Ask::RunStart(RunStartAsk {
+                tainted: false,
                 bot: "product-owner".into(),
                 by: "developer".into(),
                 channel: "all".into(),
@@ -303,6 +295,39 @@ mod tests {
             shown.contains("would start product-owner on sonnet in #all, in your checkout of shop"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn a_tainted_runs_request_and_mention_are_marked() {
+        let mut tainted = request(2);
+        if let Ask::RunStart(r) = &mut tainted.ask {
+            r.tainted = true;
+        }
+        let mut mention = crate::tui::keys::asks::tests::mention_ask(3);
+        if let Ask::Mention(m) = &mut mention.ask {
+            m.tainted = true;
+        }
+        let mut app = waiting(vec![tainted, mention], &[]);
+        app.drawn(std::time::Instant::now());
+        let shown = super::super::tests::flat(&screen(&app, 120, 40));
+        assert!(
+            shown.contains(
+                "! developer had read content from outside: product-owner would count as having \
+                 read it too"
+            ),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("! asks product-owner for work in #all"),
+            "the list marks it:\n{shown}"
+        );
+        crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
+        let shown = super::super::tests::flat(&screen(&app, 120, 40));
+        assert!(
+            shown.contains("! developer had read content from outside"),
+            "{shown}"
+        );
+        assert!(shown.contains("! mentioned you in #all"), "{shown}");
     }
 
     #[test]

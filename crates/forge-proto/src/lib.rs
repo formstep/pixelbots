@@ -17,7 +17,7 @@ mod wire;
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, ColumnCounts,
-    CommentInfo, Set,
+    CommentInfo, CommentResult, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
@@ -56,7 +56,9 @@ pub const PROTOCOL_VERSION: u32 = 11;
 /// The oldest protocol this build still speaks.
 ///
 /// 11: `artifact.list`, `artifact.get` and `artifact.pin` (the Files
-/// screen) are new, which an older forged doesn't serve.
+/// screen) and `card.comment_preview` are new, which an older forged
+/// doesn't serve; `card.comment` answers with the runs its `@bot`s
+/// started, which an older client can't read.
 /// 10: a run may wait for another bot's answer to its question (wait
 /// reason `question`), which an older client can't read.
 /// 9: an approval may be a `skill_change` (a proposal), which an older

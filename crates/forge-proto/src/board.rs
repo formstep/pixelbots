@@ -128,6 +128,19 @@ pub struct CommentInfo {
     pub created_at_ms: i64,
 }
 
+/// `card.comment`'s answer: the comment, and the runs its `@bot`s started
+/// (spec §6.2), each in its bot's chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommentResult {
+    pub comment: CommentInfo,
+    #[serde(default)]
+    pub runs: Vec<crate::RunSummary>,
+    /// `@mentions` that start nobody: not a bot, or `@all`, which needs a
+    /// channel.
+    #[serde(default)]
+    pub unknown_mentions: Vec<String>,
+}
+
 /// A card to make; on the default project's board without `project`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

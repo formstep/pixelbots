@@ -2,7 +2,7 @@
 //! every event, read with `event.query` and kept current from the
 //! subscription.
 
-use forge::text::clean;
+use forge::text::{clean, place};
 use forge_proto::{EventRecord, ToolCalled};
 use serde_json::Value;
 
@@ -218,14 +218,6 @@ fn granted(grant: &str) -> String {
         "always" => format!("may {what} for the rest of the run"),
         "never" => format!("may not {what} for the rest of the run"),
         mode => format!("{mode}: {what} for the rest of the run"),
-    }
-}
-
-fn place(channel: &str) -> String {
-    if channel.starts_with('@') {
-        channel.to_string()
-    } else {
-        format!("#{channel}")
     }
 }
 

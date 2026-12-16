@@ -95,7 +95,7 @@ impl Me {
 /// as it would, and a client following it reads on.
 pub fn mentioned(
     tx: &mut Tx<'_>,
-    ask: MentionAsk,
+    mut ask: MentionAsk,
     run_id: &str,
     notice_id: &str,
 ) -> Result<(), StoreError> {
@@ -103,6 +103,8 @@ pub fn mentioned(
     if approvals::by_call(tx.conn(), &key)?.is_some() {
         return Ok(());
     }
+    // Read with the ask, so a taint that lands first is shown.
+    ask.tainted = forge_store::runs::get(tx.conn(), run_id)?.is_none_or(|r| r.tainted);
     let (bot, channel) = (ask.bot.clone(), ask.channel.clone());
     let approval = approvals::ask(
         tx,

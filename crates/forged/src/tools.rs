@@ -431,8 +431,9 @@ pub struct Outcome {
 /// A write a call makes with its result (see [`Outcome::write`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
-    /// A card created or commented on.
-    Board(BoardWrite),
+    /// A card created or commented on; boxed, as a comment carries who it
+    /// asks.
+    Board(Box<BoardWrite>),
     /// A skill change put in Waiting.
     SkillChange(SkillProposal),
     /// A memory saved.

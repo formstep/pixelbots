@@ -147,17 +147,27 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   linked, and unlinked projects); the store could return a change's before and after instead
   of the caller reading `before`; tests for 26ba9a4's reconnect flag and for an edit while a
   card is in Ready. Where it differs from the spec is under "Needs you".
-- [ ] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
+- [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
   Built: a bot's `@bot` waits as a run-start approval, once per run and bot, and approving it
   starts the bot with `you_approved` in the same transaction that answers it, reading the
   request fenced as a bot's words (91a5184; protocol 8; `scenarios/requests.rs`, each refusal
   toggled); the TUI's Waiting, `↑` above the sidebar's first channel, lists permission,
   budget, run-start, mention and trust asks and interrupted runs by kind, oldest first, answers
   them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
-  the team are listed and answered there and in the chat too (the Proposals item). Left: a
-  bot's `@bot` in a card comment starts nothing yet (the usable-when
-  item); gates (M5), reconnects (M3) and escalations (M7) have no source yet, nor the
-  `question` kind (under "Needs you": a bot's question to another needs no approval). Mentions found in your `!` output are under "Needs you".
+  the team are listed and answered there and in the chat too (the Proposals item). Mentions
+  in card comments (`rpc/comments.rs`, `requests::from_comment`; `scenarios/comment_mentions.rs`,
+  each refusal toggled): your comment's `@bot` goes to that bot's chat as your message
+  `On card #N: …` and starts it there as that message would, as the card's run if it's the
+  card's bot; the TUI shows what it starts first (`card.comment_preview`), `⏎` comments and
+  starts, `esc` goes back to writing, and an edit asks again. A bot's comment's `@bot` goes
+  to that bot's chat as the bot's message and waits in Waiting as its request, once per run
+  and bot with its chat mentions, only once the comment is written (a denied one asks
+  nobody); its `@you` waits as a mention. Neither asks the commenting bot, nor anyone for
+  `@all` (a card has no channel). A tainted run's request or mention is marked `!` in
+  Waiting, the chat and `forge approval list`, and the run it starts is tainted. Gates (M5),
+  reconnects (M3) and escalations (M7) come with their milestones; the `question` kind is under
+  "Needs you" (a bot's question to another needs no approval), as are mentions found in your
+  `!` output.
 - [x] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot.
   A bot saves a note with `save_memory` (no ask), written with the call's result; whether
   its run is tainted is read in that transaction and marks it `!`. A run starts with the
@@ -554,7 +564,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   - *What a tainted run wrote taints its readers* (a message, a card), as a `!` memory does,
     so a bot can't pass on what it read by retelling it. Not covered: a file a tainted run
     wrote and a clean run reads (`file_changes` keeps the run, so it could be), and a tainted
-    run's card comment (no run reads comments yet). Say if files should count.
+    run's card comment, unless it mentions a bot (then the bot reads it in its chat, as the
+    run's message, and is tainted by it). Say if files should count.
   - *A tainted run's `@bot` and `@you`* still wait for you as requests: §16.1's "can't start
     other bots" is read as "not without you", as for any bot's mention. The other way is to
     refuse them, as a tainted run's `ask_bot` is.
@@ -597,6 +608,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   - *The Memory tab* is the only tab of a bot's page so far (§17.2): `tab` in the bot's chat,
     or `/memory`, opens it, and `tab` or `esc` goes back. The rest of the page comes with
     its items.
+- **Mentions in card comments** (spec §6.2, §10.1, §14.2; accept or say otherwise): the spec
+  doesn't say where a comment's `@bot` runs. Built: in that bot's chat, as a message
+  `On card #N: <comment>` (yours, or the commenting bot's, so trust and taint carry), the way a
+  card started from the board talks in its bot's chat; the card's title isn't copied in, since
+  it may be a bot's words, and comes with the card instead. `@all` in a comment asks nobody
+  (a card has no channel) and the TUI says so. A run you approve from a bot's comment doesn't
+  get the card, as for any `#N` a bot writes (§6.2). New in §14.2: `card.comment_preview`,
+  and `card.comment` answers with the runs it started (protocol 11, unreleased, so no bump).
 - **Files** (spec §10.2, §14.2, Appendix A; accept or say otherwise):
   - *Made by runs and brought in are empty.* The store keeps such files and the screen groups
     them, but nothing makes one: the spec's RPC is `artifact list, get, pin`, with no tool for

@@ -8,7 +8,7 @@ use super::chrome::hrule;
 use super::rows::{Row, paint};
 use super::text::{tail, tail_cut};
 use crate::tui::app::{App, Connection};
-use crate::tui::board::{Board, COLUMNS, Choice, Field, Prompt};
+use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state};
 use forge::text::clean;
 use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
@@ -450,6 +450,9 @@ pub(super) fn labeled(label: &str, spans: Vec<Span<'static>>, t: &Theme) -> Row 
 
 fn prompt_height(prompt: &Prompt) -> u16 {
     match prompt {
+        Prompt::Comment {
+            confirm: Some(_), ..
+        } => 3,
         Prompt::New { .. } | Prompt::Comment { .. } => 2,
         Prompt::Edit(_) => 2 + u16::try_from(Field::ALL.len()).unwrap_or(6),
         Prompt::Assign { choices, .. } => 2 + u16::try_from(choices.len()).unwrap_or(12).min(12),
@@ -468,8 +471,20 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
             let (label, typed) = line(format!("new card in {}", column_name(*column)), title);
             (label, typed, area.y)
         }
-        Prompt::Comment { number, text } => {
+        Prompt::Comment {
+            number,
+            text,
+            confirm,
+        } => {
             let (label, typed) = line(format!("comment on #{number}"), text);
+            if let Some(confirm) = confirm {
+                let row = Rect {
+                    y: area.y + 1,
+                    height: 1,
+                    ..area
+                };
+                frame.render_widget(confirm_line(t, *number, confirm, width), row);
+            }
             (label, typed, area.y)
         }
         Prompt::Edit(form) => {
@@ -534,6 +549,50 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
     );
     let x = area.x + u16::try_from(label.width() + 3 + typed.width()).unwrap_or(u16::MAX);
     frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
+}
+
+/// What a comment's `@bot`s would start (spec §6.2): each bot, its model,
+/// and the card if its run would be the card's; who it asks nobody for.
+fn confirm_line(t: &Theme, number: u64, confirm: &Confirm, width: usize) -> Line<'static> {
+    let who: Vec<String> = confirm
+        .runs
+        .iter()
+        .map(|r| {
+            let model = r.model.as_deref().map(|m| format!(" ({})", clean(m)));
+            let card = (r.card == Some(number)).then(|| format!(" on #{number} as its run"));
+            format!(
+                "{}{}{}",
+                clean(&r.bot),
+                model.unwrap_or_default(),
+                card.unwrap_or_default()
+            )
+        })
+        .collect();
+    let mut spans = Vec::new();
+    if who.is_empty() {
+        spans.push(Span::styled("starts nobody", t.muted));
+    } else {
+        spans.push(Span::styled("starts ", t.muted));
+        spans.push(Span::styled(who.join(", "), t.accent));
+        spans.push(Span::styled(", each in its chat", t.muted));
+    }
+    if !confirm.unknown.is_empty() {
+        let names: Vec<String> = confirm
+            .unknown
+            .iter()
+            .map(|m| format!("@{}", clean(m)))
+            .collect();
+        spans.push(Span::styled(
+            format!(" · no bot {}", names.join(", ")),
+            t.bad,
+        ));
+    }
+    let said: String = spans.iter().map(|s| s.content.as_ref()).collect();
+    let keys = " · ⏎ comment · esc edit";
+    if said.width() + keys.width() <= width {
+        spans.push(Span::styled(keys, t.muted));
+    }
+    Line::from(spans)
 }
 
 fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize) -> Vec<Row> {

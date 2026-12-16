@@ -7,7 +7,7 @@ use crate::harness::Daemon;
 use forge::client::{Client, ClientError};
 use forge_core::board::{Column, Priority, Who};
 use forge_proto::{
-    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, CommentInfo, ProjectInfo,
+    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, CommentResult, ProjectInfo,
     Trust, code, method,
 };
 use serde::de::DeserializeOwned;
@@ -82,12 +82,14 @@ async fn you_make_move_change_and_comment_on_cards() {
     .await;
     assert_eq!((edited.assignee, edited.due), (None, None));
 
-    let comment: CommentInfo = call(
+    let done: CommentResult = call(
         &client,
         method::CARD_COMMENT,
         json!({ "number": 1, "text": "  Needs a header row.  " }),
     )
     .await;
+    assert!(done.runs.is_empty(), "no mention, no run");
+    let comment = done.comment;
     assert_eq!(
         (comment.author, comment.text.as_str(), comment.trust),
         (Actor::You, "Needs a header row.", Trust::You)
@@ -346,7 +348,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
         let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
     }
     let note = json!({ "number": 4, "text": "The csv signing keys too" });
-    let _: CommentInfo = call(&client, method::CARD_COMMENT, note).await;
+    let _: CommentResult = call(&client, method::CARD_COMMENT, note).await;
     let link = json!({ "project": "web", "path": web.path().display().to_string() });
     let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
     (d, client, [app, web])

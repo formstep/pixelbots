@@ -12,7 +12,7 @@ use forge::text::clean;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
     CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    CardSearchParams, CommentInfo, FactoryParams, Set, method,
+    CardSearchParams, CommentResult, FactoryParams, Set, method,
 };
 
 #[derive(Subcommand)]
@@ -176,8 +176,8 @@ pub async fn card(
                 number,
                 text: text.join(" "),
             };
-            let c: CommentInfo = client.call(method::CARD_COMMENT, params).await?;
-            println!("✓ commented on card #{number} ({})", c.id);
+            let done: CommentResult = client.call(method::CARD_COMMENT, params).await?;
+            print!("{}", commented_text(number, &done));
             return Ok(());
         }
         CardCommand::Search { text, project } => {
@@ -345,6 +345,34 @@ fn board_text(board: &BoardInfo) -> String {
         lines.push(String::new());
         lines.push(format!("{} {}{note}", column(*col), cards.len()));
         lines.extend(cards.into_iter().map(|c| row(c, &about(c))));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// A comment made: on which card, the runs its `@bot`s started, each in
+/// its bot's chat, and the mentions that asked nobody.
+fn commented_text(number: u64, done: &CommentResult) -> String {
+    let mut lines = vec![format!(
+        "✓ commented on card #{number} ({})",
+        done.comment.id
+    )];
+    for r in &done.runs {
+        lines.push(format!(
+            "  started {} as run #{}, in its chat",
+            clean(&r.bot),
+            r.number
+        ));
+    }
+    if !done.unknown_mentions.is_empty() {
+        let names: Vec<String> = done
+            .unknown_mentions
+            .iter()
+            .map(|m| format!("@{}", clean(m)))
+            .collect();
+        lines.push(format!(
+            "  asked nobody for {} (a comment asks bots by name; @all needs a channel)",
+            names.join(", ")
+        ));
     }
     lines.join("\n") + "\n"
 }

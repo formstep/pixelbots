@@ -392,6 +392,7 @@ pub(crate) mod tests {
         ApprovalInfo {
             requested_by: "developer".into(),
             ask: Ask::Mention(forge_proto::MentionAsk {
+                tainted: false,
                 bot: "developer".into(),
                 channel: "all".into(),
                 run: 3,

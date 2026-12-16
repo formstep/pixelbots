@@ -2,6 +2,7 @@
 
 use clap::Subcommand;
 use forge::Client;
+use forge::text::place;
 use forge_proto::{RunDetail, RunListParams, RunParams, RunStatus, RunSummary, method};
 
 #[derive(Subcommand)]
@@ -66,12 +67,7 @@ pub fn line(r: &RunSummary) -> String {
         .as_deref()
         .map(|e| format!(" · {e}"))
         .unwrap_or_default();
-    // Bot chats are `@bot`; shared channels read `#name`.
-    let channel = if r.channel.starts_with('@') {
-        r.channel.clone()
-    } else {
-        format!("#{}", r.channel)
-    };
+    let channel = place(&r.channel);
     format!(
         "#{:<5} {:<12} {:<16} {channel:<13} {} in / {} out{error}",
         r.number,
