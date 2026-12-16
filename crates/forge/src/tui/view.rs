@@ -361,9 +361,9 @@ pub(crate) mod tests {
             .collect();
         app.update(Msg::Bots(many));
         let text = screen(&app, 120, 24);
-        assert!(text.contains("   ✹◆ bot-8 asking you"), "{text}");
+        assert!(text.contains("   ✹  bot-8 asking you"), "{text}");
         let tall = screen(&app, 120, 40);
-        assert!(tall.contains("   ✹◆ bot-8  "), "{tall}");
+        assert!(tall.contains("   ✹  bot-8  "), "{tall}");
         assert!(tall.contains("      asking you"), "{tall}");
     }
 

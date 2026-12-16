@@ -3,8 +3,9 @@
 //! in lists and as one cell left of its name over its messages. A bot's spark is always in its hue; while the bot works
 //! it spins with the TUI's tick, and otherwise it's still. What a bot is
 //! doing is in the shape as well, so one still frame without color says
-//! it: dots either side for working, a badge for asking you (`◆`),
-//! interrupted (`■`) or queued (`…`), nothing for idle.
+//! it: dots either side for working, a badge for interrupted (`■`) or
+//! queued (`…`), nothing for idle. A bot asking you has no badge: the
+//! words beside it say so.
 //!
 //! The avatar is made from the bot's id; `bot.toml` doesn't set one.
 
@@ -109,10 +110,9 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
             Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
             Span::styled("·", lit),
         ],
-        BotStatus::Waiting => still('◆', t.accent),
         BotStatus::Interrupted => still('■', t.bad),
         BotStatus::Queued => still('…', t.muted),
-        BotStatus::Idle => still(' ', lit),
+        BotStatus::Idle | BotStatus::Waiting => still(' ', lit),
     }
 }
 
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn every_glyph_is_one_cell_wide() {
-        for c in CENTERS.iter().chain(&SPIN).chain(&['◆', '■', '…']) {
+        for c in CENTERS.iter().chain(&SPIN).chain(&['■', '…']) {
             assert_eq!(c.width(), Some(1), "{c}");
         }
         let mut app = App::default();
@@ -235,7 +235,7 @@ mod tests {
             assert_eq!(shown.width(), 3, "{shown:?}");
             shapes.push(shown.replace(center, "*"));
         }
-        assert_eq!(shapes, [" * ", " *…", " *◆", " *■"]);
+        assert_eq!(shapes, [" * ", " *…", " * ", " *■"]);
         app.bots = vec![bot("developer", BotStatus::Running)];
         let mut frames = Vec::new();
         for frame in 0..SPIN.len() {

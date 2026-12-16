@@ -326,8 +326,7 @@ fn avatar(app: &App, t: &Theme, id: &str, card: &CardInfo) -> Vec<Span<'static>>
         .map_or(BotStatus::Idle, |b| b.status);
     let said_beside = matches!(
         (doing, card.run.as_ref().map(|r| r.status)),
-        (BotStatus::Waiting, Some(RunStatus::Waiting))
-            | (BotStatus::Interrupted, Some(RunStatus::Interrupted))
+        (BotStatus::Interrupted, Some(RunStatus::Interrupted))
             | (BotStatus::Queued, Some(RunStatus::Queued))
     );
     let status = if said_beside { BotStatus::Idle } else { doing };
@@ -696,8 +695,8 @@ pub(super) mod tests {
             }
         }
         let shown = screen(&app, 164, 40);
-        assert!(shown.contains(" ✢◆ developer · ● run #152"), "{shown}");
-        // Once the card's own words say it asks, the spark has no badge.
+        assert!(shown.contains(" ✢  developer · ● run #152"), "{shown}");
+        // The card's own words say it asks; the spark never has a badge for it.
         let mut asking = cards();
         for card in &mut asking.cards {
             if let Some(run) = &mut card.run {
