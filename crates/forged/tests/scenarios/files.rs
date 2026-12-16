@@ -190,17 +190,47 @@ async fn a_files_text_goes_out_without_secrets() {
         forge_testkit::write(
             f,
             "knowledge/adr/0001-a.md",
-            &format!("# A\n\nkey {VALUE}\n"),
+            &format!("# A {VALUE}\n\nkey {VALUE}\n"),
         );
     })
     .await;
+    let client = d.client().await;
+    // Listed before Forge knows the secret, the title is kept as it is.
+    let a = list(&client).await[0].id;
     let dir = tempfile::tempdir().expect("a project folder");
     std::fs::write(dir.path().join(".env"), format!("API_TOKEN={VALUE}\n")).expect("a .env");
     d.link(dir.path()).await;
-    let client = d.client().await;
-    let a = list(&client).await[0].id;
     let shown = get(&client, a).await.expect("shown");
     assert!(!shown.text.contains(VALUE), "{}", shown.text);
+    assert!(
+        !shown.artifact.title.contains(VALUE),
+        "{}",
+        shown.artifact.title
+    );
+    let pinned = pin(&client, a, true).await.expect("pinned");
+    assert!(!pinned.title.contains(VALUE), "{}", pinned.title);
+    // Listed again, it's kept without it.
+    let listed = list(&client).await;
+    assert!(!listed[0].title.contains(VALUE), "{}", listed[0].title);
+    let kept = d.store().read(artifacts::list).await.expect("the rows");
+    assert!(kept.iter().all(|a| !a.title.contains(VALUE)), "{kept:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_in_a_projects_repository_shows_its_commits() {
+    let d = Daemon::start_nested([], |project| {
+        forge_testkit::write(project, "forge-dev/knowledge/adr/0001-a.md", "# Use A\n");
+        git(project, &["init", "-q"]);
+        git(project, &["add", "."]);
+        git(project, &["commit", "-qm", "a\n\nForge-Run: #7"]);
+    })
+    .await;
+    let client = d.client().await;
+    let listed = list(&client).await;
+    let a = by_path(&listed, "knowledge/adr/0001-a.md");
+    assert_eq!((a.by.as_deref(), a.run), (Some("Test"), Some(7)));
+    let shown = get(&client, a.id).await.expect("shown");
+    assert_eq!(shown.artifact.by.as_deref(), Some("Test"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

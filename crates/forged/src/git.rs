@@ -16,6 +16,7 @@
 
 use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -250,19 +251,49 @@ pub struct LastCommit {
     pub run: Option<u64>,
 }
 
-/// The last commit that changed `rel`, a path relative to `dir`, a folder
-/// anywhere inside a repo; `None` if none did or git can't say. `env` must
-/// come from [`safe_env`].
-pub async fn last_commit(dir: &Path, env: &[(String, String)], rel: &str) -> Option<LastCommit> {
-    let format = "--format=%an%x00%at%x00%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
-    let out = git(
-        dir,
-        env,
-        &["--literal-pathspecs", "log", "-1", format, "--", rel],
-    )
-    .await
-    .ok()?;
-    let mut fields = out.split('\0');
+/// The most commits [`last_commits`] looks through.
+const LAST_COMMITS: &str = "--max-count=2000";
+
+/// The last commit that changed each file in `folder`, a folder relative to
+/// `dir` (itself anywhere inside a repo), by path relative to `dir`, in one
+/// `git log`; empty if git can't say. `env` must come from [`safe_env`].
+pub async fn last_commits(
+    dir: &Path,
+    env: &[(String, String)],
+    folder: &str,
+) -> HashMap<String, LastCommit> {
+    let format = "--format=%x01%an%x00%at%x00%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
+    let args = [
+        "--literal-pathspecs",
+        "log",
+        LAST_COMMITS,
+        "--relative",
+        "--name-only",
+        format,
+        "--",
+        folder,
+    ];
+    let Ok(out) = git(dir, env, &args).await else {
+        return HashMap::new();
+    };
+    let mut found = HashMap::new();
+    for commit in out.split('\u{1}') {
+        let mut lines = commit.lines();
+        let Some(made) = lines.next().and_then(last_commit) else {
+            continue;
+        };
+        for path in lines.filter(|l| !l.is_empty()) {
+            found
+                .entry(path.to_string())
+                .or_insert_with(|| made.clone());
+        }
+    }
+    found
+}
+
+/// A commit as `last_commits` prints it: `<author>\0<time>\0<runs>`.
+fn last_commit(line: &str) -> Option<LastCommit> {
+    let mut fields = line.split('\0');
     let author = fields.next().filter(|a| !a.is_empty())?.to_string();
     let at: i64 = fields.next()?.trim().parse().ok()?;
     let run = fields.next().and_then(|r| {

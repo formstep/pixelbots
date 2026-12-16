@@ -611,6 +611,12 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
     glossary proposals (M6).
   - *What's knowledge*: `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and the files directly in
     `knowledge/briefs/`; a link is left out. A file's pin goes when it's renamed (a new file).
+  - *Beyond Appendix A*: `artifacts.kind` also takes `glossary` and `decision` (Appendix A lists
+    brief, design, report, attachment, image, log), and `origin_type` is factory, run, mail or
+    upload. Who made a factory file reads its last commit's `Forge-Run` trailer as a run number
+    (`Forge-Run: 12` or `#12`); the spec names the trailer but not its value, and nothing writes
+    it yet (bots' commits, M4/M5). `artifact.*` made the protocol 11, in `forge-proto`, which
+    §22.2 keeps for your review: a bot's session can't call them (`scenarios/sessions.rs`).
 - **Proposals are approvals** (spec Appendix A `proposal` RPC and `proposals` table; accept or
   say otherwise): a proposal is listed and answered with `approval.list/get/resolve` (`once`
   accepts, `deny` rejects), and `proposal.get`/`proposal.edit` fetch and replace a skill

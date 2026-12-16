@@ -152,6 +152,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "id": 1, "text": "Trust me." }),
         ),
         (method::MEMORY_DELETE, json!({ "id": 1 })),
+        (method::ARTIFACT_LIST, Value::Null),
+        (method::ARTIFACT_GET, json!({ "id": 1 })),
+        (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),
         (method::SUBSCRIBE, json!({ "deltas": true })),
     ]
 }
