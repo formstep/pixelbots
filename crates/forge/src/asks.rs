@@ -2,7 +2,9 @@
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
 use crate::text::{clean, place};
-use forge_proto::{ApprovalInfo, Ask, AskTarget, GrantScope, PermissionAsk, TrustAsk, TrustChange};
+use forge_proto::{
+    ApprovalInfo, Ask, AskTarget, GrantScope, McpToolsAsk, PermissionAsk, TrustAsk, TrustChange,
+};
 use std::borrow::Cow;
 
 /// What is asked, in a few words, e.g. ``run `cargo test` `` or
@@ -19,6 +21,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for the team in {}", p.rules.join(", "), p.file),
         Ask::SkillChange(s) => format!("proposes a change to the skill {}", s.skill),
+        Ask::McpTools(m) => mcp_tools_words(m),
         Ask::Mention(m) => format!(
             "{}mentioned you in {}: {}",
             mark(m.tainted),
@@ -109,6 +112,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::Mention(_) => yes_no("seen".into(), "dismiss it"),
         Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
         Ask::Proposal(_) | Ask::SkillChange(_) => yes_no("accept it".into(), "reject it"),
+        Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)
@@ -146,6 +150,27 @@ fn first_line(text: &str) -> &str {
         .find(|l| !l.trim().is_empty())
         .unwrap_or_default()
         .trim()
+}
+
+/// An ask about an MCP server's tools in a few words: the server, then
+/// its tools by name.
+pub fn mcp_tools_words(ask: &McpToolsAsk) -> String {
+    let names: Vec<&str> = ask.tools.iter().map(|t| t.name.as_str()).collect();
+    let tools = if names.len() == 1 { "tool" } else { "tools" };
+    if ask.known {
+        format!(
+            "MCP server {} has new or changed {tools}: {}",
+            ask.server,
+            names.join(", ")
+        )
+    } else {
+        format!(
+            "MCP server {} ({}) to OK, with its {tools}: {}",
+            ask.server,
+            ask.reach,
+            names.join(", ")
+        )
+    }
 }
 
 /// A trust ask in words (spec §8.6): what happened to the file, then what

@@ -79,10 +79,30 @@ pub fn trusted_server(conn: &Connection, server: &str) -> Result<Option<String>>
         .flatten())
 }
 
+/// The tools of `server` bots may be offered: the versions you allowed,
+/// of the server as its entry now is (`entry`).
+pub fn offered(conn: &Connection, server: &str, entry: &str) -> Result<Vec<StoredTool>> {
+    if trusted_server(conn, server)?.as_deref() != Some(entry) {
+        return Ok(Vec::new());
+    }
+    let mut tools = tools(conn, server)?;
+    tools.retain(|t| t.trusted.as_ref() == Some(&t.hash));
+    Ok(tools)
+}
+
 /// You allowed a server's entry as it is (`hash`), and these versions of
 /// its tools.
+///
+/// Allowing an entry other than the one allowed before forgets the tools
+/// allowed with that one: another server may be behind it.
 pub fn trust(tx: &mut Tx<'_>, server: &str, hash: &str, tools: &[(&str, &str)]) -> Result<()> {
     let now = tx.now_ms();
+    if trusted_server(tx.conn(), server)?.as_deref() != Some(hash) {
+        tx.conn().execute(
+            "UPDATE mcp_tools SET trusted_hash = NULL WHERE server_id = ?1",
+            [server],
+        )?;
+    }
     tx.conn().execute(
         "INSERT INTO mcp_servers (server_id, trusted_hash, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT(server_id) DO UPDATE SET trusted_hash = ?2, updated_at = ?3",
@@ -151,5 +171,65 @@ mod tests {
             .await
             .expect("read");
         assert_eq!(none, None);
+    }
+
+    #[tokio::test]
+    async fn only_the_versions_you_allowed_of_the_entry_you_allowed_are_offered() {
+        let (_dir, store) = store().await;
+        let listed = [
+            Listed {
+                name: "get_issue",
+                hash: "h1",
+                json: "{}",
+            },
+            Listed {
+                name: "list_issues",
+                hash: "h2",
+                json: "{}",
+            },
+        ];
+        store
+            .write(10, move |tx| record(tx, "github", &listed))
+            .await
+            .expect("written");
+        let offered = |entry: &'static str| {
+            let store = store.clone();
+            async move {
+                store
+                    .read(move |c| offered(c, "github", entry))
+                    .await
+                    .expect("read")
+                    .into_iter()
+                    .map(|t| t.name)
+                    .collect::<Vec<_>>()
+            }
+        };
+        assert!(offered("s1").await.is_empty(), "nothing allowed");
+        store
+            .write(20, |tx| {
+                trust(
+                    tx,
+                    "github",
+                    "s1",
+                    &[("get_issue", "h1"), ("list_issues", "old")],
+                )
+            })
+            .await
+            .expect("written");
+        assert_eq!(
+            offered("s1").await,
+            ["get_issue"],
+            "list_issues changed since"
+        );
+        assert!(offered("s2").await.is_empty(), "another entry");
+        store
+            .write(30, |tx| trust(tx, "github", "s2", &[("list_issues", "h2")]))
+            .await
+            .expect("written");
+        assert_eq!(
+            offered("s2").await,
+            ["list_issues"],
+            "allowing another entry forgets get_issue"
+        );
     }
 }

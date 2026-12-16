@@ -4,6 +4,7 @@
 
 mod kept;
 mod sign_ins;
+pub mod trust;
 
 pub use sign_ins::SignIns;
 
@@ -170,6 +171,8 @@ pub async fn tools(
         .await;
     if let Err(e) = recorded {
         tracing::warn!(server = %server.id, error = %e, "the server's tools weren't kept");
+    } else if let Err(e) = trust::ask_about(daemon, host, server, &tools).await {
+        tracing::warn!(server = %server.id, error = %e, "the server's tools weren't asked about");
     }
     Ok(tools)
 }

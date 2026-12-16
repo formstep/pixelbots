@@ -37,6 +37,9 @@ str_enum!(
         Mention => "mention",
         /// A change a bot proposes to one of its skills (spec §5.4).
         SkillChange => "skill_change",
+        /// An MCP server's tools bots aren't offered until you OK them
+        /// (spec §11).
+        McpTools => "mcp_tools",
     }
 );
 
@@ -90,6 +93,8 @@ pub enum Ask {
     RunStart(RunStartAsk),
     /// A change a bot proposes to one of its skills: a proposal too.
     SkillChange(SkillChangeAsk),
+    /// An MCP server's tools to OK before bots are offered them.
+    McpTools(McpToolsAsk),
 }
 
 impl Ask {
@@ -102,8 +107,41 @@ impl Ask {
             Self::SkillChange(_) => ApprovalKind::SkillChange,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
+            Self::McpTools(_) => ApprovalKind::McpTools,
         }
     }
+}
+
+/// An MCP server's tools that bots aren't offered until you OK them.
+///
+/// Every tool of a server you haven't OK'd as `mcp/servers.toml` now has
+/// it, else the tools that are new or changed since you did (spec §11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpToolsAsk {
+    pub server: String,
+    /// Where it is: its command line or address.
+    pub reach: String,
+    /// The hash of its entry asked about: an OK is for this entry only.
+    pub entry: String,
+    /// Whether you OK'd the server as its entry now is; if not, every tool
+    /// it has is asked about.
+    pub known: bool,
+    pub tools: Vec<McpToolAsked>,
+}
+
+/// One tool asked about, as the model would be shown it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpToolAsked {
+    pub name: String,
+    /// The version asked about (the tool's hash).
+    pub hash: String,
+    pub description: String,
+    /// Its arguments' names.
+    pub arguments: Vec<String>,
+    /// Whether you OK'd another version of it.
+    pub changed: bool,
 }
 
 /// The most of a bot's message a mention ask keeps; the whole message is in

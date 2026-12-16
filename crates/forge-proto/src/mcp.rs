@@ -1,5 +1,6 @@
 //! `mcp.*`: the factory's MCP servers (spec §11), as `forge mcp` and
-//! `/doctor` show them, and connecting them (`/connect`).
+//! `/doctor` show them, and connecting them (`/connect`); and the ask to
+//! OK a server's tools before bots are offered them.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -80,6 +81,8 @@ pub struct McpToolInfo {
     pub description: String,
     /// The hash of everything the model is shown of it.
     pub hash: String,
+    /// Whether bots may be offered it: you OK'd this version of it.
+    pub offered: bool,
 }
 
 /// `mcp.test`: whether the server starts and lists its tools.
@@ -92,4 +95,29 @@ pub struct McpTestReport {
     pub took_ms: u64,
     /// Why it failed, if it did.
     pub error: Option<String>,
+}
+
+/// An MCP server's tools that bots aren't offered until you OK them.
+///
+/// Every tool of a server you haven't OK'd as `mcp/servers.toml` now has
+/// it, else the ones new or changed since (spec §11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpToolsAsk {
+    pub server: String,
+    /// Its command line or address.
+    pub reach: String,
+    /// Whether you OK'd the server as its entry now is.
+    pub known: bool,
+    pub tools: Vec<McpToolAsked>,
+}
+
+/// A tool asked about, as the model would be shown it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpToolAsked {
+    pub name: String,
+    pub description: String,
+    /// Its arguments' names.
+    pub arguments: Vec<String>,
+    /// Whether you OK'd another version of it.
+    pub changed: bool,
 }

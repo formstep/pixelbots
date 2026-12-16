@@ -609,6 +609,9 @@ pub enum Ask {
     /// A change a bot proposes to one of its skills, a proposal: `once`
     /// writes it, `deny` changes nothing.
     SkillChange(SkillChangeAsk),
+    /// An MCP server's tools: `once` offers these versions to bots, `deny`
+    /// leaves them out.
+    McpTools(crate::McpToolsAsk),
 }
 
 impl Ask {
@@ -619,6 +622,7 @@ impl Ask {
             Self::Trust(_) => ApprovalKind::Trust,
             Self::Proposal(_) => ApprovalKind::Proposal,
             Self::SkillChange(_) => ApprovalKind::SkillChange,
+            Self::McpTools(_) => ApprovalKind::McpTools,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
         }

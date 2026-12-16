@@ -64,9 +64,18 @@ pub async fn tools(daemon: &Daemon, p: McpServerParams) -> Result<Vec<McpToolInf
     let loaded = loaded(&host)?;
     let server = server(&loaded, &p.server)?;
     let tools = mcp::tools(daemon, &host, &server, None).await?;
+    let listed = server.clone();
+    let offered: Vec<(String, String)> = host
+        .store
+        .read(move |c| mcp::trust::offered(c, &listed))
+        .await?
+        .into_iter()
+        .map(|t| (t.name, t.hash))
+        .collect();
     Ok(tools
         .into_iter()
         .map(|t| McpToolInfo {
+            offered: offered.contains(&(t.name.clone(), t.hash.clone())),
             name: t.name,
             description: t.description,
             hash: t.hash,

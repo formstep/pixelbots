@@ -27,7 +27,7 @@ pub use files::{
 };
 pub use mcp::{
     McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
-    McpToolInfo,
+    McpToolAsked, McpToolInfo, McpToolsAsk,
 };
 pub use memory::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,

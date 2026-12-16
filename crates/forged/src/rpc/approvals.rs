@@ -11,6 +11,7 @@
 //! it.
 
 mod budget;
+mod mcp_tools;
 mod mention;
 mod permission;
 mod proposal;
@@ -118,6 +119,10 @@ pub async fn resolve(
         }
         Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
         Ask::SkillChange(ask) => skill::answer(daemon, &host, &approval, ask, &p).await,
+        Ask::McpTools(ask) => {
+            let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
+            mcp_tools::answer(daemon, &host, &approval, ask, yes).await
+        }
     }
 }
 
@@ -219,6 +224,22 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             diff: Vec::new(),
             more: 0,
             stale: false,
+        }),
+        // The server's own words: what it says its tools do.
+        Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
+            server: m.server.clone(),
+            reach: m.reach.clone(),
+            known: m.known,
+            tools: m
+                .tools
+                .iter()
+                .map(|t| forge_proto::McpToolAsked {
+                    name: t.name.clone(),
+                    description: secrets.redact(&t.description).into_owned(),
+                    arguments: t.arguments.clone(),
+                    changed: t.changed,
+                })
+                .collect(),
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: m.bot.clone(),

@@ -55,7 +55,7 @@ impl Group {
             Ask::Budget(_) => Self::Budget,
             Ask::RunStart(_) => Self::RunStart,
             Ask::Mention(_) => Self::Mention,
-            Ask::Trust(_) => Self::Trust,
+            Ask::Trust(_) | Ask::McpTools(_) => Self::Trust,
             Ask::Proposal(_) | Ask::SkillChange(_) => Self::Proposal,
         }
     }

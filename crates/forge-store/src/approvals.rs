@@ -11,8 +11,8 @@
 
 use crate::{Result, StoreError, Tx};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, MentionAsk, PermissionAsk, ProposalAsk,
-    Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, McpToolsAsk, MentionAsk, PermissionAsk,
+    ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -61,6 +61,7 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::Mention(a) => serde_json::to_string(a),
         Ask::RunStart(a) => serde_json::to_string(a),
         Ask::SkillChange(a) => serde_json::to_string(a),
+        Ask::McpTools(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -79,6 +80,7 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         }
         ApprovalKind::Mention => serde_json::from_str::<MentionAsk>(payload).map(Ask::Mention),
         ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
+        ApprovalKind::McpTools => serde_json::from_str::<McpToolsAsk>(payload).map(Ask::McpTools),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))
@@ -207,6 +209,19 @@ pub fn with_status(conn: &Connection, status: ApprovalStatus, limit: u32) -> Res
         "SELECT {COLUMNS} FROM approvals WHERE status = ?1 ORDER BY id LIMIT ?2"
     ))?;
     let rows = st.query_map(params![status.as_str(), limit], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The approvals of `kind` that are `status`, oldest first.
+pub fn of_kind(
+    conn: &Connection,
+    kind: ApprovalKind,
+    status: ApprovalStatus,
+) -> Result<Vec<Approval>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM approvals WHERE kind = ?1 AND status = ?2 ORDER BY id"
+    ))?;
+    let rows = st.query_map(params![kind.as_str(), status.as_str()], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

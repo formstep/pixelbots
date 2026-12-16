@@ -4,7 +4,7 @@
 
 use super::Theme;
 use super::rows::Row;
-use super::text::{tilde_home, wrap_styled};
+use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::{Act, Answer, answers, trust_words};
 use forge::text::{clean, place};
@@ -236,8 +236,36 @@ pub(super) fn card(
         }
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
         Ask::SkillChange(s) => skill_change(&mut card, a, s, most),
+        Ask::McpTools(m) => mcp_tools(&mut card, &a.ask, m),
     }
     card.done()
+}
+
+/// The most of a tool's description an ask shows.
+const MAX_DESCRIPTION: usize = 300;
+
+/// An MCP server's tools to OK (spec §11): each one as the model would be
+/// shown it, in the server's own words.
+fn mcp_tools(card: &mut Card<'_>, ask: &Ask, m: &forge_proto::McpToolsAsk) {
+    let mut text = vec![clean(&forge::asks::mcp_tools_words(m))];
+    for tool in &m.tools {
+        let state = if tool.changed { "changed" } else { "new" };
+        let description = clean(&tool.description);
+        let description = tail_cut(description.trim(), MAX_DESCRIPTION);
+        text.push(format!(
+            "{} ({}) · {state}: {description}",
+            clean(&tool.name),
+            clean(&tool.arguments.join(", "))
+        ));
+    }
+    text.push(
+        "Bots are offered only these versions; each call is still ruled by their \
+         permissions."
+            .into(),
+    );
+    let text: Vec<&str> = text.iter().map(String::as_str).collect();
+    let warn = "! What each tool says it does is the server's, not yours or the factory's.";
+    yes_no(card, &text, Some(warn), ask);
 }
 
 /// `text` in pieces at most `width` columns wide, spaces kept; an empty
@@ -519,6 +547,50 @@ mod tests {
             flat.contains("@you which format? CSV or Excel"),
             "its lines wrap as one paragraph:\n{text}"
         );
+    }
+
+    #[test]
+    fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
+        let mut app = app();
+        let tool = |name: &str, says: &str, changed| forge_proto::McpToolAsked {
+            name: name.into(),
+            description: says.into(),
+            arguments: vec!["id".into()],
+            changed,
+        };
+        let asked = forge_proto::ApprovalInfo {
+            id: 12,
+            status: forge_proto::ApprovalStatus::Pending,
+            run: None,
+            requested_by: "forge".into(),
+            channel: Some("all".into()),
+            ask: Ask::McpTools(forge_proto::McpToolsAsk {
+                server: "github".into(),
+                reach: "gh-mcp".into(),
+                known: true,
+                tools: vec![
+                    tool("get_issue", "Reads an issue.\u{1b}[2J", true),
+                    tool("create_issue", "Opens one.", false),
+                ],
+            }),
+            answer: None,
+            created_at_ms: 0,
+        };
+        show(&mut app, vec![asked]);
+        let text = screen(&app, 120, 30);
+        let flat = flat(&text);
+        for said in [
+            "MCP server github has new or changed tools: get_issue, create_issue",
+            "get_issue (id) · changed: Reads an issue.",
+            "create_issue (id) · new: Opens one.",
+            "What each tool says it does is the server's",
+            "y offer them to bots",
+            "n leave them out",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
+        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
+        assert!(!flat.contains("[2J"), "the whole escape is gone:\n{text}");
     }
 
     #[test]

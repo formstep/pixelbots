@@ -151,6 +151,7 @@ wire_enum!(
         Budget => "budget",
         Mention => "mention",
         SkillChange => "skill_change",
+        McpTools => "mcp_tools",
     }
 );
 
@@ -326,7 +327,8 @@ mod tests {
                 "escalation",
                 "budget",
                 "mention",
-                "skill_change"
+                "skill_change",
+                "mcp_tools"
             ]
         );
         assert_eq!(
