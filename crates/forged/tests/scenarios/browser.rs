@@ -12,6 +12,7 @@ use forge_proto::{ApprovalKind, AskTarget, GrantScope, Keep, SecretSetParams, me
 use serde_json::json;
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -45,6 +46,8 @@ const KEY: &str = "sk_test_51ForgeBrowserPageKey";
 struct Site {
     port: u16,
     asked: Arc<Mutex<Vec<String>>>,
+    /// Whether the page `/knock` may knock outside now.
+    knock: Arc<AtomicBool>,
 }
 
 impl Site {
@@ -55,9 +58,11 @@ impl Site {
         let port = listener.local_addr().expect("its port").port();
         let asked = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&asked);
+        let knock = Arc::new(AtomicBool::new(false));
+        let may_knock = Arc::clone(&knock);
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let log = Arc::clone(&log);
+                let (log, may_knock) = (Arc::clone(&log), Arc::clone(&may_knock));
                 tokio::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0u8; 1];
@@ -87,6 +92,16 @@ impl Site {
                             "<title>Key {KEY}</title><p>Your key is {KEY}</p>\
                              <script>console.log('key', '{KEY}')</script>"
                         ),
+                        // Asks until it may, then goes outside, and says it
+                        // has tried.
+                        "/knock" => format!(
+                            "<title>Knock</title><script>const knock = async () => {{\
+                             const may = await (await fetch('/may')).text();\
+                             if (may !== 'yes') return setTimeout(knock, 50);\
+                             await fetch('http://outside.test:{port}/knocked').catch(() => {{}});\
+                             fetch('/tried') }}; knock()</script>"
+                        ),
+                        "/may" if may_knock.load(Ordering::SeqCst) => "yes".into(),
                         // A word only a screenshot shows: drawn, not text.
                         "/drawn" => "<title>Drawn</title><canvas width=600 height=200></canvas>\
                                      <script>const c = document.querySelector('canvas')\
@@ -104,7 +119,13 @@ impl Site {
                 });
             }
         });
-        Self { port, asked }
+        Self { port, asked, knock }
+    }
+
+    /// Whether `path` was asked for on this Mac.
+    fn served(&self, path: &str) -> bool {
+        let here = format!("localhost:{} {path}", self.port);
+        self.asked.lock().expect("the site's log").contains(&here)
     }
 
     fn at(&self, path: &str) -> String {
@@ -373,6 +394,73 @@ async fn a_run_tainted_otherwise_asks_before_its_browser_opens_a_page_from_outsi
     crate::harness::event(&mut notes, "run.completed", "run:1").await;
     let results = tool_results(&d.fake.requests().pop().expect("a request").messages);
     assert!(results[0].contains("denied"), "{results:?}");
+}
+
+/// A bot's answer that came of untrusted content taints the run that asked,
+/// and closes its browser as it does: not at the run's next browser command.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_answer_closes_the_askers_browser_at_once() {
+    let site = Site::start().await;
+    let d = Daemon::start_with(
+        [
+            command(&format!("forge browser goto {}", site.at("/knock"))),
+            FakeTurn::call(
+                "",
+                "ask_bot",
+                &json!({ "bot": "developer", "question": "Which one?" }),
+            ),
+            // The answering run reads a file, and waits for you to allow it.
+            FakeTurn::call("", "read_file", &json!({ "path": "README.md" })),
+            FakeTurn::text("The second one."),
+            command("touch waits-for-you"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            add_qa(f);
+            crate::harness::file_permissions(f, "developer", "read = \"ask\"");
+        },
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    forge_testkit::write(project.path(), "README.md", "Two.\n");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::post(&client, "all", "@qa which one?").await;
+    let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(ask.run, Some(2), "the answering run asks");
+    let store = d.store();
+    let answering = store
+        .read(|c| forge_store::runs::by_number(c, 2))
+        .await
+        .expect("the store reads")
+        .expect("the answering run");
+    store
+        .write(1, move |tx| {
+            forge_store::runs::taint(tx, &answering.id, "a test")
+        })
+        .await
+        .expect("tainted");
+    resolve(&client, ask.id, GrantScope::Once, None)
+        .await
+        .expect("allowed");
+
+    // The asker has its answer, and waits for you with its browser open.
+    let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(ask.run, Some(1));
+    assert!(run_detail(&client, 1).await.run.tainted);
+    site.knock.store(true, Ordering::SeqCst);
+    for _ in 0..200 {
+        if site.served("/tried") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(site.served("/tried"), "the page tried to go outside");
+    assert_eq!(site.reached_outside(), Vec::<String>::new());
+    resolve(&client, ask.id, GrantScope::Deny, None)
+        .await
+        .expect("denied");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
 }
 
 /// A run's browser stays open while the run waits for you, but not across

@@ -440,7 +440,7 @@ impl Agent {
         let taints = outcome.taints.clone();
         let snapshots = outcome.snapshots.clone();
         let ids = Arc::clone(&self.daemon.ids);
-        let (result, ok) = self
+        let (result, ok, tainted) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
                 // Written with its result, so once or not at all (§16.4).
@@ -499,10 +499,11 @@ impl Agent {
                     )?;
                 }
                 journal::append(tx, &run_id, &message)?;
-                Ok((message, ok))
+                // Whatever tainted it: what it read, or a question's answer.
+                Ok((message, ok, runs::tainted(tx.conn(), &run_id)?))
             })
             .await?;
-        if !outcome.taints.is_empty() {
+        if tainted {
             // Its browser reaches only this Mac from now, not from its next
             // command on.
             self.daemon.browsers.taint(&self.run.id);
