@@ -1,0 +1,507 @@
+//! The gate a tool call passes before it runs (spec §8): the bot's own
+//! tools need no permission, a question settles by itself, and every other
+//! call is checked where it would act, decided by the rules, and asked
+//! about when they say so.
+
+use super::{Agent, NO_PROJECT, NOT_DECIDED, board, shorten};
+use crate::asks::{self, Asking};
+use crate::host::post_approval_notice;
+use crate::permits;
+use crate::runner;
+use crate::tools::command::{Check, Prepared};
+use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
+use crate::workspace::Workspace;
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
+use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
+use forge_core::redact::Redactor;
+use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_llm::ToolCall;
+use forge_store::runs;
+use forge_store::{StoreError, approvals, permission_decisions};
+
+/// What the gate decided for a call: settled now, or the run waits.
+pub(super) enum Gate {
+    /// Settled now, and journaled as the call's step.
+    Now(Box<Settle>),
+    /// Asked you; the run waits.
+    Wait,
+    /// A question whose run is going on; the run waits for it.
+    Asking(String),
+}
+
+impl Gate {
+    pub(super) fn now(settle: Settle) -> Self {
+        Self::Now(Box::new(settle))
+    }
+}
+
+/// A call settled now.
+pub(super) enum Settle {
+    Go(Box<Go>),
+    /// Refused; the text is what the model is told.
+    Refuse {
+        text: String,
+        decision: Option<permission_decisions::Decision>,
+    },
+    /// One of the bot's own tools, which need no permission (its skills
+    /// and its memory).
+    Own(OwnCall),
+    /// Decided with its result: the answer to a question.
+    Done(Outcome),
+}
+
+/// The most of a bot's reason shown with an ask.
+const MAX_REASON: usize = 300;
+
+/// A call to ask you about, with what decided it.
+struct Asked<'a> {
+    key: &'a str,
+    call: &'a Call,
+    decided: &'a Decided,
+    asking: &'a [String],
+    rules: &'a RuleSet,
+}
+
+/// A call allowed to run.
+pub(super) struct Go {
+    pub(super) call: Call,
+    /// Its arguments as stored with its step: what actually runs.
+    pub(super) args: String,
+    pub(super) ready: Ready,
+    /// Whether you changed the command before allowing it.
+    pub(super) edited: bool,
+    pub(super) decision: permission_decisions::Decision,
+    /// Whether git hooks may run for it.
+    pub(super) hooks: Hooks,
+}
+
+/// A call checked where it would act and decided by the rules.
+pub(super) struct Decided {
+    pub(super) check: Check,
+    /// What it needs permission for, and the line or path.
+    pub(super) capability: Capability,
+    pub(super) target: String,
+    pub(super) rule: Option<String>,
+    pub(super) source: Option<RuleSource>,
+    pub(super) ready: Ready,
+}
+
+/// A call checked where it would act, as it runs if it may.
+#[derive(Debug, Clone)]
+pub(super) enum Ready {
+    File(FileCall),
+    /// A command, parsed and checked where it runs.
+    Command(Prepared),
+    /// A board call, checked against the run's board; it's checked there
+    /// again as it's written.
+    Board(BoardCall),
+}
+
+impl Agent {
+    /// What the gate decides for a call the model made: the bot's own
+    /// tools need no permission, a question is settled by itself, and the
+    /// rest are decided by the rules or your answer.
+    pub(super) async fn gated(&mut self, key: &str, call: &ToolCall) -> Result<Gate, StoreError> {
+        Ok(match Call::parse(&call.name, &call.arguments) {
+            // A run that answers a question only reads (spec §5.5).
+            Ok(parsed)
+                if self.run.mode == RunMode::Question
+                    && !tools::questions::answer_only(parsed.tool()) =>
+            {
+                Gate::now(Settle::Refuse {
+                    text: tools::questions::ANSWER_ONLY.into(),
+                    decision: None,
+                })
+            }
+            Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
+            Ok(Call::Ask(args)) => self.question(key, &args).await?,
+            Ok(parsed) => self.gate(key, call, parsed).await?,
+            Err(why) => Gate::now(Settle::Refuse {
+                text: why,
+                decision: None,
+            }),
+        })
+    }
+
+    /// Decide a checked call: by the rules in force, or by your answer to
+    /// this very call. An answer covers only the call it was asked for; a
+    /// `never` refuses without asking, even after an answer, and a denial
+    /// refuses even if the rules now allow the call.
+    async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
+        let (approval, call, args, edited) = self.answered(key, raw, call).await?;
+        let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let decided = match self.decide(&call, &rules).await? {
+            Ok(d) => d,
+            Err(text) => {
+                return Ok(Gate::now(Settle::Refuse {
+                    text: if edited {
+                        format!("You changed the command, and it can't run: {text}")
+                    } else {
+                        text
+                    },
+                    decision: None,
+                }));
+            }
+        };
+        // The decision is shown in the log: no secrets in its target.
+        let target = self.secrets().await.redact(&decided.target).into_owned();
+        let mut decision = permission_decisions::Decision {
+            run_id: self.run.id.clone(),
+            call_key: key.to_string(),
+            capability: decided.capability,
+            target,
+            // The rules' verdict; your answer, if any, replaces it below.
+            outcome: match decided.check {
+                Check::Allow => Verdict::Allow,
+                Check::Deny(_) => Verdict::Deny,
+                Check::Ask(_) => Verdict::Ask,
+            },
+            matched_rule: decided.rule.clone(),
+            source: decided.source.map(DecidedBy::Rule),
+            approval_id: approval.as_ref().map(|a| a.id),
+        };
+        let go = |decision: permission_decisions::Decision| {
+            Ok(Gate::now(Settle::Go(Box::new(Go {
+                call: call.clone(),
+                args: args.clone(),
+                ready: decided.ready.clone(),
+                edited,
+                decision,
+                hooks: rules.hooks(),
+            }))))
+        };
+        // A `never` refuses even after an answer, and your denial of this
+        // call stands even if the rules came to allow it while it waited.
+        match (&decided.check, approval.map(|a| a.status)) {
+            (Check::Deny(text), _) => Ok(Gate::now(Settle::Refuse {
+                text: text.clone(),
+                decision: Some(decision),
+            })),
+            (_, Some(ApprovalStatus::Rejected)) => {
+                decision.outcome = Verdict::Deny;
+                decision.source = Some(DecidedBy::You);
+                decision.matched_rule = None;
+                Ok(Gate::now(Settle::Refuse {
+                    text: "You denied this; nothing was run. Don't try it another way; \
+                           ask in the chat if you need it."
+                        .into(),
+                    decision: Some(decision),
+                }))
+            }
+            (Check::Allow, _) => go(decision),
+            (Check::Ask(asking), None) => {
+                let asked = Asked {
+                    key,
+                    call: &call,
+                    decided: &decided,
+                    asking,
+                    rules: &rules,
+                };
+                self.ask(asked, decision).await?;
+                Ok(Gate::Wait)
+            }
+            (Check::Ask(_), Some(ApprovalStatus::Pending)) => Ok(Gate::Wait),
+            (Check::Ask(_), Some(ApprovalStatus::Approved)) => {
+                decision.outcome = Verdict::Allow;
+                decision.source = Some(DecidedBy::You);
+                decision.matched_rule = None;
+                go(decision)
+            }
+            (Check::Ask(_), Some(ApprovalStatus::Expired | ApprovalStatus::Superseded)) => {
+                Ok(Gate::now(Settle::Refuse {
+                    text: "This ask was closed without an answer; nothing was run.".into(),
+                    decision: None,
+                }))
+            }
+        }
+    }
+
+    /// Your answer to this call, if you gave one, and the call as it then
+    /// runs: with your edited command in place of the bot's, checked like
+    /// any other.
+    async fn answered(
+        &self,
+        key: &str,
+        raw: &ToolCall,
+        call: Call,
+    ) -> Result<(Option<approvals::Approval>, Call, String, bool), StoreError> {
+        let k = key.to_string();
+        let approval = self
+            .host
+            .store
+            .read(move |c| approvals::by_call(c, &k))
+            .await?;
+        let approved = approval
+            .as_ref()
+            .filter(|a| a.status == ApprovalStatus::Approved);
+        let edit = approved
+            .and_then(|a| a.resolution.as_ref())
+            .and_then(|r| r.command.clone());
+        Ok(match (call, edit) {
+            (Call::Command(mut a), Some(edited)) => {
+                a.command = edited;
+                let args = edited_args(&raw.arguments, &a.command);
+                (approval, Call::Command(a), args, true)
+            }
+            (call, _) => (approval, call, raw.arguments.clone(), false),
+        })
+    }
+
+    /// Check a call where it would act (on disk: paths, redirects, the
+    /// stale-write check; on the board: its card and limits) and decide it
+    /// by the rules. The inner error refuses it outright, before any ask.
+    async fn decide(
+        &self,
+        call: &Call,
+        rules: &RuleSet,
+    ) -> Result<Result<Decided, String>, StoreError> {
+        let (memory, rules) = (self.memory.clone(), rules.clone());
+        let checked = match (call, self.workspace.clone()) {
+            (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            // Never decided by rules: `settle` runs them as the bot's own,
+            // and settles questions itself.
+            (Call::Own(_) | Call::Ask(_), _) => return Ok(Err(NOT_DECIDED.into())),
+            (_, None) => return Ok(Err(NO_PROJECT.into())),
+            (Call::Command(args), Some(ws)) => {
+                let args = args.clone();
+                let tainted = self.tainted().await?;
+                tokio::task::spawn_blocking(move || {
+                    decide_command(&args, &ws, &memory, &rules, tainted)
+                })
+                .await
+            }
+            (Call::File(file), Some(ws)) => {
+                let file = file.clone();
+                tokio::task::spawn_blocking(move || decide_file(&file, &ws, &memory, &rules)).await
+            }
+        };
+        Ok(checked.unwrap_or_else(|e| {
+            tracing::error!(run = self.run.number, error = %e, "a check panicked");
+            Err("The call can't be checked; Forge logged why.".into())
+        }))
+    }
+
+    /// Ask you about a call: store the ask, set the run waiting and say so
+    /// in its channel, in one transaction. The run's task then ends; your
+    /// answer starts it again.
+    async fn ask(
+        &self,
+        asked: Asked<'_>,
+        mut decision: permission_decisions::Decision,
+    ) -> Result<(), StoreError> {
+        let Asked {
+            key,
+            call,
+            decided,
+            asking,
+            rules,
+        } = asked;
+        let secrets = self.secrets().await;
+        let (target, keep) = self.asked(decided, asking, rules, &secrets);
+        let reason = match call {
+            Call::Command(a) => a.reason.as_deref(),
+            Call::Board(b) => b.reason(),
+            Call::File(_) | Call::Own(_) | Call::Ask(_) => None,
+        };
+        let mut ask = PermissionAsk {
+            tool: call.tool().name().to_string(),
+            target,
+            reason: reason.map(|r| shorten(r.trim(), MAX_REASON)),
+            keep,
+        };
+        let (run_id, bot, channel, key) = (
+            self.run.id.clone(),
+            self.run.bot.clone(),
+            self.run.channel.clone(),
+            key.to_string(),
+        );
+        let subject = format!("run:{}", self.run.number);
+        let notice_id = self.daemon.ids.new_uuid().to_string();
+        let approval = self
+            .host
+            .write(self.daemon.now_ms(), move |tx| {
+                // A run that has read untrusted content can't widen its
+                // permissions (spec §16.1): read here, where the ask is.
+                if runs::tainted(tx.conn(), &run_id)? {
+                    ask.keep = Keep::OnlyOnce(asks::TAINTED.into());
+                }
+                let stored = Ask::Permission(ask.clone());
+                let approval = approvals::ask(
+                    tx,
+                    approvals::NewApproval {
+                        ask: &stored,
+                        run_id: Some(&run_id),
+                        call_key: Some(&key),
+                        requested_by: &bot,
+                        channel: Some(&channel),
+                    },
+                )?;
+                decision.approval_id = Some(approval.id);
+                permission_decisions::record(tx, &subject, &decision)?;
+                runs::set_status(
+                    tx,
+                    &run_id,
+                    RunStatus::Waiting,
+                    Some(WaitReason::Permission),
+                    None,
+                )?;
+                // It quotes the bot's command and reason: bot trust.
+                let what = asks::asking(&bot, &ask);
+                let text = secrets
+                    .redact(&asks::asked(&what, approval.id, &ask))
+                    .into_owned();
+                let about = Notice::Asks {
+                    id: approval.id,
+                    what: secrets.redact(&what).into_owned(),
+                };
+                let run = Some(run_id.as_str());
+                post_approval_notice(tx, &notice_id, &channel, &text, run, "bot", &about)?;
+                Ok(approval)
+            })
+            .await?;
+        tracing::info!(
+            run = self.run.number,
+            approval = approval.id,
+            "run asks for permission"
+        );
+        Ok(())
+    }
+
+    /// What an ask is about, and what an `always` answer would keep.
+    fn asked(
+        &self,
+        decided: &Decided,
+        asking: &[String],
+        rules: &RuleSet,
+        secrets: &Redactor,
+    ) -> (AskTarget, Keep) {
+        match &decided.ready {
+            Ready::File(f) => (
+                AskTarget::File {
+                    op: f.op(),
+                    path: decided.target.clone(),
+                },
+                asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
+            ),
+            Ready::Command(p) => (
+                AskTarget::Command {
+                    line: p.line.to_string(),
+                    asking: asking.to_vec(),
+                    cwd: p.cwd.display().to_string(),
+                },
+                asks::keepable(
+                    Asking::Command {
+                        line: &p.line,
+                        asking,
+                    },
+                    rules,
+                    secrets,
+                ),
+            ),
+            Ready::Board(b) => (
+                board::ask_target(b, self.run.project.as_deref(), secrets),
+                asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
+            ),
+        }
+    }
+}
+
+/// Check and decide a command line. Blocking: file system work.
+fn decide_command(
+    args: &CommandArgs,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+    tainted: bool,
+) -> Result<Decided, String> {
+    let prepared = tools::command::prepare(args, ws)?;
+    let (check, decision) = tools::command::check(&prepared.line, rules);
+    // A run that has read untrusted content asks before it sends anything
+    // outside (spec §16.1).
+    let check = if tainted {
+        tools::command::tainted_check(check, &prepared.line)
+    } else {
+        check
+    };
+    // Like a file tool: a `never` first, then the stale-write check.
+    if !matches!(check, Check::Deny(_)) {
+        tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
+        // Before any ask; the runner checks them again.
+        runner::check_git_files(&prepared.line, ws, &prepared.cwd)
+            .map_err(|why| format!("{why}; nothing was run."))?;
+    }
+    // The rule that decided: the refusing one, else the first.
+    let deciding = decision
+        .segments
+        .iter()
+        .find(|s| s.verdict == Verdict::Deny)
+        .or_else(|| decision.segments.first());
+    Ok(Decided {
+        check,
+        capability: Capability::Command,
+        target: prepared.line.to_string(),
+        rule: deciding.and_then(|s| s.rule.clone()),
+        source: deciding.and_then(|s| s.source),
+        ready: Ready::Command(prepared),
+    })
+}
+
+/// Check and decide a file call. Blocking: file system work.
+fn decide_file(
+    file: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+) -> Result<Decided, String> {
+    let op = file.op();
+    let decision = rules.decide(Action::File(op));
+    let check = match decision.verdict {
+        Verdict::Deny => Check::Deny(format!(
+            "This bot may never {op} files (set in {}).",
+            decision.source.map_or("its rules", RuleSource::place)
+        )),
+        verdict => {
+            tools::check_file_call(file, ws, memory)?;
+            if verdict == Verdict::Allow {
+                Check::Allow
+            } else {
+                Check::Ask(vec![format!("{op} {}", file.path())])
+            }
+        }
+    };
+    Ok(Decided {
+        check,
+        capability: Capability::Files(op),
+        target: file.path().to_string(),
+        rule: None,
+        source: decision.source,
+        ready: Ready::File(file.clone()),
+    })
+}
+
+/// The call's arguments with your edited command in place, as stored with
+/// its step.
+fn edited_args(original: &str, command: &str) -> String {
+    let mut args: serde_json::Value =
+        serde_json::from_str(original).unwrap_or_else(|_| serde_json::json!({}));
+    args["command"] = serde_json::Value::String(command.to_string());
+    args["edited_by_you"] = serde_json::Value::Bool(true);
+    args.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_is_stored_as_what_ran() {
+        let args = edited_args(
+            r#"{"command":"cargo test","reason":"r"}"#,
+            "cargo test -p a",
+        );
+        let v: serde_json::Value = serde_json::from_str(&args).unwrap();
+        assert_eq!(v["command"], "cargo test -p a");
+        assert_eq!(v["reason"], "r");
+        assert_eq!(v["edited_by_you"], true);
+    }
+}
