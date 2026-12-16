@@ -12,6 +12,7 @@
 
 use crate::Slug;
 use crate::chat::Trust;
+use crate::text::{Lines, unseen};
 
 str_enum!(
     /// A board's columns, left to right.
@@ -134,6 +135,9 @@ pub enum Unfit {
     Labels,
     #[error("the comment is empty")]
     EmptyComment,
+    /// What holds it (`the title`), and the character.
+    #[error("{0} holds a character you wouldn't see (U+{code:04X})", code = u32::from(*.1))]
+    Unseen(&'static str, char),
 }
 
 /// A title as kept: trimmed, one line, not empty, at most [`MAX_TITLE`]
@@ -146,19 +150,25 @@ pub fn title(text: &str) -> Result<String, Unfit> {
     if title.chars().count() > MAX_TITLE || title.contains('\n') {
         return Err(Unfit::Title);
     }
+    if let Some(c) = unseen(title, Lines::One) {
+        return Err(Unfit::Unseen("the title", c));
+    }
     Ok(title.to_string())
 }
 
 /// Whether a text (`what` it is: `the description`) fits in
-/// [`MAX_TEXT`] characters.
+/// [`MAX_TEXT`] characters, every one you'd see but tabs and line ends.
 pub fn check_text(what: &'static str, text: &str) -> Result<(), Unfit> {
     if text.chars().count() > MAX_TEXT {
         return Err(Unfit::TooLong(what));
     }
+    if let Some(c) = unseen(text, Lines::Many) {
+        return Err(Unfit::Unseen(what, c));
+    }
     Ok(())
 }
 
-/// Labels as kept: each trimmed, a few words without control characters,
+/// Labels as kept: each trimmed, a few words you'd see every character of,
 /// each once, at most [`MAX_LABELS`].
 pub fn labels(labels: Vec<String>) -> Result<Vec<String>, Unfit> {
     let mut kept: Vec<String> = Vec::with_capacity(labels.len());
@@ -166,7 +176,7 @@ pub fn labels(labels: Vec<String>) -> Result<Vec<String>, Unfit> {
         let label = label.trim().to_string();
         let fits = !label.is_empty()
             && label.chars().count() <= MAX_LABEL
-            && !label.chars().any(char::is_control);
+            && unseen(&label, Lines::One).is_none();
         if !fits {
             return Err(Unfit::Label);
         }
@@ -330,6 +340,24 @@ mod tests {
             Ok(MAX_TITLE * 2)
         );
         assert_eq!(title(&"t".repeat(MAX_TITLE + 1)), Err(Unfit::Title));
+        // What you approve is what the bot wrote: nothing hidden or
+        // reordered, in a title, a description or a comment.
+        for c in ['\u{202E}', '\u{200B}', '\u{E0041}', '\r', '\u{2028}', '\t'] {
+            let text = format!("Export{c} CSV");
+            assert_eq!(title(&text), Err(Unfit::Unseen("the title", c)), "{c:?}");
+        }
+        for c in ['\u{202E}', '\u{E0041}', '\u{1b}', '\r'] {
+            let text = format!("line one\nline{c} two\twith a tab");
+            assert_eq!(
+                check_text("the description", &text),
+                Err(Unfit::Unseen("the description", c))
+            );
+            assert_eq!(comment(&text), Err(Unfit::Unseen("the comment", c)));
+        }
+        assert_eq!(
+            Unfit::Unseen("the title", '\u{202E}').to_string(),
+            "the title holds a character you wouldn't see (U+202E)"
+        );
         assert_eq!(check_text("the description", &"x".repeat(MAX_TEXT)), Ok(()));
         assert_eq!(
             check_text("the description", &"x".repeat(MAX_TEXT + 1)),
@@ -339,7 +367,14 @@ mod tests {
             labels(vec![" api ".into(), "api".into(), "ui".into()]),
             Ok(vec!["api".into(), "ui".into()])
         );
-        for bad in ["", "  ", "a\u{7}b", &"l".repeat(MAX_LABEL + 1)] {
+        for bad in [
+            "",
+            "  ",
+            "a\u{7}b",
+            "a\u{200B}b",
+            "a\tb",
+            &"l".repeat(MAX_LABEL + 1),
+        ] {
             assert_eq!(labels(vec![bad.into()]), Err(Unfit::Label), "{bad:?}");
         }
         let many = (0..=MAX_LABELS).map(|n| n.to_string()).collect();

@@ -336,6 +336,14 @@ fn unwritable() -> Vec<(FakeTurn, &'static str)> {
             "Nothing was written: the description is too long.",
         ),
         (
+            create("Export\u{202E}VSC"),
+            "Nothing was written: the title holds a character you wouldn't see (U+202E).",
+        ),
+        (
+            comment(1, "fine\u{E0041}"),
+            "Nothing was written: the comment holds a character you wouldn't see (U+E0041).",
+        ),
+        (
             card(
                 json!({ "title": "x", "labels": (0..21).map(|n| n.to_string()).collect::<Vec<_>>() }),
             ),

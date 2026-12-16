@@ -27,7 +27,7 @@ pub use schema::{
     FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
     PermissionsSection, PolicyToml, Sandbox, SetupSection,
 };
-pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, hides, read_skill};
+pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
 use crate::board::BoardAction;
 use crate::chat::bot_of_chat;

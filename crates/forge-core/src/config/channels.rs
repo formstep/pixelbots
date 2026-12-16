@@ -12,6 +12,7 @@ use super::load::read_channels;
 use super::schema::ChannelToml;
 use super::{Bot, Issue};
 use crate::ids::Slug;
+use crate::text::{Lines, unseen};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -54,11 +55,7 @@ pub fn instructions(text: &str) -> Result<&str, &'static str> {
     }
     // One paragraph: no line breaks, tabs, escape sequences, or characters
     // that hide or reorder text.
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-    };
-    if text.chars().any(hidden) {
+    if unseen(text, Lines::One).is_some() {
         return Err(
             "must be one paragraph of plain text, without line breaks or control characters",
         );
@@ -393,6 +390,8 @@ mod tests {
             "\"\n[[channel]]\nname = \"sneaky\"",
             "back\u{202E}wards",
             "zero\u{200B}width",
+            "tag\u{E0041}letters",
+            "soft\u{00AD}hyphen",
             "nul\0",
         ] {
             assert!(

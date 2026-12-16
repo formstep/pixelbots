@@ -16,8 +16,9 @@ use super::{Outcome, Write};
 use crate::host::post_approval_notice;
 use crate::inside::{self, ReadError};
 use forge_core::approval::{Ask, Notice, SkillChangeAsk};
-use forge_core::config::{MAX_SKILL, Skill, hides, read_skill};
+use forge_core::config::{MAX_SKILL, Skill, read_skill};
 use forge_core::redact::Redactor;
+use forge_core::text::{Lines, unseen};
 use forge_store::approvals::{self, NewApproval};
 use forge_store::proposals::{self, NewProposal};
 use forge_store::{StoreError, Tx, runs};
@@ -151,7 +152,7 @@ pub fn propose(
     if reason.is_empty() {
         return Outcome::refused("Nothing was proposed: say why, in `reason`.");
     }
-    if reason.chars().any(|c| c.is_control() || hides(c)) {
+    if unseen(reason, Lines::One).is_some() {
         return Outcome::refused(
             "Nothing was proposed: say why in plain words, on one line, with nothing hidden.",
         );
@@ -196,9 +197,7 @@ pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> R
     }
     // A line end is `\n` or `\r\n`: a `\r` alone sends the cursor back
     // over what the line said.
-    let unseen = |c: char| c.is_control() && !matches!(c, '\n' | '\t' | '\r') || hides(c);
-    let lone_cr = text.replace("\r\n", "\n").contains('\r').then_some('\r');
-    if let Some(c) = text.chars().find(|c| unseen(*c)).or(lone_cr) {
+    if let Some(c) = unseen(&text.replace("\r\n", "\n"), Lines::Many) {
         return Err(format!(
             "the text holds a character a diff wouldn't show (U+{:04X})",
             u32::from(c)

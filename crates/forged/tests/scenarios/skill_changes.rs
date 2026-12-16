@@ -256,6 +256,8 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
         (&format!("{MINE}token {VALUE}\n"), "secret"),
         (&MINE.replace("Reset", "Re\u{202E}set"), "U+202E"),
         (&MINE.replace("Reset", "Re\u{1b}[2Jset"), "U+001B"),
+        // A line ends in `\n` or `\r\n`; a `\r` alone sends the cursor back.
+        (&MINE.replace("Reset", "Re\rset"), "U+000D"),
         (&"x".repeat(65 * 1024), "larger than 64 KB"),
     ] {
         let e = edit(&client, id, bad).await.unwrap_err();

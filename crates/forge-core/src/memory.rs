@@ -5,7 +5,7 @@
 //! factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
 //! are offered for pruning.
 
-use crate::config::hides;
+use crate::text::{Lines, unseen};
 
 /// The most memories a bot keeps.
 pub const MAX_PER_BOT: usize = 500;
@@ -33,8 +33,7 @@ pub fn checked(body: &str, tags: &[String]) -> Result<(String, Vec<String>), Str
             "a memory is at most {MAX_BODY} characters; keep the gist"
         ));
     }
-    let unseen = |c: char| c.is_control() && !matches!(c, '\n' | '\t') || hides(c);
-    if let Some(c) = body.chars().find(|c| unseen(*c)) {
+    if let Some(c) = unseen(body, Lines::Many) {
         return Err(format!(
             "the memory holds a character you wouldn't see (U+{:04X})",
             u32::from(c)

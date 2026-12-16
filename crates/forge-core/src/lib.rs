@@ -50,6 +50,7 @@ pub mod memory;
 pub mod permissions;
 pub mod redact;
 pub mod run;
+pub mod text;
 pub mod trust;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

@@ -8,6 +8,7 @@
 //! left as they are.
 
 use crate::ids::Slug;
+use crate::text::hides;
 
 /// The largest `SKILL.md` Forge reads, in bytes.
 pub const MAX_SKILL: u64 = 64 * 1024;
@@ -122,32 +123,6 @@ fn unquoted(value: &str) -> String {
     }
     // A comment after a plain scalar isn't part of it.
     value.split(" #").next().unwrap_or(value).trim().to_string()
-}
-
-/// Whether `c` is drawn as nothing or reorders the text around it.
-///
-/// Zero-width characters, invisible operators, fillers, tags, direction
-/// marks and overrides could hide what a text says from the person reading
-/// it, and still be read by a model.
-pub fn hides(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-            | '\u{E0100}'..='\u{E01EF}'
-    )
 }
 
 /// `text` as one line of at most `max` characters: whitespace runs become
