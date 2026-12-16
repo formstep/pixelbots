@@ -11,6 +11,7 @@ use rmcp::model::JsonObject;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::Instant;
 
 /// The longest wait before a server that keeps stopping is started again.
@@ -194,17 +195,20 @@ impl Supervisor {
         Arc::clone(self.slots().open.entry(instance.clone()).or_default())
     }
 
-    /// `instance`'s slot, unless its server was stopped since `fence`.
-    fn fenced(
+    /// `instance`'s slot, held, unless its server was stopped since
+    /// `fence`. Checked once it's held: whoever waited for it may have
+    /// waited for the stop.
+    async fn fenced(
         &self,
         instance: &Instance,
         fence: Fence,
-    ) -> Result<Arc<tokio::sync::Mutex<Slot>>, McpError> {
-        let mut slots = self.slots();
-        if slots.fence(instance) != fence {
-            return Err(McpError::Stopped);
+    ) -> Result<OwnedMutexGuard<Slot>, McpError> {
+        let slot = self.slot(instance).lock_owned().await;
+        if self.fence(instance) == fence {
+            Ok(slot)
+        } else {
+            Err(McpError::Stopped)
         }
-        Ok(Arc::clone(slots.open.entry(instance.clone()).or_default()))
     }
 
     /// The instance's tools: the ones listed last, unless the server said
@@ -216,8 +220,7 @@ impl Supervisor {
         transport: &Transport,
         fence: Fence,
     ) -> Result<Vec<Tool>, McpError> {
-        let slot = self.fenced(instance, fence)?;
-        let mut slot = slot.lock().await;
+        let mut slot = self.fenced(instance, fence).await?;
         let connection = slot.ready(transport, self.limits).await?;
         if let Some(tools) = &slot.tools
             && !connection.tools_changed()
@@ -249,10 +252,12 @@ impl Supervisor {
         arguments: JsonObject,
         limit: Duration,
     ) -> Result<Called, McpError> {
-        let slot = self.fenced(instance, fence)?;
-        let connection = slot.lock().await.ready(transport, self.limits).await?;
+        let mut slot = self.fenced(instance, fence).await?;
+        let connection = slot.ready(transport, self.limits).await?;
+        let unheld = Arc::clone(OwnedMutexGuard::mutex(&slot));
+        drop(slot);
         let called = connection.call(tool, arguments, limit).await;
-        let mut slot = slot.lock().await;
+        let mut slot = unheld.lock().await;
         match &called {
             Ok(_) => slot.worked(),
             // Past its time the server may still be fine.

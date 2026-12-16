@@ -17,7 +17,7 @@ use forge_core::ids::Slug;
 use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Tool, Transport};
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
-use kept::{Found, Given, OAuthKept};
+use kept::{Found, Given, Keeping, OAuthKept};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -110,7 +110,7 @@ pub async fn transport(
                     store: daemon.cfg.secrets.clone(),
                     account: kept::account(&host.id, server),
                     server: server.clone(),
-                    signing_in: false,
+                    keeping: Keeping::Refresh,
                 })),
                 _ => return Err(not_connected()),
             },
@@ -276,7 +276,7 @@ async fn sign_in(
         store: daemon.cfg.secrets.clone(),
         account: account.clone(),
         server: server.clone(),
-        signing_in: true,
+        keeping: Keeping::SignIn,
     };
     let sign_in = SignIn::start(url, Arc::new(kept))
         .await

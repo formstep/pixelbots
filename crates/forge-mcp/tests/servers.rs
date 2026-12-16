@@ -32,7 +32,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 10] = [
+    let tests: [(&str, Test); 11] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -61,6 +61,10 @@ fn main() {
         (
             "a_server_stopped_after_its_transport_was_read_isnt_started_with_it",
             || Box::pin(fenced()),
+        ),
+        (
+            "what_waited_while_its_server_was_stopped_starts_nothing",
+            || Box::pin(fenced_while_waiting()),
         ),
         (
             "a_call_past_its_time_is_given_up_and_the_server_goes_on",
@@ -517,4 +521,37 @@ async fn fenced() {
         .await
         .expect("read again");
     supervisor.stop_all().await;
+}
+
+/// A call that waits for another to be done with the server checks again
+/// whether it was stopped meanwhile: here the first holds it for its whole
+/// time to start, and the stop comes while the second waits.
+async fn fenced_while_waiting() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits {
+        start: Duration::from_millis(300),
+        ..Limits::default()
+    });
+    let github = shared("github");
+    let started = tools.dir.path().join("started");
+    let mut silent = tools.launch();
+    silent.command = vec!["/bin/sleep".into(), "30".into()];
+    let mut stale = tools.launch();
+    stale.command = vec!["/usr/bin/touch".into(), started.display().to_string()];
+    let (silent, stale) = (Transport::Stdio(silent), Transport::Stdio(stale));
+    let fence = supervisor.fence(&github);
+    // Polled in this order: one holds the server, one waits, then the stop.
+    let (first, waited, waited_to_call, ()) = tokio::join!(
+        biased;
+        supervisor.tools(&github, &silent, fence),
+        supervisor.tools(&github, &stale, fence),
+        supervisor.call(&github, &stale, fence, "pid", Map::new(), LIMIT),
+        supervisor.stop_server(&github.factory, &github.server),
+    );
+    first.expect_err("it never answered");
+    let waited = waited.expect_err("stopped meanwhile");
+    assert!(matches!(waited, McpError::Stopped), "{waited}");
+    let waited = waited_to_call.expect_err("stopped meanwhile");
+    assert!(matches!(waited, McpError::Stopped), "{waited}");
+    assert!(!started.exists(), "started with what was taken back");
 }

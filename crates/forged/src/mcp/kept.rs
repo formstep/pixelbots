@@ -120,6 +120,17 @@ fn remember(store: &Store, given: &Given) {
     }
 }
 
+/// What an OAuth sign-in is kept for, which decides what saving it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeping {
+    /// You're signing in: what comes is kept.
+    SignIn,
+    /// It's used, and refreshed as it runs out: what comes only replaces
+    /// what's kept, so a refresh that runs into `/disconnect` keeps
+    /// nothing.
+    Refresh,
+}
+
 /// A server's OAuth sign-in, as forge-mcp keeps and refreshes it: bound to
 /// the server's address like the rest.
 #[derive(Debug)]
@@ -127,9 +138,7 @@ pub struct OAuthKept {
     pub store: Store,
     pub account: String,
     pub server: McpServer,
-    /// A sign-in keeps what it's given; a refresh only replaces what's
-    /// kept, so one that runs into `/disconnect` keeps nothing.
-    pub signing_in: bool,
+    pub keeping: Keeping,
 }
 
 impl forge_mcp::Credentials for OAuthKept {
@@ -146,11 +155,13 @@ impl forge_mcp::Credentials for OAuthKept {
 
     fn save(&self, value: &str) -> Result<(), String> {
         let given = Given::OAuth(value.to_string());
-        if self.signing_in {
-            return write(&self.store, &self.account, &self.server, given)
-                .map_err(|e| e.to_string());
-        }
-        match replace(&self.store, &self.account, &self.server, given) {
+        let kept = match self.keeping {
+            Keeping::SignIn => {
+                write(&self.store, &self.account, &self.server, given).map(|()| true)
+            }
+            Keeping::Refresh => replace(&self.store, &self.account, &self.server, given),
+        };
+        match kept {
             Ok(true) => Ok(()),
             Ok(false) => Err("it was disconnected".into()),
             Err(e) => Err(e.to_string()),
@@ -214,7 +225,7 @@ mod tests {
             store: store.clone(),
             account: account("acme", &here),
             server: here,
-            signing_in: true,
+            keeping: Keeping::SignIn,
         };
         let sign_in = r#"{"client_id":"c","token_response":{"access_token":"at_kept_1","token_type":"bearer","refresh_token":"rt_kept_1"}}"#;
         kept.save(sign_in).expect("saved");
@@ -241,21 +252,14 @@ mod tests {
         let home = tempfile::tempdir().expect("a home");
         let store = Store::files(home.path());
         let here = server("https://docs.example/mcp");
-        let signing_in = OAuthKept {
+        let account = account("acme", &here);
+        let kept = |keeping| OAuthKept {
             store: store.clone(),
-            account: account("acme", &here),
-            server: here,
-            signing_in: true,
+            account: account.clone(),
+            server: here.clone(),
+            keeping,
         };
-        let refreshing = OAuthKept {
-            signing_in: false,
-            ..OAuthKept {
-                store: store.clone(),
-                account: signing_in.account.clone(),
-                server: signing_in.server.clone(),
-                signing_in: true,
-            }
-        };
+        let (signing_in, refreshing) = (kept(Keeping::SignIn), kept(Keeping::Refresh));
         let token = |n: u8| {
             format!(
                 r#"{{"client_id":"c","token_response":{{"access_token":"at_refresh_{n}","token_type":"bearer"}}}}"#
@@ -267,11 +271,8 @@ mod tests {
         signing_in.save(&token(2)).expect("signed in");
         refreshing.save(&token(3)).expect("refreshed");
         assert_eq!(refreshing.load().expect("loaded"), Some(token(3)));
-        store.delete(&signing_in.account).expect("disconnected");
+        store.delete(&account).expect("disconnected");
         refreshing.save(&token(4)).expect_err("disconnected");
-        assert_eq!(
-            read(&store, &signing_in.account, &signing_in.server).expect("read"),
-            Found::Nothing
-        );
+        assert_eq!(read(&store, &account, &here).expect("read"), Found::Nothing);
     }
 }
