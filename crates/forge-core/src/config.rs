@@ -21,7 +21,7 @@ pub use channels::{
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
-pub use load::mcp::{Instances, McpServer, Reach, ServerToml, ServersToml};
+pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{

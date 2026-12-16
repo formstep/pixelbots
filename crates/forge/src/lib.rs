@@ -8,5 +8,6 @@ pub mod cards;
 pub mod client;
 pub mod glyphs;
 pub mod text;
+pub mod web;
 
 pub use client::{Client, ClientError};

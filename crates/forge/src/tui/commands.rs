@@ -263,6 +263,18 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Some(app.open_secrets()),
     },
     Command {
+        name: "connect",
+        also: &[],
+        args: Args::Needs("server"),
+        about: "connect an MCP server on this Mac: sign in, or give its token or keys",
+        group: Group::Forge,
+        offers: None,
+        run: |app, args| match args {
+            [server] => Some(app.connect_server(server)),
+            _ => None,
+        },
+    },
+    Command {
         name: "mouse",
         also: &[],
         args: Args::None,
@@ -416,6 +428,7 @@ mod tests {
                 "new-channel" => &["ops", "ops"],
                 "instructions" => &["Incidents."],
                 "add-bot" | "remove-bot" => &["qa"],
+                "connect" => &["github"],
                 "git" => &["restore", "4"],
                 _ => &[],
             };

@@ -73,6 +73,9 @@ pub enum Effect {
     CaptureMouse,
     /// Give the mouse back to the terminal (`/mouse`).
     ReleaseMouse,
+    /// Open a web page in your browser: a server's sign-in page
+    /// (`/connect`).
+    OpenPage(String),
     Quit,
 }
 
@@ -151,7 +154,8 @@ pub enum Request {
     LoadLog(String),
     /// A bot's memories, for its Memory tab.
     Memory(MemoryCall),
-    /// The Secrets page's list, or a value set or deleted.
+    /// The Secrets page's list, a value set or deleted, or a server
+    /// connected.
     Secrets(SecretCall),
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),

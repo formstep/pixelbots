@@ -16,21 +16,25 @@
 //! - `notify`: says its tools changed (over stdio).
 //!
 //! The file may also hold `"fail_start": "<line>"`, so the server writes the
-//! line to stderr and exits before it answers, and `"token": "<token>"`, so
-//! over HTTP it answers only requests that bear it.
+//! line to stderr and exits before it answers. Over HTTP, it may hold
+//! `"token": "<token>"`, so the server answers only requests that bear it,
+//! or `"oauth": { "expires_in": <seconds> }`, so it signs clients in itself
+//! (see [`http`]).
+
+mod http;
+
+pub use http::serve_http;
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 /// A 1x1 PNG.
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 /// The fake's state: its tools file and its calls so far.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Fake {
     config: PathBuf,
     calls: AtomicU64,
@@ -107,69 +111,6 @@ pub async fn serve(
         }
     }
     Ok(())
-}
-
-/// Serve the protocol over Streamable HTTP on `listener`, answering each
-/// request with JSON, until the task is dropped.
-pub async fn serve_http(listener: TcpListener, config: PathBuf) {
-    let fake = Arc::new(Fake {
-        config,
-        calls: AtomicU64::new(0),
-    });
-    while let Ok((stream, _)) = listener.accept().await {
-        let fake = Arc::clone(&fake);
-        tokio::spawn(async move {
-            let _ = answer_http(stream, &fake).await;
-        });
-    }
-}
-
-async fn answer_http(mut stream: tokio::net::TcpStream, fake: &Fake) -> std::io::Result<()> {
-    let mut reader = BufReader::new(&mut stream);
-    let mut head = Vec::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).await? == 0 {
-            return Ok(());
-        }
-        if line == "\r\n" {
-            break;
-        }
-        head.push(line.trim_end().to_string());
-    }
-    let header = |name: &str| {
-        head.iter().find_map(|h| {
-            let (key, value) = h.split_once(':')?;
-            key.eq_ignore_ascii_case(name)
-                .then(|| value.trim().to_string())
-        })
-    };
-    let length: usize = header("content-length")
-        .and_then(|l| l.parse().ok())
-        .unwrap_or(0);
-    let mut body = vec![0u8; length];
-    reader.read_exact(&mut body).await?;
-    let method = head.first().and_then(|l| l.split(' ').next()).unwrap_or("");
-    let wanted = fake.config()["token"]
-        .as_str()
-        .map(|t| format!("Bearer {t}"));
-    let (status, reply) = if wanted.is_some() && header("authorization") != wanted {
-        ("401 Unauthorized", String::new())
-    } else if method != "POST" {
-        ("405 Method Not Allowed", String::new())
-    } else {
-        let message: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-        match fake.handle(&message).await.into_iter().next() {
-            Some(answer) => ("200 OK", answer.to_string()),
-            None => ("202 Accepted", String::new()),
-        }
-    };
-    let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{reply}",
-        reply.len()
-    );
-    stream.write_all(response.as_bytes()).await
 }
 
 fn text(text: impl Into<String>) -> Value {

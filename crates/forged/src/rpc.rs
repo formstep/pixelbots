@@ -144,6 +144,9 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MCP_SERVERS => ok(mcp::servers(daemon, params(p)?).await?),
         method::MCP_TOOLS => ok(mcp::tools(daemon, params(p)?).await?),
         method::MCP_TEST => ok(mcp::test(daemon, params(p)?).await?),
+        method::MCP_CONNECT => ok(mcp::connect(daemon, params(p)?).await?),
+        method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
+        method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,

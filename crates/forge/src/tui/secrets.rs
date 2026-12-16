@@ -1,15 +1,19 @@
 //! The Secrets page (spec §16.2, `/secrets`): every secret the factory's
 //! bots are granted, by name, with the bots and commands that are given it,
-//! whether it's set on this Mac and when a command was last given it.
+//! whether it's set on this Mac and when a command was last given it; then
+//! the MCP servers that `/connect` gives something (spec §11, ADR 9), and
+//! whether each is connected here.
 //!
 //! `s` sets or replaces the selected secret's value, typed on one line that
-//! shows a dot for each character; `⏎` keeps it and `esc` drops it. `d`
-//! then `y` deletes this Mac's value. A value is never shown, and the page
-//! never holds one after it's sent: it goes to forged and nowhere else (not
-//! to your editor, which would write it to a file).
+//! shows a dot for each character; `⏎` keeps it and `esc` drops it. On a
+//! server, `s` connects it: you sign in, in your browser, or type its token
+//! or each of its keys the same way. `d` then `y` deletes this Mac's value,
+//! or disconnects the server. A value is never shown, and the page never
+//! holds one after it's sent: it goes to forged and nowhere else (not to
+//! your editor, which would write it to a file).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use forge_proto::SecretInfo;
+use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A secret's value while you type it: never printed, even by `{:?}`.
@@ -43,37 +47,84 @@ impl std::fmt::Debug for Hidden {
 pub struct SecretsPage {
     /// What forged listed, once it has.
     pub list: Option<Vec<SecretInfo>>,
-    /// The secret selected, by name.
+    /// The servers `/connect` gives something.
+    pub servers: Vec<McpServerInfo>,
+    /// The line selected: a secret's name or a server's id (a secret's
+    /// name is in capitals, a server's id isn't, so they never meet).
     pub selected: Option<String>,
-    /// A value being typed for a secret.
+    /// A value being typed for a secret or a server.
     pub entering: Option<Entry>,
-    /// The secret `d` asked to delete: `y` deletes it, any other key keeps
-    /// it.
-    pub deleting: Option<String>,
+    /// What `d` asked: deleting a secret's value or disconnecting a
+    /// server, sent on `y`; any other key keeps it.
+    pub deleting: Option<SecretCall>,
+    /// The server `/connect` named, to connect once the page is listed.
+    pub connecting: Option<String>,
 }
 
-/// A value being typed for the secret `name`.
+/// A line of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item<'a> {
+    Secret(&'a SecretInfo),
+    Server(&'a McpServerInfo),
+}
+
+impl<'a> Item<'a> {
+    fn key(self) -> &'a str {
+        match self {
+            Self::Secret(s) => &s.name,
+            Self::Server(s) => &s.id,
+        }
+    }
+}
+
+/// A value being typed: for the secret `name`, or, with `server`, the
+/// server's token or one of its keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub value: Hidden,
+    pub server: Option<Connecting>,
+}
+
+/// A server being connected: the values typed so far, and the names still
+/// to type after this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connecting {
+    pub id: String,
+    pub given: Vec<(String, Hidden)>,
+    pub after: Vec<String>,
 }
 
 /// What forged said for the Secrets page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecretsMsg {
-    /// The factory's secrets.
-    Listed(Vec<SecretInfo>),
-    /// A value kept or removed, as this note says.
+    /// The factory's secrets, and the servers `/connect` gives something.
+    Listed(Vec<SecretInfo>, Vec<McpServerInfo>),
+    /// A value kept or removed, or a server connected, as this note says.
     Changed(String),
+    /// A sign-in started: its page, to open in your browser.
+    SignIn { server: String, page: String },
 }
 
 /// A call to forged for the Secrets page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecretCall {
     Load,
-    Set { name: String, value: Hidden },
+    Set {
+        name: String,
+        value: Hidden,
+    },
     Delete(String),
+    /// Keep a server's token or keys on this Mac.
+    Connect {
+        server: String,
+        values: Vec<(String, Hidden)>,
+    },
+    /// Start signing in to a server.
+    SignIn(String),
+    /// Wait for that sign-in to finish.
+    SignedIn(String),
+    Disconnect(String),
 }
 
 impl SecretsPage {
@@ -81,14 +132,30 @@ impl SecretsPage {
         self.list.as_deref().unwrap_or_default()
     }
 
-    /// The selected secret: the one picked if it's still listed, else the
+    /// Every line: the secrets, then the servers.
+    pub fn items(&self) -> Vec<Item<'_>> {
+        let secrets = self.secrets().iter().map(Item::Secret);
+        secrets
+            .chain(self.servers.iter().map(Item::Server))
+            .collect()
+    }
+
+    /// The selected line: the one picked if it's still listed, else the
     /// first.
-    pub fn current(&self) -> Option<&SecretInfo> {
-        let all = self.secrets();
+    pub fn picked(&self) -> Option<Item<'_>> {
+        let all = self.items();
         self.selected
             .as_ref()
-            .and_then(|name| all.iter().find(|s| &s.name == name))
-            .or_else(|| all.first())
+            .and_then(|key| all.iter().copied().find(|i| i.key() == key))
+            .or_else(|| all.first().copied())
+    }
+
+    /// The selected secret, if a secret is selected.
+    pub fn current(&self) -> Option<&SecretInfo> {
+        match self.picked()? {
+            Item::Secret(s) => Some(s),
+            Item::Server(_) => None,
+        }
     }
 
     /// Whether a value is being typed or a delete waits for `y`.
@@ -105,15 +172,15 @@ impl SecretsPage {
     }
 
     fn pick(&mut self, by: isize) {
-        let all = self.secrets();
+        let all = self.items();
         let at = self
-            .current()
-            .and_then(|c| all.iter().position(|s| s.name == c.name))
+            .picked()
+            .and_then(|c| all.iter().position(|i| i.key() == c.key()))
             .unwrap_or(0);
         let to = at
             .saturating_add_signed(by)
             .min(all.len().saturating_sub(1));
-        self.selected = all.get(to).map(|s| s.name.clone());
+        self.selected = all.get(to).map(|i| i.key().to_string());
     }
 }
 
@@ -131,19 +198,69 @@ impl App {
         effects
     }
 
+    /// `/connect <server>`: open the Secrets page, and connect the server
+    /// once it's listed.
+    pub(crate) fn connect_server(&mut self, server: &str) -> Vec<Effect> {
+        let effects = self.open_secrets();
+        self.secrets.connecting = Some(server.to_string());
+        effects
+    }
+
     /// What forged said: the list, or a value kept or removed, which the
     /// list shows once it's loaded again.
     pub(crate) fn secrets_msg(&mut self, msg: SecretsMsg) -> Vec<Effect> {
         match msg {
-            SecretsMsg::Listed(list) => {
+            SecretsMsg::Listed(list, servers) => {
                 self.secrets.list = Some(list);
-                Vec::new()
+                self.secrets.servers = servers;
+                let Some(id) = self.secrets.connecting.take() else {
+                    return Vec::new();
+                };
+                let Some(server) = self.secrets.servers.iter().find(|s| s.id == id).cloned() else {
+                    self.note(&format!(
+                        "no server `{id}` in mcp/servers.toml needs connecting"
+                    ));
+                    return Vec::new();
+                };
+                self.secrets.selected = Some(id);
+                self.connect(&server)
             }
             SecretsMsg::Changed(note) => {
                 self.note(&note);
                 vec![load()]
             }
+            SecretsMsg::SignIn { server, page } => {
+                self.note(&format!("Sign in to {server} in your browser: {page}"));
+                vec![
+                    Effect::OpenPage(page),
+                    Effect::Request(Request::Secrets(SecretCall::SignedIn(server))),
+                ]
+            }
         }
+    }
+
+    /// Connect `server`: start its sign-in, or type its token or first key.
+    fn connect(&mut self, server: &McpServerInfo) -> Vec<Effect> {
+        let names = match &server.connect {
+            McpConnect::Nothing => return Vec::new(),
+            McpConnect::SignIn => {
+                let call = SecretCall::SignIn(server.id.clone());
+                return vec![Effect::Request(Request::Secrets(call))];
+            }
+            McpConnect::Token => vec!["token".to_string()],
+            McpConnect::Values(names) => names.clone(),
+        };
+        let mut names = names.into_iter();
+        self.secrets.entering = names.next().map(|name| Entry {
+            name,
+            value: Hidden::default(),
+            server: Some(Connecting {
+                id: server.id.clone(),
+                given: Vec::new(),
+                after: names.collect(),
+            }),
+        });
+        Vec::new()
     }
 
     /// A key on the Secrets page.
@@ -151,25 +268,38 @@ impl App {
         if let Some(entry) = self.secrets.entering.take() {
             return self.entry_key(entry, key);
         }
-        if let Some(name) = self.secrets.deleting.take() {
+        if let Some(call) = self.secrets.deleting.take() {
             if key.code == KeyCode::Char('y') {
-                return vec![Effect::Request(Request::Secrets(SecretCall::Delete(name)))];
+                return vec![Effect::Request(Request::Secrets(call))];
             }
             return Vec::new();
         }
-        let current = self.secrets.current().cloned();
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.secrets.pick(-1),
             KeyCode::Down | KeyCode::Char('j') => self.secrets.pick(1),
             KeyCode::Esc => return self.show(Screen::Chat, Focus::Navigating),
-            KeyCode::Char('s') => {
-                self.secrets.entering = current.map(|s| Entry {
-                    name: s.name,
-                    value: Hidden::default(),
-                });
-            }
+            KeyCode::Char('s') => match self.secrets.picked() {
+                Some(Item::Secret(s)) => {
+                    self.secrets.entering = Some(Entry {
+                        name: s.name.clone(),
+                        value: Hidden::default(),
+                        server: None,
+                    });
+                }
+                Some(Item::Server(s)) => {
+                    let server = s.clone();
+                    return self.connect(&server);
+                }
+                None => {}
+            },
             KeyCode::Char('d') => {
-                self.secrets.deleting = current.filter(|s| s.set).map(|s| s.name);
+                self.secrets.deleting = match self.secrets.picked() {
+                    Some(Item::Secret(s)) if s.set => Some(SecretCall::Delete(s.name.clone())),
+                    Some(Item::Server(s)) if s.connected => {
+                        Some(SecretCall::Disconnect(s.id.clone()))
+                    }
+                    _ => None,
+                };
             }
             _ => {}
         }
@@ -182,13 +312,7 @@ impl App {
         match key.code {
             KeyCode::Esc => return Vec::new(),
             KeyCode::Enter if entry.value.is_empty() => {}
-            KeyCode::Enter => {
-                let call = SecretCall::Set {
-                    name: entry.name,
-                    value: entry.value,
-                };
-                return vec![Effect::Request(Request::Secrets(call))];
-            }
+            KeyCode::Enter => return self.entered(entry),
             KeyCode::Backspace => {
                 entry.value.0.pop();
             }
@@ -199,6 +323,34 @@ impl App {
         }
         self.secrets.entering = Some(entry);
         Vec::new()
+    }
+
+    /// A value typed: a secret's is sent; a server's is sent with the
+    /// others once the last is typed.
+    fn entered(&mut self, entry: Entry) -> Vec<Effect> {
+        let call = match entry.server {
+            None => SecretCall::Set {
+                name: entry.name,
+                value: entry.value,
+            },
+            Some(mut connecting) => {
+                connecting.given.push((entry.name, entry.value));
+                if !connecting.after.is_empty() {
+                    let name = connecting.after.remove(0);
+                    self.secrets.entering = Some(Entry {
+                        name,
+                        value: Hidden::default(),
+                        server: Some(connecting),
+                    });
+                    return Vec::new();
+                }
+                SecretCall::Connect {
+                    server: connecting.id,
+                    values: connecting.given,
+                }
+            }
+        };
+        vec![Effect::Request(Request::Secrets(call))]
     }
 }
 
@@ -227,11 +379,33 @@ pub(crate) mod tests {
     pub(crate) fn on_secrets() -> App {
         let mut app = with_bots();
         app.open_secrets();
-        app.update(Msg::Secrets(SecretsMsg::Listed(vec![
-            secret("DATABASE_URL", false),
-            secret("STRIPE_TEST_KEY", true),
-        ])));
+        app.update(Msg::Secrets(SecretsMsg::Listed(
+            vec![
+                secret("DATABASE_URL", false),
+                secret("STRIPE_TEST_KEY", true),
+            ],
+            vec![
+                server(
+                    "db",
+                    McpConnect::Values(vec!["DB_USER".into(), "DB_KEY".into()]),
+                ),
+                server("docs", McpConnect::SignIn),
+            ],
+        )));
         app
+    }
+
+    fn server(id: &str, connect: McpConnect) -> McpServerInfo {
+        McpServerInfo {
+            id: id.into(),
+            reach: format!("https://{id}.example/mcp"),
+            instances: "shared".into(),
+            running: false,
+            tools: None,
+            last_error: None,
+            connect,
+            connected: id == "docs",
+        }
     }
 
     fn typed(app: &mut App, text: &str) {
@@ -306,7 +480,10 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('s'));
         press(&mut app, KeyCode::Esc);
         assert!(app.paste("j").is_empty());
-        assert_eq!(app.secrets.current().unwrap().name, "STRIPE_TEST_KEY");
+        assert!(
+            matches!(app.secrets.picked(), Some(Item::Server(s)) if s.id == "db"),
+            "j went down, past the last secret"
+        );
         let (mut pasted, mut typed_in) = (with_bots(), with_bots());
         let sent = pasted.paste("hi\n");
         typed(&mut typed_in, "hi");
@@ -352,5 +529,105 @@ pub(crate) mod tests {
                 "STRIPE_TEST_KEY".into()
             )))]
         );
+    }
+
+    #[test]
+    fn a_servers_keys_are_typed_hidden_one_by_one_and_sent_together() {
+        let mut app = on_secrets();
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        assert!(matches!(app.secrets.picked(), Some(Item::Server(s)) if s.id == "db"));
+        assert!(app.secrets.current().is_none(), "a server isn't a secret");
+        press(&mut app, KeyCode::Char('s'));
+        typed(&mut app, "alice");
+        assert!(
+            press(&mut app, KeyCode::Enter).is_empty(),
+            "one more to type"
+        );
+        assert_eq!(app.secrets.entering.as_ref().unwrap().name, "DB_KEY");
+        typed(&mut app, "k_db_1");
+        let shown = screen(&app, 120, 30);
+        assert!(shown.contains("db DB_KEY: ••••••"), "{shown}");
+        assert!(
+            !shown.contains("k_db_1") && !shown.contains("alice"),
+            "{shown}"
+        );
+        let sent = press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            sent,
+            vec![Effect::Request(Request::Secrets(SecretCall::Connect {
+                server: "db".into(),
+                values: vec![
+                    ("DB_USER".into(), Hidden("alice".into())),
+                    ("DB_KEY".into(), Hidden("k_db_1".into())),
+                ],
+            }))]
+        );
+        assert!(!format!("{sent:?}").contains("k_db_1"));
+        assert!(app.secrets.entering.is_none());
+    }
+
+    #[test]
+    fn connect_signs_in_in_your_browser_and_waits() {
+        let mut app = with_bots();
+        let effects = app.connect_server("docs");
+        assert!(effects.contains(&load()), "{effects:?}");
+        let listed = SecretsMsg::Listed(Vec::new(), vec![server("docs", McpConnect::SignIn)]);
+        assert_eq!(
+            app.update(Msg::Secrets(listed)),
+            vec![Effect::Request(Request::Secrets(SecretCall::SignIn(
+                "docs".into()
+            )))]
+        );
+        let page = "https://auth.example/authorize?client_id=c".to_string();
+        let started = SecretsMsg::SignIn {
+            server: "docs".into(),
+            page: page.clone(),
+        };
+        assert_eq!(
+            app.update(Msg::Secrets(started)),
+            vec![
+                Effect::OpenPage(page),
+                Effect::Request(Request::Secrets(SecretCall::SignedIn("docs".into()))),
+            ]
+        );
+        let shown = screen(&app, 120, 30);
+        assert!(shown.contains("docs"), "{shown}");
+        assert!(shown.contains("signs in · connected"), "{shown}");
+    }
+
+    #[test]
+    fn connect_names_a_server_that_needs_nothing_or_isnt_there() {
+        let mut app = with_bots();
+        app.connect_server("jira");
+        let listed = SecretsMsg::Listed(Vec::new(), vec![server("docs", McpConnect::SignIn)]);
+        assert!(app.update(Msg::Secrets(listed)).is_empty());
+        assert!(app.secrets.entering.is_none());
+        let noted = &app.logs[&app.current].entries.last().unwrap().text;
+        assert_eq!(
+            noted,
+            "no server `jira` in mcp/servers.toml needs connecting"
+        );
+    }
+
+    #[test]
+    fn a_server_is_disconnected_only_after_y() {
+        let mut app = on_secrets();
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Char('d'));
+        assert!(press(&mut app, KeyCode::Char('n')).is_empty(), "kept");
+        assert!(app.secrets.deleting.is_none());
+        press(&mut app, KeyCode::Char('d'));
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            vec![Effect::Request(Request::Secrets(SecretCall::Disconnect(
+                "docs".into()
+            )))]
+        );
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Char('d'));
+        assert!(app.secrets.deleting.is_none(), "db isn't connected");
     }
 }

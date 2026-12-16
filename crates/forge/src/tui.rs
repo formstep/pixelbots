@@ -264,6 +264,7 @@ async fn event_loop(
                     }
                     Effect::CaptureMouse => capture_mouse(),
                     Effect::ReleaseMouse => release_mouse(),
+                    Effect::OpenPage(page) => forge::web::open(&page),
                     Effect::Complete { line, folder } => {
                         calls.spawn(complete(line, folder, Arc::clone(&sources), tx.clone()));
                     }

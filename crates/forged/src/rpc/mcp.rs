@@ -1,14 +1,22 @@
-//! `mcp.*` (spec §11): the factory's MCP servers, how each is now, and
-//! their tools.
+//! `mcp.*` (spec §11): the factory's MCP servers, how each is now, their
+//! tools, and connecting them (`/connect`).
 
 use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
-use crate::mcp;
+use crate::mcp::{self, ServerError};
 use forge_core::config::{Instances, McpServer};
 use forge_proto::{
-    FactoryParams, McpServerInfo, McpServerParams, McpTestReport, McpToolInfo, code,
+    FactoryParams, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams,
+    McpTestReport, McpToolInfo, code,
 };
+use std::sync::Arc;
 use std::time::Instant;
+
+impl From<ServerError> for Failure {
+    fn from(e: ServerError) -> Self {
+        Failure::new(code::CONFLICT, e.to_string())
+    }
+}
 
 /// Every server in `mcp/servers.toml`, with how its shared instance is.
 pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerInfo>, Failure> {
@@ -28,6 +36,8 @@ pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerI
             running: status.running,
             tools: status.tools.and_then(|n| u32::try_from(n).ok()),
             last_error: status.last_error,
+            connect: mcp::connects(server),
+            connected: mcp::connected(daemon, &host, server),
         });
     }
     Ok(infos)
@@ -53,9 +63,7 @@ pub async fn tools(daemon: &Daemon, p: McpServerParams) -> Result<Vec<McpToolInf
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(&host)?;
     let server = server(&loaded, &p.server)?;
-    let tools = mcp::tools(daemon, &host, &server, None)
-        .await
-        .map_err(|e| Failure::new(code::CONFLICT, format!("`{}`: {e}", server.id)))?;
+    let tools = mcp::tools(daemon, &host, &server, None).await?;
     Ok(tools
         .into_iter()
         .map(|t| McpToolInfo {
@@ -89,4 +97,46 @@ pub async fn test(daemon: &Daemon, p: McpServerParams) -> Result<McpTestReport, 
             error: Some(e.to_string()),
         },
     })
+}
+
+/// `/connect`: keep what a server needs on this Mac; for a sign-in, the
+/// page to sign in on.
+pub async fn connect(
+    daemon: &Arc<Daemon>,
+    p: McpConnectParams,
+) -> Result<McpConnectReply, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = loaded(&host)?;
+    let server = server(&loaded, &p.server)?;
+    let sign_in = mcp::connect(daemon, &host, &server, p.values).await?;
+    Ok(McpConnectReply { sign_in })
+}
+
+/// Wait for a sign-in `mcp.connect` started to finish.
+pub async fn connect_wait(daemon: &Daemon, p: McpServerParams) -> Result<(), Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = loaded(&host)?;
+    let server = server(&loaded, &p.server)?;
+    match mcp::signed_in(daemon, &host, &server).await {
+        Some(Ok(())) => Ok(()),
+        Some(Err(why)) => Err(Failure::new(
+            code::CONFLICT,
+            format!("`{}`: {why}", server.id),
+        )),
+        None => Err(Failure::new(
+            code::NOT_FOUND,
+            format!(
+                "no sign-in to `{}` is under way: `/connect {}`",
+                server.id, server.id
+            ),
+        )),
+    }
+}
+
+/// Forget what this Mac keeps for a server, and stop it.
+pub async fn disconnect(daemon: &Daemon, p: McpServerParams) -> Result<(), Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = loaded(&host)?;
+    let server = server(&loaded, &p.server)?;
+    Ok(mcp::disconnect(daemon, &host, &server).await?)
 }

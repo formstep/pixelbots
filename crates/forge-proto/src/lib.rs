@@ -25,7 +25,10 @@ pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
 };
-pub use mcp::{McpServerInfo, McpServerParams, McpTestReport, McpToolInfo};
+pub use mcp::{
+    McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
+    McpToolInfo,
+};
 pub use memory::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
     MemoryUpdateParams,

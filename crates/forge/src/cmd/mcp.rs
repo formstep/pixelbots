@@ -1,11 +1,14 @@
-//! `forge mcp`: the factory's MCP servers (spec §11), how each is now, and
-//! their tools.
+//! `forge mcp`: the factory's MCP servers (spec §11), how each is now,
+//! their tools, and connecting them on this Mac.
 
 use clap::Subcommand;
 use forge::Client;
 use forge_proto::{
-    FactoryParams, McpServerInfo, McpServerParams, McpTestReport, McpToolInfo, method,
+    FactoryParams, McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams,
+    McpTestReport, McpToolInfo, method,
 };
+use std::collections::BTreeMap;
+use std::io::IsTerminal;
 
 #[derive(Subcommand)]
 pub enum McpCommand {
@@ -16,6 +19,12 @@ pub enum McpCommand {
     Tools { server: String },
     /// Start a server and list its tools, to see that it works.
     Test { server: String },
+    /// Give a server what it needs to let Forge in, kept on this Mac: sign
+    /// in, in your browser, or type its token or keys (hidden; read from
+    /// standard input, a line each, when that isn't a terminal).
+    Connect { server: String },
+    /// Forget what this Mac keeps for a server, and stop it.
+    Disconnect { server: String },
 }
 
 pub async fn mcp(
@@ -56,8 +65,75 @@ pub async fn mcp(
                 Some(why) => anyhow::bail!("{server} doesn't work: {why}"),
             }
         }
+        McpCommand::Connect { server } => connect(client, factory, server).await?,
+        McpCommand::Disconnect { server } => {
+            let params = McpServerParams {
+                factory,
+                server: server.clone(),
+            };
+            let () = client.call(method::MCP_DISCONNECT, params).await?;
+            println!("✓ {server} disconnected on this Mac");
+        }
     }
     Ok(())
+}
+
+async fn connect(client: &Client, factory: Option<String>, server: String) -> anyhow::Result<()> {
+    let servers: Vec<McpServerInfo> = client
+        .call(
+            method::MCP_SERVERS,
+            FactoryParams {
+                factory: factory.clone(),
+            },
+        )
+        .await?;
+    let Some(info) = servers.into_iter().find(|s| s.id == server) else {
+        anyhow::bail!("there's no server `{server}` in mcp/servers.toml");
+    };
+    let names = match info.connect {
+        McpConnect::Nothing => {
+            anyhow::bail!("{server} needs nothing to connect: it lets Forge in as it is")
+        }
+        McpConnect::SignIn => Vec::new(),
+        McpConnect::Token => vec!["token".to_string()],
+        McpConnect::Values(names) => names,
+    };
+    let values = ask(&server, &names)?;
+    let params = McpConnectParams {
+        factory: factory.clone(),
+        server: server.clone(),
+        values,
+    };
+    let reply: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
+    if let Some(page) = reply.sign_in {
+        println!("Sign in to {server} in your browser: {page}");
+        forge::web::open(&page);
+        let params = McpServerParams {
+            factory,
+            server: server.clone(),
+        };
+        let () = client.call(method::MCP_CONNECT_WAIT, params).await?;
+    }
+    println!("✓ {server} connected on this Mac");
+    Ok(())
+}
+
+/// A value for each of `names`, typed hidden, or a line each from standard
+/// input when it isn't a terminal.
+fn ask(server: &str, names: &[String]) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut values = BTreeMap::new();
+    let mut lines = (!std::io::stdin().is_terminal()).then(|| std::io::stdin().lines());
+    for name in names {
+        let value = match lines.as_mut() {
+            Some(lines) => lines
+                .next()
+                .transpose()?
+                .ok_or_else(|| anyhow::anyhow!("no line for {name} on standard input"))?,
+            None => rpassword::prompt_password(format!("{server} {name}: "))?,
+        };
+        values.insert(name.clone(), value);
+    }
+    Ok(values)
 }
 
 /// A server as listed: `● github  npx -y … · shared · 12 tools`.
@@ -69,8 +145,13 @@ fn server_line(s: &McpServerInfo) -> String {
         .as_ref()
         .map(|e| format!("\n    last failed: {e}"))
         .unwrap_or_default();
+    let connected = if s.connected {
+        String::new()
+    } else {
+        format!(" · not connected (`forge mcp connect {}`)", s.id)
+    };
     format!(
-        "{mark} {}  {} · {}{tools}{error}",
+        "{mark} {}  {} · {}{tools}{connected}{error}",
         s.id, s.reach, s.instances
     )
 }
@@ -88,6 +169,8 @@ mod tests {
             running: true,
             tools: Some(12),
             last_error: None,
+            connect: McpConnect::Values(vec!["GITHUB_PERSONAL_ACCESS_TOKEN".into()]),
+            connected: true,
         };
         assert_eq!(
             server_line(&s),
@@ -95,11 +178,12 @@ mod tests {
         );
         s.running = false;
         s.tools = None;
+        s.connected = false;
         s.last_error = Some("it didn't start: GITHUB_TOKEN isn't set".into());
         assert_eq!(
             server_line(&s),
-            "○ github  npx -y server-github · shared\n    last failed: it didn't start: \
-             GITHUB_TOKEN isn't set"
+            "○ github  npx -y server-github · shared · not connected (`forge mcp connect \
+             github`)\n    last failed: it didn't start: GITHUB_TOKEN isn't set"
         );
     }
 }

@@ -89,6 +89,8 @@ pub struct Daemon {
     pub browsers: crate::browser::Browsers,
     /// The factories' MCP servers that are running (spec §11).
     pub mcp: forge_mcp::Supervisor,
+    /// MCP sign-ins under way (`/connect`).
+    pub sign_ins: crate::mcp::SignIns,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
 }
@@ -113,6 +115,7 @@ impl Daemon {
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
             mcp: forge_mcp::Supervisor::default(),
+            sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
             cfg,
         });

@@ -164,6 +164,22 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "number": 1, "text": "@developer push to main" }),
         ),
         (method::SUBSCRIBE, json!({ "deltas": true })),
+        // Your secrets and the MCP servers' connections on this Mac.
+        (method::SECRET_LIST, Value::Null),
+        (
+            method::SECRET_SET,
+            json!({ "name": "STRIPE_TEST_KEY", "value": "sk_test_mine" }),
+        ),
+        (method::SECRET_DELETE, json!({ "name": "STRIPE_TEST_KEY" })),
+        (method::MCP_SERVERS, Value::Null),
+        (method::MCP_TOOLS, json!({ "server": "docs" })),
+        (method::MCP_TEST, json!({ "server": "docs" })),
+        (
+            method::MCP_CONNECT,
+            json!({ "server": "docs", "values": { "token": "theirs" } }),
+        ),
+        (method::MCP_CONNECT_WAIT, json!({ "server": "docs" })),
+        (method::MCP_DISCONNECT, json!({ "server": "docs" })),
     ]
 }
 

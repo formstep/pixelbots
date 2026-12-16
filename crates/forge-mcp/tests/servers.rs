@@ -4,7 +4,7 @@
 //! runs each test as a task and reports them the way libtest does.
 
 use forge_mcp::{
-    Called, Connection, Content, Instance, Launch, Limits, McpError, Remote, Supervisor, Transport,
+    Called, Connection, Content, Instance, Launch, Limits, McpError, Supervisor, Transport,
 };
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
@@ -32,7 +32,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 10] = [
+    let tests: [(&str, Test); 9] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -62,9 +62,6 @@ fn main() {
             "a_call_past_its_time_is_given_up_and_the_server_goes_on",
             || Box::pin(timed_out()),
         ),
-        ("a_remote_server_answers_over_http_with_its_token", || {
-            Box::pin(over_http())
-        }),
     ];
     let filter = args.iter().skip(1).find(|a| !a.starts_with('-'));
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
@@ -414,36 +411,4 @@ async fn timed_out() {
         .expect("call");
     assert_eq!(said(&again), said(&pid), "the same server goes on");
     supervisor.stop_all().await;
-}
-
-async fn over_http() {
-    let tools = Tools::new(&["echo"]);
-    tools.set(&["echo"], json!({ "token": "abc" }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a port");
-    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
-    let served = tokio::spawn(forge_mcp::fake::serve_http(listener, tools.path()));
-    let remote = |token: Option<&str>| {
-        Transport::Http(Remote {
-            url: url.clone(),
-            token: token.map(str::to_string),
-        })
-    };
-    let c = Connection::open(&remote(Some("abc")), LIMIT)
-        .await
-        .expect("open");
-    let listed = c.tools(LIMIT).await.expect("tools");
-    assert_eq!(listed[0].name, "echo");
-    let echoed = c
-        .call("echo", args(json!({ "b": 2 })), LIMIT)
-        .await
-        .expect("call");
-    assert_eq!(said(&echoed), r#"{"b":2}"#);
-    c.close().await;
-    let refused = Connection::open(&remote(None), LIMIT)
-        .await
-        .expect_err("no token");
-    assert!(matches!(refused, McpError::Start(_)), "{refused}");
-    served.abort();
 }

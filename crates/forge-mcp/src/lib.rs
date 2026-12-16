@@ -2,18 +2,20 @@
 //! which nothing outside this crate sees: local servers over stdio, each in a
 //! process group of its own with only the environment it's given, and remote
 //! ones over Streamable HTTP; a supervisor that keeps one instance of each
-//! server, or one per run, and starts it again when it stops; and each
-//! tool's hash, so forged notices when a server changes what a tool says it
-//! does.
+//! server, or one per run, and starts it again when it stops; OAuth sign-in
+//! for remote ones; and each tool's hash, so forged notices when a server
+//! changes what a tool says it does.
 
+mod auth;
 mod child;
 mod connection;
 pub mod fake;
 mod supervisor;
 mod tool;
 
+pub use auth::{Credentials, SignIn};
 pub use child::Launch;
-pub use connection::{Connection, Remote, Transport};
+pub use connection::{Connection, Remote, RemoteAuth, Transport};
 pub use supervisor::{Instance, Limits, Status, Supervisor};
 pub use tool::{Called, Content, Tool, hash};
 
@@ -33,4 +35,10 @@ pub enum McpError {
     /// It failed lately and isn't started again yet.
     #[error("{why}; Forge starts it again in {}s", .retry_in.as_secs().max(1))]
     Down { why: String, retry_in: Duration },
+    /// It takes an OAuth sign-in, and none is kept for it.
+    #[error("Forge isn't signed in to it")]
+    SignedOut,
+    /// Signing in to it didn't work.
+    #[error("signing in failed: {0}")]
+    SignIn(String),
 }

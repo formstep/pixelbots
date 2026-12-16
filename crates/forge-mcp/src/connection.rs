@@ -2,6 +2,7 @@
 //! official SDK; nothing of the SDK shows outside this module.
 
 use crate::McpError;
+use crate::auth::{Credentials, signed_client};
 use crate::child::{Launch, Process, Stderr};
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
@@ -35,20 +36,44 @@ impl std::fmt::Debug for Transport {
 }
 
 /// A server reached over HTTP.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remote {
     pub url: String,
-    /// A bearer token sent with every request, if it takes one.
-    pub token: Option<String>,
+    pub auth: RemoteAuth,
 }
 
-impl std::fmt::Debug for Remote {
+/// How a remote server lets forged in.
+#[derive(Clone)]
+pub enum RemoteAuth {
+    None,
+    /// A token sent with every request.
+    Bearer(String),
+    /// The OAuth sign-in kept here, refreshed as it runs out.
+    OAuth(Arc<dyn Credentials>),
+}
+
+impl PartialEq for RemoteAuth {
+    /// The same sign-in is equal however its tokens were refreshed since.
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::None, Self::None) => true,
+            (Self::Bearer(a), Self::Bearer(b)) => a == b,
+            (Self::OAuth(a), Self::OAuth(b)) => a.key() == b.key(),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for RemoteAuth {}
+
+impl std::fmt::Debug for RemoteAuth {
     /// Without the token.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Remote")
-            .field("url", &self.url)
-            .field("token", &self.token.as_ref().map(|_| "[set]"))
-            .finish()
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Bearer(_) => f.write_str("Bearer([set])"),
+            Self::OAuth(credentials) => f.debug_tuple("OAuth").field(&credentials.key()).finish(),
+        }
     }
 }
 
@@ -107,12 +132,28 @@ impl Connection {
                 }
             }
             Transport::Http(remote) => {
-                let mut config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
-                if let Some(token) = &remote.token {
-                    config = config.auth_header(token.as_str());
-                }
-                let http = StreamableHttpClientTransport::from_config(config);
-                match tokio::time::timeout(limit, client.serve(http)).await {
+                let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
+                let started = match &remote.auth {
+                    RemoteAuth::None => {
+                        let http = StreamableHttpClientTransport::from_config(config);
+                        tokio::time::timeout(limit, client.serve(http)).await
+                    }
+                    RemoteAuth::Bearer(token) => {
+                        let http = StreamableHttpClientTransport::from_config(
+                            config.auth_header(token.as_str()),
+                        );
+                        tokio::time::timeout(limit, client.serve(http)).await
+                    }
+                    RemoteAuth::OAuth(credentials) => {
+                        let signed =
+                            tokio::time::timeout(limit, signed_client(&remote.url, credentials))
+                                .await
+                                .map_err(|_elapsed| McpError::TimedOut(limit))??;
+                        let http = StreamableHttpClientTransport::with_client(signed, config);
+                        tokio::time::timeout(limit, client.serve(http)).await
+                    }
+                };
+                match started {
                     Ok(Ok(service)) => (None, service),
                     failed => return Err(McpError::Start(start_failure(failed, limit))),
                 }

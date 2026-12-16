@@ -1,13 +1,44 @@
 //! The factories' MCP servers, as forged runs them (spec §11): how each is
-//! reached, from `mcp/servers.toml` and this Mac, and its tools, as listed
-//! and kept with their hashes.
+//! reached, from `mcp/servers.toml` and what `/connect` kept on this Mac,
+//! and its tools, as listed and kept with their hashes.
+
+mod kept;
+mod sign_ins;
+
+pub use sign_ins::SignIns;
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
-use forge_core::config::{Instances, McpServer, Reach};
-use forge_mcp::{Instance, Launch, McpError, Remote, Tool, Transport};
+use crate::platform::secrets::StoreError;
+use forge_core::config::{Auth, Instances, McpServer, Reach};
+use forge_core::ids::Slug;
+use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Tool, Transport};
+use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
+use kept::{Found, Given, OAuthKept};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// Why a server couldn't be used or connected.
+#[derive(Debug, thiserror::Error)]
+pub enum ServerError {
+    #[error("`{0}` isn't connected on this Mac: `/connect {0}`")]
+    NotConnected(Slug),
+    #[error(
+        "`{server}` was connected for `{was}`, and mcp/servers.toml now says otherwise: \
+         `/connect {server}` again"
+    )]
+    Moved { server: Slug, was: String },
+    #[error("`{0}` needs nothing to connect: it lets Forge in as it is")]
+    NothingToGive(Slug),
+    #[error("`{server}` takes {wanted}")]
+    WrongValues { server: Slug, wanted: String },
+    #[error("`{0}`'s connection on this Mac: {1}")]
+    Kept(Slug, StoreError),
+    #[error("`{0}`: {1}")]
+    Mcp(Slug, McpError),
+}
 
 /// The instance of `server` a run uses: its factory's shared one, or the
 /// run's own for a server that keeps state.
@@ -22,23 +53,78 @@ pub fn instance(host: &FactoryHost, server: &McpServer, run: Option<&str>) -> In
     }
 }
 
+/// What `/connect` keeps for `server`, if it's still where it was.
+fn given(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> Result<Given, ServerError> {
+    let account = kept::account(&host.id, server);
+    match kept::read(&daemon.cfg.secrets, &account, server)
+        .map_err(|e| ServerError::Kept(server.id.clone(), e))?
+    {
+        Found::Given(given) => Ok(given),
+        Found::Nothing => Err(ServerError::NotConnected(server.id.clone())),
+        Found::Moved { was } => Err(ServerError::Moved {
+            server: server.id.clone(),
+            was,
+        }),
+    }
+}
+
 /// How forged reaches `server`. A local one gets the basic variables of
-/// your login environment and the ones its entry lists, nothing else, and
-/// starts in a folder of Forge's, not a project's.
-pub async fn transport(daemon: &Daemon, server: &McpServer) -> Transport {
-    match &server.reach {
-        Reach::Command(command) => {
+/// your login environment, the ones its entry lists and the ones
+/// `/connect` kept for it, nothing else, and starts in a folder of
+/// Forge's, not a project's. A remote one is sent the token or sign-in
+/// `/connect` kept.
+pub async fn transport(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+) -> Result<Transport, ServerError> {
+    let not_connected = || ServerError::NotConnected(server.id.clone());
+    Ok(match &server.reach {
+        Reach::Command { command, secrets } => {
             let login = daemon.login_env().await;
+            let mut env = login_env::for_command(&login, &server.env);
+            if !secrets.is_empty() {
+                let Given::Values(values) = given(daemon, host, server)? else {
+                    return Err(not_connected());
+                };
+                for var in secrets {
+                    let value = values.get(var).ok_or_else(not_connected)?;
+                    env.push((var.clone(), value.clone()));
+                }
+            }
             Transport::Stdio(Launch {
                 command: command.clone(),
-                env: login_env::for_command(&login, &server.env),
+                env,
                 cwd: daemon.cfg.data_dir.join("mcp"),
             })
         }
-        Reach::Url(url) => Transport::Http(Remote {
+        Reach::Url { url, auth } => Transport::Http(Remote {
             url: url.clone(),
-            token: None,
+            auth: match (auth, auth_given(daemon, host, server, *auth)?) {
+                (Auth::None, _) => RemoteAuth::None,
+                (Auth::Token, Some(Given::Token(token))) => RemoteAuth::Bearer(token),
+                // forge-mcp reads it again, from the Keychain, each time it
+                // signs a request: it's refreshed as it runs out.
+                (Auth::OAuth, Some(Given::OAuth(_))) => RemoteAuth::OAuth(Arc::new(OAuthKept {
+                    store: daemon.cfg.secrets.clone(),
+                    account: kept::account(&host.id, server),
+                    server: server.clone(),
+                })),
+                _ => return Err(not_connected()),
+            },
         }),
+    })
+}
+
+fn auth_given(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+    auth: Auth,
+) -> Result<Option<Given>, ServerError> {
+    match auth {
+        Auth::None => Ok(None),
+        Auth::Token | Auth::OAuth => given(daemon, host, server).map(Some),
     }
 }
 
@@ -49,10 +135,17 @@ pub async fn tools(
     host: &FactoryHost,
     server: &McpServer,
     run: Option<&str>,
-) -> Result<Vec<Tool>, McpError> {
+) -> Result<Vec<Tool>, ServerError> {
     let instance = instance(host, server, run);
-    let transport = transport(daemon, server).await;
-    let tools = daemon.mcp.tools(&instance, &transport).await?;
+    let transport = transport(daemon, host, server).await?;
+    let tools = daemon
+        .mcp
+        .tools(&instance, &transport)
+        .await
+        .map_err(|e| match e {
+            McpError::SignedOut => ServerError::NotConnected(server.id.clone()),
+            e => ServerError::Mcp(server.id.clone(), e),
+        })?;
     let rows: Vec<(String, String, String)> = tools
         .iter()
         .map(|t| {
@@ -84,7 +177,166 @@ pub async fn tools(
 /// Where a server's entry is shown: its command line or its address.
 pub fn reach(server: &McpServer) -> String {
     match &server.reach {
-        Reach::Command(command) => command.join(" "),
-        Reach::Url(url) => url.clone(),
+        Reach::Command { command, .. } => command.join(" "),
+        Reach::Url { url, .. } => url.clone(),
+    }
+}
+
+/// What `/connect` gives `server`.
+pub fn connects(server: &McpServer) -> McpConnect {
+    match &server.reach {
+        Reach::Command { secrets, .. } if secrets.is_empty() => McpConnect::Nothing,
+        Reach::Command { secrets, .. } => McpConnect::Values(secrets.clone()),
+        Reach::Url { auth, .. } => match auth {
+            Auth::None => McpConnect::Nothing,
+            Auth::Token => McpConnect::Token,
+            Auth::OAuth => McpConnect::SignIn,
+        },
+    }
+}
+
+/// Whether `server` is connected on this Mac, for where it is now.
+pub fn connected(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> bool {
+    !server.connects() || given(daemon, host, server).is_ok()
+}
+
+/// `/connect`: keep what `server` needs on this Mac, bound to where it is,
+/// and start it again with it. `values` holds `token` for a token, or each
+/// variable a local server gets. A sign-in starts in the background; its
+/// page is returned, to open in your browser.
+pub async fn connect(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    server: &McpServer,
+    mut values: BTreeMap<String, String>,
+) -> Result<Option<String>, ServerError> {
+    for value in values.values_mut() {
+        *value = value.trim().to_string();
+    }
+    let wanted = |names: &[String]| {
+        let given: Vec<&String> = values.keys().collect();
+        let mut names: Vec<&String> = names.iter().collect();
+        names.sort_unstable();
+        if given == names && values.values().all(|v| !v.is_empty()) {
+            Ok(())
+        } else {
+            let wanted = if names.is_empty() {
+                "no values: you sign in, in your browser".to_string()
+            } else {
+                let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+                format!("a value for each of {}", names.join(", "))
+            };
+            Err(ServerError::WrongValues {
+                server: server.id.clone(),
+                wanted,
+            })
+        }
+    };
+    let account = kept::account(&host.id, server);
+    let keep = |given: Given| {
+        kept::write(&daemon.cfg.secrets, &account, server, given)
+            .map_err(|e| ServerError::Kept(server.id.clone(), e))
+    };
+    match connects(server) {
+        McpConnect::Nothing => return Err(ServerError::NothingToGive(server.id.clone())),
+        McpConnect::Values(names) => {
+            wanted(&names)?;
+            keep(Given::Values(values))?;
+        }
+        McpConnect::Token => {
+            wanted(&["token".to_string()])?;
+            keep(Given::Token(values.remove("token").unwrap_or_default()))?;
+        }
+        McpConnect::SignIn => {
+            wanted(&[])?;
+            return sign_in(daemon, host, server, account).await.map(Some);
+        }
+    }
+    connected_now(daemon, host, server).await;
+    Ok(None)
+}
+
+/// Start signing in to `server`: its page, and a wait in the background
+/// for you to finish there.
+async fn sign_in(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    server: &McpServer,
+    account: String,
+) -> Result<String, ServerError> {
+    let Reach::Url { url, .. } = &server.reach else {
+        return Err(ServerError::NothingToGive(server.id.clone()));
+    };
+    let kept = OAuthKept {
+        store: daemon.cfg.secrets.clone(),
+        account: account.clone(),
+        server: server.clone(),
+    };
+    let sign_in = SignIn::start(url, Arc::new(kept))
+        .await
+        .map_err(|e| ServerError::Mcp(server.id.clone(), e))?;
+    let page = sign_in.url().to_string();
+    let (waiting, host, server) = (Arc::clone(daemon), Arc::clone(host), server.clone());
+    daemon
+        .sign_ins
+        .begin(account, sign_in, move |finished| async move {
+            if finished.is_ok() {
+                connected_now(&waiting, &host, &server).await;
+            }
+        });
+    Ok(page)
+}
+
+/// A server just connected: what runs of it starts again with what's
+/// kept, and the journal says so.
+async fn connected_now(daemon: &Daemon, host: &FactoryHost, server: &McpServer) {
+    daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
+    journal(daemon, host, server, "mcp.connected").await;
+}
+
+/// `/disconnect`: forget what this Mac keeps for `server`, give up a
+/// sign-in under way, and stop it.
+pub async fn disconnect(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+) -> Result<(), ServerError> {
+    let account = kept::account(&host.id, server);
+    daemon.sign_ins.cancel(&account);
+    daemon
+        .cfg
+        .secrets
+        .delete(&account)
+        .map_err(|e| ServerError::Kept(server.id.clone(), e))?;
+    daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
+    journal(daemon, host, server, "mcp.disconnected").await;
+    Ok(())
+}
+
+/// How the sign-in to `server` went, once you finish it; `None` if none
+/// was started.
+pub async fn signed_in(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+) -> Option<Result<(), String>> {
+    daemon.sign_ins.wait(&kept::account(&host.id, server)).await
+}
+
+async fn journal(daemon: &Daemon, host: &FactoryHost, server: &McpServer, kind: &'static str) {
+    let id = server.id.to_string();
+    let written = host
+        .store
+        .write(daemon.now_ms(), move |tx| {
+            tx.event(
+                kind,
+                &format!("mcp:{id}"),
+                serde_json::json!({ "server": id }),
+            )
+            .map(|_| ())
+        })
+        .await;
+    if let Err(e) = written {
+        tracing::warn!(server = %server.id, error = %e, "not journaled");
     }
 }

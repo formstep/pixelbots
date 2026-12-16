@@ -1,5 +1,8 @@
 //! `mcp/servers.toml`: the MCP servers a factory's bots may use, set up once
 //! for the factory, without secrets (spec §11).
+//!
+//! What a server needs to let forged in (a token, a sign-in, a local
+//! server's keys) is given on each Mac with `/connect`, and kept there.
 
 use super::{Issues, read_toml};
 use crate::config::{Bot, is_credential_name};
@@ -30,8 +33,28 @@ pub struct ServerToml {
     /// else of it is passed on.
     #[serde(default)]
     pub env: Vec<String>,
+    /// Variables a local server gets with values `/connect` asks you for,
+    /// such as its API key.
+    #[serde(default)]
+    pub secrets: Vec<String>,
+    /// How a remote server lets forged in.
+    #[serde(default)]
+    pub auth: Auth,
     #[serde(default)]
     pub instances: Instances,
+}
+
+/// How a remote server lets forged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Auth {
+    /// It needs nothing.
+    #[default]
+    None,
+    /// A bearer token, which `/connect` asks you for.
+    Token,
+    /// OAuth: `/connect` signs you in, in your browser.
+    OAuth,
 }
 
 /// How many instances of a server run.
@@ -56,11 +79,28 @@ pub struct McpServer {
     pub instances: Instances,
 }
 
-/// Where a server is.
+/// Where a server is, and what `/connect` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Reach {
-    Command(Vec<String>),
-    Url(String),
+    /// A local server, and the variables it gets from `/connect`.
+    Command {
+        command: Vec<String>,
+        secrets: Vec<String>,
+    },
+    Url {
+        url: String,
+        auth: Auth,
+    },
+}
+
+impl McpServer {
+    /// Whether `/connect` has anything to give it.
+    pub fn connects(&self) -> bool {
+        match &self.reach {
+            Reach::Command { secrets, .. } => !secrets.is_empty(),
+            Reach::Url { auth, .. } => *auth != Auth::None,
+        }
+    }
 }
 
 const FILE: &str = "mcp/servers.toml";
@@ -86,17 +126,36 @@ fn check(file: ServersToml, issues: &mut Issues) -> BTreeMap<Slug, McpServer> {
         }
         let reach = match (s.command, s.url) {
             (Some(command), None) if command.first().is_some_and(|p| !p.is_empty()) => {
-                Reach::Command(command)
+                if s.auth != Auth::None {
+                    issues.push(FILE, format!("{at}: auth is for a remote server (url)"));
+                }
+                check_secrets(&at, &s.secrets, &s.env, issues);
+                Reach::Command {
+                    command,
+                    secrets: s.secrets,
+                }
             }
             (Some(_), None) => {
                 issues.push(FILE, format!("{at}: command is empty"));
                 continue;
             }
             (None, Some(url)) if url.starts_with("https://") || url.starts_with("http://") => {
-                if !s.env.is_empty() {
-                    issues.push(FILE, format!("{at}: env is for a local server (command)"));
+                if !s.env.is_empty() || !s.secrets.is_empty() {
+                    issues.push(
+                        FILE,
+                        format!("{at}: env and secrets are for a local server (command)"),
+                    );
                 }
-                Reach::Url(url)
+                if s.auth != Auth::None && url.starts_with("http://") && !is_loopback(&url) {
+                    issues.push(
+                        FILE,
+                        format!(
+                            "{at}: `{url}` isn't https, so a token sent to it could be read \
+                             on the way"
+                        ),
+                    );
+                }
+                Reach::Url { url, auth: s.auth }
             }
             (None, Some(url)) => {
                 issues.push(FILE, format!("{at}: url `{url}` isn't an http(s) address"));
@@ -113,7 +172,7 @@ fn check(file: ServersToml, issues: &mut Issues) -> BTreeMap<Slug, McpServer> {
                     FILE,
                     format!(
                         "{at}: env `{name}` looks like a credential; a server never gets one \
-                         from your shell"
+                         from your shell (list it in secrets)"
                     ),
                 );
             }
@@ -129,6 +188,39 @@ fn check(file: ServersToml, issues: &mut Issues) -> BTreeMap<Slug, McpServer> {
         );
     }
     servers
+}
+
+/// A local server's `secrets` are variable names, each given once and not
+/// also passed on from your shell.
+fn check_secrets(at: &str, secrets: &[String], env: &[String], issues: &mut Issues) {
+    for (n, var) in secrets.iter().enumerate() {
+        let well_formed = var
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !well_formed {
+            issues.push(FILE, format!("{at}: `{var}` isn't a variable name"));
+        } else if secrets[..n].contains(var) || env.contains(var) {
+            issues.push(FILE, format!("{at}: `{var}` is given twice"));
+        }
+    }
+}
+
+/// Whether an http URL's host is this Mac.
+fn is_loopback(url: &str) -> bool {
+    let rest = url.trim_start_matches("http://");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let host = if let Some(v6) = host_port.strip_prefix('[') {
+        v6.split(']').next().unwrap_or_default()
+    } else {
+        host_port.split(':').next().unwrap_or_default()
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// A bot's `permissions.mcp` rule must name one of the factory's servers.
@@ -171,6 +263,7 @@ mod tests {
             id = "github"
             command = ["npx", "-y", "@modelcontextprotocol/server-github"]
             env = ["NODE_OPTIONS"]
+            secrets = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
 
             [[server]]
             id = "db"
@@ -180,21 +273,46 @@ mod tests {
             [[server]]
             id = "sentry"
             url = "https://mcp.sentry.dev/mcp"
+            auth = "oauth"
+
+            [[server]]
+            id = "linear"
+            url = "https://mcp.linear.app/mcp"
+            auth = "token"
+
+            [[server]]
+            id = "docs"
+            url = "http://localhost:4000/mcp"
+            auth = "token"
             "#,
         );
         assert_eq!(issues, Vec::<String>::new());
-        let github = &servers[&Slug::new("github").expect("a slug")];
+        let server = |s: &str| &servers[&Slug::new(s).expect("a slug")];
+        let github = server("github");
         assert_eq!(github.instances, Instances::Shared);
         assert_eq!(github.env, ["NODE_OPTIONS"]);
-        assert!(matches!(&github.reach, Reach::Command(c) if c[0] == "npx"));
         assert_eq!(
-            servers[&Slug::new("db").expect("a slug")].instances,
-            Instances::PerRun
+            github.reach,
+            Reach::Command {
+                command: vec![
+                    "npx".into(),
+                    "-y".into(),
+                    "@modelcontextprotocol/server-github".into()
+                ],
+                secrets: vec!["GITHUB_PERSONAL_ACCESS_TOKEN".into()],
+            }
         );
+        assert!(github.connects());
+        assert_eq!(server("db").instances, Instances::PerRun);
+        assert!(!server("db").connects());
         assert_eq!(
-            servers[&Slug::new("sentry").expect("a slug")].reach,
-            Reach::Url("https://mcp.sentry.dev/mcp".into())
+            server("sentry").reach,
+            Reach::Url {
+                url: "https://mcp.sentry.dev/mcp".into(),
+                auth: Auth::OAuth
+            }
         );
+        assert!(server("linear").connects());
     }
 
     #[test]
@@ -252,6 +370,7 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
             id = "remote-env"
             url = "https://a.example/mcp"
             env = ["LANG"]
+            secrets = ["API_KEY"]
 
             [[server]]
             id = "leaky"
@@ -261,6 +380,32 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
             [[server]]
             id = "leaky"
             command = ["b"]
+
+            [[server]]
+            id = "twice"
+            command = ["a"]
+            env = ["LANG"]
+            auth = "token"
+            secrets = ["API_KEY", "API_KEY", "LANG", "1X"]
+
+            [[server]]
+            id = "plain"
+            url = "http://mcp.a.example/mcp"
+            auth = "oauth"
+
+            [[server]]
+            id = "plain-token"
+            url = "http://127.0.0.1.a.example:80/mcp"
+            auth = "token"
+
+            [[server]]
+            id = "plain-open"
+            url = "http://mcp.a.example/mcp"
+
+            [[server]]
+            id = "here"
+            url = "http://[::1]:4000/mcp"
+            auth = "oauth"
             "#,
         );
         assert_eq!(
@@ -270,16 +415,28 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
                 "server[1] (`neither`): give it a command or a url, not both",
                 "server[2] (`empty`): command is empty",
                 "server[3] (`ftp`): url `ftp://a.example` isn't an http(s) address",
-                "server[4] (`remote-env`): env is for a local server (command)",
+                "server[4] (`remote-env`): env and secrets are for a local server (command)",
                 "server[5] (`leaky`): env `GITHUB_TOKEN` looks like a credential; a server \
-                 never gets one from your shell",
+                 never gets one from your shell (list it in secrets)",
                 "server[6] (`leaky`): the id is used twice",
+                "server[7] (`twice`): auth is for a remote server (url)",
+                "server[7] (`twice`): `API_KEY` is given twice",
+                "server[7] (`twice`): `LANG` is given twice",
+                "server[7] (`twice`): `1X` isn't a variable name",
+                "server[8] (`plain`): `http://mcp.a.example/mcp` isn't https, so a token sent to \
+                 it could be read on the way",
+                "server[9] (`plain-token`): `http://127.0.0.1.a.example:80/mcp` isn't https, so \
+                 a token sent to it could be read on the way",
             ]
         );
-        assert_eq!(servers.len(), 2);
+        assert_eq!(servers.len(), 7);
         let unknown = toml::from_str::<ServersToml>(
             "[[server]]\nid = \"a\"\ncommand = [\"a\"]\nsecret = \"x\"",
         );
         unknown.expect_err("unknown keys are an error");
+        let token = toml::from_str::<ServersToml>(
+            "[[server]]\nid = \"a\"\nurl = \"https://a\"\ntoken = \"A_TOKEN\"",
+        );
+        token.expect_err("a token is given with /connect, never written here");
     }
 }

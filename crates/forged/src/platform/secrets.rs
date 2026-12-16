@@ -23,7 +23,9 @@ fn seen_set() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn remember(value: &str) {
+/// Redact `value` from now on, like the secrets forged keeps: for values
+/// kept inside another (an MCP server's connection).
+pub fn remember(value: &str) {
     seen_set().insert(value.trim().to_string());
 }
 

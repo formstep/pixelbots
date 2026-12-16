@@ -15,12 +15,14 @@ use forge_proto::{
     ArtifactListParams, ArtifactParams, ArtifactPinParams, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
-    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MeInfo,
-    MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams,
-    MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo,
-    ProposalEditParams, RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams,
-    SecretSetParams, SnapshotInfo, method,
+    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
+    McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
+    MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
+    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
+    RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
+    SnapshotInfo, method,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -324,11 +326,24 @@ async fn secrets(
     call: SecretCall,
 ) -> Result<Msg, forge::ClientError> {
     Ok(match call {
-        SecretCall::Load => Msg::Secrets(SecretsMsg::Listed(
-            client
-                .call(method::SECRET_LIST, FactoryParams { factory })
-                .await?,
-        )),
+        SecretCall::Load => {
+            let secrets = client
+                .call(
+                    method::SECRET_LIST,
+                    FactoryParams {
+                        factory: factory.clone(),
+                    },
+                )
+                .await?;
+            let servers: Vec<McpServerInfo> = client
+                .call(method::MCP_SERVERS, FactoryParams { factory })
+                .await?;
+            let servers = servers
+                .into_iter()
+                .filter(|s| s.connect != McpConnect::Nothing)
+                .collect();
+            Msg::Secrets(SecretsMsg::Listed(secrets, servers))
+        }
         SecretCall::Set { name, value } => {
             let params = SecretSetParams {
                 factory,
@@ -345,6 +360,51 @@ async fn secrets(
             };
             let () = client.call(method::SECRET_DELETE, params).await?;
             Msg::Secrets(SecretsMsg::Changed(format!("{name} deleted from this Mac")))
+        }
+        SecretCall::Connect { server, values } => {
+            let params = McpConnectParams {
+                factory,
+                server: server.clone(),
+                values: values.into_iter().map(|(k, v)| (k, v.reveal())).collect(),
+            };
+            let _: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
+            Msg::Secrets(SecretsMsg::Changed(format!(
+                "{server} connected on this Mac"
+            )))
+        }
+        SecretCall::SignIn(server) => {
+            let params = McpConnectParams {
+                factory,
+                server: server.clone(),
+                values: BTreeMap::new(),
+            };
+            let reply: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
+            match reply.sign_in {
+                Some(page) => Msg::Secrets(SecretsMsg::SignIn { server, page }),
+                None => Msg::Secrets(SecretsMsg::Changed(format!(
+                    "{server} connected on this Mac"
+                ))),
+            }
+        }
+        SecretCall::SignedIn(server) => {
+            let params = McpServerParams {
+                factory,
+                server: server.clone(),
+            };
+            let () = client.call(method::MCP_CONNECT_WAIT, params).await?;
+            Msg::Secrets(SecretsMsg::Changed(format!(
+                "{server} connected on this Mac"
+            )))
+        }
+        SecretCall::Disconnect(server) => {
+            let params = McpServerParams {
+                factory,
+                server: server.clone(),
+            };
+            let () = client.call(method::MCP_DISCONNECT, params).await?;
+            Msg::Secrets(SecretsMsg::Changed(format!(
+                "{server} disconnected on this Mac"
+            )))
         }
     })
 }

@@ -42,6 +42,8 @@ mod held;
 mod log;
 #[path = "scenarios/mcp.rs"]
 mod mcp;
+#[path = "scenarios/mcp_connect.rs"]
+mod mcp_connect;
 #[path = "scenarios/memories.rs"]
 mod memories;
 #[path = "scenarios/mentions.rs"]

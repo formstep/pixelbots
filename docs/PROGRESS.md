@@ -305,7 +305,19 @@ they left is under "Follow-ups".
   `mcp/servers.toml` is checked as it loads; `forge mcp servers|tools|test`. Tested against a
   fake server run as a process and over HTTP (`forge-mcp/tests/servers.rs`) and in
   `scenarios/mcp.rs`; each refusal toggled.
-- [ ] OAuth with tokens in the Keychain; `/connect`
+- [x] OAuth with tokens in the Keychain; `/connect` (ADR 9). An entry says what connecting
+  takes: `auth = "oauth"` (you sign in, in your browser: Forge registers itself with the
+  server's authorization server, the browser comes back once to a listener on `127.0.0.1`,
+  the tokens are kept and refreshed as they run out, one instance at a time), `auth =
+  "token"`, or a local server's `secrets` (variables whose values you type). What `/connect`
+  gives a server is one Keychain item of its own, bound to the server's address or command
+  line: an entry that now says otherwise gets nothing. Plain http with a token, or a sign-in
+  page that isn't https, is refused; values are redacted like secrets and never journaled;
+  connecting or disconnecting starts the server again. `forge mcp connect|disconnect`, and
+  `/connect <server>` and server lines on the Secrets page (`s` connects, `d` disconnects).
+  Tested against the fake's own OAuth server (registration, PKCE, tokens that last 2 s,
+  refresh tokens that work once) in `forge-mcp/tests/oauth.rs` and `scenarios/mcp_connect.rs`,
+  where a sign-in survives two restarts with a refresh between; each refusal toggled.
 - [ ] Trust for new servers and changed tools; MCP tools as permissions, offered through
   Forge's own MCP server to every bot whose rules don't forbid them; per-run instances
 - [x] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
@@ -691,6 +703,15 @@ they left is under "Follow-ups".
     your subscription: `FORGE_LIVE_CLAUDE=1 cargo test -p forged --test scenarios -- --ignored
     live_claude_code_sees_the_screenshot_it_reads`. Run it once (it uses haiku).
   - *Tests need Chrome*: the gate's browser tests start the installed Google Chrome.
+
+- **MCP connections** (spec §11, ADR 9; accept or say otherwise): what `/connect` gives a
+  server is kept for that server alone, not as a named secret, and bound to its address or
+  command line, so changing a server's version in its command needs `/connect` again. A
+  local server's keys are its entry's `secrets` (variable names; you type the values). A
+  sign-in that the server refuses to refresh says to `/connect` again; it doesn't raise an
+  ask yet. The spec's `mcp_servers` columns `status`, `last_error` and `oauth_secret_ref`
+  aren't kept: a server's state is the running instance's, and its connection is found by
+  the factory and server (`<factory>/mcp/<server>`), so nothing points at it.
 
 - **Mentions in your `!` output** (spec §6.2, §16.1): the spec says a mention found in
   untrusted content goes to Waiting. The only untrusted text Forge takes in itself today is

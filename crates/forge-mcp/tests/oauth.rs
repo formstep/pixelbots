@@ -1,0 +1,263 @@
+//! Signing in to a remote server with OAuth, against the fake's own OAuth
+//! server: the sign-in, the tokens kept, refreshing them as they run out,
+//! and what's refused. A test plays the browser.
+
+use forge_mcp::{Connection, Credentials, McpError, Remote, RemoteAuth, SignIn, Transport};
+use serde_json::{Map, Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// A sign-in kept in memory, as forged keeps one in the Keychain.
+#[derive(Debug, Default)]
+struct Memory(Mutex<Option<String>>);
+
+impl Memory {
+    fn kept(&self) -> Option<String> {
+        self.0.lock().expect("kept").clone()
+    }
+}
+
+impl Credentials for Memory {
+    fn key(&self) -> &'static str {
+        "test/mcp/docs"
+    }
+
+    fn load(&self) -> Result<Option<String>, String> {
+        Ok(self.kept())
+    }
+
+    fn save(&self, value: &str) -> Result<(), String> {
+        *self.0.lock().expect("kept") = Some(value.to_string());
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        *self.0.lock().expect("kept") = None;
+        Ok(())
+    }
+}
+
+/// The fake, serving `echo` and signing clients in with tokens that last
+/// `expires_in` seconds; its MCP address.
+async fn fake(expires_in: u64) -> (tempfile::TempDir, tokio::task::JoinHandle<()>, String) {
+    fake_with(json!({ "expires_in": expires_in })).await
+}
+
+async fn fake_with(oauth: Value) -> (tempfile::TempDir, tokio::task::JoinHandle<()>, String) {
+    let dir = tempfile::tempdir().expect("a folder");
+    let config = dir.path().join("tools.json");
+    let tools = json!({
+        "oauth": oauth,
+        "tools": [{ "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object" } }],
+    });
+    std::fs::write(&config, tools.to_string()).expect("written");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    (
+        dir,
+        tokio::spawn(forge_mcp::fake::serve_http(listener, config)),
+        url,
+    )
+}
+
+/// What a browser gets from `address`: its status line, `Location` and
+/// body.
+async fn visit(address: &str) -> (String, Option<String>, String) {
+    let parsed = url::Url::parse(address).expect("an address");
+    let host = format!(
+        "{}:{}",
+        parsed.host_str().expect("a host"),
+        parsed.port().expect("a port")
+    );
+    let mut stream = tokio::net::TcpStream::connect(&host)
+        .await
+        .expect("connects");
+    let target = &address[address.find(parsed.path()).expect("a path")..];
+    let request = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.expect("sent");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.expect("read");
+    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    let status = head.lines().next().unwrap_or_default().to_string();
+    let location = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Location: "))
+        .map(str::to_string);
+    (status, location, body.to_string())
+}
+
+fn signed_in(url: &str, kept: &Arc<Memory>) -> Transport {
+    let credentials: Arc<dyn Credentials> = Arc::clone(kept) as Arc<dyn Credentials>;
+    Transport::Http(Remote {
+        url: url.to_string(),
+        auth: RemoteAuth::OAuth(credentials),
+    })
+}
+
+async fn echo(c: &Connection) -> Result<String, McpError> {
+    let mut args = Map::new();
+    args.insert("a".into(), json!(1));
+    let called = c.call("echo", args, LIMIT).await?;
+    Ok(format!("{:?}", called.content))
+}
+
+#[tokio::test]
+async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
+    let (_dir, served, url) = fake(2).await;
+    let kept = Arc::new(Memory::default());
+    let before = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect_err("not signed in yet");
+    assert!(matches!(before, McpError::SignedOut), "{before}");
+
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let page = sign_in.url().to_string();
+    assert!(
+        page.starts_with(&url.replace("/mcp", "/authorize?")),
+        "{page}"
+    );
+    let finished = tokio::spawn(sign_in.finish(LIMIT));
+    let (status, back, _) = visit(&page).await;
+    assert!(status.contains("302"), "{status}");
+    let back = back.expect("sent back");
+    assert!(back.starts_with("http://127.0.0.1:"), "{back}");
+    let (status, _, said) = visit(&back).await;
+    assert!(status.contains("200"), "{status}");
+    assert!(said.contains("Forge is signed in"), "{said}");
+    finished.await.expect("joined").expect("signed in");
+    let first = kept.kept().expect("kept");
+    assert!(first.contains("access-"), "{first}");
+
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect("open");
+    assert!(echo(&c).await.expect("call").contains(r#"{\"a\":1}"#));
+    // The access token runs out; it's refreshed, and what's kept with it.
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    echo(&c).await.expect("a call once it ran out");
+    let second = kept.kept().expect("kept");
+    assert_ne!(second, first, "the refreshed tokens are kept");
+    c.close().await;
+
+    // As after a restart: only what's kept.
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    let again = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect("open from what's kept");
+    echo(&again).await.expect("a call");
+    assert_ne!(kept.kept().expect("kept"), second);
+    again.close().await;
+    served.abort();
+}
+
+#[tokio::test]
+async fn a_sign_in_that_comes_back_with_the_wrong_state_is_refused() {
+    let (_dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let (_, back, _) = visit(sign_in.url()).await;
+    let back = back.expect("sent back");
+    // Long enough that an answer that came by running out of time shows.
+    let finished = tokio::spawn(sign_in.finish(Duration::from_secs(600)));
+    let forged = back
+        .split("state=")
+        .next()
+        .expect("before the state")
+        .to_string()
+        + "state=forged";
+    let (_, _, ignored) = visit(&back.replace("/callback", "/favicon.ico")).await;
+    assert!(ignored.contains("Not here"), "{ignored}");
+    let (status, _, said) = visit(&forged).await;
+    assert!(status.contains("400"), "{status}");
+    assert!(said.contains("Forge couldn't sign in"), "{said}");
+    let refused = tokio::time::timeout(LIMIT, finished)
+        .await
+        .expect("ended by the wrong state, not by waiting for another")
+        .expect("joined")
+        .expect_err("the wrong state");
+    assert!(matches!(refused, McpError::SignIn(_)), "{refused}");
+    assert_eq!(kept.kept(), None, "nothing is kept");
+    // The listener is gone: it was for one sign-in.
+    let gone = tokio::net::TcpStream::connect(
+        url::Url::parse(&back)
+            .expect("an address")
+            .socket_addrs(|| None)
+            .expect("its address")[0],
+    )
+    .await;
+    gone.expect_err("closed");
+    served.abort();
+}
+
+#[tokio::test]
+async fn a_sign_in_page_that_isnt_https_isnt_opened() {
+    for page in [
+        "http://sign-in.example/authorize",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+    ] {
+        let (_dir, served, url) = fake_with(json!({ "sign_in_at": page })).await;
+        let kept: Arc<dyn Credentials> = Arc::new(Memory::default());
+        let refused = SignIn::start(&url, kept).await.expect_err("not opened");
+        assert!(
+            refused.to_string().contains("isn't an https address"),
+            "{page}: {refused}"
+        );
+        served.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_nobody_finishes_ends() {
+    let (_dir, served, url) = fake(60).await;
+    let sign_in = SignIn::start(&url, Arc::new(Memory::default()) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let ended = sign_in
+        .finish(Duration::from_millis(200))
+        .await
+        .expect_err("nobody came back");
+    assert!(
+        ended.to_string().contains("you didn't sign in within"),
+        "{ended}"
+    );
+    served.abort();
+}
+
+#[tokio::test]
+async fn a_server_with_a_token_refuses_requests_without_it() {
+    let (dir, served, url) = fake(60).await;
+    std::fs::write(
+        dir.path().join("tools.json"),
+        json!({ "token": "abc", "tools": [{ "name": "echo", "inputSchema": { "type": "object" } }] })
+            .to_string(),
+    )
+    .expect("written");
+    let remote = |auth: RemoteAuth| {
+        Transport::Http(Remote {
+            url: url.clone(),
+            auth,
+        })
+    };
+    let c = Connection::open(&remote(RemoteAuth::Bearer("abc".into())), LIMIT)
+        .await
+        .expect("open");
+    assert_eq!(c.tools(LIMIT).await.expect("tools")[0].name, "echo");
+    c.close().await;
+    for wrong in [RemoteAuth::None, RemoteAuth::Bearer("abd".into())] {
+        let refused = Connection::open(&remote(wrong), LIMIT)
+            .await
+            .expect_err("not its token");
+        assert!(matches!(refused, McpError::Start(_)), "{refused}");
+    }
+    served.abort();
+}
