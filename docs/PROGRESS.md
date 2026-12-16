@@ -156,8 +156,8 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
   the team are listed and answered there and in the chat too (the Proposals item). Left: a
   bot's `@bot` in a card comment starts nothing yet (the usable-when
-  item); gates (M5), questions (`bot.ask`, below), reconnects (M3) and escalations (M7) have
-  no source yet. Mentions found in your `!` output are under "Needs you".
+  item); gates (M5), reconnects (M3) and escalations (M7) have no source yet, nor the
+  `question` kind (under "Needs you": a bot's question to another needs no approval). Mentions found in your `!` output are under "Needs you".
 - [x] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot.
   A bot saves a note with `save_memory` (no ask), written with the call's result; whether
   its run is tainted is read in that transaction and marks it `!`. A run starts with the
@@ -190,8 +190,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   (files, skills, a question within depth): the rest isn't offered and is refused; it says
   nothing in the channel and its mentions ask nobody; it gets its memories but not the
   notes. Refused: yourself, a bot that isn't there, past 3 deep, a run that has read untrusted
-  content, a secret. Stopping either run: the asker is told, or the answering runs stop with
-  it. One slot is enough (`max_concurrent_runs` below 4 now holds). Protocol 10
+  content, a secret. Stopping or discarding either run: the asker is told, or the answering
+  runs stop with it; an asker whose session dies meanwhile hears the answer in the next. One
+  slot is enough, even three deep (`max_concurrent_runs` below 4 now holds). The board and the
+  Runs screen show a run waiting for an answer as at work, not asking you. Protocol 10
   (`scenarios/questions.rs`; each refusal toggled).
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
   (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
@@ -530,6 +532,10 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   - *A run that has read untrusted content asks no bot a question.* §16.1 says such a run
     "can't start other bots except as a workflow step"; §20 rule 5 lets an answer-only
     question start a run from bot-written text. The other way is to let tainted runs ask.
+  - *The Waiting kind `question`* (§3, §17): the glossary says a bot's question to another
+    "needs no approval", so none waits for you and the kind has no source. If it means a
+    bot's question to you, that's a new tool (say if you want one); a bot that @mentions you
+    already waits there.
   - *The exchange as a thread* (§5.5): the question and the first line of its answer show as
     the asking bot's tool line under its message; the whole answer is in the answering run
     (Runs screen), which says nothing in the channel. Say if you want the answer in chat.

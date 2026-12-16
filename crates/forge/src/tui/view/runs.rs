@@ -168,7 +168,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
-    let (glyph, style) = status_look(r.status, t);
+    let (glyph, style) = status_look(forge::cards::shown(r.status, r.wait_reason), t);
     let time = clock(r.created_at_ms);
     let bot = if width >= NUMBER + BOT + STATUS + time.width() {
         BOT

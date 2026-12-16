@@ -386,7 +386,7 @@ async fn a_question_outlives_a_restart_with_one_run_and_one_answer() {
             FakeTurn::text("Account means a paying customer."),
             FakeTurn::text("Thanks."),
         ],
-        "",
+        "[budgets]\nmax_concurrent_runs = 1",
     )
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -489,4 +489,135 @@ async fn an_answer_from_untrusted_content_taints_the_asker_and_no_note_is_given(
         .await
         .unwrap();
     assert_eq!(waiting, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
+    let (d, _dir) = daemon(
+        vec![
+            ask("qa", TERM),
+            ask("product-owner", "Who pays for an order?"),
+            FakeTurn::text("The account: a paying customer."),
+            FakeTurn::text("Account means a paying customer."),
+            FakeTurn::text("Thanks."),
+        ],
+        "[budgets]\nmax_concurrent_runs = 1",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer rename").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let (one, two, three) = (run(&d, 1).await, run(&d, 2).await, run(&d, 3).await);
+    assert_eq!(
+        [
+            (two.bot.as_str(), two.depth, two.parent_id.as_deref()),
+            (three.bot.as_str(), three.depth, three.parent_id.as_deref()),
+        ],
+        [
+            ("qa", 1, Some(one.id.as_str())),
+            ("product-owner", 2, Some(two.id.as_str())),
+        ]
+    );
+    assert_eq!(three.mode, RunMode::Question);
+    assert_eq!(
+        offered(&d, 2),
+        ["read_file", "list_files", "ask_bot"],
+        "two deep, it may still ask"
+    );
+    let qa_heard = tool_results(&d.fake.requests()[3].messages);
+    assert!(
+        qa_heard
+            .last()
+            .is_some_and(|t| t.contains("The account: a paying customer.")),
+        "{qa_heard:?}"
+    );
+    let heard = tool_results(&d.fake.requests()[4].messages);
+    assert!(
+        heard
+            .last()
+            .is_some_and(|t| t.contains("Account means a paying customer.")),
+        "{heard:?}"
+    );
+    let id = one.id.clone();
+    let asked = d
+        .store()
+        .read(move |c| forge_store::questions::tokens(c, &id))
+        .await
+        .unwrap();
+    assert_eq!(
+        asked,
+        two.tokens_in + two.tokens_out + three.tokens_in + three.tokens_out,
+        "both answers count for developer"
+    );
+    assert!(asked > 0);
+}
+
+/// The asking run's session dies while it waits for the answer: the next
+/// session hears it, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_asker_whose_session_dies_meanwhile_hears_the_answer_in_the_next() {
+    let (d, _dir) = daemon(
+        vec![
+            ask("qa", TERM),
+            FakeTurn::call("", "read_file", &json!({ "path": "README.md" })),
+            FakeTurn::text("Account means a paying customer."),
+            FakeTurn::text("Thanks."),
+        ],
+        "",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer rename").await;
+    let asked = next_ask(&mut notes).await;
+    let one = run(&d, 1).await.id;
+    crate::held::kill(&crate::held::session_pid(&d, &one));
+    crate::held::session_gone(&d.session_dir(&one)).await;
+    assert_eq!(run(&d, 1).await.status, RunStatus::Waiting);
+    resolve(&client, asked, GrantScope::Once, None)
+        .await
+        .unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let last = d.fake.requests().pop().expect("a request");
+    let answers: usize = last
+        .messages
+        .iter()
+        .map(|m| m.content.matches("qa answered in its run #2.").count())
+        .sum();
+    assert_eq!(answers, 1, "{:?}", last.messages);
+}
+
+/// Discarding the asker stops its task and the run its question started.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_discarded_asker_stops_its_questions() {
+    let (d, _dir) = daemon(
+        vec![
+            ask("qa", TERM),
+            FakeTurn::call("", "read_file", &json!({ "path": "README.md" })),
+        ],
+        "",
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer rename").await;
+    let asked = next_ask(&mut notes).await;
+    let before = d.fake.requests().len();
+    let _: RunSummary = client
+        .call(
+            method::RUN_DISCARD,
+            RunParams {
+                factory: None,
+                run: 1,
+            },
+        )
+        .await
+        .expect("run.discard");
+    event(&mut notes, "run.cancelled", "run:2").await;
+    assert_eq!(run(&d, 1).await.status, RunStatus::Cancelled);
+    let late = resolve(&client, asked, GrantScope::Once, None).await;
+    assert!(late.is_err(), "its ask went with it");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(d.fake.requests().len(), before, "no model request after");
+    // Its task let its session go.
+    let one = run(&d, 1).await.id;
+    crate::held::session_gone(&d.session_dir(&one)).await;
 }

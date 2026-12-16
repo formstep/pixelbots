@@ -78,7 +78,7 @@ mod tests {
     use crate::tui::keys::tests::run;
     use forge_proto::{
         Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
-        StepStatus,
+        StepStatus, WaitReason,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -618,9 +618,12 @@ mod tests {
         let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
         interrupted.tokens_in = 2_449;
         interrupted.project = Some("shop".into());
+        let mut asking = run(5, "all", RunStatus::Waiting);
+        asking.wait_reason = Some(WaitReason::Question);
         let effects = app.update(Msg::Runs(vec![
             interrupted.clone(),
             run(6, "all", RunStatus::Completed),
+            asking,
         ]));
         assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
         for (width, height) in [(164, 40), (90, 26)] {
@@ -644,6 +647,11 @@ mod tests {
                 "{text}"
             );
             assert!(text.contains("from #all"), "{text}");
+            assert!(
+                text.contains("run #5    developer       ● waiting"),
+                "a run waiting for a bot's answer is at work: {text}"
+            );
+            assert!(text.contains("from #all · waits: question"), "{text}");
             assert!(text.contains("run #7 was interrupted"), "{text}");
             assert!(text.contains("loading its steps…"), "{text}");
         }

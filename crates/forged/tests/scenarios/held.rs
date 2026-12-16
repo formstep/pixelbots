@@ -42,7 +42,7 @@ async fn daemon(turns: Vec<FakeTurn>, budgets: &'static str) -> (Daemon, tempfil
 }
 
 /// The pid of the run's fake `claude`.
-fn session_pid(d: &Daemon, run_id: &str) -> String {
+pub(crate) fn session_pid(d: &Daemon, run_id: &str) -> String {
     std::fs::read_to_string(d.session_dir(run_id).join("fake-claude.pid"))
         .expect("the session's pid")
         .trim()
@@ -63,7 +63,7 @@ fn bridge_pid(session: &str) -> String {
     pid
 }
 
-fn kill(pid: &str) {
+pub(crate) fn kill(pid: &str) {
     let killed = Command::new("kill")
         .args(["-9", pid])
         .status()
@@ -82,7 +82,7 @@ fn alive(pid: &str) -> bool {
 
 /// Wait until forged has seen the run's session end: it removes the
 /// session's config then.
-async fn session_gone(dir: &Path) {
+pub(crate) async fn session_gone(dir: &Path) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while dir.join("mcp.json").exists() {
             tokio::time::sleep(Duration::from_millis(20)).await;

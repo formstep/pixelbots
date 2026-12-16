@@ -407,6 +407,7 @@ pub(crate) mod tests {
             number: run,
             bot: "developer".into(),
             status,
+            wait_reason: None,
         });
         card
     }

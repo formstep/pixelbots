@@ -5,7 +5,7 @@
 //! a client can't write as a bot or as you.
 
 use crate::events::EventRecord;
-use crate::status::{CardColumn, CardPriority, RunStatus, Trust};
+use crate::status::{CardColumn, CardPriority, RunStatus, Trust, WaitReason};
 use serde::{Deserialize, Serialize};
 
 /// Who did something on the board, or is responsible for a card. On the
@@ -98,6 +98,9 @@ pub struct CardRun {
     pub number: u64,
     pub bot: String,
     pub status: RunStatus,
+    /// Why it waits, when it does.
+    #[serde(default)]
+    pub wait_reason: Option<WaitReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,7 +315,8 @@ mod tests {
             Some(CardRun {
                 number: 152,
                 bot: "developer".into(),
-                status: RunStatus::Running
+                status: RunStatus::Running,
+                wait_reason: None
             })
         );
         for bad in [

@@ -484,6 +484,7 @@ fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
             number: positive(r.number),
             bot: r.bot.clone(),
             status: run_status(r.status),
+            wait_reason: r.wait_reason.map(super::wait_reason),
         }),
         waits_for: waits_for.to_vec(),
     }

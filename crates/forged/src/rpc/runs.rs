@@ -78,9 +78,8 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
 pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
-    let discarded = set(daemon, &host, &run, RunStatus::Cancelled).await?;
-    crate::runs::end_questions(daemon, &host, &run.id).await?;
-    Ok(discarded)
+    let discarded = crate::runs::cancel(daemon, &host, &run).await?;
+    Ok(run_summary(&discarded))
 }
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {
@@ -117,19 +116,4 @@ async fn find(host: &crate::host::FactoryHost, number: u64) -> Result<Run, Failu
         .read(move |c| runs::by_number(c, n))
         .await?
         .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no run #{number}")))
-}
-
-async fn set(
-    daemon: &Daemon,
-    host: &crate::host::FactoryHost,
-    run: &Run,
-    to: RunStatus,
-) -> Result<RunSummary, Failure> {
-    let id = run.id.clone();
-    let updated = host
-        .write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &id, to, None, None)
-        })
-        .await?;
-    Ok(run_summary(&updated))
 }

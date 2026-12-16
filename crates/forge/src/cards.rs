@@ -7,7 +7,7 @@
 
 use crate::glyphs;
 use crate::text::clean;
-use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus};
+use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason};
 use std::ops::Range;
 
 /// What shows under a card.
@@ -42,13 +42,22 @@ impl State {
     }
 }
 
+/// The status a run shows: one that waits for another bot's answer to its
+/// question is at work, not asking you.
+pub fn shown(status: RunStatus, wait: Option<WaitReason>) -> RunStatus {
+    match (status, wait) {
+        (RunStatus::Waiting, Some(WaitReason::Question)) => RunStatus::Running,
+        _ => status,
+    }
+}
+
 /// What shows under a card, if anything: in Ready, a run that still goes,
 /// else what it waits for, else that it has no bot; elsewhere its newest
 /// run, and what a card not yet started waits for.
 pub fn state(card: &CardInfo) -> Option<State> {
     let run = card.run.as_ref().map(|r| State::Run {
         number: r.number,
-        status: r.status,
+        status: shown(r.status, r.wait_reason),
     });
     let live = card.run.as_ref().is_some_and(|r| !ended(r.status));
     let waits = (!card.waits_for.is_empty()).then(|| State::WaitsFor(card.waits_for.clone()));
@@ -246,6 +255,7 @@ mod tests {
             number: 152,
             bot: "developer".into(),
             status,
+            wait_reason: None,
         });
         card
     }
@@ -270,6 +280,13 @@ mod tests {
             words(&live).as_deref(),
             Some("◆ run #152 asks you"),
             "a run that goes says most"
+        );
+        let mut asking = with_run(waiting.clone(), RunStatus::Waiting);
+        asking.run.as_mut().expect("a run").wait_reason = Some(WaitReason::Question);
+        assert_eq!(
+            words(&asking).as_deref(),
+            Some("● run #152"),
+            "a bot waiting for another's answer is at work"
         );
         let ended = with_run(card(CardColumn::Ready, dev.clone()), RunStatus::Completed);
         assert_eq!(words(&ended).as_deref(), Some("✓ run #152 completed"));

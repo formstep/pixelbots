@@ -498,6 +498,7 @@ mod tests {
             number: 152,
             bot: "developer".into(),
             status: RunStatus::Running,
+            wait_reason: None,
         });
         let mut waiting = card(63, CardColumn::Ready, "Document the CSV columns");
         waiting.waits_for = vec![61];
@@ -524,6 +525,7 @@ mod tests {
             number: 152,
             bot: "developer".into(),
             status: RunStatus::Running,
+            wait_reason: None,
         });
         let text = found_text(&[ours, theirs]);
         let rows: Vec<&str> = text.lines().collect();
