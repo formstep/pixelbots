@@ -229,6 +229,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
             server: m.server.clone(),
             reach: m.reach.clone(),
+            settings: m.settings.clone(),
             known: m.known,
             tools: m
                 .tools
@@ -237,6 +238,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
                     name: t.name.clone(),
                     description: secrets.redact(&t.description).into_owned(),
                     arguments: t.arguments.clone(),
+                    schema: secrets.redact(&t.schema).into_owned(),
                     changed: t.changed,
                 })
                 .collect(),

@@ -104,10 +104,14 @@ pub struct McpTestReport {
 /// server you haven't OK'd that Forge hasn't started: its tools are asked
 /// about once you OK it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct McpToolsAsk {
     pub server: String,
     /// Its command line or address.
     pub reach: String,
+    /// The rest of its entry, a line each (`env = ["SSH_AUTH_SOCK"]`),
+    /// which an OK covers too.
+    pub settings: Vec<String>,
     /// Whether you OK'd the server as its entry now is.
     pub known: bool,
     pub tools: Vec<McpToolAsked>,
@@ -120,13 +124,16 @@ impl McpToolsAsk {
     }
 }
 
-/// A tool asked about, as the model would be shown it.
+/// A tool asked about: all the model would be shown of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct McpToolAsked {
     pub name: String,
     pub description: String,
     /// Its arguments' names.
     pub arguments: Vec<String>,
+    /// Its input schema as JSON, as the model is given it.
+    pub schema: String,
     /// Whether you OK'd another version of it.
     pub changed: bool,
 }

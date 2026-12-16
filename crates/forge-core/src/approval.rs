@@ -124,6 +124,10 @@ pub struct McpToolsAsk {
     pub server: String,
     /// Where it is: its command line or address.
     pub reach: String,
+    /// The rest of its entry, a line each (`env = ["SSH_AUTH_SOCK"]`),
+    /// which an OK covers too.
+    #[serde(default)]
+    pub settings: Vec<String>,
     /// The hash of its entry asked about: an OK is for this entry only.
     pub entry: String,
     /// Whether you OK'd the server as its entry now is; if not, every tool
@@ -149,6 +153,9 @@ pub struct McpToolAsked {
     pub description: String,
     /// Its arguments' names.
     pub arguments: Vec<String>,
+    /// Its input schema, as the model is given it.
+    #[serde(default)]
+    pub schema: String,
     /// Whether you OK'd another version of it.
     pub changed: bool,
 }

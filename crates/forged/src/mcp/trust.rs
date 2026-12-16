@@ -45,6 +45,7 @@ pub async fn ask_new(
         .map(|s| McpToolsAsk {
             server: s.id.to_string(),
             reach: super::reach(s),
+            settings: s.settings(),
             entry: entry(s),
             known: false,
             tools: Vec::new(),
@@ -106,6 +107,7 @@ pub async fn ask_about(
 ) -> Result<(), StoreError> {
     let listed: Vec<McpToolAsked> = tools.iter().map(asked).collect();
     let (id, reach, entry) = (server.id.to_string(), super::reach(server), entry(server));
+    let settings = server.settings();
     let notice_id = daemon.ids.new_uuid().to_string();
     host.write(daemon.now_ms(), move |tx| {
         let known = stored::trusted_server(tx.conn(), &id)?.as_deref() == Some(entry.as_str());
@@ -127,6 +129,7 @@ pub async fn ask_about(
         let ask = McpToolsAsk {
             server: id,
             reach,
+            settings,
             entry,
             known,
             tools: asking,
@@ -136,7 +139,7 @@ pub async fn ask_about(
     .await
 }
 
-/// A tool as the ask shows it: what the model would be shown.
+/// A tool as the ask shows it: all the model would be shown of it.
 fn asked(tool: &Tool) -> McpToolAsked {
     let arguments = tool.input_schema["properties"]
         .as_object()
@@ -147,6 +150,7 @@ fn asked(tool: &Tool) -> McpToolAsked {
         hash: tool.hash.clone(),
         description: tool.description.clone(),
         arguments,
+        schema: serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default(),
         changed: false,
     }
 }

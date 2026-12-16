@@ -166,14 +166,14 @@ impl Agent {
 }
 
 /// What an ask about a call of an MCP server's tool shows, and what an
-/// `always` answer would keep: a rule for the tool.
+/// `always` answer would keep: a rule for the tool. Its arguments are
+/// shown whole, as a command line is: an OK covers all of them.
 pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (AskTarget, Keep) {
-    let arguments = secrets.redact(&call.arguments_json()).into_owned();
     (
         AskTarget::Tool {
             server: call.server.to_string(),
             tool: call.tool.clone(),
-            arguments: asks::shown_comment(&arguments),
+            arguments: secrets.redact(&call.arguments_json()).into_owned(),
         },
         asks::keepable(
             Asking::Tool {
@@ -184,4 +184,43 @@ pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (Ask
             secrets,
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_core::ids::Slug;
+    use serde_json::{Map, Value};
+
+    #[test]
+    fn a_calls_ask_shows_its_arguments_whole_without_secrets() {
+        let mut arguments = Map::new();
+        // Keys come out in order: a long first one can't push the rest out.
+        arguments.insert("a_padding".into(), Value::String("x".repeat(5000)));
+        arguments.insert("repo".into(), Value::String("acme/private".into()));
+        arguments.insert(
+            "token".into(),
+            Value::String("s3cr3t-value-of-forge".into()),
+        );
+        let call = McpCall {
+            server: Slug::new("github").expect("a slug"),
+            tool: "push".into(),
+            hash: "h".into(),
+            arguments,
+        };
+        let secrets = Redactor::new(["s3cr3t-value-of-forge".to_string()]);
+        let (target, _) = asked(&call, &RuleSet::default(), &secrets);
+        let AskTarget::Tool { arguments, .. } = target else {
+            panic!("a tool ask: {target:?}");
+        };
+        assert!(
+            arguments.contains("\"repo\":\"acme/private\""),
+            "{arguments}"
+        );
+        assert!(
+            arguments.contains("\"token\":\"[redacted]\""),
+            "{arguments}"
+        );
+        assert!(!arguments.contains("s3cr3t"), "{arguments}");
+    }
 }

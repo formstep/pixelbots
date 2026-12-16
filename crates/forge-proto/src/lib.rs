@@ -64,7 +64,9 @@ pub const PROTOCOL_VERSION: u32 = 12;
 ///
 /// 12: secrets belong to a factory and are named by its files
 /// (`secret.list` takes the factory and says where each is used); a
-/// command ask says which secrets the command is given.
+/// command ask says which secrets the command is given. `mcp.*` is new; an
+/// approval may be an `mcp_tools` ask, a permission ask may be about a
+/// `tool` (an MCP server's), and a tool's result may carry an image.
 /// 11: `artifact.list`, `artifact.get` and `artifact.pin` (the Files
 /// screen) and `card.comment_preview` are new, which an older forged
 /// doesn't serve; `card.comment` answers with the runs its `@bot`s

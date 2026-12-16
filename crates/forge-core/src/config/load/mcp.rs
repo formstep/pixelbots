@@ -94,6 +94,47 @@ pub enum Reach {
 }
 
 impl McpServer {
+    /// What its entry says besides where it is, a line each as the file
+    /// has it (`secrets = ["GITHUB_TOKEN"]`). With where it is, that's all
+    /// an OK of the entry covers: every field is named here.
+    pub fn settings(&self) -> Vec<String> {
+        // Each field by name, the unused ones too: a new one doesn't compile
+        // until it's shown here.
+        let Self {
+            id: _id,
+            reach,
+            env,
+            instances,
+        } = self;
+        let list = |names: &[String]| {
+            let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            format!("[{}]", quoted.join(", "))
+        };
+        let given = match reach {
+            Reach::Command {
+                command: _command,
+                secrets,
+            } => format!("secrets = {}", list(secrets)),
+            Reach::Url { url: _url, auth } => format!(
+                "auth = \"{}\"",
+                match auth {
+                    Auth::None => "none",
+                    Auth::Token => "token",
+                    Auth::OAuth => "oauth",
+                }
+            ),
+        };
+        let instances = match instances {
+            Instances::Shared => "shared",
+            Instances::PerRun => "per-run",
+        };
+        vec![
+            given,
+            format!("env = {}", list(env)),
+            format!("instances = \"{instances}\""),
+        ]
+    }
+
     /// Whether `/connect` has anything to give it.
     pub fn connects(&self) -> bool {
         match &self.reach {

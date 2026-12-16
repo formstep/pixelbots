@@ -838,8 +838,8 @@ pub enum AskTarget {
     /// A comment the bot would write on card `card`, as the bot: the start
     /// of a long one, saying how long it is.
     Comment { card: u64, text: String },
-    /// A call of an MCP server's tool, with its arguments as JSON (the
-    /// start of long ones).
+    /// A call of an MCP server's tool, with its arguments as JSON, whole:
+    /// an OK covers all of them.
     Tool {
         server: String,
         tool: String,

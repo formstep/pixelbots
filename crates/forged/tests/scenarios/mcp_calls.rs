@@ -74,6 +74,11 @@ async fn a_new_server_is_asked_about_before_it_starts_and_its_tools_once_you_ok_
         !ask.known && ask.tools.is_empty(),
         "the server alone: {ask:?}"
     );
+    assert_eq!(
+        ask.settings,
+        ["secrets = []", "env = []", "instances = \"shared\""],
+        "all of the entry an OK covers"
+    );
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
     assert!(!running(&client).await, "not started before your OK");
     assert!(

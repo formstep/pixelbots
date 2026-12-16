@@ -236,7 +236,7 @@ pub(super) fn card(
         }
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
         Ask::SkillChange(s) => skill_change(&mut card, a, s, most),
-        Ask::McpTools(m) => mcp_tools(&mut card, &a.ask, m),
+        Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
     }
     card.done()
 }
@@ -244,10 +244,15 @@ pub(super) fn card(
 /// The most of a tool's description an ask shows.
 const MAX_DESCRIPTION: usize = 300;
 
-/// An MCP server's tools to OK (spec §11): each one as the model would be
-/// shown it, in the server's own words.
-fn mcp_tools(card: &mut Card<'_>, ask: &Ask, m: &forge_proto::McpToolsAsk) {
+/// An MCP server's tools to OK (spec §11): its entry, then each tool in
+/// the server's own words. What doesn't fit (a long description, each
+/// tool's input schema) is named, and `forge approval show` prints it: an
+/// OK covers all the model is shown.
+fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsAsk) {
     let mut text = vec![clean(&forge::asks::mcp_tools_words(m))];
+    if !m.settings.is_empty() {
+        text.push(format!("Its entry: {}", clean(&m.settings.join(" · "))));
+    }
     for tool in &m.tools {
         let state = if tool.changed { "changed" } else { "new" };
         let description = clean(&tool.description);
@@ -256,6 +261,12 @@ fn mcp_tools(card: &mut Card<'_>, ask: &Ask, m: &forge_proto::McpToolsAsk) {
             "{} ({}) · {state}: {description}",
             clean(&tool.name),
             clean(&tool.arguments.join(", "))
+        ));
+    }
+    if !m.tools.is_empty() {
+        text.push(format!(
+            "Bots are also given each tool's input schema, in the server's words: \
+             `forge approval show {id}` shows them, and every description whole."
         ));
     }
     if m.server_only() {
@@ -571,6 +582,7 @@ mod tests {
             name: name.into(),
             description: says.into(),
             arguments: vec!["id".into()],
+            schema: "{}".into(),
             changed,
         };
         let asked = forge_proto::ApprovalInfo {
@@ -582,6 +594,7 @@ mod tests {
             ask: Ask::McpTools(forge_proto::McpToolsAsk {
                 server: "github".into(),
                 reach: "gh-mcp".into(),
+                settings: vec!["env = [\"SSH_AUTH_SOCK\"]".into()],
                 known: true,
                 tools: vec![
                     tool("get_issue", "Reads an issue.\u{1b}[2J", true),
@@ -598,6 +611,8 @@ mod tests {
             "MCP server github has new or changed tools: get_issue, create_issue",
             "get_issue (id) · changed: Reads an issue.",
             "create_issue (id) · new: Opens one.",
+            "Its entry: env = [\"SSH_AUTH_SOCK\"]",
+            "`forge approval show 12` shows them",
             "What each tool says it does is the server's",
             "y offer them to bots",
             "n leave them out",

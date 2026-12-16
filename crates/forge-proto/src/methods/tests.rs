@@ -144,6 +144,8 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
         json!({ "kind": "card", "project": "app", "title": "Flaky test" }),
         json!({ "kind": "card", "project": null, "title": "Flaky test" }),
         json!({ "kind": "comment", "card": 3, "text": "Fixed" }),
+        json!({ "kind": "tool", "server": "github", "tool": "get_issue",
+            "arguments": "{\"id\":1}" }),
     ] {
         let board = json!({ "tool": "t", "target": target, "reason": null,
             "keep": { "rules": ["board.comment"] } });
@@ -163,6 +165,10 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
         json!({ "tool": "t", "target": { "kind": "command", "line": "ls" }, "keep": keep }),
         json!({ "tool": "t", "target": { "kind": "url", "path": "a" }, "keep": keep }),
         json!({ "tool": "t", "target": { "kind": "card" }, "keep": keep }),
+        json!({ "tool": "t", "target": { "kind": "tool", "server": "github", "tool": "x" },
+            "keep": keep }),
+        json!({ "tool": "t", "target": { "kind": "tool", "server": "github", "tool": "x",
+            "arguments": "{}", "cwd": "/p" }, "keep": keep }),
         json!({ "tool": "t", "target": { "kind": "card", "title": "a", "column": "ready" },
             "keep": keep }),
         json!({ "tool": "t", "target": { "kind": "card", "title": "a", "author": "you" },
@@ -241,9 +247,48 @@ fn params_and_asks_refuse_fields_they_dont_know() {
     both::<ProposalAsk>(proposal.clone(), "accepted");
     let budget = json!({ "budget": "tool_calls", "reached": "r", "more": "m" });
     both::<BudgetAsk>(budget.clone(), "limit");
+    let tool = json!({ "name": "get_issue", "description": "Reads one.",
+        "arguments": ["id"], "schema": "{}", "changed": false });
+    both::<crate::mcp::McpToolAsked>(tool.clone(), "hash");
+    let tools = json!({ "server": "github", "reach": "gh-mcp",
+        "settings": ["instances = \"shared\""], "known": false, "tools": [tool] });
+    both::<crate::mcp::McpToolsAsk>(tools.clone(), "entry");
+    both::<crate::secrets::SecretSetParams>(
+        json!({ "name": "STRIPE_TEST_KEY", "value": "sk_test_1234" }),
+        "bot",
+    );
+    both::<crate::secrets::SecretNameParams>(json!({ "name": "STRIPE_TEST_KEY" }), "value");
+    both::<crate::mcp::McpServerParams>(json!({ "server": "github" }), "run");
+    both::<crate::mcp::McpConnectParams>(
+        json!({ "server": "github", "values": { "token": "t" } }),
+        "token",
+    );
     // Inside an ask too, where its kind is a field.
-    for (kind, mut fields) in [("proposal", proposal), ("budget", budget)] {
+    for (kind, mut fields) in [
+        ("proposal", proposal),
+        ("budget", budget),
+        ("mcp_tools", tools),
+    ] {
         fields["kind"] = json!(kind);
         both::<Ask>(fields, "granted");
     }
+}
+
+#[test]
+fn what_connect_gives_a_server_is_tagged_with_its_names_beside() {
+    use crate::mcp::McpConnect;
+    for (connect, wire) in [
+        (McpConnect::Nothing, json!({ "kind": "nothing" })),
+        (McpConnect::SignIn, json!({ "kind": "sign_in" })),
+        (McpConnect::Token, json!({ "kind": "token" })),
+        (
+            McpConnect::Values(vec!["DB_KEY".into()]),
+            json!({ "kind": "values", "names": ["DB_KEY"] }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&connect).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<McpConnect>(wire).unwrap(), connect);
+    }
+    serde_json::from_value::<McpConnect>(json!({ "kind": "oauth" })).expect_err("unknown kind");
+    serde_json::from_value::<McpConnect>(json!({ "kind": "values" })).expect_err("no names");
 }
