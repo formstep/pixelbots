@@ -296,6 +296,9 @@ impl Agent {
                 )
             }
         };
+        // A summary quotes the call (a memory's text, a card's title), so
+        // it's kept and shown without secrets (spec §16.2), like a result.
+        let summary = self.secrets().await.redact(&summary).into_owned();
         let (run_id, subject, tool) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
@@ -749,7 +752,7 @@ impl Agent {
                         run: u64::try_from(number).unwrap_or_default(),
                         step: u32::try_from(step.n).unwrap_or(u32::MAX),
                         tool: step.tool,
-                        summary: secrets.redact(&step.summary).into_owned(),
+                        summary: step.summary,
                         status: rpc::step_status(status),
                     };
                     tx.event(ToolCalled::KIND, &subject, serde_json::json!(called))?;

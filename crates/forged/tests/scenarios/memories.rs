@@ -226,6 +226,32 @@ async fn a_saved_memory_is_given_to_the_bots_later_runs_that_it_fits() {
     );
 }
 
+/// A refused memory leaves its secret nowhere: not in the run's steps as
+/// you see them, nor as the store keeps them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_memory_leaves_no_secret_in_the_runs_steps() {
+    let (d, _dir) = daemon(vec![
+        save(&format!("The token is {VALUE}."), &[]),
+        FakeTurn::text("None saved."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let detail = run_to_end(&client, &mut notes, "@developer remember", "completed").await;
+    let shown = serde_json::to_string(&detail.steps).unwrap();
+    assert!(shown.contains("save_memory"), "{shown}");
+    assert!(!shown.contains(VALUE), "{shown}");
+    let run_id = detail.run.id.clone();
+    let kept = d
+        .store()
+        .read(move |c| forge_store::steps::list(c, &run_id))
+        .await
+        .unwrap();
+    for step in kept {
+        let summary = step.summary.unwrap_or_default();
+        assert!(!summary.contains(VALUE), "{summary}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500() {
     let (d, _dir) = daemon(vec![
