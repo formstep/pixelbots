@@ -7,7 +7,7 @@ mod bots;
 
 use super::guarded::is_guarded;
 use super::schema::{ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
-use super::{Bot, Factory, Issue, SCHEMA_VERSION, parse_duration};
+use super::{ALL_CHANNEL, Bot, Factory, Issue, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
 use crate::permissions::{CommandRule, Mode, RuleSource};
 use serde::de::DeserializeOwned;
@@ -307,6 +307,12 @@ fn check_channels(
             );
             continue;
         }
+        if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
+            issues.push(
+                "channels.toml",
+                "#all is every bot's: it lists no members; make a channel of its own for fewer",
+            );
+        }
         for m in &ch.members {
             if !bots.contains_key(m) {
                 issues.push(
@@ -340,8 +346,8 @@ fn check_channels(
         }
         channels.push(ch);
     }
-    if !seen.iter().any(|n| n.as_str() == "all") {
-        let all = Slug::new("all").expect("`all` is a valid slug");
+    if !seen.iter().any(|n| n.as_str() == ALL_CHANNEL) {
+        let all = Slug::new(ALL_CHANNEL).expect("`all` is a valid slug");
         channels.insert(
             0,
             ChannelToml {

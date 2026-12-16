@@ -26,7 +26,7 @@ pub enum NewChannelError {
     Name(String),
     #[error("#{0} already exists")]
     Exists(String),
-    #[error("name its bots too: the first answers messages without an @mention")]
+    #[error("name its bots too")]
     NoBots,
     #[error("there's no bot `{0}` in this factory")]
     UnknownBot(String),
@@ -72,8 +72,8 @@ pub struct Added {
 }
 
 /// Add the channel `name` to `text`, a `channels.toml` (empty if there's
-/// none), with `bots` as its members; the first one listed is its default
-/// bot. Every bot must be one of `known`, listed once.
+/// none), with `bots` as its members: each one of `known`, listed once.
+/// Only the bots a message mentions answer it (spec §6.2).
 ///
 /// `about` is what the channel is for, if you said.
 pub fn add_channel(
@@ -112,46 +112,66 @@ pub fn add_channel(
     Ok(Added { channel, text })
 }
 
-/// The listed bots as ids, each a bot of the factory, each once.
-fn members(known: &BTreeMap<Slug, Bot>, bots: &[String]) -> Result<Vec<Slug>, NewChannelError> {
-    if bots.is_empty() {
-        return Err(NewChannelError::NoBots);
-    }
-    let mut members: Vec<Slug> = Vec::with_capacity(bots.len());
-    for bot in bots {
-        let Some((id, _)) = known.get_key_value(bot.as_str()) else {
-            return Err(NewChannelError::UnknownBot(bot.clone()));
-        };
-        if members.contains(id) {
-            return Err(NewChannelError::Repeated(bot.clone()));
-        }
-        members.push(id.clone());
-    }
-    Ok(members)
+/// Why a list of bots isn't one.
+enum Listed {
+    None,
+    Unknown(String),
+    Twice(String),
 }
 
-/// `text` with the channel's table after it. Every value but the
+/// The listed bots as ids: at least one, each a bot of `known`, once.
+fn listed(known: &BTreeMap<Slug, Bot>, bots: &[String]) -> Result<Vec<Slug>, Listed> {
+    if bots.is_empty() {
+        return Err(Listed::None);
+    }
+    let mut ids: Vec<Slug> = Vec::with_capacity(bots.len());
+    for bot in bots {
+        let Some((id, _)) = known.get_key_value(bot.as_str()) else {
+            return Err(Listed::Unknown(bot.clone()));
+        };
+        if ids.contains(id) {
+            return Err(Listed::Twice(bot.clone()));
+        }
+        ids.push(id.clone());
+    }
+    Ok(ids)
+}
+
+/// The listed bots as members of a new channel ([`listed`]).
+fn members(known: &BTreeMap<Slug, Bot>, bots: &[String]) -> Result<Vec<Slug>, NewChannelError> {
+    listed(known, bots).map_err(|e| match e {
+        Listed::None => NewChannelError::NoBots,
+        Listed::Unknown(bot) => NewChannelError::UnknownBot(bot),
+        Listed::Twice(bot) => NewChannelError::Repeated(bot),
+    })
+}
+
+/// The line end a file uses: `\r\n` if its lines end so, else `\n`.
+fn line_end(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
+}
+
+/// `text` with the channel's table after it, in the file's line ends. A
+/// new channel has no default bot (spec §6.2). Every value but the
 /// instructions is a [`Slug`], so it needs no escaping.
 fn appended(text: &str, channel: &ChannelToml) -> String {
+    let nl = line_end(text);
     let mut out = text.to_string();
     if !out.is_empty() {
         if !out.ends_with('\n') {
-            out.push('\n');
+            out.push_str(nl);
         }
-        out.push('\n');
+        out.push_str(nl);
     }
     let members: Vec<String> = channel.members.iter().map(|m| format!("\"{m}\"")).collect();
     let _ = write!(
         out,
-        "[[channel]]\nname = \"{}\"\nmembers = [{}]\n",
+        "[[channel]]{nl}name = \"{}\"{nl}members = [{}]{nl}",
         channel.name,
         members.join(", ")
     );
-    if let Some(bot) = &channel.default_bot {
-        let _ = writeln!(out, "default_bot = \"{bot}\"");
-    }
     if let Some(about) = &channel.instructions {
-        let _ = writeln!(out, "instructions = {}", quoted(about));
+        let _ = write!(out, "instructions = {}{nl}", quoted(about));
     }
     out
 }

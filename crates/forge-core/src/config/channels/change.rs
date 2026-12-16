@@ -4,7 +4,8 @@
 //! layout and comments, and the new text must read back as the old
 //! channels with this one changed and nothing else, or nothing is changed.
 
-use super::{instructions, quoted};
+use super::{Listed, instructions, quoted};
+use crate::config::ALL_CHANNEL;
 use crate::config::load::read_channels;
 use crate::config::schema::ChannelToml;
 use crate::config::{Bot, Issue};
@@ -46,7 +47,7 @@ pub enum ChangeError {
     AlreadyIn(String, String),
     #[error("{0} isn't in #{1}")]
     NotIn(String, String),
-    #[error("#{0} would have no bot left; a channel needs one to answer")]
+    #[error("#{0} would have no bot left")]
     LastBot(String),
     /// `#all` is every bot's (spec §6.1): listing some would leave the
     /// bots added later out of it.
@@ -117,7 +118,7 @@ fn changed(
         }
         ChannelChange::Remove(bots) => {
             let bots = listed(known, bots)?;
-            if channel.name.as_str() == "all" {
+            if channel.name.as_str() == ALL_CHANNEL {
                 return Err(ChangeError::Everyone);
             }
             // Taking a bot out of a channel with every bot lists the rest.
@@ -136,9 +137,10 @@ fn changed(
             if members.is_empty() {
                 return Err(ChangeError::LastBot(channel.name.to_string()));
             }
-            // A default bot that left hands over to the first one left.
+            // An old default bot answers nothing (spec §6.2); one that
+            // leaves takes its line with it.
             if next.default_bot.as_ref().is_some_and(|d| bots.contains(d)) {
-                next.default_bot = members.first().cloned();
+                next.default_bot = None;
             }
             next.members = members;
         }
@@ -146,22 +148,13 @@ fn changed(
     Ok(next)
 }
 
-/// The listed bots as ids: at least one, each a bot of the factory, once.
+/// The listed bots as ids ([`super::listed`]).
 fn listed(known: &BTreeMap<Slug, Bot>, bots: &[String]) -> Result<Vec<Slug>, ChangeError> {
-    if bots.is_empty() {
-        return Err(ChangeError::NoBots);
-    }
-    let mut ids: Vec<Slug> = Vec::with_capacity(bots.len());
-    for bot in bots {
-        let Some((id, _)) = known.get_key_value(bot.as_str()) else {
-            return Err(ChangeError::UnknownBot(bot.clone()));
-        };
-        if ids.contains(id) {
-            return Err(ChangeError::Repeated(bot.clone()));
-        }
-        ids.push(id.clone());
-    }
-    Ok(ids)
+    super::listed(known, bots).map_err(|e| match e {
+        Listed::None => ChangeError::NoBots,
+        Listed::Unknown(bot) => ChangeError::UnknownBot(bot),
+        Listed::Twice(bot) => ChangeError::Repeated(bot),
+    })
 }
 
 /// The lines of the `[[channel]]` table whose name is `name`: from its
@@ -248,8 +241,9 @@ fn rewritten(
         .collect();
     out.extend(table);
     out.extend(lines[block.end..].iter().map(ToString::to_string));
-    let mut out = out.join("\n");
-    out.push('\n');
+    let nl = super::line_end(text);
+    let mut out = out.join(nl);
+    out.push_str(nl);
     out
 }
 
@@ -315,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn bots_are_added_and_removed_and_a_default_that_left_hands_over() {
+    fn bots_are_added_and_removed_and_a_default_that_left_is_gone() {
         let added = change("wins", &ChannelChange::Add(list(&["qa", "ops"]))).unwrap();
         assert!(
             added
@@ -328,13 +322,35 @@ mod tests {
                 removed.channel.members.len(),
                 removed.channel.default_bot.as_ref().map(Slug::as_str)
             ),
-            (1, Some("qa")),
-            "the first bot left answers now"
+            (1, None),
+            "no bot answers without an @mention"
         );
         assert!(
             removed
                 .text
-                .contains("name = \"ops\"\nmembers = [\"qa\"]\ndefault_bot = \"qa\"\n")
+                .contains("name = \"ops\"\nmembers = [\"qa\"]\n\n"),
+            "{}",
+            removed.text
+        );
+    }
+
+    #[test]
+    fn a_file_with_crlf_line_ends_keeps_them() {
+        let crlf = FILE.replace('\n', "\r\n");
+        let set = change_channel(&crlf, &known(), "ops", &about("Incidents.")).unwrap();
+        assert_eq!(
+            set.text,
+            change("ops", &about("Incidents."))
+                .unwrap()
+                .text
+                .replace('\n', "\r\n")
+        );
+        let added =
+            super::super::add_channel(&crlf, &known(), "night", &list(&["qa"]), None).unwrap();
+        assert!(
+            !added.text.replace("\r\n", "").contains('\n'),
+            "{:?}",
+            added.text
         );
     }
 

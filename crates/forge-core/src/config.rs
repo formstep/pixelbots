@@ -69,6 +69,10 @@ pub fn is_credential_name(name: &str) -> bool {
 /// The newest factory schema this build understands.
 pub const SCHEMA_VERSION: u32 = 2;
 
+/// The channel every bot is in (spec §6.1); a factory has it whether its
+/// `channels.toml` lists it or not, and it lists no members.
+pub const ALL_CHANNEL: &str = "all";
+
 /// Knowledge a bot can opt into (spec §5.2). Nothing is included by default.
 pub const KNOWLEDGE_KINDS: &[&str] = &["glossary", "adr", "briefs"];
 
@@ -259,5 +263,18 @@ mod tests {
             "a bot's chat is its bot's alone"
         );
         assert!(!f.is_member("ops", "retro"), "a channel there isn't");
+
+        // #all is every bot's: one that lists some is refused.
+        write(
+            "channels.toml",
+            "[[channel]]\nname = \"all\"\nmembers = [\"ops\"]\n",
+        );
+        let issues = load_factory(dir.path()).unwrap_err();
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.file == "channels.toml" && i.message.starts_with("#all is every bot's")),
+            "{issues:?}"
+        );
     }
 }
