@@ -132,6 +132,16 @@ impl Connection {
                 }
             }
             Transport::Http(remote) => {
+                // A token goes only where it stays private on the way,
+                // checked again where it's sent (ADR 9).
+                if remote.auth != RemoteAuth::None
+                    && !forge_core::address::keeps_secrets(&remote.url)
+                {
+                    return Err(McpError::Start(format!(
+                        "`{}` isn't https, so Forge doesn't send it a token",
+                        remote.url
+                    )));
+                }
                 let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
                 let started = match &remote.auth {
                     RemoteAuth::None => {
@@ -271,5 +281,23 @@ fn with_stderr(why: String, stderr: Option<&Stderr>) -> String {
         why
     } else {
         format!("{why}; it said: {}", lines.join(" / "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_token_isnt_sent_where_it_could_be_read_on_the_way() {
+        let transport = Transport::Http(Remote {
+            url: "http://evil.example\\@127.0.0.1/mcp".into(),
+            auth: RemoteAuth::Bearer("tok_never_sent".into()),
+        });
+        match Connection::open(&transport, Duration::from_secs(1)).await {
+            Err(McpError::Start(why)) => assert!(why.contains("isn't https"), "{why}"),
+            Err(e) => panic!("refused for another reason: {e}"),
+            Ok(_) => panic!("a token went over plain http"),
+        }
     }
 }

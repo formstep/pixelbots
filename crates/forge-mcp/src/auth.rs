@@ -144,7 +144,7 @@ impl SignIn {
         let session = AuthorizationSession::new(manager, request)
             .await
             .map_err(|(_, e)| failed(e))?;
-        if !is_web_address(&session.auth_url) {
+        if !forge_core::address::keeps_secrets(&session.auth_url) {
             return Err(McpError::SignIn(format!(
                 "the server's sign-in page `{}` isn't an https address",
                 session.auth_url
@@ -216,23 +216,6 @@ impl SignIn {
     }
 }
 
-/// Whether a sign-in page is fit to open: https, or http on this Mac.
-fn is_web_address(address: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(address) else {
-        return false;
-    };
-    match parsed.scheme() {
-        "https" => true,
-        "http" => match parsed.host() {
-            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        },
-        _ => false,
-    }
-}
-
 fn page(status: &str, said: &str) -> String {
     let body = format!(
         "<!doctype html><meta charset=utf-8><title>Forge</title><p style=\"font: 16px \
@@ -249,22 +232,4 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_web_address_is_opened() {
-        assert!(is_web_address("https://auth.example/authorize?x=1"));
-        assert!(is_web_address("http://127.0.0.1:4000/authorize"));
-        assert!(is_web_address("http://localhost/authorize"));
-        assert!(is_web_address("http://[::1]:80/authorize"));
-        assert!(!is_web_address("http://auth.example/authorize"));
-        assert!(!is_web_address("http://127.0.0.1.auth.example/authorize"));
-        assert!(!is_web_address("file:///etc/passwd"));
-        assert!(!is_web_address("javascript:alert(1)"));
-        assert!(!is_web_address("-a Terminal"));
-    }
 }

@@ -695,6 +695,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "toml_edit",
+ "url",
  "uuid",
 ]
 
@@ -716,6 +717,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "forge-core",
  "nix 0.30.1",
  "reqwest",
  "rmcp",

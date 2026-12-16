@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
+forge-core.workspace = true
 nix = { workspace = true, features = ["signal"] }
 reqwest.workspace = true
 rmcp.workspace = true

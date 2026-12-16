@@ -35,6 +35,7 @@ macro_rules! str_enum {
     };
 }
 
+pub mod address;
 pub mod approval;
 pub mod authz;
 pub mod board;

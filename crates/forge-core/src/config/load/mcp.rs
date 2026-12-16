@@ -146,7 +146,7 @@ fn check(file: ServersToml, issues: &mut Issues) -> BTreeMap<Slug, McpServer> {
                         format!("{at}: env and secrets are for a local server (command)"),
                     );
                 }
-                if s.auth != Auth::None && url.starts_with("http://") && !is_loopback(&url) {
+                if s.auth != Auth::None && !crate::address::keeps_secrets(&url) {
                     issues.push(
                         FILE,
                         format!(
@@ -205,22 +205,6 @@ fn check_secrets(at: &str, secrets: &[String], env: &[String], issues: &mut Issu
             issues.push(FILE, format!("{at}: `{var}` is given twice"));
         }
     }
-}
-
-/// Whether an http URL's host is this Mac.
-fn is_loopback(url: &str) -> bool {
-    let rest = url.trim_start_matches("http://");
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_port = authority.rsplit('@').next().unwrap_or_default();
-    let host = if let Some(v6) = host_port.strip_prefix('[') {
-        v6.split(']').next().unwrap_or_default()
-    } else {
-        host_port.split(':').next().unwrap_or_default()
-    };
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Each bot's `permissions.mcp` rules, checked as [`check_rules`] does.
@@ -462,6 +446,11 @@ mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
             id = "here"
             url = "http://[::1]:4000/mcp"
             auth = "oauth"
+
+            [[server]]
+            id = "masked"
+            url = 'http://evil.example\@127.0.0.1/mcp'
+            auth = "token"
             "#,
         );
         assert_eq!(
@@ -483,9 +472,11 @@ mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
                  it could be read on the way",
                 "server[9] (`plain-token`): `http://127.0.0.1.a.example:80/mcp` isn't https, so \
                  a token sent to it could be read on the way",
+                "server[12] (`masked`): `http://evil.example\\@127.0.0.1/mcp` isn't https, so \
+                 a token sent to it could be read on the way",
             ]
         );
-        assert_eq!(servers.len(), 7);
+        assert_eq!(servers.len(), 8);
         let unknown = toml::from_str::<ServersToml>(
             "[[server]]\nid = \"a\"\ncommand = [\"a\"]\nsecret = \"x\"",
         );
