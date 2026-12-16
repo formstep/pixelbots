@@ -20,10 +20,33 @@ pub fn clean(s: &str) -> String {
     strip(s, |c| matches!(c, '\n' | '\t'))
 }
 
+/// Where printed text goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Out {
+    Terminal,
+    /// A file or a pipe.
+    File,
+}
+
+impl Out {
+    /// Where standard output goes.
+    pub fn stdout() -> Self {
+        use std::io::IsTerminal;
+        if std::io::stdout().is_terminal() {
+            Self::Terminal
+        } else {
+            Self::File
+        }
+    }
+}
+
 /// Text from outside as printed: cleaned for a terminal, as it is for a
 /// file or a pipe (`forge approval text 7 > SKILL.md` keeps every byte).
-pub fn printed(s: &str, terminal: bool) -> std::borrow::Cow<'_, str> {
-    if terminal { clean(s).into() } else { s.into() }
+pub fn printed(s: &str, out: Out) -> std::borrow::Cow<'_, str> {
+    match out {
+        Out::Terminal => clean(s).into(),
+        Out::File => s.into(),
+    }
 }
 
 /// Terminal tab stops are this many columns apart.
@@ -122,8 +145,8 @@ mod tests {
     #[test]
     fn printed_text_is_cleaned_only_for_a_terminal() {
         let bot = "Run it.\u{1b}]52;c;cHduZWQ=\u{7}\u{1b}]0;title\u{7}\n";
-        assert_eq!(printed(bot, true), "Run it.\n");
-        assert_eq!(printed(bot, false), bot, "a file gets every byte");
+        assert_eq!(printed(bot, Out::Terminal), "Run it.\n");
+        assert_eq!(printed(bot, Out::File), bot, "a file gets every byte");
     }
 
     #[test]

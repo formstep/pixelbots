@@ -30,7 +30,9 @@ pub fn read_text(path: &Path, max: u64) -> Result<String, Unread> {
 /// The bytes of the plain file at `path`, if it holds at most `max`.
 pub fn read_bytes(path: &Path, max: u64) -> Result<Vec<u8>, Unread> {
     // Checked before opening: opening a FIFO waits for a writer. Whatever
-    // is there by the time it's opened, `take` bounds what's read.
+    // is there by the time it's opened, `take` bounds what's read; only a
+    // FIFO swapped in between the check and the open could still hold the
+    // open, by someone who can already change the factory folder.
     if !std::fs::metadata(path)?.is_file() {
         return Err(Unread::NotAFile);
     }

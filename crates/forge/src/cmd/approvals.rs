@@ -6,13 +6,13 @@ use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{Act, answers, what};
-use forge::text::{clean, printed};
+use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     DiffKind, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText, RunDetail,
     RunParams, SkillChangeAsk, method,
 };
-use std::io::{IsTerminal, Read, Write};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -121,8 +121,7 @@ pub async fn approval(
                 .call(method::PROPOSAL_GET, ApprovalParams { factory, id })
                 .await?;
             // Bot-written: no escape codes reach a terminal (spec §16.8).
-            let terminal = std::io::stdout().is_terminal();
-            print!("{}", printed(&text.content, terminal));
+            print!("{}", printed(&text.content, Out::stdout()));
         }
         ApprovalCommand::Edit { id, file } => {
             let content = if file.as_os_str() == "-" {
