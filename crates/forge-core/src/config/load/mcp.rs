@@ -5,7 +5,7 @@
 //! server's keys) is given on each Mac with `/connect`, and kept there.
 
 use super::{Issues, read_toml};
-use crate::config::{Bot, is_credential_name};
+use crate::config::{Bot, McpRuleToml, is_credential_name};
 use crate::ids::Slug;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -223,23 +223,42 @@ fn is_loopback(url: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
-/// A bot's `permissions.mcp` rule must name one of the factory's servers.
-pub(super) fn check_rules(
+/// Each bot's `permissions.mcp` rules, checked as [`check_rules`] does.
+pub(super) fn check_bots_rules(
     bots: &BTreeMap<Slug, Bot>,
     servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) {
     for (id, bot) in bots {
-        for (n, rule) in bot.config.permissions.mcp.iter().enumerate() {
-            if !servers.contains_key(&rule.server) {
-                issues.push(
-                    format!("bots/{id}/bot.toml"),
-                    format!(
-                        "permissions.mcp[{n}]: `{}` isn't a server in {FILE}",
-                        rule.server
-                    ),
-                );
-            }
+        let file = format!("bots/{id}/bot.toml");
+        check_rules(
+            &file,
+            "permissions.mcp",
+            &bot.config.permissions.mcp,
+            servers,
+            issues,
+        );
+    }
+}
+
+/// An `mcp` rule, a bot's or a policy's, must name one of the factory's
+/// servers, and each tool it names must be a name.
+pub(super) fn check_rules(
+    file: &str,
+    key: &str,
+    rules: &[McpRuleToml],
+    servers: &BTreeMap<Slug, McpServer>,
+    issues: &mut Issues,
+) {
+    for (n, rule) in rules.iter().enumerate() {
+        if !servers.contains_key(&rule.server) {
+            issues.push(
+                file,
+                format!("{key}[{n}]: `{}` isn't a server in {FILE}", rule.server),
+            );
+        }
+        if rule.tools.iter().any(|t| t.trim().is_empty()) {
+            issues.push(file, format!("{key}[{n}]: a tool's name is empty"));
         }
     }
 }
@@ -342,6 +361,43 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
             [
                 "bots/product-owner/bot.toml: permissions.mcp[1]: `jira` isn't a server in \
               mcp/servers.toml"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_policys_mcp_rule_only_caps_and_names_a_server_and_its_tools() {
+        use super::super::tests::{FORGE, PO, factory, messages};
+        let bot = PO.replace(
+            "[permissions]",
+            "[permissions]
+mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
+        );
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", &bot),
+            ("bots/product-owner/system.md", "Cards."),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions.\n---\n",
+            ),
+            (
+                "mcp/servers.toml",
+                "[[server]]\nid = \"github\"\ncommand = [\"gh-mcp\"]\n",
+            ),
+            (
+                "policies/careful.toml",
+                "mcp = [{ server = \"github\", mode = \"always\" }, \
+                 { server = \"jira\", mode = \"never\" }, \
+                 { server = \"github\", tools = [\"merge_pull_request\"], mode = \"never\" }]\n",
+            ),
+        ]);
+        assert_eq!(
+            messages(&dir),
+            [
+                "bots/product-owner/bot.toml: permissions.mcp[0]: a tool's name is empty",
+                "policies/careful.toml: mcp[0]: a policy can only cap: use `ask` or `never`",
+                "policies/careful.toml: mcp[1]: `jira` isn't a server in mcp/servers.toml",
             ]
         );
     }

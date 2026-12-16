@@ -184,9 +184,24 @@ fn is_subcommand(word: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Grant {
-    Command { rule: String, mode: Mode },
-    Files { op: FileOp, mode: Mode },
-    Board { action: BoardAction, mode: Mode },
+    Command {
+        rule: String,
+        mode: Mode,
+    },
+    Files {
+        op: FileOp,
+        mode: Mode,
+    },
+    Board {
+        action: BoardAction,
+        mode: Mode,
+    },
+    /// One tool of an MCP server.
+    Mcp {
+        server: String,
+        tool: String,
+        mode: Mode,
+    },
 }
 
 impl Grant {
@@ -213,7 +228,33 @@ impl Grant {
                 }],
                 ..RuleSet::default()
             },
+            Self::Mcp { server, tool, mode } => RuleSet {
+                mcp: vec![McpRule {
+                    server: server.clone(),
+                    tools: vec![tool.clone()],
+                    mode: *mode,
+                    source,
+                }],
+                ..RuleSet::default()
+            },
         })
+    }
+}
+
+/// A rule for an MCP server's tools (`mcp = [{ server, tools, mode }]`,
+/// spec §8.1): the tools it names, or with none, every tool the server
+/// has. Arguments aren't ruled (spec: v1.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpRule {
+    pub server: String,
+    pub tools: Vec<String>,
+    pub mode: Mode,
+    pub source: RuleSource,
+}
+
+impl McpRule {
+    pub fn matches(&self, server: &str, tool: &str) -> bool {
+        self.server == server && (self.tools.is_empty() || self.tools.iter().any(|t| t == tool))
     }
 }
 

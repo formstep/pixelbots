@@ -16,8 +16,8 @@ mod rules;
 pub use commands::{CommandDecision, RedirectDecision, SegmentDecision};
 
 pub use rules::{
-    BoardRule, CommandRule, FileRule, GitRule, Grant, Mode, RuleError, RuleSource, program_name,
-    same_program, suggest_rule,
+    BoardRule, CommandRule, FileRule, GitRule, Grant, McpRule, Mode, RuleError, RuleSource,
+    program_name, same_program, suggest_rule,
 };
 
 str_enum!(
@@ -39,6 +39,8 @@ pub enum Capability {
     Files(FileOp),
     /// `[permissions.board]`, for one board action.
     Board(BoardAction),
+    /// `permissions.mcp`, for one tool of an MCP server.
+    Mcp,
 }
 
 impl Capability {
@@ -52,12 +54,15 @@ impl Capability {
             Self::Files(FileOp::Delete) => "files.delete",
             Self::Board(BoardAction::CreateCard) => "board.create_card",
             Self::Board(BoardAction::Comment) => "board.comment",
+            Self::Mcp => "mcp",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        if text == "command" {
-            return Some(Self::Command);
+        match text {
+            "command" => return Some(Self::Command),
+            "mcp" => return Some(Self::Mcp),
+            _ => {}
         }
         if let Some(action) = text.strip_prefix("board.") {
             return BoardAction::parse(action).map(Self::Board);
@@ -192,6 +197,7 @@ pub struct RuleSet {
     /// Whether git hooks may run (`git.hooks`); off unless `always`.
     pub hooks: Vec<(Mode, RuleSource)>,
     pub board: Vec<BoardRule>,
+    pub mcp: Vec<McpRule>,
 }
 
 /// Whether a bot's git commands run the repo's hooks (`git.hooks`).
@@ -236,6 +242,32 @@ impl RuleSet {
         }
     }
 
+    /// Decide a call of `server`'s `tool` by the `mcp` rules: anything
+    /// not covered is asked about.
+    pub fn decide_tool(&self, server: &str, tool: &str) -> ActionDecision {
+        ActionDecision::of(&self.tool_modes(server, tool))
+    }
+
+    fn tool_modes(&self, server: &str, tool: &str) -> Vec<(Mode, RuleSource)> {
+        self.mcp
+            .iter()
+            .filter(|r| r.matches(server, tool))
+            .map(|r| (r.mode, r.source))
+            .collect()
+    }
+
+    /// Whether a rule says never for `server`'s `tool`, so it isn't
+    /// offered.
+    pub fn never_tool(&self, server: &str, tool: &str) -> bool {
+        self.decide_tool(server, tool).verdict == Verdict::Deny
+    }
+
+    /// Whether a factory policy asks each time for `server`'s `tool`, so
+    /// no grant can let it through.
+    pub fn capped_tool(&self, server: &str, tool: &str) -> bool {
+        capped(self.tool_modes(server, tool).into_iter())
+    }
+
     /// Whether a factory policy asks each time for this command, so no
     /// grant can let it through.
     pub fn capped_command(&self, argv: &[String]) -> bool {
@@ -271,6 +303,11 @@ impl RuleSet {
             }
             Grant::Files { op, .. } => self.keeping(Action::File(*op)),
             Grant::Board { action, .. } => self.keeping(Action::Board(*action)),
+            Grant::Mcp { server, tool, .. } => (
+                self.capped_tool(server, tool),
+                self.never_tool(server, tool),
+                format!("{server}.{tool}"),
+            ),
         };
         if never {
             Some(format!("a rule says never for {what}"))
@@ -298,6 +335,7 @@ impl RuleSet {
         self.git.extend(other.git);
         self.hooks.extend(other.hooks);
         self.board.extend(other.board);
+        self.mcp.extend(other.mcp);
     }
 
     /// Rules from grants. One that doesn't parse is an error, never left
@@ -407,8 +445,81 @@ mod tests {
     }
 
     #[test]
+    fn an_mcp_tool_is_asked_about_unless_a_rule_covers_it_and_never_wins() {
+        let rule = |server: &str, tools: &[&str], mode, source| McpRule {
+            server: server.into(),
+            tools: tools.iter().map(|t| (*t).to_string()).collect(),
+            mode,
+            source,
+        };
+        let rules = RuleSet {
+            mcp: vec![
+                rule(
+                    "github",
+                    &["get_pull_request", "list_issues"],
+                    Mode::Always,
+                    RuleSource::Bot,
+                ),
+                rule(
+                    "github",
+                    &["merge_pull_request"],
+                    Mode::Never,
+                    RuleSource::Bot,
+                ),
+                rule("sentry", &[], Mode::Never, RuleSource::Bot),
+                rule("linear", &[], Mode::Always, RuleSource::Bot),
+                rule(
+                    "linear",
+                    &["delete_issue"],
+                    Mode::Ask,
+                    RuleSource::FactoryPolicy,
+                ),
+            ],
+            ..RuleSet::default()
+        };
+        let verdict = |server, tool| rules.decide_tool(server, tool).verdict;
+        assert_eq!(verdict("github", "get_pull_request"), Verdict::Allow);
+        assert_eq!(
+            verdict("github", "create_issue"),
+            Verdict::Ask,
+            "not covered"
+        );
+        assert_eq!(verdict("github", "merge_pull_request"), Verdict::Deny);
+        assert_eq!(verdict("sentry", "get_issue"), Verdict::Deny, "every tool");
+        assert_eq!(
+            verdict("linear", "list_issues"),
+            Verdict::Allow,
+            "every tool"
+        );
+        assert_eq!(
+            verdict("linear", "delete_issue"),
+            Verdict::Ask,
+            "a policy caps it"
+        );
+        assert_eq!(verdict("jira", "get_issue"), Verdict::Ask, "another server");
+        assert!(rules.never_tool("sentry", "anything"));
+        assert!(!rules.never_tool("github", "create_issue"));
+        let keep = |server: &str, tool: &str| {
+            rules.cant_keep(&Grant::Mcp {
+                server: server.into(),
+                tool: tool.into(),
+                mode: Mode::Always,
+            })
+        };
+        assert_eq!(
+            keep("github", "merge_pull_request").as_deref(),
+            Some("a rule says never for github.merge_pull_request")
+        );
+        assert_eq!(
+            keep("linear", "delete_issue").as_deref(),
+            Some("a factory policy asks each time for linear.delete_issue")
+        );
+        assert_eq!(keep("github", "create_issue"), None);
+    }
+
+    #[test]
     fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
-        let capabilities = [Capability::Command]
+        let capabilities = [Capability::Command, Capability::Mcp]
             .into_iter()
             .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)))
             .chain(BoardAction::ALL.iter().map(|a| Capability::Board(*a)));

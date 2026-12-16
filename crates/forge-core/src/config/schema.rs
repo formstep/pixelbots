@@ -220,6 +220,8 @@ pub struct CommandRuleToml {
     pub mode: Mode,
 }
 
+/// A rule for an MCP server's tools; with no `tools`, it covers every
+/// tool the server has.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpRuleToml {
@@ -329,6 +331,9 @@ pub struct PolicyToml {
     pub files: FileModes,
     #[serde(default)]
     pub board: BoardModes,
+    /// Caps on MCP servers' tools: `[{ server = "github", mode = "ask" }]`.
+    #[serde(default)]
+    pub mcp: Vec<McpRuleToml>,
 }
 
 // ------------------------------------------------------------- channels.toml

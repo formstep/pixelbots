@@ -9,7 +9,7 @@ pub(super) mod mcp;
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
 use super::schema::{ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
-use super::{ALL_CHANNEL, Bot, Factory, Issue, SCHEMA_VERSION, parse_duration};
+use super::{ALL_CHANNEL, Bot, Factory, Issue, McpServer, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
 use crate::permissions::{CommandRule, Mode, RuleSource};
 use serde::de::DeserializeOwned;
@@ -121,9 +121,9 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     let channels_file: ChannelsToml =
         read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default();
     let channels = check_channels(channels_file, &bots, &mut issues);
-    let policies = load_policies(root, files, &bots, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
-    mcp::check_rules(&bots, &mcp, &mut issues);
+    mcp::check_bots_rules(&bots, &mcp, &mut issues);
+    let policies = load_policies(root, files, &bots, &mcp, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -222,6 +222,7 @@ fn load_policies(
     root: &Path,
     files: Files<'_>,
     bots: &BTreeMap<Slug, Bot>,
+    servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) -> BTreeMap<String, PolicyToml> {
     let mut names = files.policies(root);
@@ -235,6 +236,7 @@ fn load_policies(
         };
         let before = issues.0.len();
         check_policy(&rel, &policy, bots, issues);
+        mcp::check_rules(&rel, "mcp", &policy.mcp, servers, issues);
         if issues.0.len() == before {
             let stem = Path::new(&name).file_stem().unwrap_or_default();
             policies.insert(stem.to_string_lossy().into_owned(), policy);
@@ -272,6 +274,11 @@ fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issu
     for &action in crate::board::BoardAction::ALL {
         if policy.board.get(action) == Some(Mode::Always) {
             issues.push(rel, format!("board.{action}: {ONLY_CAPS}"));
+        }
+    }
+    for (n, r) in policy.mcp.iter().enumerate() {
+        if r.mode == Mode::Always {
+            issues.push(rel, format!("mcp[{n}]: {ONLY_CAPS}"));
         }
     }
     for bot in &policy.bots {
@@ -816,15 +823,22 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ),
             (
                 "bots/qa/bot.toml",
-                "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions.board]\ncreate_card = \"always\"\n",
+                "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n\
+                 mcp = [{ server = \"github\", mode = \"always\" }]\n\
+                 [permissions.board]\ncreate_card = \"always\"\n",
             ),
             ("bots/qa/system.md", "Test."),
+            (
+                "mcp/servers.toml",
+                "[[server]]\nid = \"github\"\ncommand = [\"gh-mcp\"]\n",
+            ),
             (
                 "policies/safety.toml",
                 r#"description = "No force pushes"
 commands = [{ rule = "git push --force …", mode = "never" }]
 files = { delete = "ask" }
 board = { comment = "never" }
+mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
 "#,
             ),
             (
@@ -865,6 +879,16 @@ board = { comment = "never" }
         // what nothing covers is asked about.
         assert_eq!(board(&qa), ["allow", "deny"]);
         assert_eq!(board(&po), ["ask", "deny"]);
+        let tool = |set: &crate::permissions::RuleSet, tool| {
+            set.decide_tool("github", tool).verdict.as_str()
+        };
+        assert_eq!(tool(&qa, "get_pull_request"), "allow");
+        assert_eq!(
+            tool(&qa, "merge_pull_request"),
+            "deny",
+            "the policy's never"
+        );
+        assert_eq!(tool(&po, "get_pull_request"), "ask");
     }
 
     #[test]

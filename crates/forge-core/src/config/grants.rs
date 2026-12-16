@@ -5,7 +5,8 @@
 //! nothing else changed, or nothing is changed. Writing the file is the
 //! daemon's.
 
-use super::schema::{BotToml, CommandRuleToml};
+use super::schema::{BotToml, CommandRuleToml, McpRuleToml};
+use crate::ids::Slug;
 use crate::permissions::{Grant, Mode, RuleSet};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
@@ -47,9 +48,21 @@ pub fn grant_in_bot_toml(text: &str, grant: &Grant, rules: &RuleSet) -> Result<S
         .as_table_like_mut()
         .ok_or_else(|| broken("`permissions` isn't a table"))?;
     match grant {
-        Grant::Command { rule, mode } => add_command(permissions, rule, *mode)?,
+        Grant::Command { rule, mode } => {
+            let mut entry = InlineTable::new();
+            entry.insert("rule", rule.into());
+            entry.insert("mode", mode_name(*mode).into());
+            add_entry(permissions, "commands", entry)?;
+        }
         Grant::Files { op, mode } => set_mode(permissions, "files", op.as_str(), *mode)?,
         Grant::Board { action, mode } => set_mode(permissions, "board", action.as_str(), *mode)?,
+        Grant::Mcp { server, tool, mode } => {
+            let mut entry = InlineTable::new();
+            entry.insert("server", server.into());
+            entry.insert("tools", Value::Array(Array::from_iter([tool])));
+            entry.insert("mode", mode_name(*mode).into());
+            add_entry(permissions, "mcp", entry)?;
+        }
     }
     reads_back(doc.to_string(), &expected)
 }
@@ -109,24 +122,43 @@ fn with_grant(before: &BotToml, grant: &Grant) -> Result<BotToml, GrantError> {
             }
             *slot = Some(*mode);
         }
+        Grant::Mcp { server, tool, mode } => {
+            let covers = |r: &&McpRuleToml| {
+                r.server.as_str() == server && (r.tools.is_empty() || r.tools.contains(tool))
+            };
+            if p.mcp.iter().filter(covers).any(|r| r.mode == Mode::Never) {
+                return Err(GrantError::Never(format!("{server}.{tool}")));
+            }
+            let server = Slug::new(server).map_err(|e| broken(&e.to_string()))?;
+            let rule = McpRuleToml {
+                server,
+                tools: vec![tool.clone()],
+                mode: *mode,
+            };
+            if !p.mcp.contains(&rule) {
+                p.mcp.push(rule);
+            }
+        }
     }
     Ok(after)
 }
 
-/// A command rule added to `commands`, in the form the list already has.
-fn add_command(permissions: &mut dyn TableLike, rule: &str, mode: Mode) -> Result<(), GrantError> {
-    let mut entry = InlineTable::new();
-    entry.insert("rule", rule.into());
-    entry.insert("mode", mode_name(mode).into());
-    match permissions.get_mut("commands") {
+/// A rule added to the list `name` (`commands`, `mcp`), in the form the
+/// list already has.
+fn add_entry(
+    permissions: &mut dyn TableLike,
+    name: &str,
+    entry: InlineTable,
+) -> Result<(), GrantError> {
+    match permissions.get_mut(name) {
         None => {
             let mut list = Array::new();
             list.push(entry);
-            permissions.insert("commands", Item::Value(Value::Array(list)));
+            permissions.insert(name, Item::Value(Value::Array(list)));
         }
         Some(Item::Value(Value::Array(list))) => list.push(entry),
         Some(Item::ArrayOfTables(tables)) => tables.push(entry.into_table()),
-        Some(_) => return Err(broken("`permissions.commands` isn't a list")),
+        Some(_) => return Err(broken(&format!("`permissions.{name}` isn't a list"))),
     }
     Ok(())
 }
@@ -196,6 +228,37 @@ mod tests {
             .map(|c| c.rule.as_str())
             .collect();
         assert_eq!(rules, ["cargo test", "npx playwright test …"]);
+    }
+
+    #[test]
+    fn an_mcp_tool_is_added_as_a_rule_for_it_alone_unless_a_never_covers_it() {
+        let grant = |server: &str, tool: &str| Grant::Mcp {
+            server: server.into(),
+            tool: tool.into(),
+            mode: Mode::Always,
+        };
+        let text =
+            format!("{BOT}[permissions]\nmcp = [{{ server = \"sentry\", mode = \"never\" }}]\n");
+        let after =
+            grant_in_bot_toml(&text, &grant("github", "get_pull_request"), &none()).expect("kept");
+        let read: BotToml = toml::from_str(&after).expect("reads");
+        let github = &read.permissions.mcp[1];
+        assert_eq!(github.server.as_str(), "github");
+        assert_eq!(github.tools, ["get_pull_request"]);
+        assert_eq!(github.mode, Mode::Always);
+        assert_eq!(
+            grant_in_bot_toml(&after, &grant("github", "get_pull_request"), &none()).as_deref(),
+            Ok(after.as_str()),
+            "a rule it has changes nothing"
+        );
+        assert!(matches!(
+            grant_in_bot_toml(&text, &grant("sentry", "get_issue"), &none()),
+            Err(GrantError::Never(what)) if what == "sentry.get_issue"
+        ));
+        assert!(matches!(
+            grant_in_bot_toml(BOT, &grant("Not A Server", "x"), &none()),
+            Err(GrantError::Broken(_))
+        ));
     }
 
     #[test]

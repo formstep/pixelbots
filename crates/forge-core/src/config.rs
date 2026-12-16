@@ -37,7 +37,7 @@ use crate::chat::bot_of_chat;
 use crate::git::GitAction;
 use crate::ids::Slug;
 use crate::permissions::{
-    BoardRule, CommandRule, FileRule, GitRule, RuleError, RuleSet, RuleSource,
+    BoardRule, CommandRule, FileRule, GitRule, McpRule, RuleError, RuleSet, RuleSource,
 };
 use crate::run::FileOp;
 use crate::secret::{SecretGrants, SecretName};
@@ -185,6 +185,7 @@ impl Factory {
             delete: Some(perms.files.delete),
         };
         let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
+        set.mcp = mcp_rules(&perms.mcp, RuleSource::Bot);
         let git = &perms.git;
         for (action, mode) in [
             (GitAction::Read, git.read),
@@ -206,10 +207,25 @@ impl Factory {
                     policy.board,
                     RuleSource::FactoryPolicy,
                 )?);
+                set.mcp
+                    .extend(mcp_rules(&policy.mcp, RuleSource::FactoryPolicy));
             }
         }
         Ok(set)
     }
+}
+
+/// MCP rules from one source, as written in TOML.
+fn mcp_rules(rules: &[McpRuleToml], source: RuleSource) -> Vec<McpRule> {
+    rules
+        .iter()
+        .map(|r| McpRule {
+            server: r.server.to_string(),
+            tools: r.tools.clone(),
+            mode: r.mode,
+            source,
+        })
+        .collect()
 }
 
 /// Rules from one source, as written in TOML.
