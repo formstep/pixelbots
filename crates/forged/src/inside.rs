@@ -5,6 +5,7 @@
 //! a link could show a bot, or a write, a file elsewhere.
 
 use crate::platform::realpath;
+use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,19 @@ pub enum ReadError {
 /// The text of the file `rel` in `root`, if it's a plain file really
 /// inside `root` and no larger than `max` bytes.
 pub fn read(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
+    let file = open(root, rel)?;
+    if file.metadata()?.len() > max {
+        return Err(ReadError::TooBig(max));
+    }
+    let mut text = String::new();
+    file.take(max).read_to_string(&mut text)?;
+    Ok(text)
+}
+
+/// The file `rel` in `root`, open to read, if it's a plain file really
+/// inside `root`: checked on the open file, so nothing swapped in after the
+/// check is read.
+pub fn open(root: &Path, rel: &str) -> Result<File, ReadError> {
     let file = match realpath::open_read(&root.join(rel)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(ReadError::NotFound),
@@ -38,16 +52,10 @@ pub fn read(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
         }
         Err(e) => return Err(e.into()),
     };
-    let meta = file.metadata()?;
-    if !meta.is_file() || !realpath::of(&file)?.starts_with(real(root)?) {
+    if !file.metadata()?.is_file() || !realpath::of(&file)?.starts_with(real(root)?) {
         return Err(ReadError::NotPlain);
     }
-    if meta.len() > max {
-        return Err(ReadError::TooBig(max));
-    }
-    let mut text = String::new();
-    file.take(max).read_to_string(&mut text)?;
-    Ok(text)
+    Ok(file)
 }
 
 /// Whether `folder` is really inside `root` (or is `root`); a link in

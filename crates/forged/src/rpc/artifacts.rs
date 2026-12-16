@@ -74,7 +74,8 @@ pub async fn get(daemon: &Daemon, p: ArtifactParams) -> Result<ArtifactDetail, F
     let text = read.map_err(|why| {
         let code = match why {
             Unreadable::Gone => code::NOT_FOUND,
-            Unreadable::Outside | Unreadable::TooLarge(_) | Unreadable::NotText => code::CONFLICT,
+            Unreadable::Outside | Unreadable::TooLarge | Unreadable::NotText => code::CONFLICT,
+            Unreadable::Failed(_) => code::INTERNAL,
         };
         Failure::new(code, format!("file {} can't be shown: {why}", p.id))
     })?;

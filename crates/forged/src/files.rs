@@ -1,7 +1,8 @@
 //! Files (spec §10.2): the factory's knowledge files as they are in its
-//! folder, and what a file shows. A file is read only if it's a regular
-//! file inside the factory root (no link leads out), small enough and text.
+//! folder, and what a file shows. A file is read only as `inside` reads:
+//! a plain file inside the factory root (no link), small enough, and text.
 
+use crate::inside::{self, ReadError};
 use forge_core::files::{KNOWLEDGE, MAX_KNOWLEDGE, MAX_SHOWN, knowledge_kind, title};
 use forge_store::artifacts::Found;
 use std::io::Read as _;
@@ -11,16 +12,12 @@ use std::path::Path;
 const HEAD: u64 = 4096;
 
 /// The knowledge files in the factory at `root`, sorted by path: the
-/// glossary, the decisions and the specs, each a regular file inside the
+/// glossary, the decisions and the specs, each a plain file inside the
 /// factory (a link, or a folder that leads out, is left out), at most
 /// [`MAX_KNOWLEDGE`].
 pub fn scan(root: &Path) -> Vec<Found> {
-    let Ok(real_root) = root.canonicalize() else {
-        return Vec::new();
-    };
     let base = root.join(KNOWLEDGE);
-    let mut paths = Vec::new();
-    paths.push(format!("{KNOWLEDGE}/GLOSSARY.md"));
+    let mut paths = vec![format!("{KNOWLEDGE}/GLOSSARY.md")];
     for folder in ["adr", "briefs"] {
         let Ok(entries) = std::fs::read_dir(base.join(folder)) else {
             continue;
@@ -40,15 +37,10 @@ pub fn scan(root: &Path) -> Vec<Found> {
         let Some(kind) = knowledge_kind(&path) else {
             continue;
         };
-        let full = root.join(&path);
-        let regular = std::fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_file());
-        let inside = full
-            .canonicalize()
-            .is_ok_and(|real| real.starts_with(&real_root));
-        if !regular || !inside {
+        let Ok(file) = inside::open(root, &path) else {
             continue;
-        }
-        let head = head(&full);
+        };
+        let head = head(file);
         found.push(Found {
             title: title(&path, &head),
             path,
@@ -58,11 +50,12 @@ pub fn scan(root: &Path) -> Vec<Found> {
     found
 }
 
-/// The start of a file, as text as far as it reads.
-fn head(path: &Path) -> String {
+/// The start of a file, as text as far as it reads; what can't be read is
+/// no title, so an error reads as nothing.
+fn head(file: std::fs::File) -> String {
     let mut bytes = Vec::new();
-    if let Ok(file) = std::fs::File::open(path) {
-        let _ = file.take(HEAD).read_to_end(&mut bytes);
+    if file.take(HEAD).read_to_end(&mut bytes).is_err() {
+        bytes.clear();
     }
     String::from_utf8_lossy(&bytes).into_owned()
 }
@@ -74,8 +67,10 @@ pub enum Unreadable {
     Gone,
     /// A link, or a folder on its way that leads out of the factory.
     Outside,
-    TooLarge(u64),
+    TooLarge,
     NotText,
+    /// Reading it failed: why.
+    Failed(String),
 }
 
 impl std::fmt::Display for Unreadable {
@@ -83,29 +78,27 @@ impl std::fmt::Display for Unreadable {
         match self {
             Self::Gone => write!(f, "it isn't in the factory anymore"),
             Self::Outside => write!(f, "it's a link, or leads out of the factory"),
-            Self::TooLarge(size) => write!(f, "it's {size} bytes; Forge shows at most {MAX_SHOWN}"),
+            Self::TooLarge => write!(
+                f,
+                "it's larger than {} KB, more than Forge shows",
+                MAX_SHOWN / 1024
+            ),
             Self::NotText => write!(f, "it isn't text"),
+            Self::Failed(why) => write!(f, "it can't be read: {why}"),
         }
     }
 }
 
-/// The text of the factory file at `path`, relative to `root`.
+/// The text of the factory file at `path`, relative to `root`
+/// ([`inside::read`]).
 pub fn read(root: &Path, path: &str) -> Result<String, Unreadable> {
-    let full = root.join(path);
-    let meta = std::fs::symlink_metadata(&full).map_err(|_gone| Unreadable::Gone)?;
-    if !meta.file_type().is_file() {
-        return Err(Unreadable::Outside);
-    }
-    let real_root = root.canonicalize().map_err(|_gone| Unreadable::Gone)?;
-    let real = full.canonicalize().map_err(|_gone| Unreadable::Gone)?;
-    if !real.starts_with(&real_root) {
-        return Err(Unreadable::Outside);
-    }
-    if meta.len() > MAX_SHOWN {
-        return Err(Unreadable::TooLarge(meta.len()));
-    }
-    let bytes = std::fs::read(&real).map_err(|_gone| Unreadable::Gone)?;
-    String::from_utf8(bytes).map_err(|_binary| Unreadable::NotText)
+    inside::read(root, path, MAX_SHOWN).map_err(|e| match e {
+        ReadError::NotFound => Unreadable::Gone,
+        ReadError::NotPlain => Unreadable::Outside,
+        ReadError::TooBig(_) => Unreadable::TooLarge,
+        ReadError::Io(e) if e.kind() == std::io::ErrorKind::InvalidData => Unreadable::NotText,
+        ReadError::Io(e) => Unreadable::Failed(e.to_string()),
+    })
 }
 
 #[cfg(test)]
@@ -199,7 +192,7 @@ mod tests {
         forge_testkit::write(&root, "knowledge/adr/0004-d.md", &big);
         assert_eq!(
             read(&root, "knowledge/adr/0004-d.md"),
-            Err(Unreadable::TooLarge(MAX_SHOWN + 1))
+            Err(Unreadable::TooLarge)
         );
         std::fs::write(root.join("knowledge/adr/0005-e.md"), [0xff, 0xfe, 0x00]).unwrap();
         assert_eq!(

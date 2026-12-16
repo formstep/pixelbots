@@ -157,7 +157,11 @@ async fn a_file_is_shown_only_if_its_small_text_inside_the_factory() {
     let big = by_path(&listed, "knowledge/adr/0002-b.md").id;
     let big = get(&client, big).await.expect_err("too large");
     assert_eq!(big.code, code::CONFLICT);
-    assert!(big.message.contains("at most 262144"), "{}", big.message);
+    assert!(
+        big.message.contains("larger than 256 KB"),
+        "{}",
+        big.message
+    );
     let binary = by_path(&listed, "knowledge/adr/0003-c.md").id;
     let binary = get(&client, binary).await.expect_err("not text");
     assert!(binary.message.contains("isn't text"), "{}", binary.message);
