@@ -21,6 +21,7 @@ use crate::permits;
 use crate::platform::login_env;
 use crate::redaction;
 use crate::rpc;
+use crate::tools::command::{Prepared, given};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, OwnCall, SkillCall, Tool, Write};
 use crate::workspace::Workspace;
 use forge_core::budget::RunBudget;
@@ -279,6 +280,11 @@ impl Agent {
                     Ok(bot) => self.command_env(bot).await,
                     Err(e) => return Outcome::refused(e.to_string()),
                 };
+                // Read before the redactor is made, so it knows the values.
+                let granted = match self.give(&prepared, step).await {
+                    Ok(granted) => granted,
+                    Err(text) => return Outcome::refused(text),
+                };
                 let cx = tools::command::Context {
                     workspace: &ws,
                     env,
@@ -287,6 +293,7 @@ impl Agent {
                     hooks: go.hooks,
                     snapshot_prefix: format!("{}-{step}", self.run.id),
                     secrets: self.secrets().await,
+                    granted,
                 };
                 tools::command::run(&prepared, cx).await
             }
@@ -313,6 +320,37 @@ impl Agent {
             );
         }
         outcome
+    }
+
+    /// The secrets a command line is given, read from the store, with
+    /// their names journaled on its step before it runs (spec §16.2). The
+    /// error, a secret not set here or not readable, is what the bot is told.
+    async fn give(&self, prepared: &Prepared, step: i64) -> Result<given::Values, String> {
+        if prepared.given.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (store, factory) = (
+            self.daemon.cfg.secrets.clone(),
+            self.loaded.factory.id().clone(),
+        );
+        let (given, line) = (prepared.given.clone(), prepared.line.clone());
+        let values = tokio::task::spawn_blocking(move || given.values(&store, &factory, &line))
+            .await
+            .map_err(|e| format!("The secrets can't be read ({e}); nothing was run."))??;
+        let names: Vec<String> = prepared
+            .given
+            .names()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let run_id = self.run.id.clone();
+        self.host
+            .write(self.daemon.now_ms(), move |tx| {
+                steps::gave_secrets(tx, &run_id, step, &names)
+            })
+            .await
+            .map_err(|e| format!("Forge couldn't journal the secrets ({e}); nothing was run."))?;
+        Ok(values)
     }
 
     /// The environment a command gets: the base variables and the ones its

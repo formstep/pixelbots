@@ -24,6 +24,8 @@ pub struct Step {
     pub output: Option<String>,
     pub started_at_ms: i64,
     pub finished_at_ms: Option<i64>,
+    /// The secrets its command was given, by name (spec §16.2).
+    pub secrets: Vec<String>,
 }
 
 /// What a step is, recorded before it runs.
@@ -39,7 +41,7 @@ pub struct NewStep<'a> {
 }
 
 const COLUMNS: &str = "run_id, n, kind, status, side_effect, idempotency_key, summary, output, \
-    started_at, finished_at, tool, args";
+    started_at, finished_at, tool, args, secrets";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Step> {
     let kind: String = r.get(2)?;
@@ -57,7 +59,19 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Step> {
         finished_at_ms: r.get(9)?,
         tool: r.get(10)?,
         args: r.get(11)?,
+        secrets: secrets(r.get(12)?)?,
     })
+}
+
+/// The names a step's secrets column lists; none when it's empty.
+fn secrets(listed: Option<String>) -> rusqlite::Result<Vec<String>> {
+    listed.map_or_else(
+        || Ok(Vec::new()),
+        |text| {
+            serde_json::from_str(&text)
+                .map_err(|e| crate::unknown("secrets list", &format!("{text}: {e}")))
+        },
+    )
 }
 
 /// Journal a step as started; returns its number within the run.
@@ -84,6 +98,39 @@ pub fn start(tx: &mut Tx<'_>, step: NewStep<'_>) -> Result<i64> {
         ],
     )?;
     Ok(n)
+}
+
+/// Record the secrets a started step's command is given, by name, and that
+/// each was used now (spec §16.2): before the command runs, so the journal
+/// has them even if forged stops while it does.
+pub fn gave_secrets(tx: &mut Tx<'_>, run_id: &str, n: i64, names: &[String]) -> Result<()> {
+    let now = tx.now_ms();
+    let listed = serde_json::to_string(names)
+        .map_err(|e| StoreError::Corrupt(format!("secret names that can't be stored: {e}")))?;
+    let changed = tx.conn().execute(
+        "UPDATE run_steps SET secrets = ?3 WHERE run_id = ?1 AND n = ?2 AND status = 'started'",
+        params![run_id, n, listed],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::Conflict(format!(
+            "step {n} of run {run_id} isn't in progress"
+        )));
+    }
+    for name in names {
+        tx.conn().execute(
+            "INSERT INTO secrets_used (name, last_used_at) VALUES (?1, ?2)
+             ON CONFLICT(name) DO UPDATE SET last_used_at = excluded.last_used_at",
+            params![name, now],
+        )?;
+    }
+    Ok(())
+}
+
+/// When each secret was last given to a command, by name.
+pub fn secrets_last_used(conn: &Connection) -> Result<std::collections::BTreeMap<String, i64>> {
+    let mut st = conn.prepare_cached("SELECT name, last_used_at FROM secrets_used")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Record how a started step ended.
@@ -154,4 +201,55 @@ pub fn count(conn: &Connection, run_id: &str, kind: StepKind) -> Result<u32> {
         params![run_id, kind.as_str()],
         |r| r.get(0),
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{insert_run, store};
+
+    #[tokio::test]
+    async fn a_step_keeps_the_names_of_the_secrets_its_command_was_given() {
+        let (_dir, store) = store().await;
+        let (n, _) = store
+            .write(5, |tx| {
+                insert_run(tx, "r1")?;
+                let n = start(
+                    tx,
+                    NewStep {
+                        run_id: "r1",
+                        kind: StepKind::ToolCall,
+                        tool: Some("run_command"),
+                        args: Some("{}"),
+                        side_effect: true,
+                        idempotency_key: Some("k"),
+                        summary: Some("npm test"),
+                    },
+                )?;
+                gave_secrets(
+                    tx,
+                    "r1",
+                    n,
+                    &["STRIPE_TEST_KEY".into(), "DATABASE_URL".into()],
+                )?;
+                Ok(n)
+            })
+            .await
+            .unwrap();
+        let step = store.read(move |c| get(c, "r1", n)).await.unwrap().unwrap();
+        assert_eq!(step.secrets, ["STRIPE_TEST_KEY", "DATABASE_URL"]);
+        let used = store.read(secrets_last_used).await.unwrap();
+        assert_eq!(used.get("STRIPE_TEST_KEY"), Some(&5));
+        store
+            .write(9, move |tx| {
+                finish(tx, "r1", n, StepStatus::Finished, Some("ok"))?;
+                // Only a step in progress is given anything.
+                assert!(gave_secrets(tx, "r1", n, &["DATABASE_URL".into()]).is_err());
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let used = store.read(secrets_last_used).await.unwrap();
+        assert_eq!(used.get("DATABASE_URL"), Some(&5));
+    }
 }

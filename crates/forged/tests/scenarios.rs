@@ -68,6 +68,8 @@ mod requests;
 mod restore;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/secrets.rs"]
+mod secrets;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
 #[path = "scenarios/shell.rs"]

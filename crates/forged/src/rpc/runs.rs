@@ -36,6 +36,7 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
                 started_at_ms: s.started_at_ms,
                 finished_at_ms: s.finished_at_ms,
                 summary: s.summary.or(s.output),
+                secrets: s.secrets,
             })
             .collect(),
         config_snapshot: run.config_snapshot,

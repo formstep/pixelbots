@@ -5,11 +5,11 @@
 use super::{Files, Issues, check_model, is_contained_relative, read_toml, resolves_inside};
 use crate::config::guarded::MAX_GUARDED;
 use crate::config::read::read_text;
-use crate::config::schema::{BotBudgets, BotToml};
+use crate::config::schema::{BotBudgets, BotToml, PermissionsSection};
 use crate::config::skills::{MAX_SKILL, Skill, read_skill};
 use crate::config::{Bot, KNOWLEDGE_KINDS, is_credential_name, parse_duration};
 use crate::ids::Slug;
-use crate::permissions::{CommandRule, RuleSource};
+use crate::permissions::{CommandRule, Mode, RuleSource};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -93,6 +93,7 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
             issues.push(rel, format!("permissions.commands[{n}]: {e}"));
         }
     }
+    check_secrets(rel, &config.permissions, issues);
     for name in &config.permissions.env {
         if is_credential_name(name) {
             issues.push(
@@ -119,6 +120,41 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
         check_model(rel, "model.model", model, issues);
     }
     check_budgets(rel, &config.budgets, issues);
+}
+
+/// Each secret granted once, to commands written as rules, and never also
+/// taken from your shell.
+fn check_secrets(rel: &str, perms: &PermissionsSection, issues: &mut Issues) {
+    let mut seen = std::collections::BTreeSet::new();
+    for (n, grant) in perms.secrets.iter().enumerate() {
+        let name = &grant.name;
+        if !seen.insert(name) {
+            issues.push(
+                rel,
+                format!("permissions.secrets: `{name}` is granted twice; list its commands once"),
+            );
+        }
+        if grant.commands.is_empty() {
+            issues.push(
+                rel,
+                format!("permissions.secrets[{n}]: `{name}` is granted to no command"),
+            );
+        }
+        for rule in &grant.commands {
+            if let Err(e) = CommandRule::parse(rule, Mode::Always, RuleSource::Bot) {
+                issues.push(rel, format!("permissions.secrets[{n}]: {e}"));
+            }
+        }
+        if perms.env.iter().any(|v| v == name.as_str()) {
+            issues.push(
+                rel,
+                format!(
+                    "permissions.secrets: `{name}` is also in permissions.env; a secret's value \
+                     comes from Forge, never from your shell"
+                ),
+            );
+        }
+    }
 }
 
 fn check_budgets(rel: &str, b: &BotBudgets, issues: &mut Issues) {

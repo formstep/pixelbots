@@ -178,6 +178,7 @@ mod tests {
                 line: "cargo test".into(),
                 asking: vec!["cargo test".into()],
                 cwd: "/p".into(),
+                given: Vec::new(),
             },
             reason: Some("check my fix".into()),
             keep: Keep::Rules(vec!["cargo test".into()]),

@@ -77,7 +77,8 @@ enum Command {
     /// Create, register and check factories.
     #[command(subcommand)]
     Factory(cmd::admin::FactoryCommand),
-    /// Store secrets in the Keychain.
+    /// The secrets bots' commands are given: set, list and delete this
+    /// Mac's values (never shown).
     #[command(subcommand)]
     Secret(cmd::admin::SecretCommand),
     /// Start, stop and install the daemon.
@@ -134,7 +135,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
-                Command::Secret(c) => cmd::admin::secret(&client, c).await,
+                Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

@@ -523,6 +523,70 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
+    fn a_secret_is_granted_once_to_commands_and_never_from_your_shell() {
+        let bot = |perms: &str| {
+            let toml = format!("[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n{perms}\n");
+            let dir = factory(&[
+                ("forge.toml", FORGE),
+                (
+                    "bots/product-owner/bot.toml",
+                    "[bot]\nid = \"product-owner\"\nname = \"PO\"\n",
+                ),
+                ("bots/product-owner/system.md", "PO."),
+                ("bots/qa/bot.toml", &toml),
+                ("bots/qa/system.md", "QA."),
+            ]);
+            let found = load_factory(dir.path());
+            found.err().map(|issues| {
+                issues
+                    .into_iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+        };
+        assert_eq!(
+            bot(
+                r#"secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test", "npx playwright test …"] }]"#
+            ),
+            None
+        );
+        for (perms, expected) in [
+            (
+                r#"secrets = [{ name = "K", commands = ["npm test"] }, { name = "K", commands = ["ls"] }]"#,
+                "permissions.secrets: `K` is granted twice",
+            ),
+            (
+                r#"secrets = [{ name = "K", commands = [] }]"#,
+                "permissions.secrets[0]: `K` is granted to no command",
+            ),
+            (
+                r#"secrets = [{ name = "K", commands = ["npm test && env"] }]"#,
+                "permissions.secrets[0]: rule `npm test && env` must be one command",
+            ),
+            (
+                "env = [\"DATABASE_URL\"]\nsecrets = [{ name = \"DATABASE_URL\", commands = [\"npm test\"] }]",
+                "permissions.secrets: `DATABASE_URL` is also in permissions.env",
+            ),
+            (
+                r#"secrets = [{ name = "stripe", commands = ["npm test"] }]"#,
+                "`stripe` isn't a secret name",
+            ),
+            (
+                r#"secrets = [{ name = "GIT_SSH_COMMAND", commands = ["git push"] }]"#,
+                "one of git's own settings",
+            ),
+            (
+                r#"secrets = [{ name = "K", commands = ["npm test"], env = "x" }]"#,
+                "unknown field `env`",
+            ),
+        ] {
+            let found = bot(perms).unwrap_or_default();
+            assert!(found.contains(expected), "{perms}: {found}");
+        }
+    }
+
+    #[test]
     fn a_model_is_a_name_never_an_option() {
         for bad in [
             "--dangerously-skip-permissions",

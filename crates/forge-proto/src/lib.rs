@@ -10,6 +10,7 @@ mod memory;
 mod methods;
 mod notices;
 pub mod paths;
+mod secrets;
 mod status;
 mod tools;
 mod wire;
@@ -34,8 +35,8 @@ pub use methods::{
     Issue, Keep, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult,
     PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, ProposalAsk,
     RestartParams, RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    SecretInfo, SecretNameParams, SecretSetParams, ShellRecordParams, SnapshotInfo, StepInfo,
-    SubscribeParams, SubscribeResult, TrustAsk, ValidateResult,
+    ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, TrustAsk,
+    ValidateResult,
 };
 pub use methods::{
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, DiffKind, DiffLine, MeInfo,
@@ -43,6 +44,7 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, BotStatus, Budget, CardColumn, CardPriority,
     CheckStatus, FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus,
@@ -52,9 +54,12 @@ pub use tools::{ToolCallParams, ToolCallResult, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 /// The oldest protocol this build still speaks.
 ///
+/// 12: secrets belong to a factory and are named by its files
+/// (`secret.list` takes the factory and says where each is used); a
+/// command ask says which secrets the command is given.
 /// 11: `artifact.list`, `artifact.get` and `artifact.pin` (the Files
 /// screen) and `card.comment_preview` are new, which an older forged
 /// doesn't serve; `card.comment` answers with the runs its `@bot`s
@@ -73,7 +78,7 @@ pub const PROTOCOL_VERSION: u32 = 11;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 11;
+pub const MIN_PROTOCOL_VERSION: u32 = 12;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

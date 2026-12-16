@@ -136,9 +136,9 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::GIT_SNAPSHOTS => ok(git::snapshots(daemon, params(p)?).await?),
         method::GIT_RESTORE => ok(git::restore(daemon, params(p)?).await?),
 
-        method::SECRET_SET => ok(secrets::set(daemon, params(p)?)?),
-        method::SECRET_LIST => ok(secrets::list(daemon)),
-        method::SECRET_DELETE => ok(secrets::delete(daemon, params(p)?)?),
+        method::SECRET_SET => ok(secrets::set(daemon, &params(p)?)?),
+        method::SECRET_LIST => ok(secrets::list(daemon, params(p)?).await?),
+        method::SECRET_DELETE => ok(secrets::delete(daemon, &params(p)?)?),
 
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,

@@ -389,10 +389,19 @@ const MIGRATIONS: &[&str] = &[
     UPDATE approvals SET kind = 'skill_change'
         WHERE kind = 'proposal' AND json_extract(payload, '$.skill') IS NOT NULL;
     ",
+    // 25: M3 — secrets given to bots' commands (spec §16.2): the names each
+    // command step was given, and when each secret was last given.
+    r"
+    ALTER TABLE run_steps ADD COLUMN secrets TEXT;
+    CREATE TABLE secrets_used (
+        name          TEXT PRIMARY KEY,
+        last_used_at  INTEGER NOT NULL
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -204,6 +204,9 @@ pub struct PermissionsSection {
     pub sandbox: Sandbox,
     pub commands: Vec<CommandRuleToml>,
     pub mcp: Vec<McpRuleToml>,
+    /// Secrets given to some of the bot's commands, never to the bot
+    /// (spec §16.2).
+    pub secrets: Vec<crate::secret::SecretGrantToml>,
     pub files: FilePerms,
     pub git: GitPerms,
     /// What the bot may do on the board; an action left out is asked about.

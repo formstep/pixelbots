@@ -338,9 +338,13 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     let t = card.t;
     let bot = a.requested_by.as_str();
     let (title, mut context) = match &p.target {
-        AskTarget::Command { cwd, .. } => (
+        AskTarget::Command { cwd, given, .. } => (
             format!("{bot} wants to run a command it isn't allowed yet"),
-            format!("in {}", tilde_home(cwd)),
+            if given.is_empty() {
+                format!("in {}", tilde_home(cwd))
+            } else {
+                format!("in {} · given {}", tilde_home(cwd), given.join(", "))
+            },
         ),
         AskTarget::File { op, .. } => (
             format!("{bot} wants to {op} a file it isn't allowed to yet"),

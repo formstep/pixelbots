@@ -134,6 +134,7 @@ pub(crate) mod tests {
                     line: command.into(),
                     asking: vec![command.into()],
                     cwd: "/code/shop".into(),
+                    given: Vec::new(),
                 },
                 reason: Some("check the fix".into()),
                 keep: if rules.is_empty() {

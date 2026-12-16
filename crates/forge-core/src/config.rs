@@ -39,6 +39,7 @@ use crate::permissions::{
     BoardRule, CommandRule, FileRule, GitRule, RuleError, RuleSet, RuleSource,
 };
 use crate::run::FileOp;
+use crate::secret::{SecretGrants, SecretName};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -137,6 +138,31 @@ impl Factory {
             .keys()
             .filter(|bot| self.is_member(bot.as_str(), channel))
             .collect()
+    }
+
+    /// The secrets a bot's commands are given, from its `bot.toml`. Like
+    /// its rules, a grant that doesn't parse is an error (loading reports
+    /// it first).
+    pub fn secret_grants(&self, bot: &Slug) -> Result<SecretGrants, RuleError> {
+        let Some(b) = self.bots.get(bot) else {
+            return Err(RuleError::UnknownBot(bot.to_string()));
+        };
+        SecretGrants::parse(&b.config.permissions.secrets)
+    }
+
+    /// Every secret the factory's bots are granted, by name, with each bot
+    /// granted it and the command rules it's given to.
+    pub fn secrets_named(&self) -> BTreeMap<&SecretName, Vec<(&Slug, &[String])>> {
+        let mut named: BTreeMap<&SecretName, Vec<(&Slug, &[String])>> = BTreeMap::new();
+        for (id, bot) in &self.bots {
+            for grant in &bot.config.permissions.secrets {
+                named
+                    .entry(&grant.name)
+                    .or_default()
+                    .push((id, grant.commands.as_slice()));
+            }
+        }
+        named
     }
 
     /// The factory's rules for a bot: its team rules from `bot.toml` and

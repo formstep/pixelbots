@@ -518,6 +518,9 @@ pub struct StepInfo {
     pub finished_at_ms: Option<i64>,
     #[serde(default)]
     pub summary: Option<String>,
+    /// The secrets its command was given, by name.
+    #[serde(default)]
+    pub secrets: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -793,12 +796,15 @@ impl PermissionAsk {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AskTarget {
     /// A command line as Forge parsed it and would run it, in `cwd`;
-    /// `asking` are the commands in it that aren't allowed yet. Only a
-    /// command can be edited before it's answered.
+    /// `asking` are the commands in it that aren't allowed yet, `given`
+    /// the secrets its commands would be given, by name. Only a command
+    /// can be edited before it's answered.
     Command {
         line: String,
         asking: Vec<String>,
         cwd: String,
+        #[serde(default)]
+        given: Vec<String>,
     },
     /// A file action on a path in the run's workspace.
     File { op: FileOp, path: String },
@@ -895,29 +901,6 @@ pub struct RestoreResult {
     pub restored: SnapshotInfo,
     /// What was there before the restore, saved so it can be undone.
     pub before: SnapshotInfo,
-}
-
-// ------------------------------------------------------------------ secrets
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SecretSetParams {
-    /// e.g. `xai`
-    pub name: String,
-    pub value: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SecretNameParams {
-    pub name: String,
-}
-
-/// Names only; values never leave forged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SecretInfo {
-    pub name: String,
-    pub present: bool,
-    /// `keychain`, `file` or `env`.
-    pub source: Option<String>,
 }
 
 #[cfg(test)]

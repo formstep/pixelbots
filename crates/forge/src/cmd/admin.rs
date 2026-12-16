@@ -4,8 +4,9 @@ use crate::launch;
 use clap::Subcommand;
 use forge::{Client, ClientError};
 use forge_proto::{
-    Check, CheckStatus, DaemonStatus, FactorySummary, InitParams, PathParams, RestartParams,
-    SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method, paths,
+    Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, PathParams,
+    RestartParams, SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
+    paths,
 };
 use std::path::Path;
 
@@ -40,15 +41,14 @@ pub enum FactoryCommand {
 
 #[derive(Subcommand)]
 pub enum SecretCommand {
-    /// Store a secret. The value is read hidden.
-    Set {
-        name: String,
-    },
-    /// Which secrets are stored (names only).
+    /// Set this Mac's value for a secret a bot is granted, e.g.
+    /// `STRIPE_TEST_KEY`. The value is read hidden.
+    Set { name: String },
+    /// The secrets the factory's bots are granted: where each is used and
+    /// whether it's set here (names only).
     List,
-    Delete {
-        name: String,
-    },
+    /// Remove this Mac's value for a secret.
+    Delete { name: String },
 }
 
 #[derive(Subcommand)]
@@ -183,33 +183,68 @@ pub async fn factory(
     Ok(())
 }
 
-pub async fn secret(client: &Client, command: SecretCommand) -> anyhow::Result<()> {
+pub async fn secret(
+    client: &Client,
+    factory: Option<String>,
+    command: SecretCommand,
+) -> anyhow::Result<()> {
     match command {
         SecretCommand::Set { name } => {
             let value = rpassword::prompt_password(format!("{name}: "))?;
-            let s: SecretInfo = client
-                .call(method::SECRET_SET, SecretSetParams { name, value })
-                .await?;
-            println!("✓ {} stored ({})", s.name, s.source.unwrap_or_default());
+            let params = SecretSetParams {
+                factory,
+                name: name.clone(),
+                value,
+            };
+            let () = client.call(method::SECRET_SET, params).await?;
+            println!("✓ {name} set on this Mac");
         }
         SecretCommand::List => {
-            let list: Vec<SecretInfo> = client.call(method::SECRET_LIST, ()).await?;
+            let list: Vec<SecretInfo> = client
+                .call(method::SECRET_LIST, FactoryParams { factory })
+                .await?;
+            if list.is_empty() {
+                println!("No bot is granted a secret (`secrets` in a bot.toml).");
+            }
             for s in list {
-                let place = s.source.map(|p| format!(" ({p})")).unwrap_or_default();
-                println!("{} {}{place}", if s.present { "✓" } else { "·" }, s.name);
+                println!("{}", secret_line(&s));
             }
         }
         SecretCommand::Delete { name } => {
-            let _: SecretInfo = client
-                .call(
-                    method::SECRET_DELETE,
-                    SecretNameParams { name: name.clone() },
-                )
-                .await?;
-            println!("✓ {name} deleted");
+            let params = SecretNameParams {
+                factory,
+                name: name.clone(),
+            };
+            let () = client.call(method::SECRET_DELETE, params).await?;
+            println!("✓ {name} deleted from this Mac");
         }
     }
     Ok(())
+}
+
+/// A secret as listed: `✓ STRIPE_TEST_KEY  qa: npm test · last given 2026-12-16 14:03`.
+fn secret_line(s: &SecretInfo) -> String {
+    let mark = if s.set { "✓" } else { "·" };
+    let used: Vec<String> = s
+        .used_by
+        .iter()
+        .map(|u| format!("{}: {}", u.bot, u.commands.join(", ")))
+        .collect();
+    let when = s.last_used_ms.and_then(|ms| {
+        let t = jiff::Timestamp::from_millisecond(ms).ok()?;
+        let local = t.to_zoned(jiff::tz::TimeZone::system());
+        Some(format!(
+            " · last given {}",
+            local.strftime("%Y-%m-%d %H:%M")
+        ))
+    });
+    let unset = if s.set { "" } else { " · not set here" };
+    format!(
+        "{mark} {}  {}{unset}{}",
+        s.name,
+        used.join("; "),
+        when.unwrap_or_default()
+    )
 }
 
 pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {

@@ -20,7 +20,7 @@ use serde_json::json;
 const TAINTED: &str = "this run has read untrusted content, so it can't widen its permissions";
 
 /// Your `!` output in `#all`, shared with the bots.
-async fn shared_output(client: &Client, output: &str) {
+pub(crate) async fn shared_output(client: &Client, output: &str) {
     let shot: PostResult = client
         .call(
             method::SHELL_RECORD,

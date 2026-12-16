@@ -50,6 +50,7 @@ pub mod memory;
 pub mod permissions;
 pub mod redact;
 pub mod run;
+pub mod secret;
 pub mod text;
 pub mod trust;
 

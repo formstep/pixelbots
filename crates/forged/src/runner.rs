@@ -61,6 +61,9 @@ pub struct Job<'a> {
     /// A snapshot names its command without them: it's stored, shown and
     /// written into the snapshot's commit (spec §16.2).
     pub secrets: &'a Redactor,
+    /// For each command of the line, in order, the secrets it's given:
+    /// added to its environment only (spec §16.2). Missing means none.
+    pub granted: Vec<Vec<(String, String)>>,
 }
 
 /// How a command line ended.
@@ -126,7 +129,11 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut ending = None;
     let mut snapshots = Vec::new();
     let mut pending = 0;
+    // Where each pipeline's first command is in the line.
+    let mut place = 0;
     for (op, segments) in pipelines {
+        let first = place;
+        place += segments.len();
         let runs = match op {
             None | Some(Op::Seq | Op::Pipe) => true,
             Some(Op::And) => status == 0,
@@ -149,7 +156,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
                 note(&writer, line).await;
             }
         }
-        let ran = run_pipeline(&job, segments, &writer, deadline, &mut groups).await;
+        let ran = run_pipeline(&job, first, segments, &writer, deadline, &mut groups).await;
         if let Some(watching) = watching {
             let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;
             for line in notes {
@@ -371,6 +378,7 @@ impl From<Target> for Stdio {
 /// shell.
 async fn run_pipeline(
     job: &Job<'_>,
+    first: usize,
     segments: Vec<&Segment>,
     capture: &PipeWriter,
     deadline: Instant,
@@ -382,7 +390,7 @@ async fn run_pipeline(
     let count = segments.len();
     for (i, seg) in segments.into_iter().enumerate() {
         let last = i + 1 == count;
-        let spawned = spawn(job, seg, capture, next_stdin.take(), last);
+        let spawned = spawn(job, first + i, seg, capture, next_stdin.take(), last);
         match spawned {
             Ok((child, stdin_for_next)) => {
                 if let Some(pgid) = child.id() {
@@ -463,6 +471,7 @@ async fn stop(pgids: &[u32], children: &mut [Child]) {
 /// next command, that pipe's reading end.
 fn spawn(
     job: &Job<'_>,
+    place: usize,
     seg: &Segment,
     capture: &PipeWriter,
     stdin: Option<PipeReader>,
@@ -505,6 +514,13 @@ fn spawn(
         .env_clear()
         .envs(job.env.iter().map(|(k, v)| (k, v)))
         .env("CI", "1")
+        .envs(
+            job.granted
+                .get(place)
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k, v)),
+        )
         .stdin(input)
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
@@ -638,6 +654,7 @@ mod tests {
             stop: CancellationToken::new(),
             snapshot_prefix: "t".into(),
             secrets: &Redactor::default(),
+            granted: Vec::new(),
         })
         .await
         .unwrap()
@@ -645,6 +662,45 @@ mod tests {
 
     async fn sh(f: &Fixture, line: &str) -> Finished {
         run_in(f, line, Duration::from_secs(20)).await
+    }
+
+    #[tokio::test]
+    async fn a_secret_reaches_only_the_command_its_given_to() {
+        let f = fixture();
+        let given = |line: &str, to: usize| {
+            let line = parse(line).unwrap();
+            let mut granted = vec![Vec::new(); line.segments.len()];
+            granted[to] = vec![("STRIPE_TEST_KEY".to_string(), "sk_test_9".to_string())];
+            let ws = &f.ws;
+            let cwd = f.root.clone();
+            async move {
+                run(Job {
+                    line: &line,
+                    workspace: ws,
+                    cwd,
+                    env: env(),
+                    timeout: Duration::from_secs(20),
+                    stop: CancellationToken::new(),
+                    snapshot_prefix: "t".into(),
+                    secrets: &Redactor::default(),
+                    granted,
+                })
+                .await
+                .unwrap()
+                .output
+            }
+        };
+        let seen = |out: &str| out.matches("STRIPE_TEST_KEY=sk_test_9").count();
+        assert_eq!(seen(&given("env ; env", 0).await), 1);
+        assert_eq!(seen(&given("true && env", 0).await), 0);
+        assert_eq!(seen(&given("true && env", 1).await), 1);
+        // Down a pipe, the next command gets the output, not the variable.
+        assert_eq!(seen(&given("env | grep STRIPE", 0).await), 1);
+        assert_eq!(seen(&given("env | grep STRIPE ; env", 1).await), 0);
+        // A pipeline that doesn't run still has its place in the line.
+        assert_eq!(seen(&given("false && env ; env", 2).await), 1);
+        assert_eq!(seen(&given("false && env ; env", 1).await), 0);
+        assert_eq!(seen(&sh(&f, "env").await.output), 0);
     }
 
     #[tokio::test]
@@ -742,6 +798,7 @@ mod tests {
                 stop: CancellationToken::new(),
                 snapshot_prefix: "t".into(),
                 secrets: &Redactor::default(),
+                granted: Vec::new(),
             })
             .await;
             assert!(matches!(refused, Err(RunError::Path(_))), "{line}");
@@ -879,6 +936,7 @@ mod tests {
             stop,
             snapshot_prefix: "t".into(),
             secrets: &Redactor::default(),
+            granted: Vec::new(),
         })
         .await
         .unwrap();

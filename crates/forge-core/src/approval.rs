@@ -212,11 +212,13 @@ pub struct PermissionAsk {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskTarget {
     /// A command line as Forge parsed it and would run it, in `cwd`;
-    /// `asking` are the commands in it that aren't allowed yet.
+    /// `asking` are the commands in it that aren't allowed yet, `given`
+    /// the secrets its commands would be given, by name (spec §16.2).
     Command {
         line: String,
         asking: Vec<String>,
         cwd: String,
+        given: Vec<String>,
     },
     /// A file action on a path in the run's workspace.
     File { op: FileOp, path: String },
@@ -278,6 +280,8 @@ struct StoredPermissionAsk {
     path: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     cwd: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    given: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     board: Option<BoardAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -302,15 +306,18 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
     fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
         let board = (s.board, s.project, s.title, s.card, s.text);
         let no_board = matches!(board, (None, None, None, None, None));
-        // Only a command names commands, or a folder to run in.
-        let only_its_own = s.asking.is_empty() && s.cwd.is_empty();
+        // Only a command names commands, a folder to run in, or secrets.
+        let only_its_own = s.asking.is_empty() && s.cwd.is_empty() && s.given.is_empty();
         let target = match (s.command, s.file_op, s.path, board) {
             (Some(line), None, None, _) if no_board => AskTarget::Command {
                 line,
                 asking: s.asking,
                 cwd: s.cwd,
+                given: s.given,
             },
-            (None, Some(op), Some(path), _) if no_board && s.asking.is_empty() => {
+            (None, Some(op), Some(path), _)
+                if no_board && s.asking.is_empty() && s.given.is_empty() =>
+            {
                 AskTarget::File { op, path }
             }
             (
@@ -358,6 +365,7 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             file_op: None,
             path: None,
             cwd: String::new(),
+            given: Vec::new(),
             board: a.target.board_action(),
             project: None,
             title: None,
@@ -368,8 +376,14 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             only_once,
         };
         match a.target {
-            AskTarget::Command { line, asking, cwd } => {
-                (stored.command, stored.asking, stored.cwd) = (Some(line), asking, cwd);
+            AskTarget::Command {
+                line,
+                asking,
+                cwd,
+                given,
+            } => {
+                (stored.command, stored.asking, stored.cwd, stored.given) =
+                    (Some(line), asking, cwd, given);
             }
             AskTarget::File { op, path } => (stored.file_op, stored.path) = (Some(op), Some(path)),
             AskTarget::Card { project, title } => {
@@ -602,12 +616,14 @@ mod tests {
                 line: "cargo test".into(),
                 asking: vec!["cargo test".into()],
                 cwd: "/p".into(),
+                given: vec!["DATABASE_URL".into()],
             },
             reason: Some("check".into()),
             keep: Keep::Rules(vec!["cargo test".into()]),
         };
         let stored = json!({ "tool": "run_command", "command": "cargo test",
-            "asking": ["cargo test"], "cwd": "/p", "reason": "check", "rules": ["cargo test"] });
+            "asking": ["cargo test"], "cwd": "/p", "given": ["DATABASE_URL"], "reason": "check",
+            "rules": ["cargo test"] });
         assert_eq!(serde_json::to_value(&command).unwrap(), stored);
         assert_eq!(
             serde_json::from_value::<PermissionAsk>(stored).unwrap(),
@@ -641,6 +657,10 @@ mod tests {
             json!({ "tool": "t", "file_op": "delete", "rules": ["x"] }),
             json!({ "tool": "t", "path": "a", "rules": ["x"] }),
             json!({ "tool": "t", "file_op": "delete", "path": "a", "asking": ["ls"],
+                "rules": ["x"] }),
+            json!({ "tool": "t", "file_op": "delete", "path": "a", "given": ["K"],
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 1, "text": "x", "given": ["K"],
                 "rules": ["x"] }),
             json!({ "tool": "t", "command": "ls" }),
             json!({ "tool": "t", "command": "ls", "rules": ["ls"], "only_once": "why" }),

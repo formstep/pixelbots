@@ -316,6 +316,7 @@ mod tests {
                 line: "ls".into(),
                 asking: vec!["ls".into()],
                 cwd: "/p".into(),
+                given: Vec::new(),
             },
             reason: None,
             keep: forge_core::approval::Keep::Rules(vec!["ls".into()]),

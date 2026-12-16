@@ -580,6 +580,7 @@ pub(crate) mod tests {
             started_at_ms: 0,
             finished_at_ms: None,
             summary: Some(summary.into()),
+            secrets: Vec::new(),
         };
         RunDetail {
             run: run.clone(),

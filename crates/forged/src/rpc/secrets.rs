@@ -1,37 +1,81 @@
-//! `secret.*`: store and remove secrets. Values come in, never go out.
+//! `secret.*` (spec §16.2): the secrets a factory's files name, and this
+//! Mac's values for them, set and removed here. Values come in and never
+//! go out: no reply says one.
 
-use super::Failure;
+use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
-use forge_proto::{SecretInfo, SecretNameParams, SecretSetParams, code};
+use crate::tools::command::given;
+use forge_core::secret::SecretName;
+use forge_proto::{FactoryParams, SecretInfo, SecretNameParams, SecretSetParams, SecretUse, code};
+use forge_store::steps;
 
 fn refused(e: impl std::fmt::Display) -> Failure {
     Failure::new(code::INVALID_PARAMS, e.to_string())
 }
 
-pub fn set(daemon: &Daemon, p: SecretSetParams) -> Result<SecretInfo, Failure> {
+/// Every secret the factory's bots are granted, where each is used,
+/// whether it's set on this Mac and when a command was last given it.
+pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<SecretInfo>, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = loaded(&host)?;
+    let factory = &loaded.factory;
+    let used = host.store.read(steps::secrets_last_used).await?;
     let store = &daemon.cfg.secrets;
-    store.set(&p.name, &p.value).map_err(refused)?;
-    tracing::info!(name = %p.name, store = store.as_str(), "secret stored");
-    Ok(SecretInfo {
-        name: p.name,
-        present: true,
-        source: Some(store.as_str().into()),
-    })
+    factory
+        .secrets_named()
+        .into_iter()
+        .map(|(name, uses)| {
+            let set = store
+                .get(&given::account(factory.id(), name))
+                .map_err(refused)?
+                .is_some();
+            Ok(SecretInfo {
+                name: name.to_string(),
+                set,
+                store: store.as_str().into(),
+                used_by: uses
+                    .into_iter()
+                    .map(|(bot, commands)| SecretUse {
+                        bot: bot.to_string(),
+                        commands: commands.to_vec(),
+                    })
+                    .collect(),
+                last_used_ms: used.get(name.as_str()).copied(),
+            })
+        })
+        .collect()
 }
 
-/// Which known secrets are present, and where from. Never the values.
-/// None is known by name yet: bots run on your Claude subscription, which
-/// Claude Code keeps (ADR 0006); MCP servers' credentials come in M3.
-pub fn list(_daemon: &Daemon) -> Vec<SecretInfo> {
-    Vec::new()
+/// A secret the factory's files name: one they don't is refused, so what
+/// is set here is always listed.
+fn named(
+    daemon: &Daemon,
+    factory: Option<&str>,
+    name: &str,
+) -> Result<(String, SecretName), Failure> {
+    let host = host(daemon, factory)?;
+    let loaded = loaded(&host)?;
+    let name = SecretName::new(name).map_err(refused)?;
+    if !loaded.factory.secrets_named().contains_key(&name) {
+        return Err(Failure::new(
+            code::NOT_FOUND,
+            format!("no bot of this factory is granted `{name}`; grant it in a bot.toml first"),
+        ));
+    }
+    Ok((given::account(loaded.factory.id(), &name), name))
 }
 
-pub fn delete(daemon: &Daemon, p: SecretNameParams) -> Result<SecretInfo, Failure> {
+pub fn set(daemon: &Daemon, p: &SecretSetParams) -> Result<(), Failure> {
+    let (account, name) = named(daemon, p.factory.as_deref(), &p.name)?;
     let store = &daemon.cfg.secrets;
-    store.delete(&p.name).map_err(refused)?;
-    Ok(SecretInfo {
-        present: store.get(&p.name).map_err(refused)?.is_some(),
-        source: None,
-        name: p.name,
-    })
+    store.set(&account, &p.value).map_err(refused)?;
+    tracing::info!(%name, store = store.as_str(), "secret set");
+    Ok(())
+}
+
+pub fn delete(daemon: &Daemon, p: &SecretNameParams) -> Result<(), Failure> {
+    let (account, name) = named(daemon, p.factory.as_deref(), &p.name)?;
+    daemon.cfg.secrets.delete(&account).map_err(refused)?;
+    tracing::info!(%name, "secret deleted");
+    Ok(())
 }

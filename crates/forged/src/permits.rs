@@ -7,6 +7,7 @@ use crate::host::FactoryHost;
 use forge_core::Slug;
 use forge_core::config::Factory;
 use forge_core::permissions::{Grant, RuleSet, RuleSource};
+use forge_core::secret::SecretGrants;
 use forge_store::runs::Run;
 use forge_store::{StoreError, run_grants};
 
@@ -26,6 +27,14 @@ pub async fn for_run(
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
     in_force(rules, &host.local.grants(&bot), &stored)
+}
+
+/// The secrets the run's bot's commands are given (spec §16.2). Like its
+/// rules, grants that can't be read are an error, never none.
+pub fn secrets_for(factory: &Factory, run: &Run) -> Result<SecretGrants, StoreError> {
+    factory
+        .secret_grants(&bot_of(&run.bot)?)
+        .map_err(|e| StoreError::Conflict(format!("the bot's secrets can't be used: {e}")))
 }
 
 /// The run's bot. A name that isn't a bot id is an error, never "no rules":

@@ -7,14 +7,17 @@ use super::{Agent, NO_PROJECT, NOT_DECIDED, board, shorten};
 use crate::asks::{self, Asking};
 use crate::host::post_approval_notice;
 use crate::permits;
+use crate::platform::secrets::Store;
 use crate::runner;
-use crate::tools::command::{Check, Prepared};
+use crate::tools::command::{Check, Given, Prepared};
 use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
+use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_core::secret::SecretGrants;
 use forge_llm::ToolCall;
 use forge_store::runs;
 use forge_store::{StoreError, approvals, permission_decisions};
@@ -265,8 +268,19 @@ impl Agent {
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
                 let tainted = self.tainted().await?;
+                let factory = &self.loaded.factory;
+                let grants = permits::secrets_for(factory, &self.run)?;
+                let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
                 tokio::task::spawn_blocking(move || {
-                    decide_command(&args, &ws, &memory, &rules, tainted)
+                    let cmd = CommandIn {
+                        args: &args,
+                        ws: &ws,
+                        memory: &memory,
+                        grants: &grants,
+                        store: &store,
+                        factory: &id,
+                    };
+                    decide_command(&cmd, &rules, tainted)
                 })
                 .await
             }
@@ -388,6 +402,7 @@ impl Agent {
                     line: p.line.to_string(),
                     asking: asking.to_vec(),
                     cwd: p.cwd.display().to_string(),
+                    given: p.given.names().iter().map(ToString::to_string).collect(),
                 },
                 asks::keepable(
                     Asking::Command {
@@ -406,29 +421,42 @@ impl Agent {
     }
 }
 
-/// Check and decide a command line. Blocking: file system work.
-fn decide_command(
-    args: &CommandArgs,
-    ws: &Workspace,
-    memory: &FileMemory,
-    rules: &RuleSet,
-    tainted: bool,
-) -> Result<Decided, String> {
-    let prepared = tools::command::prepare(args, ws)?;
+/// A command line the model asked to run, and what it's checked against.
+struct CommandIn<'a> {
+    args: &'a CommandArgs,
+    ws: &'a Workspace,
+    memory: &'a FileMemory,
+    /// The secrets the bot's commands are given, kept in `store` under
+    /// `factory`'s name.
+    grants: &'a SecretGrants,
+    store: &'a Store,
+    factory: &'a Slug,
+}
+
+/// Check and decide a command line. Blocking: file system work, and the
+/// secret store.
+fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
+    let mut prepared = tools::command::prepare(cmd.args, cmd.ws)?;
+    prepared.given = Given::new(cmd.grants, &prepared.line);
     let (check, decision) = tools::command::check(&prepared.line, rules);
     // A run that has read untrusted content asks before it sends anything
-    // outside (spec §16.1).
+    // outside, or gives a command a secret (spec §16.1, §16.2).
     let check = if tainted {
-        tools::command::tainted_check(check, &prepared.line)
+        tools::command::tainted_check(check, &prepared.line, &prepared.given)
     } else {
         check
     };
     // Like a file tool: a `never` first, then the stale-write check.
     if !matches!(check, Check::Deny(_)) {
-        tools::command::check_redirect_writes(&prepared.line, ws, memory)?;
+        tools::command::check_redirect_writes(&prepared.line, cmd.ws, cmd.memory)?;
         // Before any ask; the runner checks them again.
-        runner::check_git_files(&prepared.line, ws, &prepared.cwd)
+        runner::check_git_files(&prepared.line, cmd.ws, &prepared.cwd)
             .map_err(|why| format!("{why}; nothing was run."))?;
+        // A secret that isn't set here stops the line before any ask;
+        // it's read again when the line runs.
+        prepared
+            .given
+            .values(cmd.store, cmd.factory, &prepared.line)?;
     }
     // The rule that decided: the refusing one, else the first.
     let deciding = decision

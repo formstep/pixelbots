@@ -193,10 +193,15 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.push(format!("  reason:  {}", clean(reason)));
         }
         match &p.target {
-            AskTarget::Command { asking, cwd, .. } => {
+            AskTarget::Command {
+                asking, cwd, given, ..
+            } => {
                 out.push(format!("  in:      {}", clean(cwd)));
                 if !asking.is_empty() {
                     out.push(format!("  asking:  {}", clean(&asking.join(" · "))));
+                }
+                if !given.is_empty() {
+                    out.push(format!("  given:   {}", clean(&given.join(", "))));
                 }
             }
             AskTarget::Card { project, .. } => {

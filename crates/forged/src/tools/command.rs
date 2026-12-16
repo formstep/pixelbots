@@ -3,6 +3,10 @@
 //! by the command runner. Deciding and running are separate, so a line the
 //! rules ask about can wait for your answer before it starts.
 
+pub mod given;
+
+pub use given::Given;
+
 use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
@@ -23,6 +27,9 @@ use tokio_util::sync::CancellationToken;
 pub struct Prepared {
     pub line: CommandLine,
     pub cwd: PathBuf,
+    /// The secrets its commands are given; none until its bot's grants are
+    /// read.
+    pub given: Given,
 }
 
 /// Parse a command and check where it would run and write. The error is
@@ -38,7 +45,11 @@ pub fn prepare(args: &CommandArgs, ws: &Workspace) -> Result<Prepared, String> {
         },
     };
     runner::check_line(ws, &line).map_err(|e| format!("{e}; nothing was run."))?;
-    Ok(Prepared { line, cwd })
+    Ok(Prepared {
+        line,
+        cwd,
+        given: Given::default(),
+    })
 }
 
 /// A `>` or `>>` changes a file like `write_file` does, so the same
@@ -120,10 +131,15 @@ pub fn sends_outside(line: &CommandLine) -> Vec<String> {
 }
 
 /// A tainted run's check of `line` (spec §16.1): it can't send anything
-/// outside without asking, whatever its rules allow. A `never` still
-/// refuses.
-pub fn tainted_check(check: Check, line: &CommandLine) -> Check {
-    let outside = sends_outside(line);
+/// outside, or give a command a secret, without asking, whatever its rules
+/// allow. A `never` still refuses.
+pub fn tainted_check(check: Check, line: &CommandLine, given: &Given) -> Check {
+    let mut outside = sends_outside(line);
+    for command in given.commands(line) {
+        if !outside.contains(&command) {
+            outside.push(command);
+        }
+    }
     match check {
         Check::Deny(_) => check,
         Check::Allow if outside.is_empty() => Check::Allow,
@@ -186,6 +202,9 @@ pub struct Context<'a> {
     pub snapshot_prefix: String,
     /// Removed from the whole output before it's shortened (spec §16.2).
     pub secrets: Redactor,
+    /// The secrets each command is given, read from the store; already in
+    /// `secrets`.
+    pub granted: given::Values,
 }
 
 /// Run a prepared line the rules allowed, and say how it went.
@@ -202,6 +221,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         stop: cx.stop,
         snapshot_prefix: cx.snapshot_prefix,
         secrets: &cx_secrets,
+        granted: cx.granted,
     })
     .await;
     let finished = match finished {
@@ -260,6 +280,7 @@ mod tests {
                 ("cat …", Mode::Always),
                 ("rm …", Mode::Never),
                 ("git …", Mode::Always),
+                ("cargo test …", Mode::Always),
             ]
             .iter()
             .map(|(r, m)| CommandRule::parse(r, *m, RuleSource::Bot).unwrap())
@@ -276,7 +297,7 @@ mod tests {
             .push(CommandRule::parse("curl …", Mode::Ask, RuleSource::Bot).unwrap());
         let tainted = |cmd: &str| {
             let line = parse(cmd).unwrap();
-            tainted_check(check(&line, &rules).0, &line)
+            tainted_check(check(&line, &rules).0, &line, &Given::default())
         };
         assert_eq!(
             tainted("git push origin main"),
@@ -299,6 +320,36 @@ mod tests {
         );
     }
 
+    /// A granted secret reaches any code its command runs, so a run that
+    /// read untrusted content asks before a command of its gets one.
+    #[test]
+    fn a_tainted_run_asks_before_a_command_gets_a_secret() {
+        use forge_core::secret::{SecretGrantToml, SecretGrants, SecretName};
+        let rules = rules();
+        let grants = SecretGrants::parse(&[SecretGrantToml {
+            name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
+            commands: vec!["cargo test".into()],
+        }])
+        .unwrap();
+        let tainted = |cmd: &str| {
+            let line = parse(cmd).unwrap();
+            let given = Given::new(&grants, &line);
+            tainted_check(check(&line, &rules).0, &line, &given)
+        };
+        assert_eq!(tainted("cargo test"), Check::Ask(vec!["cargo test".into()]));
+        assert_eq!(
+            tainted("git commit -m x && cargo test && git push"),
+            Check::Ask(vec!["git push".into(), "cargo test".into()])
+        );
+        assert_eq!(tainted("cargo test --quiet"), Check::Allow, "not granted");
+        assert!(matches!(tainted("rm a && cargo test"), Check::Deny(_)));
+        assert_eq!(
+            check(&parse("cargo test").unwrap(), &rules).0,
+            Check::Allow,
+            "a clean run goes by its rules"
+        );
+    }
+
     /// A fetch names what it asks for in its URL, so a tainted run could
     /// send out what it read by fetching as surely as by pushing.
     #[test]
@@ -306,7 +357,7 @@ mod tests {
         let rules = rules();
         let tainted = |cmd: &str| {
             let line = parse(cmd).unwrap();
-            tainted_check(check(&line, &rules).0, &line)
+            tainted_check(check(&line, &rules).0, &line, &Given::default())
         };
         for cmd in [
             "git fetch https://example.com/secret",
@@ -378,6 +429,7 @@ mod tests {
             hooks: Hooks::Off,
             snapshot_prefix: "t".into(),
             secrets: Redactor::default(),
+            granted: Vec::new(),
         };
         run(&prepared, cx).await
     }

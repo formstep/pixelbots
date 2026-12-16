@@ -246,10 +246,16 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
     let clear = |t: &str| secrets.redact(t).into_owned();
     let target = match &p.target {
-        AskTarget::Command { line, asking, cwd } => forge_proto::AskTarget::Command {
+        AskTarget::Command {
+            line,
+            asking,
+            cwd,
+            given,
+        } => forge_proto::AskTarget::Command {
             line: clear(line),
             asking: asking.iter().map(|a| clear(a)).collect(),
             cwd: cwd.clone(),
+            given: given.clone(),
         },
         AskTarget::File { op, path } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
