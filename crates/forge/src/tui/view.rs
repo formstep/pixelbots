@@ -14,6 +14,7 @@ mod rows;
 mod runs;
 mod sidebar;
 mod text;
+mod waiting;
 
 use super::app::{App, Screen};
 use super::theme::Theme;
@@ -61,6 +62,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Board => board::board(frame, app, t, body),
         Screen::Runs => runs::runs(frame, app, t, body),
         Screen::Files | Screen::Git => chrome::soon(frame, app, t, body),
+        Screen::Waiting => waiting::waiting(frame, app, t, body),
     }
 }
 

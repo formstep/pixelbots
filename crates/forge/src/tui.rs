@@ -21,6 +21,7 @@ mod screens;
 mod shell;
 mod theme;
 mod view;
+mod waiting;
 
 use crate::launch;
 use app::{App, Effect, Msg};

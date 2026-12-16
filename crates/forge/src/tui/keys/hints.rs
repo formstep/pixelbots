@@ -4,6 +4,7 @@
 use super::board;
 use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
 use crate::tui::completion::What;
+use crate::tui::waiting::Item;
 use forge_proto::{Ask, AskTarget};
 use std::borrow::Cow;
 
@@ -26,6 +27,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mode = app.composer_mode();
     if let ComposerMode::AskEdit(_) = mode {
         return fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]);
+    }
+    if app.screen == Screen::Waiting {
+        return waiting(app);
     }
     if let Some(card) = app.card() {
         if let Some((yes, no)) = forge::asks::yes_no(&card.ask) {
@@ -99,7 +103,7 @@ fn navigating(screen: Screen) -> Vec<Hint> {
         Screen::Chat => keys.extend([("↑/↓", "channels and bots"), ("⏎", "or type to write")]),
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
-        Screen::Files | Screen::Git => {}
+        Screen::Files | Screen::Git | Screen::Waiting => {}
     }
     keys.extend([("/", "commands"), ("!", "shell"), ("^q", "quit")]);
     fixed(&keys)
@@ -136,6 +140,29 @@ fn runs(app: &App) -> Vec<Hint> {
 
 /// The keys of a permission ask's card: the answers that keep a rule only
 /// if a rule can be kept, editing only for a command.
+/// Waiting: how to move, the selected item's answers (an ask's from its
+/// card; an interrupted run's resume and discard), then how to leave.
+fn waiting(app: &App) -> Vec<Hint> {
+    let mut keys = fixed(&[("↑/↓", "item")]);
+    match (app.waiting_selected(), app.card()) {
+        (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
+        (Some(Item::Ask(_)), Some(card)) => match forge::asks::yes_no(&card.ask) {
+            Some((yes, no)) => keys.extend(fixed(&[("y", yes), ("n", no)])),
+            None => keys.extend(
+                permission(&card.ask)
+                    .into_iter()
+                    .filter(|(k, _)| k != "e" && k != "esc"),
+            ),
+        },
+        _ => {}
+    }
+    if app.waiting_selected().is_some() {
+        keys.extend(fixed(&[("o", "open where it arose")]));
+    }
+    keys.extend(fixed(&[("esc", "back to the chat")]));
+    keys
+}
+
 fn permission(ask: &Ask) -> Vec<Hint> {
     let Ask::Permission(p) = ask else {
         return Vec::new();

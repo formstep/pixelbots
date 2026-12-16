@@ -34,7 +34,7 @@ const MEASURE: u16 = 100;
 const VERB: usize = 9;
 
 /// The sidebar, the divider and the open channel, side by side in `area`.
-fn panes(app: &App, area: Rect) -> [Rect; 3] {
+pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     let side = sidebar_width(area.width, app.panes.wanted);
     Layout::horizontal([
         Constraint::Length(side),

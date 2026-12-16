@@ -1,0 +1,385 @@
+//! Waiting (spec §10.4, §17.2; mockup `Waiting`): everything that waits on
+//! you, grouped by kind and oldest first in each group. It opens from the
+//! chat, `↑` above the sidebar's first channel, and holds the keys like a
+//! list: arrows pick an item, an ask is answered with the keys its card
+//! shows, an interrupted run is resumed (`r`) or discarded (`d`), `o` opens
+//! where it arose and `esc` goes back to the chat.
+//!
+//! The selection is held by what it is, not by its place, so an item
+//! answered elsewhere never moves a key onto another one; the item that
+//! takes its place is new on screen, and its card settles before it takes
+//! a key (spec §17.3).
+
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use forge_proto::{ApprovalInfo, Ask, RunStatus};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+
+/// One thing waiting on you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    /// An ask, by approval id.
+    Ask(u64),
+    /// An interrupted run, by number.
+    Run(u64),
+}
+
+/// The groups Waiting lists, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    Permission,
+    Budget,
+    RunStart,
+    Mention,
+    Trust,
+    Interrupted,
+}
+
+impl Group {
+    /// Its name in the list, as the mockup's first column.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::Budget => "budget",
+            Self::RunStart => "run start",
+            Self::Mention => "mention",
+            Self::Trust => "trust",
+            Self::Interrupted => "interrupted run",
+        }
+    }
+
+    fn of(ask: &Ask) -> Option<Self> {
+        match ask {
+            Ask::Permission(_) => Some(Self::Permission),
+            Ask::Budget(_) => Some(Self::Budget),
+            Ask::RunStart(_) => Some(Self::RunStart),
+            Ask::Mention(_) => Some(Self::Mention),
+            Ask::Trust(_) => Some(Self::Trust),
+            // Not answered in the TUI yet, so not counted as waiting here.
+            Ask::Proposal(_) => None,
+        }
+    }
+}
+
+/// Which item Waiting has selected: the one you picked while it's there,
+/// else the one now where it was.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Selection {
+    picked: Option<Item>,
+    place: usize,
+}
+
+impl App {
+    /// Everything that waits on you, in the order Waiting lists it: one
+    /// list, so the header, the sidebar, the footer and Waiting count alike.
+    pub fn waiting_items(&self) -> Vec<(Group, Item)> {
+        let mut asks: Vec<(Group, &ApprovalInfo)> = self
+            .asks
+            .iter()
+            .filter_map(|a| Group::of(&a.ask).map(|g| (g, a)))
+            .collect();
+        asks.sort_by_key(|(g, a)| (*g, a.created_at_ms, a.id));
+        let mut items: Vec<(Group, Item)> = asks
+            .into_iter()
+            .map(|(g, a)| (g, Item::Ask(a.id)))
+            .collect();
+        let mut runs: Vec<_> = self
+            .runs
+            .iter()
+            .filter(|r| r.status == RunStatus::Interrupted)
+            .map(|r| r.number)
+            .collect();
+        runs.sort_unstable();
+        items.extend(runs.into_iter().map(|n| (Group::Interrupted, Item::Run(n))));
+        items
+    }
+
+    /// The item Waiting has selected, if anything waits.
+    pub fn waiting_selected(&self) -> Option<Item> {
+        let items = self.waiting_items();
+        let picked = self
+            .waiting_at
+            .picked
+            .filter(|p| items.iter().any(|(_, i)| i == p));
+        picked.or_else(|| {
+            let last = items.len().checked_sub(1)?;
+            Some(items[self.waiting_at.place.min(last)].1)
+        })
+    }
+
+    /// The ask Waiting has selected, unless you've answered it and forged
+    /// hasn't said so yet: the card that takes the keys there.
+    pub(crate) fn waiting_ask(&self) -> Option<&ApprovalInfo> {
+        let Item::Ask(id) = self.waiting_selected()? else {
+            return None;
+        };
+        if self.answering.contains(&id) {
+            return None;
+        }
+        self.asks.iter().find(|a| a.id == id)
+    }
+
+    /// Open Waiting, at the item it had selected.
+    pub(crate) fn open_waiting(&mut self) -> Vec<Effect> {
+        self.show(Screen::Waiting, Focus::Within)
+    }
+
+    /// A key in Waiting that isn't an answer to the selected ask; `None`
+    /// passes it on to the ask's card.
+    pub(super) fn waiting_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
+        let selected = self.waiting_selected();
+        Some(match (key.code, selected) {
+            (KeyCode::Up | KeyCode::Char('k'), _) => self.pick(-1),
+            (KeyCode::Down | KeyCode::Char('j'), _) => self.pick(1),
+            (KeyCode::Esc, _) => self.show(Screen::Chat, Focus::Navigating),
+            (KeyCode::Char('/'), _) => self.start_command(),
+            (KeyCode::Char('o'), Some(item)) => self.open_source(item),
+            (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
+            (KeyCode::Char('d'), Some(Item::Run(n))) => {
+                vec![Effect::Request(Request::Discard(n))]
+            }
+            (KeyCode::Char('e'), Some(Item::Ask(_))) => {
+                self.note("open it where it was asked (o) to edit its command");
+                Vec::new()
+            }
+            (_, Some(Item::Ask(_))) => return None,
+            _ => Vec::new(),
+        })
+    }
+
+    /// Move the selection `by` items, stopping at the ends.
+    fn pick(&mut self, by: isize) -> Vec<Effect> {
+        let items = self.waiting_items();
+        let Some(last) = items.len().checked_sub(1) else {
+            return Vec::new();
+        };
+        let here = self
+            .waiting_selected()
+            .and_then(|s| items.iter().position(|(_, i)| *i == s))
+            .unwrap_or(0);
+        let next = here.saturating_add_signed(by).min(last);
+        self.waiting_at = Selection {
+            picked: Some(items[next].1),
+            place: next,
+        };
+        Vec::new()
+    }
+
+    /// `o`: the channel the item arose in, in the chat.
+    fn open_source(&mut self, item: Item) -> Vec<Effect> {
+        let channel = match item {
+            Item::Ask(id) => self
+                .asks
+                .iter()
+                .find(|a| a.id == id)
+                .and_then(|a| a.channel.clone()),
+            Item::Run(n) => self
+                .runs
+                .iter()
+                .find(|r| r.number == n)
+                .map(|r| r.channel.clone()),
+        };
+        let mut effects = self.show(Screen::Chat, Focus::Navigating);
+        if let Some(channel) = channel {
+            effects.extend(self.open(&channel));
+        }
+        effects
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
+    use crate::tui::keys::tests::{hint_line, press, run, with_bots};
+    use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, RunStartAsk, Trust};
+
+    fn request(id: u64, at: i64) -> ApprovalInfo {
+        ApprovalInfo {
+            id,
+            status: ApprovalStatus::Pending,
+            run: None,
+            requested_by: "developer".into(),
+            channel: Some("all".into()),
+            ask: Ask::RunStart(RunStartAsk {
+                bot: "qa".into(),
+                by: "developer".into(),
+                channel: "all".into(),
+                run: 1,
+                text: "@qa test it".into(),
+                trust: Trust::Bot,
+            }),
+            answer: None,
+            created_at_ms: at,
+        }
+    }
+
+    fn mention(id: u64, at: i64) -> ApprovalInfo {
+        ApprovalInfo {
+            ask: Ask::Mention(MentionAsk {
+                bot: "developer".into(),
+                channel: "all".into(),
+                run: 1,
+                text: "@you which format?".into(),
+            }),
+            ..request(id, at)
+        }
+    }
+
+    /// Navigating in the chat, on its first channel, with these waiting.
+    fn waiting_on(asks: Vec<ApprovalInfo>, interrupted: &[u64]) -> App {
+        let mut app = with_bots();
+        app.update(Msg::Runs(
+            interrupted
+                .iter()
+                .map(|n| run(*n, "all", RunStatus::Interrupted))
+                .collect(),
+        ));
+        show(&mut app, asks);
+        // As after esc: a card in the channel holds no arrow then.
+        app.focus = Focus::Navigating;
+        app
+    }
+
+    fn items(app: &App) -> Vec<Item> {
+        app.waiting_items().into_iter().map(|(_, i)| i).collect()
+    }
+
+    #[test]
+    fn up_above_the_first_channel_opens_waiting_by_kind_oldest_first() {
+        let mut app = waiting_on(
+            vec![
+                mention(1, 10),
+                request(2, 30),
+                ask(3, "all", "cargo test", &["cargo test"]),
+                request(4, 20),
+                budget_ask(5, "all"),
+            ],
+            &[9, 8],
+        );
+        assert_eq!(app.screen, Screen::Chat);
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.screen, Screen::Waiting);
+        assert_eq!(
+            items(&app),
+            [
+                Item::Ask(3),
+                Item::Ask(5),
+                Item::Ask(4),
+                Item::Ask(2),
+                Item::Ask(1),
+                Item::Run(8),
+                Item::Run(9),
+            ],
+            "permission, budget, run start, mention, then interrupted runs"
+        );
+        // One count everywhere.
+        assert_eq!(app.waiting(), 7);
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(3)));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.screen, app.focus, app.current.as_str()),
+            (Screen::Chat, Focus::Navigating, "all")
+        );
+    }
+
+    #[test]
+    fn the_selection_is_held_by_item_so_a_key_never_lands_on_another() {
+        let mut app = waiting_on(vec![request(1, 10), request(2, 20), request(3, 30)], &[]);
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Down);
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(2));
+
+        // Answered elsewhere, the first goes: the selection stays on 2.
+        app.update(Msg::Asks(vec![request(2, 20), request(3, 30)]));
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(2)));
+
+        // 2 goes: 3 takes its place, and takes no key until it settles.
+        app.update(Msg::Asks(vec![request(3, 30)]));
+        assert_eq!(app.waiting_selected(), Some(Item::Ask(3)));
+        app.drawn(std::time::Instant::now());
+        assert_eq!(app.live_card(), None, "not on screen long enough");
+        assert!(press(&mut app, KeyCode::Char('y')).is_empty());
+        settle(&mut app);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [Effect::Request(Request::Resolve {
+                id: 3,
+                answer: GrantScope::Once,
+                command: None,
+            })]
+        );
+        assert!(
+            press(&mut app, KeyCode::Char('n')).is_empty(),
+            "answered, it takes no second answer before forged replies"
+        );
+    }
+
+    #[test]
+    fn an_ask_is_answered_with_its_cards_keys_and_a_run_resumed_or_discarded() {
+        let mut app = waiting_on(
+            vec![
+                ask(3, "@developer", "cargo test", &["cargo test"]),
+                request(4, 0),
+            ],
+            &[7],
+        );
+        press(&mut app, KeyCode::Up);
+        settle(&mut app);
+        assert!(
+            hint_line(&app).starts_with("↑/↓ item · 1–4 allow · y allow for this run · n deny"),
+            "{}",
+            hint_line(&app)
+        );
+        assert!(
+            press(&mut app, KeyCode::Char('e')).is_empty(),
+            "its command is edited where it was asked"
+        );
+        for key in ['r', 'd'] {
+            assert!(
+                press(&mut app, KeyCode::Char(key)).is_empty(),
+                "{key} acts on a run, not an ask"
+            );
+        }
+        assert_eq!(
+            press(&mut app, KeyCode::Char('4')),
+            [Effect::Request(Request::Resolve {
+                id: 3,
+                answer: GrantScope::Team,
+                command: None,
+            })]
+        );
+        press(&mut app, KeyCode::Down);
+        settle(&mut app);
+        assert!(
+            hint_line(&app).starts_with("↑/↓ item · y start it · n start nothing"),
+            "{}",
+            hint_line(&app)
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.waiting_selected(), Some(Item::Run(7)));
+        assert!(hint_line(&app).starts_with("↑/↓ item · r resume · d discard"));
+        assert_eq!(
+            press(&mut app, KeyCode::Char('r')),
+            [Effect::Request(Request::Resume(7))]
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('d')),
+            [Effect::Request(Request::Discard(7))]
+        );
+        assert!(
+            press(&mut app, KeyCode::Char('y')).is_empty(),
+            "y doesn't answer a run"
+        );
+
+        // `o` opens where it arose: the ask's channel.
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Char('o'));
+        assert_eq!(
+            (app.screen, app.current.as_str()),
+            (Screen::Chat, "@developer")
+        );
+    }
+}

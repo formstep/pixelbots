@@ -57,6 +57,11 @@ impl App {
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return self.editing_key(key, id);
         }
+        if self.screen == Screen::Waiting
+            && let Some(effects) = self.waiting_key(key)
+        {
+            return effects;
+        }
         if let Some(id) = self.live_card() {
             let arrow = matches!(
                 key.code,
@@ -75,6 +80,8 @@ impl App {
             (Focus::Navigating, _) => self.navigating(key),
             (Focus::Within, Screen::Board) => self.board_key(key),
             (Focus::Within, Screen::Runs) => self.runs_key(key),
+            // An ask's keys went to its card above.
+            (Focus::Within, Screen::Waiting) => Vec::new(),
             // No other screen has a list to be in.
             (Focus::Within, _) => {
                 self.step_out();
@@ -201,7 +208,7 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files | Screen::Git => None,
+            Screen::Files | Screen::Git | Screen::Waiting => None,
         };
         run.map(|r| r.number)
     }
@@ -467,8 +474,17 @@ pub(crate) mod tests {
         assert_eq!(app.current, "@developer", "and stops at the last");
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Up);
+        assert_eq!(app.current, "all");
         press(&mut app, KeyCode::Up);
-        assert_eq!(app.current, "all", "up stops at the first");
+        assert_eq!(app.screen, Screen::Waiting, "above the first is Waiting");
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.screen, Screen::Waiting, "and up stops there");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.screen, app.focus, app.current.as_str()),
+            (Screen::Chat, Focus::Navigating, "all"),
+            "esc goes back to the chat"
+        );
 
         let mut seen = Vec::new();
         for _ in 0..5 {

@@ -5,7 +5,7 @@
 use super::Theme;
 use super::rows::Row;
 use super::text::{tilde_home, wrap_styled};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use forge::asks::trust_words;
 use forge::text::clean;
 use forge_proto::{ApprovalInfo, Ask, AskTarget, BudgetAsk, Keep, PermissionAsk};
@@ -218,7 +218,8 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         Keep::OnlyOnce(why) => card.text(&[(&format!("only once or deny: {why}"), t.muted)]),
     }
     card.keyed("n", t.muted, &[("deny", t.text)]);
-    if matches!(p.target, AskTarget::Command { .. }) {
+    // Waiting answers it as asked; its command is edited where it was asked.
+    if matches!(p.target, AskTarget::Command { .. }) && app.screen != Screen::Waiting {
         card.gap();
         card.text(&[
             ("you can edit the command first · ", t.muted),

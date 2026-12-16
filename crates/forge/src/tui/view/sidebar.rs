@@ -38,7 +38,8 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             rows.push(Row::blank());
             rows.push(Row::text(MARGIN, "bots", t.muted));
         }
-        let open = *row == app.current;
+        // While Waiting is open, it is what's open.
+        let open = *row == app.current && app.screen != Screen::Waiting;
         let cursor = navigating && open;
         let bot = row
             .strip_prefix('@')
@@ -68,24 +69,34 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     paint(frame, area, &rows);
 }
 
-/// `◆ waiting`, with how many things wait at the right edge.
+/// `◆ waiting`, with how many things wait at the right edge; marked and
+/// filled like an open channel while Waiting is open.
 fn waiting(app: &App, t: &Theme, width: u16) -> Row {
+    let open = app.screen == Screen::Waiting;
     let count = app.waiting();
+    let mut spans = vec![
+        Span::styled(if open { "›" } else { " " }, t.accent),
+        Span::raw(" "),
+    ];
     if count == 0 {
-        return Row::text(MARGIN, "◆ waiting", t.muted);
-    }
-    let count = count.to_string();
-    let label = "◆ waiting";
-    let gap = usize::from(width).saturating_sub(label.width() + count.width());
-    Row::new(
-        MARGIN,
-        vec![
+        spans.push(Span::styled("◆ waiting", t.muted));
+    } else {
+        let count = count.to_string();
+        let label = "◆ waiting";
+        let gap = usize::from(width).saturating_sub(label.width() + count.width());
+        spans.extend([
             Span::styled("◆", t.accent),
             Span::styled(" waiting", t.strong),
             Span::raw(" ".repeat(gap.max(1))),
             Span::styled(count, t.accent),
-        ],
-    )
+        ]);
+    }
+    let row = Row::new(0, spans);
+    if open {
+        row.fill(1, width.saturating_add(MARGIN), t.selected)
+    } else {
+        row
+    }
 }
 
 /// The bot's avatar and the space after it; its name follows.

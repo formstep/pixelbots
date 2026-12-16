@@ -9,6 +9,7 @@ pub use super::composer::{Composer, ComposerMode};
 use super::log::EventLog;
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
+use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
 use forge::text::clean;
 use forge_proto::{
@@ -290,6 +291,8 @@ pub struct App {
     pub answering: HashSet<u64>,
     /// The card last drawn, and when it first was.
     pub shown: Option<(u64, Instant)>,
+    /// The item Waiting has selected.
+    pub waiting_at: Selection,
     /// The Board screen.
     pub board: Board,
     /// The completion list's memory: what you picked or closed, and what
@@ -335,6 +338,7 @@ impl Default for App {
             edited: None,
             answering: HashSet::new(),
             shown: None,
+            waiting_at: Selection::default(),
             board: Board::default(),
             completing: Completing::default(),
             handle: None,
@@ -720,20 +724,18 @@ impl App {
         self.edited = self.edited.take().filter(|(id, _)| open.contains(id));
     }
 
-    /// What needs you: interrupted runs and permission asks (spec §17.2,
-    /// Waiting).
+    /// How many things wait on you (spec §17.2): what Waiting lists.
     pub fn waiting(&self) -> usize {
-        self.runs
-            .iter()
-            .filter(|r| r.status == RunStatus::Interrupted)
-            .count()
-            + self.asks.len()
+        self.waiting_items().len()
     }
 
     /// The ask that takes the keys: the oldest one in the open channel you
     /// haven't put off (spec §17.3, focused card). Not while you're writing
     /// a message, so a `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
+        if self.screen == Screen::Waiting {
+            return self.waiting_ask();
+        }
         let writing = matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm | ComposerMode::Shell

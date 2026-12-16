@@ -728,7 +728,7 @@ The layout follows the terminal's size, from 60×20 up. Text shares one left edg
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
 - **runs:** tabs `runs · automations · log`.
-- **waiting:** everything waiting on you, grouped by kind (permission, run start, gate, question, proposal, interrupted run); each item is also posted where it arose.
+- **waiting:** everything waiting on you, grouped by kind (permission, run start, gate, question, proposal, interrupted run), oldest first in each group; each item is also posted where it arose. It opens from the chat, `↑` above the sidebar's first channel, where **◆ waiting** heads the sidebar. `↑`/`↓` pick an item and the selected one shows in full under the list; an ask is answered with its card's keys, an interrupted run resumed (`r`) or discarded (`d`), `o` opens the channel it arose in (a permission ask's command is edited there) and `esc` goes back to the chat. The selection is held by item, so an item answered elsewhere never moves a key onto another, and an item that takes the selected one's place settles before it takes a key.
 
 A bot's own page has tabs `chat · instructions · permissions · skills · knowledge · memory`. `/new-bot` opens the same form empty.
 

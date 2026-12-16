@@ -1,0 +1,280 @@
+//! Waiting (spec §10.4, §17.2; mockup `Waiting`): the sidebar, then
+//! everything waiting on you, grouped by kind and oldest first in each
+//! group, with the selected item in full under the list: an ask's card with
+//! its answers, or an interrupted run and what resuming does.
+
+use super::Theme;
+use super::ask::{Room, card};
+use super::chat::panes;
+use super::chrome::vrule;
+use super::rows::{Row, paint};
+use super::sidebar::sidebar;
+use super::text::{cell, clock, tail_cut};
+use crate::tui::app::App;
+use crate::tui::waiting::{Group, Item};
+use forge::text::clean;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::text::Span;
+use unicode_width::UnicodeWidthStr;
+
+/// Blank columns left and right of the list.
+const MARGIN: u16 = 3;
+/// The column of an item's kind, as the mockup's.
+const KIND: usize = 17;
+
+pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let [side, rule, main] = panes(app, area);
+    if side.width > 0 {
+        sidebar(frame, app, t, side);
+        vrule(frame, t, rule);
+    }
+    let inner = Rect {
+        x: main.x + MARGIN.min(main.width),
+        width: main.width.saturating_sub(MARGIN * 2),
+        ..main
+    };
+    let room = if main.height >= super::ROOMY {
+        Room::Roomy
+    } else {
+        Room::Tight
+    };
+    let items = app.waiting_items();
+    let mut rows = vec![Row::blank(); usize::from(room == Room::Roomy)];
+    if items.is_empty() {
+        rows.push(Row::text(0, "Nothing waits on you.", t.strong));
+        rows.push(Row::text(
+            0,
+            "Asks, bots' requests for work and interrupted runs come here as they arise.",
+            t.muted,
+        ));
+        paint(frame, inner, &rows);
+        return;
+    }
+    let title = Row::new(
+        0,
+        vec![
+            Span::styled("Waiting for you", t.strong),
+            Span::styled(
+                format!(" · {} · oldest first in each group", items.len()),
+                t.muted,
+            ),
+        ],
+    );
+    let selected = app.waiting_selected();
+    let mut list: Vec<Row> = items
+        .iter()
+        .map(|(group, item)| line(app, t, *group, *item, selected == Some(*item), inner.width))
+        .collect();
+    // The selected item stays on screen in a long list.
+    let at = items
+        .iter()
+        .position(|(_, i)| Some(*i) == selected)
+        .unwrap_or(0);
+    let most = usize::from(inner.height / 2).max(3);
+    let from = (at + 1).saturating_sub(most);
+    list = list.into_iter().skip(from).take(most).collect();
+    let full = detail(app, t, selected, inner.width, room);
+    // The title goes first when it's short of lines, then the end of the
+    // selected item: its answers come before the blank lines' room.
+    let height = usize::from(inner.height);
+    if rows.len() + 2 + list.len() + 1 + full.len() <= height {
+        rows.extend([title, Row::blank()]);
+    }
+    rows.extend(list);
+    rows.push(Row::blank());
+    rows.extend(full);
+    rows.truncate(height);
+    paint(frame, inner, &rows);
+}
+
+/// One item of the list: a mark if it's selected, its kind, what it is,
+/// and who, where and when at the right edge.
+fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16) -> Row {
+    let (what, source) = match item {
+        Item::Ask(id) => app.asks.iter().find(|a| a.id == id).map_or_else(
+            || (String::new(), String::new()),
+            |a| {
+                let what = if app.answering.contains(&id) {
+                    "answering…".to_string()
+                } else {
+                    forge::asks::what(a)
+                };
+                let mut source = vec![clean(&a.requested_by)];
+                source.extend(a.channel.as_deref().map(where_));
+                source.push(clock(a.created_at_ms));
+                (what, source.join(" · "))
+            },
+        ),
+        Item::Run(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
+            || (String::new(), String::new()),
+            |r| {
+                (
+                    format!("run #{n} was interrupted"),
+                    format!(
+                        "{} · {} · {}",
+                        clean(&r.bot),
+                        where_(&r.channel),
+                        clock(r.updated_at_ms)
+                    ),
+                )
+            },
+        ),
+    };
+    let width = usize::from(width);
+    let room = width.saturating_sub(2 + KIND);
+    let source = tail_cut(&source, room / 2);
+    let what = tail_cut(&what, room.saturating_sub(source.width() + 2));
+    let gap = room.saturating_sub(what.width() + source.width());
+    let (mark, kind, text) = if picked {
+        ("› ", t.accent, t.strong)
+    } else {
+        ("  ", t.muted, t.text)
+    };
+    Row::new(
+        0,
+        vec![
+            Span::styled(mark, t.accent),
+            Span::styled(cell(group.name(), KIND), kind),
+            Span::styled(what, text),
+            Span::raw(" ".repeat(gap)),
+            Span::styled(source, t.muted),
+        ],
+    )
+}
+
+/// A channel as you'd write it: `#all`, or a bot's chat as `@developer`.
+fn where_(channel: &str) -> String {
+    if channel.starts_with('@') {
+        clean(channel)
+    } else {
+        format!("#{}", clean(channel))
+    }
+}
+
+/// The selected item in full: an ask's card, or an interrupted run.
+fn detail(app: &App, t: &Theme, selected: Option<Item>, width: u16, room: Room) -> Vec<Row> {
+    match selected {
+        Some(Item::Ask(_)) => app
+            .card()
+            .map(|a| card(app, a, t, width, room))
+            .unwrap_or_default(),
+        Some(Item::Run(n)) => {
+            let Some(run) = app.runs.iter().find(|r| r.number == n) else {
+                return Vec::new();
+            };
+            vec![
+                Row::text(
+                    0,
+                    format!(
+                        "{}'s run #{n} in {} stopped when Forge did.",
+                        clean(&run.bot),
+                        where_(&run.channel)
+                    ),
+                    t.strong,
+                ),
+                Row::text(
+                    0,
+                    "Resuming goes on from its last finished step; a step that may have run \
+                     shows as unknown on the runs screen. Discarding ends it.",
+                    t.muted,
+                ),
+            ]
+        }
+        None => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::screen;
+    use crate::tui::app::{App, Focus, Msg, Screen};
+    use crate::tui::keys::asks::tests::{ask, show};
+    use crate::tui::keys::tests::{run, with_bots};
+    use forge_proto::{ApprovalInfo, ApprovalStatus, Ask, RunStartAsk, RunStatus, Trust};
+
+    fn request(id: u64) -> ApprovalInfo {
+        ApprovalInfo {
+            id,
+            status: ApprovalStatus::Pending,
+            run: None,
+            requested_by: "developer".into(),
+            channel: Some("all".into()),
+            ask: Ask::RunStart(RunStartAsk {
+                bot: "product-owner".into(),
+                by: "developer".into(),
+                channel: "all".into(),
+                run: 1,
+                text: "@product-owner is CSV what customers want?".into(),
+                trust: Trust::Bot,
+            }),
+            answer: None,
+            created_at_ms: 0,
+        }
+    }
+
+    fn waiting(asks: Vec<ApprovalInfo>, interrupted: &[u64]) -> App {
+        let mut app = with_bots();
+        app.update(Msg::Runs(
+            interrupted
+                .iter()
+                .map(|n| run(*n, "all", RunStatus::Interrupted))
+                .collect(),
+        ));
+        show(&mut app, asks);
+        app.screen = Screen::Waiting;
+        app.focus = Focus::Within;
+        app
+    }
+
+    #[test]
+    fn waiting_lists_by_kind_with_the_selected_item_in_full() {
+        let app = waiting(
+            vec![request(2), ask(3, "all", "cargo test", &["cargo test"])],
+            &[5],
+        );
+        for (width, height) in [(120, 40), (80, 24), (60, 20)] {
+            let shown = screen(&app, width, height);
+            // Short of lines, the title goes before the ask's answers.
+            assert_eq!(
+                shown.contains("Waiting for you · 3"),
+                height >= 24,
+                "{width}×{height}:\n{shown}"
+            );
+            assert!(shown.contains("› permission"), "{width}×{height}:\n{shown}");
+            assert!(shown.contains("n  deny"), "{width}×{height}:\n{shown}");
+            assert!(shown.contains("run start"), "{width}×{height}:\n{shown}");
+            assert!(
+                shown.contains("interrupted run"),
+                "{width}×{height}:\n{shown}"
+            );
+            // The selected ask's card, with its answers.
+            assert!(shown.contains("$ cargo test"), "{width}×{height}:\n{shown}");
+        }
+        let wide = screen(&app, 120, 40);
+        assert!(
+            wide.contains("› ◆ waiting"),
+            "the sidebar marks it:\n{wide}"
+        );
+        assert!(wide.contains("developer · #all"), "{wide}");
+    }
+
+    #[test]
+    fn a_selected_request_says_what_approving_does() {
+        let mut app = waiting(vec![request(2)], &[]);
+        app.drawn(std::time::Instant::now());
+        let shown = super::super::tests::flat(&screen(&app, 120, 40));
+        assert!(
+            shown.contains("developer asks product-owner for work in #all"),
+            "{shown}"
+        );
+        assert!(shown.contains("y start it"), "{shown}");
+    }
+
+    #[test]
+    fn nothing_waiting_says_so() {
+        let app = waiting(Vec::new(), &[]);
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("Nothing waits on you."), "{shown}");
+    }
+}

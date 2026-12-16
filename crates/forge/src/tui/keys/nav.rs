@@ -17,7 +17,7 @@ impl App {
         match screen {
             Screen::Board => board(self.board.visit()),
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
-            Screen::Chat | Screen::Files | Screen::Git => Vec::new(),
+            Screen::Chat | Screen::Files | Screen::Git | Screen::Waiting => Vec::new(),
         }
     }
 
@@ -65,7 +65,7 @@ impl App {
 
     /// `/` anywhere but in a draft: the chat's composer with the command
     /// palette open (spec §6.4).
-    pub(super) fn start_command(&mut self) -> Vec<Effect> {
+    pub(in crate::tui) fn start_command(&mut self) -> Vec<Effect> {
         let effects = self.show(Screen::Chat, Focus::Typing);
         if self.composer.is_empty() {
             self.composer.push('/');
@@ -76,10 +76,13 @@ impl App {
     }
 
     /// The channel or bot above (`-1`) or below (`1`) the open one in the
-    /// sidebar, opened; none past the ends.
+    /// sidebar, opened; above the first is Waiting, and none past the end.
     fn move_channel(&mut self, by: isize) -> Vec<Effect> {
         let rows = self.sidebar_rows();
         let here = rows.iter().position(|r| *r == self.current).unwrap_or(0);
+        if here == 0 && by < 0 {
+            return self.open_waiting();
+        }
         match rows.get(here.saturating_add_signed(by)) {
             Some(row) if *row != self.current => self.open(row),
             _ => Vec::new(),

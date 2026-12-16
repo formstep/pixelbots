@@ -11,6 +11,9 @@ pub enum Screen {
     /// Arrives with its milestone; until then it says so.
     Git,
     Runs,
+    /// Everything waiting on you: not in the header's order, but opened
+    /// from the chat's sidebar (spec §17.2).
+    Waiting,
 }
 
 impl Screen {
@@ -24,26 +27,28 @@ impl Screen {
             Self::Files => "files",
             Self::Git => "git",
             Self::Runs => "runs",
+            Self::Waiting => "waiting",
         }
     }
 
-    /// Its place in [`Screen::ALL`].
+    /// Its place in [`Screen::ALL`]; Waiting's is the chat's, which it
+    /// opens from.
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
 
     /// Whether it has a list of its own for the keys to step into.
     pub fn has_list(self) -> bool {
-        matches!(self, Self::Board | Self::Runs)
+        matches!(self, Self::Board | Self::Runs | Self::Waiting)
     }
 
     /// The focus this screen can have that is nearest to `wanted`: only the
     /// chat has a composer to type in, only the board and the runs a list
-    /// of their own.
+    /// of their own, and Waiting is only a list.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) | (Self::Files | Self::Git, _) => Focus::Navigating,
-            (Self::Board | Self::Runs, Focus::Typing) => Focus::Within,
+            (Self::Waiting, _) | (Self::Board | Self::Runs, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
