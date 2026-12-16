@@ -109,10 +109,16 @@ fn main() -> std::process::ExitCode {
     match done {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("forge: {e:#}");
+            eprintln!("{}", failed(&e));
             std::process::ExitCode::FAILURE
         }
     }
+}
+
+/// What a command that failed says. forged's errors can carry what an MCP
+/// server or a bot wrote: they're cleaned of terminal escapes (spec §16.8).
+fn failed(e: &anyhow::Error) -> String {
+    forge::text::clean(&format!("forge: {e:#}"))
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
@@ -143,5 +149,14 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_failure_is_said_without_escapes() {
+        let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
+        assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
     }
 }

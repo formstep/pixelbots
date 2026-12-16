@@ -165,6 +165,24 @@ pub struct Board {
     pub visited: bool,
 }
 
+impl Prompt {
+    /// Text pasted into the prompt, on one line; false where the prompt
+    /// takes no text (picking who a card is for).
+    pub fn paste(&mut self, line: &str) -> bool {
+        match self {
+            Self::New { title, .. } => title.push_str(line),
+            // An edit asks again what the comment would start.
+            Self::Comment { text, confirm, .. } => {
+                text.push_str(line);
+                *confirm = None;
+            }
+            Self::Edit(form) => line.chars().for_each(|c| form.push(c)),
+            Self::Assign { .. } => return false,
+        }
+        true
+    }
+}
+
 impl Board {
     /// Connecting, or arriving at the board: the board, loaded fresh, and
     /// the open card with it.
@@ -631,5 +649,22 @@ pub(crate) mod tests {
             Some(Set::Clear)
         );
         assert_eq!(edit.title, None, "nothing else changes");
+    }
+
+    #[test]
+    fn a_paste_is_a_prompts_text_and_never_picks_who_a_card_is_for() {
+        let mut new = Prompt::New {
+            column: CardColumn::Ready,
+            title: "Export ".into(),
+        };
+        assert!(new.paste("CSV"));
+        assert!(matches!(new, Prompt::New { title, .. } if title == "Export CSV"));
+        let mut assign = Prompt::Assign {
+            number: 1,
+            version: 1,
+            choices: Vec::new(),
+            at: 0,
+        };
+        assert!(!assign.paste("1"));
     }
 }

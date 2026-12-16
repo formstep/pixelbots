@@ -14,3 +14,38 @@ pub mod runs;
 fn factory_params(factory: Option<String>) -> forge_proto::FactoryParams {
     forge_proto::FactoryParams { factory }
 }
+
+/// Whether to go on with something that can't be undone: `--yes` says so;
+/// else you're asked at a terminal, and without one it's refused.
+fn confirmed(question: &str, yes: bool) -> anyhow::Result<bool> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if yes {
+        return Ok(true);
+    }
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!("{question}: say `--yes` to do it without a terminal to ask at");
+    }
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(yes_answer(&answer))
+}
+
+/// Whether a typed answer is yes.
+fn yes_answer(answer: &str) -> bool {
+    matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_yes_is_yes() {
+        for yes in ["y", "Y\n", " yes "] {
+            assert!(super::yes_answer(yes), "{yes:?}");
+        }
+        for no in ["", "\n", "n", "no", "yy", "sure"] {
+            assert!(!super::yes_answer(no), "{no:?}");
+        }
+    }
+}

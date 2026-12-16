@@ -2,6 +2,7 @@
 
 use crate::launch;
 use clap::Subcommand;
+use forge::text::clean;
 use forge::{Client, ClientError};
 use forge_proto::{
     Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, PathParams,
@@ -51,7 +52,12 @@ pub enum SecretCommand {
     /// whether it's set here (names only).
     List,
     /// Remove this Mac's value for a secret.
-    Delete { name: String },
+    Delete {
+        name: String,
+        /// Don't ask first.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -218,7 +224,12 @@ pub async fn secret(
                 println!("{}", secret_line(&s));
             }
         }
-        SecretCommand::Delete { name } => {
+        SecretCommand::Delete { name, yes } => {
+            let question = format!("Delete this Mac's value for {name}?");
+            if !super::confirmed(&question, yes)? {
+                println!("Kept.");
+                return Ok(());
+            }
             let params = SecretNameParams {
                 factory,
                 name: name.clone(),
@@ -236,7 +247,7 @@ fn secret_line(s: &SecretInfo) -> String {
     let used: Vec<String> = s
         .used_by
         .iter()
-        .map(|u| format!("{}: {}", u.bot, u.commands.join(", ")))
+        .map(|u| clean(&format!("{}: {}", u.bot, u.commands.join(", "))))
         .collect();
     let when = s.last_used_ms.and_then(|ms| {
         let t = jiff::Timestamp::from_millisecond(ms).ok()?;
@@ -324,4 +335,25 @@ fn absolute(folder: &str) -> anyhow::Result<std::path::PathBuf> {
     } else {
         std::env::current_dir()?.join(path)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::SecretUse;
+
+    #[test]
+    fn a_secrets_uses_are_printed_without_escapes() {
+        let s = SecretInfo {
+            name: "STRIPE_TEST_KEY".into(),
+            set: true,
+            store: "file".into(),
+            used_by: vec![SecretUse {
+                bot: "qa".into(),
+                commands: vec!["npm \u{1b}]0;pwned\u{7}test".into()],
+            }],
+            last_used_ms: None,
+        };
+        assert_eq!(secret_line(&s), "✓ STRIPE_TEST_KEY  qa: npm test");
+    }
 }

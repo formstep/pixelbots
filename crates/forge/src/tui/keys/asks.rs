@@ -172,6 +172,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_paste_never_answers_an_ask() {
+        let mut app = App::default();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        assert!(app.paste("y\n4\n").is_empty());
+        assert!(app.card().is_some(), "still asking");
+        assert!(app.composer.is_empty());
+        // Editing its command, a paste is the command's text.
+        press(&mut app, KeyCode::Char('e'));
+        assert!(app.paste(" -p shop\n").is_empty());
+        assert_eq!(app.composer.text(), "cargo test -p shop ");
+    }
+
+    #[test]
     fn an_ask_takes_the_keys_until_answered_or_put_off() {
         let mut app = App::default();
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);

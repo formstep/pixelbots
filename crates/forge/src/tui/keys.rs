@@ -16,27 +16,56 @@ use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
-    /// Text pasted in one go. A secret's value being typed takes it whole,
-    /// newlines too; anywhere else it's the keys it would have been.
+    /// Text pasted in one go: it's text where you're writing, and never
+    /// keys, which could answer an ask, delete something or run a command.
+    /// A secret's value being typed takes it whole, newlines too; the
+    /// composer and a screen's prompt take it on one line, and nothing is
+    /// sent until you press ⏎. Anywhere else it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
         if self.screen == Screen::Secrets && self.secrets.entering.is_some() {
-            self.secrets.pasted(text);
+            self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
         }
+        let line: String = forge::text::clean(text)
+            .chars()
+            .map(|c| if c.is_whitespace() { ' ' } else { c })
+            .collect();
+        // A card that hasn't settled doesn't take keys yet.
+        let mode = match self.key_mode() {
+            KeyMode::Card { settled: false, .. } => self.focus_mode(),
+            mode => mode,
+        };
         let mut effects = Vec::new();
-        for c in text.replace("\r\n", "\n").chars() {
-            let code = match c {
-                '\n' | '\r' => KeyCode::Enter,
-                '\t' => KeyCode::Tab,
-                c => KeyCode::Char(c),
-            };
-            effects.extend(self.key(KeyEvent::new(code, KeyModifiers::NONE)));
+        match mode {
+            KeyMode::AskEdit(_) => line.chars().for_each(|c| self.composer.push(c)),
+            KeyMode::Typing(_) | KeyMode::Completing(_) => {
+                for c in line.chars() {
+                    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                    effects.extend(self.typing(key));
+                }
+            }
+            KeyMode::Entering(Screen::Board)
+                if self.board.prompt.as_mut().is_some_and(|p| p.paste(&line)) => {}
+            KeyMode::Entering(Screen::Runs) if self.log.typing.is_some() => {
+                if let Some(typed) = &mut self.log.typing {
+                    typed.push_str(&line);
+                }
+            }
+            _ => {
+                self.note("a paste goes only where you're writing; this one was dropped");
+                return effects;
+            }
         }
-        effects
+        self.after_keys(effects)
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let mut effects = self.handle(key);
+        let effects = self.handle(key);
+        self.after_keys(effects)
+    }
+
+    /// What follows from keys, once they're handled.
+    fn after_keys(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
         // A pick lasts while the list shows; opened again, it starts at
         // the top.
         if self.completion().is_none() {

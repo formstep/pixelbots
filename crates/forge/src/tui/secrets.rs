@@ -461,7 +461,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pasted_value_is_kept_whole_and_elsewhere_a_paste_is_its_keys() {
+    fn a_pasted_value_is_kept_whole_and_elsewhere_a_paste_is_never_keys() {
         let mut app = on_secrets();
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('s'));
@@ -475,25 +475,19 @@ pub(crate) mod tests {
                 value: Hidden(key.into()),
             }))]
         );
-        // Not typing a value: the paste is keys, so `d` then `y` would
-        // delete, as typing them does.
+        // Not typing a value: as keys, `d` then `y` would delete, and `!`
+        // then ⏎ would run what follows in your shell. A paste isn't keys.
         press(&mut app, KeyCode::Char('s'));
         press(&mut app, KeyCode::Esc);
-        assert!(app.paste("j").is_empty());
-        assert!(
-            matches!(app.secrets.picked(), Some(Item::Server(s)) if s.id == "db"),
-            "j went down, past the last secret"
-        );
-        let (mut pasted, mut typed_in) = (with_bots(), with_bots());
-        let sent = pasted.paste("hi\n");
-        typed(&mut typed_in, "hi");
-        assert_eq!(
-            sent,
-            press(&mut typed_in, KeyCode::Enter),
-            "as typing it would"
-        );
-        assert_eq!(pasted.composer.text(), typed_in.composer.text());
-        assert!(!sent.is_empty());
+        assert!(app.paste("dy!ls\n").is_empty());
+        assert!(app.secrets.deleting.is_none() && app.secrets.entering.is_none());
+        assert_eq!(app.screen, Screen::Secrets);
+        assert!(app.composer.is_empty());
+        // In the composer it's text, on one line, sent only on ⏎.
+        let mut app = with_bots();
+        assert!(app.paste("hi\nthere\u{1b}[2J").is_empty());
+        assert_eq!(app.composer.text(), "hi there");
+        assert!(!press(&mut app, KeyCode::Enter).is_empty());
     }
 
     #[test]
