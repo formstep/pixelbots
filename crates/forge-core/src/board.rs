@@ -355,6 +355,10 @@ mod tests {
             );
             assert_eq!(comment(&text), Err(Unfit::Unseen("the comment", c)));
         }
+        // Windows line ends are line ends.
+        let crlf = "line one\r\nline two\r\n";
+        assert_eq!(check_text("the description", crlf), Ok(()));
+        assert_eq!(comment(crlf), Ok("line one\r\nline two".into()));
         assert_eq!(
             Unfit::Unseen("the title", '\u{202E}').to_string(),
             "the title holds a character you wouldn't see (U+202E)"

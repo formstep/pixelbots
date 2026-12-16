@@ -196,8 +196,8 @@ pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> R
         return Err(format!("the text is larger than {} KB", MAX_SKILL / 1024));
     }
     // A line end is `\n` or `\r\n`: a `\r` alone sends the cursor back
-    // over what the line said.
-    if let Some(c) = unseen(&text.replace("\r\n", "\n"), Lines::Many) {
+    // over what the line said ([`Lines::Many`]).
+    if let Some(c) = unseen(text, Lines::Many) {
         return Err(format!(
             "the text holds a character a diff wouldn't show (U+{:04X})",
             u32::from(c)

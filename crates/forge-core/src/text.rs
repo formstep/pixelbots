@@ -10,7 +10,8 @@
 pub enum Lines {
     /// One line: no line ends, no tabs.
     One,
-    /// Lines and tabs (`\n`, `\t`); a line end is `\n` alone.
+    /// Lines and tabs: a line end is `\n` or `\r\n`; a `\r` that ends no
+    /// line is refused (it sends the cursor back over the line).
     Many,
 }
 
@@ -43,9 +44,15 @@ pub fn hides(c: char) -> bool {
 /// The first character of `text` you wouldn't see: one that [`hides`], or a
 /// control character but a tab or a line end in a text of [`Lines::Many`].
 pub fn unseen(text: &str, lines: Lines) -> Option<char> {
-    let kept = |c: char| lines == Lines::Many && matches!(c, '\n' | '\t');
-    text.chars()
-        .find(|&c| c.is_control() && !kept(c) || hides(c))
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let line_end = c == '\n' || c == '\r' && chars.peek() == Some(&'\n');
+        let kept = lines == Lines::Many && (line_end || c == '\t');
+        if c.is_control() && !kept || hides(c) {
+            return Some(c);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -102,6 +109,13 @@ mod tests {
             let text = format!("a{c}b");
             assert_eq!(unseen(&text, Lines::One), Some(c));
             assert_eq!(unseen(&text, Lines::Many), None);
+        }
+        // A line end may be `\r\n`, as a file or a paste from Windows has
+        // it; a `\r` that ends no line sends the cursor back over it.
+        assert_eq!(unseen("a\r\nb\r\n", Lines::Many), None);
+        assert_eq!(unseen("a\r\nb", Lines::One), Some('\r'));
+        for text in ["a\rb", "a\r\r\nb", "a\r"] {
+            assert_eq!(unseen(text, Lines::Many), Some('\r'), "{text:?}");
         }
         for plain in ["Use A", "café — naïve ✓", "日本語", "emoji 🙂"] {
             assert_eq!(unseen(plain, Lines::One), None, "{plain}");
