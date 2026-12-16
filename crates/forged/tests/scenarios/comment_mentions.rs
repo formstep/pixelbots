@@ -294,11 +294,15 @@ async fn you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_chang
         ("qa", "@qa", "you_approved")
     );
     event(&mut notes, "run.completed", &format!("run:{}", last.number)).await;
+    let read = requests_text(&d).pop().unwrap_or_default();
     assert!(
-        requests_text(&d)
-            .last()
-            .is_some_and(|t| t.contains("please check the edge cases")),
-        "qa read the request"
+        read.contains(&format!("<untrusted>\n{said}\n</untrusted>")),
+        "qa read the request fenced as developer's words: {read}"
+    );
+    assert_eq!(
+        read.matches("please check the edge cases").count(),
+        1,
+        "and only fenced, not in its chat's history too: {read}"
     );
 
     // Accepted, the skill change applies.

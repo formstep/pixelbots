@@ -559,7 +559,7 @@ async fn conversation(
         // messages; asked there without being in it, only the one that
         // asked it. Your shell output stays out until you share it (§6.5).
         let (channel, trigger) = (run.channel.clone(), run.trigger_message.clone());
-        let history = if factory.is_member(&run.bot, &run.channel) {
+        let mut history = if factory.is_member(&run.bot, &run.channel) {
             host.store
                 .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
                 .await?
@@ -568,6 +568,11 @@ async fn conversation(
                 .read(move |c| asking(c, &channel, trigger.as_deref()))
                 .await?
         };
+        // A bot's request you approved is given fenced (below), and only
+        // so: in the history too, it would read as the bot's plain words.
+        if run.authorization == Authorization::YouApproved {
+            history.retain(|m| Some(&m.id) != run.trigger_message.as_ref());
+        }
         let you = daemon.me.handle();
         let mut seed = context::seed(
             factory,

@@ -178,6 +178,12 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
         "fenced as a bot's words: {}",
         read[0]
     );
+    assert_eq!(
+        read[0].matches("please test the CSV export").count(),
+        1,
+        "only fenced, not in the channel's history too: {}",
+        read[0]
+    );
 
     // Answered, it starts nothing more.
     let again = resolve(&client, *id, GrantScope::Once, None)
