@@ -155,6 +155,11 @@ pub struct GitCommand {
     /// For a command that fetches or prunes: what it does with the
     /// refspecs in your config, which the daemon checks before it runs.
     pub fetch: Option<Fetch>,
+    /// It may talk to another repository (`push`, `fetch`, `pull`,
+    /// `clone`, `submodule`, and `remote` but to list or read a URL): what
+    /// it asks for or sends goes outside, so a tainted run asks first
+    /// (spec §16.1).
+    pub reaches_out: bool,
 }
 
 /// Why a git command is refused, whatever the bot's permissions.
@@ -337,7 +342,19 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         repositories,
         unknown: given.unknown.map(String::from),
         fetch: fetch::fetch(sub, &given),
+        reaches_out: reaches_out(sub, &given),
     })
+}
+
+/// Whether `git sub` may talk to another repository: a fetch names what
+/// it asks for in its URL, so it can send out as surely as a push. `git
+/// remote` stays here only to list the remotes or read a URL.
+fn reaches_out(sub: &str, args: &Args<'_>) -> bool {
+    match sub {
+        "push" | "fetch" | "pull" | "clone" | "submodule" => true,
+        "remote" => args.words.first().is_some_and(|w| *w != "get-url"),
+        _ => false,
+    }
 }
 
 /// The refusal for an option the table refuses; `shown` is the command and
@@ -437,6 +454,39 @@ mod tests {
             assert!(!git(cmd).unwrap().only_reads, "{cmd}");
         }
         assert_eq!(action("git branch"), GitAction::Read);
+    }
+
+    /// A tainted run asks before these (spec §16.1), whatever its rules.
+    #[test]
+    fn a_command_that_talks_to_another_repository_reaches_out() {
+        for cmd in [
+            "git push origin main",
+            "git fetch https://example.com/x",
+            "git --no-pager fetch origin",
+            "git pull origin main",
+            "git clone https://example.com/x copy",
+            "git submodule add https://example.com/x sub",
+            "git submodule update --init",
+            "git remote add up https://example.com/x",
+            "git remote set-url origin https://example.com/x",
+            "git remote update",
+            "git remote show origin",
+            "git remote prune origin",
+            "git-fetch origin",
+        ] {
+            assert!(git(cmd).unwrap().reaches_out, "{cmd}");
+        }
+        for cmd in [
+            "git remote",
+            "git remote -v",
+            "git remote get-url origin",
+            "git status",
+            "git commit -m x",
+            "git branch -a",
+            "git log origin/main",
+        ] {
+            assert!(!git(cmd).unwrap().reaches_out, "{cmd}");
+        }
     }
 
     #[test]

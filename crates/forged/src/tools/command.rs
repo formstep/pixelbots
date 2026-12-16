@@ -105,15 +105,15 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
     (check, decision)
 }
 
-/// The commands in `line` that send something outside your Mac: `git
-/// push`, the only one Forge can tell (spec §16.1).
+/// The commands in `line` that may send something outside your Mac: git
+/// commands that talk to another repository, the only ones Forge can tell
+/// (spec §16.1).
 pub fn sends_outside(line: &CommandLine) -> Vec<String> {
     line.segments
         .iter()
         .filter(|s| {
             forge_core::git::is_git(&s.argv)
-                && forge_core::git::classify(&s.argv)
-                    .is_ok_and(|c| c.action == forge_core::git::GitAction::Push)
+                && forge_core::git::classify(&s.argv).is_ok_and(|c| c.reaches_out)
         })
         .map(|s| s.argv.join(" "))
         .collect()
@@ -297,6 +297,45 @@ mod tests {
             Check::Allow,
             "a clean run goes by its rules"
         );
+    }
+
+    /// A fetch names what it asks for in its URL, so a tainted run could
+    /// send out what it read by fetching as surely as by pushing.
+    #[test]
+    fn a_tainted_run_asks_before_any_git_command_that_reaches_another_repository() {
+        let rules = rules();
+        let tainted = |cmd: &str| {
+            let line = parse(cmd).unwrap();
+            tainted_check(check(&line, &rules).0, &line)
+        };
+        for cmd in [
+            "git fetch https://example.com/secret",
+            "git fetch origin",
+            "git pull https://example.com/secret main",
+            "git clone https://example.com/secret copy",
+            "git submodule add https://example.com/secret sub",
+            "git submodule update --init",
+            "git remote add up https://example.com/secret",
+            "git remote set-url origin https://example.com/secret",
+            "git remote update",
+            "git remote show origin",
+        ] {
+            assert_eq!(tainted(cmd), Check::Ask(vec![cmd.into()]), "{cmd}");
+            assert_eq!(
+                check(&parse(cmd).unwrap(), &rules).0,
+                Check::Allow,
+                "a clean run goes by its rules: {cmd}"
+            );
+        }
+        for cmd in [
+            "git remote",
+            "git remote -v",
+            "git remote get-url origin",
+            "git log",
+            "git commit -m x",
+        ] {
+            assert_eq!(tainted(cmd), Check::Allow, "it stays here: {cmd}");
+        }
     }
 
     fn fixture() -> (tempfile::TempDir, Workspace) {
