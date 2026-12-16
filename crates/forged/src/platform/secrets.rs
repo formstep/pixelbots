@@ -7,32 +7,10 @@
 //!
 //! Values never leave forged: not into model context, chat, logs or replies.
 
+use forge_core::redact::MIN_LITERAL;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-
-/// Every secret value forged has read or stored since it started. Secrets
-/// belong to the process, not to one factory, so this is too; redaction
-/// reads it (spec §16.2).
-static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-/// The set, even if a thread panicked holding it: an insert either happened
-/// or didn't, so it's whole, and redaction must never see it empty.
-fn seen_set() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
-    SEEN.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Redact `value` from now on, like the secrets forged keeps: for values
-/// kept inside another (an MCP server's connection).
-pub fn remember(value: &str) {
-    seen_set().insert(value.trim().to_string());
-}
-
-/// The secret values forged has read or stored, for redaction.
-pub fn seen() -> Vec<String> {
-    seen_set().iter().cloned().collect()
-}
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The Keychain service your installed Forge keeps its secrets under.
 #[cfg_attr(
@@ -44,14 +22,41 @@ const SERVICE: &str = "forge";
 /// The folder in a daemon's home its secret files are kept in.
 const FILES_DIR: &str = "secrets";
 
-/// Where a daemon keeps secret values.
+/// Where a daemon keeps secret values, and every value it has read or
+/// stored since it started, which redaction removes from what bots and
+/// people see (spec §16.2).
+#[derive(Clone)]
+pub struct Store {
+    place: Place,
+    seen: Arc<Mutex<BTreeSet<String>>>,
+}
+
+/// Where values are kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Store {
+pub enum Place {
     /// The macOS Keychain, service `forge`: your installed Forge's.
     Keychain,
     /// Files only you can read, in this folder.
     Files(PathBuf),
 }
+
+/// Where, never the values seen.
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Store")
+            .field("place", &self.place)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Two stores are the same if they keep values in the same place.
+impl PartialEq for Store {
+    fn eq(&self, other: &Self) -> bool {
+        self.place == other.place
+    }
+}
+
+impl Eq for Store {}
 
 /// A secret that couldn't be read, stored or removed.
 #[derive(Debug, thiserror::Error)]
@@ -71,7 +76,7 @@ impl Store {
     /// macOS, files elsewhere.
     pub fn installed(home: &Path) -> Self {
         if cfg!(target_os = "macos") {
-            Self::Keychain
+            Self::at(Place::Keychain)
         } else {
             Self::files(home)
         }
@@ -79,26 +84,67 @@ impl Store {
 
     /// The store of a daemon with a home of its own: files in `home`.
     pub fn files(home: &Path) -> Self {
-        Self::Files(home.join(FILES_DIR))
+        Self::at(Place::Files(home.join(FILES_DIR)))
+    }
+
+    fn at(place: Place) -> Self {
+        Self {
+            place,
+            seen: Arc::default(),
+        }
+    }
+
+    pub fn place(&self) -> &Place {
+        &self.place
     }
 
     /// `keychain` or `file`, as `secret.*` replies say where it's kept.
     pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Keychain => "keychain",
-            Self::Files(_) => "file",
+        match self.place {
+            Place::Keychain => "keychain",
+            Place::Files(_) => "file",
         }
+    }
+
+    /// The set, even if a thread panicked holding it: an insert either
+    /// happened or didn't, so it's whole, and redaction must never see it
+    /// empty.
+    fn seen_set(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Redact `value` from now on, like the secrets this store keeps: for
+    /// values kept inside another (an MCP server's connection). Each line
+    /// of a value of several (a key file's) is redacted on its own too, as
+    /// long as it's long enough to tell from other text.
+    pub fn remember(&self, value: &str) {
+        let value = value.trim();
+        let mut seen = self.seen_set();
+        if value.contains('\n') {
+            let lines = value.lines().map(str::trim);
+            seen.extend(
+                lines
+                    .filter(|l| l.chars().count() >= MIN_LITERAL)
+                    .map(str::to_string),
+            );
+        }
+        seen.insert(value.to_string());
+    }
+
+    /// The secret values this store has read or stored, for redaction.
+    pub fn seen(&self) -> Vec<String> {
+        self.seen_set().iter().cloned().collect()
     }
 
     /// The value kept under `account`, if one is.
     pub fn get(&self, account: &str) -> Result<Option<String>, StoreError> {
         check(account)?;
-        let found = match self {
-            Self::Keychain => keychain::get(account)?,
-            Self::Files(dir) => files::get(dir, account)?,
+        let found = match &self.place {
+            Place::Keychain => keychain::get(account)?,
+            Place::Files(dir) => files::get(dir, account)?,
         };
         if let Some(value) = &found {
-            remember(value);
+            self.remember(value);
         }
         Ok(found)
     }
@@ -110,19 +156,19 @@ impl Store {
         if value.is_empty() {
             return Err(StoreError::Empty);
         }
-        remember(value);
-        match self {
-            Self::Keychain => keychain::set(account, value),
-            Self::Files(dir) => files::set(dir, account, value),
+        self.remember(value);
+        match &self.place {
+            Place::Keychain => keychain::set(account, value),
+            Place::Files(dir) => files::set(dir, account, value),
         }
     }
 
     /// Remove what's kept under `account`; nothing there is fine.
     pub fn delete(&self, account: &str) -> Result<(), StoreError> {
         check(account)?;
-        match self {
-            Self::Keychain => keychain::delete(account),
-            Self::Files(dir) => files::delete(dir, account),
+        match &self.place {
+            Place::Keychain => keychain::delete(account),
+            Place::Files(dir) => files::delete(dir, account),
         }
     }
 }
@@ -240,18 +286,20 @@ mod tests {
     #[test]
     fn a_daemon_with_a_home_of_its_own_never_uses_the_keychain() {
         let home = Path::new("/tmp/forge-dev-home");
-        let files = Store::Files(home.join("secrets"));
-        assert_eq!(Store::files(home), files);
+        let files = Place::Files(home.join("secrets"));
+        assert_eq!(Store::files(home).place(), &files);
         assert_eq!(
-            crate::DaemonConfig::in_dir(home.to_path_buf()).secrets,
-            files,
+            crate::DaemonConfig::in_dir(home.to_path_buf())
+                .secrets
+                .place(),
+            &files,
             "a test's daemon"
         );
         let installed = Store::installed(home);
         if cfg!(target_os = "macos") {
-            assert_eq!(installed, Store::Keychain);
+            assert_eq!(installed.place(), &Place::Keychain);
         } else {
-            assert_eq!(installed, files);
+            assert_eq!(installed.place(), &files);
         }
     }
 
@@ -272,7 +320,12 @@ mod tests {
             0o600
         );
         assert_eq!(mode(&home.path().join("secrets/acme")), 0o700);
-        assert!(seen().contains(&"sk_test_1".to_string()));
+        assert!(store.seen().contains(&"sk_test_1".to_string()));
+        assert!(
+            Store::files(home.path()).seen().is_empty(),
+            "each store has its own"
+        );
+        assert!(!format!("{store:?}").contains("sk_test_1"), "never printed");
         store.delete("acme/STRIPE_TEST_KEY").unwrap();
         store.delete("acme/STRIPE_TEST_KEY").unwrap();
         assert_eq!(store.get("acme/STRIPE_TEST_KEY").unwrap(), None);
@@ -301,16 +354,35 @@ mod tests {
 
     #[test]
     fn redaction_still_sees_every_secret_after_a_panic_holding_the_set() {
-        remember("seen-before-the-panic");
-        let panicked = std::thread::spawn(|| {
-            let _held = seen_set();
+        let home = tempfile::tempdir().unwrap();
+        let store = Store::files(home.path());
+        store.remember("seen-before-the-panic");
+        let holder = store.clone();
+        let panicked = std::thread::spawn(move || {
+            let _held = holder.seen_set();
             panic!("a panic while holding the set");
         })
         .join();
         assert!(panicked.is_err());
-        remember("seen-after-the-panic");
-        let seen = seen();
+        store.remember("seen-after-the-panic");
+        let seen = store.seen();
         assert!(seen.contains(&"seen-before-the-panic".to_string()));
         assert!(seen.contains(&"seen-after-the-panic".to_string()));
+    }
+
+    #[test]
+    fn each_long_line_of_a_value_of_several_is_redacted_on_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        let store = Store::files(home.path());
+        store.remember("-----BEGIN KEY-----\n  c2VjcmV0LWtleS1ib2R5\nshort\n-----END KEY-----\n");
+        let seen = store.seen();
+        for line in [
+            "-----BEGIN KEY-----",
+            "c2VjcmV0LWtleS1ib2R5",
+            "-----END KEY-----",
+        ] {
+            assert!(seen.contains(&line.to_string()), "{line}");
+        }
+        assert!(!seen.contains(&"short".to_string()), "too short to tell");
     }
 }

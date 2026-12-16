@@ -98,11 +98,12 @@ async fn a_granted_secret_reaches_its_command_and_only_its_name_goes_anywhere_el
     assert!(!log.contains(KEY), "the log has it");
     let detail = serde_json::to_string(&run_detail(&client, 1).await).unwrap();
     assert!(!detail.contains(KEY), "the run shows it");
-    let db = std::fs::read(d.home.path().join("factories/test-factory/forge.db")).unwrap();
+    let db = d.stored();
     assert!(
-        !String::from_utf8_lossy(&db).contains(KEY),
-        "the database kept it"
+        db.contains("STRIPE_TEST_KEY=[redacted]"),
+        "the run's latest writes are read too"
     );
+    assert!(!db.contains(KEY), "the database kept it");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -180,6 +181,17 @@ async fn only_a_secret_a_bot_is_granted_can_be_set_and_its_value_never_comes_bac
         .await
         .expect_err("empty");
     assert_eq!(empty.code, code::INVALID_PARAMS);
+    // Too short to tell from other text, so it couldn't be redacted.
+    let short = set(&client, "STRIPE_TEST_KEY", " hunter2 ")
+        .await
+        .expect_err("short");
+    assert_eq!(short.code, code::INVALID_PARAMS);
+    assert!(
+        short.message.contains("at least 8 characters"),
+        "{}",
+        short.message
+    );
+    assert!(!list(&client).await[0].set);
     set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
     let stored = d.home.path().join("secrets/test-factory/STRIPE_TEST_KEY");
     assert_eq!(
@@ -230,4 +242,40 @@ async fn a_missing_secret_stops_a_command_before_it_is_asked_about() {
         !log.contains("approval.requested"),
         "nothing was asked: {log}"
     );
+}
+
+/// A value no shape gives away: only knowing it redacts it.
+const PLAIN: &str = "correct-horse-battery-staple-forge";
+
+/// What a granted command wrote stays redacted after a restart: forged
+/// knows the factory's secrets from the start, not only once a command is
+/// given one again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_a_command_wrote_down_is_still_redacted_after_a_restart() {
+    let grant = "[permissions]\n\
+        commands = [{ rule = \"env\", mode = \"always\" }, { rule = \"cat …\", mode = \"always\" }]\n\
+        files = { read = \"always\", write = \"always\" }\n\
+        secrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]";
+    let mut d = Daemon::start_with(
+        [command("env > out.txt"), FakeTurn::text("Written.")],
+        |f| bot_toml(f, "developer", grant),
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "STRIPE_TEST_KEY", PLAIN).await.expect("set");
+    run_to_end(&client, &mut notes, "@developer write it", "completed").await;
+    let written = std::fs::read_to_string(dir.path().join("out.txt")).expect("out.txt");
+    assert!(written.contains(PLAIN), "the command was given it");
+
+    d.restart().await;
+    d.fake
+        .push([command("cat out.txt"), FakeTurn::text("Read.")]);
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer read it", "completed").await;
+    let seen = sent(&d);
+    assert!(seen.contains("STRIPE_TEST_KEY=[redacted]"), "{seen}");
+    assert!(!seen.contains(PLAIN), "the model saw it: {seen}");
+    assert!(!d.stored().contains(PLAIN), "the database kept it");
 }

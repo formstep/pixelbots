@@ -99,12 +99,7 @@ async fn a_server_starts_when_first_used_and_its_tools_are_kept_with_hashes() {
         .expect("mcp.tools");
     assert_ne!(again[0].hash, tools[0].hash);
     assert_eq!(again[1].hash, tools[1].hash);
-    let db = std::fs::read(d.home.path().join("factories/test-factory/forge.db"))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default()
-        + &std::fs::read(d.home.path().join("factories/test-factory/forge.db-wal"))
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default();
+    let db = d.stored();
     assert!(
         db.contains(&again[0].hash),
         "the tool is kept with its hash"

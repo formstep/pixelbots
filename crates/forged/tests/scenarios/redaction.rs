@@ -62,8 +62,11 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
     for secret in [TOKEN, LOGIN_KEY, DOTENV] {
         assert!(!log.contains(secret), "the log has {secret}");
     }
-    let db = std::fs::read(d.home.path().join("factories/test-factory/forge.db")).unwrap();
-    let db = String::from_utf8_lossy(&db);
+    let db = d.stored();
+    assert!(
+        db.contains("[redacted]"),
+        "the run's latest writes are read too"
+    );
     for secret in [TOKEN, LOGIN_KEY, DOTENV] {
         assert!(!db.contains(secret), "the database kept {secret}");
     }

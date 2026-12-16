@@ -6,6 +6,7 @@
 use super::Outcome;
 use super::files::{MAX_IMAGE, image_kind};
 use forge_core::ids::Slug;
+use forge_core::redact::Redactor;
 use forge_llm::ToolSpec;
 use forge_mcp::{Called, Content};
 use forge_proto::ToolImage;
@@ -126,14 +127,15 @@ impl McpCall {
     }
 }
 
-/// What a call returned, as the model is given it: its text, its first
-/// picture, and the server, whose content taints the run.
-pub fn outcome(server: &Slug, called: Called) -> Outcome {
+/// What a call returned, as the model is given it: its text, without
+/// secrets before it's cut, its first picture, and the server, whose
+/// content taints the run.
+pub fn outcome(server: &Slug, called: Called, secrets: &Redactor) -> Outcome {
     let mut parts = Vec::new();
     let mut image = None;
     for content in called.content {
         match content {
-            Content::Text(text) => parts.push(text),
+            Content::Text(text) => parts.push(secrets.redact(&text).into_owned()),
             Content::Image { mime_type, data } => match picture(&data) {
                 Some(kind) if image.is_none() => {
                     image = Some(ToolImage {
@@ -220,7 +222,7 @@ mod tests {
                 },
             ],
         };
-        let outcome = outcome(&github(), called);
+        let outcome = outcome(&github(), called, &Redactor::default());
         assert!(!outcome.ok);
         assert_eq!(
             outcome.text,
@@ -231,8 +233,19 @@ mod tests {
             failed: false,
             content: vec![Content::Text("y".repeat(MAX_RESULT + 5))],
         };
-        let cut = super::outcome(&github(), long);
+        let cut = super::outcome(&github(), long, &Redactor::default());
         assert!(cut.text.ends_with("(cut: 100005 characters in all)"), "cut");
+        // A secret the cut goes through is redacted whole first.
+        let secret = "s3cr3t-value-of-forge";
+        let across = Called {
+            failed: false,
+            content: vec![Content::Text(format!(
+                "{}{secret}",
+                "y".repeat(MAX_RESULT - 5)
+            ))],
+        };
+        let cut = super::outcome(&github(), across, &Redactor::new([secret.to_string()]));
+        assert!(!cut.text.contains("s3cr3"), "its start is left");
         // A PNG by its bytes, whatever the server calls it; the first only.
         let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n....");
         let not_png = base64::engine::general_purpose::STANDARD.encode(b"<svg onload=x>");
@@ -249,7 +262,7 @@ mod tests {
                 image("image/png", "not base64!"),
             ],
         };
-        let pictured = super::outcome(&github(), pictured);
+        let pictured = super::outcome(&github(), pictured, &Redactor::default());
         assert_eq!(
             pictured.text,
             "[an image (image/png), not passed on]\n[an image (image/png), not passed on]\n\

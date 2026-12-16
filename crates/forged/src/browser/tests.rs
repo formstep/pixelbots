@@ -205,6 +205,7 @@ impl Runs {
             profile: &profile,
             command: &command,
             tainted,
+            secrets: &forge_core::redact::Redactor::default(),
             limit,
             stop: &self.stop,
         };

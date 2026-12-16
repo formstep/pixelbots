@@ -212,6 +212,7 @@ impl FactoryHost {
             return Err(issues);
         }
 
+        learn_secrets(daemon, &factory).await;
         let loaded = Arc::new(Loaded { factory, snapshot });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)
@@ -397,4 +398,26 @@ fn issue(file: &str, message: impl Into<String>) -> Issue {
 
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// Read the value of every secret `factory`'s bots are granted, so that
+/// redaction knows it from the start (spec §16.2): a command given one may
+/// have written it into a file that a later run reads, after a restart too.
+async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
+    let store = daemon.cfg.secrets.clone();
+    let accounts: Vec<String> = factory
+        .secrets_named()
+        .into_keys()
+        .map(|name| crate::tools::command::given::account(factory.id(), name))
+        .collect();
+    let read = tokio::task::spawn_blocking(move || {
+        for account in &accounts {
+            if let Err(e) = store.get(account) {
+                tracing::warn!(%account, error = %e, "a secret couldn't be read to redact it");
+            }
+        }
+    });
+    if let Err(e) = read.await {
+        tracing::warn!(error = %e, "reading secrets to redact them crashed");
+    }
 }

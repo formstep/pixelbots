@@ -33,8 +33,8 @@ pub(super) async fn run(b: &Browser, order: &Order<'_>) -> Done {
         BrowserCommand::Eval(js) => eval(b, js).await,
     };
     match result {
-        Ok(text) => Done::said(true, visible(&text)),
-        Err(Failed(text)) => Done::said(false, visible(&text)),
+        Ok(text) => Done::said(true, shown(&text, order.secrets)),
+        Err(Failed(text)) => Done::said(false, shown(&text, order.secrets)),
     }
 }
 
@@ -383,6 +383,12 @@ async fn eval(b: &Browser, js: &str) -> Said {
     })
 }
 
+/// A page's text as the bot may see it, without secrets: they go before
+/// it's cut, or one the cut goes through would leave its start.
+fn shown(text: &str, secrets: &forge_core::redact::Redactor) -> String {
+    visible(&secrets.redact(text))
+}
+
 /// A page's text as the bot may see it: at most [`MAX_TEXT`] characters,
 /// and every character drawn as nothing, or a control character but a line
 /// end or a tab, written out as its code (spec §16.1).
@@ -415,6 +421,13 @@ mod tests {
         let long = "x".repeat(MAX_TEXT + 10);
         let cut = visible(&long);
         assert!(cut.starts_with(&"x".repeat(MAX_TEXT)) && cut.ends_with("over 40000 characters)"));
+        let secret = "s3cr3t-value-of-forge";
+        let across = format!("{}{secret}", "x".repeat(MAX_TEXT - 5));
+        let secrets = forge_core::redact::Redactor::new([secret.to_string()]);
+        assert!(
+            !shown(&across, &secrets).contains("s3cr3"),
+            "its start is left"
+        );
     }
 
     #[test]

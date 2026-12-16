@@ -95,6 +95,8 @@ pub struct Order<'a> {
     pub command: &'a BrowserCommand,
     /// Whether the run has read untrusted content.
     pub tainted: bool,
+    /// What a page says is redacted with it before it's cut.
+    pub secrets: &'a forge_core::redact::Redactor,
     pub limit: Duration,
     pub stop: &'a CancellationToken,
 }

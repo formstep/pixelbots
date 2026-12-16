@@ -5,6 +5,7 @@
 use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
 use crate::tools::command::given;
+use forge_core::redact::MIN_LITERAL;
 use forge_core::secret::SecretName;
 use forge_proto::{FactoryParams, SecretInfo, SecretNameParams, SecretSetParams, SecretUse, code};
 use forge_store::steps;
@@ -67,6 +68,18 @@ fn named(
 
 pub fn set(daemon: &Daemon, p: &SecretSetParams) -> Result<(), Failure> {
     let (account, name) = named(daemon, p.factory.as_deref(), &p.name)?;
+    // A shorter value couldn't be told from other text, so it couldn't be
+    // kept out of what a command prints (spec §16.2).
+    let length = p.value.trim().chars().count();
+    if (1..MIN_LITERAL).contains(&length) {
+        return Err(Failure::new(
+            code::INVALID_PARAMS,
+            format!(
+                "a secret's value is at least {MIN_LITERAL} characters: Forge couldn't tell a \
+                 shorter one from other text, to keep it out of what bots and you see"
+            ),
+        ));
+    }
     let store = &daemon.cfg.secrets;
     store.set(&account, &p.value).map_err(refused)?;
     tracing::info!(%name, store = store.as_str(), "secret set");

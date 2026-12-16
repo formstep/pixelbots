@@ -137,16 +137,6 @@ fn size(png: &[u8]) -> (u32, u32) {
     (side(16), side(20))
 }
 
-/// What the factory's database holds, its write-ahead log included, as
-/// text to look in.
-fn stored(d: &Daemon) -> String {
-    ["forge.db", "forge.db-wal"]
-        .iter()
-        .filter_map(|f| std::fs::read(d.home.path().join("factories/test-factory").join(f)).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .collect()
-}
-
 /// Wait until `path` is gone: the browser closes as its run ends.
 async fn gone(path: &Path) {
     for _ in 0..100 {
@@ -237,7 +227,7 @@ async fn qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first(
     }
 
     // The journal says what the image was; the pixels aren't kept.
-    let db = stored(&d);
+    let db = d.stored();
     assert!(db.contains("`shots/narrow.png` is an image (image/png, 375x812"));
     assert!(!db.contains("iVBORw0KGgo"), "a PNG was kept");
 
@@ -309,7 +299,7 @@ async fn a_secret_a_page_shows_is_redacted_like_any_commands_output() {
     assert!(!log.contains(KEY), "the log has it");
     let detail = serde_json::to_string(&run_detail(&client, 1).await).expect("the run");
     assert!(!detail.contains(KEY), "the run shows it");
-    let db = stored(&d);
+    let db = d.stored();
     assert!(!db.contains(KEY), "the journal has it");
 }
 

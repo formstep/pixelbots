@@ -1,14 +1,14 @@
 //! Which secrets to remove from what bots and people see (spec §16.2).
 //!
-//! The values come from what forged already holds: secrets it has read or
-//! stored, variables in your login environment and its own whose names
-//! say they're secret, and the `.env` files at the top of the project. The
-//! Keychain isn't read just to redact. Key-shaped tokens are removed
-//! whatever their source.
+//! The values come from what forged holds: secrets it has read or stored
+//! (every secret a factory's bots are granted is read as the factory
+//! loads), variables in your login environment and its own whose names say
+//! they're secret, and the `.env` files at the top of the project.
+//! Key-shaped tokens are removed whatever their source.
 
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use crate::platform::{login_env, secrets};
+use crate::platform::login_env;
 use forge_core::redact::Redactor;
 use std::path::{Path, PathBuf};
 
@@ -28,7 +28,7 @@ pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
 }
 
 async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
-    let mut values = secrets::seen();
+    let mut values = daemon.cfg.secrets.seen();
     let login = daemon.login_env().await;
     values.extend(
         login

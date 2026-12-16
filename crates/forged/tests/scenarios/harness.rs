@@ -176,6 +176,19 @@ impl Daemon {
         self.boot().await;
     }
 
+    /// What the factory's database holds, its write-ahead log included
+    /// (the daemon's latest writes are there until a checkpoint), as text
+    /// to look in.
+    pub fn stored(&self) -> String {
+        ["forge.db", "forge.db-wal"]
+            .iter()
+            .filter_map(|f| {
+                std::fs::read(self.home.path().join("factories/test-factory").join(f)).ok()
+            })
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .collect()
+    }
+
     /// The factory's database, for setting up what a crash leaves behind.
     /// Only while the daemon is stopped.
     pub fn store(&self) -> forge_store::Store {

@@ -3,6 +3,7 @@
 
 use forge_core::browser::{BrowserCommand, browser_words, is_forge};
 use forge_core::command::{CommandLine, Redirect, RedirectKind};
+use forge_core::redact::Redactor;
 
 /// What a bot is told when its line runs Forge other than as `forge
 /// browser …` alone.
@@ -53,15 +54,29 @@ pub(super) fn opens_outside(line: &CommandLine) -> Vec<String> {
         .collect()
 }
 
+/// What taints a run whose browser loaded from `outside`: each host,
+/// without secrets (a host's name can carry one: `<value>.example`).
+pub fn taints<'a>(
+    outside: impl IntoIterator<Item = &'a String>,
+    secrets: &Redactor,
+) -> Vec<String> {
+    outside
+        .into_iter()
+        .map(|host| format!("a page from {}, in the browser", secrets.redact(host)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Check, check, check_redirect_writes, prepare, tainted_check};
+    use super::taints;
     use crate::tools::CommandArgs;
     use crate::tools::command::given::Given;
     use crate::tools::files::FileMemory;
     use crate::workspace::Workspace;
     use forge_core::browser::{BrowserCommand, PageUrl};
     use forge_core::permissions::{CommandRule, FileRule, Mode, RuleSet, RuleSource};
+    use forge_core::redact::Redactor;
     use forge_core::run::FileOp;
 
     fn fixture() -> (tempfile::TempDir, Workspace) {
@@ -235,5 +250,15 @@ mod tests {
             p.browser,
             Some(BrowserCommand::Goto(ref u)) if *u == PageUrl::parse("https://example.com/a").unwrap()
         ));
+    }
+
+    #[test]
+    fn a_host_that_taints_a_run_is_named_without_secrets() {
+        let secrets = Redactor::new(["s3cr3t-value-of-forge".to_string()]);
+        let outside = ["s3cr3t-value-of-forge.evil.test".to_string()];
+        assert_eq!(
+            taints(&outside, &secrets),
+            ["a page from [redacted].evil.test, in the browser"]
+        );
     }
 }

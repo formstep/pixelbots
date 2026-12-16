@@ -350,11 +350,13 @@ impl Agent {
             Err(e) => return Outcome::refused(format!("Forge can't tell what this run read: {e}")),
         };
         let profile = self.daemon.cfg.data_dir.join("browsers").join(&self.run.id);
+        let secrets = self.secrets().await;
         let order = crate::browser::Order {
             run_id: &self.run.id,
             profile: &profile,
             command,
             tainted,
+            secrets: &secrets,
             limit: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
             stop: &self.control.token,
         };
@@ -376,11 +378,7 @@ impl Agent {
             _ if done.ok => Outcome::done(done.text, None),
             _ => Outcome::refused(done.text),
         };
-        outcome.taints = done
-            .outside
-            .iter()
-            .map(|host| format!("a page from {host}, in the browser"))
-            .collect();
+        outcome.taints = tools::command::browser::taints(&done.outside, &secrets);
         outcome
     }
 

@@ -6,7 +6,7 @@
 //! something else gets nothing until you connect it again, so an edited
 //! entry can't send your token somewhere new.
 
-use crate::platform::secrets::{self, Store, StoreError};
+use crate::platform::secrets::{Store, StoreError};
 use forge_core::config::{McpServer, Reach};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ pub fn read(store: &Store, account: &str, server: &McpServer) -> Result<Found, S
     if kept.bound != bound(server) {
         return Ok(Found::Moved { was: kept.bound });
     }
-    remember(&kept.given);
+    remember(store, &kept.given);
     Ok(Found::Given(kept.given))
 }
 
@@ -79,7 +79,7 @@ pub fn write(
     server: &McpServer,
     given: Given,
 ) -> Result<(), StoreError> {
-    remember(&given);
+    remember(store, &given);
     let kept = Kept {
         bound: bound(server),
         given,
@@ -90,15 +90,15 @@ pub fn write(
 
 /// Each value a server is given is redacted like any secret (spec §16.2):
 /// what a server says back is shown to bots.
-fn remember(given: &Given) {
+fn remember(store: &Store, given: &Given) {
     match given {
-        Given::Token(token) => secrets::remember(token),
-        Given::Values(values) => values.values().for_each(|v| secrets::remember(v)),
+        Given::Token(token) => store.remember(token),
+        Given::Values(values) => values.values().for_each(|v| store.remember(v)),
         Given::OAuth(text) => {
             let kept: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
             for token in ["access_token", "refresh_token"] {
                 if let Some(value) = kept["token_response"][token].as_str() {
-                    secrets::remember(value);
+                    store.remember(value);
                 }
             }
         }
@@ -176,7 +176,7 @@ mod tests {
                 was: "https://docs.example/mcp".into()
             }
         );
-        assert!(secrets::seen().contains(&"tok_kept_for_docs".to_string()));
+        assert!(store.seen().contains(&"tok_kept_for_docs".to_string()));
     }
 
     #[test]
@@ -193,7 +193,7 @@ mod tests {
         kept.save(sign_in).expect("saved");
         assert_eq!(kept.load().expect("loaded").as_deref(), Some(sign_in));
         for value in ["at_kept_1", "rt_kept_1"] {
-            assert!(secrets::seen().contains(&value.to_string()), "{value}");
+            assert!(store.seen().contains(&value.to_string()), "{value}");
         }
         let moved = OAuthKept {
             server: server("https://other.example/mcp"),

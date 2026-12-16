@@ -7,8 +7,8 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, SnapshotInfo, SnapshotKind,
-    method,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, RestoreResult,
+    SecretSetParams, SnapshotInfo, SnapshotKind, method,
 };
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -241,4 +241,109 @@ async fn trust_ask(
     let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
     assert_eq!(trust(&ask).path, "bots/developer/bot.toml");
     ask.id
+}
+
+/// Stands in for `npm test`: the checkout test passes with the Stripe test
+/// key, and prints it, as a careless test would.
+const NPM: &str = r#"#!/bin/sh
+if [ "$1" = test ] && [ -n "$STRIPE_TEST_KEY" ]; then
+  printf 'checkout charges a card with %s ... ok\n1 passing\n' "$STRIPE_TEST_KEY"
+else
+  printf 'checkout: no STRIPE_TEST_KEY\n0 passing, 1 failing\n'
+  exit 1
+fi
+"#;
+
+/// The Stripe test key you set on the Secrets page.
+const STRIPE_KEY: &str = "sk_test_51ForgeMilestoneThreeKeyValue";
+
+/// qa, who may run `npm test` and is granted the key for it alone.
+const QA: &str = r#"[bot]
+id = "qa"
+name = "QA"
+
+[model]
+model = "opus"
+
+[permissions]
+commands = [{ rule = "npm test", mode = "always" }]
+secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test"] }]
+"#;
+
+/// M3 (its secrets part): qa's `npm test` gets `STRIPE_TEST_KEY` while the
+/// run's model, chat and journal show only its name. Its browser part is
+/// `browser::qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first`,
+/// and its remote OAuth part
+/// `mcp_connect::a_remote_oauth_server_stays_signed_in_across_restarts`.
+#[tokio::test(flavor = "multi_thread")]
+async fn m3_qas_npm_test_gets_its_secret_while_only_its_name_shows() {
+    let mut d = Daemon::start_with(
+        [command("npm test"), FakeTurn::text("Checkout passes.")],
+        |f| {
+            forge_testkit::write(f, "bots/qa/bot.toml", QA);
+            forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        },
+    )
+    .await;
+    let bin = d.home.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("a bin folder");
+    std::fs::write(bin.join("npm"), NPM).expect("npm");
+    std::fs::set_permissions(bin.join("npm"), std::fs::Permissions::from_mode(0o755))
+        .expect("executable");
+    d.restart().await;
+    let dir = tempfile::tempdir().expect("a checkout");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let set = SecretSetParams {
+        factory: None,
+        name: "STRIPE_TEST_KEY".into(),
+        value: STRIPE_KEY.into(),
+    };
+    let _: serde_json::Value = client
+        .call(method::SECRET_SET, set)
+        .await
+        .expect("secret.set");
+
+    let run = run_to_end(&client, &mut notes, "@qa run the tests", "completed").await;
+    assert_eq!(
+        results(&d, 1),
+        ["$ npm test\ncheckout charges a card with [redacted] ... ok\n1 passing\n[exit code 0]"],
+        "the test got it; the model sees only that it's there"
+    );
+    let step = run
+        .steps
+        .iter()
+        .find(|s| s.tool.as_deref() == Some("run_command"))
+        .expect("the command's step");
+    assert_eq!(step.secrets, ["STRIPE_TEST_KEY"], "the journal names it");
+
+    let model = serde_json::to_string(&d.fake.requests()).expect("requests");
+    let chat: Vec<MessageInfo> = client
+        .call(
+            method::CHANNEL_HISTORY,
+            HistoryParams {
+                factory: None,
+                channel: "all".into(),
+                before: None,
+                limit: 200,
+            },
+        )
+        .await
+        .expect("channel.history");
+    let chat = serde_json::to_string(&chat).expect("chat");
+    let journal = serde_json::to_string(&run).expect("journal");
+    let database = d.stored();
+    assert!(
+        database.contains("Checkout passes."),
+        "its latest writes too"
+    );
+    for (what, text) in [
+        ("model", &model),
+        ("chat", &chat),
+        ("journal", &journal),
+        ("database", &database),
+    ] {
+        assert!(!text.contains(STRIPE_KEY), "the {what} has it");
+    }
+    assert!(chat.contains("Checkout passes."), "{chat}");
 }

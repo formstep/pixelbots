@@ -116,15 +116,6 @@ async fn trust_edit(client: &Client, notes: &mut UnboundedReceiver<Notification>
 /// A token the fake takes.
 const TOKEN: &str = "tok_mcp_connect_scenario_9f2";
 
-/// The factory's database and log, as text.
-fn stored(d: &Daemon) -> String {
-    ["forge.db", "forge.db-wal"]
-        .iter()
-        .filter_map(|f| std::fs::read(d.home.path().join("factories/test-factory").join(f)).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_remote_oauth_server_stays_signed_in_across_restarts() {
     let remote = tempfile::tempdir().expect("a folder");
@@ -169,7 +160,7 @@ async fn a_remote_oauth_server_stays_signed_in_across_restarts() {
         let after = tools(&client, "docs").await.expect("signed in still");
         assert_eq!(after[0].name, "search");
     }
-    let log = stored(&d);
+    let log = d.stored();
     for token in ["access-", "refresh-"] {
         assert!(!log.contains(token), "a {token} token was stored");
     }
@@ -220,7 +211,7 @@ async fn a_token_is_sent_only_where_it_was_given_for() {
         !listed(&client, "docs").await.running,
         "connecting starts it again"
     );
-    assert!(!stored(&d).contains(TOKEN));
+    assert!(!d.stored().contains(TOKEN));
 
     // The entry now names somewhere else: nothing is sent there.
     let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0")

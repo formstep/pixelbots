@@ -3,7 +3,7 @@
 //! by the command runner. Deciding and running are separate, so a line the
 //! rules ask about can wait for your answer before it starts.
 
-mod browser;
+pub mod browser;
 pub mod given;
 
 pub use given::Given;
