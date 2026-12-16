@@ -96,6 +96,14 @@ impl SecretsPage {
         self.entering.is_some() || self.deleting.is_some()
     }
 
+    /// Text pasted while a value is typed: all of it is the value's,
+    /// newlines too (a key file's lines).
+    pub(crate) fn pasted(&mut self, text: &str) {
+        if let Some(entry) = &mut self.entering {
+            entry.value.0.push_str(text);
+        }
+    }
+
     fn pick(&mut self, by: isize) {
         let all = self.secrets();
         let at = self
@@ -276,6 +284,39 @@ pub(crate) mod tests {
         let shown = screen(&app, 120, 30);
         assert!(shown.contains("STRIPE_TEST_KEY: •••••••••••"), "{shown}");
         assert!(!shown.contains("sk_test"), "{shown}");
+    }
+
+    #[test]
+    fn a_pasted_value_is_kept_whole_and_elsewhere_a_paste_is_its_keys() {
+        let mut app = on_secrets();
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('s'));
+        let key = "-----BEGIN KEY-----\nsdyk\n-----END KEY-----\n";
+        assert!(app.paste(key).is_empty(), "nothing sent, nothing deleted");
+        assert!(app.secrets.deleting.is_none());
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            vec![Effect::Request(Request::Secrets(SecretCall::Set {
+                name: "STRIPE_TEST_KEY".into(),
+                value: Hidden(key.into()),
+            }))]
+        );
+        // Not typing a value: the paste is keys, so `d` then `y` would
+        // delete, as typing them does.
+        press(&mut app, KeyCode::Char('s'));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.paste("j").is_empty());
+        assert_eq!(app.secrets.current().unwrap().name, "STRIPE_TEST_KEY");
+        let (mut pasted, mut typed_in) = (with_bots(), with_bots());
+        let sent = pasted.paste("hi\n");
+        typed(&mut typed_in, "hi");
+        assert_eq!(
+            sent,
+            press(&mut typed_in, KeyCode::Enter),
+            "as typing it would"
+        );
+        assert_eq!(pasted.composer.text(), typed_in.composer.text());
+        assert!(!sent.is_empty());
     }
 
     #[test]

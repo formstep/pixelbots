@@ -44,7 +44,7 @@ pub enum FactoryCommand {
 pub enum SecretCommand {
     /// Set this Mac's value for a secret a bot is granted, e.g.
     /// `STRIPE_TEST_KEY`. The value is typed hidden, or read from standard
-    /// input's first line when that isn't a terminal (`op read … | forge
+    /// input, all of it, when that isn't a terminal (`op read … | forge
     /// secret set NAME`).
     Set { name: String },
     /// The secrets the factory's bots are granted: where each is used and
@@ -196,9 +196,8 @@ pub async fn secret(
             let value = if std::io::stdin().is_terminal() {
                 rpassword::prompt_password(format!("{name}: "))?
             } else {
-                let mut line = String::new();
-                std::io::stdin().read_line(&mut line)?;
-                line
+                // All of it: a key file has many lines. forged trims the ends.
+                std::io::read_to_string(std::io::stdin())?
             };
             let params = SecretSetParams {
                 factory,

@@ -38,8 +38,8 @@ use forge_proto::{
 use memory::{MemoryCall, MemoryEdit};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind, MouseEvent,
-    MouseEventKind,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enable_raw_mode};
 use std::path::{Path, PathBuf};
@@ -57,6 +57,8 @@ const RETRY: Duration = Duration::from_secs(1);
 
 enum Input {
     Key(KeyEvent),
+    /// Text pasted in one go, newlines and all.
+    Paste(String),
     Mouse(MouseEvent),
     App(Msg),
 }
@@ -106,11 +108,25 @@ impl Session {
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
     let mut terminal = ratatui::init();
+    take_pastes();
     release_mouse_on_panic();
     let result = event_loop(&mut terminal, first, factory).await;
     release_mouse();
+    release_pastes();
     ratatui::restore();
     result
+}
+
+/// Have a paste come as one piece of text rather than as keys, so a
+/// newline in it is text, not `⏎`. Best effort: a terminal that can't
+/// sends the keys.
+fn take_pastes() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
+}
+
+/// Let the terminal send pastes as keys again.
+fn release_pastes() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
 }
 
 /// Take the mouse from the terminal. Best effort: a terminal without a
@@ -130,6 +146,7 @@ fn release_mouse_on_panic() {
     let restore = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         release_mouse();
+        release_pastes();
         restore(info);
     }));
 }
@@ -204,6 +221,7 @@ async fn event_loop(
         for input in inputs {
             let effects = match input {
                 Input::Key(key) => app.key(key),
+                Input::Paste(text) => app.paste(&text),
                 Input::Mouse(mouse) => app.mouse(mouse),
                 Input::App(msg) => app.update(msg),
             };
@@ -292,6 +310,7 @@ fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
         };
         let input = match event {
             Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => Input::Key(key),
+            Ok(Event::Paste(text)) => Input::Paste(text),
             // The pointer just moving does nothing here; passing it on
             // would draw a still screen again at every move.
             Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Moved => Input::Mouse(mouse),
@@ -313,6 +332,7 @@ fn set_aside<T>(
     job: impl FnOnce() -> T,
 ) -> anyhow::Result<T> {
     let held = gate.pause();
+    release_pastes();
     ratatui::restore();
     // It blocks this thread until you're back; the connection runs on others.
     let out = tokio::task::block_in_place(job);
@@ -320,7 +340,8 @@ fn set_aside<T>(
     ratatui::crossterm::execute!(
         std::io::stdout(),
         EnterAlternateScreen,
-        Clear(ClearType::All)
+        Clear(ClearType::All),
+        EnableBracketedPaste
     )?;
     // A new terminal draws everything again, without asking the terminal
     // where its cursor is (some never answer).

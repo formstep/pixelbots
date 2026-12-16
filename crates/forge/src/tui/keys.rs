@@ -16,6 +16,25 @@ use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
+    /// Text pasted in one go. A secret's value being typed takes it whole,
+    /// newlines too; anywhere else it's the keys it would have been.
+    pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        if self.screen == Screen::Secrets && self.secrets.entering.is_some() {
+            self.secrets.pasted(text);
+            return Vec::new();
+        }
+        let mut effects = Vec::new();
+        for c in text.replace("\r\n", "\n").chars() {
+            let code = match c {
+                '\n' | '\r' => KeyCode::Enter,
+                '\t' => KeyCode::Tab,
+                c => KeyCode::Char(c),
+            };
+            effects.extend(self.key(KeyEvent::new(code, KeyModifiers::NONE)));
+        }
+        effects
+    }
+
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let mut effects = self.handle(key);
         // A pick lasts while the list shows; opened again, it starts at
