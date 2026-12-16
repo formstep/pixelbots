@@ -33,30 +33,36 @@ impl Site {
             while let Ok((mut stream, _)) = listener.accept().await {
                 let log = Arc::clone(&log);
                 tokio::spawn(async move {
-                    let mut head = Vec::new();
-                    let mut byte = [0u8; 1];
-                    while !head.ends_with(b"\r\n\r\n") && head.len() < 16 * 1024 {
-                        if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                    // Requests for `/keep…` leave the connection open for
+                    // the next.
+                    loop {
+                        let mut head = Vec::new();
+                        let mut byte = [0u8; 1];
+                        while !head.ends_with(b"\r\n\r\n") && head.len() < 16 * 1024 {
+                            if stream.read(&mut byte).await.unwrap_or(0) == 0 {
+                                return;
+                            }
+                            head.push(byte[0]);
+                        }
+                        let head = String::from_utf8_lossy(&head).to_string();
+                        let path = head.split(' ').nth(1).unwrap_or("/").to_string();
+                        let host = head
+                            .lines()
+                            .find_map(|l| {
+                                l.strip_prefix("Host: ")
+                                    .or_else(|| l.strip_prefix("host: "))
+                            })
+                            .unwrap_or("")
+                            .to_string();
+                        log.lock().unwrap().push(format!("{host} {path}"));
+                        if path == "/stall" {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                        }
+                        let reply = page(&path, port);
+                        if stream.write_all(&reply).await.is_err() || !path.starts_with("/keep") {
                             return;
                         }
-                        head.push(byte[0]);
                     }
-                    let head = String::from_utf8_lossy(&head).to_string();
-                    let path = head.split(' ').nth(1).unwrap_or("/").to_string();
-                    let host = head
-                        .lines()
-                        .find_map(|l| {
-                            l.strip_prefix("Host: ")
-                                .or_else(|| l.strip_prefix("host: "))
-                        })
-                        .unwrap_or("")
-                        .to_string();
-                    log.lock().unwrap().push(format!("{host} {path}"));
-                    if path == "/stall" {
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                    }
-                    let reply = page(&path, port);
-                    let _ = stream.write_all(&reply).await;
                 });
             }
         });
@@ -144,6 +150,12 @@ new Worker('/worker.js');
             String::new(),
         ),
         "/redirect" => ("302 Found", "text/plain", Vec::new(), format!("Location: {out}/two\r\n")),
+        keep if keep.starts_with("/keep") => (
+            "200 OK",
+            "text/plain",
+            b"kept".to_vec(),
+            "Access-Control-Allow-Origin: *\r\n".into(),
+        ),
         "/img.png" | "/favicon.ico" => ("200 OK", "image/png", PIXEL.to_vec(), String::new()),
         "/file.txt" => (
             "200 OK",
@@ -153,8 +165,13 @@ new Worker('/worker.js');
         ),
         _ => ("404 Not Found", "text/plain", Vec::new(), String::new()),
     };
+    let connection = if path.starts_with("/keep") {
+        "keep-alive"
+    } else {
+        "close"
+    };
     let mut reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: {connection}\r\n\r\n",
         body.len()
     )
     .into_bytes();
@@ -278,26 +295,6 @@ fn odd_ways(site: &Site) -> Vec<String> {
     .into_iter()
     .map(|js| format!("eval \"{js}; 'asked'\""))
     .collect()
-}
-
-#[test]
-fn a_requests_host_is_read_as_chrome_writes_it() {
-    assert_eq!(
-        web_host("http://localhost:3000/a").as_deref(),
-        Some("localhost")
-    );
-    assert_eq!(
-        web_host("https://Evil.Test/x?y").as_deref(),
-        Some("evil.test")
-    );
-    assert_eq!(
-        web_host("wss://u:p@evil.test:8443/s").as_deref(),
-        Some("evil.test")
-    );
-    assert_eq!(web_host("http://[::1]:80/").as_deref(), Some("::1"));
-    assert_eq!(web_host("data:text/html,hi"), None);
-    assert_eq!(web_host("blob:http://localhost/1"), None);
-    assert_eq!(web_host("about:blank"), None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -540,6 +537,108 @@ async fn a_tainted_runs_browser_reaches_nothing_outside_this_mac() {
     assert!(!site.reached_outside().iter().any(|r| r.ends_with("/data")));
 }
 
+/// What the page reached by the time a command's result is made is in
+/// that result: the image a page loaded with, and what a script fetched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_page_reached_is_in_the_result_that_could_carry_it() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    let loaded = runs
+        .ok("r1", &format!("goto {}", site.at("/outside")), false)
+        .await;
+    assert_eq!(loaded.outside, outside_test());
+    runs.ok("r2", &format!("goto {}", site.at("/two")), false)
+        .await;
+    let fetch = format!(
+        "eval 'fetch(\"{}\").then((r) => r.text())'",
+        site.outside("/keep/a")
+    );
+    let fetched = runs.ok("r2", &fetch, false).await;
+    assert!(fetched.text.starts_with("kept"), "{}", fetched.text);
+    assert_eq!(fetched.outside, outside_test());
+}
+
+/// Chrome's own connections, to its update, sign-in and search services,
+/// never count as the page's: a page on this Mac taints nothing, however
+/// long its browser is up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_on_this_mac_taints_nothing_however_long_it_is_open() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    let opened = runs
+        .ok("r1", &format!("goto {}", site.at("/")), false)
+        .await;
+    assert!(opened.outside.is_empty(), "{:?}", opened.outside);
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let later = runs.ok("r1", "console", false).await;
+    assert!(later.outside.is_empty(), "{:?}", later.outside);
+}
+
+/// A connection the page opened outside while the run was clean, kept
+/// alive for the next request, is cut once the result tainted the run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connection_kept_open_outside_is_cut_once_the_run_is_tainted() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    runs.ok("r1", &format!("goto {}", site.at("/two")), false)
+        .await;
+    let fetch = |path: &str| {
+        format!(
+            "eval 'fetch(\"{}\").then((r) => r.text(), () => \"refused\")'",
+            site.outside(path)
+        )
+    };
+    let first = runs.ok("r1", &fetch("/keep/1"), false).await;
+    assert!(first.text.starts_with("kept"), "{}", first.text);
+    assert_eq!(first.outside, outside_test());
+    let second = runs.ok("r1", &fetch("/keep/2"), true).await;
+    assert!(second.text.starts_with("refused"), "{}", second.text);
+    assert!(
+        !site
+            .reached_outside()
+            .iter()
+            .any(|r| r.ends_with("/keep/2")),
+        "{:?}",
+        site.reached_outside()
+    );
+}
+
+/// A run tainted by something else it read closes its browser then, not
+/// at its next browser command: what the page does meanwhile reaches only
+/// this Mac.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    runs.ok("r1", &format!("goto {}", site.at("/two")), false)
+        .await;
+    let later = format!(
+        "eval 'setTimeout(() => fetch(\"{}\").catch(() => {{}}), 1000); \"set\"'",
+        site.outside("/keep/later")
+    );
+    let set = runs.ok("r1", &later, false).await;
+    assert!(
+        set.text.starts_with("set") && set.outside.is_empty(),
+        "{}",
+        set.text
+    );
+    runs.browsers.taint("r1");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        site.reached_outside().is_empty(),
+        "{:?}",
+        site.reached_outside()
+    );
+    let told = runs.ok("r1", "console", true).await;
+    assert!(told.outside.is_empty());
+    assert!(
+        told.text
+            .contains("Forge kept the page from reaching outside.test"),
+        "{}",
+        told.text
+    );
+}
+
 /// A `goto` you allowed that runs out of time leaves its host closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
@@ -660,8 +759,10 @@ async fn chrome_ends_when_its_pipe_closes() {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let chrome = chrome::find(None, home.as_deref()).expect("Chrome is installed");
     let profile = tempfile::tempdir().unwrap();
-    let proxy = proxy::Proxy::start(Vec::new()).await.unwrap();
-    let mut started = chrome::start(&chrome, profile.path(), proxy.port()).unwrap();
+    let proxy = proxy::Proxy::start(Arc::default(), Vec::new())
+        .await
+        .unwrap();
+    let mut started = chrome::start(&chrome, profile.path(), proxy.own_port()).unwrap();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(started.child.try_wait().unwrap().is_none(), "Chrome runs");
     drop(started.to);

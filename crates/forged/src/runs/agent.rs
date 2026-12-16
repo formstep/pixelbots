@@ -506,6 +506,11 @@ impl Agent {
                 Ok((message, ok))
             })
             .await?;
+        if !outcome.taints.is_empty() {
+            // Its browser reaches only this Mac from now, not from its next
+            // command on.
+            self.daemon.browsers.taint(&self.run.id);
+        }
         if let Some(c) = &outcome.change {
             self.memory.remember(c);
         }
@@ -514,15 +519,15 @@ impl Agent {
         Ok((text, ok))
     }
 
-    /// What to remove from text this run shows: secrets forged knows and
-    /// the project's `.env` values. Built again each time, since a command
-    /// may have changed a `.env` file.
     /// Whether the run has read untrusted content by now (spec §16.1).
     async fn tainted(&self) -> Result<bool, StoreError> {
         let id = self.run.id.clone();
         self.host.store.read(move |c| runs::tainted(c, &id)).await
     }
 
+    /// What to remove from text this run shows: secrets forged knows and
+    /// the project's `.env` values. Built again each time, since a command
+    /// may have changed a `.env` file.
     async fn secrets(&self) -> Redactor {
         redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
     }

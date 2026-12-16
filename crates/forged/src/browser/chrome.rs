@@ -1,6 +1,6 @@
 //! Finding Chrome and starting a headless one for a run (spec §11): with a
 //! profile of its own that nothing else uses, driven over a pipe, and with
-//! every connection it makes going through the run's proxy.
+//! every connection it makes going through the run's proxies.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -38,21 +38,22 @@ pub struct Started {
     pub from: ChildStdout,
 }
 
-/// Start `chrome` headless with the profile `profile`, its connections all
-/// through the SOCKS5 proxy at `proxy_port` on loopback.
+/// Start `chrome` headless with the profile `profile`, its own connections
+/// all through the SOCKS5 proxy at `own_proxy` on loopback. The page opens
+/// in a browser context of its own, with a proxy of its own.
 ///
 /// Chrome reads commands from its descriptor 3 and writes to 4. Rust can't
 /// give a child those without unsafe code, so `/bin/sh` moves this end's
 /// stdin and stdout there and becomes Chrome (`exec`), keeping the process
 /// group, which is Chrome's own.
-pub fn start(chrome: &Path, profile: &Path, proxy_port: u16) -> std::io::Result<Started> {
+pub fn start(chrome: &Path, profile: &Path, own_proxy: u16) -> std::io::Result<Started> {
     let mut command = Command::new("/bin/sh");
     command
         .arg("-c")
         .arg(r#"exec "$@" 3<&0 4>&1 0</dev/null 1>/dev/null"#)
         .arg("sh")
         .arg(chrome)
-        .args(flags(profile, proxy_port))
+        .args(flags(profile, own_proxy))
         .arg("about:blank")
         .env_clear()
         .env("HOME", profile)
@@ -71,16 +72,16 @@ pub fn start(chrome: &Path, profile: &Path, proxy_port: u16) -> std::io::Result<
 
 /// What Chrome is started with: headless, driven over the pipe, its own
 /// throwaway profile, never your Keychain, nothing of its own running in
-/// the background, and every connection, this Mac's too, through the proxy,
+/// the background, and every connection, this Mac's too, through a proxy,
 /// which looks names up itself (Chrome's own resolver finds nothing).
-fn flags(profile: &Path, proxy_port: u16) -> Vec<String> {
+fn flags(profile: &Path, own_proxy: u16) -> Vec<String> {
     let mut flags = vec![
         "--headless=new".to_string(),
         "--remote-debugging-pipe".into(),
         format!("--user-data-dir={}", profile.display()),
         "--use-mock-keychain".into(),
         "--password-store=basic".into(),
-        format!("--proxy-server=socks5://127.0.0.1:{proxy_port}"),
+        format!("--proxy-server=socks5://127.0.0.1:{own_proxy}"),
         "--proxy-bypass-list=<-loopback>".into(),
         "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1".into(),
         // QUIC and WebRTC's own UDP would go around a SOCKS proxy.
@@ -105,7 +106,10 @@ fn flags(profile: &Path, proxy_port: u16) -> Vec<String> {
             "--no-pings",
             "--no-service-autorun",
             "--disable-search-engine-choice-screen",
-            "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
+            // The last two connect from every browser context, the
+            // page's too: to the search engine, and to ask about AI mode.
+            "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,\
+             PreconnectToSearch,AimEnabled",
             "--mute-audio",
             "--hide-scrollbars",
         ]
@@ -138,6 +142,12 @@ mod tests {
                 .any(|f| f.starts_with("--host-resolver-rules=MAP * ~NOTFOUND"))
         );
         assert!(flags.contains(&"--disable-quic".to_string()));
+        // Nothing of Chrome's own connects from the page's context.
+        let features = flags
+            .iter()
+            .find(|f| f.starts_with("--disable-features"))
+            .expect("features turned off");
+        assert!(features.contains(",PreconnectToSearch,AimEnabled"));
         // One list of features: a second flag would replace the first.
         assert_eq!(
             flags

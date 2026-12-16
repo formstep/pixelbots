@@ -1,33 +1,56 @@
-//! Where a run's browser may connect (spec §16.1): every connection Chrome
-//! makes, the page's and its own, goes through this SOCKS5 proxy, which
-//! forged runs on loopback for that browser alone.
+//! Where a run's browser may connect (spec §16.1). Chrome reaches the
+//! network only through two SOCKS5 proxies forged runs on loopback for that
+//! browser alone:
 //!
-//! Chrome hands the proxy names, never addresses it looked up itself, so the
-//! proxy sees the host each connection is for. While the run is clean it
-//! lets every connection through. Once the run has read untrusted content
-//! it lets through only this Mac (`localhost`, loopback addresses) and, while
-//! a `goto` you allowed is loading, that page's host; everything else is
-//! refused and noted, so the bot can be told.
+//! - Chrome's own connections (its update, sign-in and time checks) go to
+//!   one that refuses them all: a run's browser needs none of them.
+//! - The page's, and those of its frames, popups and workers, all in the
+//!   page's own browser context, go to the page's proxy. It decides each
+//!   one, and it's the one witness of what the page reached: a host outside
+//!   this Mac is noted before a byte comes from it, so it's reported with
+//!   any result that could carry what came, and taints the run.
+//!
+//! Chrome hands the proxies names, never addresses it looked up itself, so
+//! they see the host each connection is for. While the run is clean the
+//! page's proxy lets every connection through. Once the run has read
+//! untrusted content it lets through only this Mac (`localhost`, loopback
+//! addresses) and, while a `goto` you allowed is loading, that page's host;
+//! everything else is refused and noted, so the bot can be told, and the
+//! connections still open anywhere else are cut.
 
 use forge_core::browser::is_local_host;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinHandle;
+use tokio::sync::Notify;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_util::sync::CancellationToken;
 
 /// How long connecting onwards may take.
 const CONNECT: Duration = Duration::from_secs(15);
-/// The most refused hosts kept to tell the bot about.
-const MAX_REFUSED: usize = 100;
+/// The most hosts kept between two looks, reached or refused; past it the
+/// rest are one more, [`MORE`], which taints a run too.
+const MAX_HOSTS: usize = 100;
+/// The hosts past [`MAX_HOSTS`].
+const MORE: &str = "(more hosts)";
 
 /// Names the proxy looks up itself rather than asking DNS: tests give
 /// pages "outside" names that are served on loopback.
 pub type Resolve = Vec<(String, IpAddr)>;
 
-/// What may be reached now.
+/// What a run's page may reach, what it reached and was refused since the
+/// last look, and its connections that are open. A run keeps one for as
+/// long as it has a browser, across Chrome restarts.
+#[derive(Debug, Default)]
+pub struct Gate {
+    policy: Mutex<Policy>,
+    /// Told each time a connection ends.
+    ended: Notify,
+}
+
 #[derive(Debug, Default)]
 struct Policy {
     /// The run has read untrusted content: only this Mac, and `opening`.
@@ -35,68 +58,86 @@ struct Policy {
     /// The host of a page you allowed a closed browser to open, while it
     /// loads.
     opening: Option<String>,
-    /// Hosts refused since the bot was last told.
+    /// The host of the last page you allowed it to open, once that page
+    /// has loaded: refused, but not noted. The bot knows it's reached
+    /// only while its page loads, and Chrome asks it for the page's icon
+    /// as the page is done.
+    opened: Option<String>,
+    /// Hosts outside this Mac connected to.
+    reached: BTreeSet<String>,
+    /// Hosts refused.
     refused: BTreeSet<String>,
+    /// Each open connection's host, and what cuts it.
+    open: HashMap<u64, (String, CancellationToken)>,
+    next: u64,
 }
 
 impl Policy {
-    fn allows(&mut self, host: &str) -> bool {
-        if !self.closed || is_local_host(host) || self.opening.as_deref() == Some(host) {
-            return true;
-        }
-        if self.refused.len() < MAX_REFUSED {
-            self.refused.insert(host.to_string());
-        }
-        false
+    fn allows(&self, host: &str) -> bool {
+        !self.closed || is_local_host(host) || self.opening.as_deref() == Some(host)
     }
-}
 
-/// A browser's proxy, listening on loopback until dropped.
-#[derive(Debug)]
-pub struct Proxy {
-    port: u16,
-    policy: Arc<Mutex<Policy>>,
-    task: JoinHandle<()>,
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-impl Proxy {
-    pub async fn start(resolve: Resolve) -> std::io::Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let port = listener.local_addr()?.port();
-        let policy = Arc::new(Mutex::new(Policy::default()));
-        let (shared, resolve) = (Arc::clone(&policy), Arc::new(resolve));
-        let task = tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let (policy, resolve) = (Arc::clone(&shared), Arc::clone(&resolve));
-                tokio::spawn(async move {
-                    let _ = serve(stream, &policy, &resolve).await;
-                });
+    /// Let a connection to `host` through, noted, or refuse it.
+    fn admit(&mut self, host: &str) -> Option<(u64, CancellationToken)> {
+        if !self.allows(host) {
+            if self.opened.as_deref() != Some(host) {
+                note(&mut self.refused, host);
             }
-        });
-        Ok(Self { port, policy, task })
+            return None;
+        }
+        if !is_local_host(host) {
+            note(&mut self.reached, host);
+        }
+        let cut = CancellationToken::new();
+        self.next += 1;
+        self.open.insert(self.next, (host.to_string(), cut.clone()));
+        Some((self.next, cut))
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
+    /// Cut every open connection the policy no longer allows.
+    fn cut(&mut self) {
+        // Cut, but kept until it has ended: that's what `settled` waits on.
+        for (host, cut) in self.open.values() {
+            if !self.allows(host) {
+                cut.cancel();
+            }
+        }
     }
 
-    /// From now on only this Mac: the run has read untrusted content. A
-    /// browser never opens again.
+    fn close(&mut self) {
+        self.closed = true;
+        self.cut();
+    }
+}
+
+fn note(hosts: &mut BTreeSet<String>, host: &str) {
+    if hosts.len() < MAX_HOSTS || hosts.contains(host) {
+        hosts.insert(host.to_string());
+    } else {
+        hosts.insert(MORE.to_string());
+    }
+}
+
+impl Gate {
+    fn lock(&self) -> MutexGuard<'_, Policy> {
+        self.policy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// From now on only this Mac: the run has read untrusted content.
+    /// What's open anywhere else is cut; it never opens again.
     pub fn close(&self) {
-        self.lock().closed = true;
+        self.lock().close();
     }
 
-    /// Let a closed browser reach `host` while the guard lives: however
-    /// the `goto` it's for ends, timed out or stopped too, it closes again.
-    pub fn opening(&self, host: &str) -> Opening<'_> {
-        self.lock().opening = Some(host.to_string());
-        Opening(self)
+    /// The hosts outside this Mac the page reached since the last call.
+    /// The run has read them, so from then on the gate is closed.
+    pub fn read(&self) -> BTreeSet<String> {
+        let mut policy = self.lock();
+        let reached = std::mem::take(&mut policy.reached);
+        if !reached.is_empty() {
+            policy.close();
+        }
+        reached
     }
 
     /// The hosts refused since the last call.
@@ -104,20 +145,114 @@ impl Proxy {
         std::mem::take(&mut self.lock().refused)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Policy> {
-        self.policy
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Let a closed browser reach `host` while the guard lives: however
+    /// the `goto` it's for ends, timed out or stopped too, it's closed
+    /// again, and what it opened to `host` is cut.
+    pub fn opening(&self, host: &str) -> Opening<'_> {
+        self.lock().opening = Some(host.to_string());
+        Opening { gate: self }
+    }
+
+    /// Wait until every connection the gate no longer allows has ended:
+    /// after it, nothing the page does reaches them.
+    pub async fn settled(&self) {
+        loop {
+            let ended = self.ended.notified();
+            tokio::pin!(ended);
+            ended.as_mut().enable();
+            {
+                let policy = self.lock();
+                if policy.open.values().all(|(host, _)| policy.allows(host)) {
+                    return;
+                }
+            }
+            ended.await;
+        }
+    }
+
+    fn ended(&self, id: u64) {
+        self.lock().open.remove(&id);
+        self.ended.notify_waiters();
     }
 }
 
 /// A page's host a closed browser may reach, until dropped.
 #[derive(Debug)]
-pub struct Opening<'a>(&'a Proxy);
+pub struct Opening<'a> {
+    gate: &'a Gate,
+}
 
 impl Drop for Opening<'_> {
     fn drop(&mut self) {
-        self.0.lock().opening = None;
+        let mut policy = self.gate.lock();
+        policy.opened = policy.opening.take();
+        policy.cut();
+    }
+}
+
+/// A browser's two proxies, listening on loopback until dropped; every
+/// connection they have goes with them.
+#[derive(Debug)]
+pub struct Proxy {
+    own: u16,
+    page: u16,
+    gate: Arc<Gate>,
+    listening: JoinHandle<()>,
+}
+
+impl Drop for Proxy {
+    fn drop(&mut self) {
+        // The connections are the task's, and end with it; the gate, kept
+        // for the run's next browser, forgets them.
+        self.listening.abort();
+        let mut policy = self.gate.lock();
+        for (_, (_, cut)) in policy.open.drain() {
+            cut.cancel();
+        }
+        drop(policy);
+        self.gate.ended.notify_waiters();
+    }
+}
+
+impl Proxy {
+    /// Listen for a browser whose page `gate` decides for.
+    pub async fn start(gate: Arc<Gate>, resolve: Resolve) -> std::io::Result<Self> {
+        let own = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let page = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let (own_port, page_port) = (own.local_addr()?.port(), page.local_addr()?.port());
+        let (deciding, resolve) = (Arc::clone(&gate), Arc::new(resolve));
+        let listening = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
+            loop {
+                tokio::select! {
+                    Ok((stream, _)) = own.accept() => {
+                        connections.spawn(refuse(stream));
+                    }
+                    Ok((stream, _)) = page.accept() => {
+                        let (gate, resolve) = (Arc::clone(&deciding), Arc::clone(&resolve));
+                        connections.spawn(async move { serve(stream, &gate, &resolve).await });
+                    }
+                    Some(_) = connections.join_next() => {}
+                    else => break,
+                }
+            }
+        });
+        Ok(Self {
+            own: own_port,
+            page: page_port,
+            gate,
+            listening,
+        })
+    }
+
+    /// The port Chrome's own connections go to.
+    pub fn own_port(&self) -> u16 {
+        self.own
+    }
+
+    /// The port the page's connections go to.
+    pub fn page_port(&self) -> u16 {
+        self.page
     }
 }
 
@@ -125,19 +260,18 @@ impl Drop for Opening<'_> {
 const SUCCEEDED: u8 = 0;
 const NOT_ALLOWED: u8 = 2;
 const UNREACHABLE: u8 = 4;
-const UNSUPPORTED: u8 = 7;
+const COMMAND_UNSUPPORTED: u8 = 7;
+const ADDRESS_UNSUPPORTED: u8 = 8;
 
-/// One connection: the greeting, the request, the decision, then the bytes
-/// both ways.
-async fn serve(
-    mut client: TcpStream,
-    policy: &Mutex<Policy>,
-    resolve: &Resolve,
-) -> std::io::Result<()> {
+/// The host and port a client asks to connect to; or nothing, answered
+/// already, for anything but a CONNECT of a name or an address, or a client
+/// that doesn't speak SOCKS5. The whole request is read before it's
+/// answered.
+async fn request(client: &mut TcpStream) -> std::io::Result<Option<(String, u16)>> {
     let mut head = [0u8; 2];
     client.read_exact(&mut head).await?;
     if head[0] != 5 {
-        return Ok(());
+        return Ok(None);
     }
     let mut methods = vec![0u8; usize::from(head[1])];
     client.read_exact(&mut methods).await?;
@@ -145,9 +279,6 @@ async fn serve(
     client.write_all(&[5, 0]).await?;
     let mut request = [0u8; 4];
     client.read_exact(&mut request).await?;
-    if request[1] != 1 {
-        return reply(&mut client, UNSUPPORTED).await;
-    }
     let host = match request[3] {
         1 => {
             let mut ip = [0u8; 4];
@@ -166,24 +297,59 @@ async fn serve(
             client.read_exact(&mut ip).await?;
             Ipv6Addr::from(ip).to_string()
         }
-        _ => return reply(&mut client, UNSUPPORTED).await,
+        _ => {
+            reply(client, ADDRESS_UNSUPPORTED).await?;
+            return Ok(None);
+        }
     };
     let mut port = [0u8; 2];
     client.read_exact(&mut port).await?;
-    let port = u16::from_be_bytes(port);
-    let allowed = policy
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .allows(&host);
-    if !allowed {
-        return reply(&mut client, NOT_ALLOWED).await;
+    // Only CONNECT: no BIND, no UDP ASSOCIATE.
+    if request[1] != 1 {
+        reply(client, COMMAND_UNSUPPORTED).await?;
+        return Ok(None);
     }
-    let Some(mut upstream) = connect(&host, port, resolve).await else {
-        return reply(&mut client, UNREACHABLE).await;
-    };
-    reply(&mut client, SUCCEEDED).await?;
-    tokio::io::copy_bidirectional(&mut client, &mut upstream).await?;
+    Ok(Some((host, u16::from_be_bytes(port))))
+}
+
+/// One of Chrome's own connections: refused, wherever it's for.
+async fn refuse(mut client: TcpStream) -> std::io::Result<()> {
+    if request(&mut client).await?.is_some() {
+        reply(&mut client, NOT_ALLOWED).await?;
+    }
     Ok(())
+}
+
+/// One of the page's connections: the request, the decision, then the
+/// bytes both ways, until either end closes or the gate cuts it.
+async fn serve(mut client: TcpStream, gate: &Gate, resolve: &Resolve) -> std::io::Result<()> {
+    let Some((host, port)) = request(&mut client).await? else {
+        return Ok(());
+    };
+    let admitted = gate.lock().admit(&host);
+    let Some((id, cut)) = admitted else {
+        return reply(&mut client, NOT_ALLOWED).await;
+    };
+    let connected = async {
+        let Some(mut upstream) = connect(&host, port, resolve).await else {
+            return reply(&mut client, UNREACHABLE).await;
+        };
+        reply(&mut client, SUCCEEDED).await?;
+        tokio::io::copy_bidirectional(&mut client, &mut upstream)
+            .await
+            .map(drop)
+    };
+    let result = tokio::select! {
+        // Cut first: once it's cut, not another byte.
+        biased;
+        () = cut.cancelled() => Ok(()),
+        result = connected => result,
+    };
+    // Closed before it's reported ended: once the gate has settled, what
+    // it cut is closed, not just quiet.
+    drop(client);
+    gate.ended(id);
+    result
 }
 
 async fn reply(client: &mut TcpStream, code: u8) -> std::io::Result<()> {
@@ -203,7 +369,11 @@ async fn connect(host: &str, port: u16, resolve: &Resolve) -> Option<TcpStream> 
     } else if let Some((_, ip)) = resolve.iter().find(|(name, _)| name == host) {
         vec![(*ip, port).into()]
     } else {
-        tokio::net::lookup_host((host, port)).await.ok()?.collect()
+        tokio::time::timeout(CONNECT, tokio::net::lookup_host((host, port)))
+            .await
+            .ok()?
+            .ok()?
+            .collect()
     };
     for address in addresses {
         if let Ok(Ok(stream)) = tokio::time::timeout(CONNECT, TcpStream::connect(address)).await {
@@ -214,74 +384,4 @@ async fn connect(host: &str, port: u16, resolve: &Resolve) -> Option<TcpStream> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A SOCKS5 CONNECT to `host`; the proxy's reply code.
-    async fn ask(proxy: &Proxy, host: &str, port: u16) -> (u8, TcpStream) {
-        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))
-            .await
-            .unwrap();
-        s.write_all(&[5, 1, 0]).await.unwrap();
-        let mut greeting = [0u8; 2];
-        s.read_exact(&mut greeting).await.unwrap();
-        let mut request = vec![5, 1, 0, 3, u8::try_from(host.len()).unwrap()];
-        request.extend(host.as_bytes());
-        request.extend(port.to_be_bytes());
-        s.write_all(&request).await.unwrap();
-        let mut reply = [0u8; 10];
-        s.read_exact(&mut reply).await.unwrap();
-        (reply[1], s)
-    }
-
-    #[tokio::test]
-    async fn a_closed_browser_reaches_only_this_mac_and_the_page_you_allowed() {
-        let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = target.local_addr().unwrap().port();
-        let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let proxy = Proxy::start(vec![
-            ("evil.test".into(), loopback),
-            ("ok.test".into(), loopback),
-        ])
-        .await
-        .unwrap();
-        // Clean: anywhere.
-        assert_eq!(ask(&proxy, "evil.test", port).await.0, SUCCEEDED);
-        proxy.close();
-        assert_eq!(ask(&proxy, "evil.test", port).await.0, NOT_ALLOWED);
-        assert_eq!(
-            ask(&proxy, "localhost.evil.test", port).await.0,
-            NOT_ALLOWED
-        );
-        assert_eq!(ask(&proxy, "localhost", port).await.0, SUCCEEDED);
-        assert_eq!(ask(&proxy, "127.0.0.1", port).await.0, SUCCEEDED);
-        let opening = proxy.opening("ok.test");
-        assert_eq!(ask(&proxy, "ok.test", port).await.0, SUCCEEDED);
-        assert_eq!(ask(&proxy, "evil.test", port).await.0, NOT_ALLOWED);
-        drop(opening);
-        assert_eq!(ask(&proxy, "ok.test", port).await.0, NOT_ALLOWED);
-        let refused: Vec<String> = proxy.take_refused().into_iter().collect();
-        assert_eq!(refused, ["evil.test", "localhost.evil.test", "ok.test"]);
-        assert!(proxy.take_refused().is_empty());
-    }
-
-    #[tokio::test]
-    async fn bytes_go_both_ways_once_connected() {
-        let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = target.local_addr().unwrap().port();
-        let echo = tokio::spawn(async move {
-            let (mut s, _) = target.accept().await.unwrap();
-            let mut buf = [0u8; 5];
-            s.read_exact(&mut buf).await.unwrap();
-            s.write_all(&buf).await.unwrap();
-        });
-        let proxy = Proxy::start(Vec::new()).await.unwrap();
-        let (code, mut s) = ask(&proxy, "localhost", port).await;
-        assert_eq!(code, SUCCEEDED);
-        s.write_all(b"hello").await.unwrap();
-        let mut back = [0u8; 5];
-        s.read_exact(&mut back).await.unwrap();
-        assert_eq!(&back, b"hello");
-        echo.await.unwrap();
-    }
-}
+mod tests;

@@ -137,7 +137,7 @@ impl Browser {
 
 async fn goto(b: &Browser, url: &PageUrl, tainted: bool) -> Said {
     // You allowed this page when asked: only its host, while it loads.
-    let opening = (tainted && !url.is_local()).then(|| b.proxy.opening(url.host()));
+    let opening = (tainted && !url.is_local()).then(|| b.gate.opening(url.host()));
     let navigated = b
         .call("Page.navigate", json!({ "url": url.as_str() }))
         .await;
