@@ -1,5 +1,6 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+use crate::config::Factory;
 use std::ops::Range;
 
 str_enum!(
@@ -148,9 +149,163 @@ pub fn bot_of_chat(channel: &str) -> Option<&str> {
     channel.strip_prefix('@')
 }
 
+/// Who wrote words that may ask bots (spec §5.5, §6.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Writer<'a> {
+    /// You, in the channel named: `@all` asks every bot in it, and with no
+    /// mention a bot chat's own bot answers.
+    YouIn(&'a str),
+    /// You, commenting on a card: a comment has no channel, so `@all`
+    /// asks nobody.
+    YouOnCard,
+    /// The bot with this id: it never asks itself, and `@all` from a bot
+    /// asks nobody.
+    Bot(&'a str),
+}
+
+/// Who words ask: the bots, in the order named, each once; whether they
+/// name you; and the mentions that ask nobody (a name that's no bot's or
+/// yours, or your `@all` on a card).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Asked {
+    pub bots: Vec<String>,
+    pub you: bool,
+    pub unknown: Vec<String>,
+}
+
+/// Who `text`, written by `by`, asks among `factory`'s bots; `is_you`
+/// says whether a name that's no bot's is you.
+pub fn asked(
+    factory: &Factory,
+    text: &str,
+    by: Writer<'_>,
+    is_you: impl Fn(&str) -> bool,
+) -> Asked {
+    let mut asked = Asked::default();
+    let ask = |bot: &str, bots: &mut Vec<String>| {
+        if Writer::Bot(bot) != by && !bots.iter().any(|b| b == bot) {
+            bots.push(bot.to_string());
+        }
+    };
+    for m in mentions(text) {
+        if factory.bots.contains_key(m.as_str()) {
+            ask(&m, &mut asked.bots);
+        } else if m == EVERYONE {
+            match by {
+                Writer::YouIn(channel) => {
+                    for bot in factory.members_of(channel) {
+                        ask(bot.as_str(), &mut asked.bots);
+                    }
+                }
+                Writer::YouOnCard => asked.unknown.push(m),
+                Writer::Bot(_) => {}
+            }
+        } else if is_you(&m) {
+            asked.you = true;
+        } else {
+            asked.unknown.push(m);
+        }
+    }
+    if let Writer::YouIn(channel) = by
+        && asked.bots.is_empty()
+    {
+        asked
+            .bots
+            .extend(factory.default_bot_for(channel).map(ToString::to_string));
+    }
+    asked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn your_message_asks_the_bots_it_names_all_of_the_channel_or_a_bot_chats_bot() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let you = |m: &str| m == "you" || m == "onur";
+        let ask = |channel: &str, text: &str| {
+            let a = asked(&f, text, Writer::YouIn(channel), you);
+            (a.bots, a.unknown)
+        };
+        let names = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            ask("all", "@developer and @ghost, fix it"),
+            (names(&["developer"]), names(&["ghost"]))
+        );
+        assert_eq!(
+            ask("all", "no mention here"),
+            (vec![], vec![]),
+            "every bot reads it; none answers"
+        );
+        assert_eq!(ask("@developer", "hi"), (names(&["developer"]), vec![]));
+        assert_eq!(
+            ask("all", "@you and @onur: note to self"),
+            (vec![], vec![]),
+            "you start no run and aren't strangers"
+        );
+        let every: Vec<String> = f.bots.keys().map(ToString::to_string).collect();
+        assert_eq!(ask("all", "@all stand-up, please").0, every);
+        let both = ask("all", "@developer first, then @all").0;
+        assert_eq!(both[0], "developer", "each bot once, in the order asked");
+        assert_eq!(both.len(), every.len());
+        assert_eq!(
+            ask("@developer", "@all hi").0,
+            ["developer"],
+            "a bot chat has only its bot"
+        );
+        assert_eq!(
+            ask("incidents", "@all who's on it?").0,
+            ["developer"],
+            "only the channel's members"
+        );
+    }
+
+    #[test]
+    fn a_comment_of_yours_asks_each_bot_it_names_and_all_is_nobody() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let you = |m: &str| m == "you" || m == "onur";
+        let a = asked(
+            &f,
+            "@developer, @all and @ghost: @developer again, @you",
+            Writer::YouOnCard,
+            you,
+        );
+        assert_eq!(a.bots, ["developer"]);
+        assert_eq!(a.unknown, ["all", "ghost"]);
+        assert!(a.you);
+        assert_eq!(
+            asked(&f, "@onur look", Writer::YouOnCard, you),
+            Asked {
+                bots: vec![],
+                you: true,
+                unknown: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn a_bots_words_ask_the_other_bots_they_name_and_you_never_itself_or_all() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let you = |m: &str| m == "you";
+        let a = asked(
+            &f,
+            "@developer @all @product-owner and @you, @ghost",
+            Writer::Bot("developer"),
+            you,
+        );
+        assert_eq!(a.bots, ["product-owner"], "not itself, and @all is nobody");
+        assert!(a.you);
+        assert_eq!(a.unknown, ["ghost"]);
+        assert!(
+            asked(&f, "@developer", Writer::Bot("developer"), you)
+                .bots
+                .is_empty()
+        );
+    }
 
     #[test]
     fn finds_card_references_where_a_word_would_start() {

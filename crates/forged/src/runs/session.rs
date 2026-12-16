@@ -15,9 +15,10 @@ use super::StopKind;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
 use crate::host::post_notice;
-use crate::requests::{self, Asks, Said};
+use crate::requests::{self, Said};
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
+use forge_core::chat::{Asked, Writer, asked};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
 use forge_llm::{ChatMessage, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
@@ -792,17 +793,12 @@ impl Agent {
     }
 
     /// What the run's words `text` ask (spec §5.5, §6.2): the bots of the
-    /// factory they mention but its own, and you (`@you`, or your handle
-    /// unless a bot has that id).
-    pub(super) fn asks(&self, text: &str) -> Asks {
-        let loaded = self.host.loaded().ok();
-        let is_bot = |name: &str| {
-            loaded
-                .as_ref()
-                .is_some_and(|l| l.factory.bots.contains_key(name))
-        };
-        Asks::of(text, &self.run.bot, is_bot, |m| {
-            self.daemon.me.is(m, is_bot)
+    /// factory as the run started with it that they mention but its own,
+    /// and you (`@you`, or your handle unless a bot has that id).
+    pub(super) fn asks(&self, text: &str) -> Asked {
+        let by = Writer::Bot(&self.run.bot);
+        asked(&self.loaded.factory, text, by, |m| {
+            self.daemon.me.is(m, |_| false)
         })
     }
 

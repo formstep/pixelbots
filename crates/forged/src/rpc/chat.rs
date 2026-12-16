@@ -13,7 +13,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
-use forge_core::chat::{EVERYONE, Visibility, bot_chat, bot_of_chat, card_refs, mentions};
+use forge_core::chat::{Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions};
 use forge_core::config::Factory;
 use forge_core::run::{RunStatus, WaitReason};
 use forge_proto::{
@@ -73,18 +73,18 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     }
     check_channel(&loaded.factory, &p.channel)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
-    let (targets, unknown_mentions) = targets(&loaded.factory, &p.channel, &text, you);
+    let asked = asked(&loaded.factory, &text, Writer::YouIn(&p.channel), you);
 
     let new = Posted {
         channel: &p.channel,
         text: &text,
         from: Origin::You,
     };
-    let (message, runs) = publish(daemon, &host, new, &targets).await?;
+    let (message, runs) = publish(daemon, &host, new, &asked.bots).await?;
     Ok(PostResult {
         message: message_info(message),
         runs,
-        unknown_mentions,
+        unknown_mentions: asked.unknown,
     })
 }
 
@@ -291,27 +291,39 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
-    let (bots, unknown_mentions) = targets(f, &p.channel, &p.text, you);
+    let asked = asked(f, &p.text, Writer::YouIn(&p.channel), you);
     // A message that mentions only you is one with no mention: nothing to
     // confirm.
     let mentioned = mentions(&p.text)
         .iter()
         .any(|m| f.bots.contains_key(m.as_str()) || !you(m));
-    let named = card_refs(&p.text);
-    let mut runs = Vec::new();
-    for bot in bots.iter().filter_map(|id| f.bots.get(id.as_str())) {
-        let id = bot.config.bot.id.as_str();
-        runs.push(PlannedRun {
-            bot: id.to_string(),
-            model: crate::context::model(f, bot),
-            card: runs::would_work(&host, id, &named).await?,
-        });
-    }
     Ok(PostPreview {
         mentioned,
-        runs,
-        unknown_mentions,
+        runs: planned(&host, f, &asked.bots, &card_refs(&p.text)).await?,
+        unknown_mentions: asked.unknown,
     })
+}
+
+/// The runs asking `bots` would start, as you confirm them (spec §6.2):
+/// each bot's model, and the card of those `named` it would work.
+pub(super) async fn planned(
+    host: &FactoryHost,
+    factory: &Factory,
+    bots: &[String],
+    named: &[i64],
+) -> Result<Vec<PlannedRun>, Failure> {
+    let mut planned = Vec::with_capacity(bots.len());
+    for id in bots {
+        planned.push(PlannedRun {
+            bot: id.clone(),
+            model: factory
+                .bots
+                .get(id.as_str())
+                .and_then(|bot| crate::context::model(factory, bot)),
+            card: runs::would_work(host, id, named).await?,
+        });
+    }
+    Ok(planned)
 }
 
 pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Failure> {
@@ -403,89 +415,14 @@ pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Fail
     }
 }
 
-/// The bots a message starts, and the mentions that are neither bots nor
-/// you (`you`: is this name you?). Mentioning you starts nothing; `@all`
-/// starts every bot in the channel; with no mention, only a bot chat's
-/// own bot answers.
-fn targets(
-    factory: &Factory,
-    channel: &str,
-    text: &str,
-    you: impl Fn(&str) -> bool,
-) -> (Vec<String>, Vec<String>) {
-    let (mut bots, mut unknown) = (Vec::new(), Vec::new());
-    let ask = |bot: &str, bots: &mut Vec<String>| {
-        if !bots.iter().any(|b| b == bot) {
-            bots.push(bot.to_string());
-        }
-    };
-    for m in mentions(text) {
-        if factory.bots.contains_key(m.as_str()) {
-            ask(&m, &mut bots);
-        } else if m == EVERYONE {
-            for bot in factory.members_of(channel) {
-                ask(bot.as_str(), &mut bots);
-            }
-        } else if !you(&m) {
-            unknown.push(m);
-        }
-    }
-    if bots.is_empty() {
-        bots.extend(factory.default_bot_for(channel).map(ToString::to_string));
-    }
-    (bots, unknown)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn mentions_pick_bots_and_report_strangers() {
+    fn a_channel_is_one_of_the_factory_or_a_bots_chat() {
         let dir = forge_testkit::temp_factory();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
-        let you = |m: &str| m == "you" || m == "onur";
-        assert_eq!(
-            targets(&f, "all", "@developer and @ghost, fix it", you),
-            (vec!["developer".to_string()], vec!["ghost".to_string()])
-        );
-        assert_eq!(
-            targets(&f, "all", "no mention here", you),
-            (vec![], vec![]),
-            "every bot reads it; none answers"
-        );
-        assert_eq!(
-            targets(&f, "@developer", "hi", you),
-            (vec!["developer".to_string()], vec![])
-        );
-        assert_eq!(
-            targets(&f, "all", "@you and @onur: note to self", you),
-            (vec![], vec![]),
-            "you start no run and aren't strangers"
-        );
-        let every: Vec<String> = f.bots.keys().map(ToString::to_string).collect();
-        assert_eq!(targets(&f, "all", "@all stand-up, please", you).0, every);
-        assert_eq!(
-            targets(&f, "all", "@developer first, then @all", you).0[0],
-            "developer",
-            "each bot once, in the order asked"
-        );
-        assert_eq!(
-            targets(&f, "all", "@developer first, then @all", you)
-                .0
-                .len(),
-            every.len()
-        );
-        assert_eq!(
-            targets(&f, "@developer", "@all hi", you).0,
-            ["developer"],
-            "a bot chat has only its bot"
-        );
-        assert_eq!(
-            targets(&f, "incidents", "@all who's on it?", you).0,
-            ["developer"],
-            "only the channel's members"
-        );
         check_channel(&f, "@ghost").unwrap_err();
         check_channel(&f, "incidents").unwrap();
     }

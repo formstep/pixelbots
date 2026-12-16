@@ -11,10 +11,10 @@
 //! Its rule (`[permissions.board]`) is decided by the run's gate; this
 //! module checks a call against the board and writes it.
 
-use crate::requests::{self, Asks, Said};
+use crate::requests::{self, Said};
 use forge_core::Slug;
 use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
-use forge_core::chat::Trust;
+use forge_core::chat::{Asked, Trust};
 use forge_core::ids::IdGen;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, NewCard};
@@ -95,7 +95,7 @@ pub struct BoardWrite {
     /// factory's own.
     pub board: Option<String>,
     /// Who a comment asks with its mentions: asked only once it's written.
-    pub asks: Asks,
+    pub asks: Asked,
 }
 
 /// What a checked call writes.

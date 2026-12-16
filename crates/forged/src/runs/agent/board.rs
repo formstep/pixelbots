@@ -4,13 +4,13 @@
 
 use super::{Agent, Decided, Ready};
 use crate::asks;
-use crate::requests::Asks;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
 use crate::tools::command::Check;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::AskTarget;
 use forge_core::board::BoardAction;
+use forge_core::chat::Asked;
 use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::StoreError;
@@ -68,7 +68,7 @@ impl Agent {
             Ok(by) => {
                 let asks = match &call {
                     BoardCall::Comment(a) => self.asks(&a.text),
-                    BoardCall::CreateCard(_) => Asks::default(),
+                    BoardCall::CreateCard(_) => Asked::default(),
                 };
                 Outcome::writing(Write::Board(Box::new(BoardWrite {
                     call,
