@@ -31,6 +31,7 @@ pub enum Group {
     RunStart,
     Mention,
     Trust,
+    Proposal,
     Interrupted,
 }
 
@@ -43,19 +44,19 @@ impl Group {
             Self::RunStart => "run start",
             Self::Mention => "mention",
             Self::Trust => "trust",
+            Self::Proposal => "proposal",
             Self::Interrupted => "interrupted run",
         }
     }
 
-    fn of(ask: &Ask) -> Option<Self> {
+    fn of(ask: &Ask) -> Self {
         match ask {
-            Ask::Permission(_) => Some(Self::Permission),
-            Ask::Budget(_) => Some(Self::Budget),
-            Ask::RunStart(_) => Some(Self::RunStart),
-            Ask::Mention(_) => Some(Self::Mention),
-            Ask::Trust(_) => Some(Self::Trust),
-            // Not answered in the TUI yet, so not counted as waiting here.
-            Ask::Proposal(_) => None,
+            Ask::Permission(_) => Self::Permission,
+            Ask::Budget(_) => Self::Budget,
+            Ask::RunStart(_) => Self::RunStart,
+            Ask::Mention(_) => Self::Mention,
+            Ask::Trust(_) => Self::Trust,
+            Ask::Proposal(_) => Self::Proposal,
         }
     }
 }
@@ -72,11 +73,8 @@ impl App {
     /// Everything that waits on you, in the order Waiting lists it: one
     /// list, so the header, the sidebar, the footer and Waiting count alike.
     pub fn waiting_items(&self) -> Vec<(Group, Item)> {
-        let mut asks: Vec<(Group, &ApprovalInfo)> = self
-            .asks
-            .iter()
-            .filter_map(|a| Group::of(&a.ask).map(|g| (g, a)))
-            .collect();
+        let mut asks: Vec<(Group, &ApprovalInfo)> =
+            self.asks.iter().map(|a| (Group::of(&a.ask), a)).collect();
         asks.sort_by_key(|(g, a)| (*g, a.created_at_ms, a.id));
         let mut items: Vec<(Group, Item)> = asks
             .into_iter()
@@ -192,7 +190,7 @@ mod tests {
     use crate::tui::app::Msg;
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
-    use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, RunStartAsk, Trust};
+    use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, Trust};
 
     fn request(id: u64, at: i64) -> ApprovalInfo {
         ApprovalInfo {
@@ -228,6 +226,18 @@ mod tests {
         }
     }
 
+    fn proposal(id: u64, at: i64) -> ApprovalInfo {
+        ApprovalInfo {
+            ask: Ask::Proposal(ProposalAsk {
+                bot: "developer".into(),
+                file: "bots/developer/bot.toml".into(),
+                rules: vec!["cargo test".into()],
+                from_approval: 3,
+            }),
+            ..request(id, at)
+        }
+    }
+
     /// Navigating in the chat, on its first channel, with these waiting.
     fn waiting_on(asks: Vec<ApprovalInfo>, interrupted: &[u64]) -> App {
         let mut app = with_bots();
@@ -251,6 +261,7 @@ mod tests {
     fn up_above_the_first_channel_opens_waiting_by_kind_oldest_first() {
         let mut app = waiting_on(
             vec![
+                proposal(6, 0),
                 mention(1, 10),
                 request(2, 30),
                 ask(3, "all", "cargo test", &["cargo test"]),
@@ -270,13 +281,14 @@ mod tests {
                 Item::Ask(4),
                 Item::Ask(2),
                 Item::Ask(1),
+                Item::Ask(6),
                 Item::Run(8),
                 Item::Run(9),
             ],
-            "permission, budget, run start, mention, then interrupted runs"
+            "permission, budget, run start, mention, proposal, then interrupted runs"
         );
         // One count everywhere.
-        assert_eq!(app.waiting(), 7);
+        assert_eq!(app.waiting(), 8);
         assert_eq!(app.waiting_selected(), Some(Item::Ask(3)));
         press(&mut app, KeyCode::Esc);
         assert_eq!(
@@ -382,6 +394,40 @@ mod tests {
         assert_eq!(
             (app.screen, app.current.as_str()),
             (Screen::Chat, "@developer")
+        );
+    }
+
+    #[test]
+    fn a_proposal_is_accepted_or_rejected_and_never_kept_as_a_grant() {
+        let mut app = waiting_on(vec![proposal(6, 0)], &[]);
+        press(&mut app, KeyCode::Up);
+        settle(&mut app);
+        assert!(
+            hint_line(&app).starts_with("↑/↓ item · y accept it · n reject it"),
+            "{}",
+            hint_line(&app)
+        );
+        for key in ['2', '3', '4', 'e', 'r', 'd'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        assert_eq!(
+            press(&mut app, KeyCode::Char('y')),
+            [Effect::Request(Request::Resolve {
+                id: 6,
+                answer: GrantScope::Once,
+                command: None,
+            })]
+        );
+        let mut app = waiting_on(vec![proposal(6, 0)], &[]);
+        press(&mut app, KeyCode::Up);
+        settle(&mut app);
+        assert_eq!(
+            press(&mut app, KeyCode::Char('n')),
+            [Effect::Request(Request::Resolve {
+                id: 6,
+                answer: GrantScope::Deny,
+                command: None,
+            })]
         );
     }
 }

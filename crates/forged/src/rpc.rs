@@ -9,6 +9,7 @@ mod channels;
 mod chat;
 mod daemon;
 mod factory;
+mod factory_edit;
 mod git;
 mod me;
 mod projects;
@@ -251,7 +252,7 @@ fn approval_status(s: forge_core::approval::ApprovalStatus) -> forge_proto::Appr
     }
 }
 
-fn grant_scope(s: forge_proto::GrantScope) -> forge_core::approval::GrantScope {
+pub(super) fn grant_scope(s: forge_proto::GrantScope) -> forge_core::approval::GrantScope {
     use forge_core::approval::GrantScope as D;
     use forge_proto::GrantScope as W;
     match s {

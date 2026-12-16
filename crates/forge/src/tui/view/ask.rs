@@ -8,7 +8,7 @@ use super::text::{tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::trust_words;
 use forge::text::clean;
-use forge_proto::{ApprovalInfo, Ask, AskTarget, BudgetAsk, Keep, PermissionAsk};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, BudgetAsk, Keep, PermissionAsk, ProposalAsk};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::fmt::Write as _;
@@ -147,7 +147,7 @@ pub(super) fn card(app: &App, a: &ApprovalInfo, t: &Theme, width: u16, room: Roo
                 ["start it", "start nothing"],
             );
         }
-        Ask::Proposal(_) => return Vec::new(),
+        Ask::Proposal(p) => proposal(&mut card, p),
     }
     card.done()
 }
@@ -241,6 +241,21 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     }
 }
 
+/// Rules proposed for the team (spec §8.4): what would be added to the
+/// bot's `bot.toml`, as a diff, and what accepting does.
+fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
+    let t = card.t;
+    let title = format!("{} proposes a rule for the team", p.bot);
+    card.text(&[(&title, t.strong)]);
+    card.text(&[(&p.file, t.muted)]);
+    for rule in &p.rules {
+        card.inset("+ ", &format!("{rule} = always"));
+    }
+    let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
+                share it. Rejecting changes nothing.";
+    yes_no(card, &[what], ["accept it", "reject it"]);
+}
+
 /// A run that reached a budget, asking whether to go on (spec §7.3).
 fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
@@ -304,6 +319,27 @@ mod tests {
             flat.contains("@you which format? CSV or Excel"),
             "its lines wrap as one paragraph:\n{text}"
         );
+    }
+
+    #[test]
+    fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
+        let mut app = app();
+        show(
+            &mut app,
+            vec![crate::tui::keys::asks::tests::proposal_ask(4)],
+        );
+        let text = screen(&app, 100, 30);
+        let flat = flat(&text);
+        for said in [
+            "developer proposes a rule for the team",
+            "bots/developer/bot.toml",
+            "+ cargo test = always",
+            "uncommitted",
+            "y accept it",
+            "n reject it",
+        ] {
+            assert!(flat.contains(said), "{said}:\n{text}");
+        }
     }
 
     #[test]

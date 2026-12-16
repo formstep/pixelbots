@@ -297,6 +297,32 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_proposal_shows_what_it_adds_to_bot_toml() {
+        let proposal = ApprovalInfo {
+            ask: Ask::Proposal(forge_proto::ProposalAsk {
+                bot: "developer".into(),
+                file: "bots/developer/bot.toml".into(),
+                rules: vec!["cargo test".into(), "\u{1b}[2Jls".into()],
+                from_approval: 1,
+            }),
+            ..request(2)
+        };
+        let mut app = waiting(vec![proposal], &[]);
+        app.drawn(std::time::Instant::now());
+        let shown = super::super::tests::flat(&screen(&app, 120, 40));
+        assert!(shown.contains("› proposal"), "{shown}");
+        assert!(
+            shown.contains("developer proposes a rule for the team"),
+            "{shown}"
+        );
+        assert!(shown.contains("bots/developer/bot.toml"), "{shown}");
+        assert!(shown.contains("+ cargo test = always"), "{shown}");
+        assert!(!shown.contains('\u{1b}'), "cleaned: {shown}");
+        assert!(shown.contains("y accept it"), "{shown}");
+        assert!(shown.contains("n reject it"), "{shown}");
+    }
+
+    #[test]
     fn nothing_waiting_says_so() {
         let app = waiting(Vec::new(), &[]);
         let shown = screen(&app, 80, 24);

@@ -12,6 +12,7 @@
 mod budget;
 mod mention;
 mod permission;
+mod proposal;
 mod request;
 mod trust;
 
@@ -110,13 +111,7 @@ pub async fn resolve(
             let yes = yes_no(&p, "run start", "start the bot", "start nothing")?;
             request::answer(daemon, &host, &approval, ask, yes).await
         }
-        Ask::Proposal(_) => Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "approval {} is a proposal; it can't be answered here yet",
-                p.id
-            ),
-        )),
+        Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
     }
 }
 

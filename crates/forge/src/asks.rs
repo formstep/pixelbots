@@ -16,7 +16,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         },
         Ask::Budget(b) => format!("reached {}", b.reached),
         Ask::Trust(t) => trust_words(t).0,
-        Ask::Proposal(p) => format!("proposes {} for {}", p.rules.join(", "), p.file),
+        Ask::Proposal(p) => format!("proposes {} for the team in {}", p.rules.join(", "), p.file),
         Ask::Mention(m) => format!("mentioned you in #{}: {}", m.channel, first_line(&m.text)),
         Ask::RunStart(r) => format!(
             "asks {} for work in #{}: {}",
@@ -35,11 +35,12 @@ pub fn yes_no(ask: &Ask) -> Option<(&'static str, &'static str)> {
         Ask::Budget(_) => Some(("go on", "stop the run")),
         Ask::Mention(_) => Some(("seen", "dismiss it")),
         Ask::RunStart(_) => Some(("start it", "start nothing")),
+        Ask::Proposal(_) => Some(("accept it", "reject it")),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             Some((yes, no))
         }
-        Ask::Permission(_) | Ask::Proposal(_) => None,
+        Ask::Permission(_) => None,
     }
 }
 

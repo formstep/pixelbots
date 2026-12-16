@@ -701,20 +701,7 @@ impl App {
     /// The asks waiting on you, as loaded: what you noted about asks that
     /// are gone goes with them.
     fn take_asks(&mut self, asks: Vec<ApprovalInfo>) {
-        self.asks = asks
-            .into_iter()
-            // The kinds answered in place so far.
-            .filter(|a| {
-                matches!(
-                    a.ask,
-                    forge_proto::Ask::Permission(_)
-                        | forge_proto::Ask::Budget(_)
-                        | forge_proto::Ask::Trust(_)
-                        | forge_proto::Ask::Mention(_)
-                        | forge_proto::Ask::RunStart(_)
-                )
-            })
-            .collect();
+        self.asks = asks;
         let open: HashSet<u64> = self.asks.iter().map(|a| a.id).collect();
         self.later.retain(|id| open.contains(id));
         self.answering.retain(|id| open.contains(id));

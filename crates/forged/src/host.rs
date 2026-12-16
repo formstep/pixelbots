@@ -54,9 +54,10 @@ pub struct FactoryHost {
     active: Mutex<HashMap<String, Arc<RunControl>>>,
     /// Runs at once for this factory (`budgets.max_concurrent_runs`).
     pub slots: Arc<Semaphore>,
-    /// Held while a channel is made: each one reads `channels.toml` and
-    /// writes it back, so two at once would lose one.
-    pub channels_file: tokio::sync::Mutex<()>,
+    /// Held while Forge changes a factory file (`rpc/factory_edit.rs`):
+    /// each change reads the file and writes it back, so two at once would
+    /// lose one.
+    pub factory_file: tokio::sync::Mutex<()>,
 }
 
 impl FactoryHost {
@@ -78,7 +79,7 @@ impl FactoryHost {
             deltas: broadcast::channel(4096).0,
             active: Mutex::new(HashMap::new()),
             slots: Arc::new(Semaphore::new(4)),
-            channels_file: tokio::sync::Mutex::new(()),
+            factory_file: tokio::sync::Mutex::new(()),
         });
         if let Ok(loaded) = host.reload(daemon).await {
             let limit = loaded.factory.forge.budgets.max_concurrent_runs as usize;

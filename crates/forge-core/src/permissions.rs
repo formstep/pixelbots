@@ -395,6 +395,45 @@ impl RuleSet {
         capped(self.board_modes(action))
     }
 
+    /// Why `grant` can't be kept as a team rule under these rules, if it
+    /// can't: a factory policy asks each time for it, so no rule can let it
+    /// through, or a rule says never, which wins (spec §8.3).
+    pub fn cant_keep(&self, grant: &Grant) -> Option<String> {
+        let (capped, never, what) = match grant {
+            Grant::Command { rule, .. } => {
+                let Ok(rule) = CommandRule::parse(rule, Mode::Always, RuleSource::Bot) else {
+                    return Some(format!("`{rule}` isn't a rule"));
+                };
+                let never = self
+                    .commands
+                    .iter()
+                    .any(|r| r.mode == Mode::Never && r.matches(&rule.words));
+                (
+                    self.capped_command(&rule.words),
+                    never,
+                    format!("`{}`", rule.text),
+                )
+            }
+            Grant::Files { op, .. } => (
+                self.capped_file(*op),
+                self.never_files(*op),
+                format!("files.{op}"),
+            ),
+            Grant::Board { action, .. } => (
+                self.capped_board(*action),
+                self.never_board(*action),
+                format!("board.{action}"),
+            ),
+        };
+        if never {
+            Some(format!("a rule says never for {what}"))
+        } else if capped {
+            Some(format!("a factory policy asks each time for {what}"))
+        } else {
+            None
+        }
+    }
+
     /// Whether a file access is never allowed, so its tool isn't offered.
     pub fn never_files(&self, op: FileOp) -> bool {
         self.decide_file(op).verdict == Verdict::Deny
@@ -432,6 +471,93 @@ mod tests {
     use super::*;
     use crate::command::parse;
     use crate::git::GitAction;
+
+    #[test]
+    fn a_team_rule_isnt_kept_under_a_policy_that_asks_or_a_never() {
+        let always = |rule: &str| Grant::Command {
+            rule: rule.into(),
+            mode: Mode::Always,
+        };
+        let mut rules = RuleSet::from_grants(
+            &[
+                Grant::Command {
+                    rule: "git push …".into(),
+                    mode: Mode::Ask,
+                },
+                Grant::Files {
+                    op: FileOp::Delete,
+                    mode: Mode::Ask,
+                },
+                Grant::Board {
+                    action: BoardAction::Comment,
+                    mode: Mode::Ask,
+                },
+            ],
+            RuleSource::FactoryPolicy,
+        )
+        .unwrap();
+        rules.extend(
+            RuleSet::from_grants(
+                &[
+                    Grant::Command {
+                        rule: "rm …".into(),
+                        mode: Mode::Never,
+                    },
+                    Grant::Files {
+                        op: FileOp::Write,
+                        mode: Mode::Never,
+                    },
+                ],
+                RuleSource::Bot,
+            )
+            .unwrap(),
+        );
+        for (grant, why) in [
+            (
+                always("git push origin main"),
+                "a factory policy asks each time for `git push origin main`",
+            ),
+            (always("rm -rf x"), "a rule says never for `rm -rf x`"),
+            (
+                Grant::Files {
+                    op: FileOp::Delete,
+                    mode: Mode::Always,
+                },
+                "a factory policy asks each time for files.delete",
+            ),
+            (
+                Grant::Files {
+                    op: FileOp::Write,
+                    mode: Mode::Always,
+                },
+                "a rule says never for files.write",
+            ),
+            (
+                Grant::Board {
+                    action: BoardAction::Comment,
+                    mode: Mode::Always,
+                },
+                "a factory policy asks each time for board.comment",
+            ),
+            (always("ls; rm x"), "`ls; rm x` isn't a rule"),
+        ] {
+            assert_eq!(rules.cant_keep(&grant).as_deref(), Some(why));
+        }
+        for fine in [
+            always("ls"),
+            always("git status"),
+            Grant::Files {
+                op: FileOp::Read,
+                mode: Mode::Always,
+            },
+            Grant::Board {
+                action: BoardAction::CreateCard,
+                mode: Mode::Always,
+            },
+        ] {
+            assert_eq!(rules.cant_keep(&fine), None, "{fine:?}");
+        }
+    }
 
     #[test]
     fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {

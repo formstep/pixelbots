@@ -678,10 +678,11 @@ async fn a_team_proposal_isnt_answered_as_an_ask() {
         .iter()
         .find(|a| a.ask.kind() == ApprovalKind::Proposal)
         .unwrap();
-    let refused = resolve(&client, proposal.id, GrantScope::Once, None)
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code, code::CONFLICT);
+    // It's accepted or rejected (`proposals`), never kept as a grant.
+    for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, proposal.id, keep, None).await.unwrap_err();
+        assert_eq!(refused.code, code::CONFLICT, "{keep:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

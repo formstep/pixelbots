@@ -7,6 +7,7 @@
 
 mod channels;
 mod duration;
+mod grants;
 mod guarded;
 mod load;
 mod schema;
@@ -16,6 +17,7 @@ pub use channels::{
     change_channel,
 };
 pub use duration::parse_duration;
+pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use schema::{

@@ -153,9 +153,9 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   request fenced as a bot's words (91a5184; protocol 8; `scenarios/requests.rs`, each refusal
   toggled); the TUI's Waiting, `↑` above the sidebar's first channel, lists permission,
   budget, run-start, mention and trust asks and interrupted runs by kind, oldest first, answers
-  them with their cards' keys, and holds its selection by item (e821be8). Left: proposals
-  can't be answered yet (the Proposals item below), so Waiting leaves them out and counts
-  alike everywhere; a bot's `@bot` in a card comment starts nothing yet (the usable-when
+  them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
+  the team are listed and answered there and in the chat too (the Proposals item). Left: a
+  bot's `@bot` in a card comment starts nothing yet (the usable-when
   item); gates (M5), questions (`bot.ask`, below), reconnects (M3) and escalations (M7) have
   no source yet. Mentions found in your `!` output are under "Needs you".
 - [ ] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot
@@ -181,7 +181,15 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   history; read-only, on this Mac, never sent to forged). Screenshots before and after at
   60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
 - [ ] Files screen collections; artifacts
-- [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
+- [ ] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
+  Built: rules proposed for the team ("always, shared with the team") are accepted or rejected
+  in Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
+  trusted as yours and uncommitted, only while that file is the version in force, nothing
+  says never and no factory policy asks each time for them, and none holds a secret; a link
+  is never followed, and accept, reject and a second accept never cross (`config::grants`,
+  `rpc/factory_edit.rs`, `scenarios/proposals.rs`, each refusal toggled). A proposal is
+  taken as it is, like the kept answer that made it. Left: skills reach no bot yet (spec
+  §5.2), so skill proposals, their diff and their edit come next.
 - [ ] Trust labels on content and tainted runs (§16.1)
 - [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
@@ -275,9 +283,6 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - Blob store for large outputs, with a tool to page through them; today the model sees the
   first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
 - Share one provider per name across runs so the rate-limit gate is shared (spec §12).
-- "Always for the team" only stores a pending proposal (kind `proposal`) and grants the run;
-  nothing is written to `bots/<bot>/bot.toml` until M2's proposals screen accepts it (spec §8.4,
-  §10.1).
 - A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
 - Git reads and writes inside the project without the file permissions: the files git opens
   itself (`commit -F`, `apply`, `init <dir>`, a repository's folder) are checked on disk, but

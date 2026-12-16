@@ -409,6 +409,36 @@ pub(crate) mod tests {
         }
     }
 
+    pub(crate) fn proposal_ask(id: u64) -> ApprovalInfo {
+        ApprovalInfo {
+            requested_by: "developer".into(),
+            ask: Ask::Proposal(forge_proto::ProposalAsk {
+                bot: "developer".into(),
+                file: "bots/developer/bot.toml".into(),
+                rules: vec!["cargo test".into()],
+                from_approval: 3,
+            }),
+            ..ask(id, "all", "", &[])
+        }
+    }
+
+    /// Right after "always, shared with the team", its proposal is the
+    /// channel's card: accepted or rejected, never kept as a grant.
+    #[test]
+    fn a_proposal_in_the_chat_is_accepted_or_rejected() {
+        let mut app = with_bots();
+        show(&mut app, vec![proposal_ask(4)]);
+        assert_eq!(hint_line(&app), "y accept it · n reject it · esc later");
+        for key in ['2', '3', '4', 'e'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![proposal_ask(4)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(4, answer)]);
+        }
+    }
+
     #[test]
     fn a_trust_ask_applies_or_keeps() {
         let mut app = with_bots();

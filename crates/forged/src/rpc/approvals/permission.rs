@@ -290,7 +290,7 @@ fn within_the_card(shown: &Keep, rules: &[String], secrets: &Redactor) -> Result
 }
 
 /// The grants an answer gives: always-rules for run, Mac and team answers.
-fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant> {
+pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant> {
     if !resolution.answer.keeps() {
         return Vec::new();
     }
