@@ -184,76 +184,113 @@ pub async fn start(
     host: &Arc<FactoryHost>,
     req: Start<'_>,
 ) -> Result<Run, StoreError> {
-    let loaded = host.loaded().map_err(StoreError::Conflict)?;
-    let (budget, budget_tokens) = budgets_for(&loaded.factory, req.bot);
-    let id = daemon.ids.new_uuid().to_string();
-    let (bot, channel) = (req.bot.to_string(), req.channel.to_string());
-    let trigger = req.trigger_message.map(ToString::to_string);
-    let authorization = req.authorization;
-    let snapshot = loaded.snapshot.clone();
-    // Interactive runs work in your checkout of the default project (spec
-    // §7.1); one that works a card, in the card's project.
-    let default = host.local.default_project();
-    let linked = host.local.projects();
-    let named = req.cards.to_vec();
-    let approved = req.approved;
-    let notice_id = daemon.ids.new_uuid().to_string();
+    let planned = Planned::new(daemon, host, req)?;
     let run = host
-        .write(daemon.now_ms(), move |tx| {
-            if let Some(id) = approved {
-                approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
-            }
-            // Decided with the run, so two messages naming the card at once
-            // give it one run.
-            let work = card_to_work(tx.conn(), &named, &bot, &linked)?;
-            let (project, card) = match &work {
-                Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
-                Some(CardWork::Cannot(..)) | None => (default.clone(), None),
-            };
-            let workspace = if project.is_some() {
-                WorkspaceKind::Checkout
-            } else {
-                WorkspaceKind::None
-            };
-            let run = runs::insert(
-                tx,
-                NewRun {
-                    id: &id,
-                    bot: &bot,
-                    channel: &channel,
-                    authorization,
-                    mode: RunMode::Interactive,
-                    workspace,
-                    parent: None,
-                    trigger_message: trigger.as_deref(),
-                    config_snapshot: &snapshot,
-                    budget_tokens,
-                    budget: budget.as_ref(),
-                    project: project.as_ref().map(|p| p.id.as_str()),
-                    workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
-                    card,
-                },
-            )?;
-            match work {
-                Some(CardWork::Works(card, _)) => {
-                    let slug = forge_core::Slug::new(bot.as_str())
-                        .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
-                    cards::started(tx, &card, run.number, &slug)?;
-                }
-                Some(CardWork::Cannot(number, why)) => {
-                    let text = format!(
-                        "{bot} answers as run #{} without working on #{number} as its card: {why}.",
-                        run.number
-                    );
-                    post_notice(tx, &notice_id, &channel, &text, Some(&run.id))?;
-                }
-                None => {}
-            }
-            Ok(run)
-        })
+        .write(daemon.now_ms(), move |tx| planned.start_in(tx))
         .await?;
     spawn(Arc::clone(daemon), Arc::clone(host), run.clone());
     Ok(run)
+}
+
+/// A run to start, with all it needs from outside the store decided first,
+/// so it's made in the transaction that makes what starts it (a message, a
+/// comment, an answer): all of it happens, or none. Drive the run with
+/// [`spawn`] once that transaction commits.
+pub struct Planned {
+    id: String,
+    bot: String,
+    channel: String,
+    trigger: Option<String>,
+    authorization: Authorization,
+    snapshot: String,
+    budget: Option<RunBudget>,
+    budget_tokens: i64,
+    /// Interactive runs work in your checkout of the default project (spec
+    /// §7.1); one that works a card, in the card's project.
+    default: Option<Project>,
+    linked: Vec<Project>,
+    named: Vec<i64>,
+    approved: Option<i64>,
+    notice_id: String,
+}
+
+impl Planned {
+    /// Takes the factory's config: a factory that can't be loaded starts
+    /// nothing.
+    pub fn new(daemon: &Daemon, host: &FactoryHost, req: Start<'_>) -> Result<Self, StoreError> {
+        let loaded = host.loaded().map_err(StoreError::Conflict)?;
+        let (budget, budget_tokens) = budgets_for(&loaded.factory, req.bot);
+        Ok(Self {
+            id: daemon.ids.new_uuid().to_string(),
+            bot: req.bot.to_string(),
+            channel: req.channel.to_string(),
+            trigger: req.trigger_message.map(ToString::to_string),
+            authorization: req.authorization,
+            snapshot: loaded.snapshot.clone(),
+            budget,
+            budget_tokens,
+            default: host.local.default_project(),
+            linked: host.local.projects(),
+            named: req.cards.to_vec(),
+            approved: req.approved,
+            notice_id: daemon.ids.new_uuid().to_string(),
+        })
+    }
+
+    /// Make the run in `tx`.
+    pub fn start_in(&self, tx: &mut Tx<'_>) -> Result<Run, StoreError> {
+        let (bot, channel) = (&self.bot, &self.channel);
+        if let Some(id) = self.approved {
+            approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
+        }
+        // Decided with the run, so two messages naming the card at once
+        // give it one run.
+        let work = card_to_work(tx.conn(), &self.named, bot, &self.linked)?;
+        let (project, card) = match &work {
+            Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
+            Some(CardWork::Cannot(..)) | None => (self.default.clone(), None),
+        };
+        let workspace = if project.is_some() {
+            WorkspaceKind::Checkout
+        } else {
+            WorkspaceKind::None
+        };
+        let run = runs::insert(
+            tx,
+            NewRun {
+                id: &self.id,
+                bot,
+                channel,
+                authorization: self.authorization,
+                mode: RunMode::Interactive,
+                workspace,
+                parent: None,
+                trigger_message: self.trigger.as_deref(),
+                config_snapshot: &self.snapshot,
+                budget_tokens: self.budget_tokens,
+                budget: self.budget.as_ref(),
+                project: project.as_ref().map(|p| p.id.as_str()),
+                workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
+                card,
+            },
+        )?;
+        match work {
+            Some(CardWork::Works(card, _)) => {
+                let slug = forge_core::Slug::new(bot.as_str())
+                    .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
+                cards::started(tx, &card, run.number, &slug)?;
+            }
+            Some(CardWork::Cannot(number, why)) => {
+                let text = format!(
+                    "{bot} answers as run #{} without working on #{number} as its card: {why}.",
+                    run.number
+                );
+                post_notice(tx, &self.notice_id, channel, &text, Some(&run.id))?;
+            }
+            None => {}
+        }
+        Ok(run)
+    }
 }
 
 /// What a run does about the cards your message names (spec §6.2).

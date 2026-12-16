@@ -9,7 +9,7 @@
 //! (`requests::ask`).
 
 use super::board::{comment_info, missing, unfit};
-use super::chat::{ask_in_chat, planned};
+use super::chat::{Said, drive, planned};
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
@@ -27,19 +27,27 @@ pub async fn comment(daemon: &Arc<Daemon>, p: CardCommentParams) -> Result<Comme
     let body = board::comment(&p.text).map_err(unfit)?;
     let (asked, _) = asked(daemon, &host, &body)?;
     let n = stored(p.number);
-    let comment = host
+    let said = on_card(n, &body);
+    let asks = asked
+        .bots
+        .iter()
+        .map(|bot| Said::in_chat_of(daemon, &host, &said, bot))
+        .collect::<Result<Vec<_>, _>>()?;
+    // The comment, its messages in the bots' chats and their runs are made
+    // together: a card that's gone, or a run that can't start, keeps none.
+    let (comment, made) = host
         .write(daemon.now_ms(), move |tx| {
-            cards::comment(tx, n, &Who::You, &body, Trust::You)
+            let comment = cards::comment(tx, n, &Who::You, &body, Trust::You)?;
+            let mut made = Vec::with_capacity(asks.len());
+            for ask in &asks {
+                made.extend(ask.write(tx)?.1);
+            }
+            Ok((comment, made))
         })
         .await?;
-    let said = on_card(n, &comment.body);
-    let mut runs = Vec::with_capacity(asked.bots.len());
-    for bot in &asked.bots {
-        runs.push(ask_in_chat(daemon, &host, &said, bot).await?);
-    }
     Ok(CommentResult {
         comment: comment_info(&comment),
-        runs,
+        runs: drive(daemon, &host, made),
         unknown_mentions: asked.unknown,
     })
 }

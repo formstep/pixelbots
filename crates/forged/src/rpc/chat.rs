@@ -11,7 +11,7 @@ use super::{Failure, admitting, host, message_info, run_summary};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
-use crate::runs::{self, Start};
+use crate::runs::{self, Planned, Start};
 use forge_core::authz::Authorization;
 use forge_core::chat::{Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions};
 use forge_core::config::Factory;
@@ -21,6 +21,8 @@ use forge_proto::{
     PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams, code,
 };
 use forge_store::messages::{self, NewMessage};
+use forge_store::runs::Run;
+use forge_store::{StoreError, Tx};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -88,6 +90,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
 }
 
 /// A message of yours to store.
+#[derive(Clone, Copy)]
 struct Posted<'a> {
     channel: &'a str,
     text: &'a str,
@@ -128,75 +131,127 @@ impl Origin {
 }
 
 /// Store a message of yours and start a run for each of `targets`, with
-/// your authorization (spec §7.5).
+/// your authorization (spec §7.5), in one transaction.
 async fn publish(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     new: Posted<'_>,
     targets: &[String],
 ) -> Result<(messages::Message, Vec<forge_proto::RunSummary>), Failure> {
-    let id = daemon.ids.new_uuid().to_string();
-    let (channel, text) = (new.channel.to_string(), new.text.to_string());
-    let (author_kind, trust) = (new.from.author_kind(), new.from.trust());
-    let visibility = new.from.visibility();
-    let message = host
-        .write(daemon.now_ms(), move |tx| {
-            messages::insert(
-                tx,
-                NewMessage {
-                    id: &id,
-                    channel: &channel,
-                    author: "you",
-                    author_kind,
-                    trust,
-                    text: &text,
-                    run_id: None,
-                    reply: None,
-                    visibility,
-                    approval: None,
-                },
-            )
-        })
+    let said = Said::new(daemon, host, new, targets)?;
+    let (message, made) = host
+        .write(daemon.now_ms(), move |tx| said.write(tx))
         .await?;
-    // Only what you typed names cards; shell output may say `#62` too.
-    let cards = match new.from {
-        Origin::You => card_refs(new.text),
-        Origin::Shell(_) => Vec::new(),
-    };
-    let mut started = Vec::with_capacity(targets.len());
-    for bot in targets {
-        let start = Start {
-            bot,
-            channel: new.channel,
-            trigger_message: Some(&message.id),
-            authorization: Authorization::YouConfirmed,
-            cards: &cards,
-            approved: None,
-        };
-        started.push(run_summary(&runs::start(daemon, host, start).await?));
-    }
-    Ok((message, started))
+    Ok((message, drive(daemon, host, made)))
 }
 
-/// Your comment asks `bot` (spec §6.2): `said`, the comment naming its
-/// card, goes to the bot's chat as your message and starts the bot there as
-/// your message would, as the card's own run if it's the card's bot.
-pub(super) async fn ask_in_chat(
+/// A message of yours with the runs it starts, ready to be made in one
+/// transaction: the message and its runs are kept, or none of them.
+pub(super) struct Said {
+    id: String,
+    channel: String,
+    text: String,
+    from: Origin,
+    runs: Vec<Planned>,
+}
+
+impl Said {
+    fn new(
+        daemon: &Daemon,
+        host: &FactoryHost,
+        new: Posted<'_>,
+        targets: &[String],
+    ) -> Result<Self, Failure> {
+        let id = daemon.ids.new_uuid().to_string();
+        // Only what you typed names cards; shell output may say `#62` too.
+        let cards = match new.from {
+            Origin::You => card_refs(new.text),
+            Origin::Shell(_) => Vec::new(),
+        };
+        let runs = targets
+            .iter()
+            .map(|bot| {
+                let start = Start {
+                    bot,
+                    channel: new.channel,
+                    trigger_message: Some(&id),
+                    authorization: Authorization::YouConfirmed,
+                    cards: &cards,
+                    approved: None,
+                };
+                Planned::new(daemon, host, start)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            id,
+            channel: new.channel.to_string(),
+            text: new.text.to_string(),
+            from: new.from,
+            runs,
+        })
+    }
+
+    /// Your comment asking `bot` (spec §6.2): `said`, the comment naming its
+    /// card, goes to the bot's chat as your message and starts the bot there
+    /// as your message would, as the card's own run if it's the card's bot.
+    pub(super) fn in_chat_of(
+        daemon: &Daemon,
+        host: &FactoryHost,
+        said: &str,
+        bot: &str,
+    ) -> Result<Self, Failure> {
+        let channel = bot_chat(bot);
+        let new = Posted {
+            channel: &channel,
+            text: said,
+            from: Origin::You,
+        };
+        Self::new(daemon, host, new, &[bot.to_string()])
+    }
+
+    /// Make the message and its runs in `tx`; [`drive`] the runs once it
+    /// commits.
+    pub(super) fn write(
+        &self,
+        tx: &mut Tx<'_>,
+    ) -> Result<(messages::Message, Vec<Run>), StoreError> {
+        let message = messages::insert(
+            tx,
+            NewMessage {
+                id: &self.id,
+                channel: &self.channel,
+                author: "you",
+                author_kind: self.from.author_kind(),
+                trust: self.from.trust(),
+                text: &self.text,
+                run_id: None,
+                reply: None,
+                visibility: self.from.visibility(),
+                approval: None,
+            },
+        )?;
+        let runs = self
+            .runs
+            .iter()
+            .map(|p| p.start_in(tx))
+            .collect::<Result<_, _>>()?;
+        Ok((message, runs))
+    }
+}
+
+/// Drive the runs a committed transaction made, and say how each started.
+pub(super) fn drive(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
-    said: &str,
-    bot: &str,
-) -> Result<forge_proto::RunSummary, Failure> {
-    let channel = bot_chat(bot);
-    let new = Posted {
-        channel: &channel,
-        text: said,
-        from: Origin::You,
-    };
-    let (_, mut started) = publish(daemon, host, new, &[bot.to_string()]).await?;
-    started
-        .pop()
-        .ok_or_else(|| Failure::new(code::INTERNAL, format!("{bot} didn't start")))
+    made: Vec<Run>,
+) -> Vec<forge_proto::RunSummary> {
+    made.into_iter()
+        .map(|run| {
+            let summary = run_summary(&run);
+            runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
+            summary
+        })
+        .collect()
 }
 
 /// The most of a shell command's output kept: its start and its end.
