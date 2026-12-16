@@ -227,9 +227,7 @@ async fn check_answer(
     // What an `always` answer keeps, checked against the rules in force
     // now: a factory policy that asks each time, a command no rule can
     // say, or nothing left to ask leaves only once or deny.
-    let loaded = host
-        .loaded()
-        .map_err(|e| Failure::new(code::CONFLICT, format!("the factory can't be used: {e}")))?;
+    let loaded = crate::rpc::loaded(host)?;
     let in_force = permits::for_run(host, &loaded.factory, run).await?;
     let keep = match &answering {
         Answering::File(op) => asks::keepable(Asking::File(*op), &in_force, secrets),

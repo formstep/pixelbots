@@ -78,9 +78,7 @@ fn current(host: &FactoryHost, run: &runs::Run) -> Result<RunBudget, Failure> {
     if let Some(stored) = run.budget {
         return Ok(stored);
     }
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(host)?;
     let bot =
         loaded.factory.bots.get(run.bot.as_str()).ok_or_else(|| {
             Failure::new(code::CONFLICT, format!("the bot `{}` is gone", run.bot))

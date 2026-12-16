@@ -6,7 +6,7 @@
 //! counts against the asking run's budget too.
 
 use super::{Outcome, Tool, Write};
-use forge_core::memory;
+use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
 use forge_store::runs::Run;
@@ -98,16 +98,8 @@ pub fn checked(
                 .into(),
         );
     }
-    let text = memory::checked(&args.question, &[])
-        .map_err(|why| format!("Nothing was asked: {}.", why.replace("memory", "question")))?
-        .0;
-    if secrets.redact(&text) != text {
-        return Err(
-            "Nothing was asked: the question holds what looks like a secret, and secrets never \
-             go to another bot."
-                .into(),
-        );
-    }
+    let text = memory::text(Kept::Question, &args.question, secrets)
+        .map_err(|why| format!("Nothing was asked: {why}."))?;
     Ok(Question {
         bot: to.to_string(),
         text,

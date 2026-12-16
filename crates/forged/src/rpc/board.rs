@@ -13,12 +13,13 @@ use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
+use crate::rpc::{stored, wire};
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
-    ColumnCounts, CommentInfo, EventRecord, FactoryParams, Set, code,
+    ColumnCounts, CommentInfo, FactoryParams, Set, code,
 };
 use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
@@ -77,7 +78,7 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BoardSummary>
         boards
             .entry(n.project)
             .or_default()
-            .add(card_column(n.column), positive(n.cards));
+            .add(card_column(n.column), wire(n.cards));
     }
     Ok(boards
         .into_iter()
@@ -129,7 +130,7 @@ fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
 
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let n = number(p.number);
+    let n = stored(p.number);
     let (card, comments, activity) = host
         .store
         .read(move |c| {
@@ -146,14 +147,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
-            .map(|e| EventRecord {
-                seq: e.seq,
-                factory: host.id.clone(),
-                ts_ms: e.ts_ms,
-                kind: e.kind,
-                subject: e.subject,
-                data: e.data,
-            })
+            .map(|e| crate::rpc::event_record(&host, e))
             .collect(),
     })
 }
@@ -180,7 +174,7 @@ fn activity(c: &Connection, n: i64) -> Result<Vec<events::Event>, StoreError> {
 pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let factory = factory(&host)?;
+    let factory = crate::rpc::loaded(&host)?;
     let project = project(&host, p.project.as_deref())?;
     let title = title(&p.title)?;
     text("the description", &p.description)?;
@@ -210,7 +204,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
 pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let factory = factory(&host)?;
+    let factory = crate::rpc::loaded(&host)?;
     if let Some(description) = &p.description {
         text("the description", description)?;
     }
@@ -226,7 +220,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
         due: p.due.map(|set| set_to(set, |d| due(&d))).transpose()?,
         blocked_by: p.blocked_by.as_deref().map(blockers).transpose()?,
     };
-    let (n, version) = (number(p.number), number(p.version));
+    let (n, version) = (stored(p.number), stored(p.version));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
         Ok((before, cards::edit(tx, n, version, &change, &Who::You)?))
@@ -237,7 +231,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
 pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let (n, version, to) = (number(p.number), number(p.version), column(p.column));
+    let (n, version, to) = (stored(p.number), stored(p.version), column(p.column));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
         Ok((before, cards::move_to(tx, n, version, to, &Who::You)?))
@@ -248,7 +242,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
 /// A card as it is now, with its newest run and what it waits for.
 async fn shown(host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
     let found = host.store.read(move |c| info(c, n)).await?;
-    found.ok_or_else(|| missing(positive(n)))
+    found.ok_or_else(|| missing(wire(n)))
 }
 
 fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
@@ -269,10 +263,7 @@ fn infos(c: &Connection, found: &[Card]) -> Result<Vec<CardInfo>, StoreError> {
 }
 
 fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
-    Ok(cards::waiting_for(c, card)?
-        .into_iter()
-        .map(positive)
-        .collect())
+    Ok(cards::waiting_for(c, card)?.into_iter().map(wire).collect())
 }
 
 /// Make a change to a card (`change` returns it as it was, `None` if it's
@@ -316,11 +307,6 @@ fn no_project(named: &str) -> Failure {
         code::NOT_FOUND,
         format!("there's no project `{named}`; link it with `forge project link`"),
     )
-}
-
-fn factory(host: &FactoryHost) -> Result<std::sync::Arc<crate::host::Loaded>, Failure> {
-    host.loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
 }
 
 fn invalid(why: impl Into<String>) -> Failure {
@@ -378,7 +364,7 @@ fn blockers(numbers: &[u64]) -> Result<Vec<i64>, Failure> {
     }
     let mut kept: Vec<i64> = Vec::with_capacity(numbers.len());
     for &n in numbers {
-        let n = number(n);
+        let n = stored(n);
         if !kept.contains(&n) {
             kept.push(n);
         }
@@ -394,14 +380,6 @@ fn set_to<T, U>(
         Set::Clear => cards::Set::Clear,
         Set::To(value) => cards::Set::To(f(value)?),
     })
-}
-
-pub(super) fn number(n: u64) -> i64 {
-    i64::try_from(n).unwrap_or(i64::MAX)
-}
-
-fn positive(n: i64) -> u64 {
-    u64::try_from(n).unwrap_or_default()
 }
 
 fn column(c: CardColumn) -> Column {
@@ -452,7 +430,7 @@ fn actor(who: &Who) -> Actor {
 
 fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
     CardInfo {
-        number: positive(c.number),
+        number: wire(c.number),
         project: c.project.clone(),
         column: card_column(c.column),
         title: c.title.clone(),
@@ -461,13 +439,13 @@ fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
         labels: c.labels.clone(),
         assignee: c.assignee.as_ref().map(actor),
         due: c.due.map(|d| d.to_string()),
-        blocked_by: c.blocked_by.iter().copied().map(positive).collect(),
-        version: positive(c.version),
+        blocked_by: c.blocked_by.iter().copied().map(wire).collect(),
+        version: wire(c.version),
         created_by: actor(&c.created_by),
         created_at_ms: c.created_at,
         updated_at_ms: c.updated_at,
         run: run.map(|r| CardRun {
-            number: positive(r.number),
+            number: wire(r.number),
             bot: r.bot.clone(),
             status: run_status(r.status),
             wait_reason: r.wait_reason.map(super::wait_reason),
@@ -478,7 +456,7 @@ fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
 
 pub(super) fn comment_info(c: &Comment) -> CommentInfo {
     CommentInfo {
-        id: positive(c.id),
+        id: wire(c.id),
         author: actor(&c.author),
         text: c.body.clone(),
         trust: super::trust_label(c.trust),

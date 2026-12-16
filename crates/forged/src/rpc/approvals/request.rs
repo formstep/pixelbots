@@ -10,6 +10,7 @@ use super::super::chat::check_channel;
 use super::{find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::rpc::wire;
 use crate::runs::{self, Start};
 use forge_core::approval::{Resolution, RunStartAsk, YesNo};
 use forge_core::authz::Authorization;
@@ -49,9 +50,7 @@ pub(super) async fn answer(
         let secrets = redactor_for(daemon, None).await;
         return Ok(info(&answered, None, &secrets));
     }
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(host)?;
     if !loaded.factory.bots.contains_key(ask.bot.as_str()) {
         return Err(Failure::new(
             code::CONFLICT,
@@ -71,7 +70,7 @@ pub(super) async fn answer(
         approved: Some(id),
     };
     runs::start(daemon, host, start).await?;
-    let (answered, _) = find(host, u64::try_from(id).unwrap_or_default()).await?;
+    let (answered, _) = find(host, wire(id)).await?;
     let secrets = redactor_for(daemon, None).await;
     Ok(info(&answered, None, &secrets))
 }

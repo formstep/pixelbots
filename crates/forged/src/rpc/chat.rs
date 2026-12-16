@@ -28,7 +28,8 @@ use std::sync::Arc;
 const MAX_MESSAGE: usize = 100_000;
 
 pub fn channels(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ChannelInfo>, Failure> {
-    let loaded = loaded(daemon, p.factory.as_deref())?;
+    let host = host(daemon, p.factory.as_deref())?;
+    let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     let shared = f.channels.iter().map(|c| ChannelInfo {
         name: c.name.to_string(),
@@ -58,9 +59,7 @@ pub async fn history(daemon: &Daemon, p: HistoryParams) -> Result<Vec<MessageInf
 pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(&host)?;
     let text = p.text.trim().to_string();
     if text.is_empty() {
         return Err(Failure::new(code::INVALID_PARAMS, "the message is empty"));
@@ -213,9 +212,7 @@ pub async fn shell_record(
 ) -> Result<PostResult, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(&host)?;
     let command = p.command.trim();
     if command.is_empty() {
         return Err(Failure::new(code::INVALID_PARAMS, "the command is empty"));
@@ -287,7 +284,7 @@ fn keep_ends(text: &str) -> String {
 /// and which card each would work.
 pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = loaded(daemon, p.factory.as_deref())?;
+    let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
@@ -392,12 +389,6 @@ fn bot_status(run: Option<RunStatus>) -> BotStatus {
             | RunStatus::Suspended,
         ) => BotStatus::Idle,
     }
-}
-
-fn loaded(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<crate::host::Loaded>, Failure> {
-    host(daemon, factory)?
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
 }
 
 pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {

@@ -8,6 +8,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::git::{self, Snapshot};
 use crate::platform::login_env;
+use crate::rpc::stored;
 use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
@@ -45,7 +46,7 @@ pub async fn snapshots(
 pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResult, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let id = i64::try_from(p.id).unwrap_or(i64::MAX);
+    let id = stored(p.id);
     let (snap, working) = host
         .store
         .read(move |c| {

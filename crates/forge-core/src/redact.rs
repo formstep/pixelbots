@@ -162,6 +162,12 @@ impl Redactor {
         Self { literals }
     }
 
+    /// Whether `text` holds a known value or a key-shaped token: what
+    /// [`Self::redact`] would remove.
+    pub fn holds_secret(&self, text: &str) -> bool {
+        matches!(self.redact(text), Cow::Owned(_))
+    }
+
     /// The text with every known value and key-shaped token replaced by
     /// [`MARK`]. Borrows when nothing was found.
     pub fn redact<'t>(&self, text: &'t str) -> Cow<'t, str> {

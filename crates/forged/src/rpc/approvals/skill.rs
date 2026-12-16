@@ -14,6 +14,7 @@ use super::{find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside;
+use crate::rpc::wire;
 use crate::tools::skills::{check_text, sha256};
 use forge_core::Slug;
 use forge_core::approval::{ApprovalStatus, Ask, GrantScope, Resolution, SkillChangeAsk, YesNo};
@@ -59,7 +60,7 @@ pub(super) async fn answer(
             ));
         }
     };
-    let (_, run) = find(host, u64::try_from(id).unwrap_or_default()).await?;
+    let (_, run) = find(host, wire(id)).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let resolution = Resolution::yes_no(answer);
     if answer == YesNo::No {
@@ -84,7 +85,7 @@ pub(super) async fn answer(
     factory_edit::rewrite_skill(daemon, host, &skill, &proposal.base_sha256, text, answering)
         .await?;
     // No run waits on it: the answer names none, so nothing follows one.
-    let (answered, _) = find(host, u64::try_from(id).unwrap_or_default()).await?;
+    let (answered, _) = find(host, wire(id)).await?;
     Ok(info(&answered, None, &secrets))
 }
 
@@ -149,7 +150,7 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, secre
     if shown.status != forge_proto::ApprovalStatus::Pending {
         return;
     }
-    let id = i64::try_from(shown.id).unwrap_or(i64::MAX);
+    let id = crate::rpc::stored(shown.id);
     let Ok(proposal) = stored(host, id).await else {
         return;
     };

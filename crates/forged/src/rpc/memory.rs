@@ -10,7 +10,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
-use forge_core::memory::{self, MAX_PER_BOT};
+use forge_core::memory::{self, Kept, MAX_PER_BOT};
 use forge_core::redact::Redactor;
 use forge_proto::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
@@ -70,9 +70,7 @@ pub async fn search(daemon: &Daemon, p: MemorySearchParams) -> Result<MemoryList
 pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<MemoryInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(&host)?;
     if !loaded.factory.bots.contains_key(p.bot.as_str()) {
         return Err(Failure::new(
             code::NOT_FOUND,
@@ -148,15 +146,8 @@ fn yours(
     tags: &[String],
     secrets: &Redactor,
 ) -> Result<(String, Vec<String>), Failure> {
-    let (body, tags) = memory::checked(text, tags)
-        .map_err(|why| invalid(format!("the memory can't be kept: {why}")))?;
-    if secrets.redact(&body) != body || tags.iter().any(|t| secrets.redact(t) != *t) {
-        return Err(invalid(
-            "the memory can't be kept: it holds what looks like a secret, and secrets never go \
-             in memory",
-        ));
-    }
-    Ok((body, tags))
+    memory::checked(Kept::Memory, text, tags, secrets)
+        .map_err(|why| invalid(format!("the memory can't be kept: {why}")))
 }
 
 async fn listed(daemon: &Daemon, host: &FactoryHost, found: &[Memory], count: usize) -> MemoryList {

@@ -157,7 +157,7 @@ pub fn propose(
             "Nothing was proposed: say why in plain words, on one line, with nothing hidden.",
         );
     }
-    if secrets.redact(reason) != reason {
+    if secrets.holds_secret(reason) {
         return Outcome::refused(
             "Nothing was proposed: the reason holds what looks like a secret; say it without.",
         );
@@ -204,7 +204,7 @@ pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> R
         ));
     }
     read_skill(skill, text).map_err(|e| format!("the SKILL.md {e}"))?;
-    if secrets.redact(text) != text {
+    if secrets.holds_secret(text) {
         return Err(
             "the text holds what looks like a secret; skills are shared through Git".into(),
         );

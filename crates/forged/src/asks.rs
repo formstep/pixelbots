@@ -79,7 +79,7 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             ));
         }
         match suggest_rule(&seg.argv) {
-            Some(rule) if secrets.redact(&rule) != rule => {
+            Some(rule) if secrets.holds_secret(&rule) => {
                 return Keep::OnlyOnce(format!(
                     "`{shown}` holds what looks like a secret; it can't be kept as a rule"
                 ));

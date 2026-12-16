@@ -5,6 +5,7 @@
 //! factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
 //! are offered for pruning.
 
+use crate::redact::Redactor;
 use crate::text::{Lines, unseen};
 
 /// The most memories a bot keeps.
@@ -16,28 +17,64 @@ pub const MAX_TAGS: usize = 8;
 /// The longest a tag is, in characters.
 pub const MAX_TAG: usize = 32;
 
-/// A memory's text and tags as they're stored, or why they can't be.
+/// What a bot keeps for bots to read later, checked the same way: a
+/// memory (spec §5.3), a note to another bot, or a question to one (§5.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    Memory,
+    Note,
+    Question,
+}
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Memory => "memory",
+            Self::Note => "note",
+            Self::Question => "question",
+        })
+    }
+}
+
+/// Why a text can't be kept.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Unkept {
+    #[error("the {0} is empty")]
+    Empty(Kept),
+    #[error("a {0} is at most {MAX_BODY} characters; keep the gist")]
+    TooLong(Kept),
+    #[error("the {0} holds a character you wouldn't see (U+{code:04X})", code = u32::from(*.1))]
+    Unseen(Kept, char),
+    #[error("`{0}` isn't a tag: lowercase letters, digits and dashes, at most {MAX_TAG} of them")]
+    Tag(String),
+    #[error("a memory has at most {MAX_TAGS} tags")]
+    Tags,
+    #[error("the {0} holds what looks like a secret, and secrets never go {where_}", where_ = if *.0 == Kept::Memory { "in memory" } else { "to another bot" })]
+    Secret(Kept),
+}
+
+/// A text and tags as they're kept, or why they can't be.
 ///
 /// Refused: an empty or too long text, a character you wouldn't see (a
 /// control character but a tab or a line end, or one that hides or
-/// reorders text), too many tags, or a tag that isn't a word of lowercase
-/// letters, digits and dashes. The text is trimmed; tags are lowercased,
-/// each kept once.
-pub fn checked(body: &str, tags: &[String]) -> Result<(String, Vec<String>), String> {
+/// reorders text), what looks like a secret to `secrets`, too many tags,
+/// or a tag that isn't a word of lowercase letters, digits and dashes.
+/// The text is trimmed; tags are lowercased, each kept once.
+pub fn checked(
+    what: Kept,
+    body: &str,
+    tags: &[String],
+    secrets: &Redactor,
+) -> Result<(String, Vec<String>), Unkept> {
     let body = body.trim();
     if body.is_empty() {
-        return Err("the memory is empty".into());
+        return Err(Unkept::Empty(what));
     }
     if body.chars().count() > MAX_BODY {
-        return Err(format!(
-            "a memory is at most {MAX_BODY} characters; keep the gist"
-        ));
+        return Err(Unkept::TooLong(what));
     }
     if let Some(c) = unseen(body, Lines::Many) {
-        return Err(format!(
-            "the memory holds a character you wouldn't see (U+{:04X})",
-            u32::from(c)
-        ));
+        return Err(Unkept::Unseen(what, c));
     }
     let mut kept: Vec<String> = Vec::new();
     for tag in tags {
@@ -48,24 +85,33 @@ pub fn checked(body: &str, tags: &[String]) -> Result<(String, Vec<String>), Str
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !word {
-            return Err(format!(
-                "`{tag}` isn't a tag: lowercase letters, digits and dashes, at most \
-                 {MAX_TAG} of them"
-            ));
+            return Err(Unkept::Tag(tag));
         }
         if !kept.contains(&tag) {
             kept.push(tag);
         }
     }
     if kept.len() > MAX_TAGS {
-        return Err(format!("a memory has at most {MAX_TAGS} tags"));
+        return Err(Unkept::Tags);
+    }
+    if secrets.holds_secret(body) || kept.iter().any(|t| secrets.holds_secret(t)) {
+        return Err(Unkept::Secret(what));
     }
     Ok((body.to_string(), kept))
+}
+
+/// A note's or a question's text as it's kept ([`checked`], no tags).
+pub fn text(what: Kept, body: &str, secrets: &Redactor) -> Result<String, Unkept> {
+    checked(what, body, &[], secrets).map(|(body, _)| body)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn none() -> Redactor {
+        Redactor::new(Vec::new())
+    }
 
     fn tags(t: &[&str]) -> Vec<String> {
         t.iter().map(|s| (*s).to_string()).collect()
@@ -74,11 +120,16 @@ mod tests {
     #[test]
     fn a_memory_is_trimmed_and_its_tags_kept_once_in_lowercase() {
         assert_eq!(
-            checked("  Seed the db first.\n", &tags(&["DB", "tests", "db"])),
+            checked(
+                Kept::Memory,
+                "  Seed the db first.\n",
+                &tags(&["DB", "tests", "db"]),
+                &none()
+            ),
             Ok(("Seed the db first.".to_string(), tags(&["db", "tests"])))
         );
         assert_eq!(
-            checked("Line one.\n\tLine two.", &[]),
+            checked(Kept::Memory, "Line one.\n\tLine two.", &[], &none()),
             Ok(("Line one.\n\tLine two.".to_string(), Vec::new()))
         );
     }
@@ -106,9 +157,43 @@ mod tests {
                 "at most 8 tags",
             ),
         ] {
-            let refused = checked(body, &t).unwrap_err();
+            let refused = checked(Kept::Memory, body, &t, &none())
+                .unwrap_err()
+                .to_string();
             assert!(refused.contains(why), "{why}: {refused}");
         }
-        checked(&"x".repeat(MAX_BODY), &[]).expect("as long as it may be");
+        checked(Kept::Memory, &"x".repeat(MAX_BODY), &[], &none()).expect("as long as it may be");
+    }
+
+    #[test]
+    fn a_secret_is_never_kept_in_a_memory_a_note_or_a_question() {
+        let secrets = Redactor::new(["tok-4f9a2c7e1b".to_string()]);
+        let told = |what, body: &str, t: &[String]| {
+            checked(what, body, t, &secrets).unwrap_err().to_string()
+        };
+        assert_eq!(
+            told(Kept::Memory, "The token is tok-4f9a2c7e1b.", &[]),
+            "the memory holds what looks like a secret, and secrets never go in memory"
+        );
+        assert_eq!(
+            told(Kept::Memory, "ok", &tags(&["tok-4f9a2c7e1b"])),
+            "the memory holds what looks like a secret, and secrets never go in memory",
+            "in a tag too"
+        );
+        assert_eq!(
+            text(
+                Kept::Note,
+                "use ghp_0123456789abcdefghijABCDEFGHIJ012345",
+                &none()
+            )
+            .unwrap_err()
+            .to_string(),
+            "the note holds what looks like a secret, and secrets never go to another bot",
+            "a key's shape, whatever the values known"
+        );
+        assert_eq!(
+            text(Kept::Question, " \n", &secrets).unwrap_err(),
+            Unkept::Empty(Kept::Question)
+        );
     }
 }

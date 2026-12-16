@@ -21,7 +21,7 @@ mod secrets;
 pub mod tools;
 
 use crate::daemon::Daemon;
-use crate::host::FactoryHost;
+use crate::host::{FactoryHost, Loaded};
 use forge_proto::{RpcError, code, method};
 use forge_store::StoreError;
 use serde::Serialize;
@@ -147,6 +147,36 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
     }
 }
 
+/// A number or id from the wire as the store keeps it: one too large for
+/// the store is no row there.
+fn stored(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// A number or id from the store as the wire carries it; the store's are
+/// never negative.
+fn wire(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or_default()
+}
+
+/// The factory's config, or why it can't be used now.
+fn loaded(host: &FactoryHost) -> Result<Arc<Loaded>, Failure> {
+    host.loaded()
+        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
+}
+
+/// An event of `host`'s log as the wire carries it.
+fn event_record(host: &FactoryHost, e: forge_store::events::Event) -> forge_proto::EventRecord {
+    forge_proto::EventRecord {
+        seq: e.seq,
+        factory: host.id.clone(),
+        ts_ms: e.ts_ms,
+        kind: e.kind,
+        subject: e.subject,
+        data: e.data,
+    }
+}
+
 fn ok(value: impl Serialize) -> Reply {
     serde_json::to_value(value).map_err(|e| Failure::new(code::INTERNAL, e.to_string()))
 }
@@ -217,10 +247,9 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
 fn approval_notice(n: forge_core::approval::Notice) -> forge_proto::ApprovalNotice {
     use forge_core::approval::Notice as D;
     use forge_proto::ApprovalNotice as W;
-    let id = |id: i64| u64::try_from(id).unwrap_or_default();
     match n {
-        D::Asks { id: n, what } => W::Asks { id: id(n), what },
-        D::Answers { id: n } => W::Answers { id: id(n) },
+        D::Asks { id: n, what } => W::Asks { id: wire(n), what },
+        D::Answers { id: n } => W::Answers { id: wire(n) },
     }
 }
 
@@ -370,9 +399,8 @@ pub(crate) fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepSt
 }
 
 fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
-    let positive = |n: i64| u64::try_from(n).unwrap_or_default();
     forge_proto::RunSummary {
-        number: positive(r.number),
+        number: wire(r.number),
         id: r.id.clone(),
         bot: r.bot.clone(),
         channel: r.channel.clone(),
@@ -383,10 +411,10 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         created_at_ms: r.created_at_ms,
         updated_at_ms: r.updated_at_ms,
         error: r.error.clone(),
-        tokens_in: positive(r.tokens_in),
-        tokens_out: positive(r.tokens_out),
+        tokens_in: wire(r.tokens_in),
+        tokens_out: wire(r.tokens_out),
         project: r.project.clone(),
-        card: r.card.map(positive),
+        card: r.card.map(wire),
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
     }

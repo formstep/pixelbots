@@ -3,6 +3,7 @@
 
 use super::{Failure, admitting, host, run_summary};
 use crate::daemon::Daemon;
+use crate::rpc::stored;
 use forge_core::run::RunStatus;
 use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo, code,
@@ -99,19 +100,12 @@ pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRec
         .await?;
     Ok(found
         .into_iter()
-        .map(|e| EventRecord {
-            seq: e.seq,
-            factory: host.id.clone(),
-            ts_ms: e.ts_ms,
-            kind: e.kind,
-            subject: e.subject,
-            data: e.data,
-        })
+        .map(|e| crate::rpc::event_record(&host, e))
         .collect())
 }
 
 async fn find(host: &crate::host::FactoryHost, number: u64) -> Result<Run, Failure> {
-    let n = i64::try_from(number).unwrap_or(i64::MAX);
+    let n = stored(number);
     host.store
         .read(move |c| runs::by_number(c, n))
         .await?

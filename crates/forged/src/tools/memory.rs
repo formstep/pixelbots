@@ -6,7 +6,7 @@
 //! a secret (§16.2).
 
 use super::{Outcome, Write};
-use forge_core::memory::{self, MAX_PER_BOT};
+use forge_core::memory::{self, Kept, MAX_PER_BOT};
 use forge_core::redact::Redactor;
 use forge_store::memories::{self, Full, NewMemory};
 use forge_store::{StoreError, Tx, runs};
@@ -58,16 +58,10 @@ pub fn spec() -> (&'static str, Value) {
 /// long, holds a character you wouldn't see or a secret, or has a tag that
 /// isn't a plain word.
 pub fn save(args: &SaveMemoryArgs, bot: &str, run_id: &str, secrets: &Redactor) -> Outcome {
-    let (body, tags) = match memory::checked(&args.text, &args.tags) {
+    let (body, tags) = match memory::checked(Kept::Memory, &args.text, &args.tags, secrets) {
         Ok(checked) => checked,
         Err(why) => return Outcome::refused(format!("Nothing was saved: {why}.")),
     };
-    if secrets.redact(&body) != body || tags.iter().any(|t| secrets.redact(t) != *t) {
-        return Outcome::refused(
-            "Nothing was saved: the memory holds what looks like a secret, and secrets never go \
-             in memory.",
-        );
-    }
     Outcome::writing(Write::Memory(MemorySave {
         bot: bot.to_string(),
         run_id: run_id.to_string(),

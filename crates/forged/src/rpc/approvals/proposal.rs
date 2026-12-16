@@ -13,6 +13,7 @@ use super::super::{Failure, grant_scope};
 use super::{find, info, permission, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::rpc::wire;
 use forge_core::Slug;
 use forge_core::approval::{Ask, GrantScope, ProposalAsk, Resolution, YesNo};
 use forge_core::config::{GrantError, grant_in_bot_toml};
@@ -38,7 +39,7 @@ pub(super) async fn answer(
         ));
     }
     // Secrets as the run that proposed it knew them, its project's too.
-    let (_, run) = find(host, u64::try_from(id).unwrap_or_default()).await?;
+    let (_, run) = find(host, wire(id)).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let answer = match grant_scope(p.answer) {
         GrantScope::Once => YesNo::Yes,
@@ -90,7 +91,7 @@ pub(super) async fn answer(
         Ok((text, ()))
     })
     .await?;
-    let (answered, _) = find(host, u64::try_from(id).unwrap_or_default()).await?;
+    let (answered, _) = find(host, wire(id)).await?;
     Ok(info(&answered, None, &secrets))
 }
 
@@ -102,14 +103,14 @@ async fn proposed(
     ask: &ProposalAsk,
     secrets: &Redactor,
 ) -> Result<Vec<Grant>, Failure> {
-    let (from, _) = find(host, u64::try_from(ask.from_approval).unwrap_or_default()).await?;
+    let (from, _) = find(host, wire(ask.from_approval)).await?;
     let Ask::Permission(asked) = &from.ask else {
         return Err(Failure::new(
             code::INTERNAL,
             format!("approval {} isn't a permission ask", ask.from_approval),
         ));
     };
-    if let Some(rule) = ask.rules.iter().find(|r| secrets.redact(r) != **r) {
+    if let Some(rule) = ask.rules.iter().find(|r| secrets.holds_secret(r)) {
         return Err(Failure::new(
             code::CONFLICT,
             format!(

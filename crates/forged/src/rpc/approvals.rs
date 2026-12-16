@@ -22,6 +22,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
+use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
@@ -157,7 +158,7 @@ async fn redactor_for(daemon: &Daemon, run: Option<&runs::Run>) -> Redactor {
 }
 
 async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run>), Failure> {
-    let n = i64::try_from(id).unwrap_or(i64::MAX);
+    let n = stored(id);
     host.store
         .read(move |c| {
             let Some(a) = approvals::get(c, n)? else {
@@ -174,7 +175,7 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 /// removed (spec §16.2).
 fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalInfo {
     ApprovalInfo {
-        id: u64::try_from(a.id).unwrap_or_default(),
+        id: wire(a.id),
         status: super::approval_status(a.status),
         run: run.and_then(|r| u64::try_from(r.number).ok()),
         requested_by: a.requested_by.clone(),
@@ -206,7 +207,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             bot: p.bot.clone(),
             file: p.file.clone(),
             rules: p.rules.clone(),
-            from_approval: u64::try_from(p.from_approval).unwrap_or_default(),
+            from_approval: wire(p.from_approval),
         }),
         // Its diff is [`skill::describe`]'s: it needs the file as it is.
         Ask::SkillChange(s) => W::SkillChange(forge_proto::SkillChangeAsk {
@@ -259,7 +260,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             title: clear(title),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
-            card: u64::try_from(*card).unwrap_or_default(),
+            card: wire(*card),
             text: clear(text),
         },
     };

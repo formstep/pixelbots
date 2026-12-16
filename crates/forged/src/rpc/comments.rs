@@ -8,15 +8,16 @@
 //! mention of you starts nothing. A bot's comment asks through Waiting
 //! (`requests::ask`).
 
-use super::board::{comment_info, missing, number, unfit};
+use super::board::{comment_info, missing, unfit};
 use super::chat::{ask_in_chat, planned};
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::requests::on_card;
+use crate::rpc::stored;
 use forge_core::board::{self, Who};
 use forge_core::chat::{Asked, Trust, Writer, card_refs, mentions};
-use forge_proto::{CardCommentParams, CommentResult, PostPreview, code};
+use forge_proto::{CardCommentParams, CommentResult, PostPreview};
 use forge_store::cards;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ pub async fn comment(daemon: &Arc<Daemon>, p: CardCommentParams) -> Result<Comme
     let host = host(daemon, p.factory.as_deref())?;
     let body = board::comment(&p.text).map_err(unfit)?;
     let (asked, _) = asked(daemon, &host, &body)?;
-    let n = number(p.number);
+    let n = stored(p.number);
     let comment = host
         .write(daemon.now_ms(), move |tx| {
             cards::comment(tx, n, &Who::You, &body, Trust::You)
@@ -48,7 +49,7 @@ pub async fn comment(daemon: &Arc<Daemon>, p: CardCommentParams) -> Result<Comme
 pub async fn preview(daemon: &Daemon, p: &CardCommentParams) -> Result<PostPreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let (asked, loaded) = asked(daemon, &host, &p.text)?;
-    let n = number(p.number);
+    let n = stored(p.number);
     if host.store.read(move |c| cards::get(c, n)).await?.is_none() {
         return Err(missing(p.number));
     }
@@ -81,9 +82,7 @@ fn asked(
     if mentions(text).is_empty() {
         return Ok((Asked::default(), None));
     }
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+    let loaded = crate::rpc::loaded(host)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     let asked = forge_core::chat::asked(&loaded.factory, text, Writer::YouOnCard, you);
     Ok((asked, Some(loaded)))

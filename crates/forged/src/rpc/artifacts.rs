@@ -11,6 +11,7 @@ use crate::git;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::redaction;
+use crate::rpc::{stored, wire};
 use forge_core::files::{KNOWLEDGE, Origin};
 use forge_core::redact::Redactor;
 use forge_proto::{
@@ -47,7 +48,7 @@ pub async fn list(daemon: &Daemon, p: ArtifactListParams) -> Result<Vec<Artifact
 
 pub async fn get(daemon: &Daemon, p: ArtifactParams) -> Result<ArtifactDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let id = i64::try_from(p.id).unwrap_or(i64::MAX);
+    let id = stored(p.id);
     let found = host
         .store
         .read(move |c| made_by(c, artifacts::get(c, id)?.into_iter().collect()))
@@ -90,7 +91,7 @@ pub async fn get(daemon: &Daemon, p: ArtifactParams) -> Result<ArtifactDetail, F
 pub async fn pin(daemon: &Daemon, p: ArtifactPinParams) -> Result<ArtifactInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let id = i64::try_from(p.id).unwrap_or(i64::MAX);
+    let id = stored(p.id);
     let pinned = p.pinned;
     let (a, run) = host
         .write(daemon.now_ms(), move |tx| {
@@ -131,7 +132,6 @@ fn info(
     commits: &HashMap<String, git::LastCommit>,
     secrets: &Redactor,
 ) -> ArtifactInfo {
-    let positive = |n: i64| u64::try_from(n).unwrap_or_default();
     let (by, run, at_ms) = match (&a.repo_path, run) {
         (Some(path), _) => match commits.get(path) {
             Some(c) => (Some(c.author.clone()), c.run, Some(c.at_ms)),
@@ -139,13 +139,13 @@ fn info(
         },
         (None, Some(r)) => (
             Some(r.bot.clone()),
-            Some(positive(r.number)),
+            Some(wire(r.number)),
             Some(a.created_at),
         ),
         (None, None) => (None, None, Some(a.created_at)),
     };
     ArtifactInfo {
-        id: positive(a.id),
+        id: wire(a.id),
         kind: kind(a.kind),
         title: secrets.redact(&a.title).into_owned(),
         path: a.repo_path.clone(),

@@ -5,7 +5,7 @@
 //! holds a secret (§16.2), and the bot it's for reads it as a bot's words.
 
 use super::{Outcome, Write};
-use forge_core::memory;
+use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
 use forge_store::notes::{self, Full, MAX_WAITING, NewNote};
 use forge_store::{StoreError, Tx, runs};
@@ -72,21 +72,10 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
             by.bots.join(", ")
         ));
     }
-    let body = match memory::checked(&args.text, &[]) {
-        Ok((body, _)) => body,
-        Err(why) => {
-            return Outcome::refused(format!(
-                "Nothing was sent: {}.",
-                why.replace("memory", "note")
-            ));
-        }
+    let body = match memory::text(Kept::Note, &args.text, secrets) {
+        Ok(body) => body,
+        Err(why) => return Outcome::refused(format!("Nothing was sent: {why}.")),
     };
-    if secrets.redact(&body) != body {
-        return Outcome::refused(
-            "Nothing was sent: the note holds what looks like a secret, and secrets never go to \
-             another bot.",
-        );
-    }
     Outcome::writing(Write::Note(NoteSend {
         from_bot: by.bot.to_string(),
         to_bot: to.to_string(),
