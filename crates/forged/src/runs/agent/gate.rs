@@ -18,7 +18,7 @@ use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
-use forge_core::secret::SecretGrants;
+use forge_core::secret::{SecretGrants, SecretName};
 use forge_llm::ToolCall;
 use forge_store::runs;
 use forge_store::{StoreError, approvals, permission_decisions};
@@ -184,7 +184,7 @@ impl Agent {
         };
         // A `never` refuses even after an answer, and your denial of this
         // call stands even if the rules came to allow it while it waited.
-        match (&decided.check, approval.map(|a| a.status)) {
+        match (&decided.check, approval.as_ref().map(|a| a.status)) {
             (Check::Deny(text), _) => Ok(Gate::now(Settle::Refuse {
                 text: text.clone(),
                 decision: Some(decision),
@@ -214,6 +214,16 @@ impl Agent {
             }
             (Check::Ask(_), Some(ApprovalStatus::Pending)) => Ok(Gate::Wait),
             (Check::Ask(_), Some(ApprovalStatus::Approved)) => {
+                if let Some(secret) = approval.as_ref().and_then(|a| unasked(a, &decided.ready)) {
+                    return Ok(Gate::now(Settle::Refuse {
+                        text: format!(
+                            "Nothing was run: the command would be given the secret `{secret}`, \
+                             which the person wasn't shown when they allowed it. Run it again to \
+                             ask them with it."
+                        ),
+                        decision: None,
+                    }));
+                }
                 decision.outcome = Verdict::Allow;
                 decision.source = Some(DecidedBy::You);
                 decision.matched_rule = None;
@@ -430,6 +440,23 @@ impl Agent {
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
         }
     }
+}
+
+/// A secret the call would be given that its ask didn't name: one granted
+/// while the ask waited, or to the command as you edited it.
+fn unasked(approval: &approvals::Approval, ready: &Ready) -> Option<SecretName> {
+    let (Ready::Command(prepared) | Ready::Browser(BrowserCall { prepared, .. })) = ready else {
+        return None;
+    };
+    let named: &[String] = match &approval.ask {
+        Ask::Permission(PermissionAsk {
+            target: AskTarget::Command { given, .. },
+            ..
+        }) => given,
+        _ => &[],
+    };
+    let mut given = prepared.given.names().into_iter();
+    given.find(|name| !named.iter().any(|n| n == name.as_str()))
 }
 
 /// A command line the model asked to run, and what it's checked against.

@@ -279,3 +279,103 @@ async fn a_secret_a_command_wrote_down_is_still_redacted_after_a_restart() {
     assert!(!seen.contains(PLAIN), "the model saw it: {seen}");
     assert!(!d.stored().contains(PLAIN), "the database kept it");
 }
+
+/// The secrets an ask for a command says it would be given.
+fn given(asked: &forge_proto::ApprovalInfo) -> &[String] {
+    let AskTarget::Command { given, .. } = &permission(asked).target else {
+        panic!("a command ask: {asked:?}");
+    };
+    given
+}
+
+/// An ask says which secrets your OK gives. One granted to the command
+/// while the ask waited isn't among them: after a restart, when the run
+/// reads its bot's grants again, your answer doesn't give it. The bot runs
+/// the command again, and that ask names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_granted_while_an_ask_waits_isnt_given_by_its_answer() {
+    let mut d = Daemon::start_with(
+        [command("env"), command("env"), FakeTurn::text("Done.")],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\ncommands = [{ rule = \"env\", mode = \"ask\" }]",
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::post(&client, "all", "@developer check").await;
+    let first = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(given(&first), Vec::<String>::new());
+
+    bot_toml(
+        d.factory_path(),
+        "developer",
+        "secrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]",
+    );
+    crate::harness::reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
+    drop((client, notes));
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    resolve(&client, first.id, GrantScope::Once, None)
+        .await
+        .expect("once");
+    let second = loop {
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        if asked.id != first.id {
+            break asked;
+        }
+    };
+    let told = crate::harness::resume_note(&d);
+    assert!(
+        told.contains(
+            "Nothing was run: the command would be given the secret `STRIPE_TEST_KEY`, which \
+             the person wasn't shown"
+        ),
+        "{told}"
+    );
+    assert_eq!(given(&second), ["STRIPE_TEST_KEY"]);
+    resolve(&client, second.id, GrantScope::Once, None)
+        .await
+        .expect("once");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    assert!(sent(&d).contains("STRIPE_TEST_KEY=[redacted]"));
+}
+
+/// A command you edited into one that's given a secret isn't run by the
+/// answer to an ask that named none.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_gives_no_secret_its_ask_didnt_name() {
+    let d = Daemon::start_with([command("echo hi"), FakeTurn::text("Done.")], |f| {
+        bot_toml(
+            f,
+            "developer",
+            "[permissions]\ncommands = [{ rule = \"env\", mode = \"ask\" }]\n\
+             secrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]",
+        );
+    })
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
+    crate::harness::post(&client, "all", "@developer check").await;
+    let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(given(&ask), Vec::<String>::new());
+    resolve(&client, ask.id, GrantScope::Once, Some("env"))
+        .await
+        .expect("once");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    let seen = sent(&d);
+    assert!(seen.contains("would be given the secret"), "{seen}");
+    assert!(!seen.contains("STRIPE_TEST_KEY="), "{seen}");
+}
