@@ -121,7 +121,7 @@ fn requested(
         return Ok(());
     }
     // Read with the ask, so a taint that lands first is shown.
-    ask.tainted = runs::get(tx.conn(), run_id)?.is_none_or(|r| r.tainted);
+    ask.tainted = runs::tainted(tx.conn(), run_id)?;
     let (by, bot, channel) = (ask.by.clone(), ask.bot.clone(), ask.channel.clone());
     let approval = approvals::ask(
         tx,

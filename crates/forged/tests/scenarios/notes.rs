@@ -181,7 +181,6 @@ async fn a_note_for_no_one_else_or_with_a_secret_is_never_sent_and_a_bot_gets_20
                         to_bot: "qa",
                         body: &body,
                         run_id: &run.id,
-                        tainted: false,
                     },
                 )?
                 .expect("room");

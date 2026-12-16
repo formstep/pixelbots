@@ -119,6 +119,7 @@ mod tests {
             assignee: None,
             due: None,
             blocked_by: &[],
+            run: None,
         }
     }
 

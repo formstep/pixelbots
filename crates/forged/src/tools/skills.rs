@@ -223,7 +223,7 @@ pub fn sha256(text: &str) -> String {
 /// tainted if the run has read content from outside by now (spec §16.1).
 pub fn put(tx: &mut Tx<'_>, p: &SkillProposal) -> Result<(String, bool), StoreError> {
     let mut p = p.clone();
-    p.ask.tainted = runs::get(tx.conn(), &p.run_id)?.is_none_or(|r| r.tainted);
+    p.ask.tainted = runs::tainted(tx.conn(), &p.run_id)?;
     let file = p.ask.file();
     if proposals::waiting_from(tx.conn(), &p.run_id, &file)? {
         return Ok((

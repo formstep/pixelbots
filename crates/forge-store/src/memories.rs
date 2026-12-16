@@ -38,9 +38,9 @@ pub struct NewMemory<'a> {
     pub bot: &'a str,
     pub body: &'a str,
     pub tags: &'a [String],
-    /// The run saving it; `None` when you write it.
+    /// The run saving it, whose taint it takes (spec §16.1); `None` when
+    /// you write it.
     pub run_id: Option<&'a str>,
-    pub tainted: bool,
     /// Who of you writes it: your handle, or `you`; `None` for a bot.
     pub you: Option<&'a str>,
 }
@@ -88,6 +88,10 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Full>>
     if count(tx.conn(), new.bot)? >= MAX_PER_BOT {
         return Ok(Err(Full));
     }
+    let tainted = match new.run_id {
+        Some(run) => crate::runs::tainted(tx.conn(), run)?,
+        None => false,
+    };
     let now = tx.now_ms();
     tx.conn().execute(
         "INSERT INTO memories (bot_id, user_actor_id, body, tags, source_run_id, tainted,
@@ -99,7 +103,7 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Full>>
             new.body,
             new.tags.join(" "),
             new.run_id,
-            new.tainted,
+            tainted,
             if new.run_id.is_some() { "bot" } else { "you" },
             now
         ],
@@ -296,7 +300,6 @@ mod tests {
             body,
             tags,
             run_id: Some("r"),
-            tainted: false,
             you: None,
         }
     }

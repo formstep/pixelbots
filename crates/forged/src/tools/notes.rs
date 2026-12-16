@@ -8,7 +8,7 @@ use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
 use forge_store::notes::{self, Full, MAX_WAITING, NewNote};
-use forge_store::{StoreError, Tx, runs};
+use forge_store::{StoreError, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -88,7 +88,6 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
 /// told, and whether it was sent. Marked if the run has read untrusted
 /// content by now, or can't be found.
 pub fn put(tx: &mut Tx<'_>, n: &NoteSend) -> Result<(String, bool), StoreError> {
-    let tainted = runs::get(tx.conn(), &n.run_id)?.is_none_or(|r| r.tainted);
     let sent = notes::send(
         tx,
         NewNote {
@@ -96,7 +95,6 @@ pub fn put(tx: &mut Tx<'_>, n: &NoteSend) -> Result<(String, bool), StoreError> 
             to_bot: &n.to_bot,
             body: &n.body,
             run_id: &n.run_id,
-            tainted,
         },
     )?;
     Ok(match sent {

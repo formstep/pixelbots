@@ -318,7 +318,6 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
                         body: &body,
                         tags: &[],
                         run_id: None,
-                        tainted: false,
                         you: Some("you"),
                     },
                 )?

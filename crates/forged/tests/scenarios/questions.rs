@@ -451,7 +451,6 @@ async fn an_answer_from_untrusted_content_taints_the_asker_and_no_note_is_given(
                     to_bot: "qa",
                     body: "The glossary moved.",
                     run_id: &one,
-                    tainted: false,
                 },
             )?
             .expect("room");

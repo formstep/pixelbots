@@ -198,6 +198,16 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     Ok(run)
 }
 
+/// Whether what a run writes is marked as written after reading untrusted
+/// content (spec §16.1): the run had read some by now, or can't be found,
+/// so nothing it writes passes for clean by mistake.
+pub fn tainted(conn: &Connection, id: &str) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT tainted FROM runs WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(true))
+}
+
 pub fn get(conn: &Connection, id: &str) -> Result<Option<Run>> {
     Ok(conn
         .query_row(
@@ -491,6 +501,47 @@ mod tests {
                 .await
                 .expect_err(&format!("`{bad}` isn't a budget"));
         }
+    }
+
+    #[tokio::test]
+    async fn what_a_tainted_run_or_one_nobody_can_find_writes_is_tainted() {
+        let (_dir, store) = store().await;
+        let marks = store
+            .write(5, |tx| {
+                insert(tx, new_run("clean"))?;
+                insert(tx, new_run("read"))?;
+                taint(tx, "read", "shell output in #all")?;
+                let mut marks = Vec::new();
+                for run in ["clean", "read", "gone"] {
+                    marks.push(tainted(tx.conn(), run)?);
+                }
+                // A message is marked the same way, in the transaction that
+                // writes it.
+                tx.conn().pragma_update(None, "foreign_keys", "OFF")?;
+                crate::channels::ensure(tx, "all", "factory")?;
+                for run in ["clean", "read", "gone"] {
+                    let m = crate::messages::insert(
+                        tx,
+                        crate::messages::NewMessage {
+                            id: run,
+                            channel: "all",
+                            author: "qa",
+                            author_kind: "bot",
+                            trust: "bot",
+                            text: "Done.",
+                            run_id: Some(run),
+                            reply: None,
+                            visibility: forge_core::chat::Visibility::All,
+                            approval: None,
+                        },
+                    )?;
+                    marks.push(m.tainted);
+                }
+                Ok(marks)
+            })
+            .await
+            .unwrap();
+        assert_eq!(marks.0, [false, true, true, false, true, true]);
     }
 
     #[tokio::test]

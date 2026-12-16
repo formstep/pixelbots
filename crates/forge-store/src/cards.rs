@@ -63,6 +63,9 @@ pub struct NewCard<'a> {
     pub assignee: Option<&'a Who>,
     pub due: Option<Due>,
     pub blocked_by: &'a [i64],
+    /// The run making it, whose taint it takes (spec §16.1); `None` when
+    /// you or forged make it.
+    pub run: Option<&'a str>,
 }
 
 /// A new value for a field that may be empty.
@@ -144,14 +147,6 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
     })
 }
 
-/// Mark a card made by a run that had read untrusted content (spec
-/// §16.1). Never taken back.
-pub fn taint(tx: &mut Tx<'_>, number: i64) -> Result<()> {
-    tx.conn()
-        .execute("UPDATE cards SET tainted = 1 WHERE number = ?1", [number])?;
-    Ok(())
-}
-
 /// The rank after the last card of a column.
 fn end_of(conn: &Connection, project: Option<&str>, column: Column) -> Result<i64> {
     Ok(conn.query_row(
@@ -202,11 +197,16 @@ pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
     let rank = end_of(tx.conn(), c.project, c.column)?;
+    let tainted = match c.run {
+        Some(run) => crate::runs::tainted(tx.conn(), run)?,
+        None => false,
+    };
     let now = tx.now_ms();
     tx.conn().execute(
         "INSERT INTO cards (number, project, column_key, rank, title, description, priority,
-             labels, assignee, blocked_by, version, created_by, created_at, updated_at, due)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?12, ?13)",
+             labels, assignee, blocked_by, version, created_by, created_at, updated_at, due,
+             tainted)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?12, ?13, ?14)",
         params![
             number,
             c.project,
@@ -221,6 +221,7 @@ pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
             by.to_text(),
             now,
             c.due.map(|d| d.to_string()),
+            tainted,
         ],
     )?;
     tx.event(
@@ -472,6 +473,7 @@ mod tests {
             assignee,
             due: None,
             blocked_by: &[],
+            run: None,
         }
     }
 

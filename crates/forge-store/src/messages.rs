@@ -88,13 +88,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     // Whether its run is tainted is read here, in the transaction that
     // writes it: what the run had read by then.
     let tainted = match m.run_id {
-        Some(run) => tx
-            .conn()
-            .query_row("SELECT tainted FROM runs WHERE id = ?1", [run], |r| {
-                r.get(0)
-            })
-            .optional()?
-            .unwrap_or(false),
+        Some(run) => crate::runs::tainted(tx.conn(), run)?,
         None => false,
     };
     tx.conn().execute(
@@ -278,6 +272,7 @@ mod tests {
                         assignee: None,
                         due: None,
                         blocked_by: &[],
+                        run: None,
                     },
                     &Who::You,
                 )?;

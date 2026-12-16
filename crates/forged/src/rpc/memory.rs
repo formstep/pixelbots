@@ -90,7 +90,6 @@ pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<Memor
                     body: &body,
                     tags: &tags,
                     run_id: None,
-                    tainted: false,
                     you: Some(&you),
                 },
             )

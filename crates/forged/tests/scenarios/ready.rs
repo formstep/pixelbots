@@ -341,6 +341,7 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_run_fenced() {
                 assignee: Some(&dev),
                 due: None,
                 blocked_by: &[],
+                run: None,
             };
             forge_store::cards::create(tx, &new, &qa)
         })
@@ -400,6 +401,7 @@ async fn a_card_that_cant_start_here_says_why() {
                 assignee,
                 due: None,
                 blocked_by,
+                run: None,
             };
             for new in [
                 card(Some("legacy"), Column::Review, "Old blocker", None, &[]),

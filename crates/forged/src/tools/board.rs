@@ -248,13 +248,9 @@ pub fn apply(
                 assignee: None,
                 due: None,
                 blocked_by: &[],
+                run: Some(&w.run_id),
             };
             let made = refused(cards::create(tx, &new, &by))?;
-            if let Ok(card) = &made
-                && runs::get(tx.conn(), &w.run_id)?.is_none_or(|r| r.tainted)
-            {
-                cards::taint(tx, card.number)?;
-            }
             made.map(|card| {
                 format!(
                     "Made card #{} \"{}\" in Backlog of {}.",

@@ -195,6 +195,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
             assignee: assignee.as_ref(),
             due,
             blocked_by: &blocked_by,
+            run: None,
         };
         Ok((None, cards::create(tx, &new, &Who::You)?))
     })

@@ -562,7 +562,7 @@ impl Agent {
             .write(self.daemon.now_ms(), move |tx| {
                 // A run that has read untrusted content can't widen its
                 // permissions (spec §16.1): read here, where the ask is.
-                if runs::get(tx.conn(), &run_id)?.is_none_or(|r| r.tainted) {
+                if runs::tainted(tx.conn(), &run_id)? {
                     ask.keep = Keep::OnlyOnce(asks::TAINTED.into());
                 }
                 let stored = Ask::Permission(ask.clone());
@@ -796,8 +796,7 @@ impl Agent {
     /// Whether the run has read untrusted content by now (spec §16.1).
     async fn tainted(&self) -> Result<bool, StoreError> {
         let id = self.run.id.clone();
-        let run = self.host.store.read(move |c| runs::get(c, &id)).await?;
-        Ok(run.is_none_or(|r| r.tainted))
+        self.host.store.read(move |c| runs::tainted(c, &id)).await
     }
 
     async fn secrets(&self) -> Redactor {

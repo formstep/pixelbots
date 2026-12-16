@@ -328,6 +328,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
                 assignee: None,
                 due: None,
                 blocked_by: &[],
+                run: None,
             };
             forge_store::cards::create(tx, &new, &Who::You)
         })

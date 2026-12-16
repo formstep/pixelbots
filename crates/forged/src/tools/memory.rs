@@ -9,7 +9,7 @@ use super::{Outcome, Write};
 use forge_core::memory::{self, Kept, MAX_PER_BOT};
 use forge_core::redact::Redactor;
 use forge_store::memories::{self, Full, NewMemory};
-use forge_store::{StoreError, Tx, runs};
+use forge_store::{StoreError, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -74,7 +74,6 @@ pub fn save(args: &SaveMemoryArgs, bot: &str, run_id: &str, secrets: &Redactor) 
 /// told, and whether it was saved. Marked `!` if the run has read
 /// untrusted text by now, or can't be found.
 pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError> {
-    let tainted = runs::get(tx.conn(), &m.run_id)?.is_none_or(|r| r.tainted);
     let saved = memories::save(
         tx,
         NewMemory {
@@ -82,7 +81,6 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
             body: &m.body,
             tags: &m.tags,
             run_id: Some(&m.run_id),
-            tainted,
             you: None,
         },
     )?;

@@ -104,7 +104,7 @@ pub fn mentioned(
         return Ok(());
     }
     // Read with the ask, so a taint that lands first is shown.
-    ask.tainted = forge_store::runs::get(tx.conn(), run_id)?.is_none_or(|r| r.tainted);
+    ask.tainted = forge_store::runs::tainted(tx.conn(), run_id)?;
     let (bot, channel) = (ask.bot.clone(), ask.channel.clone());
     let approval = approvals::ask(
         tx,

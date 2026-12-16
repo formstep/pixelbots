@@ -34,8 +34,8 @@ pub struct NewNote<'a> {
     pub from_bot: &'a str,
     pub to_bot: &'a str,
     pub body: &'a str,
+    /// The run sending it, whose taint it takes (spec §16.1).
     pub run_id: &'a str,
-    pub tainted: bool,
 }
 
 /// The bot has [`MAX_WAITING`] notes waiting already.
@@ -74,6 +74,7 @@ pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
     if waiting(tx.conn(), new.to_bot)? >= MAX_WAITING {
         return Ok(Err(Full));
     }
+    let tainted = crate::runs::tainted(tx.conn(), new.run_id)?;
     tx.conn().execute(
         "INSERT INTO notes (from_bot, to_bot, body, origin_run_id, tainted, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -82,7 +83,7 @@ pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
             new.to_bot,
             new.body,
             new.run_id,
-            new.tainted,
+            tainted,
             tx.now_ms()
         ],
     )?;
@@ -189,7 +190,6 @@ mod tests {
             to_bot: to,
             body,
             run_id: "r",
-            tainted: false,
         }
     }
 
