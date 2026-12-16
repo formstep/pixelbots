@@ -121,6 +121,18 @@ async fn in_a_bot_chat_the_bot_sees_what_you_ran_and_reacts() {
     assert!(!seen.contains(TOKEN));
     let log = serde_json::to_string(&events(&client).await).unwrap();
     assert!(!log.contains(TOKEN), "the log has the token");
+    // What a program printed is a log, whoever ran it (spec §16.1).
+    let run: forge_proto::RunDetail = client
+        .call(
+            method::RUN_GET,
+            forge_proto::RunParams {
+                factory: None,
+                run: shot.runs[0].number,
+            },
+        )
+        .await
+        .expect("run.get");
+    assert_eq!(run.run.taint_sources, ["shell output in developer chat"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

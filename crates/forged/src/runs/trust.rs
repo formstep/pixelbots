@@ -26,7 +26,7 @@ pub fn of_messages<'m>(messages: impl IntoIterator<Item = &'m Message>) -> Vec<S
         let source = if m.author_kind == "forge" {
             continue;
         } else if m.trust == EXTERNAL {
-            format!("shell output shared in {}", place(&m.channel))
+            format!("shell output in {}", place(&m.channel))
         } else if m.tainted {
             format!(
                 "{}'s message, written after reading untrusted content",
@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(
             of_messages(&history),
             [
-                "shell output shared in #all",
+                "shell output in #all",
                 "qa's message, written after reading untrusted content"
             ]
         );

@@ -536,9 +536,17 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
     output and the files it reads aren't: they come from your project as the bot works on it,
     and labelling them would taint nearly every run (none could keep an `always` answer). Say
     if you want a bot's command output counted as a log (§16.1 lists logs).
+  - *Your `!` output in a bot's chat* is external too (what a program printed is a log, whoever
+    ran it), and that bot sees it at once: its runs there are tainted while the output is in
+    the 30 messages they read, so none of their asks can be answered with a rule. The other
+    way is to count your own shell output as `you`. Say which.
   - *What a tainted run wrote taints its readers* (a message, a card), as a `!` memory does,
-    so a bot can't pass on what it read by retelling it. A comment isn't read by runs yet;
-    the usable-when item's mentions from card comments will carry it.
+    so a bot can't pass on what it read by retelling it. Not covered: a file a tainted run
+    wrote and a clean run reads (`file_changes` keeps the run, so it could be), and a tainted
+    run's card comment (no run reads comments yet). Say if files should count.
+  - *A tainted run's `@bot` and `@you`* still wait for you as requests: §16.1's "can't start
+    other bots" is read as "not without you", as for any bot's mention. The other way is to
+    refuse them, as a tainted run's `ask_bot` is.
   - *"Can't send anything outside without asking"* covers `git push`, the only sender Forge
     can tell today; other programs that reach the network (`curl`, `gh`) go by their rules.
     MCP tools that send (M3) will ask the same way.

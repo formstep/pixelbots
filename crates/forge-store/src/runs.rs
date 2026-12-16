@@ -499,8 +499,8 @@ mod tests {
         store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
         let (run, events) = store
             .write(6, |tx| {
-                taint(tx, "a", "shell output shared in #all")?;
-                taint(tx, "a", "shell output shared in #all")?;
+                taint(tx, "a", "shell output in #all")?;
+                taint(tx, "a", "shell output in #all")?;
                 taint(tx, "a", "a note left after reading untrusted content")?;
                 for n in 0..MAX_TAINT_SOURCES {
                     taint(tx, "a", &format!("source {n}"))?;
@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(
             run.taint_sources[..3],
             [
-                "shell output shared in #all",
+                "shell output in #all",
                 "a note left after reading untrusted content",
                 "source 0"
             ]
@@ -524,7 +524,7 @@ mod tests {
             .filter(|e| e.kind == "run.tainted")
             .map(|e| e.data["source"].as_str().unwrap_or_default())
             .collect();
-        assert_eq!(announced, ["shell output shared in #all"]);
+        assert_eq!(announced, ["shell output in #all"]);
         let clean = store
             .write(7, |tx| insert(tx, new_run("b")))
             .await

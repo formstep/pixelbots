@@ -619,7 +619,7 @@ mod tests {
         interrupted.tokens_in = 2_449;
         interrupted.project = Some("shop".into());
         interrupted.tainted = true;
-        interrupted.taint_sources = vec!["shell output shared in #all".into()];
+        interrupted.taint_sources = vec!["shell output in #all".into()];
         let mut asking = run(5, "all", RunStatus::Waiting);
         asking.wait_reason = Some(WaitReason::Question);
         let effects = app.update(Msg::Runs(vec![
@@ -659,7 +659,7 @@ mod tests {
             assert!(text.contains("from #all · waits: question"), "{text}");
             assert!(text.contains("run #7 was interrupted"), "{text}");
             assert!(
-                text.contains("! it read shell output shared in #all: it can't widen"),
+                text.contains("! it read shell output in #all: it can't widen"),
                 "{text}"
             );
             assert!(text.contains("loading its steps…"), "{text}");

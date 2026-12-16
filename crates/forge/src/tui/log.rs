@@ -317,10 +317,10 @@ mod tests {
         let mut e = event(1, "note.sent", json!({}));
         e.subject = "note:3".into();
         assert_eq!(subject(&e), "note 3");
-        let tainted = json!({ "bot": "qa", "source": "shell output shared in #all" });
+        let tainted = json!({ "bot": "qa", "source": "shell output in #all" });
         assert_eq!(
             said("run.tainted", tainted),
-            "qa read untrusted content: shell output shared in #all"
+            "qa read untrusted content: shell output in #all"
         );
     }
 
