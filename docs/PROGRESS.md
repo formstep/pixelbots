@@ -458,10 +458,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *Start simple.* Perhaps only bots, channels and instructions, with no pages.
   - *Already planned:* templates (§13.2, M6) bundle bots, skills, channels, automations and MCP
     needs, installed with `/install` after a full preview, and the spec's v2 list has a template
-    registry (§1). So the first version may be templates plus a place to find them.
+    registry (§2). So the first version may be templates plus a place to find them.
   - *To settle:* whether a plugin and a template are one thing, whether pages belong in it, and
     how far a plugin by a stranger may change what Forge does, since it must never loosen
     what bots may do.
+
+- **An insights page** (Onur, 2026-12-16): the tokens spent, and other metrics. The spec has a
+  `usage.summary` call for it (§14) but no page. *To settle:* which numbers, and over what time
+  (per bot, run, day).
+- **An iOS app** (Onur, 2026-12-16), rather than notifications to a phone alone: hear that a bot
+  needs you, and chat with the bots from it. A bigger job, not now. *To settle:* how a phone
+  reaches a daemon that today listens only on this Mac.
 
 ## Follow-ups found along the way
 
@@ -774,11 +781,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     removed isn't learned for redaction after a restart; `Given::values` gives a stored value
     under 8 characters set outside Forge (refuse it as `set` does); `prepare` could compute
     `Given` instead of leaving a placeholder.
-  - Browser: a browser that crashed drops `done.outside` though `read()` closed the gate, so
-    the run loses its taint record and is told it read untrusted content; a tainted run's new
-    browser starts its page before the gate closes; `Policy.opened` silences refusals of the
-    last allowed host for the rest of the run (clear it at the end of the next command);
-    `decide_command` runs secret, git-file and store checks on browser lines that need none.
+  - Browser: `Policy.opened` silences refusals of the last allowed host for the rest of the run
+    (clear it at the end of the next command); `decide_command` runs git-file and store checks
+    on browser lines that need none.
   - TUI and CLI: `clean` keeps `\n`, so a server's error can print lines that look like
     Forge's; the Secrets paste branch belongs inside the `KeyMode` match; the "paste dropped"
     note goes to the chat log, unseen on other screens; the confirm question goes to stdout
