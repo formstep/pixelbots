@@ -5,6 +5,7 @@
 //! decides which version is in force and hands those bytes to
 //! [`super::load_factory_with`], which reads no guarded file from disk.
 
+use super::read::{Unread, read_bytes};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -62,14 +63,17 @@ pub fn read_guarded(root: &Path, rel: &str) -> Option<Found> {
     let (Ok(base), Ok(resolved)) = (root.canonicalize(), root.join(rel).canonicalize()) else {
         return None;
     };
-    if !resolved.starts_with(&base) || !resolved.is_file() {
+    if !resolved.starts_with(&base) {
         return None;
     }
-    let len = resolved.metadata().ok()?.len();
-    if len > MAX_GUARDED {
-        return Some(Found::TooBig(len));
+    match read_bytes(&resolved, MAX_GUARDED) {
+        Ok(bytes) => Some(Found::Bytes(bytes)),
+        Err(Unread::TooBig(_)) => {
+            let len = resolved.metadata().map_or(MAX_GUARDED + 1, |m| m.len());
+            Some(Found::TooBig(len.max(MAX_GUARDED + 1)))
+        }
+        Err(Unread::NotAFile | Unread::NotText | Unread::Io(_)) => None,
     }
-    std::fs::read(resolved).ok().map(Found::Bytes)
 }
 
 /// A `.toml` file name in any case (macOS file systems ignore case).

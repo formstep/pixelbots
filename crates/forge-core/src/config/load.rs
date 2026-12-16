@@ -5,7 +5,8 @@
 
 mod bots;
 
-use super::guarded::is_guarded;
+use super::guarded::{MAX_GUARDED, is_guarded};
+use super::read::read_text;
 use super::schema::{ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
 use super::{ALL_CHANNEL, Bot, Factory, Issue, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
@@ -93,10 +94,10 @@ impl Files<'_> {
             issues.push(rel, "points outside the factory folder");
             return None;
         }
-        match std::fs::read_to_string(&path) {
+        match read_text(&path, MAX_GUARDED) {
             Ok(text) => Some(text),
             Err(e) => {
-                issues.push(rel, format!("can't be read: {e}"));
+                issues.push(rel, e.to_string());
                 None
             }
         }

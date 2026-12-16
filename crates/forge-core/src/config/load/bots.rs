@@ -3,6 +3,8 @@
 //! the factory (`load.rs`).
 
 use super::{Files, Issues, check_model, is_contained_relative, read_toml, resolves_inside};
+use crate::config::guarded::MAX_GUARDED;
+use crate::config::read::read_text;
 use crate::config::schema::{BotBudgets, BotToml};
 use crate::config::skills::{MAX_SKILL, Skill, read_skill};
 use crate::config::{Bot, KNOWLEDGE_KINDS, is_credential_name, parse_duration};
@@ -163,15 +165,10 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
             );
             continue;
         }
-        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_SKILL);
-        if too_big {
-            issues.push(&file_rel, format!("is larger than {} KB", MAX_SKILL / 1024));
-            continue;
-        }
-        let text = match std::fs::read_to_string(&file) {
+        let text = match read_text(&file, MAX_SKILL) {
             Ok(text) => text,
             Err(e) => {
-                issues.push(&file_rel, format!("can't be read: {e}"));
+                issues.push(&file_rel, e.to_string());
                 continue;
             }
         };
@@ -208,8 +205,8 @@ fn read_system_prompt(
         issues.push(&prompt_rel, "points outside the bot's folder");
         return String::new();
     }
-    std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        issues.push(&prompt_rel, format!("can't be read: {e}"));
+    read_text(&path, MAX_GUARDED).unwrap_or_else(|e| {
+        issues.push(&prompt_rel, e.to_string());
         String::new()
     })
 }
@@ -277,6 +274,30 @@ mod tests {
                 ("skills/grill-me/SKILL.md", text),
             ]);
             let msgs = messages(&dir).join("\n");
+            assert!(msgs.contains(why), "missing {why:?} in:\n{msgs}");
+        }
+
+        // A SKILL.md that isn't a plain file is never read: a folder, or a
+        // FIFO, which would hold the load until something wrote to it.
+        for fifo in [false, true] {
+            let dir = factory(&[
+                ("forge.toml", FORGE),
+                ("bots/product-owner/bot.toml", PO),
+                (
+                    "bots/product-owner/system.md",
+                    "You turn requests into cards.",
+                ),
+            ]);
+            let skill = dir.path().join("skills/grill-me/SKILL.md");
+            if fifo {
+                fs::create_dir_all(skill.parent().unwrap()).unwrap();
+                let made = std::process::Command::new("mkfifo").arg(&skill).status();
+                assert!(made.unwrap().success());
+            } else {
+                fs::create_dir_all(&skill).unwrap();
+            }
+            let msgs = messages(&dir).join("\n");
+            let why = "skills/grill-me/SKILL.md: isn't a plain file";
             assert!(msgs.contains(why), "missing {why:?} in:\n{msgs}");
         }
 
