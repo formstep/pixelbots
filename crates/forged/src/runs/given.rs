@@ -9,7 +9,7 @@ use crate::context::{self, Recalled};
 use forge_core::redact::Redactor;
 use forge_llm::ChatMessage;
 use forge_store::notes::{self, Note};
-use forge_store::{Connection, StoreError, Tx, memories, runs};
+use forge_store::{Connection, StoreError, Tx, memories};
 
 /// What a run is given, before it's journaled.
 #[derive(Debug, Clone, Default)]
@@ -18,7 +18,8 @@ pub struct Given {
     pub messages: Vec<ChatMessage>,
     recalled: Option<Recalled>,
     notes: Vec<Note>,
-    tainted: bool,
+    /// What in it taints the run, if anything.
+    sources: Vec<String>,
 }
 
 /// What `bot`'s run for `request` is given: its memories that fit, and,
@@ -38,16 +39,22 @@ pub fn given(
     } else {
         Vec::new()
     };
-    let mut given = Given {
-        tainted: recalled.as_ref().is_some_and(|r| r.tainted),
-        ..Given::default()
-    };
+    let mut given = Given::default();
     if let Some(r) = &recalled {
         given.messages.push(ChatMessage::user(r.text.clone()));
+        if r.tainted {
+            given
+                .sources
+                .push("a memory saved after reading untrusted content".into());
+        }
     }
     if let Some((text, tainted)) = context::notes_given(&notes, secrets) {
         given.messages.push(ChatMessage::user(text));
-        given.tainted |= tainted;
+        if tainted {
+            given
+                .sources
+                .push("a note left after reading untrusted content".into());
+        }
     }
     given.recalled = recalled;
     given.notes = notes;
@@ -62,8 +69,5 @@ pub fn gave(tx: &mut Tx<'_>, run_id: &str, number: i64, given: &Given) -> Result
         memories::used(tx, &r.ids)?;
     }
     notes::deliver(tx, &given.notes, run_id, number)?;
-    if given.tainted {
-        runs::taint(tx, run_id)?;
-    }
-    Ok(())
+    super::trust::taint(tx, run_id, &given.sources)
 }

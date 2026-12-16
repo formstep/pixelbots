@@ -12,6 +12,7 @@ pub mod given;
 mod journal;
 mod replies;
 mod session;
+pub mod trust;
 
 use crate::context;
 use crate::daemon::Daemon;
@@ -586,6 +587,9 @@ async fn conversation(
         if let Some(text) = context::cards_named(&named, run.card) {
             seed.push(ChatMessage::user(text));
         }
+        // What it reads that taints it (spec §16.1), marked as it's given.
+        let mut sources = trust::of_messages(&history);
+        sources.extend(trust::of_cards(named.iter().map(|(card, _)| card)));
         // A bot's request you approved (spec §5.5): what it asks, fenced as
         // a bot's words.
         if run.authorization == Authorization::YouApproved {
@@ -597,6 +601,11 @@ async fn conversation(
                 .flatten();
             if let Some(m) = asked.filter(|m| m.author_kind == "bot") {
                 seed.push(ChatMessage::user(context::requested(&m.author, &m.text)));
+                for source in trust::of_messages([&m]) {
+                    if !sources.contains(&source) {
+                        sources.push(source);
+                    }
+                }
             }
         }
         // After its instructions, what it's given (§5.2, §5.5): its
@@ -614,6 +623,7 @@ async fn conversation(
                     journal::append(tx, &run_id, m)?;
                 }
                 given::gave(tx, &run_id, number, &given)?;
+                trust::taint(tx, &run_id, &sources)?;
                 runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
                 Ok(seed)
             })

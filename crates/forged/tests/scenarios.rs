@@ -72,5 +72,7 @@ mod shell;
 mod skill_changes;
 #[path = "scenarios/skills.rs"]
 mod skills;
+#[path = "scenarios/tainted.rs"]
+mod tainted;
 #[path = "scenarios/trust.rs"]
 mod trust;

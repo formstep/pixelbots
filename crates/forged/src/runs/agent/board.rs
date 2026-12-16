@@ -67,6 +67,7 @@ impl Agent {
             Ok(by) => Outcome::writing(Write::Board(BoardWrite {
                 call,
                 by,
+                run_id: self.run.id.clone(),
                 board: self.run.project.clone(),
             })),
             // Never as anyone else: a run whose bot isn't a bot id writes nothing.

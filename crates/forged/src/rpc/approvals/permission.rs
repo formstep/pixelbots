@@ -21,7 +21,7 @@ use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
-use forge_store::{run_grants, runs};
+use forge_store::{StoreError, run_grants, runs};
 use std::sync::Arc;
 
 pub(super) async fn answer(
@@ -125,6 +125,14 @@ async fn store(
     Ok(host
         .write(daemon.now_ms(), move |tx| {
             let waiting = runs::waiting(tx, &run_id)?;
+            // Read where the answer is taken: a run that has read untrusted
+            // content by now can't widen its permissions (spec §16.1).
+            if waiting.tainted && resolution.answer.keeps() {
+                return Err(StoreError::Conflict(format!(
+                    "{}; allow it once or deny it",
+                    asks::TAINTED
+                )));
+            }
             let answered = approvals::answer(tx, id, &resolution, "you")?;
             for g in &run_grants {
                 run_grants::add(tx, &run_id, &subject, g)?;

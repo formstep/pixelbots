@@ -28,6 +28,9 @@ pub struct Message {
     /// For a notice from Forge about an approval: the one it asks or
     /// answers.
     pub approval: Option<Notice>,
+    /// Written by a run that had read untrusted content by then (spec
+    /// §16.1): a run that reads it is tainted too.
+    pub tainted: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -45,7 +48,7 @@ pub struct NewMessage<'a> {
 }
 
 const COLUMNS: &str = "seq, id, channel, author, author_kind, trust, text, run_id, created_at, \
-     visibility, approval, reply";
+     visibility, approval, reply, tainted";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
     let visibility: String = r.get(9)?;
@@ -66,6 +69,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
             .map(|json| serde_json::from_str(&json).map_err(|_bad| unknown("approval", &json)))
             .transpose()?,
         reply: r.get(11)?,
+        tainted: r.get(12)?,
     })
 }
 
@@ -81,11 +85,23 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| StoreError::Corrupt(format!("a notice's approval: {e}")))?;
+    // Whether its run is tainted is read here, in the transaction that
+    // writes it: what the run had read by then.
+    let tainted = match m.run_id {
+        Some(run) => tx
+            .conn()
+            .query_row("SELECT tainted FROM runs WHERE id = ?1", [run], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or(false),
+        None => false,
+    };
     tx.conn().execute(
         "INSERT INTO messages
              (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
-              approval, reply)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              approval, reply, tainted)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             m.id,
             m.channel,
@@ -97,7 +113,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
             tx.now_ms(),
             m.visibility.as_str(),
             approval,
-            m.reply
+            m.reply,
+            tainted
         ],
     )?;
     let message = Message {
@@ -113,6 +130,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         ts_ms: tx.now_ms(),
         visibility: m.visibility,
         approval: m.approval.cloned(),
+        tainted,
     };
     let data = serde_json::to_value(&message).unwrap_or_default();
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;

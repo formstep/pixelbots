@@ -237,7 +237,17 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   Proposals are listed and answered as approvals (under "Needs you"). Glossary terms and
   ADRs (domain-expert, M6), automations (M4) and retro proposals (M6) come with their
   milestones.
-- [ ] Trust labels on content and tainted runs (§16.1)
+- [x] Trust labels on content and tainted runs (§16.1). Content keeps its label (`you`,
+  `factory`, `bot`, `external`); what you print with `!` is external, and a message or card a
+  tainted run writes is marked so as it's written (migration 22). A run is tainted, in the
+  transaction that gives it the content and with what it read (`runs.taint_sources`, shown on
+  the Runs screen and in the log), when it reads shared shell output, a tainted run's message
+  (its channel's history, or a request you approved), a card a tainted run made (named or
+  started), a `!` memory or note, or a tainted run's answer. A tainted run can't widen its
+  permissions: its asks keep no rule, and an answer for the run, the Mac or the team is
+  refused where it's taken, even for an ask from before the taint; it asks before a `git push`
+  whatever its rules allow (a `never` still refuses); it asks no bot a question
+  (`scenarios/tainted.rs`; each refusal toggled).
 - [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
 
@@ -520,6 +530,20 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
+- **Tainted runs** (spec §16.1; accept or say otherwise):
+  - *What's external today* is the shell output you share; mail, web, MCP results and
+    production errors arrive with M3, M4 and M7 and are labelled there. A bot's own command
+    output and the files it reads aren't: they come from your project as the bot works on it,
+    and labelling them would taint nearly every run (none could keep an `always` answer). Say
+    if you want a bot's command output counted as a log (§16.1 lists logs).
+  - *What a tainted run wrote taints its readers* (a message, a card), as a `!` memory does,
+    so a bot can't pass on what it read by retelling it. A comment isn't read by runs yet;
+    the usable-when item's mentions from card comments will carry it.
+  - *"Can't send anything outside without asking"* covers `git push`, the only sender Forge
+    can tell today; other programs that reach the network (`curl`, `gh`) go by their rules.
+    MCP tools that send (M3) will ask the same way.
+  - *"Can't widen any permission"*: its asks are answered once or denied, for the run too
+    (a run grant widens it); rules kept before the taint still apply.
 - **Notes and questions** (spec §5.5, §16.1; accept or say otherwise):
   - *The tools are `leave_note` and `ask_bot`*, as Forge's other tools are named, where the
     spec says `bot.note` and `bot.ask`; every bot has both, as with memory.

@@ -105,6 +105,40 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
     (check, decision)
 }
 
+/// The commands in `line` that send something outside your Mac: `git
+/// push`, the only one Forge can tell (spec §16.1).
+pub fn sends_outside(line: &CommandLine) -> Vec<String> {
+    line.segments
+        .iter()
+        .filter(|s| {
+            forge_core::git::is_git(&s.argv)
+                && forge_core::git::classify(&s.argv)
+                    .is_ok_and(|c| c.action == forge_core::git::GitAction::Push)
+        })
+        .map(|s| s.argv.join(" "))
+        .collect()
+}
+
+/// A tainted run's check of `line` (spec §16.1): it can't send anything
+/// outside without asking, whatever its rules allow. A `never` still
+/// refuses.
+pub fn tainted_check(check: Check, line: &CommandLine) -> Check {
+    let outside = sends_outside(line);
+    match check {
+        Check::Deny(_) => check,
+        Check::Allow if outside.is_empty() => Check::Allow,
+        Check::Allow => Check::Ask(outside),
+        Check::Ask(mut asking) => {
+            for command in outside {
+                if !asking.contains(&command) {
+                    asking.push(command);
+                }
+            }
+            Check::Ask(asking)
+        }
+    }
+}
+
 /// Why a refused line is refused, for whoever is told: which command and
 /// which rule.
 pub fn refusal(decision: &CommandDecision) -> String {
@@ -232,6 +266,37 @@ mod tests {
             .collect(),
             ..RuleSet::default()
         }
+    }
+
+    #[test]
+    fn a_tainted_run_asks_before_a_push_whatever_its_rules_say() {
+        let mut rules = rules();
+        rules
+            .commands
+            .push(CommandRule::parse("curl …", Mode::Ask, RuleSource::Bot).unwrap());
+        let tainted = |cmd: &str| {
+            let line = parse(cmd).unwrap();
+            tainted_check(check(&line, &rules).0, &line)
+        };
+        assert_eq!(
+            tainted("git push origin main"),
+            Check::Ask(vec!["git push origin main".into()])
+        );
+        assert_eq!(
+            tainted("git commit -m x && git push --force origin main"),
+            Check::Ask(vec!["git push --force origin main".into()])
+        );
+        assert_eq!(
+            tainted("curl https://example.com && git push"),
+            Check::Ask(vec!["curl https://example.com".into(), "git push".into()])
+        );
+        assert_eq!(tainted("git commit -m x"), Check::Allow, "it stays here");
+        assert!(matches!(tainted("rm a && git push"), Check::Deny(_)));
+        assert_eq!(
+            check(&parse("git push").unwrap(), &rules).0,
+            Check::Allow,
+            "a clean run goes by its rules"
+        );
     }
 
     fn fixture() -> (tempfile::TempDir, Workspace) {

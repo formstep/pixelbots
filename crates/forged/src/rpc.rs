@@ -381,5 +381,7 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         tokens_out: positive(r.tokens_out),
         project: r.project.clone(),
         card: r.card.map(positive),
+        tainted: r.tainted,
+        taint_sources: r.taint_sources.clone(),
     }
 }

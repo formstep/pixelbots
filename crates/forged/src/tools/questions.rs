@@ -183,10 +183,18 @@ pub fn summary(call: &str, outcome: &Outcome) -> String {
 /// Give an answer in the caller's transaction: the asking run has read
 /// it, so it's tainted if the answering run was.
 pub fn put(tx: &mut Tx<'_>, asker: &str, child: &str) -> Result<(), StoreError> {
-    if runs::get(tx.conn(), child)?.is_none_or(|r| r.tainted) {
-        runs::taint(tx, asker)?;
+    match runs::get(tx.conn(), child)? {
+        Some(r) if !r.tainted => Ok(()),
+        Some(r) => runs::taint(
+            tx,
+            asker,
+            &format!(
+                "{}'s answer, from its run #{}, which had read untrusted content",
+                r.bot, r.number
+            ),
+        ),
+        None => runs::taint(tx, asker, "an answer from a run that's gone"),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -210,6 +218,7 @@ mod tests {
             parent_id: None,
             depth,
             tainted,
+            taint_sources: Vec::new(),
             trigger_message: None,
             config_snapshot: String::new(),
             budget_tokens: 0,

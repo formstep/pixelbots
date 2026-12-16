@@ -475,6 +475,12 @@ pub struct RunSummary {
     /// The card it works on, when a card in Ready started it (spec §10.1).
     #[serde(default)]
     pub card: Option<u64>,
+    /// It has read untrusted content (spec §16.1).
+    #[serde(default)]
+    pub tainted: bool,
+    /// What it read that tainted it, in a few words each.
+    #[serde(default)]
+    pub taint_sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

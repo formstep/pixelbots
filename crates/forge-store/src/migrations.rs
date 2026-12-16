@@ -357,10 +357,18 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX runs_by_question ON runs(parent_id, asked_by_call)
         WHERE asked_by_call IS NOT NULL;
     ",
+    // 22: M2 — trust (spec §16.1): what a tainted run read from outside,
+    // and the messages and cards such a run wrote, which taint the runs
+    // that read them in turn.
+    r"
+    ALTER TABLE runs ADD COLUMN taint_sources TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE messages ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE cards ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 21;
+pub const SCHEMA_VERSION: u32 = 22;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

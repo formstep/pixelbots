@@ -312,6 +312,8 @@ mod tests {
             tokens_out: 0,
             project: None,
             card: None,
+            tainted: false,
+            taint_sources: Vec::new(),
         };
         match method {
             method::HELLO => json!({ "daemon_version": "test", "protocol": PROTOCOL_VERSION,

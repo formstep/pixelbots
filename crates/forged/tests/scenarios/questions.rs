@@ -464,7 +464,7 @@ async fn an_answer_from_untrusted_content_taints_the_asker_and_no_note_is_given(
     // qa's run read content from outside.
     let three = run(&d, 3).await.id;
     d.store()
-        .write(1, move |tx| forge_store::runs::taint(tx, &three))
+        .write(1, move |tx| forge_store::runs::taint(tx, &three, "a test"))
         .await
         .unwrap();
     resolve(&client, asked, GrantScope::Once, None)

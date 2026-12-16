@@ -167,6 +167,7 @@ impl Starter {
         };
         let run = runs::queue(tx, new, &seed)?;
         runs::given::gave(tx, &run.id, run.number, &given)?;
+        runs::trust::taint(tx, &run.id, &runs::trust::of_cards([card]))?;
         cards::started(tx, card, run.number, &bot.config.bot.id)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",

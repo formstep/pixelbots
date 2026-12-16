@@ -104,7 +104,8 @@ pub fn describe(e: &EventRecord) -> String {
             format!("{outcome} {} `{}`", s("capability"), s("target"))
         }
         "run.granted" => granted(s("grant")),
-        "run.tainted" => format!("{} read untrusted content", s("bot")),
+        "run.tainted" if s("source").is_empty() => format!("{} read untrusted content", s("bot")),
+        "run.tainted" => format!("{} read untrusted content: {}", s("bot"), s("source")),
         "file.written" | "file.deleted" => s("path").to_string(),
         "git.snapshot" => format!("{} saved before `{}`", s("git_ref"), s("command")),
         "git.restored" => format!("snapshot {} put back", d["id"]),
@@ -316,6 +317,11 @@ mod tests {
         let mut e = event(1, "note.sent", json!({}));
         e.subject = "note:3".into();
         assert_eq!(subject(&e), "note 3");
+        let tainted = json!({ "bot": "qa", "source": "shell output shared in #all" });
+        assert_eq!(
+            said("run.tainted", tainted),
+            "qa read untrusted content: shell output shared in #all"
+        );
     }
 
     #[test]

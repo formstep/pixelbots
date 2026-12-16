@@ -199,6 +199,9 @@ fn about(r: &RunSummary, width: usize) -> String {
     if let Some(why) = r.wait_reason {
         parts.push(format!("waits: {why}"));
     }
+    if r.tainted {
+        parts.push("! tainted".into());
+    }
     if let Some(error) = &r.error {
         parts.push(clean(error).replace('\n', " "));
     }
@@ -256,6 +259,11 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
             rows.push(Row::text(0, line, t.bad));
         }
     }
+    if r.tainted {
+        for line in wrap(&tainted(r), width) {
+            rows.push(Row::text(0, line, t.accent));
+        }
+    }
     rows.push(Row::blank());
     match detail {
         None => rows.push(Row::text(0, "loading its steps…", t.muted)),
@@ -297,6 +305,20 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
         rows.push(Row::new(0, spans.collect()));
     }
     rows
+}
+
+/// What tainted a run (spec §16.1), and what that means for it.
+fn tainted(r: &RunSummary) -> String {
+    let read = if r.taint_sources.is_empty() {
+        "untrusted content".to_string()
+    } else {
+        r.taint_sources
+            .iter()
+            .map(|s| clean(s))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    format!("! it read {read}: it can't widen its permissions, and it asks before a push")
 }
 
 /// What became of a run, after `run #N`.

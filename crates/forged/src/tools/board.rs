@@ -16,7 +16,7 @@ use forge_core::board::{self, BoardAction, Column, Priority, Unfit, Who};
 use forge_core::chat::Trust;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, NewCard};
-use forge_store::{Connection, StoreError, Tx};
+use forge_store::{Connection, StoreError, Tx, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -86,6 +86,9 @@ pub struct BoardWrite {
     pub call: BoardCall,
     /// The run's bot: it writes as itself.
     pub by: Slug,
+    /// The run: a card it makes after reading untrusted content is marked
+    /// so (spec §16.1).
+    pub run_id: String,
     /// The run's project, whose board it writes on; `None` is the
     /// factory's own.
     pub board: Option<String>,
@@ -240,7 +243,13 @@ pub fn apply(
                 due: None,
                 blocked_by: &[],
             };
-            refused(cards::create(tx, &new, &by))?.map(|card| {
+            let made = refused(cards::create(tx, &new, &by))?;
+            if let Ok(card) = &made
+                && runs::get(tx.conn(), &w.run_id)?.is_none_or(|r| r.tainted)
+            {
+                cards::taint(tx, card.number)?;
+            }
+            made.map(|card| {
                 format!(
                     "Made card #{} \"{}\" in Backlog of {}.",
                     card.number,

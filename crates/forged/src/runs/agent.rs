@@ -28,7 +28,7 @@ use crate::tools::{
     Tool, Write,
 };
 use crate::workspace::Workspace;
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Notice, PermissionAsk};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::{Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
@@ -501,8 +501,11 @@ impl Agent {
             (_, None) => return Ok(Err(NO_PROJECT.into())),
             (Call::Command(args), Some(ws)) => {
                 let args = args.clone();
-                tokio::task::spawn_blocking(move || decide_command(&args, &ws, &memory, &rules))
-                    .await
+                let tainted = self.tainted().await?;
+                tokio::task::spawn_blocking(move || {
+                    decide_command(&args, &ws, &memory, &rules, tainted)
+                })
+                .await
             }
             (Call::File(file), Some(ws)) => {
                 let file = file.clone();
@@ -531,46 +534,18 @@ impl Agent {
             rules,
         } = asked;
         let secrets = self.secrets().await;
-        let (target, keep) = match &decided.ready {
-            Ready::File(f) => (
-                AskTarget::File {
-                    op: f.op(),
-                    path: decided.target.clone(),
-                },
-                asks::keepable(Asking::File(f.op()), rules, &secrets),
-            ),
-            Ready::Command(p) => (
-                AskTarget::Command {
-                    line: p.line.to_string(),
-                    asking: asking.to_vec(),
-                    cwd: p.cwd.display().to_string(),
-                },
-                asks::keepable(
-                    Asking::Command {
-                        line: &p.line,
-                        asking,
-                    },
-                    rules,
-                    &secrets,
-                ),
-            ),
-            Ready::Board(b) => (
-                board::ask_target(b, self.run.project.as_deref(), &secrets),
-                asks::keepable(Asking::Board(b.action()), rules, &secrets),
-            ),
-        };
+        let (target, keep) = self.asked(decided, asking, rules, &secrets);
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
             Call::File(_) | Call::Own(_) | Call::Ask(_) => None,
         };
-        let ask = PermissionAsk {
+        let mut ask = PermissionAsk {
             tool: call.tool().name().to_string(),
             target,
             reason: reason.map(|r| shorten(r.trim(), MAX_REASON)),
             keep,
         };
-        let stored = Ask::Permission(ask.clone());
         let (run_id, bot, channel, key) = (
             self.run.id.clone(),
             self.run.bot.clone(),
@@ -582,6 +557,12 @@ impl Agent {
         let approval = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
+                // A run that has read untrusted content can't widen its
+                // permissions (spec §16.1): read here, where the ask is.
+                if runs::get(tx.conn(), &run_id)?.is_none_or(|r| r.tainted) {
+                    ask.keep = Keep::OnlyOnce(asks::TAINTED.into());
+                }
+                let stored = Ask::Permission(ask.clone());
                 let approval = approvals::ask(
                     tx,
                     approvals::NewApproval {
@@ -621,6 +602,44 @@ impl Agent {
             "run asks for permission"
         );
         Ok(())
+    }
+
+    /// What an ask is about, and what an `always` answer would keep.
+    fn asked(
+        &self,
+        decided: &Decided,
+        asking: &[String],
+        rules: &RuleSet,
+        secrets: &Redactor,
+    ) -> (AskTarget, Keep) {
+        match &decided.ready {
+            Ready::File(f) => (
+                AskTarget::File {
+                    op: f.op(),
+                    path: decided.target.clone(),
+                },
+                asks::keepable(Asking::File(f.op()), rules, secrets),
+            ),
+            Ready::Command(p) => (
+                AskTarget::Command {
+                    line: p.line.to_string(),
+                    asking: asking.to_vec(),
+                    cwd: p.cwd.display().to_string(),
+                },
+                asks::keepable(
+                    Asking::Command {
+                        line: &p.line,
+                        asking,
+                    },
+                    rules,
+                    secrets,
+                ),
+            ),
+            Ready::Board(b) => (
+                board::ask_target(b, self.run.project.as_deref(), secrets),
+                asks::keepable(Asking::Board(b.action()), rules, secrets),
+            ),
+        }
     }
 
     /// Run a call the gate let through.
@@ -770,6 +789,13 @@ impl Agent {
     /// What to remove from text this run shows: secrets forged knows and
     /// the project's `.env` values. Built again each time, since a command
     /// may have changed a `.env` file.
+    /// Whether the run has read untrusted content by now (spec §16.1).
+    async fn tainted(&self) -> Result<bool, StoreError> {
+        let id = self.run.id.clone();
+        let run = self.host.store.read(move |c| runs::get(c, &id)).await?;
+        Ok(run.is_none_or(|r| r.tainted))
+    }
+
     async fn secrets(&self) -> Redactor {
         redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
     }
@@ -858,9 +884,17 @@ fn decide_command(
     ws: &Workspace,
     memory: &FileMemory,
     rules: &RuleSet,
+    tainted: bool,
 ) -> Result<Decided, String> {
     let prepared = tools::command::prepare(args, ws)?;
     let (check, decision) = tools::command::check(&prepared.line, rules);
+    // A run that has read untrusted content asks before it sends anything
+    // outside (spec §16.1).
+    let check = if tainted {
+        tools::command::tainted_check(check, &prepared.line)
+    } else {
+        check
+    };
     // Like a file tool: a `never` first, then the stale-write check.
     if !matches!(check, Check::Deny(_)) {
         tools::command::check_redirect_writes(&prepared.line, ws, memory)?;

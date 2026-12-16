@@ -25,6 +25,8 @@ pub struct Run {
     pub parent_id: Option<String>,
     pub depth: i64,
     pub tainted: bool,
+    /// What it read that tainted it, each said once, the first few kept.
+    pub taint_sources: Vec<String>,
     pub trigger_message: Option<String>,
     pub config_snapshot: String,
     pub budget_tokens: i64,
@@ -71,7 +73,7 @@ pub struct NewRun<'a> {
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path, tokens_cached, budget, running_ms, card";
+    project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -125,6 +127,12 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
             .transpose()?,
         running_ms: r.get(26)?,
         card: r.get(27)?,
+        taint_sources: {
+            let json: String = r.get(28)?;
+            serde_json::from_str(&json).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(28, rusqlite::types::Type::Text, e.into())
+            })?
+        },
     })
 }
 
@@ -161,7 +169,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]')"
         ),
         params![
             new.id,
@@ -291,16 +299,34 @@ pub fn set_status(
     Ok(run)
 }
 
-/// Mark a run tainted: it has read untrusted content (spec §16.1). A mark
-/// is never taken back; announced as `run.tainted` the first time.
-pub fn taint(tx: &mut Tx<'_>, id: &str) -> Result<()> {
-    let changed = tx.conn().execute(
-        "UPDATE runs SET tainted = 1, updated_at = ?2 WHERE id = ?1 AND tainted = 0",
-        params![id, tx.now_ms()],
+/// The most sources of a run's taint that are kept: enough to say why.
+pub const MAX_TAINT_SOURCES: usize = 10;
+
+/// Mark a run tainted: it has read `source`, untrusted (spec §16.1).
+///
+/// A mark is never taken back; each source, said in a few words, is kept
+/// once (the first [`MAX_TAINT_SOURCES`]), and `run.tainted` announces the
+/// first.
+pub fn taint(tx: &mut Tx<'_>, id: &str, source: &str) -> Result<()> {
+    let run = must_get(tx.conn(), id)?;
+    let known = run.taint_sources.iter().any(|s| s == source);
+    if run.tainted && (known || run.taint_sources.len() >= MAX_TAINT_SOURCES) {
+        return Ok(());
+    }
+    // A clean run has no sources yet; a tainted one is here only with a new
+    // source and room for it.
+    let mut sources = run.taint_sources.clone();
+    sources.push(source.to_string());
+    let json = serde_json::to_string(&sources).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+    tx.conn().execute(
+        "UPDATE runs SET tainted = 1, taint_sources = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, json, tx.now_ms()],
     )?;
-    if changed > 0 {
+    if !run.tainted {
         let run = must_get(tx.conn(), id)?;
-        tx.event("run.tainted", &subject(&run), event_data(&run))?;
+        let mut data = event_data(&run);
+        data["source"] = json!(source);
+        tx.event("run.tainted", &subject(&run), data)?;
     }
     Ok(())
 }
@@ -465,6 +491,46 @@ mod tests {
                 .await
                 .expect_err(&format!("`{bad}` isn't a budget"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_taint_keeps_each_source_once_and_is_announced_once() {
+        let (_dir, store) = store().await;
+        store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        let (run, events) = store
+            .write(6, |tx| {
+                taint(tx, "a", "shell output shared in #all")?;
+                taint(tx, "a", "shell output shared in #all")?;
+                taint(tx, "a", "a note left after reading untrusted content")?;
+                for n in 0..MAX_TAINT_SOURCES {
+                    taint(tx, "a", &format!("source {n}"))?;
+                }
+                must_get(tx.conn(), "a")
+            })
+            .await
+            .unwrap();
+        assert!(run.tainted);
+        assert_eq!(run.taint_sources.len(), MAX_TAINT_SOURCES);
+        assert_eq!(
+            run.taint_sources[..3],
+            [
+                "shell output shared in #all",
+                "a note left after reading untrusted content",
+                "source 0"
+            ]
+        );
+        let announced: Vec<&str> = events
+            .iter()
+            .filter(|e| e.kind == "run.tainted")
+            .map(|e| e.data["source"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(announced, ["shell output shared in #all"]);
+        let clean = store
+            .write(7, |tx| insert(tx, new_run("b")))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!((clean.tainted, clean.taint_sources.len()), (false, 0));
     }
 
     #[tokio::test]

@@ -24,6 +24,9 @@ pub enum Asking<'a> {
     Board(BoardAction),
 }
 
+/// Why a tainted run's ask can't be answered with a rule (spec §16.1).
+pub const TAINTED: &str = "this run has read untrusted content, so it can't widen its permissions";
+
 /// The most of a comment an ask shows, in characters; a longer one is
 /// shown cut, with its length.
 pub const MAX_SHOWN_COMMENT: usize = 2000;

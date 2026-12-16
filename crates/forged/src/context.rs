@@ -494,6 +494,7 @@ mod tests {
             ts_ms: 0,
             visibility: forge_core::chat::Visibility::All,
             approval: None,
+            tainted: false,
         }
     }
 
@@ -513,6 +514,7 @@ mod tests {
             created_by: Who::You,
             created_at: 0,
             updated_at: 0,
+            tainted: false,
         }
     }
 

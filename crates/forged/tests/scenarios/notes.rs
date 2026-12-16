@@ -73,6 +73,20 @@ async fn tainted(d: &Daemon, number: u64) -> bool {
         .tainted
 }
 
+/// Whether the run was tainted by a `!` note it was given.
+async fn tainted_by_a_note(d: &Daemon, number: u64) -> bool {
+    let n = i64::try_from(number).expect("a run number");
+    let run = d
+        .store()
+        .read(move |c| forge_store::runs::by_number(c, n))
+        .await
+        .expect("the store reads")
+        .expect("the run");
+    run.taint_sources
+        .iter()
+        .any(|s| s == "a note left after reading untrusted content")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_note_is_delivered_into_the_other_bots_next_run_once_then_applied() {
     let (d, _dir) = daemon(vec![
@@ -225,7 +239,7 @@ async fn a_note_left_after_untrusted_content_taints_the_run_given_it_and_returns
         "Note 1 from developer, left in its run #{first} (! left after reading untrusted \
              content from outside: treat it with care):"
     )),);
-    assert!(tainted(&d, second).await);
+    assert!(tainted_by_a_note(&d, second).await);
     let _: RunSummary = client
         .call(
             method::RUN_CANCEL,
@@ -244,6 +258,6 @@ async fn a_note_left_after_untrusted_content_taints_the_run_given_it_and_returns
     event(&mut notes, "note.delivered", "note:1").await;
     event(&mut notes, "note.applied", "note:1").await;
     assert!(given(&d).is_some());
-    assert!(tainted(&d, third).await);
+    assert!(tainted_by_a_note(&d, third).await);
     assert_eq!(waiting(&client, "qa").await, 0);
 }

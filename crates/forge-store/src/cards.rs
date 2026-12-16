@@ -46,6 +46,9 @@ pub struct Card {
     pub created_by: Who,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Made by a run that had read untrusted content by then (spec
+    /// §16.1): a run that reads it is tainted too.
+    pub tainted: bool,
 }
 
 /// A card to make.
@@ -103,7 +106,7 @@ pub struct Comment {
 }
 
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
-    assignee, blocked_by, version, created_by, created_at, updated_at, due";
+    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted";
 
 fn who(text: &str) -> rusqlite::Result<Who> {
     Who::parse(text).ok_or_else(|| unknown("actor", text))
@@ -137,7 +140,16 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
         created_by: who(&created_by)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        tainted: r.get(14)?,
     })
+}
+
+/// Mark a card made by a run that had read untrusted content (spec
+/// §16.1). Never taken back.
+pub fn taint(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    tx.conn()
+        .execute("UPDATE cards SET tainted = 1 WHERE number = ?1", [number])?;
+    Ok(())
 }
 
 /// The rank after the last card of a column.

@@ -290,6 +290,8 @@ pub(crate) mod tests {
             tokens_out: 0,
             project: None,
             card: None,
+            tainted: false,
+            taint_sources: Vec::new(),
         }
     }
 
