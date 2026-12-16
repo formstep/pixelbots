@@ -156,6 +156,9 @@ commands = [
 mcp = [
   { server = "github", tools = ["get_pull_request", "list_issues"], mode = "always" },
 ]
+secrets = [                          # given to these commands only, never to the bot (§16.2)
+  { name = "STRIPE_TEST_KEY", commands = ["npm test", "npx playwright test …"] },
+]
 files = { read = "always", write = "always", delete = "ask" }
 git   = { read = "always", write = "always", push = "always", hooks = "never" }
 board = { create_card = "ask", comment = "always" }
@@ -267,7 +270,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 - **runs and automations:** `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
 - **files and mail:** `/open`, `/reply`, `/send`
-- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/doctor`, `/mouse`, `/help`
+- **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/secrets`, `/doctor`, `/mouse`, `/help`
 
 `/new-bot` and `/install` open forms inline in the chat, including permissions, and write files to the factory repo, uncommitted until `/commit`. Slash commands are only accepted from your own input; a bot's text that looks like a command is just text. The palette lists only the commands this version runs, from the same list Enter runs them from. As you type it narrows to the commands the word starts; `↑`/`↓` pick one and `tab` fills it in. After a command's name the same list offers the words that command takes, where Forge knows them: the runs it can act on (`/resume`, `/cancel`, `/discard`), the bots in or out of the channel (`/add-bot`, `/remove-bot`, `/new-channel`), `restore` and `clear`. `⏎` runs what you typed, or fills in a word you picked with the arrows; it never guesses a run.
 
@@ -594,7 +597,7 @@ Method groups (`group.verb`, paginated lists):
 | mcp | servers, connect, disconnect, tools, test |
 | git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
 | template | preview, install, update, list |
-| secret | set, list (names only), delete |
+| secret | set, list (names, where each is used, whether it's set on this Mac, last used; never values), delete |
 | usage | summary, budgets.get, budgets.set |
 | event | query (the log tab) |
 
@@ -673,8 +676,10 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 
 ### 16.2 Credentials
 
-- Secrets live in the macOS Keychain, managed by forged. They never enter model context, chat, memory, logs or the factory repo.
+- Secrets live in the macOS Keychain, managed by forged, under the factory's name (`acme/STRIPE_TEST_KEY`), so one factory can't use another's. They never enter model context, chat, memory, logs or the factory repo. Factory files name secrets; each person sets the values on their own Mac.
 - Bot commands run with a reduced environment: only variables listed in the bot's config; tokens are never inherited from your shell.
+- **A bot never sees a secret's value**, only its name. A secret reaches a command only if the bot's `secrets` list grants it to that command's rule (§4.2): forged puts the value in that command's environment, under the secret's name, when it runs it, after the command's own permission check. A run that has read external content asks you before a command of its gets one. A command whose secret isn't set on this Mac isn't run, and the bot is told which name is missing. The journal records which secret names each command was given. A bot can't ask for a secret: only you grant one, in `bot.toml` or on the Secrets page.
+- **The Secrets page** (`/secrets`) lists every secret by name: which bots, commands and MCP servers use it, whether it's set on this Mac, and when it was last used. You set, replace or delete values there; they're never shown.
 - Pushes, pull requests and merges are performed by forged itself with its own credentials, on the bot's behalf, after the permission check. Bots never hold the GitHub token.
 - Command output and tool results pass through a redaction filter (known key formats, Keychain values, `.env` values) before they reach the model, the chat or the log.
 
@@ -711,6 +716,7 @@ Text from outside (tool output, emails, model replies) is stripped of ANSI and O
 ### 16.9 Accepted risks in v1
 
 - **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.
+- **A secret given to a command reaches any code that command runs**, including code the bot just wrote, and the sandbox doesn't cut the network (§8.6). Redaction keeps the value out of what the bot reads, not out of what that code sends. Grant bots only test or staging keys you can revoke, never production ones.
 - **Auto-merge without a human** once earned and within limits (§9.5). The guards are forged-run checks, never-auto-merged paths, size and daily limits, the 30-minute watch with automatic revert, and the retro.
 - **Command output in a bot's chat is sent to Anthropic** through Claude Code, after redaction.
 - **Team permission rules arrive through `git pull`** and apply once committed.
@@ -793,7 +799,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 | **M0** | Daemon and chat (3 wk): forged under launchd, socket and versioning, factory register and validate, bots from Git, streaming OpenAI-compatible adapter with a Keychain key, `#all` and bot chats, run journal, suspend, interrupt and resume, config snapshots, event log and subscriptions, `/doctor`, fake provider | You `kill -9` the daemon mid-reply; it restarts, the run shows interrupted, and `r` resumes it. Two TUI windows stream the same reply. |
 | **M1** | Bots that change code safely (5 wk): file tools with the stale-write check, command parser and runner, environment capture, permission engine with all ask scopes and personal and team rules, git safety net and snapshot refs, your `!` shell, the log tab, run budgets, factory-file trust | developer fixes a failing test in your checkout after one ask for `cargo test`. `cargo test && rm -rf x` is refused. A `bot.toml` edited by a command isn't applied until you confirm. A bot's `reset --hard` can be restored. |
 | **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
-| **M3** | MCP and the browser (4 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances; `forge browser` with a headless Chrome per run | qa screenshots a page at two widths with `forge browser` and reads them, with `forge browser eval` asking. A remote OAuth server survives a daemon restart. |
+| **M3** | MCP, the browser and secrets (4 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances; `forge browser` with a headless Chrome per run; secrets for bots' commands and the Secrets page | qa screenshots a page at two widths with `forge browser` and reads them, with `forge browser eval` asking. A remote OAuth server survives a daemon restart. qa's `npm test` gets a test key that the run's model, chat and journal know only by name. |
 | **M4** | Automations and worktrees (5 wk): automation files and all triggers, guards and breaker, automation host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
 | **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, product-owner intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
 | **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, automations off. A retro proposal opens the right form. |
@@ -820,7 +826,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 13. build-feature turns a request into a spec, cards and a reviewed PR in a worktree.
 14. heal-incident turns a Sentry issue into a PR with a proven regression test; auto-merge happens only under every §9.5 rule; a regression after deploy is reverted once.
 15. retro-bot posts a retro after Done or a finished workflow; accepting a proposal opens the matching form.
-16. Runtime data never lands in the factory repo; a second person can clone the factory and run the same bots.
+16. Runtime data never lands in the factory repo; a second person can clone the factory and run the same bots. A secret's value never reaches a bot's model context, chat, memory or log; only the commands granted it get it.
 17. Every screen works at 80×24, honors `NO_COLOR`, and shows the keys valid for its focus.
 18. The Forge repo is a project of the `forge-dev` factory; at least one Forge feature has shipped through build-feature, and no change to the protected paths (§22.2) was ever auto-merged.
 

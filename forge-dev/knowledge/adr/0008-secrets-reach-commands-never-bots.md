@@ -1,0 +1,51 @@
+# 8. Secrets reach the commands granted them, never the bots
+
+Date: 2026-12-16 · Status: accepted (Onur)
+
+## Context
+
+The spec kept secrets in the Keychain and used them only in forged: for pushes, pull
+requests and merges, and for MCP servers' tokens. A bot's commands got none. `bot.toml`
+refuses an `env` name that looks like a credential, so tokens never come from your shell.
+That leaves a common need unmet: a `npm test` that needs a test API key or a
+`DATABASE_URL`.
+
+Orca keeps secrets per project, encrypted with the OS keychain, and can read them from
+1Password or AWS Secrets Manager through your own CLI. It puts the values into the
+environment of agents and terminals. Its docs don't say the values are kept from the
+model. In Forge, anything in a model's context can be leaked by injected instructions
+(§16), so that part isn't followed.
+
+## Decision
+
+- **Bots see names, never values.**
+- **`bot.toml` grants a secret to command rules:**
+  `secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test", "npx playwright test …"] }]`.
+  - When forged runs a matching command, after that command's own permission check, it puts
+    the value in that command's environment under the secret's name.
+  - The rest of the bot's commands never get it.
+  - A bot can't ask for a secret: only you grant one, in `bot.toml`, a protected path
+    (§8.6), or on the Secrets page.
+- **A tainted run asks before a command of its gets a secret**, as it asks before sending
+  anything outside (§16.1).
+- **A secret that isn't set on this Mac** stops the command. The bot is told the name, and
+  the Secrets page shows it missing.
+- **Per-factory names:** a secret is kept in the Keychain under the factory's name
+  (`acme/STRIPE_TEST_KEY`). Factory files name secrets; each teammate sets their own values.
+- **The Secrets page** (`/secrets`) lists every name with where it is used (bots, commands,
+  MCP servers), whether it is set here, and when it was last used. Values can be set,
+  replaced or deleted there, never shown.
+- **The journal records the secret names** each command was given. Redaction already
+  removes every value forged has read from what reaches the model, the chat and the log.
+- Built in M3, next to `/connect`, which keeps MCP tokens in the same Keychain.
+
+## Consequences
+
+- **A granted secret reaches any code its command runs.** That includes code the bot just
+  wrote, and the sandbox doesn't cut the network (§8.6, §21.2), so redaction can't stop that
+  code sending it. This is an accepted risk (§16.9): grant bots only test or staging keys
+  you can revoke.
+  - When the proposal was made, it said such commands would run in a network sandbox. They
+    can't: Seatbelt allows the network or doesn't, and a test key for a web service needs
+    it. The sandbox stays the §21.2 open decision.
+- Reading values from 1Password (`op://…`) is left for later.

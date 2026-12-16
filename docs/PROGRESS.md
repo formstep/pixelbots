@@ -274,7 +274,7 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 - [ ] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
   Waiting; qa's skill change shows as a diff and applies only when you accept it
 
-## M3: MCP and the browser (spec §11, ADR 7)
+## M3: MCP, the browser and secrets (spec §11, §16.2, ADR 7, ADR 8)
 
 - [ ] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
   schema hashes
@@ -285,8 +285,13 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
   with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
   images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
   asks before opening one
+- [ ] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
+  rules, its value only in those commands' environment, never the bot's; per-factory names in
+  the Keychain; a tainted run asks first; a missing secret stops the command and names it; the
+  journal keeps the names given; the Secrets page (`/secrets`)
 - [ ] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
-  with `forge browser eval` asking; a remote OAuth server survives a daemon restart
+  with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
+  `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
