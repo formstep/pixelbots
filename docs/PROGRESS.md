@@ -342,11 +342,14 @@ they left is under "Follow-ups".
   images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
   asks before opening one. A line that runs Forge must be one `forge browser` command alone;
   it's ruled, asked about and journaled as a command, and a screenshot's path is a write the
-  bot's file rules decide. Chrome is driven over a pipe (it ends when forged does), with every
-  connection through a SOCKS proxy of the run's: a clean run's browser goes anywhere, and the
-  hosts outside this Mac that the page, its frames, popups and workers asked for come back
-  with the result and taint the run in its transaction; a tainted run's browser reaches only
-  this Mac, and a `goto` outside asks, then opens only that host while it loads. `read_file`
+  bot's file rules decide. Chrome is driven over a pipe (it ends when forged does). The page
+  lives in a browser context whose every connection goes through the run's SOCKS proxy, which
+  notes each host before a byte flows; Chrome's own connections go to a second proxy that
+  refuses them all. A clean run's browser goes anywhere, and the hosts outside this Mac it
+  connected to come back with the result that could carry them and taint the run in its
+  transaction; a run tainted by anything closes its browser to all but this Mac at once,
+  cutting what's open, and a `goto` outside asks, then opens only that host while it loads and
+  cuts it after. Each command starts once what was cut has closed. `read_file`
   gives a PNG or JPEG to the model as an image (MCP image content), and the journal keeps
   what it was, not its pixels. What a page says is redacted like any command's output, and
   downloads are refused (the console says so). `/doctor` names the Chrome. Real-Chrome tests run in the gate
@@ -365,6 +368,27 @@ they left is under "Follow-ups".
 - [ ] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
   with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
   `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
+  (the scenarios pass: `browser::qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first`,
+  `mcp_connect::a_remote_oauth_server_stays_signed_in_across_restarts`,
+  `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`; not ticked until
+  the review below has no blockers)
+
+The thermo-nuclear review of M3 (d28efb0..62d9eb4; four reviewers: the TUI, CLI and protocol;
+secrets, rules and MCP calls in runs; the MCP client and trust; the browser) found blockers in
+each part. Fixed in 3cf1f8d..1b80f89, each refusal toggled: a paste is never keys; the CLI
+cleans servers' words; secrets stay redacted after a restart and before any cut, and are at
+least 8 characters; one URL parser decides where a credential may go; an MCP ask shows all an
+OK covers; a run's browser taints by what its page context connected to (a proxy that notes
+each host before a byte flows), cuts what's open when the run is tainted, and refuses
+Chrome's own connections; a disconnected server's credentials can't come back through a stale
+transport or a refresh; forged owns the work it does on its own; every refusal has a test.
+The re-read of 62d9eb4..1b80f89 (2026-12-16) left three things open, in HANDOFF.md §2:
+- **T3, blocker:** an MCP tool's description can hide text from you (an OSC payload, bidi or
+  tag characters) that the model reads; the ask and `forge approval show` must show it.
+- **B2, blocker:** a run tainted by a question's answer keeps its browser open until its next
+  browser command (`Browsers::taint` is called only when the outcome's `taints` isn't empty).
+- **S8, to settle by a scenario:** whether a tainted run's command ask, answered after a
+  restart, gives a secret granted while it waited, which the ask didn't name.
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
@@ -690,6 +714,58 @@ they left is under "Follow-ups".
     - `card.created` doesn't carry `tainted`.
   - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
 
+- From the M3 review (not blocking):
+  - S8 (open, see the M3 section): a tainted run's ask for a command given secrets names the
+    grants read when its drive started. A grant added while the ask waits, then a restart,
+    then your "once" may give a secret the ask didn't name: the reviewer traced it through
+    `prepare` (runs.rs) and the `(Ask, Approved)` arm (runs/agent/gate.rs), and
+    `asks::an_ask_outlives_a_restart_and_a_cancel_closes_it` shows an answer after a restart
+    runs the call. Settle it with a scenario; if it gives the secret, close the ask and ask
+    again when the names re-derived aren't among the ones it showed.
+  - A secret could be refused names Forge or the shell set: `PATH`, `HOME`, `USER`,
+    `LOGNAME`, `LANG`, `TMPDIR`, as `CI` and `GIT_*` are.
+  - What an MCP server writes to stderr is logged and told as it is; redact it first.
+  - `forge-mcp`'s web sign-in page could listen for http on loopback only, with stdin closed.
+  - The CDP connection's reader and writer tasks end when Chrome's pipe closes, not with
+    the `Browser`: own them.
+  - A first browser command other than `goto` starts Chrome only to say there's no page.
+  - A line that runs Forge through `env forge …` or `xargs forge` isn't refused as running
+    Forge (only a command named `forge` or `forged` is); it runs whatever `forge` the bot's
+    `PATH` finds.
+  - Downloads are denied for the page's browser context by name; headless Chrome already
+    refuses them in a context it was asked to create, so no test fails without it. Keep it,
+    and test it if a Chrome ever lets them through.
+  - A refresh of an OAuth sign-in replaces what's kept only if something is; the Keychain
+    has no replace-if-there, so it's a read then a write, and a disconnect between them could
+    leave the refreshed token behind. `forge mcp disconnect` deletes again after the server
+    has stopped, which closes it in practice; a Keychain item with an access group would
+    close it for good.
+- From the M3 re-review (2026-12-16, not blocking):
+  - MCP: the fence is checked before the slot's lock, so a call racing a disconnect can send
+    one request with the removed credential; check it again after `slot.lock().await`, or let
+    the supervisor read the transport itself under the fence. `OAuthKept.signing_in` is a
+    mode boolean (house rule: an enum or two types). The ask joins a local server's argv with
+    spaces (`mcp::reach`, `kept::bound`), so `["sh","-c","a b"]` and `["sh","-c","a","b"]` look
+    alike: show the TOML array. Running instances aren't matched to an edited or removed
+    entry until a connect, disconnect or restart; nothing starts new instances after
+    `stop_all` should refuse. Redaction relies on every `Store` being a clone of
+    `daemon.cfg.secrets`: make that one constructor. Forge's own refusals (`Stopped`,
+    `TimedOut`, not https) taint a run as "an error from the MCP server"; taint only for what
+    the server said. The trust test's 500 ms sleep before its last check isn't needed.
+  - Secrets: `learn_secrets` reads only names bots grant now, so a secret whose grant was
+    removed isn't learned for redaction after a restart; `Given::values` gives a stored value
+    under 8 characters set outside Forge (refuse it as `set` does); `prepare` could compute
+    `Given` instead of leaving a placeholder.
+  - Browser: a browser that crashed drops `done.outside` though `read()` closed the gate, so
+    the run loses its taint record and is told it read untrusted content; a tainted run's new
+    browser starts its page before the gate closes; `Policy.opened` silences refusals of the
+    last allowed host for the rest of the run (clear it at the end of the next command);
+    `decide_command` runs secret, git-file and store checks on browser lines that need none.
+  - TUI and CLI: `clean` keeps `\n`, so a server's error can print lines that look like
+    Forge's; the Secrets paste branch belongs inside the `KeyMode` match; the "paste dropped"
+    note goes to the chat log, unseen on other screens; the confirm question goes to stdout
+    (use stderr) and its refusal without a terminal is untested; reply types that refuse
+    unknown fields have no test; `McpToolAsked.arguments` can be worked out from `schema`.
 - From secrets (M3): spec §16.2 lets you grant a secret on the Secrets page as well as in
   `bot.toml`; the page only says how to grant one in `bot.toml` so far. Granting there would
   be a change to the bot's `bot.toml` through `factory_edit`, as a team grant is.
@@ -707,13 +783,19 @@ they left is under "Follow-ups".
     Claude Code's session folder). The browser stays open while its run waits for you and
     closes when the run ends, so a run interrupted and never resumed keeps its Chrome until
     forged stops.
-  - *What taints*: any request the page, its frames, popups or workers make outside this Mac,
-    so a page on `localhost` that loads a font or script from a CDN taints its run. A tainted
+  - *What taints*: any connection the page, its frames, popups or workers open outside this
+    Mac, so a page on `localhost` that loads a font or script from a CDN taints its run. A tainted
     run's browser reaches only this Mac, apart from a page you allow it to open while that
-    page loads; that page's own fonts and scripts from other hosts are refused.
-  - *Chrome's own requests* (Google's update, safe-browsing and search services) can't be
-    turned off with flags: a clean run's browser lets them out, a tainted run's refuses them.
-    They don't taint the run.
+    page loads; that page's own fonts and scripts from other hosts are refused. Once it has
+    loaded, what's asked of its host (Chrome asks for its icon) is refused too, without the
+    note a refusal otherwise adds to the result.
+  - *Chrome's own requests* (Google's update, sign-in, time and search services) can't all be
+    turned off with flags, so they go to a proxy of their own that refuses every one: a run's
+    browser never reaches them, clean or tainted, and they don't taint it. The page has a
+    browser context of its own, with its own proxy. Two Chrome features that connect from
+    every context, the page's too, are turned off (the search engine's preconnect and AI
+    mode's check); a later Chrome that adds another would taint every run that opens a page,
+    and a test says so.
   - *Pixels can't be redacted*: a screenshot of a page showing a secret reaches the model as
     it is; text Forge returns is redacted as always.
   - *Real Claude Code reading a screenshot* is checked only by an opt-in test that spends
@@ -1047,6 +1129,17 @@ they left is under "Follow-ups".
   - *A secret can't be named `CI` or start with `GIT_`* (Forge sets those for commands), nor
     be listed in `env` too: a value comes from Forge, never from your shell.
   - *Only a name some bot is granted can be set*, so what's set is always listed.
+  - *A secret's value is at least 8 characters*: Forge finds a secret in what bots and you see
+    by its text, and a shorter one can't be told from other text (`1234` would be redacted
+    from every number it's in, and missed when it's split). `forge secret set` refuses a
+    shorter one, and so does the Secrets page. A value of many lines is redacted line by
+    line; a line under 8 characters isn't redacted on its own.
+- **`forge-core` depends on `url` now** (9617782; accept or say otherwise): parsing only, no
+  network, so one parser (`forge_core::address::keeps_secrets`) decides where a credential
+  may be sent, for the config load, the MCP client and the sign-in page alike. The house
+  style (`forge-dev/skills/forge-rust-style`) lists forge-core's dependencies as serde,
+  thiserror, toml and uuid and calls adding one a design change; say yes and the list gains
+  `url`.
 - (M3) a remote MCP server with OAuth to test against (bots' browser is Forge's own, ADR 7).
 - (M4, M5) a GitHub repository and token for PRs and checks.
 - (M7) a Sentry project and a staging environment for the drill.
