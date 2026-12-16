@@ -20,6 +20,12 @@ pub fn clean(s: &str) -> String {
     strip(s, |c| matches!(c, '\n' | '\t'))
 }
 
+/// Text from outside as printed: cleaned for a terminal, as it is for a
+/// file or a pipe (`forge approval text 7 > SKILL.md` keeps every byte).
+pub fn printed(s: &str, terminal: bool) -> std::borrow::Cow<'_, str> {
+    if terminal { clean(s).into() } else { s.into() }
+}
+
 /// Terminal tab stops are this many columns apart.
 const TAB: usize = 8;
 
@@ -111,6 +117,13 @@ mod tests {
             "link"
         );
         assert_eq!(clean("x\u{9b}1;2Hy"), "xy");
+    }
+
+    #[test]
+    fn printed_text_is_cleaned_only_for_a_terminal() {
+        let bot = "Run it.\u{1b}]52;c;cHduZWQ=\u{7}\u{1b}]0;title\u{7}\n";
+        assert_eq!(printed(bot, true), "Run it.\n");
+        assert_eq!(printed(bot, false), bot, "a file gets every byte");
     }
 
     #[test]

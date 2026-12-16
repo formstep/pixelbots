@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::text::place;
+use forge::text::{clean, place};
 use forge_proto::{RunDetail, RunListParams, RunParams, RunStatus, RunSummary, method};
 
 #[derive(Subcommand)]
@@ -65,7 +65,7 @@ pub fn line(r: &RunSummary) -> String {
     let error = r
         .error
         .as_deref()
-        .map(|e| format!(" · {e}"))
+        .map(|e| format!(" · {}", clean(e)))
         .unwrap_or_default();
     let channel = place(&r.channel);
     format!(
@@ -92,10 +92,42 @@ fn show(d: &RunDetail) {
         &d.config_snapshot[..12.min(d.config_snapshot.len())]
     );
     for s in &d.steps {
-        let summary = s.summary.as_deref().unwrap_or_default();
+        let summary = clean(s.summary.as_deref().unwrap_or_default());
         println!("  step {} {:<11} {:<8} {summary}", s.n, s.kind, s.status);
     }
     if d.run.status == RunStatus::Interrupted {
         println!("  resume with `forge run resume {}`", d.run.number);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run's error can quote a model or a command: it prints cleaned.
+    #[test]
+    fn a_runs_line_prints_its_error_cleaned() {
+        let r = RunSummary {
+            number: 4,
+            id: "r4".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            status: RunStatus::Failed,
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            mode: "interactive".into(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: Some("model said \u{1b}]0;pwned\u{7}\u{1b}[2Jno".into()),
+            tokens_in: 0,
+            tokens_out: 0,
+            project: None,
+            card: None,
+            tainted: false,
+            taint_sources: Vec::new(),
+        };
+        let shown = line(&r);
+        assert!(shown.ends_with(" · model said no"), "{shown}");
+        assert!(!shown.contains('\u{1b}'), "{shown}");
     }
 }
