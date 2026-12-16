@@ -137,6 +137,15 @@ pub fn activity(e: &EventRecord) -> String {
             format!("{by} changed its {}", fields.join(", "))
         }
         "card.commented" => format!("{by} commented"),
+        "card.mentioned" => {
+            let channel = e.data["channel"].as_str().unwrap_or("?");
+            let place = if channel.starts_with('@') {
+                channel.to_string()
+            } else {
+                format!("#{channel}")
+            };
+            format!("{by} mentioned it in {place}")
+        }
         "card.started" => {
             let bot = e.data["bot"].as_str().unwrap_or("its bot");
             format!("{bot} started on it as run #{run}")
@@ -251,6 +260,14 @@ mod tests {
             ),
             event("run.completed", json!({ "run": 152 })),
             event("card.commented", json!({ "by": "you\u{1b}[2J" })),
+            event(
+                "card.mentioned",
+                json!({ "channel": "all", "message": "m1", "by": "you" }),
+            ),
+            event(
+                "card.mentioned",
+                json!({ "channel": "@developer", "message": "m2", "by": "bot:developer" }),
+            ),
         ]
         .iter()
         .map(activity)
@@ -264,6 +281,8 @@ mod tests {
                 "developer started on it as run #152",
                 "run #152 completed",
                 "you commented",
+                "you mentioned it in #all",
+                "developer mentioned it in @developer",
             ]
         );
     }

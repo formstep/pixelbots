@@ -444,6 +444,14 @@ comment fixes are in the commit after. What the reviews suggested is under "Foll
 
 ## Needs you
 
+- **Cards named in chat** (spec §6.2, §10.1; your call on 2026-12-16): `#62` in a message names
+  card 62. Every bot you ask reads the card; when one is the card's bot, its run is the card's
+  run, in the card's project, and the card moves to In progress (from Backlog, Ready or Review). Refused (the bot still
+  answers, and a notice says why): a done card, a card whose run still goes, a card waiting for
+  another, a project not linked here. A `#62` a bot writes or a command prints starts nothing.
+  Each card lists the messages that name it. A channel's name already can't be digits only.
+  `PlannedRun` gained `card` (added with a default, so no protocol bump). Accept, or say
+  otherwise: should naming a card also work for a card with no bot, or assign the bot you ask?
 - **Channels work like Slack** (spec §3, §4.1, §4.3, §6.1, §6.2; your call on
   2026-12-15): a message without an @mention starts nothing in a shared channel; every bot in it
   reads it, and only the bots you mention answer. `@all` asks every bot in the channel, so no

@@ -270,6 +270,7 @@ pub(crate) mod tests {
         PlannedRun {
             bot: bot.into(),
             model: Some("sonnet".into()),
+            card: None,
         }
     }
 

@@ -15,17 +15,19 @@ mod session;
 use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
+use crate::local::Project;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use agent::{Agent, End};
 use forge_core::authz::Authorization;
+use forge_core::board::Who;
 use forge_core::budget::RunBudget;
 use forge_core::chat::Visibility;
 use forge_core::config::{Bot, Factory};
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, Tx, file_changes, messages, run_messages, runs, steps};
+use forge_store::{StoreError, Tx, cards, file_changes, messages, run_messages, runs, steps};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::OwnedSemaphorePermit;
@@ -139,6 +141,9 @@ pub struct Start<'a> {
     pub channel: &'a str,
     pub trigger_message: Option<&'a str>,
     pub authorization: Authorization,
+    /// The cards your message names as `#62` (spec §6.2), in order: the
+    /// first whose bot this is becomes the run's card if it can.
+    pub cards: &'a [i64],
 }
 
 /// The budgets a new run of `bot` starts with, and its token budget; a
@@ -177,16 +182,27 @@ pub async fn start(
     let trigger = req.trigger_message.map(ToString::to_string);
     let authorization = req.authorization;
     let snapshot = loaded.snapshot.clone();
-    // Interactive runs work in your checkout of the default project (spec §7.1).
-    let project = host.local.default_project();
-    let workspace = if project.is_some() {
-        WorkspaceKind::Checkout
-    } else {
-        WorkspaceKind::None
-    };
+    // Interactive runs work in your checkout of the default project (spec
+    // §7.1); one that works a card, in the card's project.
+    let default = host.local.default_project();
+    let linked = host.local.projects();
+    let named = req.cards.to_vec();
+    let notice_id = daemon.ids.new_uuid().to_string();
     let run = host
         .write(daemon.now_ms(), move |tx| {
-            runs::insert(
+            // Decided with the run, so two messages naming the card at once
+            // give it one run.
+            let work = card_to_work(tx.conn(), &named, &bot, &linked)?;
+            let (project, card) = match &work {
+                Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
+                Some(CardWork::Cannot(..)) | None => (default.clone(), None),
+            };
+            let workspace = if project.is_some() {
+                WorkspaceKind::Checkout
+            } else {
+                WorkspaceKind::None
+            };
+            let run = runs::insert(
                 tx,
                 NewRun {
                     id: &id,
@@ -202,13 +218,93 @@ pub async fn start(
                     budget: budget.as_ref(),
                     project: project.as_ref().map(|p| p.id.as_str()),
                     workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
-                    card: None,
+                    card,
                 },
-            )
+            )?;
+            match work {
+                Some(CardWork::Works(card, _)) => {
+                    let slug = forge_core::Slug::new(bot.as_str())
+                        .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
+                    cards::started(tx, &card, run.number, &slug)?;
+                }
+                Some(CardWork::Cannot(number, why)) => {
+                    let text = format!(
+                        "{bot} answers as run #{} without working on #{number} as its card: {why}.",
+                        run.number
+                    );
+                    post_notice(tx, &notice_id, &channel, &text, Some(&run.id))?;
+                }
+                None => {}
+            }
+            Ok(run)
         })
         .await?;
     spawn(Arc::clone(daemon), Arc::clone(host), run.clone());
     Ok(run)
+}
+
+/// What a run does about the cards your message names (spec §6.2).
+enum CardWork {
+    /// It's the card's own run, in the card's linked project (`None` for
+    /// the factory's own board).
+    Works(Box<cards::Card>, Option<Project>),
+    /// The card is the bot's but the run can't be its own: which, and why.
+    Cannot(i64, String),
+}
+
+/// The card a run of `bot` would work if your message naming `named`
+/// started it now, for the confirm line; starting decides it again.
+pub async fn would_work(
+    host: &FactoryHost,
+    bot: &str,
+    named: &[i64],
+) -> Result<Option<u64>, StoreError> {
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let (named, bot, linked) = (named.to_vec(), bot.to_string(), host.local.projects());
+    let work = host
+        .store
+        .read(move |c| card_to_work(c, &named, &bot, &linked))
+        .await?;
+    Ok(match work {
+        Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
+        Some(CardWork::Cannot(..)) | None => None,
+    })
+}
+
+/// The card a run of `bot` works, from the cards your message names: the
+/// first whose bot is `bot`. `None` when no card named is `bot`'s: then
+/// the cards are only what the run reads.
+fn card_to_work(
+    conn: &forge_store::Connection,
+    named: &[i64],
+    bot: &str,
+    linked: &[Project],
+) -> Result<Option<CardWork>, StoreError> {
+    for &number in named {
+        let Some(card) = cards::get(conn, number)? else {
+            continue;
+        };
+        let theirs = matches!(&card.assignee, Some(Who::Bot(b)) if b.as_str() == bot);
+        if !theirs {
+            continue;
+        }
+        if let Some(why) = cards::not_workable(conn, &card)? {
+            return Ok(Some(CardWork::Cannot(number, why)));
+        }
+        let Some(id) = card.project.clone() else {
+            return Ok(Some(CardWork::Works(Box::new(card), None)));
+        };
+        return Ok(Some(match linked.iter().find(|p| p.id.as_str() == id) {
+            Some(project) => CardWork::Works(Box::new(card), Some(project.clone())),
+            None => CardWork::Cannot(
+                number,
+                format!("it's on `{id}`, which isn't linked on this Mac"),
+            ),
+        }));
+    }
+    Ok(None)
 }
 
 /// Drive a queued run on its own task. A panic inside fails the run instead
@@ -406,7 +502,7 @@ async fn conversation(
                 .await?
         };
         let you = daemon.me.handle();
-        let seed = context::seed(
+        let mut seed = context::seed(
             factory,
             bot,
             Some(&run.channel),
@@ -414,6 +510,16 @@ async fn conversation(
             run.project.as_deref(),
             you.as_ref().map(forge_core::Slug::as_str),
         );
+        // The cards your message names, as they are now: journaled with the
+        // rest, so a resumed run reads what it started from.
+        let trigger = run.trigger_message.clone();
+        let named = host
+            .store
+            .read(move |c| named_cards(c, trigger.as_deref()))
+            .await?;
+        if let Some(text) = context::cards_named(&named, run.card) {
+            seed.push(ChatMessage::user(text));
+        }
         let (run_id, saved) = (run.id.clone(), seed.clone());
         host.write(daemon.now_ms(), move |tx| {
             for m in &saved {
@@ -430,6 +536,32 @@ async fn conversation(
     })
     .await?;
     stored.iter().map(journal::to_chat).collect()
+}
+
+/// The cards the message that started a run names as `#62`, each with
+/// who wrote its title and description: only a message you typed for bots
+/// to read names cards (spec §6.2), not shell output or a bot's words.
+fn named_cards(
+    conn: &forge_store::Connection,
+    trigger: Option<&str>,
+) -> Result<Vec<(cards::Card, cards::Authors)>, StoreError> {
+    let Some(message) = trigger
+        .map(|id| messages::get(conn, id))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(Vec::new());
+    };
+    if message.author_kind != "you" || message.visibility != Visibility::All {
+        return Ok(Vec::new());
+    }
+    let mut named = Vec::new();
+    for number in forge_core::chat::card_refs(&message.text) {
+        if let Some(card) = cards::get(conn, number)? {
+            named.push((card, cards::authors(conn, number)?));
+        }
+    }
+    Ok(named)
 }
 
 /// The message that asked a bot in a channel it isn't in, if it was posted

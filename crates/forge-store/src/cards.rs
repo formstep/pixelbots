@@ -18,7 +18,7 @@ mod boards;
 mod ready;
 
 pub use boards::{Count, Scope, counts, search};
-pub use ready::{Authors, authors, started, starting, starts, waiting_for};
+pub use ready::{Authors, authors, not_workable, started, starting, starts, waiting_for};
 
 use crate::{Result, StoreError, Tx, counters, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};

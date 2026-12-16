@@ -13,7 +13,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::runs::{self, Start};
 use forge_core::authz::Authorization;
-use forge_core::chat::{EVERYONE, Visibility, bot_chat, bot_of_chat, mentions};
+use forge_core::chat::{EVERYONE, Visibility, bot_chat, bot_of_chat, card_refs, mentions};
 use forge_core::config::Factory;
 use forge_core::run::RunStatus;
 use forge_proto::{
@@ -159,6 +159,11 @@ async fn publish(
             )
         })
         .await?;
+    // Only what you typed names cards; shell output may say `#62` too.
+    let cards = match new.from {
+        Origin::You => card_refs(new.text),
+        Origin::Shell(_) => Vec::new(),
+    };
     let mut started = Vec::with_capacity(targets.len());
     for bot in targets {
         let start = Start {
@@ -166,6 +171,7 @@ async fn publish(
             channel: new.channel,
             trigger_message: Some(&message.id),
             authorization: Authorization::YouConfirmed,
+            cards: &cards,
         };
         started.push(run_summary(&runs::start(daemon, host, start).await?));
     }
@@ -255,8 +261,10 @@ fn keep_ends(text: &str) -> String {
     )
 }
 
-/// Which runs `post` would start, so you can confirm them (spec §6.2).
-pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
+/// Which runs `post` would start, so you can confirm them (spec §6.2),
+/// and which card each would work.
+pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(daemon, p.factory.as_deref())?;
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
@@ -267,14 +275,16 @@ pub fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Failure> 
     let mentioned = mentions(&p.text)
         .iter()
         .any(|m| f.bots.contains_key(m.as_str()) || !you(m));
-    let runs = bots
-        .iter()
-        .filter_map(|id| f.bots.get(id.as_str()))
-        .map(|bot| PlannedRun {
-            bot: bot.config.bot.id.to_string(),
+    let named = card_refs(&p.text);
+    let mut runs = Vec::new();
+    for bot in bots.iter().filter_map(|id| f.bots.get(id.as_str())) {
+        let id = bot.config.bot.id.as_str();
+        runs.push(PlannedRun {
+            bot: id.to_string(),
             model: crate::context::model(f, bot),
-        })
-        .collect();
+            card: runs::would_work(&host, id, &named).await?,
+        });
+    }
     Ok(PostPreview {
         mentioned,
         runs,

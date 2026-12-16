@@ -273,6 +273,8 @@ mod tests {
         let known = bots(&["po"]);
         for name in [
             "", "Ops", "ops room", "#ops", "@po", "-ops", "ops-", "ops/x", "öps",
+            // Digits only would read as a card: `#62` is card 62.
+            "62", "6-2",
         ] {
             assert_eq!(
                 add(FILE, &known, name, &list(&["po"])),

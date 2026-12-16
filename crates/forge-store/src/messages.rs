@@ -2,7 +2,7 @@
 
 use crate::{Result, StoreError, Tx, channels, unknown};
 use forge_core::approval::Notice;
-use forge_core::chat::Visibility;
+use forge_core::chat::{Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
@@ -116,7 +116,40 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     };
     let data = serde_json::to_value(&message).unwrap_or_default();
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;
+    mentioned_cards(tx, &message)?;
     Ok(message)
+}
+
+/// The cards a message refers to as `#62` (spec §6.2) are told of it: an
+/// event on each that names the message, so a card lists where it was
+/// talked about. Only what you or a bot wrote for bots to read counts:
+/// not forge's notices, which name cards all the time, nor shell output.
+/// The event carries ids, never the text.
+fn mentioned_cards(tx: &mut Tx<'_>, message: &Message) -> Result<()> {
+    let by = match message.author_kind.as_str() {
+        "you" => "you".to_string(),
+        "bot" => format!("bot:{}", message.author),
+        _ => return Ok(()),
+    };
+    if message.visibility != Visibility::All {
+        return Ok(());
+    }
+    for number in card_refs(&message.text) {
+        if crate::cards::get(tx.conn(), number)?.is_none() {
+            continue;
+        }
+        tx.event(
+            "card.mentioned",
+            &crate::cards::subject(number),
+            serde_json::json!({
+                "number": number,
+                "channel": message.channel,
+                "message": message.id,
+                "by": by,
+            }),
+        )?;
+    }
+    Ok(())
 }
 
 /// The `limit` newest messages in a channel before `before`, oldest first.
@@ -206,6 +239,77 @@ mod tests {
             visibility: Visibility::All,
             approval: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_message_that_names_a_card_is_listed_on_the_card() {
+        use crate::cards::{self, NewCard};
+        use forge_core::board::{Column, Priority, Who};
+        let (_dir, store) = store().await;
+        let mentions = store
+            .write(1, |tx| {
+                let card = cards::create(
+                    tx,
+                    &NewCard {
+                        project: None,
+                        column: Column::Backlog,
+                        title: "Export",
+                        description: "",
+                        priority: Priority::Normal,
+                        labels: &[],
+                        assignee: None,
+                        due: None,
+                        blocked_by: &[],
+                    },
+                    &Who::You,
+                )?;
+                let n = card.number;
+                insert(tx, post("a", "all", &format!("see #{n} and #99")))?;
+                let said = format!("#{n} is done");
+                insert(
+                    tx,
+                    NewMessage {
+                        author: "developer",
+                        author_kind: "bot",
+                        trust: "bot",
+                        ..post("b", "all", &said)
+                    },
+                )?;
+                for (id, kind, visibility) in [
+                    ("c", "forge", Visibility::All),
+                    ("d", "shell", Visibility::Humans),
+                    ("e", "you", Visibility::Humans),
+                ] {
+                    insert(
+                        tx,
+                        NewMessage {
+                            author_kind: kind,
+                            visibility,
+                            ..post(id, "all", &said)
+                        },
+                    )?;
+                }
+                crate::events::about(tx.conn(), &cards::subject(n), 50)
+            })
+            .await
+            .unwrap()
+            .0;
+        let mentions: Vec<serde_json::Value> = mentions
+            .into_iter()
+            .filter(|e| e.kind == "card.mentioned")
+            .map(|e| e.data)
+            .collect();
+        let said: Vec<(&str, &str)> = mentions
+            .iter()
+            .map(|d| (d["message"].as_str().unwrap(), d["by"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            said,
+            [("a", "you"), ("b", "bot:developer")],
+            "not forge's notice, not what bots can't read"
+        );
+        assert_eq!(mentions[0]["channel"], "all");
+        assert!(mentions[0].get("text").is_none(), "ids, never the text");
     }
 
     #[tokio::test]

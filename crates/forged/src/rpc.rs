@@ -90,7 +90,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
         method::SHELL_RECORD => ok(chat::shell_record(daemon, params(p)?).await?),
         method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
-        method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?)?),
+        method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?).await?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
         method::CHANNEL_CREATE => ok(channels::create(daemon, params(p)?).await?),
         method::CHANNEL_UPDATE => ok(channels::update(daemon, params(p)?).await?),

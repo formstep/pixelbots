@@ -52,6 +52,26 @@ pub fn starts(conn: &Connection, card: &Card) -> Result<Option<Slug>> {
     Ok(board::starts(card.column, card.assignee.as_ref(), done).cloned())
 }
 
+/// Why a run of `card`'s bot can't be the card's own run now, if it can't.
+///
+/// That's a run you start with a message naming the card (spec §6.2). It
+/// can't when the card is done, a run it started is still going, or it
+/// waits for a card that isn't done: the rules a card in Ready starts by,
+/// in any column but Done, since you naming it is moving it on.
+pub fn not_workable(conn: &Connection, card: &Card) -> Result<Option<String>> {
+    if card.column == Column::Done {
+        return Ok(Some("it's done".into()));
+    }
+    let runs = runs::of_card(conn, card.number)?;
+    if let Some(run) = runs.last().filter(|r| !r.status.is_terminal()) {
+        return Ok(Some(format!("its run #{} is still going", run.number)));
+    }
+    if let Some(first) = waiting_for(conn, card)?.first() {
+        return Ok(Some(format!("it waits for #{first}")));
+    }
+    Ok(None)
+}
+
 /// The cards a change to a card starts, each with its bot, oldest first.
 ///
 /// That's the card itself if the change brought it into Ready

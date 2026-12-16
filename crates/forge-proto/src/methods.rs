@@ -386,7 +386,8 @@ pub struct MessageShareParams {
 /// of spec §6.2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostPreview {
-    /// True when the message @mentions bots; false when the default bot answers.
+    /// True when the message @mentions anyone but you: then there's
+    /// something to confirm. False for a bot chat's own bot, or nothing.
     pub mentioned: bool,
     pub runs: Vec<PlannedRun>,
     #[serde(default)]
@@ -399,12 +400,16 @@ pub struct PlannedRun {
     /// The model it runs in Claude Code; none is Claude Code's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// The card it would work as the card's own run: one the message names
+    /// as `#62` whose bot this is (spec §6.2). It moves to In progress.
+    #[serde(default)]
+    pub card: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostResult {
     pub message: MessageInfo,
-    /// Runs started by this message (its @mentions or the channel's default bot).
+    /// Runs started by this message: its @mentions, or a bot chat's bot.
     pub runs: Vec<RunSummary>,
     /// @mentions that don't match a bot.
     #[serde(default)]

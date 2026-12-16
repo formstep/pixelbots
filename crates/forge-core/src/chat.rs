@@ -1,5 +1,7 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+use std::ops::Range;
+
 str_enum!(
     /// Who sees a message (spec §6.2, §6.5).
     Visibility {
@@ -61,6 +63,77 @@ pub fn mentions(text: &str) -> Vec<String> {
     out
 }
 
+/// The most cards one message refers to that count (spec §6.2): more is
+/// a list, not a request, and the rest are plain text.
+pub const MAX_CARD_REFS: usize = 5;
+
+/// The cards a message refers to as `#62`, in order, without duplicates,
+/// at most [`MAX_CARD_REFS`]: [`card_spans`]' numbers.
+pub fn card_refs(text: &str) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::new();
+    for (_, n) in card_spans(text) {
+        if out.len() == MAX_CARD_REFS {
+            break;
+        }
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// Every `#62` in `text` that names a card, with where it is in bytes:
+/// what forged reads a message's cards from and what the TUI draws as a
+/// link, so the two agree.
+///
+/// A reference starts where a mention may (the beginning, after
+/// whitespace or `(`) and is digits only, ending where a word would: so
+/// `page#62`, `#62abc`, `#62-x` and `##62` are text, and `#62,` and `#62.`
+/// refer to 62. A channel is never digits only (its name starts with a
+/// letter), so `#all` is a channel and `#62` a card. A run is written the
+/// same way, so a number after the word `run` or `runs` is a run's. Zero
+/// and numbers too long to be a card are text.
+pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
+    let mut out = Vec::new();
+    let mut before: Option<char> = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
+        before = Some(c);
+        if !starts {
+            continue;
+        }
+        let mut end = at + 1;
+        while let Some((i, d)) = chars.peek().copied().filter(|(_, d)| d.is_ascii_digit()) {
+            end = i + d.len_utf8();
+            before = Some(d);
+            chars.next();
+        }
+        let digits = &text[at + 1..end];
+        let word_goes_on = chars
+            .peek()
+            .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
+        if digits.is_empty() || digits.len() > 12 || word_goes_on || after_run(&text[..at]) {
+            continue;
+        }
+        if let Ok(n) = digits.parse::<i64>()
+            && n > 0
+        {
+            out.push((at..end, n));
+        }
+    }
+    out
+}
+
+/// Whether `text` ends with the word `run` or `runs`, in any case, and
+/// then a space: what a run's number follows.
+fn after_run(text: &str) -> bool {
+    let before = text.trim_end();
+    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
+    before.len() < text.len()
+        && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
+}
+
 /// A bot's own chat is the channel `@<bot-id>`.
 pub fn bot_chat(bot: &str) -> String {
     format!("@{bot}")
@@ -74,6 +147,50 @@ pub fn bot_of_chat(channel: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_card_references_where_a_word_would_start() {
+        assert_eq!(
+            card_refs("#62 then (#7), #61. and #62 again"),
+            [62, 7, 61],
+            "in order, once each"
+        );
+        for text in [
+            "page#62",
+            "#62abc",
+            "#62-x",
+            "#62_x",
+            "#all",
+            "#",
+            "#0",
+            "# 62",
+            "&#62;",
+            "#1234567890123",
+            "##62",
+            "#62#",
+            "run #62",
+            "Runs  #62",
+            "(run\n#62)",
+        ] {
+            assert_eq!(card_refs(text), [] as [i64; 0], "{text:?}");
+        }
+        assert_eq!(card_refs("see #62\n#63!"), [62, 63]);
+        assert_eq!(
+            card_refs("overrun #5 run: #8 rerun #9"),
+            [5, 8, 9],
+            "only the word run"
+        );
+        assert_eq!(
+            card_spans("é #62, #62"),
+            [(3..6, 62), (8..11, 62)],
+            "in bytes"
+        );
+        let many = (1..=9)
+            .map(|n| format!("#{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(card_refs(&many), [1, 2, 3, 4, 5], "the rest are text");
+    }
 
     #[test]
     fn finds_mentions() {
