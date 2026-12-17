@@ -93,6 +93,7 @@ mod tests {
                 workspace_path: None,
                 budget: None,
                 card: None,
+                automation: None,
             },
         )?;
         link(tx, id, key)?;

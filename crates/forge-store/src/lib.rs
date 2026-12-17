@@ -7,12 +7,13 @@
 //!
 //! The modules are the tables they own: [`events`], [`channels`],
 //! [`messages`], [`runs`], [`run_messages`], [`run_grants`], [`steps`],
-//! [`file_changes`], [`approvals`], [`permission_decisions`], [`counters`]
-//! and [`snapshots`]. Their
-//! write functions take a [`Tx`]; read functions take a `&Connection`.
+//! [`file_changes`], [`approvals`], [`permission_decisions`], [`counters`],
+//! [`automations`] and [`snapshots`]. Their write functions take a [`Tx`];
+//! read functions take a `&Connection`.
 
 pub mod approvals;
 pub mod artifacts;
+pub mod automations;
 pub mod cards;
 pub mod channels;
 pub mod counters;
@@ -228,6 +229,7 @@ pub(crate) mod testing {
                 workspace_path: Some("/p"),
                 budget: None,
                 card: None,
+                automation: None,
             },
         )
     }

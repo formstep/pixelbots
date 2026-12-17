@@ -428,10 +428,43 @@ const MIGRATIONS: &[&str] = &[
     UPDATE approvals SET payload = json_remove(payload, '$.content')
         WHERE kind = 'permission' AND json_type(payload, '$.content') IS NOT NULL;
     ",
+    // 28: M4 — automations (spec §9.1): whether each is on here, how far
+    // its schedule was looked at, what started it, and the commits the
+    // watched refs had when they were looked at last.
+    r"
+    CREATE TABLE automation_state (
+        automation    TEXT PRIMARY KEY,  -- its file's name
+        switched      TEXT NOT NULL DEFAULT 'on',  -- on | off | tripped
+        switched_at   INTEGER,
+        looked_until  INTEGER
+    );
+    CREATE TABLE automation_fires (
+        id          INTEGER PRIMARY KEY,
+        automation  TEXT NOT NULL,
+        event_key   TEXT NOT NULL,
+        outcome     TEXT NOT NULL,     -- started | over_budget | too_deep
+        run_id      TEXT REFERENCES runs(id),
+        fired_at    INTEGER NOT NULL,
+        UNIQUE (automation, event_key)
+    );
+    CREATE TABLE automations_paused (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        paused_at  INTEGER NOT NULL
+    );
+    CREATE TABLE watched_refs (
+        project  TEXT NOT NULL,
+        ref      TEXT NOT NULL,
+        sha      TEXT NOT NULL,
+        PRIMARY KEY (project, ref)
+    );
+    ALTER TABLE runs ADD COLUMN automation TEXT;
+    CREATE INDEX runs_by_automation ON runs(automation, created_at)
+        WHERE automation IS NOT NULL;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 27;
+pub const SCHEMA_VERSION: u32 = 28;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

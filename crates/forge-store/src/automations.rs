@@ -1,0 +1,443 @@
+//! Automations on this Mac (spec §9.1).
+//!
+//! Whether each is switched on (`automation_state`), what started it
+//! (`automation_fires`), the commits the watched refs had when they were
+//! last looked at (`watched_refs`), and whether all of them are paused.
+
+use crate::{Result, Tx, unknown};
+use forge_core::automation::{FireOutcome, Switch};
+use forge_core::run::RunStatus;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::json;
+use std::collections::BTreeMap;
+
+/// An automation as this Mac keeps it; one never looked at is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct State {
+    pub switch: Switch,
+    pub switched_at_ms: Option<i64>,
+    /// The moment up to which its schedule was looked at.
+    pub looked_until_ms: Option<i64>,
+}
+
+pub fn state(conn: &Connection, automation: &str) -> Result<State> {
+    Ok(conn
+        .query_row(
+            "SELECT switched, switched_at, looked_until FROM automation_state
+             WHERE automation = ?1",
+            [automation],
+            |r| {
+                let switch: String = r.get(0)?;
+                Ok(State {
+                    switch: Switch::parse(&switch).ok_or_else(|| unknown("switch", &switch))?,
+                    switched_at_ms: r.get(1)?,
+                    looked_until_ms: r.get(2)?,
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+/// Switch an automation on or off on this Mac.
+pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO automation_state (automation, switched, switched_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(automation) DO UPDATE
+             SET switched = excluded.switched, switched_at = excluded.switched_at",
+        params![automation, to.as_str(), tx.now_ms()],
+    )?;
+    tx.event(
+        "automation.switched",
+        &subject(automation),
+        json!({ "automation": automation, "to": to.as_str() }),
+    )?;
+    Ok(())
+}
+
+/// Its schedule was looked at up to `until_ms`.
+pub fn looked(tx: &mut Tx<'_>, automation: &str, until_ms: i64) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO automation_state (automation, looked_until) VALUES (?1, ?2)
+         ON CONFLICT(automation) DO UPDATE SET looked_until = excluded.looked_until",
+        params![automation, until_ms],
+    )?;
+    Ok(())
+}
+
+/// What an event did to an automation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fire {
+    pub automation: String,
+    pub event_key: String,
+    pub outcome: FireOutcome,
+    /// The run it started.
+    pub run_id: Option<String>,
+    pub fired_at_ms: i64,
+}
+
+/// Whether the event `key` has already been answered by `automation`.
+pub fn has_fired(conn: &Connection, automation: &str, key: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM automation_fires WHERE automation = ?1 AND event_key = ?2)",
+        [automation, key],
+        |r| r.get(0),
+    )?)
+}
+
+/// Record what the event `key` did to `automation`. An event does something
+/// once: a second record of it is an error, and undoes the transaction that
+/// would have started a second run.
+pub fn fired(
+    tx: &mut Tx<'_>,
+    automation: &str,
+    key: &str,
+    outcome: FireOutcome,
+    run_id: Option<&str>,
+) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO automation_fires (automation, event_key, outcome, run_id, fired_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![automation, key, outcome.as_str(), run_id, tx.now_ms()],
+    )?;
+    tx.event(
+        "automation.fired",
+        &subject(automation),
+        json!({
+            "automation": automation,
+            "event_key": key,
+            "outcome": outcome.as_str(),
+            "run_id": run_id,
+        }),
+    )?;
+    Ok(())
+}
+
+/// What last happened to an automation, newest first.
+pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire>> {
+    let mut st = conn.prepare_cached(
+        "SELECT automation, event_key, outcome, run_id, fired_at FROM automation_fires
+         WHERE automation = ?1 ORDER BY id DESC LIMIT ?2",
+    )?;
+    let rows = st.query_map(params![automation, limit], fire)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
+    let outcome: String = r.get(2)?;
+    Ok(Fire {
+        automation: r.get(0)?,
+        event_key: r.get(1)?,
+        outcome: FireOutcome::parse(&outcome).ok_or_else(|| unknown("fire outcome", &outcome))?,
+        run_id: r.get(3)?,
+        fired_at_ms: r.get(4)?,
+    })
+}
+
+/// The tokens used since `since_ms` by the runs an automation started and
+/// those they led to.
+pub fn tokens_since(conn: &Connection, automation: &str, since_ms: i64) -> Result<u64> {
+    let used: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs
+         WHERE automation = ?1 AND created_at >= ?2",
+        params![automation, since_ms],
+        |r| r.get(0),
+    )?;
+    Ok(used.unsigned_abs())
+}
+
+/// How many of the runs an automation started last failed, one after the
+/// other, since it was switched on. One still going doesn't count yet, and
+/// one you cancelled says nothing about it.
+pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
+    let since = state(conn, automation)?.switched_at_ms.unwrap_or(0);
+    let mut st = conn.prepare_cached(
+        "SELECT r.status FROM automation_fires f JOIN runs r ON r.id = f.run_id
+         WHERE f.automation = ?1 AND f.fired_at >= ?2 AND r.status IN (?3, ?4)
+         ORDER BY f.id DESC",
+    )?;
+    let ended = st.query_map(
+        params![
+            automation,
+            since,
+            RunStatus::Failed.as_str(),
+            RunStatus::Completed.as_str()
+        ],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut failures = 0;
+    for status in ended {
+        if status? != RunStatus::Failed.as_str() {
+            break;
+        }
+        failures += 1;
+    }
+    Ok(failures)
+}
+
+/// When you paused every automation; `None` while they run.
+pub fn paused_at(conn: &Connection) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row("SELECT paused_at FROM automations_paused", [], |r| r.get(0))
+        .optional()?)
+}
+
+/// Pause every automation (spec §9.1, the kill switch).
+pub fn pause_all(tx: &mut Tx<'_>) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO automations_paused (id, paused_at) VALUES (1, ?1) ON CONFLICT(id) DO NOTHING",
+        [tx.now_ms()],
+    )?;
+    tx.event("automation.paused_all", "automations", json!({}))?;
+    Ok(())
+}
+
+pub fn resume_all(tx: &mut Tx<'_>) -> Result<()> {
+    tx.conn().execute("DELETE FROM automations_paused", [])?;
+    tx.event("automation.resumed_all", "automations", json!({}))?;
+    Ok(())
+}
+
+/// The row that says a project was looked at, so one without a commit yet
+/// isn't one never seen; git names no ref so.
+const LOOKED_AT: &str = "";
+
+/// The commit each of a project's refs had when they were looked at last;
+/// `None` if they never were.
+pub fn watched_refs(conn: &Connection, project: &str) -> Result<Option<BTreeMap<String, String>>> {
+    let mut st = conn.prepare_cached("SELECT ref, sha FROM watched_refs WHERE project = ?1")?;
+    let rows = st.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let mut refs: BTreeMap<String, String> = rows.collect::<rusqlite::Result<_>>()?;
+    Ok(refs.remove(LOOKED_AT).map(|_marker| refs))
+}
+
+/// A project's refs were looked at, and are these.
+pub fn refs_looked_at(
+    tx: &mut Tx<'_>,
+    project: &str,
+    refs: &BTreeMap<String, String>,
+) -> Result<()> {
+    tx.conn()
+        .execute("DELETE FROM watched_refs WHERE project = ?1", [project])?;
+    let mut st = tx
+        .conn()
+        .prepare_cached("INSERT INTO watched_refs (project, ref, sha) VALUES (?1, ?2, ?3)")?;
+    st.execute([project, LOOKED_AT, ""])?;
+    for (name, sha) in refs {
+        st.execute([project, name, sha])?;
+    }
+    Ok(())
+}
+
+/// Forget all that was seen, so the next look starts anew and nothing that
+/// happened before it starts an automation: this Mac doesn't run them now.
+pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
+    tx.conn().execute("DELETE FROM watched_refs", [])?;
+    tx.conn()
+        .execute("UPDATE automation_state SET looked_until = NULL", [])?;
+    Ok(())
+}
+
+fn subject(automation: &str) -> String {
+    format!("automation:{automation}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs;
+    use crate::testing::{insert_run, store};
+
+    const DAY: i64 = 86_400_000;
+
+    /// `name` started the run `id`, which ended `as_` (or is still queued).
+    fn started(tx: &mut Tx<'_>, name: &str, id: &str, ended: Option<RunStatus>) -> Result<()> {
+        insert_run(tx, id)?;
+        tx.conn()
+            .execute("UPDATE runs SET automation = ?2 WHERE id = ?1", [id, name])?;
+        fired(tx, name, id, FireOutcome::Started, Some(id))?;
+        if let Some(status) = ended {
+            tx.conn().execute(
+                "UPDATE runs SET status = ?2 WHERE id = ?1",
+                [id, status.as_str()],
+            )?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_automation_is_on_until_its_switched() {
+        let (_dir, store) = store().await;
+        let nightly = |c: &Connection| state(c, "nightly");
+        assert_eq!(store.read(nightly).await.unwrap(), State::default());
+        store.write(5, |tx| looked(tx, "nightly", 5)).await.unwrap();
+        store
+            .write(7, |tx| switch(tx, "nightly", Switch::Off))
+            .await
+            .unwrap();
+        let off = State {
+            switch: Switch::Off,
+            switched_at_ms: Some(7),
+            looked_until_ms: Some(5),
+        };
+        assert_eq!(store.read(nightly).await.unwrap(), off);
+        let other = store.read(|c| state(c, "review")).await.unwrap();
+        assert_eq!(other.switch, Switch::On);
+    }
+
+    /// A second record of an event takes back all its transaction did, the
+    /// run it would have started too.
+    #[tokio::test]
+    async fn an_event_starts_an_automation_once() {
+        let (_dir, store) = store().await;
+        let start = |id: &'static str| {
+            move |tx: &mut Tx<'_>| {
+                insert_run(tx, id)?;
+                fired(
+                    tx,
+                    "review",
+                    "commit:app:abc",
+                    FireOutcome::Started,
+                    Some(id),
+                )
+            }
+        };
+        store.write(1, start("a")).await.unwrap();
+        store
+            .write(2, start("b"))
+            .await
+            .expect_err("the same event");
+        assert!(store.read(|c| runs::get(c, "b")).await.unwrap().is_none());
+        assert!(
+            store
+                .read(|c| has_fired(c, "review", "commit:app:abc"))
+                .await
+                .unwrap()
+        );
+        for (automation, key) in [("review", "commit:app:def"), ("audit", "commit:app:abc")] {
+            let fired = store.read(move |c| has_fired(c, automation, key)).await;
+            assert!(!fired.unwrap(), "{automation} {key}");
+        }
+        let fires = store.read(|c| fires(c, "review", 10)).await.unwrap();
+        assert_eq!(fires.len(), 1);
+        assert_eq!(fires[0].run_id.as_deref(), Some("a"));
+        assert_eq!(fires[0].outcome, FireOutcome::Started);
+    }
+
+    #[tokio::test]
+    async fn a_days_tokens_are_those_of_the_runs_it_led_to() {
+        let (_dir, store) = store().await;
+        let used = |automation: Option<&'static str>, id: &'static str, tokens: i64| {
+            move |tx: &mut Tx<'_>| {
+                insert_run(tx, id)?;
+                tx.conn().execute(
+                    "UPDATE runs SET automation = ?2, tokens_in = ?3, tokens_out = 1
+                     WHERE id = ?1",
+                    params![id, automation, tokens],
+                )?;
+                Ok(())
+            }
+        };
+        store
+            .write(DAY - 1, used(Some("review"), "yesterday", 100))
+            .await
+            .unwrap();
+        store
+            .write(DAY, used(Some("review"), "first", 10))
+            .await
+            .unwrap();
+        store
+            .write(DAY + 1, used(Some("review"), "second", 20))
+            .await
+            .unwrap();
+        store
+            .write(DAY + 2, used(Some("audit"), "other", 40))
+            .await
+            .unwrap();
+        store.write(DAY + 3, used(None, "yours", 80)).await.unwrap();
+        let today = store
+            .read(|c| tokens_since(c, "review", DAY))
+            .await
+            .unwrap();
+        assert_eq!(today, 32);
+    }
+
+    /// What the breaker counts: failures after the last run that worked,
+    /// since you switched it on.
+    #[tokio::test]
+    async fn failures_count_from_the_last_run_that_worked() {
+        use RunStatus::{Cancelled, Completed, Failed};
+        let (_dir, store) = store().await;
+        let count = |c: &Connection| failures_in_a_row(c, "nightly");
+        let mut now = 10;
+        for (id, ended, expected) in [
+            ("a", Some(Failed), 1),
+            ("b", Some(Completed), 0),
+            ("c", Some(Failed), 1),
+            ("d", Some(Cancelled), 1),
+            ("e", None, 1),
+            ("f", Some(Failed), 2),
+        ] {
+            now += 1;
+            store
+                .write(now, move |tx| started(tx, "nightly", id, ended))
+                .await
+                .unwrap();
+            assert_eq!(store.read(count).await.unwrap(), expected, "after {id}");
+        }
+        store
+            .write(now + 1, |tx| switch(tx, "nightly", Switch::On))
+            .await
+            .unwrap();
+        assert_eq!(store.read(count).await.unwrap(), 0, "you switched it on");
+    }
+
+    #[tokio::test]
+    async fn all_are_paused_until_you_resume_them() {
+        let (_dir, store) = store().await;
+        assert_eq!(store.read(paused_at).await.unwrap(), None);
+        store.write(3, pause_all).await.unwrap();
+        store.write(4, pause_all).await.unwrap();
+        assert_eq!(store.read(paused_at).await.unwrap(), Some(3));
+        store.write(5, resume_all).await.unwrap();
+        assert_eq!(store.read(paused_at).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_projects_refs_are_the_ones_last_seen() {
+        let (_dir, store) = store().await;
+        let refs = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            let owned = pairs.iter().map(|(n, s)| ((*n).into(), (*s).into()));
+            owned.collect()
+        };
+        let (first, then) = (
+            refs(&[("main", "abc"), ("gone", "def")]),
+            refs(&[("main", "123")]),
+        );
+        let (a, b) = (first.clone(), then.clone());
+        store
+            .write(1, move |tx| refs_looked_at(tx, "app", &a))
+            .await
+            .unwrap();
+        store
+            .write(1, move |tx| refs_looked_at(tx, "web", &BTreeMap::new()))
+            .await
+            .unwrap();
+        let app = |c: &Connection| watched_refs(c, "app");
+        assert_eq!(store.read(app).await.unwrap(), Some(first));
+        let web = store.read(|c| watched_refs(c, "web")).await.unwrap();
+        assert_eq!(web, Some(BTreeMap::new()), "seen, with no commit yet");
+        let never = store.read(|c| watched_refs(c, "api")).await.unwrap();
+        assert_eq!(never, None);
+        store
+            .write(2, move |tx| refs_looked_at(tx, "app", &b))
+            .await
+            .unwrap();
+        assert_eq!(store.read(app).await.unwrap(), Some(then));
+        store.write(3, |tx| looked(tx, "nightly", 3)).await.unwrap();
+        store.write(4, forget_seen).await.unwrap();
+        assert_eq!(store.read(app).await.unwrap(), None);
+        let nightly = store.read(|c| state(c, "nightly")).await.unwrap();
+        assert_eq!(nightly.looked_until_ms, None);
+    }
+}

@@ -164,6 +164,7 @@ impl Starter {
             project: project.map(|p| p.id.as_str()),
             workspace_path: project.and_then(|p| p.path.to_str()),
             card: Some(card.number),
+            automation: None,
         };
         let run = runs::queue(tx, new, opening.messages())?;
         opening.opened(tx, &run.id, run.number)?;

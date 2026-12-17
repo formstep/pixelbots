@@ -139,6 +139,7 @@ impl Agent {
                         project: asker.project.as_deref(),
                         workspace_path: asker.workspace_path.as_deref(),
                         card: None,
+                        automation: None,
                     },
                     opening.messages(),
                 )?;

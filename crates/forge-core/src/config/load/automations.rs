@@ -39,7 +39,8 @@ pub struct AutomationSection {
 #[serde(deny_unknown_fields)]
 pub struct TriggerToml {
     pub on: On,
-    /// The project it watches or works in; every linked project if absent.
+    /// The project it watches, every linked one if absent; on a schedule,
+    /// the one it works in, your default one if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Slug>,
     /// `commit`: branch names, `*` for any text. Every branch if absent.

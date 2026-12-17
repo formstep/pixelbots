@@ -47,6 +47,8 @@ pub struct Run {
     pub running_ms: i64,
     /// The card it works on: the one whose Ready started it (spec §10.1).
     pub card: Option<i64>,
+    /// The automation that started it, or the run that led to it.
+    pub automation: Option<String>,
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -68,12 +70,16 @@ pub struct NewRun<'a> {
     pub budget: Option<&'a RunBudget>,
     /// The card it works on, when a card in Ready starts it.
     pub card: Option<i64>,
+    /// The automation that starts it; a run another run leads to has its
+    /// parent's.
+    pub automation: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources";
+    project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
+    automation";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -133,6 +139,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
                 rusqlite::Error::FromSqlConversionFailure(28, rusqlite::types::Type::Text, e.into())
             })?
         },
+        automation: r.get(29)?,
     })
 }
 
@@ -148,6 +155,7 @@ fn event_data(run: &Run) -> Value {
         "authorization": run.authorization.as_str(),
         "error": run.error,
         "card": run.card,
+        "automation": run.automation,
     })
 }
 
@@ -169,7 +177,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]')"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]', ?20)"
         ),
         params![
             new.id,
@@ -191,6 +199,8 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.workspace_path,
             new.budget.map(budget_json).transpose()?,
             new.card,
+            new.automation
+                .or(new.parent.and_then(|p| p.automation.as_deref())),
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -444,6 +454,7 @@ mod tests {
             workspace_path: None,
             budget: None,
             card: None,
+            automation: None,
         }
     }
 
@@ -603,6 +614,7 @@ mod tests {
             .write(5, |tx| {
                 let card = |id, card| NewRun {
                     card,
+                    automation: None,
                     ..new_run(id)
                 };
                 insert(tx, card("a", Some(3)))?;

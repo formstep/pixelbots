@@ -21,8 +21,8 @@ pub const BREAKER: u32 = 5;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Automation {
     pub name: Slug,
-    /// The project it watches, or works in on a schedule; every linked
-    /// project if none is named.
+    /// The project it watches, every linked one if none is named; on a
+    /// schedule, the one it works in, your default one if none is named.
     pub project: Option<Slug>,
     pub trigger: Trigger,
     pub bot: Slug,
@@ -105,6 +105,31 @@ str_enum!(
     }
 );
 
+str_enum!(
+    /// Whether an automation runs on this Mac.
+    #[derive(Default)]
+    Switch {
+        #[default]
+        On => "on",
+        /// You switched it off.
+        Off => "off",
+        /// It switched itself off after [`BREAKER`] failures in a row.
+        Tripped => "tripped",
+    }
+);
+
+str_enum!(
+    /// What an event did to an automation it's for.
+    FireOutcome {
+        /// It started a run.
+        Started => "started",
+        /// Its runs had used what they may in a day.
+        OverBudget => "over_budget",
+        /// The run that caused it was [`MAX_DEPTH`] deep.
+        TooDeep => "too_deep",
+    }
+);
+
 /// Branch names, `*` for any text: `main`, `release/*`, `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Branches(String);
@@ -166,8 +191,8 @@ pub enum What {
     },
     Card {
         number: i64,
-        /// The card's version after the change, so each change is its own.
-        version: i64,
+        /// The number of its event in the log, so each change is its own.
+        change: i64,
         on: CardEvent,
         column: Column,
     },
@@ -253,13 +278,8 @@ impl What {
             }
             (Self::Error { issue, .. }, _) => format!("error:{project}:{issue}"),
             (Self::Card { number, .. }, OncePer::Subject) => format!("card:{number}"),
-            (
-                Self::Card {
-                    number, version, ..
-                },
-                OncePer::Event,
-            ) => {
-                format!("card:{number}:{version}")
+            (Self::Card { number, change, .. }, OncePer::Event) => {
+                format!("card:{number}:{change}")
             }
             (Self::RunFinished { number, .. }, _) => format!("run:{number}"),
         }
@@ -370,12 +390,12 @@ mod tests {
             on: vec![CardEvent::Moved],
             to: Some(Column::Review),
         });
-        let change = |on, version, column| Event {
+        let change = |on, change, column| Event {
             project: None,
             by: Some(Who::You),
             what: What::Card {
                 number: 7,
-                version,
+                change,
                 on,
                 column,
             },
