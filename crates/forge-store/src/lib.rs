@@ -230,6 +230,7 @@ pub(crate) mod testing {
                 budget: None,
                 card: None,
                 automation: None,
+                at_commit: None,
             },
         )
     }

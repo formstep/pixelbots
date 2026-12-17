@@ -7,7 +7,8 @@
 //! Commands, file actions, git actions and board actions all combine so.
 
 use crate::board::BoardAction;
-use crate::run::FileOp;
+use crate::git::GitAction;
+use crate::run::{FileOp, WorkspaceKind};
 use serde::{Deserialize, Serialize};
 
 mod commands;
@@ -338,6 +339,43 @@ impl RuleSet {
         self.mcp.extend(other.mcp);
     }
 
+    /// What every run an automation started may do without asking (spec
+    /// §9.1): read and comment. In a snapshot it may change no file, nor
+    /// the repository, which the copy shares with your checkout: such a
+    /// change would go nowhere, or where nobody asked for it.
+    pub fn automated(workspace: WorkspaceKind) -> Self {
+        let source = RuleSource::AutomatedRun;
+        let mut files = vec![(FileOp::Read, Mode::Always)];
+        let mut git = vec![(GitAction::Read, Mode::Always)];
+        if workspace == WorkspaceKind::Snapshot {
+            files.extend([(FileOp::Write, Mode::Never), (FileOp::Delete, Mode::Never)]);
+            git.extend([
+                (GitAction::Write, Mode::Never),
+                (GitAction::Push, Mode::Never),
+            ]);
+        }
+        Self {
+            files: files
+                .into_iter()
+                .map(|(op, mode)| FileRule { op, mode, source })
+                .collect(),
+            git: git
+                .into_iter()
+                .map(|(action, mode)| GitRule {
+                    action,
+                    mode,
+                    source,
+                })
+                .collect(),
+            board: vec![BoardRule {
+                action: BoardAction::Comment,
+                mode: Mode::Always,
+                source,
+            }],
+            ..Self::default()
+        }
+    }
+
     /// Rules from grants. One that doesn't parse is an error, never left
     /// out: a dropped `never` would allow what it forbids.
     pub fn from_grants<'g>(
@@ -604,6 +642,53 @@ mod tests {
 
     pub(super) fn sourced(text: &str, mode: Mode, source: RuleSource) -> CommandRule {
         CommandRule::parse(text, mode, source).unwrap()
+    }
+
+    /// The team's rules add to it, but change nothing in a snapshot.
+    #[test]
+    fn an_automated_run_reads_and_comments() {
+        let decide = |workspace, line: &str| {
+            let mut rules = RuleSet {
+                commands: vec![
+                    sourced("git commit …", Mode::Always, RuleSource::Bot),
+                    sourced("cargo test …", Mode::Always, RuleSource::Bot),
+                ],
+                files: vec![FileRule {
+                    op: FileOp::Write,
+                    mode: Mode::Always,
+                    source: RuleSource::Bot,
+                }],
+                ..RuleSet::default()
+            };
+            rules.extend(RuleSet::automated(workspace));
+            let line = parse(line).expect(line);
+            rules.decide_command(&line).verdict
+        };
+        let (snapshot, branch) = (WorkspaceKind::Snapshot, WorkspaceKind::Branch);
+        for (line, in_snapshot, on_branch) in [
+            ("git log --oneline", Verdict::Allow, Verdict::Allow),
+            ("cargo test --workspace", Verdict::Allow, Verdict::Allow),
+            ("curl https://example.com", Verdict::Ask, Verdict::Ask),
+            ("git commit -m x", Verdict::Deny, Verdict::Allow),
+            ("git push origin main", Verdict::Deny, Verdict::Ask),
+        ] {
+            assert_eq!(decide(snapshot, line), in_snapshot, "{line} in a snapshot");
+            assert_eq!(decide(branch, line), on_branch, "{line} on a branch");
+        }
+        let rules = RuleSet::automated(snapshot);
+        for (action, verdict) in [
+            (Action::File(FileOp::Read), Verdict::Allow),
+            (Action::File(FileOp::Write), Verdict::Deny),
+            (Action::File(FileOp::Delete), Verdict::Deny),
+            (Action::Board(BoardAction::Comment), Verdict::Allow),
+            (Action::Board(BoardAction::CreateCard), Verdict::Ask),
+        ] {
+            assert_eq!(rules.decide(action).verdict, verdict, "{action}");
+        }
+        assert_eq!(rules.hooks(), Hooks::Off);
+        assert_eq!(rules.decide_tool("docs", "search").verdict, Verdict::Ask);
+        let on_branch = RuleSet::automated(branch).decide(Action::File(FileOp::Write));
+        assert_eq!(on_branch.verdict, Verdict::Ask);
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod board;
 mod gate;
 mod mcp;
 mod questions;
+pub(super) use questions::last_reply;
 
 use super::{RunControl, StopKind, journal};
 use crate::context;

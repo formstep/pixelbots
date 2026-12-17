@@ -23,10 +23,12 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+pub mod branches;
 mod refs;
 mod restore;
 mod snapshot;
 mod state;
+pub mod worktree;
 pub use restore::check_restore;
 pub use snapshot::Snapshot;
 pub use state::{Pending, Plan};

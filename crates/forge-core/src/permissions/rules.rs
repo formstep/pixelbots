@@ -29,6 +29,9 @@ str_enum!(
         PersonalGrant => "personal_grant",
         /// A grant for one run.
         RunGrant => "run_grant",
+        /// What every run an automation started may do, and may not (spec
+        /// §9.1).
+        AutomatedRun => "automated_run",
     }
 );
 
@@ -40,6 +43,7 @@ impl RuleSource {
             Self::Bot => "the bot's bot.toml",
             Self::PersonalGrant => "your grants on this Mac",
             Self::RunGrant => "this run's grants",
+            Self::AutomatedRun => "the rules of automated runs",
         }
     }
 }
@@ -220,6 +224,15 @@ pub enum Grant {
 }
 
 impl Grant {
+    pub fn mode(&self) -> Mode {
+        match self {
+            Self::Command { mode, .. }
+            | Self::Files { mode, .. }
+            | Self::Board { mode, .. }
+            | Self::Mcp { mode, .. } => *mode,
+        }
+    }
+
     /// The grant as a rule from `source`; a command grant must be a valid rule.
     pub fn to_rules(&self, source: RuleSource) -> Result<RuleSet, RuleError> {
         Ok(match self {

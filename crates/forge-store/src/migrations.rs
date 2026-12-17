@@ -442,7 +442,7 @@ const MIGRATIONS: &[&str] = &[
         id          INTEGER PRIMARY KEY,
         automation  TEXT NOT NULL,
         event_key   TEXT NOT NULL,
-        outcome     TEXT NOT NULL,     -- started | over_budget | too_deep
+        outcome     TEXT NOT NULL,     -- started | over_budget | too_deep | no_project
         run_id      TEXT REFERENCES runs(id),
         fired_at    INTEGER NOT NULL,
         UNIQUE (automation, event_key)
@@ -458,6 +458,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (project, ref)
     );
     ALTER TABLE runs ADD COLUMN automation TEXT;
+    ALTER TABLE runs ADD COLUMN at_commit TEXT;
     CREATE INDEX runs_by_automation ON runs(automation, created_at)
         WHERE automation IS NOT NULL;
     ",

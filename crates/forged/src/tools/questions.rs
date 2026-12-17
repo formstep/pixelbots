@@ -226,6 +226,8 @@ mod tests {
             budget: None,
             running_ms: 0,
             card: None,
+            automation: None,
+            at_commit: None,
         }
     }
 

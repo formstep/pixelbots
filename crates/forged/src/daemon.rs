@@ -4,7 +4,7 @@ use crate::host::FactoryHost;
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
-use forge_core::{Clock, IdGen, SystemClock, UuidV7};
+use forge_core::{Clock, IdGen, UuidV7};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,8 @@ pub struct DaemonConfig {
     /// Which Chrome runs' browsers use, and (tests only) names their
     /// proxies look up themselves.
     pub browser: crate::browser::BrowserConfig,
+    /// This Mac's name, clock and time zone, by which automations start.
+    pub here: crate::automations::Here,
 }
 
 impl DaemonConfig {
@@ -54,6 +56,7 @@ impl DaemonConfig {
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
+            here: crate::automations::Here::default(),
         }
     }
 }
@@ -102,7 +105,7 @@ pub struct Daemon {
 
 impl Daemon {
     pub async fn start(cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let clock = Arc::clone(&cfg.here.clock);
         // Browsers' profiles a forged that stopped without closing them
         // left behind: no browser outlives the forged that started it.
         let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));

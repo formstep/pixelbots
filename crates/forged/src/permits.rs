@@ -1,6 +1,7 @@
 //! The permission rules in force for a run (spec §8.3, §8.5): the factory's
 //! (team rules and policies), your personal grants on this Mac, and the
-//! run's own grants. They are gathered again for every call, so a grant
+//! run's own grants; for a run an automation started, what those may do
+//! instead of what you granted on this Mac (§9.1). They are gathered again for every call, so a grant
 //! given while the run waits applies to its next call.
 
 use crate::host::FactoryHost;
@@ -8,7 +9,7 @@ use crate::tools::command::Given;
 use forge_core::Slug;
 use forge_core::command::CommandLine;
 use forge_core::config::Factory;
-use forge_core::permissions::{Grant, RuleSet, RuleSource};
+use forge_core::permissions::{Grant, Mode, RuleSet, RuleSource};
 use forge_core::secret::SecretGrants;
 use forge_store::runs::Run;
 use forge_store::{StoreError, run_grants};
@@ -28,7 +29,16 @@ pub async fn for_run(
     let rules = factory
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
-    in_force(rules, &host.local.grants(&bot), &stored)
+    let mut personal = host.local.grants(&bot);
+    let Some(_automation) = &run.automation else {
+        return in_force(rules, &personal, &stored);
+    };
+    // The team said what its automations may do, and you didn't when you
+    // let your own runs do more. What you never allow stays so.
+    personal.retain(|grant| grant.mode() != Mode::Always);
+    let mut rules = in_force(rules, &personal, &stored)?;
+    rules.extend(RuleSet::automated(run.workspace));
+    Ok(rules)
 }
 
 /// The secrets a live run's commands are given (spec §16.2).
@@ -125,7 +135,7 @@ mod tests {
     use super::*;
     use crate::daemon::{Daemon, DaemonConfig};
     use forge_core::command::parse;
-    use forge_core::permissions::{Mode, Verdict};
+    use forge_core::permissions::Verdict;
 
     fn command(rule: &str, mode: Mode) -> Grant {
         Grant::Command {

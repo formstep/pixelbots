@@ -1,7 +1,7 @@
 //! Where a run may touch files, checked on disk (spec §7.1, §8.6).
 //!
 //! A run works in one folder: your checkout for interactive runs, a worktree
-//! for workflow runs. Every path a bot names is opened first and then checked
+//! of its own, made by Forge, for automated and workflow runs. Every path a bot names is opened first and then checked
 //! by where the kernel says the open file really is, so case tricks, symlinks
 //! and ignorable Unicode can't get past the rules:
 //!
@@ -11,7 +11,7 @@
 //!   change factory files only through proposals),
 //! - nothing inside Forge's own data folder, where your personal grants,
 //!   databases and logs live (a project linked at your home folder must not
-//!   let a bot grant itself permissions).
+//!   let a bot grant itself permissions), but for the run's own worktree.
 //!
 //! This module decides which paths are allowed. Reading, writing and the
 //! stale-write check are the file tools' job.
@@ -61,6 +61,16 @@ pub struct Workspace {
     factory: PathBuf,
     /// Real path of the daemon's data folder, which bots may never touch.
     forge_data: PathBuf,
+    kind: Kind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A folder of yours.
+    Yours,
+    /// A worktree in the data folder, made for this run: nothing else
+    /// there is in its root.
+    Worktree,
 }
 
 impl Workspace {
@@ -71,7 +81,30 @@ impl Workspace {
             root: real_dir(root)?,
             factory: real_dir(factory)?,
             forge_data: real_dir(forge_data)?,
+            kind: Kind::Yours,
         })
+    }
+
+    /// The workspace of a run whose worktree Forge made at `root`, right in
+    /// `worktrees`, where it makes them. Anything else in the data folder,
+    /// another run's worktree too, is as far off as from anywhere.
+    pub fn worktree(
+        root: &Path,
+        worktrees: &Path,
+        factory: &Path,
+        forge_data: &Path,
+    ) -> io::Result<Self> {
+        let made = Self {
+            kind: Kind::Worktree,
+            ..Self::new(root, factory, forge_data)?
+        };
+        if made.root.parent() != Some(real_dir(worktrees)?.as_path()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "it isn't a worktree Forge made",
+            ));
+        }
+        Ok(made)
     }
 
     /// The real path of the workspace folder.
@@ -84,7 +117,7 @@ impl Workspace {
     pub fn off_limits(&self) -> Option<&'static str> {
         if self.root.starts_with(&self.factory) {
             Some("the factory's own folder")
-        } else if self.root.starts_with(&self.forge_data) {
+        } else if self.kind == Kind::Yours && self.root.starts_with(&self.forge_data) {
             Some("Forge's data folder")
         } else {
             None
@@ -180,7 +213,7 @@ impl Workspace {
         if real.starts_with(&self.factory) {
             return Err(PathError::Factory(shown.into()));
         }
-        if real.starts_with(&self.forge_data) {
+        if self.kind == Kind::Yours && real.starts_with(&self.forge_data) {
             return Err(PathError::ForgeData(shown.into()));
         }
         let inside = real.strip_prefix(&self.root).unwrap_or(real);
@@ -305,6 +338,59 @@ mod tests {
         assert_eq!(opened.real, f.root.join("src/new/deep.rs"));
         assert_eq!(f.ws.relative(&opened.real), "src/new/deep.rs");
         assert!(!f.ws.open_write("src/lib.rs").unwrap().created);
+    }
+
+    /// A worktree is in Forge's data folder, where nothing else is the
+    /// run's: your grants, the database, another run's worktree.
+    #[test]
+    fn a_runs_worktree_is_all_it_reaches_of_forges_data() {
+        let f = fixture();
+        let data = f.root.join("forge-data");
+        let worktrees = data.join("factories/acme/worktrees");
+        for run in ["r1", "r2"] {
+            std::fs::create_dir_all(worktrees.join(run)).unwrap();
+            std::fs::write(worktrees.join(run).join("a.rs"), "fn a() {}").unwrap();
+        }
+        std::fs::write(worktrees.join("r1/.git"), "gitdir: elsewhere").unwrap();
+        let (local, others) = (
+            data.join("factories/acme/local.toml"),
+            worktrees.join("r2/a.rs"),
+        );
+        std::os::unix::fs::symlink(&local, worktrees.join("r1/mine")).unwrap();
+        let made = |at: &Path| Workspace::worktree(at, &worktrees, &f.root.join("factory"), &data);
+        let ws = made(&worktrees.join("r1")).unwrap();
+        assert_eq!(ws.off_limits(), None);
+        ws.open_read("a.rs").expect("its own");
+        assert!(ws.open_write("b.rs").expect("a new one").created);
+        for refused in [&local, &others, &f.root.join("src/lib.rs")] {
+            let refused = refused.to_str().unwrap();
+            assert!(
+                matches!(ws.open_read(refused), Err(PathError::Outside(_))),
+                "{refused}"
+            );
+        }
+        assert!(matches!(
+            ws.open_read("mine"),
+            Err(PathError::Outside(_) | PathError::Symlink(_))
+        ));
+        assert!(matches!(ws.open_read(".git"), Err(PathError::Git(_))));
+
+        for elsewhere in [
+            &data,
+            &data.join("factories/acme"),
+            &worktrees,
+            &worktrees.join("r1/sub"),
+            &f.root,
+        ] {
+            std::fs::create_dir_all(elsewhere).unwrap();
+            made(elsewhere).expect_err(&elsewhere.display().to_string());
+        }
+        let linked = Workspace::new(&worktrees.join("r1"), &f.root.join("factory"), &data).unwrap();
+        assert!(linked.off_limits().is_some(), "not as a project");
+        assert!(matches!(
+            linked.open_read("a.rs"),
+            Err(PathError::ForgeData(_))
+        ));
     }
 
     #[test]

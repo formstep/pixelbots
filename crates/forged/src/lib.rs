@@ -5,6 +5,7 @@
 //! socket that only your user can open.
 
 mod asks;
+mod automations;
 mod board;
 pub mod bridge;
 pub mod browser;
@@ -31,7 +32,9 @@ mod starter;
 mod tools;
 mod trust;
 mod workspace;
+mod worktrees;
 
+pub use automations::Here;
 pub use browser::BrowserConfig;
 pub use daemon::{Daemon, DaemonConfig};
 pub use platform::secrets::Store as SecretStore;
@@ -71,6 +74,7 @@ pub async fn serve_until(
     let listener = server::bind(&daemon.cfg.socket)?;
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
+    daemon.in_background(automations::keep_looking(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}

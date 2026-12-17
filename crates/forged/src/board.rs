@@ -10,7 +10,7 @@
 //! When a run ends, its card stays where it is and shows how the run
 //! ended; the spec moves cards on only through workflows (M5).
 
-use crate::context;
+use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
@@ -135,7 +135,13 @@ impl Starter {
         let named = project.map(|p| p.id.as_str());
         // Its memories are found for the card.
         let request = format!("{}\n{}", card.title, card.description);
-        let seed = context::seed(factory, bot, None, &[], named, you);
+        let workspace = if project.is_some() {
+            WorkspaceKind::Checkout
+        } else {
+            WorkspaceKind::None
+        };
+        let place = Place::of(workspace, named);
+        let seed = context::seed(factory, bot, None, &[], place, you);
         let mode = RunMode::Interactive;
         let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
         let authors = cards::authors(tx.conn(), card.number)?;
@@ -151,11 +157,7 @@ impl Starter {
             channel: &channel,
             authorization: Authorization::YouConfirmed,
             mode,
-            workspace: if project.is_some() {
-                WorkspaceKind::Checkout
-            } else {
-                WorkspaceKind::None
-            },
+            workspace,
             parent: None,
             trigger_message: None,
             config_snapshot: &self.loaded.snapshot,
@@ -165,6 +167,7 @@ impl Starter {
             workspace_path: project.and_then(|p| p.path.to_str()),
             card: Some(card.number),
             automation: None,
+            at_commit: None,
         };
         let run = runs::queue(tx, new, opening.messages())?;
         opening.opened(tx, &run.id, run.number)?;

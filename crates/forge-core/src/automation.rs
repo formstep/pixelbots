@@ -13,7 +13,7 @@ use serde::Serialize;
 
 /// How deep runs started by automations go (spec §9.1): an automation that
 /// starts on a finished run may start one whose end starts another.
-pub const MAX_DEPTH: u32 = 3;
+pub const MAX_DEPTH: i64 = 3;
 
 /// Failures in a row after which an automation switches itself off.
 pub const BREAKER: u32 = 5;
@@ -127,6 +127,8 @@ str_enum!(
         OverBudget => "over_budget",
         /// The run that caused it was [`MAX_DEPTH`] deep.
         TooDeep => "too_deep",
+        /// Its project isn't linked on this Mac.
+        NoProject => "no_project",
     }
 );
 

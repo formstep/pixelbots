@@ -39,12 +39,15 @@ pub fn state(conn: &Connection, automation: &str) -> Result<State> {
         .unwrap_or_default())
 }
 
-/// Switch an automation on or off on this Mac.
+/// Switch an automation on or off on this Mac. What was due while it was
+/// off isn't caught up with.
 pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automation_state (automation, switched, switched_at) VALUES (?1, ?2, ?3)
+        "INSERT INTO automation_state (automation, switched, switched_at, looked_until)
+         VALUES (?1, ?2, ?3, ?3)
          ON CONFLICT(automation) DO UPDATE
-             SET switched = excluded.switched, switched_at = excluded.switched_at",
+             SET switched = excluded.switched, switched_at = excluded.switched_at,
+                 looked_until = excluded.looked_until",
         params![automation, to.as_str(), tx.now_ms()],
     )?;
     tx.event(
@@ -192,8 +195,13 @@ pub fn pause_all(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Let them start again. What was due meanwhile isn't caught up with.
 pub fn resume_all(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM automations_paused", [])?;
+    tx.conn().execute(
+        "UPDATE automation_state SET looked_until = ?1 WHERE looked_until IS NOT NULL",
+        [tx.now_ms()],
+    )?;
     tx.event("automation.resumed_all", "automations", json!({}))?;
     Ok(())
 }
@@ -278,7 +286,7 @@ mod tests {
         let off = State {
             switch: Switch::Off,
             switched_at_ms: Some(7),
-            looked_until_ms: Some(5),
+            looked_until_ms: Some(7),
         };
         assert_eq!(store.read(nightly).await.unwrap(), off);
         let other = store.read(|c| state(c, "review")).await.unwrap();
@@ -399,8 +407,11 @@ mod tests {
         store.write(3, pause_all).await.unwrap();
         store.write(4, pause_all).await.unwrap();
         assert_eq!(store.read(paused_at).await.unwrap(), Some(3));
+        store.write(4, |tx| looked(tx, "nightly", 2)).await.unwrap();
         store.write(5, resume_all).await.unwrap();
         assert_eq!(store.read(paused_at).await.unwrap(), None);
+        let nightly = store.read(|c| state(c, "nightly")).await.unwrap();
+        assert_eq!(nightly.looked_until_ms, Some(5), "nothing to catch up with");
     }
 
     #[tokio::test]

@@ -1,0 +1,393 @@
+//! Automations (spec §9.1): what happened since forged last looked, and the
+//! bots that starts.
+//!
+//! forged looks every few seconds, and compares what is with what it wrote
+//! down last: the events of its log by their number, a project's branches
+//! by their commits, a schedule by the clock. It never sets a timer for
+//! the next time: one stops while the Mac sleeps, and the clock doesn't.
+//!
+//! What it saw and the runs that starts are written in one transaction, so
+//! however forged stops, nothing starts twice and nothing is missed. What
+//! happens while an automation is off, or all are paused, starts nothing
+//! later. Only the Mac the factory names starts anything at all; another
+//! forgets what it saw, so that becoming it starts nothing old.
+
+mod fire;
+mod here;
+
+use crate::daemon::Daemon;
+use crate::git::branches::{self, Branches};
+use crate::host::{FactoryHost, Loaded};
+use crate::local::Project;
+use crate::runs;
+use crate::worktrees;
+use fire::{Cause, Happened};
+use forge_core::automation::{Automation, CardEvent, Event, Trigger, What};
+use forge_core::board::Who;
+use forge_core::redact::Redactor;
+use forge_core::run::{RunMode, RunStatus};
+use forge_core::{IdGen, Slug};
+use forge_store::events::{self, Event as Logged};
+use forge_store::runs::Run;
+use forge_store::{StoreError, Tx, automations, cards};
+pub use here::Here;
+use jiff::Timestamp;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The engine's place in the event log.
+const CONSUMER: &str = "automations";
+
+/// The most events taken in one look; the next takes the rest.
+const EVENTS: u32 = 1000;
+
+/// Look in every factory, again and again, until forged stops.
+pub async fn keep_looking(daemon: Arc<Daemon>) {
+    let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        if daemon.is_draining() {
+            return;
+        }
+        for host in daemon.hosts() {
+            if let Err(e) = look(&daemon, &host).await {
+                tracing::error!(factory = %host.id, error = %e, "automations can't look");
+            }
+        }
+    }
+}
+
+/// See what happened in `host`'s factory since the last look, and start the
+/// bots whose automations that's for.
+pub async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
+    let Ok(loaded) = host.loaded() else {
+        // Nothing is seen either, so nothing is missed.
+        return Ok(());
+    };
+    let named = loaded.factory.forge.automations.host.as_deref();
+    if !daemon.cfg.here.is(named) {
+        return forget(daemon, host).await;
+    }
+    let seen = see_branches(daemon, host, &loaded).await?;
+    let now = daemon.now_ms();
+    let look = Look {
+        default: host.local.default_project(),
+        projects: host.local.projects(),
+        worktrees: worktrees::folder(daemon, host),
+        ids: Arc::clone(&daemon.ids),
+        you: daemon.me.handle(),
+        here: daemon.cfg.here.clone(),
+        seen,
+        loaded,
+        now: Timestamp::from_millisecond(now).unwrap_or(Timestamp::UNIX_EPOCH),
+    };
+    let look = Arc::new(look);
+    let (read, last) = (Arc::clone(&look), *host.seq.borrow());
+    if host.store.read(move |c| read.is_idle(c, last)).await? {
+        return Ok(());
+    }
+    let secrets = crate::redaction::for_factory(daemon, host).await;
+    let started = host.write(now, move |tx| look.take(tx, &secrets)).await?;
+    for run in started {
+        runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
+    }
+    Ok(())
+}
+
+/// This Mac doesn't run the factory's automations: forget what was seen
+/// when it did.
+async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    let looked = host.store.read(|c| events::offset(c, CONSUMER)).await?;
+    if looked == 0 {
+        return Ok(());
+    }
+    host.write(daemon.now_ms(), |tx| {
+        events::set_offset(tx, CONSUMER, 0)?;
+        automations::forget_seen(tx)
+    })
+    .await
+}
+
+/// A project's branches as they are now, and what's new of them.
+#[derive(Debug)]
+struct Seen {
+    project: Slug,
+    now: Branches,
+    /// Whether that differs from what was written down.
+    changed: bool,
+    moved: Vec<branches::Moved>,
+}
+
+/// The branches of each linked project an automation watches for commits.
+/// One that can't be read now is looked at again next time.
+async fn see_branches(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    loaded: &Loaded,
+) -> Result<Vec<Seen>, StoreError> {
+    let watched = |project: &Project| {
+        loaded.factory.automations.values().any(|a| {
+            matches!(a.trigger, Trigger::Commit { .. })
+                && a.project.as_ref().is_none_or(|p| *p == project.id)
+        })
+    };
+    let mut all = Vec::new();
+    for project in host.local.projects().into_iter().filter(watched) {
+        let id = project.id.to_string();
+        let before = host
+            .store
+            .read(move |c| automations::watched_refs(c, &id))
+            .await?;
+        let env = worktrees::git_env(daemon, &project.path).await;
+        let seen = async {
+            let now = branches::branches(&project.path, &env).await?;
+            let moved = match &before {
+                Some(before) if *before != now => {
+                    branches::moved(&project.path, &env, before, &now).await?
+                }
+                // Seen for the first time, or as it was.
+                _ => Vec::new(),
+            };
+            Ok::<_, String>((now, moved))
+        };
+        match seen.await {
+            Ok((now, moved)) => all.push(Seen {
+                project: project.id,
+                changed: before.as_ref() != Some(&now),
+                now,
+                moved,
+            }),
+            Err(e) => {
+                tracing::warn!(project = %project.id, error = %e, "its branches can't be read");
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// One look: all it needs from outside the store, read before the
+/// transaction it's written in.
+#[derive(Debug)]
+struct Look {
+    loaded: Arc<Loaded>,
+    /// The project a schedule's run works in when its file names none.
+    default: Option<Project>,
+    projects: Vec<Project>,
+    worktrees: PathBuf,
+    ids: Arc<dyn IdGen>,
+    you: Option<Slug>,
+    here: Here,
+    seen: Vec<Seen>,
+    now: Timestamp,
+}
+
+impl Look {
+    /// Whether nothing happened; `last` is the newest event.
+    fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
+        if events::offset(conn, CONSUMER)? != last || self.seen.iter().any(|s| s.changed) {
+            return Ok(false);
+        }
+        for automation in self.scheduled() {
+            let state = automations::state(conn, automation.name.as_str())?;
+            if state.looked_until_ms.is_none() || self.due(automation, state).is_some() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Write down what was seen, and queue the runs it starts.
+    fn take(&self, tx: &mut Tx<'_>, secrets: &Redactor) -> Result<Vec<Run>, StoreError> {
+        let happened = self.happened(tx)?;
+        let mut started = Vec::new();
+        for (automation, key, cause) in happened {
+            started.extend(self.fire(tx, automation, &key, &cause, secrets)?);
+        }
+        Ok(started)
+    }
+
+    /// What happened since the last look, for each automation it's for.
+    fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
+        let mut causes = self.logged(tx)?;
+        for seen in &self.seen {
+            for moved in &seen.moved {
+                causes.push(commit(tx, &seen.project, moved)?);
+            }
+            if seen.changed {
+                automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
+            }
+        }
+        let all = &self.loaded.factory.automations;
+        let mut happened = Vec::new();
+        for (event, cause) in causes {
+            for automation in all.values() {
+                if let Some(key) = automation.key(&event) {
+                    happened.push((automation, key, cause.clone()));
+                }
+            }
+        }
+        for automation in self.scheduled() {
+            let name = automation.name.as_str();
+            let state = automations::state(tx.conn(), name)?;
+            let due = self.due(automation, state);
+            if let Some(at) = &due {
+                let key = format!("schedule:{}", at.timestamp());
+                happened.push((automation, key, Cause::due(self.project(automation), at)));
+            }
+            if due.is_some() || state.looked_until_ms.is_none() {
+                automations::looked(tx, name, self.now.as_millisecond())?;
+            }
+        }
+        Ok(happened)
+    }
+
+    /// What the event log says of cards and of runs that ended. The first
+    /// look takes none of what's there.
+    fn logged(&self, tx: &mut Tx<'_>) -> Result<Vec<(Event, Cause)>, StoreError> {
+        let from = events::offset(tx.conn(), CONSUMER)?;
+        if from == 0 {
+            let last = events::last_seq(tx.conn())?;
+            events::set_offset(tx, CONSUMER, last)?;
+            return Ok(Vec::new());
+        }
+        let logged = events::after(tx.conn(), from, EVENTS)?;
+        let mut causes = Vec::new();
+        for event in &logged {
+            if let Some(cause) = of_card(tx, event)? {
+                causes.push(cause);
+            } else if let Some(run) = ended(tx, event)? {
+                self.trip(tx, &run)?;
+                causes.extend(finished(tx, run)?);
+            }
+        }
+        if let Some(last) = logged.last() {
+            events::set_offset(tx, CONSUMER, last.seq)?;
+        }
+        Ok(causes)
+    }
+
+    fn scheduled(&self) -> impl Iterator<Item = &Automation> {
+        let all = self.loaded.factory.automations.values();
+        all.filter(|a| matches!(a.trigger, Trigger::Schedule(_)))
+    }
+
+    /// The newest time `automation` was due since it was last looked at.
+    fn due(&self, automation: &Automation, state: automations::State) -> Option<jiff::Zoned> {
+        let Trigger::Schedule(schedule) = &automation.trigger else {
+            return None;
+        };
+        let after = Timestamp::from_millisecond(state.looked_until_ms?).ok()?;
+        schedule.due(after, self.now, &self.here.zone)
+    }
+
+    /// The project a schedule's run works in: the one its file names, else
+    /// your default one.
+    fn project(&self, automation: &Automation) -> Option<Slug> {
+        let default = || self.default.as_ref().map(|p| p.id.clone());
+        automation.project.clone().or_else(default)
+    }
+}
+
+/// A branch's new commit, by the bot whose run made it, if one did.
+fn commit(
+    tx: &Tx<'_>,
+    project: &Slug,
+    moved: &branches::Moved,
+) -> Result<(Event, Cause), StoreError> {
+    let run = match moved.run {
+        Some(number) => forge_store::runs::by_number(tx.conn(), number)?,
+        None => None,
+    };
+    let event = Event {
+        project: Some(project.clone()),
+        by: run
+            .as_ref()
+            .and_then(|r| Slug::new(&r.bot).ok())
+            .map(Who::Bot),
+        what: What::Commit {
+            branch: moved.branch.clone(),
+            sha: moved.sha.clone(),
+        },
+    };
+    Ok((event, Cause::commit(project, moved, run)))
+}
+
+/// What a logged event did to a card, if an automation can ask for it.
+fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreError> {
+    let on = match event.kind.as_str() {
+        "card.created" => CardEvent::Created,
+        "card.moved" => CardEvent::Moved,
+        "card.changed" if names(&event.data["changed"], "assignee") => CardEvent::Assigned,
+        _ => return Ok(None),
+    };
+    let Some(number) = event.data["number"].as_i64() else {
+        return Ok(None);
+    };
+    let Some(card) = cards::get(tx.conn(), number)? else {
+        return Ok(None);
+    };
+    let project = match card.project.as_deref().map(Slug::new).transpose() {
+        Ok(project) => project,
+        Err(e) => return Err(StoreError::Corrupt(format!("card #{number}: {e}"))),
+    };
+    // Where it came to then; it may have moved on since.
+    let column = event.data["to"]
+        .as_str()
+        .or(event.data["column"].as_str())
+        .and_then(forge_core::board::Column::parse)
+        .unwrap_or(card.column);
+    let happened = Event {
+        project: project.clone(),
+        by: event.data["by"].as_str().and_then(Who::parse),
+        what: What::Card {
+            number,
+            change: event.seq,
+            on,
+            column,
+        },
+    };
+    let authors = cards::authors(tx.conn(), number)?;
+    let cause = Cause::card(project, &card, &authors, on);
+    Ok(Some((happened, cause)))
+}
+
+fn names(list: &serde_json::Value, name: &str) -> bool {
+    list.as_array()
+        .is_some_and(|all| all.iter().any(|one| one == name))
+}
+
+/// The run a logged event ended.
+fn ended(tx: &Tx<'_>, event: &Logged) -> Result<Option<Run>, StoreError> {
+    let ended = event
+        .kind
+        .strip_prefix("run.")
+        .and_then(RunStatus::parse)
+        .is_some_and(RunStatus::is_terminal);
+    match event.data["run"].as_i64() {
+        Some(number) if ended => forge_store::runs::by_number(tx.conn(), number),
+        _ => Ok(None),
+    }
+}
+
+/// A run that ended, with what it said last; not one that only answered a
+/// bot's question, which the asking run goes on from.
+fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError> {
+    let Ok(bot) = Slug::new(&run.bot) else {
+        return Ok(None);
+    };
+    if run.mode == RunMode::Question {
+        return Ok(None);
+    }
+    let event = Event {
+        project: run.project.as_deref().and_then(|p| Slug::new(p).ok()),
+        by: Some(Who::Bot(bot.clone())),
+        what: What::RunFinished {
+            number: run.number,
+            bot,
+            ended: run.status,
+        },
+    };
+    let said = runs::last_words(tx.conn(), &run.id)?;
+    Ok(Some((event, Cause::finished(run, said.as_deref()))))
+}

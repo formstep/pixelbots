@@ -94,6 +94,7 @@ mod tests {
                 budget: None,
                 card: None,
                 automation: None,
+                at_commit: None,
             },
         )?;
         link(tx, id, key)?;

@@ -14,13 +14,14 @@ mod replies;
 mod session;
 pub mod trust;
 
-use crate::context;
+use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Project;
 use crate::redaction;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
+use crate::worktrees;
 use agent::{Agent, End};
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
@@ -274,6 +275,7 @@ impl Planned {
                 workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 card,
                 automation: None,
+                at_commit: None,
             },
         )?;
         match work {
@@ -417,8 +419,8 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
     Ok(cancelled)
 }
 
-/// A run that has ended takes its browser and its own MCP servers with it
-/// (spec §11), and the runs its questions started (spec §5.5): none goes on
+/// A run that has ended takes its browser, its own MCP servers (spec §11)
+/// and the worktree made for it with it, and the runs its questions started (spec §5.5): none goes on
 /// answering nobody. A run that only waits for you keeps them all.
 pub async fn run_ended(
     daemon: &Daemon,
@@ -429,15 +431,14 @@ pub async fn run_ended(
     let ended = host
         .store
         .read(move |c| {
-            let ended = runs::get(c, &id)?.is_none_or(|r| r.status.is_terminal());
-            if ended {
-                forge_store::questions::open(c, &id).map(Some)
-            } else {
-                Ok(None)
+            let run = runs::get(c, &id)?;
+            if run.as_ref().is_some_and(|r| !r.status.is_terminal()) {
+                return Ok(None);
             }
+            Ok(Some((run, forge_store::questions::open(c, &id)?)))
         })
         .await?;
-    let Some(open) = ended else {
+    let Some((run, open)) = ended else {
         return Ok(());
     };
     daemon.browsers.close(run_id).await;
@@ -448,6 +449,11 @@ pub async fn run_ended(
             Ok(_) | Err(StoreError::Conflict(_)) => {}
             Err(e) => return Err(e),
         }
+    }
+    // Last: a run that answered its question worked there too.
+    if let Some(project) = run.and_then(|run| project_of(host, &run)) {
+        let at = worktrees::of_run(daemon, host, run_id);
+        worktrees::remove(daemon, &project.path, &at).await;
     }
     Ok(())
 }
@@ -534,16 +540,9 @@ async fn prepare(
             }
         },
     };
-    let workspace = match run.workspace_path.as_deref() {
-        None => None,
-        Some(path) => match Workspace::new(Path::new(path), &host.path, &daemon.cfg.data_dir) {
-            Ok(ws) => Some(ws),
-            Err(e) => {
-                return Ok(Err(format!(
-                    "the project folder `{path}` can't be used: {e}"
-                )));
-            }
-        },
+    let workspace = match workspace(daemon, host, run).await {
+        Ok(workspace) => workspace,
+        Err(why) => return Ok(Err(why)),
     };
 
     let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
@@ -585,6 +584,35 @@ async fn prepare(
     }))
 }
 
+/// The folder `run` works in, if any, or why it can't be used: your
+/// checkout, or its snapshot, made now if it isn't there yet.
+async fn workspace(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+) -> Result<Option<Workspace>, String> {
+    let Some(path) = run.workspace_path.as_deref() else {
+        return Ok(None);
+    };
+    let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
+    let made = if run.workspace == WorkspaceKind::Snapshot {
+        let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
+        worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
+        Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
+    } else {
+        Workspace::new(at, &host.path, data)
+    };
+    made.map(Some)
+        .map_err(|e| format!("the project folder `{path}` can't be used: {e}"))
+}
+
+/// The linked project a run works in or on a copy of.
+fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
+    let id = run.project.as_deref()?;
+    let linked = host.local.projects();
+    linked.into_iter().find(|p| p.id.as_str() == id)
+}
+
 /// The run's conversation, as the run starts running: seeded from its
 /// channel on its first start, read back from its journal after.
 async fn conversation(
@@ -624,7 +652,7 @@ async fn conversation(
             bot,
             Some(&run.channel),
             &history,
-            run.project.as_deref(),
+            Place::of(run.workspace, run.project.as_deref()),
             you.as_ref().map(forge_core::Slug::as_str),
         );
         // After what it reads: the cards your message names, as they are
@@ -684,6 +712,14 @@ async fn conversation(
     })
     .await?;
     stored.iter().map(journal::to_chat).collect()
+}
+
+/// What a run said last, if it said anything.
+pub fn last_words(
+    conn: &forge_store::Connection,
+    run_id: &str,
+) -> Result<Option<String>, StoreError> {
+    agent::last_reply(conn, run_id)
 }
 
 /// The text of the message that started a run, if one did: what its

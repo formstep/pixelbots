@@ -4,6 +4,7 @@
 //! their model is the test's scripted [`FakeProvider`], on a socket.
 
 use forge::Client;
+use forge_core::{Clock, SystemClock};
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalNotice, ApprovalParams, ApprovalResolveParams,
@@ -14,6 +15,7 @@ use forge_proto::{
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
@@ -34,8 +36,33 @@ pub struct Daemon {
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
+    /// The Mac's name, for `[automations] host`, from the next (re)start.
+    pub mac: String,
+    /// The Mac's clock.
+    pub clock: Arc<Ahead>,
     stop: CancellationToken,
     task: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
+}
+
+/// The test Mac's name.
+pub const MAC: &str = "test-mac";
+
+/// The real clock, moved ahead as a Mac's is when it wakes: timers didn't
+/// go on meanwhile.
+#[derive(Debug, Default)]
+pub struct Ahead(AtomicI64);
+
+impl Ahead {
+    pub fn sleep(&self, time: Duration) {
+        let ms = i64::try_from(time.as_millis()).expect("a short sleep");
+        self.0.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl Clock for Ahead {
+    fn now_ms(&self) -> i64 {
+        SystemClock.now_ms() + self.0.load(Ordering::SeqCst)
+    }
 }
 
 impl Daemon {
@@ -88,6 +115,8 @@ impl Daemon {
             fake,
             session_env: Vec::new(),
             real_claude: false,
+            mac: MAC.into(),
+            clock: Arc::default(),
             stop: CancellationToken::new(),
             task: None,
         };
@@ -125,6 +154,12 @@ impl Daemon {
                 browser: forged::BrowserConfig {
                     chrome: None,
                     resolve: vec![("outside.test".into(), std::net::Ipv4Addr::LOCALHOST.into())],
+                },
+                here: forged::Here {
+                    name: Some(self.mac.clone()),
+                    clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+                    zone: jiff::tz::TimeZone::UTC,
+                    looks_every: Duration::from_millis(50),
                 },
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }
