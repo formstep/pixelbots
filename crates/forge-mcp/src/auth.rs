@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+use tokio::sync::OwnedMutexGuard;
 
 /// Where a server's sign-in is kept: forged keeps it in the Keychain, bound
 /// to the address it was given for. The value is the SDK's, as text.
@@ -29,11 +30,26 @@ pub trait Credentials: Send + Sync + std::fmt::Debug {
 /// A sign-in as the SDK keeps it, through [`Credentials`].
 struct Kept(Arc<dyn Credentials>);
 
-/// One lock for each sign-in, so two instances of a server never refresh
-/// it at once: a server that gives a new refresh token with each refresh
-/// would take the old one back, and sign the other instance out.
-static REFRESHING: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+/// One lock for each sign-in, by its key (see [`hold`]).
+static HELD: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(Mutex::default);
+
+/// Hold the sign-in `key`: whoever reads one and then writes or clears it
+/// holds it throughout, whether it's refreshed, started with or made.
+///
+/// Two instances of a server then never refresh it at once: a server that
+/// gives a new refresh token with each refresh would take the old one back,
+/// and sign the other instance out. And when you sign in again, nothing
+/// that read the sign-in before puts the old one back over the new.
+async fn hold(key: &str) -> OwnedMutexGuard<()> {
+    let lock = {
+        let mut held = HELD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(held.entry(key.to_string()).or_default())
+    };
+    lock.lock_owned().await
+}
 
 fn kept_error(why: String) -> AuthError {
     AuthError::CredentialStoreError(why)
@@ -75,13 +91,7 @@ impl CredentialStore for Kept {
     }
 
     async fn acquire_refresh_guard(&self) -> Result<Option<CredentialRefreshGuard>, AuthError> {
-        let lock = {
-            let mut locks = REFRESHING
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::clone(locks.entry(self.0.key().to_string()).or_default())
-        };
-        Ok(Some(CredentialRefreshGuard::new(lock.lock_owned().await)))
+        Ok(Some(CredentialRefreshGuard::new(hold(self.0.key()).await)))
     }
 }
 
@@ -95,6 +105,8 @@ pub(crate) async fn signed_client(
         .await
         .map_err(|e| McpError::Start(e.to_string()))?;
     manager.set_credential_store(Kept(Arc::clone(credentials)));
+    // It clears a sign-in made where the server no longer signs you in.
+    let _held = hold(credentials.key()).await;
     match manager.initialize_from_store().await {
         Ok(true) => Ok(AuthClient::new(reqwest::Client::default(), manager)),
         Ok(false) => Err(McpError::SignedOut),
@@ -106,6 +118,8 @@ pub(crate) async fn signed_client(
 /// server sends you back to a listener on this Mac with a code, which
 /// [`SignIn::finish`] trades for tokens.
 pub struct SignIn {
+    /// The sign-in's key: see [`Credentials::key`].
+    key: String,
     session: AuthorizationSession,
     listener: TcpListener,
     redirect: String,
@@ -134,6 +148,7 @@ impl SignIn {
             .port();
         let redirect = format!("http://127.0.0.1:{port}/callback");
         let mut manager = AuthorizationManager::new(url).await.map_err(failed)?;
+        let key = credentials.key().to_string();
         manager.set_credential_store(Kept(credentials));
         let found = manager
             .resolve_metadata_from_challenge(None)
@@ -151,6 +166,7 @@ impl SignIn {
             )));
         }
         Ok(Self {
+            key,
             session,
             listener,
             redirect,
@@ -197,12 +213,14 @@ impl SignIn {
                 continue;
             }
             let back = self.redirect.replace("/callback", "") + target;
+            let held = hold(&self.key).await;
             let traded = self
                 .session
                 .handle_callback_url(&back)
                 .await
                 .map(|_| ())
                 .map_err(|e| McpError::SignIn(e.to_string()));
+            drop(held);
             let said = match &traded {
                 Ok(()) => page("200 OK", "Forge is signed in. You can close this tab."),
                 Err(e) => page(

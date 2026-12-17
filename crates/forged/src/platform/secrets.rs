@@ -29,6 +29,8 @@ const FILES_DIR: &str = "secrets";
 pub struct Store {
     place: Place,
     seen: Arc<Mutex<BTreeSet<String>>>,
+    /// Held while a value is written or removed: see [`Store::replace`].
+    writing: Arc<Mutex<()>>,
 }
 
 /// Where values are kept.
@@ -91,6 +93,7 @@ impl Store {
         Self {
             place,
             seen: Arc::default(),
+            writing: Arc::default(),
         }
     }
 
@@ -157,6 +160,15 @@ impl Store {
             return Err(StoreError::Empty);
         }
         self.remember(value);
+        let _writing = self.writing();
+        self.put(account, value)
+    }
+
+    fn writing(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn put(&self, account: &str, value: &str) -> Result<(), StoreError> {
         match &self.place {
             Place::Keychain => keychain::set(account, value),
             Place::Files(dir) => files::set(dir, account, value),
@@ -164,7 +176,9 @@ impl Store {
     }
 
     /// Replace what's kept under `account` with `value`, trimmed, if
-    /// anything is: `false` if nothing is, and then nothing is kept.
+    /// anything is: `false` if nothing is, and then nothing is kept. What's
+    /// deleted meanwhile isn't put back: neither is done between the
+    /// other's look and its write.
     pub fn replace(&self, account: &str, value: &str) -> Result<bool, StoreError> {
         check(account)?;
         let value = value.trim();
@@ -172,15 +186,17 @@ impl Store {
             return Err(StoreError::Empty);
         }
         self.remember(value);
-        match &self.place {
-            Place::Keychain => keychain::replace(account, value),
-            Place::Files(dir) => files::replace(dir, account, value),
+        let _writing = self.writing();
+        if self.get(account)?.is_none() {
+            return Ok(false);
         }
+        self.put(account, value).map(|()| true)
     }
 
     /// Remove what's kept under `account`; nothing there is fine.
     pub fn delete(&self, account: &str) -> Result<(), StoreError> {
         check(account)?;
+        let _writing = self.writing();
         match &self.place {
             Place::Keychain => keychain::delete(account),
             Place::Files(dir) => files::delete(dir, account),
@@ -227,16 +243,6 @@ mod keychain {
             .map_err(|e| StoreError::Keychain(e.to_string()))
     }
 
-    /// The Keychain has no "only if it's there" here: what's deleted
-    /// between the look and the write is kept again, which is why
-    /// `/disconnect` deletes twice.
-    pub fn replace(account: &str, value: &str) -> Result<bool, StoreError> {
-        if get(account)?.is_none() {
-            return Ok(false);
-        }
-        set(account, value).map(|()| true)
-    }
-
     pub fn delete(account: &str) -> Result<(), StoreError> {
         match passwords::delete_generic_password(SERVICE, account) {
             Err(e) if e.code() != NOT_FOUND => Err(StoreError::Keychain(e.to_string())),
@@ -258,10 +264,6 @@ mod keychain {
     }
 
     pub fn set(_account: &str, _value: &str) -> Result<(), StoreError> {
-        Err(none())
-    }
-
-    pub fn replace(_account: &str, _value: &str) -> Result<bool, StoreError> {
         Err(none())
     }
 
@@ -298,22 +300,6 @@ mod files {
             .open(path)?;
         f.write_all(value.as_bytes())?;
         Ok(())
-    }
-
-    pub fn replace(dir: &Path, account: &str, value: &str) -> Result<bool, StoreError> {
-        // Opened only if it's there, never made.
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(dir.join(account));
-        match f {
-            Ok(mut f) => {
-                f.write_all(value.as_bytes())?;
-                Ok(true)
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e.into()),
-        }
     }
 
     pub fn delete(dir: &Path, account: &str) -> Result<(), StoreError> {
@@ -426,6 +412,30 @@ mod tests {
         store
             .replace("../out", "a-value-here")
             .expect_err("a bad name");
+    }
+
+    /// A refresh of a sign-in as `/disconnect` forgets it: whichever comes
+    /// first, nothing is kept after both.
+    #[test]
+    fn a_value_replaced_as_its_deleted_isnt_put_back() {
+        let home = tempfile::tempdir().expect("a home");
+        let store = Store::files(home.path());
+        for round in 0..500 {
+            store.set("acme/mcp/docs", "first-value").expect("set");
+            let both = std::sync::Barrier::new(2);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    both.wait();
+                    store
+                        .replace("acme/mcp/docs", "second-value")
+                        .expect("replace")
+                });
+                both.wait();
+                store.delete("acme/mcp/docs").expect("delete");
+            });
+            let kept = store.get("acme/mcp/docs").expect("get");
+            assert_eq!(kept, None, "put back in round {round}");
+        }
     }
 
     #[test]

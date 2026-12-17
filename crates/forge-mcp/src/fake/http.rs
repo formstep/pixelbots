@@ -3,8 +3,14 @@
 //! where to sign in, lets clients register, sends the browser straight back
 //! with a code (checked against the client's PKCE challenge), and gives
 //! access tokens that run out after `expires_in` seconds with refresh
-//! tokens that work once: each refresh gives a new one. `sign_in_at`
-//! publishes another sign-in page, for a test of one Forge won't open.
+//! tokens that work once: each refresh gives a new one.
+//!
+//! For tests, `"oauth"` may also hold:
+//!
+//! - `"sign_in_at"`: another sign-in page to publish, one Forge won't open.
+//! - `"issuer"`: a path, as if another OAuth server signed clients in now.
+//! - `"hold"`: `"refresh"` or `"metadata"`, whose requests wait for as long
+//!   as the file says so; `<file>.held` is there once one does.
 
 use super::Fake;
 use base64::Engine;
@@ -16,6 +22,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+/// Where an OAuth server says how it signs clients in.
+const METADATA: &str = "/.well-known/oauth-authorization-server";
 
 /// Serve on `listener` until the task is dropped.
 pub async fn serve_http(listener: TcpListener, config: PathBuf) {
@@ -125,6 +134,7 @@ impl Server {
         let Some(request) = Request::read(&mut stream).await? else {
             return Ok(());
         };
+        self.hold(&request).await;
         let config = self.fake.config();
         let base = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
         let signing_in = config
@@ -141,6 +151,24 @@ impl Server {
             reply.len()
         );
         stream.write_all(response.as_bytes()).await
+    }
+
+    /// Wait while the file holds requests like `request`.
+    async fn hold(&self, request: &Request) {
+        let refresh = || {
+            Request::form(&request.body)
+                .get("grant_type")
+                .is_some_and(|g| g == "refresh_token")
+        };
+        let kind = match request.path.as_str() {
+            "/token" if refresh() => "refresh",
+            p if p.starts_with(METADATA) => "metadata",
+            _ => return,
+        };
+        while self.fake.config()["oauth"]["hold"] == kind {
+            let _ = std::fs::write(self.fake.config.with_extension("held"), kind);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     /// An MCP request. With OAuth, it bears a token the server gave that
@@ -185,16 +213,17 @@ impl Server {
         let sign_in = set["sign_in_at"]
             .as_str()
             .map_or_else(|| format!("{base}/authorize"), str::to_string);
+        let issuer = format!("{base}{}", set["issuer"].as_str().unwrap_or_default());
         let path = request.path.as_str();
         Some(match (request.method.as_str(), path) {
             ("GET", p) if p.starts_with("/.well-known/oauth-protected-resource") => answer(
                 "200 OK",
-                &json!({ "resource": format!("{base}/mcp"), "authorization_servers": [base] }),
+                &json!({ "resource": format!("{base}/mcp"), "authorization_servers": [issuer] }),
             ),
-            ("GET", p) if p.starts_with("/.well-known/oauth-authorization-server") => answer(
+            ("GET", p) if p.starts_with(METADATA) => answer(
                 "200 OK",
                 &json!({
-                    "issuer": base,
+                    "issuer": issuer,
                     "authorization_endpoint": sign_in,
                     "token_endpoint": format!("{base}/token"),
                     "registration_endpoint": format!("{base}/register"),

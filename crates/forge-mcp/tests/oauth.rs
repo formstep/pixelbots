@@ -4,6 +4,7 @@
 
 use forge_mcp::{Connection, Credentials, McpError, Remote, RemoteAuth, SignIn, Transport};
 use serde_json::{Map, Value, json};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -49,11 +50,7 @@ async fn fake(expires_in: u64) -> (tempfile::TempDir, tokio::task::JoinHandle<()
 async fn fake_with(oauth: Value) -> (tempfile::TempDir, tokio::task::JoinHandle<()>, String) {
     let dir = tempfile::tempdir().expect("a folder");
     let config = dir.path().join("tools.json");
-    let tools = json!({
-        "oauth": oauth,
-        "tools": [{ "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object" } }],
-    });
-    std::fs::write(&config, tools.to_string()).expect("written");
+    say(&dir, &oauth);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port");
@@ -63,6 +60,18 @@ async fn fake_with(oauth: Value) -> (tempfile::TempDir, tokio::task::JoinHandle<
         tokio::spawn(forge_mcp::fake::serve_http(listener, config)),
         url,
     )
+}
+
+/// Have the fake in `dir` sign clients in as `oauth` says, from now on.
+fn say(dir: &tempfile::TempDir, oauth: &Value) {
+    let tools = json!({
+        "oauth": oauth,
+        "tools": [{ "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object" } }],
+    });
+    // Whole at once: the fake may be reading it.
+    let next = dir.path().join("tools.next");
+    std::fs::write(&next, tools.to_string()).expect("written");
+    std::fs::rename(next, dir.path().join("tools.json")).expect("in place");
 }
 
 /// What a browser gets from `address`: its status line, `Location` and
@@ -259,5 +268,102 @@ async fn a_server_with_a_token_refuses_requests_without_it() {
             .expect_err("not its token");
         assert!(matches!(refused, McpError::Start(_)), "{refused}");
     }
+    served.abort();
+}
+
+/// Sign in, as your browser would.
+async fn sign_in(url: &str, kept: &Arc<Memory>) {
+    let sign_in = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let (_, back, _) = visit(sign_in.url()).await;
+    let finished = tokio::spawn(sign_in.finish(LIMIT));
+    visit(&back.expect("sent back")).await;
+    finished.await.expect("joined").expect("signed in");
+}
+
+/// Sign in again while `old`, which read the sign-in before, waits in the
+/// fake for what `held` names; then let it go on. The new sign-in is the
+/// one that's kept.
+async fn signed_in_again_while<T: Send + 'static>(
+    old: Pin<Box<dyn Future<Output = T> + Send>>,
+    (dir, url, kept): (&tempfile::TempDir, &str, &Arc<Memory>),
+    mut held: Value,
+) -> T {
+    let again = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let page = url::Url::parse(again.url()).expect("its page");
+    let (_, client) = page
+        .query_pairs()
+        .find(|(name, _)| name == "client_id")
+        .expect("its client");
+    let (_, back, _) = visit(again.url()).await;
+    let back = back.expect("sent back");
+
+    say(dir, &held);
+    let old = tokio::spawn(old);
+    while !dir.path().join("tools.held").exists() {
+        assert!(!old.is_finished(), "it never waited");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut finished = tokio::spawn(again.finish(LIMIT));
+    let browser = tokio::spawn(async move { visit(&back).await });
+    // Time enough to be kept, if it doesn't wait for the old one.
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut finished).await;
+    held["hold"] = Value::Null;
+    say(dir, &held);
+    let ended = old.await.expect("joined");
+    if early.is_err() {
+        finished.await.expect("joined").expect("signed in");
+    }
+    browser.await.expect("told how it went");
+    let now = kept.kept().expect("kept");
+    assert!(now.contains(&format!("{client:?}")), "{client}: {now}");
+    ended
+}
+
+#[tokio::test]
+async fn a_new_sign_in_isnt_replaced_by_a_refresh_of_the_old_one() {
+    let (dir, served, url) = fake(2).await;
+    let kept = Arc::new(Memory::default());
+    let held = json!({ "expires_in": 2, "hold": "refresh" });
+    let ran_out = Duration::from_millis(2100);
+
+    // One that's running.
+    sign_in(&url, &kept).await;
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect("open");
+    tokio::time::sleep(ran_out).await;
+    let call = async move {
+        let _ = echo(&c).await;
+        c.close().await;
+    };
+    signed_in_again_while(Box::pin(call), (&dir, &url, &kept), held.clone()).await;
+
+    // One that's starting.
+    std::fs::remove_file(dir.path().join("tools.held")).expect("held before");
+    tokio::time::sleep(ran_out).await;
+    let transport = signed_in(&url, &kept);
+    let start = async move { Connection::open(&transport, LIMIT).await.is_ok() };
+    signed_in_again_while(Box::pin(start), (&dir, &url, &kept), held).await;
+    served.abort();
+}
+
+/// A server that now signs you in elsewhere takes back the old sign-in,
+/// not the one you make meanwhile.
+#[tokio::test]
+async fn a_new_sign_in_isnt_cleared_with_the_old_one() {
+    let (dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    sign_in(&url, &kept).await;
+    let transport = signed_in(&url, &kept);
+    let start = async move { Connection::open(&transport, LIMIT).await };
+    let elsewhere = json!({ "expires_in": 60, "issuer": "/elsewhere", "hold": "metadata" });
+    let refused = signed_in_again_while(Box::pin(start), (&dir, &url, &kept), elsewhere)
+        .await
+        .expect_err("signed in with another");
+    assert!(matches!(refused, McpError::SignedOut), "{refused}");
     served.abort();
 }

@@ -6,10 +6,10 @@
 use forge_mcp::{
     Called, Connection, Content, Instance, Launch, Limits, McpError, Supervisor, Transport,
 };
-use nix::sys::signal::kill;
+use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -32,7 +32,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 11] = [
+    let tests: [(&str, Test); 15] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -44,6 +44,13 @@ fn main() {
         }),
         ("stopping_a_server_stops_everything_it_started", || {
             Box::pin(stops_its_group())
+        }),
+        (
+            "a_stop_given_up_midway_still_ends_everything_it_started",
+            || Box::pin(stop_given_up()),
+        ),
+        ("a_crash_counts_once_however_many_calls_it_ends", || {
+            Box::pin(crash_under_calls())
         }),
         ("a_crashed_server_starts_again_after_a_wait", || {
             Box::pin(crash_and_restart())
@@ -66,6 +73,12 @@ fn main() {
             "what_waited_while_its_server_was_stopped_starts_nothing",
             || Box::pin(fenced_while_waiting()),
         ),
+        ("a_server_stopped_as_it_starts_answers_nothing", || {
+            Box::pin(stopped_as_it_starts())
+        }),
+        ("every_stop_returns_once_the_server_is_stopped", || {
+            Box::pin(stopped_twice())
+        }),
         (
             "a_call_past_its_time_is_given_up_and_the_server_goes_on",
             || Box::pin(timed_out()),
@@ -89,6 +102,24 @@ fn main() {
     let result = if failed == 0 { "ok" } else { "FAILED" };
     println!("\ntest result: {result}. {passed} passed; {failed} failed");
     std::process::exit(i32::from(failed > 0));
+}
+
+/// The fake, as a [`Tools::script`] runs it.
+const FAKE: &str = "\"$@\"";
+
+/// The process id a script wrote to `path`, once it has.
+async fn pid_in(path: &Path) -> i32 {
+    tokio::time::timeout(LIMIT, async {
+        loop {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            if let Some(pid) = text.strip_suffix('\n') {
+                return pid.parse().expect("a pid");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("written")
 }
 
 /// A tools file listing `names`, in a folder that lasts as long as it.
@@ -144,6 +175,17 @@ impl Tools {
 
     fn stdio(&self) -> Transport {
         Transport::Stdio(self.launch())
+    }
+
+    /// A server started by `script`, in which [`FAKE`] runs the fake.
+    fn script(&self, script: &str) -> Transport {
+        let mut launch = self.launch();
+        let fake = std::mem::replace(
+            &mut launch.command,
+            vec!["/bin/sh".into(), "-c".into(), script.into(), "sh".into()],
+        );
+        launch.command.extend(fake);
+        Transport::Stdio(launch)
     }
 }
 
@@ -265,6 +307,50 @@ async fn stops_its_group() {
     c.close().await;
     until_gone(server).await;
     until_gone(sleeper).await;
+}
+
+/// A server that ignores SIGTERM, with a helper of its own: the stop waits
+/// for it, and is dropped while it does.
+async fn stop_given_up() {
+    let tools = Tools::new(&["pid"]);
+    let helper = tools.dir.path().join("helper");
+    let stubborn = tools.script(&format!(
+        "trap '' TERM; sleep 600 </dev/null >/dev/null 2>&1 & echo $! > '{}'; {FAKE}; sleep 600",
+        helper.display()
+    ));
+    let c = Connection::open(&stubborn, LIMIT).await.expect("open");
+    let server = i32::try_from(c.pid().expect("a pid")).expect("a pid");
+    let helper = pid_in(&helper).await;
+    tokio::time::timeout(Duration::from_millis(200), c.close())
+        .await
+        .expect_err("it ignores SIGTERM");
+    until_gone(server).await;
+    until_gone(helper).await;
+}
+
+async fn crash_under_calls() {
+    let tools = Tools::new(&["slow", "pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let stdio = tools.stdio();
+    let fence = supervisor.fence(&github);
+    let call = |tool| supervisor.call(&github, &stdio, fence, tool, Map::new(), LIMIT);
+    let server: i32 = said(&call("pid").await.expect("call"))
+        .parse()
+        .expect("a pid");
+    let crash = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        kill(Pid::from_raw(server), Signal::SIGKILL).expect("killed");
+    };
+    let (a, b, c, ()) = tokio::join!(call("slow"), call("slow"), call("slow"), crash);
+    for ended in [a, b, c] {
+        ended.expect_err("the server it ran on is gone");
+    }
+    let down = call("pid").await.expect_err("it waits");
+    assert!(
+        matches!(&down, McpError::Down { retry_in, .. } if *retry_in <= Duration::from_secs(1)),
+        "as after one failure: {down}"
+    );
 }
 
 async fn crash_and_restart() {
@@ -554,4 +640,54 @@ async fn fenced_while_waiting() {
     let waited = waited_to_call.expect_err("stopped meanwhile");
     assert!(matches!(waited, McpError::Stopped), "{waited}");
     assert!(!started.exists(), "started with what was taken back");
+}
+
+/// A stop that comes while the server starts: what waited for it to start
+/// uses it no more, though it did.
+async fn stopped_as_it_starts() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let late = tools.script(&format!("sleep 0.3; exec {FAKE}"));
+    let fence = supervisor.fence(&github);
+    let (listed, ()) = tokio::join!(
+        biased;
+        supervisor.tools(&github, &late, fence),
+        supervisor.stop_server(&github.factory, &github.server),
+    );
+    let stopped = listed.expect_err("stopped meanwhile");
+    assert!(matches!(stopped, McpError::Stopped), "{stopped}");
+    assert!(!supervisor.status(&github).await.running);
+}
+
+/// Two stops at once, of a server that's starting: neither returns while
+/// it still runs.
+async fn stopped_twice() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits {
+        start: Duration::from_millis(500),
+        ..Limits::default()
+    });
+    let github = shared("github");
+    let path = tools.dir.path().join("server");
+    let silent = tools.script(&format!("echo $$ > '{}'; exec sleep 600", path.display()));
+    let stop = async {
+        let server = pid_in(&path).await;
+        supervisor
+            .stop_server(&github.factory, &github.server)
+            .await;
+        assert!(!alive(server), "it returned with the server still running");
+    };
+    let again = async {
+        pid_in(&path).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let server = pid_in(&path).await;
+        supervisor
+            .stop_server(&github.factory, &github.server)
+            .await;
+        assert!(!alive(server), "it returned with the server still running");
+    };
+    let fence = supervisor.fence(&github);
+    let (started, (), ()) = tokio::join!(supervisor.tools(&github, &silent, fence), stop, again);
+    started.expect_err("it never answered");
 }

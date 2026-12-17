@@ -139,7 +139,9 @@ impl Process {
     /// Stop the whole group: SIGTERM, then SIGKILL if it hasn't ended
     /// within a few seconds.
     pub async fn stop(mut self) {
-        let Some(group) = self.group.take() else {
+        // Kept until it's all killed: a stop given up midway kills the
+        // group as it's dropped.
+        let Some(group) = self.group else {
             return;
         };
         let _ = killpg(group, Signal::SIGTERM);
@@ -151,6 +153,7 @@ impl Process {
         }
         // Whatever else the server started goes too.
         let _ = killpg(group, Signal::SIGKILL);
+        self.group = None;
     }
 }
 

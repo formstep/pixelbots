@@ -195,20 +195,28 @@ impl Supervisor {
         Arc::clone(self.slots().open.entry(instance.clone()).or_default())
     }
 
-    /// `instance`'s slot, held, unless its server was stopped since
-    /// `fence`. Checked once it's held: whoever waited for it may have
-    /// waited for the stop.
-    async fn fenced(
+    /// `instance`'s slot, held, and its open connection, unless its server
+    /// was stopped since `fence`. That's checked once the slot is held,
+    /// since whoever waited for it may have waited for the stop, and again
+    /// once the connection is open, which can take a while.
+    async fn ready(
         &self,
         instance: &Instance,
+        transport: &Transport,
         fence: Fence,
-    ) -> Result<OwnedMutexGuard<Slot>, McpError> {
-        let slot = self.slot(instance).lock_owned().await;
-        if self.fence(instance) == fence {
-            Ok(slot)
-        } else {
-            Err(McpError::Stopped)
-        }
+    ) -> Result<(OwnedMutexGuard<Slot>, Arc<Connection>), McpError> {
+        let fenced = || {
+            if self.fence(instance) == fence {
+                Ok(())
+            } else {
+                Err(McpError::Stopped)
+            }
+        };
+        let mut slot = self.slot(instance).lock_owned().await;
+        fenced()?;
+        let connection = slot.ready(transport, self.limits).await?;
+        fenced()?;
+        Ok((slot, connection))
     }
 
     /// The instance's tools: the ones listed last, unless the server said
@@ -220,8 +228,7 @@ impl Supervisor {
         transport: &Transport,
         fence: Fence,
     ) -> Result<Vec<Tool>, McpError> {
-        let mut slot = self.fenced(instance, fence).await?;
-        let connection = slot.ready(transport, self.limits).await?;
+        let (mut slot, connection) = self.ready(instance, transport, fence).await?;
         if let Some(tools) = &slot.tools
             && !connection.tools_changed()
         {
@@ -252,26 +259,25 @@ impl Supervisor {
         arguments: JsonObject,
         limit: Duration,
     ) -> Result<Called, McpError> {
-        let mut slot = self.fenced(instance, fence).await?;
-        let connection = slot.ready(transport, self.limits).await?;
+        let (slot, connection) = self.ready(instance, transport, fence).await?;
         let unheld = Arc::clone(OwnedMutexGuard::mutex(&slot));
         drop(slot);
         let called = connection.call(tool, arguments, limit).await;
         let mut slot = unheld.lock().await;
+        // A server that stops fails every call it had: the first to get
+        // here counts it, and the rest say nothing of the one that's
+        // started next.
+        let current = slot.connection.as_ref();
+        if !current.is_some_and(|c| Arc::ptr_eq(c, &connection)) {
+            return called;
+        }
         match &called {
             Ok(_) => slot.worked(),
             // Past its time the server may still be fine.
             Err(McpError::TimedOut(_)) => {}
             Err(e) => {
-                // The connection it failed on is done with; the next use
-                // starts the server again, once it's waited.
-                if slot
-                    .connection
-                    .as_ref()
-                    .is_some_and(|c| Arc::ptr_eq(c, &connection))
-                {
-                    slot.stop().await;
-                }
+                // The next use starts the server again, once it's waited.
+                slot.stop().await;
                 slot.failed(e.to_string());
             }
         }
@@ -291,32 +297,32 @@ impl Supervisor {
         }
     }
 
-    /// Stop the instances that match, and forget them.
+    /// Stop the instances that match. Each keeps its slot, so whoever else
+    /// stops it meanwhile returns only once it's stopped too.
     async fn stop_where(&self, matches: impl Fn(&Instance) -> bool) {
-        let stopped: Vec<_> = {
-            let mut slots = self.slots();
-            let keys: Vec<Instance> = slots.open.keys().filter(|i| matches(i)).cloned().collect();
-            keys.iter().filter_map(|k| slots.open.remove(k)).collect()
+        let stopping: Vec<_> = {
+            let slots = self.slots();
+            let matching = slots.open.iter().filter(|(i, _)| matches(i));
+            matching.map(|(_, slot)| Arc::clone(slot)).collect()
         };
-        for slot in stopped {
-            slot.lock().await.stop().await;
+        for slot in stopping {
+            let mut slot = slot.lock().await;
+            slot.stop().await;
+            *slot = Slot::default();
         }
     }
 
-    /// Stop one instance.
-    pub async fn stop(&self, instance: &Instance) {
-        self.stop_where(|i| i == instance).await;
-    }
-
-    /// Stop a run's own instances: the run has ended.
+    /// Stop a run's own instances, and forget them: the run has ended.
     pub async fn stop_run(&self, run: &str) {
-        self.stop_where(|i| i.run.as_deref() == Some(run)).await;
+        let of_run = |i: &Instance| i.run.as_deref() == Some(run);
+        self.stop_where(of_run).await;
+        self.slots().open.retain(|i, _| !of_run(i));
     }
 
     /// Stop a server's every instance in a factory: it changed, or you
     /// signed out of it. A transport read for it before now starts nothing.
     pub async fn stop_server(&self, factory: &str, server: &str) {
-        // Before its instances are forgotten: one made after that is
+        // Before its instances are stopped: one started after that is
         // fenced off already.
         *self
             .slots()

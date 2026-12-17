@@ -319,8 +319,8 @@ pub async fn disconnect(
     };
     forget()?;
     daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
-    // A sign-in refreshed as it was forgotten replaces only what's kept,
-    // but it may have read it just before; nothing runs now that could.
+    // The sign-in given up above may have been writing its tokens, which
+    // giving it up doesn't stop. (A refresh replaces only what's kept.)
     forget()?;
     journal(daemon, host, server, "mcp.disconnected").await;
     Ok(())
