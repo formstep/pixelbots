@@ -20,6 +20,10 @@ use std::task::{Context, Poll};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use tokio_util::task::TaskTracker;
 
+/// The fewest milliseconds before an event stream that ended is asked for
+/// again, whatever its server says.
+const MIN_RETRY: u64 = 1_000;
+
 pub(crate) type Headers = HashMap<HeaderName, HeaderValue>;
 pub(crate) type Events =
     futures_core::stream::BoxStream<'static, Result<sse_stream::Sse, SseError>>;
@@ -84,7 +88,9 @@ impl Requests {
     }
 }
 
-/// A server's events, until its connection ends.
+/// A server's events, until its connection ends. One that says to ask again
+/// at once when they end would be asked without end, so it's asked again
+/// after [`MIN_RETRY`].
 struct UntilEnded {
     events: Events,
     ended: Pin<Box<WaitForCancellationFutureOwned>>,
@@ -97,7 +103,11 @@ impl futures_core::Stream for UntilEnded {
         if self.ended.as_mut().poll(cx).is_ready() {
             return Poll::Ready(None);
         }
-        self.events.as_mut().poll_next(cx)
+        let mut event = std::task::ready!(self.events.as_mut().poll_next(cx));
+        if let Some(Ok(sse)) = &mut event {
+            sse.retry = sse.retry.map(|ms| ms.max(MIN_RETRY));
+        }
+        Poll::Ready(event)
     }
 }
 
@@ -248,6 +258,29 @@ mod tests {
             std::future::pending().await
         };
         (request, is_sent, given_up)
+    }
+
+    /// Its events once and at once, as a server has them that ends the stream.
+    struct Once(Option<sse_stream::Sse>);
+
+    impl futures_core::Stream for Once {
+        type Item = Result<sse_stream::Sse, SseError>;
+
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Ready(self.0.take().map(Ok))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_is_asked_for_its_events_again_once_a_second_at_most() {
+        for (says, waits) in [(0, MIN_RETRY), (999, MIN_RETRY), (5_000, 5_000)] {
+            let event = sse_stream::Sse::default().retry(says);
+            let events = Requests::default().until_ended(Box::pin(Once(Some(event))));
+            let mut events = events;
+            let heard = std::future::poll_fn(|cx| events.as_mut().poll_next(cx)).await;
+            let heard = heard.expect("an event").expect("read");
+            assert_eq!(heard.retry, Some(waits), "said {says}");
+        }
     }
 
     /// On one thread, so nothing but waiting for it lets the request go.

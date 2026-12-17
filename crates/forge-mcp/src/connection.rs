@@ -11,7 +11,7 @@ use crate::stderr::{Clear, Stderr};
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
-    PaginatedRequestParams,
+    PaginatedRequestParams, ProtocolVersion,
 };
 use rmcp::service::{ClientInitializeError, Peer, RunningService};
 use rmcp::transport::streamable_http_client::{
@@ -32,6 +32,11 @@ const ENDS_WITHIN: Duration = Duration::from_secs(10);
 /// take: they're kept, hashed and shown to you, and told to the model.
 const MAX_PAGES: usize = 100;
 const MAX_LISTED: usize = 4 * 1024 * 1024;
+
+/// The newest protocol Forge speaks. At the next one the SDK keeps each tool
+/// a server ever listed, with its schema, for as long as it's connected; and
+/// as that one has no `initialize`, no server can agree on it here.
+const SPOKEN: ProtocolVersion = ProtocolVersion::LATEST_WITH_INITIALIZE;
 
 /// The most redirects a request is sent on by.
 const MAX_REDIRECTS: usize = 5;
@@ -126,7 +131,8 @@ impl Connection {
         let client = ClientConfig::new(
             ClientCapabilities::default(),
             Implementation::new("forge", env!("CARGO_PKG_VERSION")),
-        );
+        )
+        .with_protocol_version(SPOKEN);
         let requests = Requests::default();
         let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
@@ -352,7 +358,17 @@ where
     E: std::error::Error + Send + Sync + 'static,
 {
     let transport = Bounded::new(transport.into_transport(), requests.clone());
-    let service = client.serve(transport).await?;
+    let mut service = client.serve(transport).await?;
+    let agreed = service
+        .peer_info()
+        .map(|info| info.protocol_version.clone());
+    if let Some(version) = agreed.filter(|version| !version.has_initialize()) {
+        let _ = service.close().await;
+        return Err(ClientInitializeError::NoCompatibleProtocolVersion {
+            client_supported: ProtocolVersion::known_up_to(&SPOKEN).to_vec(),
+            server_supported: vec![version],
+        });
+    }
     // The SDK keeps what a server lists for as long as the server says to,
     // and gives it again when the server fails. A tool is called only as
     // it's listed at the time.

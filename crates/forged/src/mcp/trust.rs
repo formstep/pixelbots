@@ -15,6 +15,7 @@ use forge_mcp::Tool;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::mcp::{self as stored, StoredTool};
 use forge_store::{Connection, StoreError, Tx, channels};
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -150,9 +151,27 @@ fn asked(tool: &Tool) -> McpToolAsked {
         hash: tool.hash.clone(),
         description: tool.description.clone(),
         arguments,
-        schema: serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default(),
+        schema: laid_out(&tool.input_schema),
         changed: false,
     }
+}
+
+/// How many times longer than it's listed a schema may be laid out.
+const MOST_LAID_OUT: usize = 4;
+
+/// `schema` over several lines, to read. One nested so deep that the blanks
+/// before its lines would be most of it stays as it's listed: an ask is
+/// kept, and sent to whoever lists asks.
+fn laid_out(schema: &Value) -> String {
+    let listed = schema.to_string();
+    let mut page = vec![0; MOST_LAID_OUT * listed.len()];
+    let mut left = page.as_mut_slice();
+    if serde_json::to_writer_pretty(&mut left, schema).is_err() {
+        return listed; // the page is full
+    }
+    let left = left.len();
+    page.truncate(page.len() - left);
+    String::from_utf8(page).unwrap_or(listed)
 }
 
 /// The versions an ask is about: the server's entry and its tools.
@@ -238,6 +257,25 @@ mod tests {
     use forge_core::config::{Instances, Reach};
     use forge_core::ids::Slug;
     use std::time::{Duration, Instant};
+
+    /// What a server lists is bounded, and so is what's kept of it.
+    #[test]
+    fn a_schema_is_laid_out_to_read_unless_that_makes_it_far_longer() {
+        let mut deep = serde_json::json!(vec![0; 1_000]);
+        for _ in 0..100 {
+            deep = serde_json::json!([deep]);
+        }
+        for (schema, reads) in [
+            (serde_json::json!({}), "{}".to_string()),
+            (
+                serde_json::json!({ "a": [0] }),
+                "{\n  \"a\": [\n    0\n  ]\n}".into(),
+            ),
+            (deep.clone(), deep.to_string()),
+        ] {
+            assert_eq!(laid_out(&schema), reads);
+        }
+    }
 
     fn alive(pid: i32) -> bool {
         nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()

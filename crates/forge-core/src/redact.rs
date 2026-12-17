@@ -142,7 +142,6 @@ fn token_or_dot(c: char) -> bool {
 
 const PEM_BEGIN: &str = "-----BEGIN ";
 const PEM_END: &str = "-----END ";
-const PEM_KEY: &str = "PRIVATE KEY-----";
 /// The shortest word that's surely a key's: they have 64 letters or more a
 /// line, all but the last.
 const LONG_WORD: usize = 16;
@@ -327,9 +326,13 @@ fn marks(value: &str) -> String {
 /// be words to read.
 fn pem_spans(text: &str) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
-    let mut at = 0;
+    // Where the line it's on starts, looked for no further back than `seen`:
+    // a text may be all BEGINs, on one line.
+    let (mut at, mut line, mut seen) = (0, 0, 0);
     while let Some(found) = text[at..].find(PEM_BEGIN) {
         let begin = at + found;
+        line = text[seen..begin].rfind('\n').map_or(line, |n| seen + n + 1);
+        seen = begin;
         let Some(len) = pem_line(&text[begin..], PEM_BEGIN) else {
             at = begin + PEM_BEGIN.len();
             continue;
@@ -337,7 +340,7 @@ fn pem_spans(text: &str) -> Vec<Range<usize>> {
         spans.push(begin..begin + len);
         at = begin + len;
         // What a diff or a search puts before each line of a file.
-        let before = text[..begin].rsplit('\n').next().unwrap_or_default();
+        let before = &text[line..begin];
         let (words, whole) = key_words(text, at, before);
         for word in words {
             if whole || word.len() >= LONG_WORD {
@@ -375,12 +378,10 @@ fn key_words(text: &str, mut at: usize, before: &str) -> (Vec<Range<usize>>, boo
 /// `start`) at the start of `at`, if one is there.
 fn pem_line(at: &str, start: &str) -> Option<usize> {
     let of = at.strip_prefix(start)?;
-    let key = of.find(PEM_KEY)?;
-    let kind = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == ' ';
-    of[..key]
-        .chars()
-        .all(kind)
-        .then_some(start.len() + key + PEM_KEY.len())
+    let kind = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b' ';
+    let (kind, rest) = of.split_at(of.bytes().take_while(kind).count());
+    let is_key = kind.ends_with("PRIVATE KEY") && rest.starts_with("-----");
+    is_key.then_some(start.len() + kind.len() + "-----".len())
 }
 
 /// How much of the start of `at` may stand between two words of a key:
@@ -627,6 +628,34 @@ mod tests {
         );
         let cert = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
         assert_eq!(none().redact(cert), cert, "certificates are public");
+    }
+
+    /// A server's words are cleared on one of forged's own threads: what
+    /// looks like the start of a key, over and over, doesn't hold it up. A
+    /// search to the end from each would take minutes here.
+    #[test]
+    fn clearing_takes_no_longer_for_what_the_text_is_made_of() {
+        let texts = [
+            "-----BEGIN ",
+            "-----BEGIN A PRIVATE KEY",
+            "-----BEGIN PRIVATE KEY-----",
+            "-----BEGIN PRIVATE KEY-----\n",
+            "x-----BEGIN PRIVATE KEY-----a\n",
+            "-----END PRIVATE KEY-----",
+            "ghp_",
+            "Bearer ",
+            "[redacted]",
+        ];
+        for part in texts {
+            let text = part.repeat((8 << 20) / part.len());
+            let (done, is_done) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                none().redact(&text);
+                let _ = done.send(());
+            });
+            let limit = std::time::Duration::from_secs(20);
+            is_done.recv_timeout(limit).expect(part);
+        }
     }
 
     /// A private key as files, logs and shells have it: nothing of it is
