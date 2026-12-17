@@ -3,8 +3,8 @@
 //! and what's refused. A test plays the browser.
 
 use forge_mcp::{
-    Connection, Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn, Supervisor,
-    Transport,
+    Clear, Connection, Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn,
+    Supervisor, Transport,
 };
 use serde_json::{Map, Value, json};
 use std::pin::Pin;
@@ -122,7 +122,7 @@ fn signed_in(url: &str, kept: &Arc<Memory>) -> Transport {
 
 /// A connection whose refreshes nobody waits for.
 async fn open(transport: &Transport) -> Result<Connection, McpError> {
-    Connection::open(transport, LIMIT, &TaskTracker::new()).await
+    Connection::open(transport, LIMIT, &TaskTracker::new(), &Clear::default()).await
 }
 
 async fn echo(c: &Connection) -> Result<String, McpError> {
@@ -332,9 +332,14 @@ async fn a_refresh_outlives_the_call_that_needed_it() {
         let kept = Arc::new(Memory::default());
         sign_in(&url, &kept).await;
         let refreshes = TaskTracker::new();
-        let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes)
-            .await
-            .expect("open");
+        let c = Connection::open(
+            &signed_in(&url, &kept),
+            LIMIT,
+            &refreshes,
+            &Clear::default(),
+        )
+        .await
+        .expect("open");
         ran_out(&kept);
         let before = kept.kept();
         say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
@@ -444,9 +449,14 @@ async fn a_stopped_server_refreshes_no_sign_in() {
     let kept = Arc::new(Memory::default());
     sign_in(&url, &kept).await;
     let refreshes = TaskTracker::new();
-    let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes)
-        .await
-        .expect("open");
+    let c = Connection::open(
+        &signed_in(&url, &kept),
+        LIMIT,
+        &refreshes,
+        &Clear::default(),
+    )
+    .await
+    .expect("open");
     echo(&c).await.expect("a call");
     refreshes.close();
     ran_out(&kept);
@@ -672,6 +682,26 @@ async fn a_visit_that_never_ends_its_line_is_cut_short() {
     assert_eq!(&said, b"HTTP/1.1 404");
     visit(back.as_str()).await;
     finished.await.expect("joined").expect("signed in");
+    served.abort();
+}
+
+/// A server may give a client a secret as it registers, whatever the client
+/// asked for (RFC 7591), and want it each time it gives tokens.
+#[tokio::test]
+async fn a_client_secret_given_to_forge_is_kept_with_the_sign_in() {
+    let (_dir, served, url) =
+        fake_with(json!({ "expires_in": 1, "client_secret": "cs_given" })).await;
+    let kept = Arc::new(Memory::default());
+    sign_in(&url, &kept).await;
+    // Twice, each as after a restart: a refresh keeps it too.
+    for _ in 0..2 {
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let before = kept.kept();
+        let c = open(&signed_in(&url, &kept)).await.expect("open");
+        echo(&c).await.expect("a call once the token ran out");
+        c.close().await;
+        assert_ne!(kept.kept(), before, "refreshed");
+    }
     served.abort();
 }
 

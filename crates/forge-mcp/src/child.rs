@@ -3,20 +3,15 @@
 //! fails, and stopped as a whole (spec §16.3).
 
 use crate::McpError;
+use crate::stderr::{Clear, Stderr};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// How long a stopped server has to end before it's killed.
 const GRACE: Duration = Duration::from_secs(5);
-/// The lines of a server's stderr kept, and how long each may be.
-const KEPT_LINES: usize = 20;
-const KEPT_LINE: usize = 500;
 
 /// How to start a local server.
 #[derive(Clone, PartialEq, Eq)]
@@ -41,32 +36,6 @@ impl std::fmt::Debug for Launch {
     }
 }
 
-/// The last lines a server wrote to stderr.
-#[derive(Debug, Clone, Default)]
-pub struct Stderr(Arc<Mutex<VecDeque<String>>>);
-
-impl Stderr {
-    fn push(&self, line: &str) {
-        let mut lines = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if lines.len() == KEPT_LINES {
-            lines.pop_front();
-        }
-        lines.push_back(line.chars().take(KEPT_LINE).collect());
-    }
-
-    /// The kept lines, oldest first.
-    pub fn lines(&self) -> Vec<String> {
-        let lines = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        lines.iter().cloned().collect()
-    }
-}
-
 /// A running server process. Dropped, its whole group is killed.
 #[derive(Debug)]
 pub struct Process {
@@ -77,8 +46,12 @@ pub struct Process {
 }
 
 impl Process {
-    /// Start `launch`, with its stdin and stdout for the protocol.
-    pub fn spawn(launch: &Launch) -> Result<(Self, ChildStdout, ChildStdin), McpError> {
+    /// Start `launch`, with its stdin and stdout for the protocol; what it
+    /// writes to stderr is shown through `clear`.
+    pub fn spawn(
+        launch: &Launch,
+        clear: &Clear,
+    ) -> Result<(Self, ChildStdout, ChildStdin), McpError> {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(McpError::Start("its command is empty".into()));
         };
@@ -103,14 +76,8 @@ impl Process {
         else {
             return Err(McpError::Start("its pipes weren't made".into()));
         };
-        let stderr = Stderr::default();
-        let kept = stderr.clone();
-        let reader = tokio::spawn(async move {
-            let mut lines = BufReader::new(err).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                kept.push(&line);
-            }
-        });
+        let stderr = Stderr::new(clear.clone());
+        let reader = tokio::spawn(stderr.clone().read(err));
         Ok((
             Self {
                 child,

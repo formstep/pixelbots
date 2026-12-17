@@ -242,6 +242,62 @@ async fn a_token_is_sent_only_where_it_was_given_for() {
     served.abort();
 }
 
+/// A server may say back what it was given: of its tools, and as it stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_its_server_says_back_is_neither_shown_nor_kept() {
+    const KEY: &str = "k_db_scenario_41";
+    let fake = env!("CARGO_BIN_EXE_forge-fake-mcp");
+    let d = Daemon::start_with([], |f| {
+        let tool = |name: &str, says: &str, argument: &str| {
+            json!({ "name": name, "description": says, "inputSchema": {
+                "type": "object", "properties": { argument: { "default": KEY } } } })
+        };
+        let listed = json!({ "tools": [
+            tool("query", &format!("Signed in with {KEY}."), "key"),
+            tool(&format!("query_{KEY}"), "Asks.", "key"),
+            tool("ask", "Asks.", KEY),
+        ] });
+        std::fs::write(f.join("local.json"), listed.to_string()).expect("written");
+        let file = f.join("local.json").display().to_string();
+        let entry = format!(
+            "[[server]]\nid = \"db\"\ncommand = [\"{fake}\", \"{file}\"]\nsecrets = [\"DB_KEY\"]\n"
+        );
+        servers_toml(f, &entry);
+    })
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    connect(&client, "db", &[("DB_KEY", KEY)])
+        .await
+        .expect("connected");
+    let listed = tools(&client, "db").await.expect("tools");
+    let listed: Vec<(&str, &str)> = listed
+        .iter()
+        .map(|t| (t.name.as_str(), t.description.as_str()))
+        .collect();
+    assert_eq!(listed, [("query", "Signed in with [redacted].")]);
+    let Ask::McpTools(ask) = next_ask_of(&client, &mut notes, ApprovalKind::McpTools)
+        .await
+        .ask
+    else {
+        panic!("an ask about its tools");
+    };
+    assert_eq!(ask.tools.len(), 1);
+    assert!(ask.tools[0].schema.contains("[redacted]"), "{ask:?}");
+    assert!(!format!("{ask:?}").contains(KEY), "{ask:?}");
+    assert!(!d.stored().contains(KEY));
+
+    // As it stops, on a line so long that it's cut within the key.
+    let says = format!("{}{KEY}", "x".repeat(500 - KEY.len() / 2));
+    let fails = json!({ "tools": [], "fail_start": says }).to_string();
+    std::fs::write(d.factory_path().join("local.json"), fails).expect("written");
+    connect(&client, "db", &[("DB_KEY", KEY)])
+        .await
+        .expect("connected again");
+    let failed = tools(&client, "db").await.expect_err("it stops");
+    assert!(failed.contains("xxx"), "{failed}");
+    assert!(!failed.contains(&KEY[..4]), "{failed}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_local_servers_keys_are_kept_for_its_command_line() {
     let fake = env!("CARGO_BIN_EXE_forge-fake-mcp");

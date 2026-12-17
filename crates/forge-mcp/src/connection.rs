@@ -3,21 +3,21 @@
 
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
-use crate::child::{Launch, Process, Stderr};
+use crate::child::{Launch, Process};
 use crate::requests::Requests;
 use crate::signed::Signed;
+use crate::stderr::{Clear, Stderr};
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
 };
-use rmcp::service::{NotificationContext, Peer, RunningService};
+use rmcp::service::{Peer, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClient, StreamableHttpClientTransportConfig,
 };
-use rmcp::{ClientHandler, RoleClient, ServiceExt};
+use rmcp::{RoleClient, ServiceExt};
 use serde_json::Value;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::task::TaskTracker;
@@ -89,24 +89,6 @@ impl std::fmt::Debug for RemoteAuth {
     }
 }
 
-/// The client's side of the protocol: it notices when the server says its
-/// tools changed, so they're listed again.
-#[derive(Debug, Clone)]
-struct Client {
-    info: ClientConfig,
-    changed: Arc<AtomicBool>,
-}
-
-impl ClientHandler for Client {
-    async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
-        self.changed.store(true, Ordering::Release);
-    }
-
-    fn get_info(&self) -> ClientConfig {
-        self.info.clone()
-    }
-}
-
 /// An open connection. Its calls may run side by side.
 #[derive(Debug)]
 pub struct Connection {
@@ -121,7 +103,6 @@ pub struct Connection {
     /// The last lines a local server wrote to stderr.
     stderr: Stderr,
     pid: Option<u32>,
-    changed: Arc<AtomicBool>,
 }
 
 impl Connection {
@@ -133,19 +114,16 @@ impl Connection {
         transport: &Transport,
         limit: Duration,
         refreshes: &TaskTracker,
+        clear: &Clear,
     ) -> Result<Self, McpError> {
-        let changed = Arc::new(AtomicBool::new(false));
-        let client = Client {
-            info: ClientConfig::new(
-                ClientCapabilities::default(),
-                Implementation::new("forge", env!("CARGO_PKG_VERSION")),
-            ),
-            changed: Arc::clone(&changed),
-        };
+        let client = ClientConfig::new(
+            ClientCapabilities::default(),
+            Implementation::new("forge", env!("CARGO_PKG_VERSION")),
+        );
         let requests = Requests::default();
         let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
-                let (mut process, stdout, stdin) = Process::spawn(launch)?;
+                let (mut process, stdout, stdin) = Process::spawn(launch, clear)?;
                 match tokio::time::timeout(limit, client.serve((stdout, stdin))).await {
                     Ok(Ok(service)) => (Some(process), service, None),
                     failed => {
@@ -193,14 +171,12 @@ impl Connection {
                 .unwrap_or_default(),
             pid: process.as_ref().and_then(Process::id),
             process: Mutex::new(process),
-            changed,
         })
     }
 
     /// The server's tools, every page of them, within `limit`. A tool
     /// listed without a name is left out.
     pub async fn tools(&self, limit: Duration) -> Result<Vec<Tool>, McpError> {
-        self.changed.store(false, Ordering::Release);
         let listed = tokio::time::timeout(limit, self.peer.list_all_tools())
             .await
             .map_err(|_elapsed| McpError::TimedOut(limit))?
@@ -210,11 +186,6 @@ impl Connection {
             .filter_map(|tool| serde_json::to_value(tool).ok())
             .filter_map(|tool| Tool::from_listed(&tool))
             .collect())
-    }
-
-    /// Whether the server said its tools changed since they were listed.
-    pub fn tools_changed(&self) -> bool {
-        self.changed.load(Ordering::Acquire)
     }
 
     /// Call `tool` with `arguments`, within `limit`; past it the call is
@@ -294,12 +265,12 @@ impl Connection {
     }
 }
 
-type Service = RunningService<RoleClient, Client>;
+type Service = RunningService<RoleClient, ClientConfig>;
 
 /// Agree on the protocol with a remote server, signing in to it first if it
 /// takes a sign-in.
 async fn open_remote(
-    client: Client,
+    client: ClientConfig,
     remote: &Remote,
     refreshes: &TaskTracker,
     requests: &Requests,
@@ -324,7 +295,7 @@ async fn open_remote(
 }
 
 async fn serve<C: StreamableHttpClient + Sync>(
-    client: Client,
+    client: ClientConfig,
     http: C,
     config: StreamableHttpClientTransportConfig,
 ) -> Result<Service, McpError> {
@@ -396,7 +367,14 @@ mod tests {
             url: "http://evil.example\\@127.0.0.1/mcp".into(),
             auth: RemoteAuth::Bearer("tok_never_sent".into()),
         });
-        match Connection::open(&transport, Duration::from_secs(1), &TaskTracker::new()).await {
+        match Connection::open(
+            &transport,
+            Duration::from_secs(1),
+            &TaskTracker::new(),
+            &Clear::default(),
+        )
+        .await
+        {
             Err(McpError::Start(why)) => assert!(why.contains("isn't https"), "{why}"),
             Err(e) => panic!("refused for another reason: {e}"),
             Ok(_) => panic!("a token went over plain http"),

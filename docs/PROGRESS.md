@@ -383,28 +383,15 @@ each host before a byte flows), cuts what's open when the run is tainted, and re
 Chrome's own connections; a disconnected server's credentials can't come back through a stale
 transport or a refresh; forged owns the work it does on its own; every refusal has a test.
 The re-reads since (2026-12-16 and 17) settled T3, B2 and S8 and kept finding blockers, fixed
-up to 22e4920. The latest, of 4255134 (asks and secrets) and 22e4920 (the MCP client), found 11.
-Fixed with the commit that says so here: a secret is hidden word by word, so it hides no command
-and none shows for how it's quoted; asks stored in an older shape still read; an OK acts only on
-the file or folder the ask showed; a diff shows each line end and byte that changes. Their
-refusals still have to be toggled, and the fixes read again. Open, each reproduced by a test:
-
-- **Asks, card:** a secret's command and the folder's name stand in Forge's own line under the
-  box (`given_words`; `tui/view/ask.rs`, `cmd/approvals.rs`). They belong in the box, before
-  `card.stay()`.
-- **MCP 1:** a remote server that holds a call and keeps sending events makes a stop hang:
-  `requests.end()` waits for a request only the stuck SDK worker polls. Tried, works: each
-  request its own task on the tracker, selecting on the end.
-- **MCP 2:** `as_offered` compares a tool with a cached list, so a tool whose description
-  changed without an announcement (or after a quiet restart) is called without a new OK.
-  List afresh there.
-- **MCP 3:** `child.rs` cuts a server's stderr line before it's redacted, so a secret at the
-  cut shows. Redact first; also cap a line that never ends, and take bytes that aren't UTF-8.
-- **MCP 4:** a sign-in whose registration gave a client secret fails at its first refresh: the
-  secret isn't kept.
-- **MCP 5:** a secret in a tool's description is stored and shown by `mcp.tools`.
-
-The MCP reviewer's 30 breaks gave no verdicts, so whether its tests catch them is unknown.
+up to 22e4920. The latest, of 4255134 (asks and secrets) and 22e4920 (the MCP client), found 11,
+fixed in d1e8197, c6d38d5 and the commit that says so here: a secret is hidden word by word, so
+it hides no command and none shows for how it's quoted; asks stored in an older shape still
+read; an OK acts only on the file or folder the ask showed; a diff shows each line end and byte
+that changes; what a bot named stands in the ask's box, not in Forge's line; an MCP server that
+never stops talking doesn't hold up its stop; its tools are listed each time one is called, so
+one that changed unsaid isn't; what it writes to stderr and says of its tools is cleared of
+secrets before it's cut, shown or kept; a client secret it gave is kept with the sign-in. Left:
+these refusals toggled, and the fixes read again.
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 

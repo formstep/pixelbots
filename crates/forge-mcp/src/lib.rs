@@ -13,12 +13,14 @@ pub mod fake;
 mod here;
 mod requests;
 mod signed;
+mod stderr;
 mod supervisor;
 mod tool;
 
 pub use auth::{Credentials, SignIn};
 pub use child::Launch;
 pub use connection::{Connection, Remote, RemoteAuth, Transport};
+pub use stderr::Clear;
 pub use supervisor::{Fence, Instance, Limits, Status, Supervisor};
 pub use tool::{Called, Content, Tool, hash};
 

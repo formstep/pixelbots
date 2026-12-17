@@ -777,3 +777,104 @@ async fn a_server_on_this_mac_is_reached_through_no_proxy() {
     assert_eq!(proxied.len(), 1, "the proxy got: {proxied:#?}");
     supervisor.stop_all().await;
 }
+
+/// Tools are listed before each call: one run's listing isn't in the way of
+/// another's call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listing_never_answered_holds_up_no_call() {
+    let server = Server::start(|_, got| {
+        Box::pin(async move {
+            if got.body.contains("tools/list") {
+                std::future::pending::<()>().await;
+            }
+            works(&got)
+        })
+    })
+    .await;
+    let supervisor = supervisor(LIMIT);
+    let transport = server.transport(RemoteAuth::None);
+    let listing = {
+        let (supervisor, transport) = (Arc::clone(&supervisor), transport.clone());
+        tokio::spawn(async move {
+            let fence = supervisor.fence(&docs(None));
+            supervisor.tools(&docs(None), &transport, fence).await
+        })
+    };
+    while !server
+        .got()
+        .iter()
+        .any(|got| got.body.contains("tools/list"))
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let shared = docs(None);
+    let called = call(&supervisor, &shared, &transport, LIMIT);
+    let called = tokio::time::timeout(LIMIT, called).await;
+    called.expect("not held up").expect("a call");
+    assert!(!listing.is_finished());
+    supervisor.stop_all().await;
+    listing.await.expect("joined").expect_err("given up");
+}
+
+/// A server that answers a call never, and whose event stream never rests:
+/// it's stopped all the same, and the call with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_keeps_talking_doesnt_hold_up_a_stop() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = listener.expect("a port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    let called = Arc::new(Notify::new());
+    let told = Arc::clone(&called);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(talk(BufReader::new(stream), Arc::clone(&told)));
+        }
+    });
+    let supervisor = supervisor(LIMIT);
+    let transport = Transport::Http(Remote {
+        url,
+        auth: RemoteAuth::None,
+    });
+    let calling = {
+        let supervisor = Arc::clone(&supervisor);
+        tokio::spawn(async move { call(&supervisor, &docs(None), &transport, LIMIT * 60).await })
+    };
+    called.notified().await;
+    let stopping = supervisor.stop_server("acme", "docs");
+    let stopped = tokio::time::timeout(LIMIT * 2, stopping).await;
+    stopped.expect("the stop returns");
+    let ended = tokio::time::timeout(LIMIT, calling).await;
+    let ended = ended.expect("the call ends").expect("joined");
+    ended.expect_err("the call was dropped");
+}
+
+/// Answer one request of a client: an event stream with an event every few
+/// milliseconds; nothing for a call, which `called` is told of; and the rest
+/// as a server does.
+async fn talk(mut stream: BufReader<tokio::net::TcpStream>, called: Arc<Notify>) {
+    let Some(mut got) = read(&mut stream).await else {
+        return;
+    };
+    let stream = stream.get_mut();
+    if got.method == "GET" {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        let _ = stream.write_all(head.as_bytes()).await;
+        let changed = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+        let event = format!("data: {changed}\n\n");
+        while stream.write_all(event.as_bytes()).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        return;
+    }
+    let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
+    if message["method"] == "tools/call" {
+        called.notify_one();
+        std::future::pending::<()>().await;
+    }
+    if message["method"] == "initialize" {
+        // The last version with an event stream of its own.
+        message["params"]["protocolVersion"] = json!("2025-06-18");
+        got.body = message.to_string();
+    }
+    let _ = stream.write_all(works(&got).as_bytes()).await;
+}

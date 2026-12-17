@@ -54,7 +54,8 @@ fn code(command: &str) -> String {
 
 /// The secrets the commands of `line` would be `given`, and which of them
 /// is given which, if it has several: ``A, B for `env`; C for `npm test` ``.
-/// A bot wrote the commands: the words stand where a bot's do.
+///
+/// A bot wrote the commands, so this stands where a bot's words do.
 pub fn given_words(line: &str, given: &[GivenTo]) -> String {
     let each = given.iter().map(|g| {
         let names = clean(&g.secrets.join(", "));

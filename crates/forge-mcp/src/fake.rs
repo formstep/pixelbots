@@ -13,7 +13,6 @@
 //! - `env`: says the value of the variable `name` in its environment.
 //! - `pid`: says its process id.
 //! - `spawn`: starts a `sleep` of its own and says its process id.
-//! - `notify`: says its tools changed (over stdio).
 //!
 //! The file may also hold `"fail_start": "<line>"`, so the server writes the
 //! line to stderr and exits before it answers. Over HTTP, it may hold
@@ -48,18 +47,15 @@ impl Fake {
             .unwrap_or_else(|| json!({}))
     }
 
-    /// What to send back for `message`: its answer, if it's a request,
-    /// then any notification.
-    async fn handle(&self, message: &Value) -> Vec<Value> {
-        let Some(id) = message.get("id").cloned() else {
-            return Vec::new(); // a notification
-        };
+    /// The answer to `message`, unless it's a notification.
+    async fn handle(&self, message: &Value) -> Option<Value> {
+        let id = message.get("id").cloned()?;
         let method = message["method"].as_str().unwrap_or_default();
         let params = &message["params"];
         let reply = match method {
             "initialize" => Ok(json!({
                 "protocolVersion": "2025-06-18",
-                "capabilities": { "tools": { "listChanged": true } },
+                "capabilities": { "tools": {} },
                 "serverInfo": { "name": "forge-fake-mcp", "version": "1" },
             })),
             "ping" => Ok(json!({})),
@@ -75,11 +71,7 @@ impl Fake {
             Ok(result) => answer["result"] = result,
             Err(error) => answer["error"] = error,
         }
-        let mut sent = vec![answer];
-        if method == "tools/call" && params["name"] == "notify" {
-            sent.push(json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
-        }
-        sent
+        Some(answer)
     }
 }
 
@@ -103,8 +95,8 @@ pub async fn serve(
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        for sent in fake.handle(&message).await {
-            let mut line = sent.to_string();
+        if let Some(answer) = fake.handle(&message).await {
+            let mut line = answer.to_string();
             line.push('\n');
             write.write_all(line.as_bytes()).await?;
             write.flush().await?;
@@ -148,7 +140,6 @@ async fn call(params: &Value, count: u64) -> Value {
             Ok(child) => text(child.id().to_string()),
             Err(e) => text(format!("not started: {e}")),
         },
-        "notify" => text("told"),
         other => text(format!("called {other}")),
     }
 }

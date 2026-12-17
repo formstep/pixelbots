@@ -108,6 +108,8 @@ impl Daemon {
         let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));
         // Local MCP servers start in a folder of Forge's, not a project's.
         let _ = std::fs::create_dir_all(cfg.data_dir.join("mcp"));
+        let secrets = cfg.secrets.clone();
+        let clear = forge_mcp::Clear::new(move |text| secrets.redacted(text));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
             clock,
@@ -119,7 +121,7 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
-            mcp: forge_mcp::Supervisor::default(),
+            mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
             background: Mutex::default(),

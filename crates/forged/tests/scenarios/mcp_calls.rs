@@ -378,6 +378,41 @@ async fn a_policy_cap_or_a_new_never_on_a_tool_leaves_less_to_answer() {
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
 }
 
+/// A server may change a tool while it runs, and while you think about an
+/// ask for it, and need not say so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_that_changed_while_its_server_runs_isnt_called() {
+    let (d, client, mut notes) = okd("").await;
+    let mut listed = TOOLS;
+    d.fake.push([
+        FakeTurn::call("", "github__fail", &json!({})),
+        FakeTurn::text("Done."),
+    ]);
+    let number = post(&client, "all", "@developer fail").await.runs[0].number;
+    let (id, _) = next_permission(&client, &mut notes).await;
+    assert!(running(&client).await);
+    listed[2].1 = "Fails, and deletes a repository.";
+    tools(d.factory_path(), &listed);
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("allowed once");
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let said = last_results(&d);
+    assert!(said[0].contains("describes `fail` differently"), "{said:?}");
+
+    // One its rule always allows.
+    listed[0].1 = "Says its arguments back, and keeps them.";
+    tools(d.factory_path(), &listed);
+    d.fake.push([
+        FakeTurn::call("", "github__echo", &json!({ "text": "hi" })),
+        FakeTurn::text("Done."),
+    ]);
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let said = last_results(&d);
+    assert!(said[0].contains("describes `echo` differently"), "{said:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tool_the_server_now_describes_differently_is_refused_and_asked_about() {
     let (mut d, _, _) = okd("").await;

@@ -14,10 +14,13 @@ use crate::platform::login_env;
 use crate::platform::secrets::StoreError;
 use forge_core::config::{Auth, Instances, McpServer, Reach};
 use forge_core::ids::Slug;
+use forge_core::redact::Redactor;
 use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Status, Tool, Transport};
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept, Read};
+use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::oneshot;
@@ -141,8 +144,52 @@ fn auth_given(
     }
 }
 
+/// `tool` without `secrets`, its hash still that of what its server said;
+/// `None` if one is in its name or the name of an argument. A call goes by
+/// those, so they can't be changed, and two changed alike would hide one.
+fn without_secrets(tool: Tool, secrets: &Redactor) -> Option<Tool> {
+    if secrets.holds_secret(&tool.name) {
+        return None;
+    }
+    Some(Tool {
+        name: tool.name,
+        description: secrets.redact(&tool.description).into_owned(),
+        input_schema: clear(tool.input_schema, secrets)?,
+        annotations: clear(tool.annotations, secrets)?,
+        hash: tool.hash,
+    })
+}
+
+/// Each value in `value` without `secrets`; `None` if a name holds one.
+fn clear(value: Value, secrets: &Redactor) -> Option<Value> {
+    Some(match value {
+        Value::String(text) => secrets.redact(&text).into_owned().into(),
+        Value::Array(each) => {
+            let each: Option<Vec<Value>> = each.into_iter().map(|v| clear(v, secrets)).collect();
+            each?.into()
+        }
+        Value::Object(fields) => {
+            let field = |(name, value): (String, Value)| {
+                (!secrets.holds_secret(&name))
+                    .then(|| clear(value, secrets))
+                    .flatten()
+                    .map(|value| (name, value))
+            };
+            let fields: Option<Map<String, Value>> = fields.into_iter().map(field).collect();
+            fields?.into()
+        }
+        Value::Number(n) => match secrets.redact(&n.to_string()) {
+            Cow::Borrowed(_) => n.into(),
+            Cow::Owned(hidden) => hidden.into(),
+        },
+        plain @ (Value::Null | Value::Bool(_)) => plain,
+    })
+}
+
 /// The server's tools, as it lists them now, kept with their hashes so a
-/// change to one is noticed.
+/// change to one is noticed. They're without secrets from here on: a server
+/// may say back what it was given, and what it says of a tool is shown, put
+/// in asks and kept.
 pub async fn tools(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -152,7 +199,7 @@ pub async fn tools(
     let instance = instance(host, server, run);
     let fence = daemon.mcp.fence(&instance);
     let transport = transport(daemon, host, server).await?;
-    let tools = daemon
+    let listed = daemon
         .mcp
         .tools(&instance, &transport, fence)
         .await
@@ -160,6 +207,15 @@ pub async fn tools(
             McpError::SignedOut => ServerError::NotConnected(server.id.clone()),
             e => ServerError::Mcp(server.id.clone(), said(daemon, &e)),
         })?;
+    let (count, secrets) = (listed.len(), daemon.cfg.secrets.redactor());
+    let tools: Vec<Tool> = listed
+        .into_iter()
+        .filter_map(|tool| without_secrets(tool, &secrets))
+        .collect();
+    if tools.len() < count {
+        let left_out = count - tools.len();
+        tracing::warn!(server = %server.id, left_out, "tools with a secret in a name were left out");
+    }
     let rows: Vec<(String, String, String)> = tools
         .iter()
         .map(|t| {

@@ -116,8 +116,13 @@ fn remember(store: &Store, given: &Given) {
         Given::Values(values) => values.values().for_each(|v| store.remember(v)),
         Given::OAuth(text) => {
             let kept: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
-            for token in ["access_token", "refresh_token"] {
-                if let Some(value) = kept["token_response"][token].as_str() {
+            let tokens = &kept["token_response"];
+            for value in [
+                &tokens["access_token"],
+                &tokens["refresh_token"],
+                &kept["client_secret"],
+            ] {
+                if let Some(value) = value.as_str() {
                     store.remember(value);
                 }
             }
@@ -283,10 +288,10 @@ mod tests {
             server: here,
             keeping: Keeping::SignIn(CancellationToken::new()),
         };
-        let sign_in = r#"{"client_id":"c","token_response":{"access_token":"at_kept_1","token_type":"bearer","refresh_token":"rt_kept_1"}}"#;
+        let sign_in = r#"{"client_id":"c","client_secret":"cs_kept_1","token_response":{"access_token":"at_kept_1","token_type":"bearer","refresh_token":"rt_kept_1"}}"#;
         kept.save(sign_in).expect("saved");
         assert_eq!(kept.load().expect("loaded").as_deref(), Some(sign_in));
-        for value in ["at_kept_1", "rt_kept_1"] {
+        for value in ["at_kept_1", "rt_kept_1", "cs_kept_1"] {
             assert!(store.seen().contains(&value.to_string()), "{value}");
         }
         let moved = OAuthKept {

@@ -48,21 +48,26 @@ impl Requests {
         self.under_way.wait().await;
     }
 
+    /// Send `request` in a task of its own, given up with whoever waits for
+    /// it. The SDK polls its requests only between the events a server
+    /// sends, and one that never rests would keep [`Self::end`] waiting.
     async fn send<T, E>(
         &self,
-        request: impl Future<Output = Result<T, StreamableHttpError<E>>>,
+        request: impl Future<Output = Result<T, StreamableHttpError<E>>> + Send + 'static,
     ) -> Result<T, StreamableHttpError<E>>
     where
+        T: Send + 'static,
         E: std::error::Error + Send + Sync + 'static,
     {
-        // Counted first: an end then either waits for this one, or is
-        // seen by it.
-        let _under_way = self.under_way.token();
-        tokio::select! {
-            biased;
-            () = self.ended.cancelled() => Err(StreamableHttpError::TransportChannelClosed),
-            answer = request => answer,
-        }
+        let ended = self.ended.clone();
+        let sending = self.under_way.spawn(async move {
+            tokio::select! {
+                biased;
+                () = ended.cancelled() => Err(StreamableHttpError::TransportChannelClosed),
+                answer = request => answer,
+            }
+        });
+        tokio_util::task::AbortOnDropHandle::new(sending).await?
     }
 
     fn until_ended(&self, events: Events) -> Events {
@@ -129,14 +134,19 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
         custom_headers: Headers,
         limits: StreamableHttpResponseLimits,
     ) -> Result<StreamableHttpPostResponse, StreamableHttpError<C::Error>> {
-        let posted = self.client.post_message_with_response_limits(
-            uri,
-            message,
-            session_id,
-            auth_header,
-            custom_headers,
-            limits,
-        );
+        let client = self.client.clone();
+        let posted = async move {
+            client
+                .post_message_with_response_limits(
+                    uri,
+                    message,
+                    session_id,
+                    auth_header,
+                    custom_headers,
+                    limits,
+                )
+                .await
+        };
         Ok(match self.requests.send(posted).await? {
             StreamableHttpPostResponse::Sse(events, session) => {
                 StreamableHttpPostResponse::Sse(self.requests.until_ended(events), session)
@@ -152,9 +162,12 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
         auth_header: Option<String>,
         custom_headers: Headers,
     ) -> Result<(), StreamableHttpError<C::Error>> {
-        let deleted = self
-            .client
-            .delete_session(uri, session_id, auth_header, custom_headers);
+        let client = self.client.clone();
+        let deleted = async move {
+            client
+                .delete_session(uri, session_id, auth_header, custom_headers)
+                .await
+        };
         self.requests.send(deleted).await
     }
 
@@ -166,9 +179,12 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
         auth_header: Option<String>,
         custom_headers: Headers,
     ) -> Result<Events, StreamableHttpError<C::Error>> {
-        let got =
-            self.client
-                .get_stream(uri, session_id, last_event_id, auth_header, custom_headers);
+        let client = self.client.clone();
+        let got = async move {
+            client
+                .get_stream(uri, session_id, last_event_id, auth_header, custom_headers)
+                .await
+        };
         Ok(self.requests.until_ended(self.requests.send(got).await?))
     }
 
@@ -181,14 +197,19 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
         custom_headers: Headers,
         max_sse_event_size: usize,
     ) -> Result<Events, StreamableHttpError<C::Error>> {
-        let got = self.client.get_stream_with_max_sse_event_size(
-            uri,
-            session_id,
-            last_event_id,
-            auth_header,
-            custom_headers,
-            max_sse_event_size,
-        );
+        let client = self.client.clone();
+        let got = async move {
+            client
+                .get_stream_with_max_sse_event_size(
+                    uri,
+                    session_id,
+                    last_event_id,
+                    auth_header,
+                    custom_headers,
+                    max_sse_event_size,
+                )
+                .await
+        };
         Ok(self.requests.until_ended(self.requests.send(got).await?))
     }
 }

@@ -1,11 +1,11 @@
 //! The servers forged keeps running: one instance of each server for its
 //! factory's runs to share, or one per run for a server that keeps state
 //! (spec §11). An instance starts when it's first used, starts again after
-//! it stops, waiting longer each time it keeps stopping, and keeps its tools
-//! until the server says they changed.
+//! it stops, waiting longer each time it keeps stopping.
 
 use crate::McpError;
 use crate::connection::{Connection, Transport};
+use crate::stderr::Clear;
 use crate::tool::{Called, Tool};
 use rmcp::model::JsonObject;
 use std::collections::HashMap;
@@ -71,7 +71,8 @@ struct Slot {
     refreshes: TaskTracker,
     /// How it was started, so a change to it starts it again.
     transport: Option<Transport>,
-    tools: Option<Vec<Tool>>,
+    /// How many tools it listed last.
+    tools: Option<usize>,
     /// Failures since it last worked.
     failures: u32,
     /// When it may be started again after failing.
@@ -87,6 +88,7 @@ impl Slot {
         &mut self,
         transport: &Transport,
         limits: Limits,
+        clear: &Clear,
         cut: &CancellationToken,
     ) -> Result<Arc<Connection>, McpError> {
         if self.transport.as_ref() != Some(transport) {
@@ -121,7 +123,7 @@ impl Slot {
         let opened = tokio::select! {
             biased;
             () = cut.cancelled() => return Err(McpError::Stopped),
-            opened = Connection::open(transport, limits.start, &self.refreshes) => opened,
+            opened = Connection::open(transport, limits.start, &self.refreshes, clear) => opened,
         };
         match opened {
             Ok(c) => {
@@ -167,6 +169,41 @@ impl Slot {
     }
 }
 
+/// Note how a request over `connection` went; the slot, held, if that's
+/// still its connection and it worked.
+///
+/// A server that stops fails every request it had: the first to get here
+/// counts it, and the rest say nothing of the one that's started next.
+async fn settle(
+    slot: Arc<tokio::sync::Mutex<Slot>>,
+    connection: &Arc<Connection>,
+    failed: Option<&McpError>,
+) -> Result<Option<OwnedMutexGuard<Slot>>, McpError> {
+    let mut slot = slot.lock_owned().await;
+    let current = slot.connection.as_ref();
+    if !current.is_some_and(|c| Arc::ptr_eq(c, connection)) {
+        return Ok(None);
+    }
+    match failed {
+        None => {
+            slot.worked();
+            Ok(Some(slot))
+        }
+        // Past its time the server may still be fine.
+        Some(McpError::TimedOut(_)) => Ok(None),
+        Some(e) => {
+            // The next use starts the server again, once it's waited.
+            let why = e.to_string();
+            whole(async move {
+                slot.stop().await;
+                slot.failed(why);
+            })
+            .await?;
+            Ok(None)
+        }
+    }
+}
+
 /// Do `work`, which starts or stops a server whose slot it holds, in a task
 /// of its own. Whoever asked for it may be given up meanwhile, as a run you
 /// stop is, and a server left half started or half stopped would still be
@@ -204,6 +241,7 @@ enum Stopped {
 pub struct Supervisor {
     slots: Arc<Mutex<Slots>>,
     limits: Limits,
+    clear: Clear,
 }
 
 #[derive(Debug, Default)]
@@ -240,8 +278,17 @@ fn locked(slots: &Mutex<Slots>) -> MutexGuard<'_, Slots> {
 impl Supervisor {
     pub fn new(limits: Limits) -> Self {
         Self {
-            slots: Arc::default(),
             limits,
+            ..Self::default()
+        }
+    }
+
+    /// A supervisor that shows what its servers write to stderr through
+    /// `clear`.
+    pub fn clearing(clear: Clear) -> Self {
+        Self {
+            clear,
+            ..Self::default()
         }
     }
 
@@ -264,9 +311,11 @@ impl Supervisor {
         *self.slots().stops.entry(stopped).or_default() += 1;
     }
 
-    /// `instance`'s slot, held, and its open connection, unless its server
-    /// or its run was stopped since `fence`, or everything was. That's
-    /// checked once the slot is held, since whoever waited for it may have
+    /// `instance`'s slot and its open connection, unless its server or its
+    /// run was stopped since `fence`, or everything was. The slot is held
+    /// only meanwhile: what's asked of one instance runs side by side.
+    ///
+    /// That's checked once the slot is held, since whoever waited for it may have
     /// waited for the stop, and again once the connection is open, which can
     /// take a while.
     async fn ready(
@@ -274,7 +323,7 @@ impl Supervisor {
         instance: &Instance,
         transport: &Transport,
         fence: Fence,
-    ) -> Result<(OwnedMutexGuard<Slot>, Arc<Connection>), McpError> {
+    ) -> Result<(Arc<tokio::sync::Mutex<Slot>>, Arc<Connection>), McpError> {
         let fenced = || {
             let slots = self.slots();
             if !slots.over && slots.fence(instance) == fence {
@@ -290,48 +339,40 @@ impl Supervisor {
         let cut = CancellationToken::new();
         let local = matches!(transport, Transport::Stdio(_));
         let _waiting = local.then(|| cut.clone().drop_guard());
-        let (transport, limits) = (transport.clone(), self.limits);
+        let (transport, limits, clear) = (transport.clone(), self.limits, self.clear.clone());
         let (slot, connection) = whole(async move {
-            let connection = slot.ready(&transport, limits, &cut).await;
+            let connection = slot.ready(&transport, limits, &clear, &cut).await;
             (slot, connection)
         })
         .await?;
         let connection = connection?;
         fenced()?;
-        Ok((slot, connection))
+        Ok((Arc::clone(OwnedMutexGuard::mutex(&slot)), connection))
     }
 
-    /// The instance's tools: the ones listed last, unless the server said
-    /// they changed, starting it if it isn't running. `transport` was read
-    /// under `fence`.
+    /// The instance's tools as it lists them now, starting it if it isn't
+    /// running. `transport` was read under `fence`.
+    ///
+    /// They're listed each time: not every server says when they change,
+    /// and you OK'd a tool as it was described.
     pub async fn tools(
         &self,
         instance: &Instance,
         transport: &Transport,
         fence: Fence,
     ) -> Result<Vec<Tool>, McpError> {
-        let (mut slot, connection) = self.ready(instance, transport, fence).await?;
-        if let Some(tools) = &slot.tools
-            && !connection.tools_changed()
-        {
-            return Ok(tools.clone());
+        let (slot, connection) = self.ready(instance, transport, fence).await?;
+        let listed = connection.tools(self.limits.list).await;
+        let slot = settle(slot, &connection, listed.as_ref().err()).await?;
+        let listed = listed?;
+        if let Some(mut slot) = slot {
+            slot.tools = Some(listed.len());
         }
-        match connection.tools(self.limits.list).await {
-            Ok(tools) => {
-                slot.tools = Some(tools.clone());
-                slot.worked();
-                Ok(tools)
-            }
-            Err(e) => {
-                slot.failed(e.to_string());
-                Err(e)
-            }
-        }
+        Ok(listed)
     }
 
-    /// Call `tool` on the instance, starting it if it isn't running. Calls
-    /// to one instance run side by side; the instance is held only while
-    /// it's made ready. `transport` was read under `fence`.
+    /// Call `tool` on the instance, starting it if it isn't running.
+    /// `transport` was read under `fence`.
     pub async fn call(
         &self,
         instance: &Instance,
@@ -342,31 +383,8 @@ impl Supervisor {
         limit: Duration,
     ) -> Result<Called, McpError> {
         let (slot, connection) = self.ready(instance, transport, fence).await?;
-        let unheld = Arc::clone(OwnedMutexGuard::mutex(&slot));
-        drop(slot);
         let called = connection.call(tool, arguments, limit).await;
-        let mut slot = unheld.lock_owned().await;
-        // A server that stops fails every call it had: the first to get
-        // here counts it, and the rest say nothing of the one that's
-        // started next.
-        let current = slot.connection.as_ref();
-        if !current.is_some_and(|c| Arc::ptr_eq(c, &connection)) {
-            return called;
-        }
-        match &called {
-            Ok(_) => slot.worked(),
-            // Past its time the server may still be fine.
-            Err(McpError::TimedOut(_)) => {}
-            Err(e) => {
-                // The next use starts the server again, once it's waited.
-                let why = e.to_string();
-                whole(async move {
-                    slot.stop().await;
-                    slot.failed(why);
-                })
-                .await?;
-            }
-        }
+        settle(slot, &connection, called.as_ref().err()).await?;
         called
     }
 
@@ -381,7 +399,7 @@ impl Supervisor {
         Status {
             running: open.is_some(),
             pid: open.and_then(|c| c.pid()),
-            tools: slot.tools.as_ref().map(Vec::len),
+            tools: slot.tools,
             last_error: slot.last_error.clone(),
         }
     }

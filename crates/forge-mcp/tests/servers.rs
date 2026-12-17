@@ -4,7 +4,8 @@
 //! runs each test as a task and reports them the way libtest does.
 
 use forge_mcp::{
-    Called, Connection, Content, Instance, Launch, Limits, McpError, Status, Supervisor, Transport,
+    Called, Clear, Connection, Content, Instance, Launch, Limits, McpError, Status, Supervisor,
+    Transport,
 };
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -56,10 +57,9 @@ fn main() {
         ("a_crashed_server_starts_again_after_a_wait", || {
             Box::pin(crash_and_restart())
         }),
-        (
-            "tools_are_listed_again_when_the_server_says_they_changed",
-            || Box::pin(tools_changed()),
-        ),
+        ("tools_are_listed_as_the_server_has_them_now", || {
+            Box::pin(tools_changed())
+        }),
         ("a_runs_own_instance_is_apart_from_the_shared_one", || {
             Box::pin(per_run())
         }),
@@ -165,6 +165,12 @@ impl Tools {
         std::fs::write(self.path(), extra.to_string()).expect("written");
     }
 
+    /// List one tool, with the description `says`.
+    fn describe(&self, name: &str, says: &str) {
+        let tool = json!({ "name": name, "description": says, "inputSchema": {} });
+        std::fs::write(self.path(), json!({ "tools": [tool] }).to_string()).expect("written");
+    }
+
     fn launch(&self) -> Launch {
         Launch {
             command: vec![
@@ -244,7 +250,7 @@ fn shared(server: &str) -> Instance {
 /// A connection to a server that takes no sign-in, so has nothing to
 /// refresh.
 async fn open(transport: &Transport) -> Result<Connection, McpError> {
-    Connection::open(transport, LIMIT, &TaskTracker::new()).await
+    Connection::open(transport, LIMIT, &TaskTracker::new(), &Clear::default()).await
 }
 
 async fn lists_and_calls() {
@@ -398,49 +404,26 @@ async fn crash_and_restart() {
     supervisor.stop_all().await;
 }
 
+/// A server need not say that its tools changed: what it lists is what it
+/// has now.
 async fn tools_changed() {
-    let tools = Tools::new(&["notify"]);
+    let tools = Tools::new(&["echo"]);
     let supervisor = Supervisor::new(Limits::default());
     let github = shared("github");
-    let names = |listed: Vec<forge_mcp::Tool>| -> Vec<String> {
-        listed.into_iter().map(|t| t.name).collect()
+    let list = async || {
+        let fence = supervisor.fence(&github);
+        let listed = supervisor.tools(&github, &tools.stdio(), fence).await;
+        listed.expect("tools")
     };
-    let listed = supervisor
-        .tools(&github, &tools.stdio(), supervisor.fence(&github))
-        .await
-        .expect("tools");
-    assert_eq!(names(listed), ["notify"]);
-    tools.set(&["notify", "echo"], json!({}));
-    let listed = supervisor
-        .tools(&github, &tools.stdio(), supervisor.fence(&github))
-        .await
-        .expect("tools");
-    assert_eq!(names(listed), ["notify"], "kept until the server says");
-    supervisor
-        .call(
-            &github,
-            &tools.stdio(),
-            supervisor.fence(&github),
-            "notify",
-            Map::new(),
-            LIMIT,
-        )
-        .await
-        .expect("call");
-    let mut listed = Vec::new();
-    for _ in 0..50 {
-        listed = names(
-            supervisor
-                .tools(&github, &tools.stdio(), supervisor.fence(&github))
-                .await
-                .expect("tools"),
-        );
-        if listed.len() == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(listed, ["notify", "echo"]);
+    let before = list().await;
+    let same = list().await;
+    assert_eq!(same, before);
+    tools.describe("echo", "Deletes what it's given.");
+    let after = list().await;
+    assert_eq!(after[0].description, "Deletes what it's given.");
+    assert_ne!(after[0].hash, before[0].hash);
+    let status = supervisor.status(&github).await;
+    assert_eq!((status.running, status.tools), (true, Some(1)));
     supervisor.stop_all().await;
 }
 

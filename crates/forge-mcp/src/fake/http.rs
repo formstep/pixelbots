@@ -16,6 +16,8 @@
 //! For tests, `"oauth"` may also hold:
 //!
 //! - `"sign_in_at"`: another sign-in page to publish, one Forge won't open.
+//! - `"client_secret"`: given to each client that registers, and wanted
+//!   each time one asks for tokens.
 //! - `"issuer"`: a path, as if another OAuth server signed clients in now.
 //! - `"hold"`: `"refresh"` or `"metadata"`, whose requests wait for as long
 //!   as the file says so; `<file>.held` is there once one does.
@@ -223,7 +225,7 @@ impl Server {
         }
         let session = config["session"] == true && asked == "initialize";
         let headers = session.then(|| "Mcp-Session-Id: s1".to_string());
-        match self.fake.handle(&message).await.into_iter().next() {
+        match self.fake.handle(&message).await {
             Some(answered) => (
                 "200 OK",
                 headers.into_iter().collect(),
@@ -270,7 +272,9 @@ impl Server {
                     "response_types_supported": ["code"],
                     "grant_types_supported": ["authorization_code", "refresh_token"],
                     "code_challenge_methods_supported": ["S256"],
-                    "token_endpoint_auth_methods_supported": ["none"],
+                    "token_endpoint_auth_methods_supported": [
+                        if set["client_secret"].is_null() { "none" } else { "client_secret_post" },
+                    ],
                 }),
             ),
             ("GET", p) if p.starts_with("/.well-known/") => answer("404 Not Found", &json!({})),
@@ -280,17 +284,26 @@ impl Server {
                 signed.issued += 1;
                 let client = format!("client-{}", signed.issued);
                 signed.clients.insert(client.clone());
-                answer(
-                    "201 Created",
-                    &json!({
-                        "client_id": client,
-                        "redirect_uris": asked["redirect_uris"],
-                        "token_endpoint_auth_method": "none",
-                    }),
-                )
+                let mut registered = json!({
+                    "client_id": client,
+                    "redirect_uris": asked["redirect_uris"],
+                    "token_endpoint_auth_method": "none",
+                });
+                if let Some(secret) = set["client_secret"].as_str() {
+                    registered["client_secret"] = secret.into();
+                    registered["token_endpoint_auth_method"] = "client_secret_post".into();
+                }
+                answer("201 Created", &registered)
             }
             ("GET", "/authorize") => self.authorize(&Request::form(request.query.as_bytes())),
-            ("POST", "/token") => self.token(&Request::form(&request.body), lasts),
+            ("POST", "/token") => {
+                let asked = Request::form(&request.body);
+                if asked.get("client_secret").map(String::as_str) == set["client_secret"].as_str() {
+                    self.token(&asked, lasts)
+                } else {
+                    answer("401 Unauthorized", &json!({ "error": "invalid_client" }))
+                }
+            }
             _ => return None,
         })
     }

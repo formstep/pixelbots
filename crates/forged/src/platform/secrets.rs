@@ -139,9 +139,9 @@ impl Store {
         self.seen_set().iter().cloned().collect()
     }
 
-    /// `text` without the values this store has read or stored, as they are
-    /// or as they're quoted in a log, or anything shaped like a key.
-    pub fn redacted(&self, text: &str) -> String {
+    /// What takes out the values this store has read or stored, as they are
+    /// or as they're quoted in a log, and anything shaped like a key.
+    pub fn redactor(&self) -> Redactor {
         let mut values = self.seen();
         let quoted: Vec<String> = values
             .iter()
@@ -149,7 +149,12 @@ impl Store {
             .map(|quoted| quoted[1..quoted.len() - 1].to_string())
             .collect();
         values.extend(quoted);
-        Redactor::new(values).redact(text).into_owned()
+        Redactor::new(values)
+    }
+
+    /// `text` without what [`Self::redactor`] takes out.
+    pub fn redacted(&self, text: &str) -> String {
+        self.redactor().redact(text).into_owned()
     }
 
     /// The value kept under `account`, if one is.

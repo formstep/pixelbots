@@ -8,8 +8,10 @@ use crate::signed::Signed;
 use async_trait::async_trait;
 use rmcp::transport::auth::{
     AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest,
-    AuthorizationSession, CredentialRefreshGuard, CredentialStore, StoredCredentials,
+    AuthorizationSession, CredentialRefreshGuard, CredentialStore, OAuthClientConfig,
+    StoredCredentials,
 };
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -39,7 +41,14 @@ struct Kept {
     credentials: Arc<dyn Credentials>,
     /// Where its refreshes are tracked: once it's closed none is begun.
     refreshes: TaskTracker,
+    /// What the server gave Forge as it registered to prove it's the same
+    /// client each time it asks for tokens, if it gave it anything. The SDK
+    /// doesn't keep it.
+    client_secret: Option<String>,
 }
+
+/// Where a kept sign-in has its client secret, beside what the SDK keeps.
+const CLIENT_SECRET: &str = "client_secret";
 
 /// One lock for each sign-in, by its key (see [`hold`]).
 static HELD: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
@@ -67,6 +76,18 @@ fn kept_error(why: String) -> AuthError {
 }
 
 impl Kept {
+    /// The kept sign-in, and its client secret if it has one.
+    async fn read(&self) -> Result<Option<(StoredCredentials, Option<String>)>, AuthError> {
+        let Some(text) = self.blocking(|c| c.load()).await? else {
+            return Ok(None);
+        };
+        let unread = |e| kept_error(format!("the kept sign-in doesn't read: {e}"));
+        let kept: Value = serde_json::from_str(&text).map_err(unread)?;
+        let secret = kept[CLIENT_SECRET].as_str().map(str::to_string);
+        let credentials = serde_json::from_value(kept).map_err(unread)?;
+        Ok(Some((credentials, secret)))
+    }
+
     /// Run a blocking `Credentials` call off the runtime's threads: the
     /// Keychain can take a while.
     async fn blocking<T: Send + 'static>(
@@ -84,16 +105,15 @@ impl Kept {
 #[async_trait]
 impl CredentialStore for Kept {
     async fn load(&self) -> Result<Option<StoredCredentials>, AuthError> {
-        let Some(text) = self.blocking(|c| c.load()).await? else {
-            return Ok(None);
-        };
-        serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|e| kept_error(format!("the kept sign-in doesn't read: {e}")))
+        Ok(self.read().await?.map(|(credentials, _)| credentials))
     }
 
     async fn save(&self, credentials: StoredCredentials) -> Result<(), AuthError> {
-        let text = serde_json::to_string(&credentials).map_err(|e| kept_error(e.to_string()))?;
+        let mut kept = serde_json::to_value(&credentials).map_err(|e| kept_error(e.to_string()))?;
+        if let Some(secret) = &self.client_secret {
+            kept[CLIENT_SECRET] = secret.as_str().into();
+        }
+        let text = kept.to_string();
         self.blocking(move |c| c.save(&text)).await
     }
 
@@ -157,12 +177,21 @@ pub(crate) async fn signed_client(
     let found = found(&manager).await.map_err(McpError::Start)?;
     let signs_in = found.issuer.clone();
     manager.set_metadata(found);
-    let kept = || Kept {
+    let mut kept = Kept {
         credentials: Arc::clone(credentials),
         refreshes: refreshes.clone(),
+        client_secret: None,
     };
-    manager.set_credential_store(kept());
-    let made = kept().load().await.map_err(failed)?;
+    let made = kept.read().await.map_err(failed)?;
+    let (made, client_secret) = made.unzip();
+    kept.client_secret = client_secret.flatten();
+    let client = made
+        .as_ref()
+        .zip(kept.client_secret.as_ref())
+        .map(|(made, secret)| {
+            OAuthClientConfig::new(&made.client_id, url).with_client_secret(secret)
+        });
+    manager.set_credential_store(kept);
     match (made.as_ref().map(|kept| kept.issuer.as_ref()), signs_in) {
         // Whoever signs you in now never gave what's kept, so it isn't sent
         // to them. The SDK sees to two that both say who they are; a
@@ -176,7 +205,11 @@ pub(crate) async fn signed_client(
         }
         _ => {}
     }
-    match manager.initialize_from_store().await {
+    let signed_in = manager.initialize_from_store().await;
+    if let (Ok(true), Some(client)) = (&signed_in, client) {
+        manager.configure_client(client).map_err(failed)?;
+    }
+    match signed_in {
         Ok(true) => Ok(Signed::new(http, manager, refreshes.clone())),
         Ok(false) => Err(McpError::SignedOut),
         Err(e) => Err(failed(e)),
@@ -234,13 +267,27 @@ impl SignIn {
         let redirect = format!("http://127.0.0.1:{port}/callback");
         let mut manager = manager(url).await.map_err(failed)?;
         let key = credentials.key().to_string();
+        let found = found(&manager).await.map_err(McpError::SignIn)?;
+        manager.set_metadata(found);
+        // Registered here, not by the session: it doesn't say what it was
+        // given, and a client secret is needed for every refresh.
+        let scopes = manager.select_scopes(None, &[]);
+        let wanted: Vec<&str> = scopes.iter().map(String::as_str).collect();
+        let client = manager
+            .register_client("Forge", &redirect, &wanted)
+            .await
+            .map_err(failed)?;
         manager.set_credential_store(Kept {
             credentials,
             refreshes: TaskTracker::new(),
+            client_secret: client.client_secret.clone(),
         });
-        let found = found(&manager).await.map_err(McpError::SignIn)?;
-        manager.set_metadata(found);
-        let request = AuthorizationRequest::new(redirect.as_str()).with_client_name("Forge");
+        let mut request = AuthorizationRequest::new(redirect.as_str())
+            .with_scopes(scopes)
+            .with_preregistered_client(client.client_id);
+        if let Some(secret) = client.client_secret {
+            request = request.with_client_secret(secret);
+        }
         let session = AuthorizationSession::new(manager, request)
             .await
             .map_err(|(_, e)| failed(e))?;
