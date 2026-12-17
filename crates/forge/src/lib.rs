@@ -4,6 +4,7 @@
 //! daemon through it too, so they use the same path people do.
 
 pub mod asks;
+pub mod automations;
 pub mod cards;
 pub mod client;
 pub mod columns;

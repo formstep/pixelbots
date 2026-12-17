@@ -102,6 +102,21 @@ pub mod method {
     /// Remove what this Mac keeps for a server, and stop it.
     pub const MCP_DISCONNECT: &str = "mcp.disconnect";
 
+    /// What starts bots without you typing (spec §9.1), and how each is on
+    /// this Mac. Yours alone; a bot's session can't call them.
+    pub const AUTOMATION_LIST: &str = "automation.list";
+    pub const AUTOMATION_GET: &str = "automation.get";
+    /// What last happened to one.
+    pub const AUTOMATION_HISTORY: &str = "automation.history";
+    /// Switch one on or off on this Mac.
+    pub const AUTOMATION_ENABLE: &str = "automation.enable";
+    pub const AUTOMATION_DISABLE: &str = "automation.disable";
+    /// Start one's bot now, whatever it waits for.
+    pub const AUTOMATION_RUN_NOW: &str = "automation.run_now";
+    /// Pause them all (the kill switch), and let them start again.
+    pub const AUTOMATION_PAUSE_ALL: &str = "automation.pause_all";
+    pub const AUTOMATION_RESUME_ALL: &str = "automation.resume_all";
+
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";

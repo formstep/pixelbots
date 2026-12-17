@@ -84,6 +84,10 @@ enum Command {
     /// The factory's MCP servers: whether each runs, and its tools.
     #[command(subcommand)]
     Mcp(cmd::mcp::McpCommand),
+    /// What starts bots without you typing: see it, switch it on and off
+    /// on this Mac, and pause it all.
+    #[command(subcommand)]
+    Automation(cmd::automations::AutomationCommand),
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -146,6 +150,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
+                Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

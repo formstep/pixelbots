@@ -50,6 +50,45 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// What starts an automation's bot (spec §9.1).
+    TriggerKind {
+        Commit => "commit",
+        PullRequest => "pull_request",
+        Schedule => "schedule",
+        ErrorSource => "error_source",
+        Card => "card",
+        RunFinished => "run_finished",
+    }
+);
+
+wire_enum!(
+    /// Whether an automation runs on this Mac.
+    AutomationSwitch {
+        On => "on",
+        /// You switched it off.
+        Off => "off",
+        /// It switched itself off, after too many failures in a row.
+        Tripped => "tripped",
+    }
+);
+
+wire_enum!(
+    /// What an event did to an automation it was for.
+    FireOutcome {
+        /// It started a run.
+        Started => "started",
+        /// Its runs had used what they may in a day.
+        OverBudget => "over_budget",
+        /// The run that caused it was as deep as they go.
+        TooDeep => "too_deep",
+        /// The factory's runs had used what they may in a day.
+        FactoryOverBudget => "factory_over_budget",
+        /// Its project isn't linked on this Mac.
+        NoProject => "no_project",
+    }
+);
+
+wire_enum!(
     /// What a file is (spec §10.2).
     ArtifactKind {
         Glossary => "glossary",
@@ -280,6 +319,35 @@ mod tests {
                 other => panic!("not a string: {other}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn automations_wire_strings_are_pinned() {
+        assert_eq!(
+            wire_strings(TriggerKind::ALL),
+            [
+                "commit",
+                "pull_request",
+                "schedule",
+                "error_source",
+                "card",
+                "run_finished"
+            ]
+        );
+        assert_eq!(
+            wire_strings(AutomationSwitch::ALL),
+            ["on", "off", "tripped"]
+        );
+        assert_eq!(
+            wire_strings(FireOutcome::ALL),
+            [
+                "started",
+                "over_budget",
+                "too_deep",
+                "factory_over_budget",
+                "no_project"
+            ]
+        );
     }
 
     #[test]

@@ -74,8 +74,8 @@ pub struct Fire {
     pub automation: String,
     pub event_key: String,
     pub outcome: FireOutcome,
-    /// The run it started.
-    pub run_id: Option<String>,
+    /// The number of the run it started, and how that is now.
+    pub run: Option<(i64, RunStatus)>,
     pub fired_at_ms: i64,
 }
 
@@ -119,8 +119,9 @@ pub fn fired(
 /// What last happened to an automation, newest first.
 pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire>> {
     let mut st = conn.prepare_cached(
-        "SELECT automation, event_key, outcome, run_id, fired_at FROM automation_fires
-         WHERE automation = ?1 ORDER BY id DESC LIMIT ?2",
+        "SELECT f.automation, f.event_key, f.outcome, r.number, r.status, f.fired_at
+         FROM automation_fires f LEFT JOIN runs r ON r.id = f.run_id
+         WHERE f.automation = ?1 ORDER BY f.id DESC LIMIT ?2",
     )?;
     let rows = st.query_map(params![automation, limit], fire)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -128,12 +129,19 @@ pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire
 
 fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
     let outcome: String = r.get(2)?;
+    let run = match r.get::<_, Option<String>>(4)? {
+        Some(status) => {
+            let status = RunStatus::parse(&status).ok_or_else(|| unknown("run status", &status))?;
+            Some((r.get(3)?, status))
+        }
+        None => None,
+    };
     Ok(Fire {
         automation: r.get(0)?,
         event_key: r.get(1)?,
         outcome: FireOutcome::parse(&outcome).ok_or_else(|| unknown("fire outcome", &outcome))?,
-        run_id: r.get(3)?,
-        fired_at_ms: r.get(4)?,
+        run,
+        fired_at_ms: r.get(5)?,
     })
 }
 
@@ -147,6 +155,32 @@ pub fn tokens_since(conn: &Connection, automation: &str, since_ms: i64) -> Resul
         |r| r.get(0),
     )?;
     Ok(used.unsigned_abs())
+}
+
+/// The tokens all of a factory's runs used since `since_ms`.
+pub fn all_tokens_since(conn: &Connection, since_ms: i64) -> Result<u64> {
+    let used: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs WHERE created_at >= ?1",
+        [since_ms],
+        |r| r.get(0),
+    )?;
+    Ok(used.unsigned_abs())
+}
+
+/// The numbers of the runs automations started that haven't ended.
+pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
+    let mut st = conn.prepare_cached(
+        "SELECT number, status FROM runs WHERE automation IS NOT NULL ORDER BY number",
+    )?;
+    let runs = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+    let mut numbers = Vec::new();
+    for run in runs {
+        let (number, status) = run?;
+        if RunStatus::parse(&status).is_some_and(|status| !status.is_terminal()) {
+            numbers.push(number);
+        }
+    }
+    Ok(numbers)
 }
 
 /// How many of the runs an automation started last failed, one after the
@@ -328,7 +362,8 @@ mod tests {
         }
         let fires = store.read(|c| fires(c, "review", 10)).await.unwrap();
         assert_eq!(fires.len(), 1);
-        assert_eq!(fires[0].run_id.as_deref(), Some("a"));
+        let a = store.read(|c| runs::get(c, "a")).await.unwrap().unwrap();
+        assert_eq!(fires[0].run, Some((a.number, RunStatus::Queued)));
         assert_eq!(fires[0].outcome, FireOutcome::Started);
     }
 
@@ -368,6 +403,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(today, 32);
+        let all = store.read(|c| all_tokens_since(c, DAY)).await.unwrap();
+        assert_eq!(all, 154, "yours too");
     }
 
     /// What the breaker counts: failures after the last run that worked,
@@ -393,6 +430,7 @@ mod tests {
                 .unwrap();
             assert_eq!(store.read(count).await.unwrap(), expected, "after {id}");
         }
+        assert_eq!(store.read(under_way).await.unwrap(), [5], "e hasn't ended");
         store
             .write(now + 1, |tx| switch(tx, "nightly", Switch::On))
             .await

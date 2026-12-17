@@ -65,6 +65,31 @@ pub struct Guards {
     pub skip_if_author: Vec<Slug>,
 }
 
+impl Guards {
+    /// What holds it back, in words, the breaker every automation has among
+    /// them.
+    pub fn words(&self) -> Vec<String> {
+        let mut words = Vec::new();
+        words.push(match self.once_per {
+            OncePer::Event => "once for each event".into(),
+            OncePer::Subject => "once for each pull request or card".into(),
+        });
+        let by = match self.skip_if_author.as_slice() {
+            [] => "skips what its own bot did".into(),
+            others => {
+                let others = either(others.iter().map(Slug::as_str));
+                format!("skips what its own bot or {others} did")
+            }
+        };
+        words.push(by);
+        if let Some(most) = self.daily_tokens {
+            words.push(format!("{most} tokens a day"));
+        }
+        words.push(format!("off after {BREAKER} failures in a row"));
+        words
+    }
+}
+
 /// Which events count as the same one, so start it once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum OncePer {
@@ -127,6 +152,8 @@ str_enum!(
         OverBudget => "over_budget",
         /// The run that caused it was [`MAX_DEPTH`] deep.
         TooDeep => "too_deep",
+        /// The factory's runs had used what they may in a day.
+        FactoryOverBudget => "factory_over_budget",
         /// Its project isn't linked on this Mac.
         NoProject => "no_project",
     }
@@ -205,6 +232,28 @@ pub enum What {
     },
 }
 
+/// The key of a start you asked for, `id` being its own.
+pub fn by_hand(id: &str) -> String {
+    format!("hand:{id}")
+}
+
+/// What an event's key says happened, in words: `commit c41e7a2`.
+pub fn happened(key: &str) -> String {
+    let mut parts = key.split(':');
+    let kind = parts.next().unwrap_or_default();
+    let rest: Vec<&str> = parts.collect();
+    match (kind, rest.as_slice()) {
+        ("commit", [_, sha]) => format!("commit {}", sha.get(..7).unwrap_or(sha)),
+        ("pull", [_, number, ..]) => format!("pull request #{number}"),
+        ("error", [_, issue]) => format!("issue {issue}"),
+        ("card", [number, ..]) => format!("card #{number}"),
+        ("run", [number]) => format!("run #{number}"),
+        ("schedule", _) => "on schedule".into(),
+        ("hand", _) => "by hand".into(),
+        _ => key.into(),
+    }
+}
+
 impl Automation {
     /// The key `event` starts it under; none if it doesn't start it.
     pub fn key(&self, event: &Event) -> Option<String> {
@@ -236,6 +285,40 @@ impl Trigger {
         }
     }
 
+    /// When it starts its bot, in words: `on a commit to main`.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Commit { branches } if branches.iter().any(|b| b.0 == "*") => {
+                "on a commit to any branch".into()
+            }
+            Self::Commit { branches } => {
+                format!(
+                    "on a commit to {}",
+                    either(branches.iter().map(Branches::as_str))
+                )
+            }
+            Self::PullRequest { on } => {
+                let on = either(on.iter().map(|on| on.as_str()));
+                format!("on a pull request {on}")
+            }
+            Self::Schedule(schedule) => schedule.to_string(),
+            Self::ErrorSource { levels } => {
+                let levels = either(levels.iter().map(|level| level.as_str()));
+                format!("on a new issue of level {levels}")
+            }
+            Self::Card { on, to } => {
+                let on = either(on.iter().map(|on| on.as_str()));
+                let to = to.map_or(String::new(), |to| format!(", into {to}"));
+                format!("on a card {on}{to}")
+            }
+            Self::RunFinished { bot, ended } => {
+                let of = bot.as_ref().map_or("any bot", Slug::as_str);
+                let ended = either(ended.iter().map(|ended| ended.as_str()));
+                format!("on a run of {of} {ended}")
+            }
+        }
+    }
+
     fn takes(&self, what: &What) -> bool {
         match (self, what) {
             (Self::Commit { branches }, What::Commit { branch, .. }) => {
@@ -263,6 +346,16 @@ impl Trigger {
             ) => bot.as_ref().is_none_or(|bot| bot == of) && ended.contains(how),
             _ => false,
         }
+    }
+}
+
+/// `a`, `a or b`, `a, b or c`.
+fn either<'a>(each: impl Iterator<Item = &'a str>) -> String {
+    let each: Vec<&str> = each.collect();
+    match each.split_last() {
+        Some((last, [])) => (*last).into(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
     }
 }
 

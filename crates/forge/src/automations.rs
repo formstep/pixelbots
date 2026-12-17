@@ -1,0 +1,150 @@
+//! Automations in words (spec §9.1), the same in `forge automation` and on
+//! the Runs screen: how one is on this Mac, what last happened to it and
+//! when it's due next.
+
+use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, FireOutcome};
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+
+/// Why none of them starts anything here, if none does, and what to do
+/// about it.
+pub fn none_start(list: &AutomationList) -> Option<String> {
+    if list.paused_at_ms.is_some() {
+        return Some("paused, all of them, until you let them start again".into());
+    }
+    if list.here {
+        return None;
+    }
+    let this = list.this_mac.as_deref().unwrap_or("this Mac's name");
+    Some(match &list.host {
+        Some(host) => format!("they run on {host}, not on this Mac ({this})"),
+        None => format!(
+            "no Mac runs them yet: name one in forge.toml, with `[automations]` and \
+             `host = \"{this}\"` for this one"
+        ),
+    })
+}
+
+/// Whether it's switched on here.
+pub fn switch(automation: &AutomationInfo) -> &'static str {
+    match automation.switch {
+        AutomationSwitch::On => "on",
+        AutomationSwitch::Off => "off",
+        AutomationSwitch::Tripped => "off after failing",
+    }
+}
+
+/// What an event did to it: `commit c41e7a2 · run #17 completed`.
+pub fn came_of(fire: &AutomationFire) -> String {
+    let came = match (fire.outcome, fire.run, fire.run_status) {
+        (FireOutcome::Started, Some(run), Some(status)) => format!("run #{run} {status}"),
+        (FireOutcome::Started, ..) => "started a run".into(),
+        (FireOutcome::OverBudget, ..) => "not started: over its daily tokens".into(),
+        (FireOutcome::FactoryOverBudget, ..) => {
+            "not started: the factory is over its daily tokens".into()
+        }
+        (FireOutcome::TooDeep, ..) => {
+            "not started: automations started each other too many times".into()
+        }
+        (FireOutcome::NoProject, ..) => "not started: its project isn't linked here".into(),
+    };
+    format!("{} · {came}", fire.event)
+}
+
+/// When it last started or will next: `last 11:17 · next tomorrow 02:00`.
+pub fn times(automation: &AutomationInfo, now_ms: i64) -> String {
+    let mut parts = Vec::new();
+    if let Some(last) = &automation.last {
+        parts.push(format!("last {}", near(last.fired_at_ms, now_ms)));
+    }
+    if let Some(next) = automation.next_ms {
+        parts.push(format!("next {}", near(next, now_ms)));
+    }
+    parts.join(" · ")
+}
+
+/// A time near now on this Mac's clock: `11:17` today, `tomorrow 02:00`,
+/// `fri 17:45` within a week, else `dec 24 09:00`.
+pub fn near(at_ms: i64, now_ms: i64) -> String {
+    let zoned = |ms| {
+        let at = jiff::Timestamp::from_millisecond(ms).unwrap_or_default();
+        at.to_zoned(TimeZone::system())
+    };
+    let (at, now) = (zoned(at_ms), zoned(now_ms));
+    let time = at.strftime("%H:%M");
+    match day(at.date(), now.date()) {
+        Some(day) => format!("{day} {time}"),
+        None => time.to_string(),
+    }
+}
+
+/// A day as it's said on `today`; nothing for today itself.
+fn day(day: Date, today: Date) -> Option<String> {
+    let away = (day - today).get_days();
+    Some(match away {
+        0 => return None,
+        -1 => "yesterday".into(),
+        1 => "tomorrow".into(),
+        2..=6 => day.strftime("%a").to_string().to_lowercase(),
+        _ => day.strftime("%b %-d").to_string().to_lowercase(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::RunStatus;
+    use jiff::civil::date;
+
+    #[test]
+    fn a_day_is_said_as_seen_from_today() {
+        let today = date(2026, 12, 17);
+        for (on, said) in [
+            (date(2026, 12, 17), None),
+            (date(2026, 12, 16), Some("yesterday")),
+            (date(2026, 12, 18), Some("tomorrow")),
+            (date(2026, 12, 20), Some("sun")),
+            (date(2026, 12, 24), Some("dec 24")),
+            (date(2026, 12, 13), Some("dec 13")),
+        ] {
+            assert_eq!(day(on, today).as_deref(), said, "{on}");
+        }
+    }
+
+    #[test]
+    fn what_came_of_an_event_says_the_run_or_why_there_is_none() {
+        let fire = |outcome, run: Option<u64>| AutomationFire {
+            event: "commit c41e7a2".into(),
+            outcome,
+            run,
+            run_status: run.map(|_| RunStatus::Completed),
+            fired_at_ms: 0,
+        };
+        assert_eq!(
+            came_of(&fire(FireOutcome::Started, Some(17))),
+            "commit c41e7a2 · run #17 completed"
+        );
+        for outcome in FireOutcome::ALL {
+            if *outcome != FireOutcome::Started {
+                let said = came_of(&fire(*outcome, None));
+                assert!(said.contains("not started: "), "{outcome}: {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn none_start_where_they_are_paused_or_run_elsewhere() {
+        let list = |host: Option<&str>, here, paused| AutomationList {
+            host: host.map(Into::into),
+            here,
+            this_mac: Some("erik-mbp".into()),
+            paused_at_ms: paused,
+            automations: Vec::new(),
+        };
+        assert_eq!(none_start(&list(Some("erik-mbp"), true, None)), None);
+        let said = |l: AutomationList| none_start(&l).expect("none start");
+        assert!(said(list(Some("erik-mbp"), true, Some(5))).contains("paused"));
+        assert!(said(list(Some("kari-mbp"), false, None)).contains("they run on kari-mbp"));
+        assert!(said(list(None, false, None)).contains("host = \"erik-mbp\""));
+    }
+}

@@ -270,6 +270,11 @@ fn params_and_asks_refuse_fields_they_dont_know() {
         json!({ "server": "github", "values": { "token": "t" } }),
         "token",
     );
+    both::<crate::automations::AutomationParams>(json!({ "name": "review" }), "on");
+    both::<crate::automations::AutomationHistoryParams>(
+        json!({ "name": "review", "limit": 5 }),
+        "since",
+    );
     // Inside an ask too, where its kind is a field.
     for (kind, mut fields) in [
         ("proposal", proposal),

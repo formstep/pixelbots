@@ -607,7 +607,7 @@ async fn workspace(
 }
 
 /// The linked project a run works in or on a copy of.
-fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
+pub(crate) fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
     let id = run.project.as_deref()?;
     let linked = host.local.projects();
     linked.into_iter().find(|p| p.id.as_str() == id)

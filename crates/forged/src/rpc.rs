@@ -148,6 +148,15 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
+        method::AUTOMATION_LIST => ok(automations::list(daemon, params(p)?).await?),
+        method::AUTOMATION_GET => ok(automations::get(daemon, params(p)?).await?),
+        method::AUTOMATION_HISTORY => ok(automations::history(daemon, params(p)?).await?),
+        method::AUTOMATION_ENABLE => ok(automations::enable(daemon, params(p)?).await?),
+        method::AUTOMATION_DISABLE => ok(automations::disable(daemon, params(p)?).await?),
+        method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
+        method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
+        method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,
             format!("there's no method `{other}`"),

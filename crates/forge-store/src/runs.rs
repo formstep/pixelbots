@@ -413,7 +413,8 @@ pub fn add_running_ms(tx: &mut Tx<'_>, id: &str, ms: i64) -> Result<()> {
 /// That is every run that was running, or waiting on something only a live
 /// run can wait for (a provider); their unfinished steps become `unknown`.
 /// Nothing is retried. A run waiting for your answer keeps waiting: the
-/// answer starts it again.
+/// answer starts it again. An automated run that [`goes_on`] is `queued`
+/// again at once.
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
@@ -433,9 +434,34 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         let mut data = event_data(&run);
         data["unknown_steps"] = json!(unknown_steps);
         tx.event("run.interrupted", &subject(&run), data)?;
-        recovered.push(run);
+        recovered.push(if goes_on(tx.conn(), &run, &unknown_steps)? {
+            let gone_on = "UPDATE runs SET went_on = 1 WHERE id = ?1";
+            tx.conn().execute(gone_on, [&run.id])?;
+            set_status(tx, &run.id, RunStatus::Queued, None, None)?
+        } else {
+            run
+        });
     }
     Ok(recovered)
+}
+
+/// Whether an interrupted run goes on without you: an automated one, once,
+/// if nothing it was at could have changed anything (spec §7.4): its last
+/// step, and each whose outcome is `unknown`, was a model call or a read.
+fn goes_on(conn: &Connection, run: &Run, unknown: &[i64]) -> Result<bool> {
+    if run.mode != RunMode::Automated {
+        return Ok(false);
+    }
+    let went_on = "SELECT went_on FROM runs WHERE id = ?1";
+    if conn.query_row(went_on, [&run.id], |r| r.get(0))? {
+        return Ok(false);
+    }
+    let steps = steps::list(conn, &run.id)?;
+    let last = steps.last().map(|s| s.n);
+    Ok(steps
+        .iter()
+        .filter(|s| last == Some(s.n) || unknown.contains(&s.n))
+        .all(|s| !s.side_effect))
 }
 
 #[cfg(test)]
@@ -661,6 +687,69 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, StoreError::Conflict(_)), "{err}");
+    }
+
+    /// Each is a run a crash cut off: how it was started, and its steps, by
+    /// whether each had a side effect and finished.
+    #[tokio::test]
+    async fn an_automated_run_cut_off_at_a_read_goes_on_once() {
+        let (_dir, store) = store().await;
+        let call = |run_id, side_effect| NewStep {
+            kind: StepKind::ToolCall,
+            side_effect,
+            ..model_turn(run_id)
+        };
+        for (id, mode, cut_off, goes_on) in [
+            ("model", RunMode::Automated, &[(false, false)][..], true),
+            ("none", RunMode::Automated, &[], true),
+            (
+                "read",
+                RunMode::Automated,
+                &[(true, true), (false, true)],
+                true,
+            ),
+            (
+                "wrote",
+                RunMode::Automated,
+                &[(false, true), (true, true)],
+                false,
+            ),
+            (
+                "writing",
+                RunMode::Automated,
+                &[(true, false), (false, true)],
+                false,
+            ),
+            ("yours", RunMode::Interactive, &[(false, false)], false),
+        ] {
+            let crash = move |tx: &mut Tx<'_>| {
+                insert(
+                    tx,
+                    NewRun {
+                        mode,
+                        ..new_run(id)
+                    },
+                )?;
+                set_status(tx, id, RunStatus::Running, None, None)?;
+                for (side_effect, finished) in cut_off {
+                    let n = steps::start(tx, call(id, *side_effect))?;
+                    if *finished {
+                        steps::finish(tx, id, n, StepStatus::Finished, None)?;
+                    }
+                }
+                let runs = recover_after_crash(tx)?;
+                // The next time is for you to look at.
+                if runs[0].status == RunStatus::Queued {
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    let again = recover_after_crash(tx)?;
+                    assert_eq!(again[0].status, RunStatus::Interrupted, "{id}");
+                }
+                Ok(runs)
+            };
+            let (runs, _) = store.write(5, crash).await.unwrap();
+            let went_on = runs[0].status == RunStatus::Queued;
+            assert_eq!((runs.len(), went_on), (1, goes_on), "{id}");
+        }
     }
 
     #[tokio::test]

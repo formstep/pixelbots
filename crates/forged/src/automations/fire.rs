@@ -9,7 +9,9 @@ use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::automation::{Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, Switch};
+use forge_core::automation::{
+    self, Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, Switch,
+};
 use forge_core::chat::bot_chat;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
@@ -39,7 +41,33 @@ pub(super) struct Cause {
     by: Option<Box<Run>>,
 }
 
+/// What keeps an automation from starting its bot.
+#[derive(Debug)]
+struct Held {
+    by: FireOutcome,
+    why: String,
+}
+
+impl Held {
+    /// Told in its bot's chat, or to you when you started it.
+    fn why(&self, automation: &Automation) -> String {
+        let Automation { name, bot, .. } = automation;
+        format!("the automation `{name}` didn't start {bot}: {}.", self.why)
+    }
+}
+
 impl Cause {
+    fn by_hand(project: Option<Slug>) -> Self {
+        Self {
+            project,
+            commit: None,
+            told: "you started it by hand".into(),
+            given: None,
+            sources: Vec::new(),
+            by: None,
+        }
+    }
+
     pub(super) fn commit(project: &Slug, moved: &Moved, by: Option<Run>) -> Self {
         // Whoever names a branch can write in its name.
         let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
@@ -136,10 +164,48 @@ impl Look {
         {
             return Ok(None);
         }
-        if let Some(not) = self.held_back(tx, automation, cause)? {
-            automations::fired(tx, name, key, not, None)?;
+        if let Some(held) = self.held_back(tx, automation, cause)? {
+            if !self.said_today(tx, automation, held.by)? {
+                self.say(tx, &automation.bot, &held.why(automation), None)?;
+            }
+            automations::fired(tx, name, key, held.by, None)?;
             return Ok(None);
         }
+        self.start(tx, automation, key, cause, secrets).map(Some)
+    }
+
+    /// Start `automation`'s bot because you said so: what happened doesn't
+    /// matter, nor whether it's switched on, but its guards hold.
+    pub(super) fn by_hand(
+        &self,
+        tx: &mut Tx<'_>,
+        automation: &Automation,
+        secrets: &Redactor,
+    ) -> Result<Result<Run, String>, StoreError> {
+        if automations::paused_at(tx.conn())?.is_some() {
+            return Ok(Err(
+                "every automation is paused. Let them start again with \
+                           `forge automation resume-all`."
+                    .into(),
+            ));
+        }
+        let cause = Cause::by_hand(self.project(automation));
+        if let Some(held) = self.held_back(tx, automation, &cause)? {
+            return Ok(Err(held.why(automation)));
+        }
+        let key = automation::by_hand(&self.ids.new_uuid().to_string());
+        self.start(tx, automation, &key, &cause, secrets).map(Ok)
+    }
+
+    fn start(
+        &self,
+        tx: &mut Tx<'_>,
+        automation: &Automation,
+        key: &str,
+        cause: &Cause,
+        secrets: &Redactor,
+    ) -> Result<Run, StoreError> {
+        let name = automation.name.as_str();
         let run = self.queue(tx, automation, cause, secrets)?;
         automations::fired(tx, name, key, FireOutcome::Started, Some(&run.id))?;
         tracing::info!(
@@ -148,43 +214,63 @@ impl Look {
             run = run.number,
             "an automation started its bot"
         );
-        Ok(Some(run))
+        Ok(run)
     }
 
-    /// Why `automation` may not start a run for this, if it may not; its
-    /// bot's chat is told what you can do about it.
+    /// What keeps `automation` from starting a run for this, if anything.
     fn held_back(
         &self,
-        tx: &mut Tx<'_>,
+        tx: &Tx<'_>,
         automation: &Automation,
         cause: &Cause,
-    ) -> Result<Option<FireOutcome>, StoreError> {
-        let (name, bot) = (&automation.name, &automation.bot);
-        if cause.by.as_ref().is_some_and(|by| by.depth >= MAX_DEPTH) {
-            return Ok(Some(FireOutcome::TooDeep));
+    ) -> Result<Option<Held>, StoreError> {
+        let held = |by, why| Ok(Some(Held { by, why }));
+        if let Some(by) = &cause.by
+            && by.depth >= MAX_DEPTH
+        {
+            return held(
+                FireOutcome::TooDeep,
+                format!(
+                    "automations starting each other led to run #{}, and they do so {MAX_DEPTH} \
+                     deep at most",
+                    by.number
+                ),
+            );
         }
+        let (name, today) = (automation.name.as_str(), self.today());
         if let Some(most) = automation.guards.daily_tokens {
-            let used = automations::tokens_since(tx.conn(), name.as_str(), self.today())?;
+            let used = automations::tokens_since(tx.conn(), name, today)?;
             if used >= most {
-                if !self.said_over_budget(tx, automation)? {
-                    let text = format!(
-                        "the automation `{name}` used {used} tokens today, and may use {most} \
-                         (`daily_tokens`): it starts {bot} again tomorrow."
-                    );
-                    self.say(tx, bot, &text, None)?;
-                }
-                return Ok(Some(FireOutcome::OverBudget));
+                return held(
+                    FireOutcome::OverBudget,
+                    format!(
+                        "it used {used} tokens today, and may use {most} (`daily_tokens` in \
+                         automations/{name}.toml). It goes on tomorrow"
+                    ),
+                );
             }
+        }
+        let most = self.loaded.factory.forge.budgets.daily_tokens;
+        let used = automations::all_tokens_since(tx.conn(), today)?;
+        if used >= most {
+            return held(
+                FireOutcome::FactoryOverBudget,
+                format!(
+                    "the factory's runs used {used} tokens today, and automations start nothing \
+                     over {most} (`daily_tokens` in forge.toml). They go on tomorrow"
+                ),
+            );
         }
         if let Some(project) = &cause.project
             && self.linked(project).is_none()
         {
-            let text = format!(
-                "the automation `{name}` didn't start {bot}: `{project}` isn't linked on this \
-                 Mac. Link it with `forge project link {project} <folder>`."
+            return held(
+                FireOutcome::NoProject,
+                format!(
+                    "`{project}` isn't linked on this Mac. Link it with `forge project link \
+                     {project} <folder>`"
+                ),
             );
-            self.say(tx, bot, &text, None)?;
-            return Ok(Some(FireOutcome::NoProject));
         }
         Ok(None)
     }
@@ -257,12 +343,18 @@ impl Look {
         Ok(run)
     }
 
-    /// Whether its bot's chat was told today that it's over its budget.
-    fn said_over_budget(&self, tx: &Tx<'_>, automation: &Automation) -> Result<bool, StoreError> {
+    /// Whether the same already held it back today, so its bot's chat was
+    /// told.
+    fn said_today(
+        &self,
+        tx: &Tx<'_>,
+        automation: &Automation,
+        by: FireOutcome,
+    ) -> Result<bool, StoreError> {
         let newest = automations::fires(tx.conn(), automation.name.as_str(), 1)?;
         Ok(newest
             .first()
-            .is_some_and(|f| f.outcome == FireOutcome::OverBudget && f.fired_at_ms >= self.today()))
+            .is_some_and(|f| f.outcome == by && f.fired_at_ms >= self.today()))
     }
 
     /// When today began here.

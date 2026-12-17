@@ -41,19 +41,33 @@ const CONSUMER: &str = "automations";
 /// The most events taken in one look; the next takes the rest.
 const EVENTS: u32 = 1000;
 
-/// Look in every factory, again and again, until forged stops.
+/// How often worktrees left behind are swept.
+const SWEEP_EVERY_MS: i64 = 24 * 3600 * 1000;
+
+/// Look in every factory, again and again, until forged stops, and once a
+/// day sweep the worktrees left behind there.
 pub async fn keep_looking(daemon: Arc<Daemon>) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut swept_at = None;
     loop {
         ticks.tick().await;
         if daemon.is_draining() {
             return;
         }
+        // By the clock, like the looks: the Mac may have slept.
+        let now = daemon.now_ms();
+        let sweeps = swept_at.is_none_or(|at| now - at >= SWEEP_EVERY_MS);
         for host in daemon.hosts() {
             if let Err(e) = look(&daemon, &host).await {
                 tracing::error!(factory = %host.id, error = %e, "automations can't look");
             }
+            if sweeps && let Err(e) = worktrees::sweep(&daemon, &host).await {
+                tracing::error!(factory = %host.id, error = %e, "worktrees can't be swept");
+            }
+        }
+        if sweeps {
+            swept_at = Some(now);
         }
     }
 }
@@ -70,19 +84,8 @@ pub async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), S
         return forget(daemon, host).await;
     }
     let seen = see_branches(daemon, host, &loaded).await?;
-    let now = daemon.now_ms();
-    let look = Look {
-        default: host.local.default_project(),
-        projects: host.local.projects(),
-        worktrees: worktrees::folder(daemon, host),
-        ids: Arc::clone(&daemon.ids),
-        you: daemon.me.handle(),
-        here: daemon.cfg.here.clone(),
-        seen,
-        loaded,
-        now: Timestamp::from_millisecond(now).unwrap_or(Timestamp::UNIX_EPOCH),
-    };
-    let look = Arc::new(look);
+    let look = Arc::new(Look::new(daemon, host, loaded, seen));
+    let now = look.now.as_millisecond();
     let (read, last) = (Arc::clone(&look), *host.seq.borrow());
     if host.store.read(move |c| read.is_idle(c, last)).await? {
         return Ok(());
@@ -93,6 +96,34 @@ pub async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), S
         runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
     }
     Ok(())
+}
+
+/// Why you can't start an automation by hand.
+#[derive(Debug, thiserror::Error)]
+pub enum ByHandError {
+    #[error("{0}")]
+    HeldBack(String),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// Start the bot of `automation`, one of `loaded`'s, because you said so.
+pub async fn by_hand(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    loaded: Arc<Loaded>,
+    automation: Automation,
+) -> Result<Run, ByHandError> {
+    let look = Look::new(daemon, host, loaded, Vec::new());
+    let secrets = crate::redaction::for_factory(daemon, host).await;
+    let started = host
+        .write(daemon.now_ms(), move |tx| {
+            look.by_hand(tx, &automation, &secrets)
+        })
+        .await?;
+    let run = started.map_err(ByHandError::HeldBack)?;
+    runs::spawn(Arc::clone(daemon), Arc::clone(host), run.clone());
+    Ok(run)
 }
 
 /// This Mac doesn't run the factory's automations: forget what was seen
@@ -183,6 +214,20 @@ struct Look {
 }
 
 impl Look {
+    fn new(daemon: &Daemon, host: &FactoryHost, loaded: Arc<Loaded>, seen: Vec<Seen>) -> Self {
+        Self {
+            loaded,
+            default: host.local.default_project(),
+            projects: host.local.projects(),
+            worktrees: worktrees::folder(daemon, host),
+            ids: Arc::clone(&daemon.ids),
+            you: daemon.me.handle(),
+            here: daemon.cfg.here.clone(),
+            seen,
+            now: Timestamp::from_millisecond(daemon.now_ms()).unwrap_or(Timestamp::UNIX_EPOCH),
+        }
+    }
+
     /// Whether nothing happened; `last` is the newest event.
     fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
         if events::offset(conn, CONSUMER)? != last || self.seen.iter().any(|s| s.changed) {

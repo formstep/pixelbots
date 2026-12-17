@@ -180,6 +180,18 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         ),
         (method::MCP_CONNECT_WAIT, json!({ "server": "docs" })),
         (method::MCP_DISCONNECT, json!({ "server": "docs" })),
+        // What starts bots without you.
+        (method::AUTOMATION_LIST, Value::Null),
+        (method::AUTOMATION_GET, json!({ "name": "review" })),
+        (
+            method::AUTOMATION_HISTORY,
+            json!({ "name": "review", "limit": 5 }),
+        ),
+        (method::AUTOMATION_ENABLE, json!({ "name": "review" })),
+        (method::AUTOMATION_DISABLE, json!({ "name": "review" })),
+        (method::AUTOMATION_RUN_NOW, json!({ "name": "review" })),
+        (method::AUTOMATION_PAUSE_ALL, Value::Null),
+        (method::AUTOMATION_RESUME_ALL, Value::Null),
     ]
 }
 

@@ -12,7 +12,13 @@ use crate::host::FactoryHost;
 use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
 use forge_core::permissions::Hooks;
+use forge_store::{StoreError, runs};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// How long a worktree stays that no run works in: one that couldn't be
+/// removed as its run ended, or whose run nobody knows of.
+const ORPHAN_STAYS_MS: i64 = 7 * 24 * 3600 * 1000;
 
 /// The folder the worktrees of `host`'s runs are in.
 pub fn folder(daemon: &Daemon, host: &FactoryHost) -> PathBuf {
@@ -57,4 +63,42 @@ pub async fn remove(daemon: &Daemon, project: &Path, at: &Path) {
     if let Err(e) = git::worktree::remove(project, &env, at).await {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
+}
+
+/// Remove the worktrees of `host`'s runs that have been nobody's for
+/// [`ORPHAN_STAYS_MS`].
+pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    let Ok(entries) = std::fs::read_dir(folder(daemon, host)) else {
+        return Ok(()); // none was ever made
+    };
+    for entry in entries.flatten() {
+        let id = entry.file_name().to_string_lossy().into_owned();
+        let run = host.store.read(move |c| runs::get(c, &id)).await?;
+        if run.as_ref().is_some_and(|r| !r.status.is_terminal()) {
+            continue;
+        }
+        let ended = run.as_ref().and_then(|r| r.finished_at_ms);
+        let since = ended.or_else(|| changed_at(&entry)).unwrap_or(0);
+        if daemon.now_ms() - since < ORPHAN_STAYS_MS {
+            continue;
+        }
+        let at = entry.path();
+        if let Some(project) = run.and_then(|run| crate::runs::project_of(host, &run)) {
+            remove(daemon, &project.path, &at).await;
+        }
+        // What's no project's worktree any more is only a folder.
+        if at.exists()
+            && let Err(e) = tokio::fs::remove_dir_all(&at).await
+        {
+            tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
+        }
+    }
+    Ok(())
+}
+
+/// When the folder `entry` last changed, in milliseconds since 1970.
+fn changed_at(entry: &std::fs::DirEntry) -> Option<i64> {
+    let changed = entry.metadata().ok()?.modified().ok()?;
+    let since = changed.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
 }

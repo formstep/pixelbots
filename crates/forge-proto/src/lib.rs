@@ -3,6 +3,7 @@
 //! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
 //! on this crate only, never on the daemon's internals.
 
+mod automations;
 mod board;
 mod events;
 mod files;
@@ -16,6 +17,10 @@ mod status;
 mod tools;
 mod wire;
 
+pub use automations::{
+    AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
+    AutomationsPaused,
+};
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, ColumnCounts,
@@ -52,17 +57,18 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use status::{
-    ApprovalKind, ApprovalStatus, ArtifactKind, BotStatus, Budget, CardColumn, CardPriority,
-    CheckStatus, FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus,
-    Trust, TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, ArtifactKind, AutomationSwitch, BotStatus, Budget, CardColumn,
+    CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RunStatus,
+    SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility, WaitReason,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 /// The oldest protocol this build still speaks.
 ///
+/// 15: `automation.*` is new, which an older forged doesn't serve.
 /// 14: an ask to write a file says what changes in it, not its new content,
 /// and `proposal.get` has the whole text.
 /// 13: an ask says all your OK covers: a file's new content, all of a card,
@@ -90,7 +96,7 @@ pub const PROTOCOL_VERSION: u32 = 14;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 14;
+pub const MIN_PROTOCOL_VERSION: u32 = 15;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

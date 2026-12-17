@@ -459,6 +459,7 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE runs ADD COLUMN automation TEXT;
     ALTER TABLE runs ADD COLUMN at_commit TEXT;
+    ALTER TABLE runs ADD COLUMN went_on INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX runs_by_automation ON runs(automation, created_at)
         WHERE automation IS NOT NULL;
     ",
