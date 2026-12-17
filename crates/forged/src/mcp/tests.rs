@@ -122,3 +122,71 @@ async fn a_remote_server_is_sent_only_the_kind_of_sign_in_its_entry_says() {
     };
     assert_eq!(sent.auth, RemoteAuth::None);
 }
+
+const TOKENS: &str = r#"{"client_id":"c","token_response":{"access_token":"at_late_sign_in","token_type":"bearer"}}"#;
+
+/// A sign-in to `server` under way, its tokens about to be kept on a thread
+/// that stopping its task doesn't stop: the first sender lets it go on, and
+/// how the keeping went comes back.
+fn about_to_keep(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+) -> (
+    std::sync::mpsc::Sender<()>,
+    tokio::sync::oneshot::Receiver<Result<(), String>>,
+) {
+    use forge_mcp::Credentials as _;
+    let given_up = CancellationToken::new();
+    let account = kept::account(&host.id, server);
+    let kept = OAuthKept {
+        store: daemon.cfg.secrets.clone(),
+        account: account.clone(),
+        server: server.clone(),
+        keeping: Keeping::SignIn(given_up.clone()),
+    };
+    let (go_on, held) = std::sync::mpsc::channel();
+    let (went, how) = tokio::sync::oneshot::channel();
+    let keeping = tokio::task::spawn_blocking(move || {
+        held.recv().expect("let go on");
+        went.send(kept.save(TOKENS)).expect("the test waits");
+    });
+    let sign_in = async move { keeping.await.map_err(|e| McpError::SignIn(e.to_string())) };
+    daemon
+        .sign_ins
+        .begin(account, given_up, sign_in, |_| async {});
+    (go_on, how)
+}
+
+/// Its tokens were on their way when you disconnected it: they aren't kept,
+/// however late they come.
+#[tokio::test]
+async fn a_sign_in_still_being_kept_at_disconnect_isnt() {
+    let (_home, daemon, host) = daemon().await;
+    let server = remote(Auth::OAuth);
+    let (go_on, how) = about_to_keep(&daemon, &host, &server);
+    disconnect(&daemon, &host, &server)
+        .await
+        .expect("disconnected");
+    go_on.send(()).expect("it waits");
+    let went = how.await.expect("it answers");
+    assert_eq!(went, Err("the sign-in was given up".into()));
+    refused(&daemon, &host, &server, "disconnected").await;
+}
+
+/// The same when you connect it again: only the newest sign-in is kept.
+#[tokio::test]
+async fn a_sign_in_still_being_kept_when_you_start_another_isnt() {
+    let (_home, daemon, host) = daemon().await;
+    let server = remote(Auth::OAuth);
+    let (old, how_old) = about_to_keep(&daemon, &host, &server);
+    let (new, how_new) = about_to_keep(&daemon, &host, &server);
+    new.send(()).expect("it waits");
+    how_new.await.expect("it answers").expect("kept");
+    old.send(()).expect("it waits");
+    let went = how_old.await.expect("it answers");
+    assert_eq!(went, Err("the sign-in was given up".into()));
+    transport(&daemon, &host, &server)
+        .await
+        .expect("still signed in");
+}

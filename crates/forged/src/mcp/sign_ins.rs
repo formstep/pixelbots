@@ -2,11 +2,12 @@
 //! OAuth): each waits in the background for your browser to come back, and
 //! whoever asked can wait for how it went.
 
-use forge_mcp::{McpError, SignIn};
+use forge_mcp::McpError;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// How long a sign-in waits for you.
 pub const WITHIN: Duration = Duration::from_secs(10 * 60);
@@ -22,6 +23,17 @@ pub struct SignIns(Mutex<HashMap<String, Pending>>);
 struct Pending {
     done: watch::Receiver<Outcome>,
     task: tokio::task::AbortHandle,
+    given_up: CancellationToken,
+}
+
+impl Pending {
+    /// Stop waiting for it, and keep nothing it still brings: its tokens
+    /// may be on their way to the store, which stopping its task doesn't
+    /// stop (see [`Keeping::SignIn`](super::kept::Keeping::SignIn)).
+    fn give_up(&self) {
+        self.given_up.cancel();
+        self.task.abort();
+    }
 }
 
 impl SignIns {
@@ -33,14 +45,21 @@ impl SignIns {
 
     /// Wait for `sign_in` to `account` in the background, then run `then`
     /// with how it went. One started before for the account is given up.
-    pub fn begin<F, Then>(&self, account: String, sign_in: SignIn, then: Then)
-    where
+    /// Giving this one up cancels `given_up`: whoever keeps its tokens
+    /// looks at it first.
+    pub fn begin<F, Then>(
+        &self,
+        account: String,
+        given_up: CancellationToken,
+        sign_in: impl Future<Output = Result<(), McpError>> + Send + 'static,
+        then: Then,
+    ) where
         Then: FnOnce(Result<(), McpError>) -> F + Send + 'static,
         F: Future<Output = ()> + Send + 'static,
     {
         let (tx, done) = watch::channel(None);
         let task = tokio::spawn(async move {
-            let finished = sign_in.finish(WITHIN).await;
+            let finished = sign_in.await;
             let said = match &finished {
                 Ok(()) => Ok(()),
                 Err(e) => Err(e.to_string()),
@@ -51,9 +70,10 @@ impl SignIns {
         let pending = Pending {
             done,
             task: task.abort_handle(),
+            given_up,
         };
         if let Some(before) = self.held().insert(account, pending) {
-            before.task.abort();
+            before.give_up();
         }
     }
 
@@ -70,7 +90,7 @@ impl SignIns {
     /// Give up the sign-in to `account`, if one is under way.
     pub fn cancel(&self, account: &str) {
         if let Some(pending) = self.held().remove(account) {
-            pending.task.abort();
+            pending.give_up();
         }
     }
 }

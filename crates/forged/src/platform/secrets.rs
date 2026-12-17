@@ -29,7 +29,7 @@ const FILES_DIR: &str = "secrets";
 pub struct Store {
     place: Place,
     seen: Arc<Mutex<BTreeSet<String>>>,
-    /// Held while a value is written or removed: see [`Store::replace`].
+    /// Held while a value is written or removed: see [`Store::set_if`].
     writing: Arc<Mutex<()>>,
 }
 
@@ -154,6 +154,24 @@ impl Store {
 
     /// Keep `value` under `account`, trimmed, replacing what was there.
     pub fn set(&self, account: &str, value: &str) -> Result<(), StoreError> {
+        self.set_if(account, value, || Ok(true)).map(|_| ())
+    }
+
+    /// Replace what's kept under `account` with `value`, trimmed, if
+    /// anything is: `false` if nothing is, and then nothing is kept.
+    pub fn replace(&self, account: &str, value: &str) -> Result<bool, StoreError> {
+        self.set_if(account, value, || Ok(self.get(account)?.is_some()))
+    }
+
+    /// Keep `value` under `account`, trimmed, if it's still `wanted`, and
+    /// say whether it was. Nothing is written or deleted between the
+    /// question and the write, so what's deleted meanwhile isn't put back.
+    pub fn set_if(
+        &self,
+        account: &str,
+        value: &str,
+        wanted: impl FnOnce() -> Result<bool, StoreError>,
+    ) -> Result<bool, StoreError> {
         check(account)?;
         let value = value.trim();
         if value.is_empty() {
@@ -161,7 +179,10 @@ impl Store {
         }
         self.remember(value);
         let _writing = self.writing();
-        self.put(account, value)
+        if !wanted()? {
+            return Ok(false);
+        }
+        self.put(account, value).map(|()| true)
     }
 
     fn writing(&self) -> MutexGuard<'_, ()> {
@@ -173,24 +194,6 @@ impl Store {
             Place::Keychain => keychain::set(account, value),
             Place::Files(dir) => files::set(dir, account, value),
         }
-    }
-
-    /// Replace what's kept under `account` with `value`, trimmed, if
-    /// anything is: `false` if nothing is, and then nothing is kept. What's
-    /// deleted meanwhile isn't put back: neither is done between the
-    /// other's look and its write.
-    pub fn replace(&self, account: &str, value: &str) -> Result<bool, StoreError> {
-        check(account)?;
-        let value = value.trim();
-        if value.is_empty() {
-            return Err(StoreError::Empty);
-        }
-        self.remember(value);
-        let _writing = self.writing();
-        if self.get(account)?.is_none() {
-            return Ok(false);
-        }
-        self.put(account, value).map(|()| true)
     }
 
     /// Remove what's kept under `account`; nothing there is fine.

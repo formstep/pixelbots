@@ -10,6 +10,7 @@ use crate::platform::secrets::{Store, StoreError};
 use forge_core::config::{McpServer, Reach};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tokio_util::sync::CancellationToken;
 
 /// What's kept for a server.
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,18 +73,6 @@ pub fn read(store: &Store, account: &str, server: &McpServer) -> Result<Found, S
     Ok(Found::Given(kept.given))
 }
 
-/// Replace what's kept for `server` with `given`, if anything is: `false`
-/// if nothing is.
-pub fn replace(
-    store: &Store,
-    account: &str,
-    server: &McpServer,
-    given: Given,
-) -> Result<bool, StoreError> {
-    remember(store, &given);
-    store.replace(account, &text(server, given)?)
-}
-
 fn text(server: &McpServer, given: Given) -> Result<String, StoreError> {
     let kept = Kept {
         bound: bound(server),
@@ -121,10 +110,11 @@ fn remember(store: &Store, given: &Given) {
 }
 
 /// What an OAuth sign-in is kept for, which decides what saving it does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Keeping {
-    /// You're signing in: what comes is kept.
-    SignIn,
+    /// You're signing in: what comes is kept, unless the sign-in was given
+    /// up by then (the token), by `/disconnect` or another `/connect`.
+    SignIn(CancellationToken),
     /// It's used, and refreshed as it runs out: what comes only replaces
     /// what's kept, so a refresh that runs into `/disconnect` keeps
     /// nothing.
@@ -155,15 +145,22 @@ impl forge_mcp::Credentials for OAuthKept {
 
     fn save(&self, value: &str) -> Result<(), String> {
         let given = Given::OAuth(value.to_string());
-        let kept = match self.keeping {
-            Keeping::SignIn => {
-                write(&self.store, &self.account, &self.server, given).map(|()| true)
-            }
-            Keeping::Refresh => replace(&self.store, &self.account, &self.server, given),
+        remember(&self.store, &given);
+        let text = text(&self.server, given).map_err(|e| e.to_string())?;
+        let (kept, gone) = match &self.keeping {
+            Keeping::SignIn(given_up) => (
+                self.store
+                    .set_if(&self.account, &text, || Ok(!given_up.is_cancelled())),
+                "the sign-in was given up",
+            ),
+            Keeping::Refresh => (
+                self.store.replace(&self.account, &text),
+                "it was disconnected",
+            ),
         };
         match kept {
             Ok(true) => Ok(()),
-            Ok(false) => Err("it was disconnected".into()),
+            Ok(false) => Err(gone.into()),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -225,7 +222,7 @@ mod tests {
             store: store.clone(),
             account: account("acme", &here),
             server: here,
-            keeping: Keeping::SignIn,
+            keeping: Keeping::SignIn(CancellationToken::new()),
         };
         let sign_in = r#"{"client_id":"c","token_response":{"access_token":"at_kept_1","token_type":"bearer","refresh_token":"rt_kept_1"}}"#;
         kept.save(sign_in).expect("saved");
@@ -259,7 +256,8 @@ mod tests {
             server: here.clone(),
             keeping,
         };
-        let (signing_in, refreshing) = (kept(Keeping::SignIn), kept(Keeping::Refresh));
+        let signing_in = kept(Keeping::SignIn(CancellationToken::new()));
+        let refreshing = kept(Keeping::Refresh);
         let token = |n: u8| {
             format!(
                 r#"{{"client_id":"c","token_response":{{"access_token":"at_refresh_{n}","token_type":"bearer"}}}}"#

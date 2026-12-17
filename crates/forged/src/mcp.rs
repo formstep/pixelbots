@@ -20,6 +20,7 @@ use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// Why a server couldn't be used or connected.
 #[derive(Debug, thiserror::Error)]
@@ -272,24 +273,28 @@ async fn sign_in(
     let Reach::Url { url, .. } = &server.reach else {
         return Err(ServerError::NothingToGive(server.id.clone()));
     };
+    let given_up = CancellationToken::new();
     let kept = OAuthKept {
         store: daemon.cfg.secrets.clone(),
         account: account.clone(),
         server: server.clone(),
-        keeping: Keeping::SignIn,
+        keeping: Keeping::SignIn(given_up.clone()),
     };
     let sign_in = SignIn::start(url, Arc::new(kept))
         .await
         .map_err(|e| ServerError::Mcp(server.id.clone(), e))?;
     let page = sign_in.url().to_string();
     let (waiting, host, server) = (Arc::clone(daemon), Arc::clone(host), server.clone());
-    daemon
-        .sign_ins
-        .begin(account, sign_in, move |finished| async move {
+    daemon.sign_ins.begin(
+        account,
+        given_up,
+        sign_in.finish(sign_ins::WITHIN),
+        move |finished| async move {
             if finished.is_ok() {
                 connected_now(&waiting, &host, &server).await;
             }
-        });
+        },
+    );
     Ok(page)
 }
 
@@ -300,9 +305,10 @@ async fn connected_now(daemon: &Daemon, host: &FactoryHost, server: &McpServer) 
     journal(daemon, host, server, "mcp.connected").await;
 }
 
-/// `/disconnect`: forget what this Mac keeps for `server`, give up a
-/// sign-in under way, and stop it. What a call read before it starts
-/// nothing (see [`forge_mcp::Fence`]).
+/// `/disconnect`: give up a sign-in to `server` under way, forget what this
+/// Mac keeps for it, and stop it. What a call read before it starts nothing
+/// (see [`forge_mcp::Fence`]), and no sign-in or refresh still on its way
+/// is kept after it (see [`Keeping`]).
 pub async fn disconnect(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -310,18 +316,12 @@ pub async fn disconnect(
 ) -> Result<(), ServerError> {
     let account = kept::account(&host.id, server);
     daemon.sign_ins.cancel(&account);
-    let forget = || {
-        daemon
-            .cfg
-            .secrets
-            .delete(&account)
-            .map_err(|e| ServerError::Kept(server.id.clone(), e))
-    };
-    forget()?;
+    daemon
+        .cfg
+        .secrets
+        .delete(&account)
+        .map_err(|e| ServerError::Kept(server.id.clone(), e))?;
     daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
-    // The sign-in given up above may have been writing its tokens, which
-    // giving it up doesn't stop. (A refresh replaces only what's kept.)
-    forget()?;
     journal(daemon, host, server, "mcp.disconnected").await;
     Ok(())
 }
