@@ -21,6 +21,9 @@ pub use channels::{
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
+pub use load::automations::{
+    ActionToml, AutomationSection, AutomationToml, GuardsToml, On, TriggerToml,
+};
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use read::{Unread, read_bytes, read_text};
@@ -32,6 +35,7 @@ pub use schema::{
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
+use crate::automation::Automation;
 use crate::board::BoardAction;
 use crate::chat::bot_of_chat;
 use crate::git::GitAction;
@@ -93,6 +97,8 @@ pub struct Factory {
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
     pub mcp: BTreeMap<Slug, McpServer>,
+    /// `automations/<name>.toml`, by name.
+    pub automations: BTreeMap<Slug, Automation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -3,6 +3,7 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
+pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
 
@@ -52,17 +53,18 @@ impl Files<'_> {
         }
     }
 
-    /// The names of the policy files to load (`caps.toml`), unsorted.
-    fn policies(self, root: &Path) -> Vec<String> {
-        match self {
-            // Every policy is guarded: the ones in force are the verified
+    /// The names of the `.toml` files to load in the guarded folder `top`
+    /// (`policies`: `caps.toml`), sorted.
+    fn tomls_in(self, root: &Path, top: &str) -> Vec<String> {
+        let mut names: Vec<String> = match self {
+            // Every one is guarded: the ones in force are the verified
             // ones, even if deleted from disk since.
             Self::Trusted(verified) => verified
                 .keys()
-                .filter_map(|path| path.strip_prefix("policies/"))
+                .filter_map(|path| path.strip_prefix(top)?.strip_prefix('/'))
                 .map(String::from)
                 .collect(),
-            Self::Disk => std::fs::read_dir(root.join("policies"))
+            Self::Disk => std::fs::read_dir(root.join(top))
                 .map(|entries| {
                     entries
                         .filter_map(Result::ok)
@@ -70,7 +72,10 @@ impl Files<'_> {
                         .collect()
                 })
                 .unwrap_or_default(),
-        }
+        };
+        names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
+        names.sort();
+        names
     }
 
     /// The text of `rel`; `None` if it isn't there or can't be read (an
@@ -124,6 +129,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = load_policies(root, files, &bots, &mcp, &mut issues);
+    let automations = automations::load(root, files, &bots, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -143,6 +149,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             channels,
             policies,
             mcp,
+            automations,
         }),
         _ => Err(issues.0),
     }
@@ -225,11 +232,8 @@ fn load_policies(
     servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) -> BTreeMap<String, PolicyToml> {
-    let mut names = files.policies(root);
-    names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
-    names.sort();
     let mut policies = BTreeMap::new();
-    for name in names {
+    for name in files.tomls_in(root, "policies") {
         let rel = format!("policies/{name}");
         let Some(policy) = read_toml::<PolicyToml>(root, files, &rel, issues) else {
             continue;

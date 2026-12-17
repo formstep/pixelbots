@@ -38,6 +38,7 @@ macro_rules! str_enum {
 pub mod address;
 pub mod approval;
 pub mod authz;
+pub mod automation;
 pub mod board;
 pub mod browser;
 pub mod budget;
@@ -53,6 +54,7 @@ pub mod memory;
 pub mod permissions;
 pub mod redact;
 pub mod run;
+pub mod schedule;
 pub mod secret;
 pub mod text;
 pub mod trust;

@@ -1,0 +1,462 @@
+//! Automations (spec §9.1): what starts a bot without you typing.
+//!
+//! An [`Automation`] is a checked `automations/<name>.toml`. Forge tells it
+//! what happened (an [`Event`]), and [`Automation::key`] says whether that
+//! starts it and which event it counts as: the same key never starts it
+//! twice. A schedule has no event; it's due by the clock.
+
+use crate::board::{Column, Who};
+use crate::ids::Slug;
+use crate::run::RunStatus;
+use crate::schedule::Schedule;
+use serde::Serialize;
+
+/// How deep runs started by automations go (spec §9.1): an automation that
+/// starts on a finished run may start one whose end starts another.
+pub const MAX_DEPTH: u32 = 3;
+
+/// Failures in a row after which an automation switches itself off.
+pub const BREAKER: u32 = 5;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Automation {
+    pub name: Slug,
+    /// The project it watches, or works in on a schedule; every linked
+    /// project if none is named.
+    pub project: Option<Slug>,
+    pub trigger: Trigger,
+    pub bot: Slug,
+    pub instruction: String,
+    pub guards: Guards,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Trigger {
+    /// A branch has a new commit.
+    Commit {
+        branches: Vec<Branches>,
+    },
+    PullRequest {
+        on: Vec<PullEvent>,
+    },
+    Schedule(Schedule),
+    /// An error source reports an issue.
+    ErrorSource {
+        levels: Vec<Level>,
+    },
+    Card {
+        on: Vec<CardEvent>,
+        /// Only a card that comes into this column.
+        to: Option<Column>,
+    },
+    RunFinished {
+        bot: Option<Slug>,
+        ended: Vec<RunStatus>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Guards {
+    /// Which events count as the same one.
+    pub once_per: OncePer,
+    /// The tokens its runs may use in a day.
+    pub daily_tokens: Option<u64>,
+    /// Bots whose work doesn't start it; its own bot's never does.
+    pub skip_if_author: Vec<Slug>,
+}
+
+/// Which events count as the same one, so start it once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum OncePer {
+    /// Each commit, each push to a pull request, each change of a card.
+    #[default]
+    Event,
+    /// The pull request or the card, however often it changes.
+    Subject,
+}
+
+str_enum!(
+    /// What happened to a pull request.
+    PullEvent {
+        Opened => "opened",
+        /// New commits were pushed to it.
+        Updated => "updated",
+        Reviewed => "reviewed",
+        Merged => "merged",
+        Closed => "closed",
+    }
+);
+
+str_enum!(
+    /// What happened to a card.
+    CardEvent {
+        Created => "created",
+        Moved => "moved",
+        Assigned => "assigned",
+    }
+);
+
+str_enum!(
+    /// How bad an error source says an issue is.
+    Level {
+        Warning => "warning",
+        Error => "error",
+        Fatal => "fatal",
+    }
+);
+
+/// Branch names, `*` for any text: `main`, `release/*`, `*`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Branches(String);
+
+impl Branches {
+    pub fn new(pattern: impl Into<String>) -> Self {
+        Self(pattern.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn holds(&self, branch: &str) -> bool {
+        let mut parts = self.0.split('*');
+        let first = parts.next().unwrap_or_default();
+        let Some(mut rest) = branch.strip_prefix(first) else {
+            return false;
+        };
+        let Some(last) = parts.next_back() else {
+            // No `*`: the name itself.
+            return rest.is_empty();
+        };
+        for part in parts {
+            let Some(at) = rest.find(part) else {
+                return false;
+            };
+            rest = &rest[at + part.len()..];
+        }
+        rest.ends_with(last)
+    }
+}
+
+/// Something that happened, which may start an automation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// The project it's about; none for the factory's own board and runs
+    /// outside a project.
+    pub project: Option<Slug>,
+    /// Who did it, as far as Forge can tell.
+    pub by: Option<Who>,
+    pub what: What,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    Commit {
+        branch: String,
+        sha: String,
+    },
+    PullRequest {
+        number: u64,
+        head: String,
+        on: PullEvent,
+    },
+    Error {
+        issue: String,
+        level: Level,
+    },
+    Card {
+        number: i64,
+        /// The card's version after the change, so each change is its own.
+        version: i64,
+        on: CardEvent,
+        column: Column,
+    },
+    RunFinished {
+        number: i64,
+        bot: Slug,
+        ended: RunStatus,
+    },
+}
+
+impl Automation {
+    /// The key `event` starts it under; none if it doesn't start it.
+    pub fn key(&self, event: &Event) -> Option<String> {
+        if self.project.is_some() && self.project != event.project {
+            return None;
+        }
+        if let Some(Who::Bot(by)) = &event.by
+            && (*by == self.bot || self.guards.skip_if_author.contains(by))
+        {
+            return None;
+        }
+        self.trigger.takes(&event.what).then(|| {
+            let project = event.project.as_ref().map_or("-", Slug::as_str);
+            event.what.key(project, self.guards.once_per)
+        })
+    }
+}
+
+impl Trigger {
+    /// As the file names it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Commit { .. } => "commit",
+            Self::PullRequest { .. } => "pull_request",
+            Self::Schedule(_) => "schedule",
+            Self::ErrorSource { .. } => "error_source",
+            Self::Card { .. } => "card",
+            Self::RunFinished { .. } => "run_finished",
+        }
+    }
+
+    fn takes(&self, what: &What) -> bool {
+        match (self, what) {
+            (Self::Commit { branches }, What::Commit { branch, .. }) => {
+                branches.iter().any(|b| b.holds(branch))
+            }
+            (Self::PullRequest { on }, What::PullRequest { on: happened, .. }) => {
+                on.contains(happened)
+            }
+            (Self::ErrorSource { levels }, What::Error { level, .. }) => levels.contains(level),
+            (
+                Self::Card { on, to },
+                What::Card {
+                    on: happened,
+                    column,
+                    ..
+                },
+            ) => on.contains(happened) && to.is_none_or(|to| to == *column),
+            (
+                Self::RunFinished { bot, ended },
+                What::RunFinished {
+                    bot: of,
+                    ended: how,
+                    ..
+                },
+            ) => bot.as_ref().is_none_or(|bot| bot == of) && ended.contains(how),
+            _ => false,
+        }
+    }
+}
+
+impl What {
+    /// Made of what happened alone, so a duplicate can be told on GitHub
+    /// too (spec §9.1).
+    fn key(&self, project: &str, once_per: OncePer) -> String {
+        match (self, once_per) {
+            (Self::Commit { sha, .. }, _) => format!("commit:{project}:{sha}"),
+            (Self::PullRequest { number, .. }, OncePer::Subject) => {
+                format!("pull:{project}:{number}")
+            }
+            (Self::PullRequest { number, head, on }, OncePer::Event) => {
+                format!("pull:{project}:{number}:{on}:{head}")
+            }
+            (Self::Error { issue, .. }, _) => format!("error:{project}:{issue}"),
+            (Self::Card { number, .. }, OncePer::Subject) => format!("card:{number}"),
+            (
+                Self::Card {
+                    number, version, ..
+                },
+                OncePer::Event,
+            ) => {
+                format!("card:{number}:{version}")
+            }
+            (Self::RunFinished { number, .. }, _) => format!("run:{number}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slug(s: &str) -> Slug {
+        Slug::new(s).expect(s)
+    }
+
+    fn automation(trigger: Trigger) -> Automation {
+        Automation {
+            name: slug("watch"),
+            project: None,
+            trigger,
+            bot: slug("reviewer"),
+            instruction: "Look at it.".into(),
+            guards: Guards::default(),
+        }
+    }
+
+    fn commit(branch: &str, sha: &str) -> Event {
+        Event {
+            project: Some(slug("app")),
+            by: None,
+            what: What::Commit {
+                branch: branch.into(),
+                sha: sha.into(),
+            },
+        }
+    }
+
+    fn on_branches(patterns: &[&str]) -> Automation {
+        automation(Trigger::Commit {
+            branches: patterns.iter().map(|p| Branches::new(*p)).collect(),
+        })
+    }
+
+    #[test]
+    fn a_commit_starts_it_once_whatever_branch_it_comes_on() {
+        let any = on_branches(&["*"]);
+        let key = any.key(&commit("main", "abc"));
+        assert_eq!(key.as_deref(), Some("commit:app:abc"));
+        assert_eq!(any.key(&commit("feature/x", "abc")), key);
+        assert_ne!(any.key(&commit("main", "def")), key);
+    }
+
+    #[test]
+    fn a_branch_is_named_whole_or_with_stars() {
+        for (pattern, branch, holds) in [
+            ("main", "main", true),
+            ("main", "maintenance", false),
+            ("main", "Main", false),
+            ("release/*", "release/1.0", true),
+            ("release/*", "pre-release/1.0", false),
+            ("*-fix", "login-fix", true),
+            ("*-fix", "login-fixed", false),
+            ("a*b*c", "a-b-c", true),
+            ("a*b*c", "a-c-b", false),
+            ("ab*ba", "aba", false),
+            ("*", "anything/at/all", true),
+        ] {
+            assert_eq!(
+                Branches::new(pattern).holds(branch),
+                holds,
+                "{pattern} {branch}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_its_own_project_starts_it() {
+        let mut one = on_branches(&["*"]);
+        one.project = Some(slug("app"));
+        assert!(one.key(&commit("main", "abc")).is_some());
+        one.project = Some(slug("web"));
+        assert_eq!(one.key(&commit("main", "abc")), None);
+        let outside = Event {
+            project: None,
+            ..commit("main", "abc")
+        };
+        assert_eq!(one.key(&outside), None);
+    }
+
+    /// Or a bot would start itself for ever.
+    #[test]
+    fn its_own_bots_work_never_starts_it() {
+        let mut any = on_branches(&["*"]);
+        let by = |who| Event {
+            by: Some(who),
+            ..commit("main", "abc")
+        };
+        assert_eq!(any.key(&by(Who::Bot(slug("reviewer")))), None);
+        let developers = by(Who::Bot(slug("developer")));
+        assert!(any.key(&developers).is_some());
+        any.guards.skip_if_author = vec![slug("developer")];
+        assert_eq!(any.key(&developers), None);
+        assert!(any.key(&by(Who::You)).is_some());
+    }
+
+    #[test]
+    fn a_card_starts_it_for_each_change_or_once() {
+        let mut ready = automation(Trigger::Card {
+            on: vec![CardEvent::Moved],
+            to: Some(Column::Review),
+        });
+        let change = |on, version, column| Event {
+            project: None,
+            by: Some(Who::You),
+            what: What::Card {
+                number: 7,
+                version,
+                on,
+                column,
+            },
+        };
+        let first = change(CardEvent::Moved, 2, Column::Review);
+        let again = change(CardEvent::Moved, 4, Column::Review);
+        assert_eq!(ready.key(&first).as_deref(), Some("card:7:2"));
+        assert_eq!(ready.key(&again).as_deref(), Some("card:7:4"));
+        assert_eq!(ready.key(&change(CardEvent::Moved, 3, Column::Done)), None);
+        assert_eq!(
+            ready.key(&change(CardEvent::Assigned, 3, Column::Review)),
+            None
+        );
+        ready.guards.once_per = OncePer::Subject;
+        assert_eq!(ready.key(&first), ready.key(&again));
+    }
+
+    #[test]
+    fn a_pull_request_starts_it_for_each_push_or_once() {
+        let mut pulls = automation(Trigger::PullRequest {
+            on: vec![PullEvent::Opened, PullEvent::Updated],
+        });
+        let pushed = |head: &str, on| Event {
+            project: Some(slug("app")),
+            by: None,
+            what: What::PullRequest {
+                number: 12,
+                head: head.into(),
+                on,
+            },
+        };
+        let (first, again) = (
+            pushed("abc", PullEvent::Updated),
+            pushed("def", PullEvent::Updated),
+        );
+        assert_ne!(pulls.key(&first), pulls.key(&again));
+        assert_eq!(pulls.key(&pushed("def", PullEvent::Merged)), None);
+        pulls.guards.once_per = OncePer::Subject;
+        assert_eq!(pulls.key(&first).as_deref(), Some("pull:app:12"));
+        assert_eq!(pulls.key(&first), pulls.key(&again));
+    }
+
+    #[test]
+    fn a_finished_run_or_an_issue_starts_it_once() {
+        let finished = |bot: &str, ended| Event {
+            project: None,
+            by: Some(Who::Bot(slug(bot))),
+            what: What::RunFinished {
+                number: 31,
+                bot: slug(bot),
+                ended,
+            },
+        };
+        let after_dev = automation(Trigger::RunFinished {
+            bot: Some(slug("developer")),
+            ended: vec![RunStatus::Completed],
+        });
+        let done = finished("developer", RunStatus::Completed);
+        assert_eq!(after_dev.key(&done).as_deref(), Some("run:31"));
+        assert_eq!(
+            after_dev.key(&finished("developer", RunStatus::Failed)),
+            None
+        );
+        assert_eq!(after_dev.key(&finished("qa", RunStatus::Completed)), None);
+
+        let errors = automation(Trigger::ErrorSource {
+            levels: vec![Level::Error, Level::Fatal],
+        });
+        let issue = |level| Event {
+            project: Some(slug("app")),
+            by: None,
+            what: What::Error {
+                issue: "4411".into(),
+                level,
+            },
+        };
+        assert_eq!(
+            errors.key(&issue(Level::Fatal)).as_deref(),
+            Some("error:app:4411")
+        );
+        assert_eq!(errors.key(&issue(Level::Warning)), None);
+        assert_eq!(errors.key(&done), None, "another kind of event");
+    }
+}
