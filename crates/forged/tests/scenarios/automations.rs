@@ -4,7 +4,9 @@
 use crate::harness::{self, Daemon, MAC, command, event, git, history, next_event, run_detail};
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
-use forge_proto::{CardInfo, EventRecord, Notification, RunListParams, RunSummary, method};
+use forge_proto::{
+    CardInfo, EventRecord, GrantScope, Notification, RunListParams, RunSummary, method,
+};
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
@@ -123,14 +125,14 @@ async fn review_on_commit_posts_once_for_each_commit_even_after_a_restart() {
     git(dir.path(), &["branch", "release"]);
     d.restart().await;
     tokio::time::sleep(MANY_LOOKS).await;
-    let (client, mut notes) = d.watcher().await;
+    let client = d.client().await;
     assert_eq!(runs(&client).await.len(), 1);
 
     // Two made while forged was down: it looks at the newest.
     d.stop().await;
     commit(dir.path(), "src/lib.rs", "fn three() {}\n");
     let newest = commit(dir.path(), "src/lib.rs", "fn four() {}\n");
-    drop((client, notes));
+    drop(client);
     d.restart().await;
     let (client, mut notes) = d.watcher_after(0).await;
     let first = started(&client, &mut notes, "review-on-commit").await;
