@@ -31,19 +31,28 @@ would go wherever an edited entry points.
   command line. If the entry now says otherwise, forged sends nothing and says to connect
   again. Trusting an edit to `mcp/servers.toml` doesn't move a connection.
 - **A token is never sent over plain http** to anything but this Mac: such an entry doesn't
-  load. A sign-in page that isn't https (or http on this Mac) isn't opened.
-- **Each value is redacted** like any secret, from what reaches the model, the chat and the
-  journal. The journal records `mcp.connected` and `mcp.disconnected`, never a value.
+  load. A sign-in page that isn't https (or http on this Mac) isn't opened, and a server that
+  names such an address for the sign-in's code and tokens isn't signed in to.
+- **A server on this Mac is reached directly**, never through the proxy your environment
+  names: over plain http the proxy would read the token.
+- **A sign-in is sent only to who gave it.** If the server names someone else by now, or
+  nobody, it isn't refreshed there.
+- **Each value is redacted** like any secret, from what reaches the model, the chat, the
+  journal and forged's log, where the SDK writes what a server answered. The journal records
+  `mcp.connected` and `mcp.disconnected`, never a value.
 - **Connecting or disconnecting starts the server again**, so a running one never keeps a
   token you replaced or removed.
   - A stop returns once the server is stopped: nothing is sent to it after, even if the run
     whose failed call was closing it is gone. Connecting and closing a remote server are
-    tasks of their own, which nobody's giving up cuts short.
+    tasks of their own, which nobody's giving up cuts short. Every request goes through one
+    gate, which is shut when the connection ends or its start fails: the SDK would otherwise
+    go on with the next request.
   - A sign-in under way is known from its start, so connecting again or disconnecting gives
     it up even before there's a page to show.
 - **A refresh is waited for.** A server may take a refresh token once, so whoever stops a
-  server waits up to 40 s for a refresh under way to be kept. launchd gives forged 120 s to
-  stop for the same reason: its 20 s could cut a refresh short, and you'd sign in again.
+  server waits up to 40 s for a refresh under way to be kept, and one that was waiting for it
+  isn't begun. launchd gives forged 120 s to stop for the same reason: its 20 s could cut a
+  refresh short, and you'd sign in again.
 - **A request is sent on only within the server's own address.** A redirect elsewhere would
   take what a bot wrote to an address you never connected; it fails, and says so.
 

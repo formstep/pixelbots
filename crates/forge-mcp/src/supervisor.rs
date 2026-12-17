@@ -9,7 +9,7 @@ use crate::connection::{Connection, Transport};
 use crate::tool::{Called, Tool};
 use rmcp::model::JsonObject;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::Instant;
@@ -202,7 +202,7 @@ enum Stopped {
 /// Every running server instance.
 #[derive(Debug, Default)]
 pub struct Supervisor {
-    slots: Mutex<Slots>,
+    slots: Arc<Mutex<Slots>>,
     limits: Limits,
 }
 
@@ -231,18 +231,22 @@ impl Slots {
     }
 }
 
+fn locked(slots: &Mutex<Slots>) -> MutexGuard<'_, Slots> {
+    slots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl Supervisor {
     pub fn new(limits: Limits) -> Self {
         Self {
-            slots: Mutex::default(),
+            slots: Arc::default(),
             limits,
         }
     }
 
-    fn slots(&self) -> std::sync::MutexGuard<'_, Slots> {
-        self.slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn slots(&self) -> MutexGuard<'_, Slots> {
+        locked(&self.slots)
     }
 
     /// The fence to read `instance`'s transport under: take it first.
@@ -366,9 +370,12 @@ impl Supervisor {
         called
     }
 
-    /// What's known of the instance now.
+    /// What's known of the instance now; nothing of one not used since it
+    /// was stopped.
     pub async fn status(&self, instance: &Instance) -> Status {
-        let slot = self.slot(instance);
+        let Some(slot) = self.slots().open.get(instance).cloned() else {
+            return Status::default();
+        };
         let slot = slot.lock().await;
         let open = slot.connection.as_ref().filter(|c| !c.closed());
         Status {
@@ -379,23 +386,33 @@ impl Supervisor {
         }
     }
 
-    /// Stop the instances that match, side by side: one can take a while.
-    /// Each keeps its slot, so whoever else stops it meanwhile returns only
-    /// once it's stopped too.
+    /// Stop the instances that match, side by side (one can take a while),
+    /// and forget each as it's stopped, unless someone has asked for it
+    /// since. Whoever else stops one meanwhile returns only once it's
+    /// stopped too.
     async fn stop_where(&self, matches: impl Fn(&Instance) -> bool) {
         let stopping: Vec<_> = {
             let slots = self.slots();
             let matching = slots.open.iter().filter(|(i, _)| matches(i));
-            matching.map(|(_, slot)| Arc::clone(slot)).collect()
+            matching
+                .map(|(i, slot)| (i.clone(), Arc::clone(slot)))
+                .collect()
         };
         // All begin now, and go on if whoever asked is given up.
         let stops: Vec<_> = stopping
             .into_iter()
-            .map(|slot| {
+            .map(|(instance, slot)| {
+                let slots = Arc::clone(&self.slots);
                 tokio::spawn(async move {
-                    let mut slot = slot.lock().await;
+                    let mut slot = slot.lock_owned().await;
                     slot.stop().await;
                     *slot = Slot::default();
+                    // Two have it when nobody waits for it: this, and the
+                    // slots, which nobody can ask meanwhile.
+                    let mut slots = locked(&slots);
+                    if Arc::strong_count(OwnedMutexGuard::mutex(&slot)) == 2 {
+                        slots.open.remove(&instance);
+                    }
                 })
             })
             .collect();
@@ -406,13 +423,11 @@ impl Supervisor {
         }
     }
 
-    /// Stop a run's own instances, and forget them: the run has ended, or
-    /// waits to go on. A transport read for one before now starts nothing.
+    /// Stop a run's own instances: the run has ended, or waits to go on. A
+    /// transport read for one before now starts nothing.
     pub async fn stop_run(&self, run: &str) {
         self.fence_off(Stopped::Run(run.to_string()));
-        let of_run = |i: &Instance| i.run.as_deref() == Some(run);
-        self.stop_where(of_run).await;
-        self.slots().open.retain(|i, _| !of_run(i));
+        self.stop_where(|i| i.run.as_deref() == Some(run)).await;
     }
 
     /// Stop a server's every instance in a factory: it changed, or you
@@ -431,5 +446,36 @@ impl Supervisor {
     pub async fn stop_all(&self) {
         self.slots().over = true;
         self.stop_where(|_| true).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stopped_runs_servers_are_forgotten_unless_asked_for_since() {
+        let supervisor = Supervisor::default();
+        let of = |run: &str| Instance {
+            factory: "acme".into(),
+            server: "docs".into(),
+            run: Some(run.into()),
+        };
+        let known = || {
+            let slots = supervisor.slots();
+            let mut runs: Vec<_> = slots.open.keys().filter_map(|i| i.run.clone()).collect();
+            runs.sort();
+            runs
+        };
+        let asked_for = supervisor.slot(&of("r1"));
+        drop(supervisor.slot(&of("r2")));
+        assert_eq!(known(), ["r1", "r2"]);
+        supervisor.stop_run("r1").await;
+        assert_eq!(known(), ["r1", "r2"], "someone has it");
+        drop(asked_for);
+        supervisor.stop_run("r1").await;
+        assert_eq!(known(), ["r2"]);
+        supervisor.status(&of("r1")).await;
+        assert_eq!(known(), ["r2"], "looking isn't using");
     }
 }

@@ -14,7 +14,7 @@ use crate::platform::login_env;
 use crate::platform::secrets::StoreError;
 use forge_core::config::{Auth, Instances, McpServer, Reach};
 use forge_core::ids::Slug;
-use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Tool, Transport};
+use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Status, Tool, Transport};
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept, Read};
@@ -41,8 +41,15 @@ pub enum ServerError {
     Kept(Slug, StoreError),
     #[error("the sign-in to `{0}` was given up: it was connected or disconnected meanwhile")]
     GivenUp(Slug),
+    /// What went wrong at the server, with no secret in it (see [`said`]).
     #[error("`{0}`: {1}")]
-    Mcp(Slug, McpError),
+    Mcp(Slug, String),
+}
+
+/// What went wrong at a server, with no secret in it: a server may say back
+/// what it was sent, its token among it, and this is logged and shown.
+pub fn said(daemon: &Daemon, e: &McpError) -> String {
+    daemon.cfg.secrets.redacted(&e.to_string())
 }
 
 /// The instance of `server` a run uses: its factory's shared one, or the
@@ -151,7 +158,7 @@ pub async fn tools(
         .await
         .map_err(|e| match e {
             McpError::SignedOut => ServerError::NotConnected(server.id.clone()),
-            e => ServerError::Mcp(server.id.clone(), e),
+            e => ServerError::Mcp(server.id.clone(), said(daemon, &e)),
         })?;
     let rows: Vec<(String, String, String)> = tools
         .iter()
@@ -181,6 +188,18 @@ pub async fn tools(
         tracing::warn!(server = %server.id, error = %e, "the server's tools weren't asked about");
     }
     Ok(tools)
+}
+
+/// How the instance of `server` its factory's runs share is now, with no
+/// secret in why it last failed (see [`said`]).
+pub async fn status(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> Status {
+    let status = daemon.mcp.status(&instance(host, server, None)).await;
+    Status {
+        last_error: status
+            .last_error
+            .map(|why| daemon.cfg.secrets.redacted(&why)),
+        ..status
+    }
 }
 
 /// Where a server's entry is shown: its command line or its address.
@@ -291,24 +310,25 @@ async fn sign_in(
         let (daemon, host) = (Arc::clone(daemon), Arc::clone(host));
         let (server, url) = (server.clone(), url.clone());
         async move {
-            let sign_in = match SignIn::start(&url, Arc::new(kept)).await {
+            let started = SignIn::start(&url, Arc::new(kept), sign_ins::STARTS_WITHIN).await;
+            let sign_in = match started {
                 Ok(sign_in) => sign_in,
                 Err(e) => {
-                    let why = e.to_string();
-                    let _ = show.send(Err(e));
+                    let why = said(&daemon, &e);
+                    let _ = show.send(Err(why.clone()));
                     return Err(why);
                 }
             };
             let _ = show.send(Ok(sign_in.url().to_string()));
             let finished = sign_in.finish(sign_ins::WITHIN).await;
-            finished.map_err(|e| e.to_string())?;
+            finished.map_err(|e| said(&daemon, &e))?;
             connected_now(&daemon, &host, &server).await;
             Ok(())
         }
     };
     daemon.sign_ins.begin(account, given_up, signing_in);
     match page.await {
-        Ok(page) => page.map_err(|e| ServerError::Mcp(server.id.clone(), e)),
+        Ok(page) => page.map_err(|why| ServerError::Mcp(server.id.clone(), why)),
         Err(_given_up) => Err(ServerError::GivenUp(server.id.clone())),
     }
 }

@@ -7,24 +7,30 @@
 /// as reqwest reads it), so the host checked is the host reached:
 /// `http://evil.example\\@127.0.0.1/` goes to `evil.example`.
 pub fn keeps_secrets(address: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(address) else {
-        return false;
-    };
-    match parsed.scheme() {
+    url::Url::parse(address).is_ok_and(|parsed| match parsed.scheme() {
         "https" => true,
-        "http" => match parsed.host() {
-            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        },
+        "http" => loopback(&parsed),
         _ => false,
+    })
+}
+
+/// Whether `address` is on this Mac, read as [`keeps_secrets`] reads it.
+pub fn on_this_mac(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|parsed| loopback(&parsed))
+}
+
+fn loopback(address: &url::Url) -> bool {
+    match address.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::keeps_secrets;
+    use super::{keeps_secrets, on_this_mac};
 
     #[test]
     fn only_https_or_http_to_this_mac_keeps_a_secret() {
@@ -50,6 +56,27 @@ mod tests {
             "",
         ] {
             assert!(!keeps_secrets(open), "{open}");
+        }
+    }
+
+    #[test]
+    fn this_mac_is_told_from_elsewhere() {
+        for here in [
+            "http://localhost:4000/mcp",
+            "https://localhost/mcp",
+            "http://127.0.0.1:9/mcp",
+            "http://[::1]/mcp",
+        ] {
+            assert!(on_this_mac(here), "{here}");
+        }
+        for elsewhere in [
+            "https://mcp.example/mcp",
+            "http://192.168.1.4/mcp",
+            "http://evil.example\\@127.0.0.1/mcp",
+            "http://localhost.evil.example/mcp",
+            "not a url",
+        ] {
+            assert!(!on_this_mac(elsewhere), "{elsewhere}");
         }
     }
 }

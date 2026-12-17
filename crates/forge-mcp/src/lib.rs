@@ -10,6 +10,8 @@ mod auth;
 mod child;
 mod connection;
 pub mod fake;
+mod here;
+mod requests;
 mod signed;
 mod supervisor;
 mod tool;

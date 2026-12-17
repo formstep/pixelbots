@@ -7,30 +7,27 @@
 //! refresh token only once, so the tokens it gave for it have to be kept or
 //! you're signed out: here a refresh goes on by itself until they are.
 
-use http::{HeaderName, HeaderValue};
+use crate::requests::{Events, Headers};
 use rmcp::model::ClientJsonRpcMessage;
 use rmcp::transport::auth::{AuthError, AuthorizationManager};
 use rmcp::transport::streamable_http_client::{
-    SseError, StreamableHttpClient, StreamableHttpError, StreamableHttpPostResponse,
+    StreamableHttpClient, StreamableHttpError, StreamableHttpPostResponse,
     StreamableHttpResponseLimits,
 };
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex;
 use tokio_util::task::TaskTracker;
 
-type Headers = HashMap<HeaderName, HeaderValue>;
 type HttpError = StreamableHttpError<reqwest::Error>;
-type Events = futures_core::stream::BoxStream<'static, Result<sse_stream::Sse, SseError>>;
 
 #[derive(Clone)]
 pub(crate) struct Signed {
     http: reqwest::Client,
     manager: Arc<Mutex<AuthorizationManager>>,
     /// Where reads of the token are tracked, with any refresh they need:
-    /// whoever stops the server waits for them, and closes it, after which
-    /// no token is read.
+    /// whoever stops the server closes it, after which no refresh begins,
+    /// and waits for them.
     refreshes: TaskTracker,
     /// Whether the server took back the sign-in: no token it still takes
     /// could be had.
@@ -65,13 +62,9 @@ impl Signed {
     /// The token to send: the kept one, refreshed first if it has run out or
     /// is the one the server `refused`. `None` if there's none to send.
     async fn token(&self, refused: Option<String>) -> Result<Option<String>, AuthError> {
-        // Counted first: a stop then either waits for this one, or has
-        // closed the tracker by now.
-        let counted = self.refreshes.token();
-        if self.refreshes.is_closed() {
-            return Err(AuthError::InternalError("the server was stopped".into()));
-        }
         let manager = Arc::clone(&self.manager);
+        // It may wait for another's refresh, and the stop for both: the
+        // kept sign-in lets no refresh begin after it.
         let reading = self.refreshes.spawn(async move {
             let manager = manager.lock().await;
             let token = manager.get_access_token().await?;
@@ -81,7 +74,6 @@ impl Signed {
             manager.refresh_token().await?;
             manager.get_access_token().await
         });
-        drop(counted);
         match reading.await {
             Ok(Ok(token)) => Ok(Some(token)),
             Ok(Err(AuthError::AuthorizationRequired | AuthError::TokenRefreshRejected(_))) => {

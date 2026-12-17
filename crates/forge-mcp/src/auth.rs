@@ -3,11 +3,12 @@
 //! gives, kept where forged says and refreshed as they run out.
 
 use crate::McpError;
+use crate::here;
 use crate::signed::Signed;
 use async_trait::async_trait;
 use rmcp::transport::auth::{
-    AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
-    CredentialRefreshGuard, CredentialStore, StoredCredentials,
+    AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest,
+    AuthorizationSession, CredentialRefreshGuard, CredentialStore, StoredCredentials,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -34,7 +35,11 @@ pub trait Credentials: Send + Sync + std::fmt::Debug {
 }
 
 /// A sign-in as the SDK keeps it, through [`Credentials`].
-struct Kept(Arc<dyn Credentials>);
+struct Kept {
+    credentials: Arc<dyn Credentials>,
+    /// Where its refreshes are tracked: once it's closed none is begun.
+    refreshes: TaskTracker,
+}
 
 /// One lock for each sign-in, by its key (see [`hold`]).
 static HELD: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
@@ -68,7 +73,7 @@ impl Kept {
         &self,
         call: impl FnOnce(&dyn Credentials) -> Result<T, String> + Send + 'static,
     ) -> Result<T, AuthError> {
-        let credentials = Arc::clone(&self.0);
+        let credentials = Arc::clone(&self.credentials);
         tokio::task::spawn_blocking(move || call(credentials.as_ref()))
             .await
             .map_err(|e| kept_error(e.to_string()))?
@@ -97,8 +102,43 @@ impl CredentialStore for Kept {
     }
 
     async fn acquire_refresh_guard(&self) -> Result<Option<CredentialRefreshGuard>, AuthError> {
-        Ok(Some(CredentialRefreshGuard::new(hold(self.0.key()).await)))
+        let held = hold(self.credentials.key()).await;
+        // It may have waited for another server's refresh, and the stop of
+        // its own for both.
+        if self.refreshes.is_closed() {
+            return Err(AuthError::InternalError("the server was stopped".into()));
+        }
+        Ok(Some(CredentialRefreshGuard::new(held)))
     }
+}
+
+/// What signs you in to the server at `url`.
+async fn manager(url: &str) -> Result<AuthorizationManager, AuthError> {
+    if forge_core::address::on_this_mac(url) {
+        AuthorizationManager::new_with_oauth_http_client(url, here::sign_in_client()?).await
+    } else {
+        AuthorizationManager::new(url).await
+    }
+}
+
+/// How the server `manager` is for signs you in, unless the code or a token
+/// would go where it could be read on the way: the server names those
+/// addresses, so they're checked like its own (ADR 9).
+async fn found(manager: &AuthorizationManager) -> Result<AuthorizationMetadata, String> {
+    let resolved = manager.resolve_metadata().await;
+    let found = resolved.map_err(|e| e.to_string())?.metadata;
+    let given_to = [
+        Some(&found.token_endpoint),
+        found.registration_endpoint.as_ref(),
+    ];
+    for address in given_to.into_iter().flatten() {
+        if !forge_core::address::keeps_secrets(address) {
+            return Err(format!(
+                "the server has you signed in at `{address}`, which isn't an https address"
+            ));
+        }
+    }
+    Ok(found)
 }
 
 /// `http`, signing each request with the kept sign-in, and refreshing it
@@ -109,16 +149,37 @@ pub(crate) async fn signed_client(
     credentials: &Arc<dyn Credentials>,
     refreshes: &TaskTracker,
 ) -> Result<Signed, McpError> {
-    let mut manager = AuthorizationManager::new(url)
-        .await
-        .map_err(|e| McpError::Start(e.to_string()))?;
-    manager.set_credential_store(Kept(Arc::clone(credentials)));
-    // It clears a sign-in made where the server no longer signs you in.
+    let failed = |e: AuthError| McpError::Start(e.to_string());
+    let mut manager = manager(url).await.map_err(failed)?;
+    // It clears a sign-in made where the server no longer signs you in:
+    // held from before that's read, so it's never one you make meanwhile.
     let _held = hold(credentials.key()).await;
+    let found = found(&manager).await.map_err(McpError::Start)?;
+    let signs_in = found.issuer.clone();
+    manager.set_metadata(found);
+    let kept = || Kept {
+        credentials: Arc::clone(credentials),
+        refreshes: refreshes.clone(),
+    };
+    manager.set_credential_store(kept());
+    let made = kept().load().await.map_err(failed)?;
+    match (made.as_ref().map(|kept| kept.issuer.as_ref()), signs_in) {
+        // Whoever signs you in now never gave what's kept, so it isn't sent
+        // to them. The SDK sees to two that both say who they are; a
+        // server that says nothing it takes to sign you in itself.
+        (Some(None), Some(_)) => return Err(McpError::SignedOut),
+        // Kept, since the server may only be out of order.
+        (Some(Some(made_at)), None) => {
+            return Err(McpError::Start(format!(
+                "you signed in at `{made_at}`, and the server doesn't say now who signs you in"
+            )));
+        }
+        _ => {}
+    }
     match manager.initialize_from_store().await {
         Ok(true) => Ok(Signed::new(http, manager, refreshes.clone())),
         Ok(false) => Err(McpError::SignedOut),
-        Err(e) => Err(McpError::Start(e.to_string())),
+        Err(e) => Err(failed(e)),
     }
 }
 
@@ -144,8 +205,24 @@ impl std::fmt::Debug for SignIn {
 impl SignIn {
     /// Find how the server at `url` signs you in, register Forge with it
     /// if it lets clients register themselves, and make the sign-in's
-    /// address; the tokens will be kept in `credentials`.
-    pub async fn start(url: &str, credentials: Arc<dyn Credentials>) -> Result<Self, McpError> {
+    /// address, all `within` the time given; the tokens will be kept in
+    /// `credentials`.
+    pub async fn start(
+        url: &str,
+        credentials: Arc<dyn Credentials>,
+        within: Duration,
+    ) -> Result<Self, McpError> {
+        tokio::time::timeout(within, Self::begin(url, credentials))
+            .await
+            .map_err(|_elapsed| {
+                McpError::SignIn(format!(
+                    "the server didn't say where to sign in within {}s",
+                    within.as_secs()
+                ))
+            })?
+    }
+
+    async fn begin(url: &str, credentials: Arc<dyn Credentials>) -> Result<Self, McpError> {
         let failed = |e: AuthError| McpError::SignIn(e.to_string());
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -155,14 +232,14 @@ impl SignIn {
             .map_err(|e| McpError::SignIn(e.to_string()))?
             .port();
         let redirect = format!("http://127.0.0.1:{port}/callback");
-        let mut manager = AuthorizationManager::new(url).await.map_err(failed)?;
+        let mut manager = manager(url).await.map_err(failed)?;
         let key = credentials.key().to_string();
-        manager.set_credential_store(Kept(credentials));
-        let found = manager
-            .resolve_metadata_from_challenge(None)
-            .await
-            .map_err(failed)?;
-        manager.set_metadata(found.metadata);
+        manager.set_credential_store(Kept {
+            credentials,
+            refreshes: TaskTracker::new(),
+        });
+        let found = found(&manager).await.map_err(McpError::SignIn)?;
+        manager.set_metadata(found);
         let request = AuthorizationRequest::new(redirect.as_str()).with_client_name("Forge");
         let session = AuthorizationSession::new(manager, request)
             .await

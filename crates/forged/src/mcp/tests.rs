@@ -295,9 +295,61 @@ async fn a_sign_in_that_cant_start_says_why() {
         .await
         .expect_err("nobody answers there");
     assert!(
-        matches!(refused, ServerError::Mcp(_, McpError::SignIn(_))),
+        matches!(&refused, ServerError::Mcp(_, why) if why.contains("signing in failed")),
         "{refused}"
     );
     let waited = signed_in(&daemon, &host, &server).await.expect("begun");
     assert!(waited.expect_err("it failed").contains("signing in failed"));
+}
+
+/// A server that says back what it was sent, your token among it: it's in
+/// nothing you're told of it, and not in the log, where the SDK writes what
+/// went wrong before forged sees it.
+#[tokio::test]
+async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let (_home, daemon, host) = daemon().await;
+    let log = crate::log::InMemory::default();
+    let to = log.clone();
+    let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = listener.expect("a port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut sent = vec![0; 8192];
+            let read = stream.read(&mut sent).await.unwrap_or(0);
+            let said = String::from_utf8_lossy(&sent[..read]).into_owned();
+            let answer = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{said}",
+                said.len()
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    let server = McpServer {
+        reach: Reach::Url {
+            url,
+            auth: Auth::Token,
+        },
+        ..remote(Auth::Token)
+    };
+    let token = "tok_kept_for_docs";
+    keep(&daemon, &host, &server, Given::Token(token.into()));
+    let refused = tools(&daemon, &host, &server, None).await;
+    let refused = refused.expect_err("a bad request").to_string();
+    // It's the part with the token that's quoted.
+    assert!(refused.contains("Bearer [redacted]"), "{refused}");
+    assert!(!refused.contains(token), "{refused}");
+    tracing::info!("the log's end");
+    let logged = log.text();
+    assert!(logged.contains("the log's end"), "{logged}");
+    assert!(logged.contains("Bearer [redacted]"), "{logged}");
+    assert!(!logged.contains(token), "{logged}");
+    let last = status(&daemon, &host, &server).await.last_error;
+    let last = last.expect("it failed");
+    assert!(last.contains("Bearer [redacted]"), "{last}");
+    assert!(!last.contains(token), "{last}");
 }

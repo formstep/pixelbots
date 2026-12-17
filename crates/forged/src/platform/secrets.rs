@@ -7,7 +7,7 @@
 //!
 //! Values never leave forged: not into model context, chat, logs or replies.
 
-use forge_core::redact::MIN_LITERAL;
+use forge_core::redact::{MIN_LITERAL, Redactor};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -137,6 +137,19 @@ impl Store {
     /// The secret values this store has read or stored, for redaction.
     pub fn seen(&self) -> Vec<String> {
         self.seen_set().iter().cloned().collect()
+    }
+
+    /// `text` without the values this store has read or stored, as they are
+    /// or as they're quoted in a log, or anything shaped like a key.
+    pub fn redacted(&self, text: &str) -> String {
+        let mut values = self.seen();
+        let quoted: Vec<String> = values
+            .iter()
+            .map(|value| format!("{value:?}"))
+            .map(|quoted| quoted[1..quoted.len() - 1].to_string())
+            .collect();
+        values.extend(quoted);
+        Redactor::new(values).redact(text).into_owned()
     }
 
     /// The value kept under `account`, if one is.

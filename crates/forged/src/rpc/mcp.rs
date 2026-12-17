@@ -28,7 +28,7 @@ pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerI
     let loaded = loaded(&host)?;
     let mut infos = Vec::new();
     for server in loaded.factory.mcp.values() {
-        let status = daemon.mcp.status(&mcp::instance(&host, server, None)).await;
+        let status = mcp::status(daemon, &host, server).await;
         infos.push(McpServerInfo {
             id: server.id.to_string(),
             reach: marked(&mcp::reach(server), Lines::One).into_owned(),

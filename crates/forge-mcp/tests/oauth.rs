@@ -141,7 +141,7 @@ async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
         .expect_err("not signed in yet");
     assert!(matches!(before, McpError::SignedOut), "{before}");
 
-    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let page = sign_in.url().to_string();
@@ -185,7 +185,7 @@ async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
 async fn a_sign_in_that_comes_back_with_the_wrong_state_is_refused() {
     let (_dir, served, url) = fake(60).await;
     let kept = Arc::new(Memory::default());
-    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let (_, back, _) = visit(sign_in.url()).await;
@@ -231,7 +231,9 @@ async fn a_sign_in_page_that_isnt_https_isnt_opened() {
     ] {
         let (_dir, served, url) = fake_with(json!({ "sign_in_at": page })).await;
         let kept: Arc<dyn Credentials> = Arc::new(Memory::default());
-        let refused = SignIn::start(&url, kept).await.expect_err("not opened");
+        let refused = SignIn::start(&url, kept, LIMIT)
+            .await
+            .expect_err("not opened");
         assert!(
             refused.to_string().contains("isn't an https address"),
             "{page}: {refused}"
@@ -243,9 +245,13 @@ async fn a_sign_in_page_that_isnt_https_isnt_opened() {
 #[tokio::test]
 async fn a_sign_in_nobody_finishes_ends() {
     let (_dir, served, url) = fake(60).await;
-    let sign_in = SignIn::start(&url, Arc::new(Memory::default()) as Arc<dyn Credentials>)
-        .await
-        .expect("starts");
+    let sign_in = SignIn::start(
+        &url,
+        Arc::new(Memory::default()) as Arc<dyn Credentials>,
+        LIMIT,
+    )
+    .await
+    .expect("starts");
     let ended = sign_in
         .finish(Duration::from_millis(200))
         .await
@@ -614,7 +620,7 @@ async fn a_sign_in_the_server_took_back_says_so() {
 async fn a_visit_that_says_nothing_holds_up_no_sign_in() {
     let (_dir, served, url) = fake(60).await;
     let kept = Arc::new(Memory::default());
-    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let (_, back, _) = visit(sign_in.url()).await;
@@ -646,7 +652,7 @@ async fn a_visit_that_says_nothing_holds_up_no_sign_in() {
 async fn a_visit_that_never_ends_its_line_is_cut_short() {
     let (_dir, served, url) = fake(60).await;
     let kept = Arc::new(Memory::default());
-    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let (_, back, _) = visit(sign_in.url()).await;
@@ -671,7 +677,7 @@ async fn a_visit_that_never_ends_its_line_is_cut_short() {
 
 /// Sign in, as your browser would.
 async fn sign_in(url: &str, kept: &Arc<Memory>) {
-    let sign_in = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>)
+    let sign_in = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let (_, back, _) = visit(sign_in.url()).await;
@@ -688,7 +694,7 @@ async fn signed_in_again_while<T: Send + 'static>(
     (dir, url, kept): (&tempfile::TempDir, &str, &Arc<Memory>),
     mut held: Value,
 ) -> T {
-    let again = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>)
+    let again = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>, LIMIT)
         .await
         .expect("starts");
     let page = url::Url::parse(again.url()).expect("its page");

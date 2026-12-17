@@ -8,6 +8,9 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+/// How long a server has to say where you sign in.
+pub const STARTS_WITHIN: Duration = Duration::from_secs(60);
+
 /// How long a sign-in waits for you.
 pub const WITHIN: Duration = Duration::from_secs(10 * 60);
 

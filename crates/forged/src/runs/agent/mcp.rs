@@ -154,7 +154,8 @@ impl Agent {
         match called {
             Ok(called) => tools::mcp::outcome(&call.server.id, called, &self.secrets().await),
             Err(e) => {
-                let mut outcome = Outcome::refused(format!("`{target}` failed: {e}"));
+                let why = crate::mcp::said(&self.daemon, &e);
+                let mut outcome = Outcome::refused(format!("`{target}` failed: {why}"));
                 outcome.taints = vec![format!("an error from the MCP server {}", call.server.id)];
                 outcome
             }

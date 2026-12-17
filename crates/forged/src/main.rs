@@ -41,15 +41,6 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(forged::bridge::serve());
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("FORGE_LOG")
-                .unwrap_or_else(|_| "info".into()),
-        )
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .init();
-
     // Only your installed Forge, in its default home, uses the Keychain.
     let (data_dir, secrets) = if let Some(dir) = args.data_dir {
         let store = forged::SecretStore::files(&dir);
@@ -59,6 +50,11 @@ fn main() -> anyhow::Result<()> {
         let store = forged::SecretStore::installed(&dir);
         (dir, store)
     };
+    tracing::subscriber::set_global_default(forged::log::subscriber(
+        std::io::stderr,
+        secrets.clone(),
+    ))?;
+
     let cfg = forged::DaemonConfig {
         secrets,
         claude: args.claude,

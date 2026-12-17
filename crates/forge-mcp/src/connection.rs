@@ -4,6 +4,7 @@
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
 use crate::child::{Launch, Process, Stderr};
+use crate::requests::Requests;
 use crate::signed::Signed;
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
@@ -11,7 +12,9 @@ use rmcp::model::{
 };
 use rmcp::service::{NotificationContext, Peer, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::transport::streamable_http_client::{
+    StreamableHttpClient, StreamableHttpClientTransportConfig,
+};
 use rmcp::{ClientHandler, RoleClient, ServiceExt};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -109,8 +112,10 @@ impl ClientHandler for Client {
 pub struct Connection {
     peer: Peer<RoleClient>,
     /// The task that speaks to the server, until it's closed.
-    service: Mutex<Option<RunningService<RoleClient, Client>>>,
+    service: Mutex<Option<Service>>,
     process: Mutex<Option<Process>>,
+    /// What's sent to a remote server.
+    requests: Requests,
     /// What signs its requests in, for a server you signed in to.
     signed: Option<Signed>,
     /// The last lines a local server wrote to stderr.
@@ -120,8 +125,9 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Connect and agree on the protocol, within `limit`. A refresh of a
-    /// sign-in may outlast it, and the connection: it's tracked in
+    /// Connect and agree on the protocol, within `limit`. A start that
+    /// fails sends nothing more once it returns, but for a refresh of a
+    /// sign-in, which may outlast it, and the connection: it's tracked in
     /// `refreshes`, and lost with what it was given if nobody waits for it.
     pub async fn open(
         transport: &Transport,
@@ -136,12 +142,12 @@ impl Connection {
             ),
             changed: Arc::clone(&changed),
         };
-        let mut signed = None;
-        let (process, service) = match transport {
+        let requests = Requests::default();
+        let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
                 let (mut process, stdout, stdin) = Process::spawn(launch)?;
                 match tokio::time::timeout(limit, client.serve((stdout, stdin))).await {
-                    Ok(Ok(service)) => (Some(process), service),
+                    Ok(Ok(service)) => (Some(process), service, None),
                     failed => {
                         process.drain_stderr().await;
                         let why = start_failure(failed, limit);
@@ -162,42 +168,24 @@ impl Connection {
                         remote.url
                     )));
                 }
-                let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
-                let client_of = http_client()?;
-                let started = match &remote.auth {
-                    RemoteAuth::None => {
-                        let http = StreamableHttpClientTransport::with_client(client_of, config);
-                        tokio::time::timeout(limit, client.serve(http)).await
+                let opened =
+                    tokio::time::timeout(limit, open_remote(client, remote, refreshes, &requests));
+                match opened.await {
+                    Ok(Ok((service, signed))) => (None, service, signed),
+                    failed => {
+                        requests.end().await;
+                        return Err(match failed {
+                            Ok(Err(e)) => e,
+                            failed => McpError::Start(start_failure(failed, limit)),
+                        });
                     }
-                    RemoteAuth::Bearer(token) => {
-                        let http = StreamableHttpClientTransport::with_client(
-                            client_of,
-                            config.auth_header(token.as_str()),
-                        );
-                        tokio::time::timeout(limit, client.serve(http)).await
-                    }
-                    RemoteAuth::OAuth(credentials) => {
-                        let signing = signed_client(client_of, &remote.url, credentials, refreshes);
-                        let signing = tokio::time::timeout(limit, signing)
-                            .await
-                            .map_err(|_elapsed| McpError::TimedOut(limit))??;
-                        signed = Some(signing.clone());
-                        let http = StreamableHttpClientTransport::with_client(signing, config);
-                        tokio::time::timeout(limit, client.serve(http)).await
-                    }
-                };
-                match started {
-                    Ok(Ok(service)) => (None, service),
-                    _ if signed.as_ref().is_some_and(Signed::signed_out) => {
-                        return Err(McpError::SignedOut);
-                    }
-                    failed => return Err(McpError::Start(start_failure(failed, limit))),
                 }
             }
         };
         Ok(Self {
             peer: service.peer().clone(),
             service: Mutex::new(Some(service)),
+            requests,
             signed,
             stderr: process
                 .as_ref()
@@ -295,6 +283,7 @@ impl Connection {
         if ended.is_err() {
             tracing::warn!("a server's connection didn't end within {ENDS_WITHIN:?}");
         }
+        self.requests.end().await;
     }
 
     fn failed(&self, e: &rmcp::ServiceError) -> McpError {
@@ -305,10 +294,50 @@ impl Connection {
     }
 }
 
-/// The HTTP client servers are reached with. It follows a redirect only
-/// within the server's own address: one that sends a request on elsewhere
-/// would send what a bot wrote to an address you never connected.
-fn http_client() -> Result<reqwest::Client, McpError> {
+type Service = RunningService<RoleClient, Client>;
+
+/// Agree on the protocol with a remote server, signing in to it first if it
+/// takes a sign-in.
+async fn open_remote(
+    client: Client,
+    remote: &Remote,
+    refreshes: &TaskTracker,
+    requests: &Requests,
+) -> Result<(Service, Option<Signed>), McpError> {
+    let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
+    let http = http_client(&remote.url)?;
+    Ok(match &remote.auth {
+        RemoteAuth::None => (serve(client, requests.through(http), config).await?, None),
+        RemoteAuth::Bearer(token) => {
+            let config = config.auth_header(token.as_str());
+            (serve(client, requests.through(http), config).await?, None)
+        }
+        RemoteAuth::OAuth(credentials) => {
+            let signed = signed_client(http, &remote.url, credentials, refreshes).await?;
+            let served = serve(client, requests.through(signed.clone()), config).await;
+            if served.is_err() && signed.signed_out() {
+                return Err(McpError::SignedOut);
+            }
+            (served?, Some(signed))
+        }
+    })
+}
+
+async fn serve<C: StreamableHttpClient + Sync>(
+    client: Client,
+    http: C,
+    config: StreamableHttpClientTransportConfig,
+) -> Result<Service, McpError> {
+    let transport = StreamableHttpClientTransport::with_client(http, config);
+    let served = client.serve(transport).await;
+    served.map_err(|e| McpError::Start(e.to_string()))
+}
+
+/// The HTTP client the server at `url` is reached with: past any proxy for
+/// one on this Mac (see [`crate::here`]). It follows a redirect only within
+/// the server's own address: one that sends a request on elsewhere would
+/// send what a bot wrote to an address you never connected.
+fn http_client(url: &str) -> Result<reqwest::Client, McpError> {
     let within = reqwest::redirect::Policy::custom(|attempt| {
         let before = attempt.previous();
         if before.len() > MAX_REDIRECTS {
@@ -321,10 +350,11 @@ fn http_client() -> Result<reqwest::Client, McpError> {
             attempt.error("it sends requests on to another address")
         }
     });
-    reqwest::Client::builder()
-        .redirect(within)
-        .build()
-        .map_err(|e| McpError::Start(e.to_string()))
+    let mut building = reqwest::Client::builder().redirect(within);
+    if forge_core::address::on_this_mac(url) {
+        building = building.no_proxy();
+    }
+    building.build().map_err(|e| McpError::Start(e.to_string()))
 }
 
 fn taken<T>(from: &Mutex<Option<T>>) -> Option<T> {
