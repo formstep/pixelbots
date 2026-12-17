@@ -4,7 +4,9 @@
 //! given while the run waits applies to its next call.
 
 use crate::host::FactoryHost;
+use crate::tools::command::Given;
 use forge_core::Slug;
+use forge_core::command::CommandLine;
 use forge_core::config::Factory;
 use forge_core::permissions::{Grant, RuleSet, RuleSource};
 use forge_core::secret::SecretGrants;
@@ -29,8 +31,59 @@ pub async fn for_run(
     in_force(rules, &host.local.grants(&bot), &stored)
 }
 
-/// The secrets a run's `bot`'s commands are given (spec §16.2). Like its
-/// rules, grants that can't be read are an error, never none.
+/// The secrets a live run's commands are given (spec §16.2).
+#[derive(Debug, Clone)]
+pub struct RunSecrets {
+    /// The grants its bot had when it started and still has. One taken back
+    /// meanwhile is gone at once: an answer to another run's ask is checked
+    /// against what's granted now, and it may be kept for this one too.
+    pub grants: SecretGrants,
+    /// Why Forge can't tell what the bot still has, if it can't: `grants`
+    /// are the ones it started with.
+    unsure: Option<String>,
+}
+
+impl RunSecrets {
+    /// For a run of `bot` that started with `started`.
+    pub fn now(host: &FactoryHost, started: &Factory, bot: &str) -> Result<Self, StoreError> {
+        let had = secrets_for(started, bot)?;
+        let now = match host.loaded() {
+            Ok(now) => now,
+            Err(why) => {
+                return Ok(Self {
+                    grants: had,
+                    unsure: Some(why),
+                });
+            }
+        };
+        let grants = if now.factory.bots.contains_key(&bot_of(bot)?) {
+            had.both(&secrets_for(&now.factory, bot)?)
+        } else {
+            SecretGrants::default()
+        };
+        Ok(Self {
+            grants,
+            unsure: None,
+        })
+    }
+
+    /// What the commands of `line` are given, or what the bot is told if
+    /// one would be given a secret Forge can't tell it still has.
+    pub fn given(&self, line: &CommandLine) -> Result<Given, String> {
+        let given = Given::new(&self.grants, line);
+        match &self.unsure {
+            Some(why) if !given.is_empty() => Err(format!(
+                "Nothing was run: this command is given a secret, and Forge can't tell whether \
+                 this bot may still have it, since the factory can't be loaded ({why}). Ask for \
+                 the factory's files to be put right."
+            )),
+            _ => Ok(given),
+        }
+    }
+}
+
+/// The secrets `factory` grants `bot`'s commands. Like its rules, grants
+/// that can't be read are an error, never none.
 pub fn secrets_for(factory: &Factory, bot: &str) -> Result<SecretGrants, StoreError> {
     factory
         .secret_grants(&bot_of(bot)?)
@@ -65,6 +118,7 @@ fn in_force(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::daemon::{Daemon, DaemonConfig};
     use forge_core::command::parse;
     use forge_core::permissions::{Mode, Verdict};
 
@@ -88,6 +142,81 @@ mod tests {
                 "{bot}: {refused}"
             );
         }
+    }
+
+    const KEY: &str =
+        "[permissions]\nsecrets = [{ name = \"KEY\", commands = [\"env …\", \"npm test\"] }]";
+
+    /// QA's `bot.toml`, with `granted`.
+    fn qa(factory: &std::path::Path, granted: &str) {
+        let toml = format!("[bot]\nid = \"qa\"\nname = \"QA\"\n\n{granted}\n");
+        forge_testkit::write(factory, "bots/qa/bot.toml", &toml);
+    }
+
+    /// The secrets the commands of a run of QA are given once the factory's
+    /// files are changed as `change` does, with the key granted when it
+    /// started.
+    async fn after(change: impl FnOnce(&std::path::Path)) -> RunSecrets {
+        let home = tempfile::tempdir().expect("a home");
+        let daemon = Daemon::start(DaemonConfig::in_dir(home.path().to_path_buf()))
+            .await
+            .expect("forged starts");
+        let factory = home.path().join("test-factory");
+        forge_testkit::write_factory(&factory);
+        forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");
+        qa(&factory, KEY);
+        let started = forge_core::config::load_factory(&factory).expect("it loads");
+        change(&factory);
+        let host = daemon
+            .register("test-factory", &factory)
+            .await
+            .expect("registered");
+        RunSecrets::now(&host, &started, "qa").expect("its secrets")
+    }
+
+    #[tokio::test]
+    async fn a_run_keeps_only_the_secrets_its_bot_still_has() {
+        let given = |secrets: &RunSecrets, line: &str| -> Vec<String> {
+            let given = secrets.given(&parse(line).unwrap()).expect("known");
+            given.names().iter().map(ToString::to_string).collect()
+        };
+        let same = after(|_| {}).await;
+        for line in ["env", "env -u HOME", "npm test"] {
+            assert_eq!(given(&same, line), ["KEY"], "{line}");
+        }
+        let narrowed = "[permissions]\nsecrets = [\
+                        { name = \"KEY\", commands = [\"env\"] }, \
+                        { name = \"NEW\", commands = [\"npm test\"] }]";
+        let narrowed = after(|f| {
+            qa(f, narrowed);
+        })
+        .await;
+        assert_eq!(given(&narrowed, "env"), ["KEY"]);
+        for line in ["env -u HOME", "npm test"] {
+            assert!(given(&narrowed, line).is_empty(), "{line}");
+        }
+        let taken = after(|f| {
+            qa(f, "");
+        })
+        .await;
+        assert!(given(&taken, "env").is_empty());
+        let left = after(|f| std::fs::remove_dir_all(f.join("bots/qa")).unwrap()).await;
+        assert!(given(&left, "env").is_empty());
+    }
+
+    /// While the factory can't be loaded nobody knows what the bot still
+    /// has: a command that would be given a secret isn't run, and the rest
+    /// go on.
+    #[tokio::test]
+    async fn no_secret_is_given_while_the_factory_cant_be_loaded() {
+        let unsure = after(|f| qa(f, "nonsense")).await;
+        let told = unsure.given(&parse("env").unwrap()).expect_err("unsure");
+        assert!(
+            told.contains("Forge can't tell whether this bot may still have it"),
+            "{told}"
+        );
+        let given = unsure.given(&parse("ls").unwrap()).expect("no secret");
+        assert!(given.is_empty());
     }
 
     #[test]

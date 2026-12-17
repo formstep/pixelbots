@@ -18,7 +18,8 @@ use crate::host::FactoryHost;
 use crate::permits;
 use crate::rpc::wire;
 use forge_core::Slug;
-use forge_core::approval::{Ask, GrantScope, ProposalAsk, Resolution, YesNo};
+use forge_core::approval::{Ask, AskTarget, GrantScope, ProposalAsk, Resolution, YesNo};
+use forge_core::command::{CommandLine, parse};
 use forge_core::config::grant_in_bot_toml;
 use forge_core::permissions::Grant;
 use forge_core::redact::Redactor;
@@ -61,7 +62,11 @@ pub(super) async fn answer(
     }
     let bot = Slug::new(&ask.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's bot: {e}")))?;
-    let Proposed { grants, named } = proposed(host, ask, &secrets).await?;
+    let Proposed {
+        grants,
+        line,
+        named,
+    } = proposed(host, ask, &secrets).await?;
     // Where a bot's rules are, whatever the stored proposal says.
     let file = format!("bots/{bot}/bot.toml");
     let resolution = Resolution {
@@ -86,7 +91,7 @@ pub(super) async fn answer(
         };
         let mut text = text.to_string();
         for grant in &grants {
-            gives_no_other_secret(grant, gives, id)?;
+            gives_no_other_secret(grant, &line, gives, id)?;
             text = grant_in_bot_toml(&text, grant, &rules).map_err(|e| {
                 let why = format!("{e}; reject approval {id}");
                 Failure::new(code::CONFLICT, secrets.redact(&why).into_owned())
@@ -102,11 +107,16 @@ pub(super) async fn answer(
 /// A secret granted since the ask that made the proposal isn't one you were
 /// told of: a rule that would give it to a command without asking isn't
 /// written.
-fn gives_no_other_secret(grant: &Grant, gives: Gives<'_>, id: i64) -> Result<(), Failure> {
+fn gives_no_other_secret(
+    grant: &Grant,
+    line: &CommandLine,
+    gives: Gives<'_>,
+    id: i64,
+) -> Result<(), Failure> {
     let Grant::Command { rule, .. } = grant else {
         return Ok(());
     };
-    let why = match gives.unnamed_under(rule) {
+    let why = match gives.unnamed_under(line, rule) {
         Ok(None) => return Ok(()),
         Ok(Some(name)) => format!(
             "`{rule}` would now let commands run with the secret `{name}`, which you weren't \
@@ -124,6 +134,9 @@ fn gives_no_other_secret(grant: &Grant, gives: Gives<'_>, id: i64) -> Result<(),
 struct Proposed {
     /// Its rules, for what the permission ask that made it was about.
     grants: Vec<Grant>,
+    /// The command line that ask was about; an empty one if it was about
+    /// something else, which names no secret and keeps no command rule.
+    line: CommandLine,
     /// The secrets that ask named.
     named: Vec<String>,
 }
@@ -163,8 +176,53 @@ async fn proposed(
             "the proposal keeps no rule; reject it",
         ));
     }
+    let line = match &asked.target {
+        AskTarget::Command { line, .. } => parse(line).map_err(|e| {
+            Failure::new(
+                code::INTERNAL,
+                format!("the asked command can't be read: {e}"),
+            )
+        })?,
+        AskTarget::File { .. }
+        | AskTarget::Card { .. }
+        | AskTarget::Comment { .. }
+        | AskTarget::Tool { .. } => CommandLine::default(),
+    };
     Ok(Proposed {
         grants,
+        line,
         named: asked.target.given().to_vec(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_core::permissions::Mode;
+    use forge_core::secret::SecretGrants;
+
+    #[test]
+    fn a_rule_that_cant_be_read_is_refused_not_taken_to_give_nothing() {
+        let grants = SecretGrants::default();
+        let gives = Gives {
+            grants: &grants,
+            named: &[],
+        };
+        let line = parse("ls").expect("a command");
+        let check = |rule: &str| {
+            let grant = Grant::Command {
+                rule: rule.into(),
+                mode: Mode::Always,
+            };
+            gives_no_other_secret(&grant, &line, gives, 7)
+        };
+        check("ls").expect("it gives none");
+        let refused = check("ls; rm x").expect_err("two commands");
+        assert_eq!(refused.0.code, code::CONFLICT);
+        assert_eq!(
+            refused.0.message,
+            "rule `ls; rm x` must be one command, without operators or redirects; reject \
+             approval 7"
+        );
+    }
 }

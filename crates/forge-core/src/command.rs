@@ -12,7 +12,7 @@
 use std::fmt;
 
 /// A parsed command line: one or more commands joined by operators.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandLine {
     pub segments: Vec<Segment>,
 }

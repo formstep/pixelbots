@@ -10,16 +10,17 @@ use crate::tainted::shared_output;
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, AskTarget, FactoryParams, GrantScope, Keep, RpcError, SecretInfo,
+    ApprovalKind, AskTarget, FactoryParams, GrantScope, Keep, Notification, RpcError, SecretInfo,
     SecretNameParams, SecretSetParams, SecretUse, code, method,
 };
+use tokio::sync::mpsc::UnboundedReceiver;
 
 const KEY: &str = "sk_test_51ForgeScenarioKeyValue";
 const GRANT: &str = r#"[permissions]
 commands = [{ rule = "env", mode = "always" }, { rule = "printenv …", mode = "always" }]
 secrets = [{ name = "STRIPE_TEST_KEY", commands = ["env"] }]"#;
 
-async fn set(client: &Client, name: &str, value: &str) -> Result<(), RpcError> {
+pub async fn set(client: &Client, name: &str, value: &str) -> Result<(), RpcError> {
     let params = SecretSetParams {
         factory: None,
         name: name.into(),
@@ -467,4 +468,113 @@ async fn an_edit_gives_no_secret_its_ask_didnt_name() {
         .expect("once");
     crate::harness::event(&mut notes, "run.completed", "run:1").await;
     assert!(sent(&d).contains("STRIPE_TEST_KEY=[redacted]"));
+}
+
+/// A run that started while its bot had the key, and is waiting on you when
+/// you take the key back: it's given it no more. The rule you then keep for
+/// the bot's other run, whose card names no secret, gives the older run
+/// none either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_taken_back_is_taken_from_a_run_under_way() {
+    let d = Daemon::start_with(
+        [
+            command("echo one"),
+            command("printenv STRIPE_TEST_KEY HOME=1"),
+            FakeTurn::text("Done."),
+            command("printenv STRIPE_TEST_KEY"),
+            FakeTurn::text("Done."),
+        ],
+        |_| {},
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let path = d.factory_path().join("bots/developer/bot.toml");
+    let without = std::fs::read_to_string(&path).expect("bot.toml");
+    let granted = format!(
+        "{without}\n[permissions]\nsecrets = [{{ name = \"STRIPE_TEST_KEY\", \
+         commands = [\"printenv STRIPE_TEST_KEY\"] }}]\n"
+    );
+    trusted(&client, &mut notes, &path, &granted).await;
+    set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
+
+    crate::harness::post(&client, "all", "@developer one").await;
+    let first = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    trusted(&client, &mut notes, &path, &without).await;
+
+    crate::harness::post(&client, "all", "@developer two").await;
+    let second = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(given(&second), Vec::<String>::new());
+    assert_eq!(
+        permission(&second).keep,
+        Keep::Rules(vec!["printenv STRIPE_TEST_KEY …".into()])
+    );
+    resolve(&client, second.id, GrantScope::Mac, None)
+        .await
+        .expect("nothing is given the key now");
+    crate::harness::event(&mut notes, "run.completed", "run:2").await;
+
+    resolve(&client, first.id, GrantScope::Once, None)
+        .await
+        .expect("once");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    let run = run_detail(&client, 1).await;
+    let given: Vec<&String> = run.steps.iter().flat_map(|s| &s.secrets).collect();
+    assert!(given.is_empty(), "{given:?}");
+    let said = last_results(&d).pop().expect("what the command said");
+    assert!(!said.contains("[redacted]"), "it printed the key: {said}");
+}
+
+/// While the factory can't be loaded, Forge can't tell whether the bot
+/// still has the secret: a run under way gets none, and isn't asked about.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_gets_no_secret_while_the_factory_cant_be_loaded() {
+    let d = Daemon::start_with(
+        [
+            command("echo one"),
+            command("printenv STRIPE_TEST_KEY"),
+            FakeTurn::text("Done."),
+        ],
+        |_| {},
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let path = d.factory_path().join("bots/developer/bot.toml");
+    let without = std::fs::read_to_string(&path).expect("bot.toml");
+    let granted = format!(
+        "{without}\n[permissions]\nsecrets = [{{ name = \"STRIPE_TEST_KEY\", \
+         commands = [\"printenv STRIPE_TEST_KEY\"] }}]\n"
+    );
+    trusted(&client, &mut notes, &path, &granted).await;
+    set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
+    crate::harness::post(&client, "all", "@developer one").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    trusted(&client, &mut notes, &path, "nonsense").await;
+    resolve(&client, asked.id, GrantScope::Deny, None)
+        .await
+        .expect("denied");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+    let told = last_results(&d).pop().expect("what the bot was told");
+    assert!(
+        told.contains("Forge can't tell whether this bot may still have it"),
+        "{told}"
+    );
+}
+
+/// Write `text` to the bot's file at `path`, as you, and trust it.
+async fn trusted(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    path: &std::path::Path,
+    text: &str,
+) {
+    std::fs::write(path, text).expect("bot.toml");
+    crate::harness::reload(client).await;
+    let trust = next_ask_of(client, notes, ApprovalKind::Trust).await;
+    resolve(client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
 }

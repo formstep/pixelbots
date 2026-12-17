@@ -4,6 +4,7 @@
 //! forged puts its value in those commands' environment, never anywhere
 //! the bot sees.
 
+use crate::browser::is_forge;
 use crate::command::CommandLine;
 use crate::permissions::{CommandRule, Mode, RuleError, RuleSource};
 use serde::{Deserialize, Serialize};
@@ -127,12 +128,33 @@ impl SecretGrants {
             .collect()
     }
 
-    /// The secrets given to any of the commands `rule` covers.
+    /// The secrets given to any of the commands `rule` covers. Forge's own
+    /// commands are given none: forged runs them itself.
     pub fn under(&self, rule: &CommandRule) -> impl Iterator<Item = &SecretName> {
+        let forges = is_forge(&rule.words);
         self.0
             .iter()
-            .filter(|g| g.commands.iter().any(|granted| granted.overlaps(rule)))
+            .filter(move |g| !forges && g.commands.iter().any(|c| c.narrower(rule).is_some()))
             .map(|g| &g.name)
+    }
+
+    /// What's granted both here and in `other`: each secret to the commands
+    /// both give it to.
+    #[must_use]
+    pub fn both(&self, other: &Self) -> Self {
+        let shared = self.0.iter().filter_map(|mine| {
+            let theirs = other.0.iter().filter(|g| g.name == mine.name);
+            let commands: Vec<CommandRule> = theirs
+                .flat_map(|g| &g.commands)
+                .flat_map(|c| mine.commands.iter().filter_map(|m| m.narrower(c)))
+                .cloned()
+                .collect();
+            (!commands.is_empty()).then(|| SecretGrant {
+                name: mine.name.clone(),
+                commands,
+            })
+        });
+        Self(shared.collect())
     }
 
     /// The secrets each command of `line` is given, in its order.
@@ -235,6 +257,67 @@ mod tests {
         assert_eq!(under("npx playwright test e2e"), ["STRIPE_TEST_KEY"]);
         assert_eq!(under("npm test --watch"), [""; 0]);
         assert_eq!(under("env"), [""; 0]);
+    }
+
+    /// Against every command up to four words long, and every rule up to
+    /// three, over two words.
+    #[test]
+    fn what_both_grant_is_what_each_grants() {
+        let words = ["a", "b"];
+        let mut argvs: Vec<Vec<String>> = vec![vec![]];
+        let mut all: Vec<Vec<String>> = Vec::new();
+        for _ in 0..4 {
+            argvs = argvs
+                .iter()
+                .flat_map(|v| {
+                    words.iter().map(move |w| {
+                        let mut longer = v.clone();
+                        longer.push((*w).to_string());
+                        longer
+                    })
+                })
+                .collect();
+            all.extend(argvs.clone());
+        }
+        let rules: Vec<String> = all
+            .iter()
+            .filter(|v| v.len() <= 3)
+            .flat_map(|v| [v.join(" "), format!("{} …", v.join(" "))])
+            .collect();
+        for a in &rules {
+            for b in &rules {
+                let (mine, theirs) = (grants(&[("KEY", &[a])]), grants(&[("KEY", &[b])]));
+                let both = mine.both(&theirs);
+                for argv in &all {
+                    let each =
+                        !mine.for_command(argv).is_empty() && !theirs.for_command(argv).is_empty();
+                    assert_eq!(
+                        !both.for_command(argv).is_empty(),
+                        each,
+                        "{a} / {b}: {argv:?}"
+                    );
+                }
+                let rule = CommandRule::parse(b, Mode::Always, RuleSource::RunGrant).unwrap();
+                let shared = all.iter().any(|v| !both.for_command(v).is_empty());
+                assert_eq!(mine.under(&rule).count() == 1, shared, "{a} under {b}");
+            }
+        }
+        let other = grants(&[("OTHER", &["a"])]);
+        assert_eq!(
+            grants(&[("KEY", &["a"])]).both(&other),
+            SecretGrants::default()
+        );
+    }
+
+    #[test]
+    fn a_rule_for_forges_own_commands_reaches_no_secret() {
+        let g = grants(&[("KEY", &["forge browser goto …", "npm test"])]);
+        let reached = |rule: &str| {
+            let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant).unwrap();
+            g.under(&rule).count()
+        };
+        assert_eq!(reached("forge browser goto …"), 0);
+        assert_eq!(reached("npm test"), 1);
     }
 
     #[test]

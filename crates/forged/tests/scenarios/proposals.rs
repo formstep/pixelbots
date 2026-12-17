@@ -4,7 +4,8 @@
 //! asks about Forge's own write; rejecting it changes nothing. Only you
 //! answer it, only once, and only while the file is the version in force.
 
-use crate::harness::{Daemon, command, last_results, reload, resolve, run_answering};
+use crate::harness::{Daemon, bot_toml, command, last_results, reload, resolve, run_answering};
+use crate::secrets::set;
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -309,6 +310,33 @@ async fn a_secret_granted_since_refuses_the_proposal() {
     resolve(&client, id, GrantScope::Deny, None)
         .await
         .expect("rejected");
+}
+
+/// You were told of the key when you allowed the command, so the rule that
+/// gives it without asking is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_the_ask_named_is_no_reason_to_refuse_its_proposal() {
+    let d = Daemon::start_with([command("env"), FakeTurn::text("Done.")], |f| {
+        bot_toml(
+            f,
+            "developer",
+            "[permissions]\nsecrets = [{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }]",
+        );
+    })
+    .await;
+    let dir = tempfile::tempdir().expect("a project folder");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "STRIPE_TEST_KEY", "a_key_for_a_test")
+        .await
+        .expect("set");
+    let id = proposed(&client, &mut notes, "env").await;
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("its ask named the key");
+    assert_eq!(status(&client, id).await, ApprovalStatus::Approved);
+    let written = bot_toml_of(d.factory_path(), "developer");
+    assert!(written.contains("rule = \"env\""), "{written}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

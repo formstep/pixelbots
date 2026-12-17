@@ -131,16 +131,18 @@ impl CommandRule {
         program && argv[1..n] == self.words[1..]
     }
 
-    /// Whether some command is covered both by this rule and by `other`,
-    /// each read as an `always`.
-    pub fn overlaps(&self, other: &Self) -> bool {
-        let (short, long) = if self.words.len() <= other.words.len() {
+    /// The commands covered both by this rule and by `other`, each read as
+    /// an `always`: exactly those the narrower of the two covers, or none.
+    pub fn narrower<'a>(&'a self, other: &'a Self) -> Option<&'a Self> {
+        let (n, m) = (self.words.len(), other.words.len());
+        let (wide, narrow) = if n < m || (n == m && self.prefix) {
             (self, other)
         } else {
             (other, self)
         };
-        long.words.starts_with(&short.words)
-            && (short.prefix || long.words.len() == short.words.len())
+        let both = narrow.words.starts_with(&wide.words)
+            && (wide.prefix || narrow.words.len() == wide.words.len());
+        both.then_some(narrow)
     }
 }
 
@@ -161,9 +163,10 @@ pub fn program_name(word: &str) -> &str {
 /// `npx playwright test web/a.spec.ts` becomes `npx playwright test …`.
 /// Without a subcommand word the rule is the exact command, so `rm -rf
 /// target` never covers `rm -rf other`. `None` if no rule can say it: a
-/// word holding `…` would read as "anything" in a rule.
+/// word holding `…`, or one that is `...`, would read as "anything" in a
+/// rule.
 pub fn suggest_rule(argv: &[String]) -> Option<String> {
-    if argv.iter().any(|w| w.contains('…')) {
+    if argv.iter().any(|w| w.contains('…') || is_ellipsis(w)) {
         return None;
     }
     let (program, rest) = argv.split_first()?;
@@ -424,11 +427,13 @@ mod tests {
     }
 
     #[test]
-    fn rules_overlap_where_one_command_is_covered_by_both() {
-        let overlap = |a: &str, b: &str| {
+    fn what_two_rules_both_cover_is_what_the_narrower_one_does() {
+        let narrower = |a: &str, b: &str| {
             let (a, b) = (rule(a, Mode::Always), rule(b, Mode::Always));
-            assert_eq!(a.overlaps(&b), b.overlaps(&a), "{} {}", a.text, b.text);
-            a.overlaps(&b)
+            let one_way = a.narrower(&b).map(|r| r.text.clone());
+            let other_way = b.narrower(&a).map(|r| r.text.clone());
+            assert_eq!(one_way, other_way, "{} {}", a.text, b.text);
+            one_way
         };
         for (a, b) in [
             ("npm test", "npm test"),
@@ -437,7 +442,7 @@ mod tests {
             ("npm …", "npm test …"),
             ("npm test …", "npm test …"),
         ] {
-            assert!(overlap(a, b), "{a} and {b}");
+            assert_eq!(narrower(a, b).as_deref(), Some(b), "{a} and {b}");
         }
         for (a, b) in [
             ("npm test", "npm test --watch"),
@@ -448,7 +453,7 @@ mod tests {
             ("npm te", "npm test"),
             ("npm te …", "npm test …"),
         ] {
-            assert!(!overlap(a, b), "{a} and {b}");
+            assert_eq!(narrower(a, b), None, "{a} and {b}");
         }
     }
 
@@ -495,7 +500,14 @@ mod tests {
         assert!(!rule.matches(&argv("rm -rf other")));
         assert!(!rule.matches(&argv("rm -rf target /")));
         assert_eq!(suggest_rule(&[]), None);
-        for literal in ["echo …", "echo a…b", "cat 'x …'"] {
+        for literal in [
+            "echo …",
+            "echo a…b",
+            "cat 'x …'",
+            "rm -rf ...",
+            "rm -rf '...'",
+            "npm run ... x",
+        ] {
             assert_eq!(
                 suggest_rule(&argv(literal)),
                 None,

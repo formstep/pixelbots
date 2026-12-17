@@ -33,10 +33,17 @@ model. In Forge, anything in a model's context can be leaked by injected instruc
   ask names it.
 - **A kept rule gives no secret its ask didn't name.** The rule an answer keeps may cover
   more than the command asked about (`npm test …` for `npm test --watch`), so it's compared
-  with the bot's grants: if a command it covers would be given a secret the ask didn't name,
-  only once or deny is offered. A rule proposed for the team is compared again when you
-  accept it. Afterwards the rules in force decide: a secret you then grant to a command you
-  already always allow is given without another ask, because you granted it.
+  with the bot's grants: if a command it covers would be given a secret the ask didn't name
+  for the command the rule is kept for, only once or deny is offered. (An ask names a whole
+  line's secrets: that `npm test` in it gets one says nothing of the command after it.) A rule
+  proposed for the team is compared again when you accept it. Afterwards the rules in force
+  decide: a secret you then grant to a command you already always allow is given without
+  another ask, because you granted it.
+- **A grant you take back is gone at once.** A live run's other rules stay as they were when
+  it started; a secret it's given has to be granted both then and now. Otherwise a rule you
+  keep for a new run, whose ask rightly names no secret, would give an older run one
+  unasked. While the factory can't be loaded, Forge can't tell what's still granted, so a
+  command that would be given a secret isn't run.
 - **A secret that isn't set on this Mac** stops the command. The bot is told the name, and
   the Secrets page shows it missing.
 - **Per-factory names:** a secret is kept in the Keychain under the factory's name

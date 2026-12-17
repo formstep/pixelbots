@@ -6,11 +6,11 @@
 use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
 use crate::asks::{self, Asking, Gives};
 use crate::host::post_approval_notice;
-use crate::permits;
+use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
 use crate::runner;
 use crate::tools::command::browser::BrowserCall;
-use crate::tools::command::{Check, Given, Prepared};
+use crate::tools::command::{Check, Prepared};
 use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
 use crate::workspace::Workspace;
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
@@ -18,7 +18,6 @@ use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
-use forge_core::secret::SecretGrants;
 use forge_core::text::start;
 use forge_llm::ToolCall;
 use forge_store::runs;
@@ -289,14 +288,14 @@ impl Agent {
                 let args = args.clone();
                 let tainted = self.tainted().await?;
                 let factory = &self.loaded.factory;
-                let grants = permits::secrets_for(factory, &self.run.bot)?;
+                let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
                         ws: &ws,
                         memory: &memory,
-                        grants: &grants,
+                        secrets: &secrets,
                         store: &store,
                         factory: &id,
                     };
@@ -425,12 +424,12 @@ impl Agent {
             ),
             Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }) => {
                 let given: Vec<String> = p.given.names().iter().map(ToString::to_string).collect();
-                let grants = permits::secrets_for(&self.loaded.factory, &self.run.bot)?;
+                let secrets_now = RunSecrets::now(&self.host, &self.loaded.factory, &self.run.bot)?;
                 let command = Asking::Command {
                     line: &p.line,
                     asking,
                     gives: Gives {
-                        grants: &grants,
+                        grants: &secrets_now.grants,
                         named: &given,
                     },
                 };
@@ -480,9 +479,9 @@ struct CommandIn<'a> {
     args: &'a CommandArgs,
     ws: &'a Workspace,
     memory: &'a FileMemory,
-    /// The secrets the bot's commands are given, kept in `store` under
+    /// The secrets the run's commands are given, kept in `store` under
     /// `factory`'s name.
-    grants: &'a SecretGrants,
+    secrets: &'a RunSecrets,
     store: &'a Store,
     factory: &'a Slug,
 }
@@ -491,7 +490,7 @@ struct CommandIn<'a> {
 /// secret store.
 fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
     let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws)?;
-    prepared.given = Given::new(cmd.grants, &prepared.line);
+    prepared.given = cmd.secrets.given(&prepared.line)?;
     let (check, decision) = tools::command::check(&prepared.line, rules);
     // A run that has read untrusted content asks before it sends anything
     // outside, or gives a command a secret (spec §16.1, §16.2).

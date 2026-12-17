@@ -40,14 +40,23 @@ pub struct Gives<'a> {
 }
 
 impl Gives<'_> {
-    /// A secret the ask didn't name that `rule` would give to a command it
-    /// covers, if there's one.
-    pub fn unnamed_under(&self, rule: &str) -> Result<Option<SecretName>, RuleError> {
+    /// A secret that `rule` would give to a command it covers, and that
+    /// the ask didn't name for the command of `line` the rule is kept for,
+    /// if there's one. The ask names a whole line's secrets, so what one
+    /// command is given says nothing of the next.
+    pub fn unnamed_under(
+        &self,
+        line: &CommandLine,
+        rule: &str,
+    ) -> Result<Option<SecretName>, RuleError> {
         let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant)?;
+        let covered = line.segments.iter().filter(|seg| rule.matches(&seg.argv));
+        let told: Vec<SecretName> = covered
+            .flat_map(|seg| self.grants.for_command(&seg.argv))
+            .filter(|name| self.named.iter().any(|n| n == name.as_str()))
+            .collect();
         let mut given = self.grants.under(&rule);
-        Ok(given
-            .find(|name| !self.named.iter().any(|n| n == name.as_str()))
-            .cloned())
+        Ok(given.find(|name| !told.contains(name)).cloned())
     }
 
     /// Why `rules` can't be kept for `line`, if they would give a secret
@@ -60,7 +69,7 @@ impl Gives<'_> {
         }
         rules
             .iter()
-            .find_map(|rule| match self.unnamed_under(rule) {
+            .find_map(|rule| match self.unnamed_under(line, rule) {
                 Ok(None) => None,
                 Ok(Some(name)) => Some(format!(
                     "`{rule}` would also let commands run with the secret `{name}`, which this one \
@@ -471,7 +480,7 @@ mod tests {
         use forge_core::secret::SecretGrantToml;
         let grants = SecretGrants::parse(&[SecretGrantToml {
             name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
-            commands: vec!["npm test".into()],
+            commands: vec!["npm test".into(), "deploy prod".into()],
         }])
         .unwrap();
         let kept = |cmd: &str, named: &[&str]| {
@@ -508,6 +517,13 @@ mod tests {
             grants: &grants,
             named: &[],
         };
+        let line = forge_core::command::parse("npm test").unwrap();
+        let unnamed = gives.unnamed_under(&line, "npm test …").unwrap();
+        assert_eq!(
+            unnamed.as_ref().map(SecretName::as_str),
+            Some("STRIPE_TEST_KEY"),
+            "its own command is given it, and the ask named none"
+        );
         let line = forge_core::command::parse("npm run build").unwrap();
         assert!(
             gives
@@ -517,11 +533,19 @@ mod tests {
         );
         for (cmd, named, rule) in [
             ("npm test", &["STRIPE_TEST_KEY"][..], "npm test"),
-            ("npm test --watch", &["STRIPE_TEST_KEY"], "npm test …"),
             ("npm run build", &[], "npm run build"),
         ] {
             assert_eq!(kept(cmd, named), Keep::Rules(vec![rule.into()]), "{cmd}");
         }
+        // Named for `npm test`, not for the command after it.
+        assert_eq!(
+            kept("npm test && deploy prod --dry-run", &["STRIPE_TEST_KEY"]),
+            Keep::OnlyOnce(
+                "`deploy prod …` would also let commands run with the secret `STRIPE_TEST_KEY`, \
+                 which this one isn't given"
+                    .into()
+            )
+        );
     }
 
     #[test]
