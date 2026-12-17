@@ -140,6 +140,7 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
         custom_headers: Headers,
         limits: StreamableHttpResponseLimits,
     ) -> Result<StreamableHttpPostResponse, StreamableHttpError<C::Error>> {
+        let asks = matches!(message, ClientJsonRpcMessage::Request(_));
         let client = self.client.clone();
         let posted = async move {
             client
@@ -154,9 +155,13 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
                 .await
         };
         Ok(match self.requests.send(posted).await? {
-            StreamableHttpPostResponse::Sse(events, session) => {
+            StreamableHttpPostResponse::Sse(events, session) if asks => {
                 StreamableHttpPostResponse::Sse(self.requests.until_ended(events), session)
             }
+            // Only a request has an answer to wait for. The SDK would keep
+            // the events a server sends for anything else open for as long
+            // as the server does, one connection for each.
+            StreamableHttpPostResponse::Sse(..) => StreamableHttpPostResponse::Accepted,
             answer => answer,
         })
     }
