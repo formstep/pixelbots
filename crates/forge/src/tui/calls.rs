@@ -4,6 +4,7 @@
 
 use super::activity;
 use super::app::{Msg, Request};
+use super::automations::{AutomationCall, AutomationsMsg};
 use super::board::{BoardCall, BoardMsg, Commented};
 use super::files::{FilesCall, FilesMsg};
 use super::memory::{MemoryCall, MemoryEdit};
@@ -12,10 +13,11 @@ use super::{Input, Session, shell_folder_from};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
-    ArtifactListParams, ArtifactParams, ArtifactPinParams, BoardParams, CardCommentParams,
-    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
-    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
+    ArtifactListParams, ArtifactParams, ArtifactPinParams, AutomationHistoryParams, AutomationInfo,
+    AutomationParams, AutomationsPaused, BoardParams, CardCommentParams, CardCreateParams,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, ChannelChange,
+    ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams, EventRecord,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
@@ -266,6 +268,7 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
+        Request::Automations(call) => Msg::Automations(automations(client, factory, call).await?),
     }))
 }
 
@@ -445,6 +448,57 @@ async fn files(
             Ok(FilesMsg::Shown { id, text })
         }
     }
+}
+
+/// A call for the Runs screen's automations. What it changes comes back as
+/// an event, which lists them again.
+async fn automations(
+    client: &Client,
+    factory: Option<String>,
+    call: AutomationCall,
+) -> Result<AutomationsMsg, forge::ClientError> {
+    let one = |name| AutomationParams {
+        factory: factory.clone(),
+        name,
+    };
+    let all = FactoryParams {
+        factory: factory.clone(),
+    };
+    Ok(AutomationsMsg::Did(match call {
+        AutomationCall::Load => {
+            let list = client.call(method::AUTOMATION_LIST, all).await?;
+            return Ok(AutomationsMsg::Listed(list));
+        }
+        AutomationCall::LoadHappened(name) => {
+            let params = AutomationHistoryParams {
+                factory,
+                name: name.clone(),
+                limit: 20,
+            };
+            let fires = client.call(method::AUTOMATION_HISTORY, params).await?;
+            return Ok(AutomationsMsg::Happened(name, fires));
+        }
+        AutomationCall::SwitchOn(name) => {
+            let now: AutomationInfo = client.call(method::AUTOMATION_ENABLE, one(name)).await?;
+            format!("{} is on", now.name)
+        }
+        AutomationCall::SwitchOff(name) => {
+            let now: AutomationInfo = client.call(method::AUTOMATION_DISABLE, one(name)).await?;
+            format!("{} is off on this Mac", now.name)
+        }
+        AutomationCall::RunNow(name) => {
+            let run: RunSummary = client.call(method::AUTOMATION_RUN_NOW, one(name)).await?;
+            format!("{} started as run #{}", run.bot, run.number)
+        }
+        AutomationCall::PauseAll => {
+            let paused: AutomationsPaused = client.call(method::AUTOMATION_PAUSE_ALL, all).await?;
+            forge::automations::paused(&paused)
+        }
+        AutomationCall::ResumeAll => {
+            let () = client.call(method::AUTOMATION_RESUME_ALL, all).await?;
+            forge::automations::RESUMED.into()
+        }
+    }))
 }
 
 /// Make a channel (`/new-channel`): the factory, its name, its bots and

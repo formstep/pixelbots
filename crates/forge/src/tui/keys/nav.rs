@@ -5,7 +5,7 @@
 //! Enter steps into the list of a screen that has one. Arrows alone do it
 //! all: no letter is needed to move.
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen, board};
+use crate::tui::app::{App, Effect, Focus, Request, RunsTab, Screen, board};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -16,6 +16,9 @@ impl App {
         self.focus = screen.focus(focus);
         match screen {
             Screen::Board => board(self.board.visit()),
+            Screen::Runs if self.runs_tab == RunsTab::Automations => {
+                vec![Effect::Request(Request::LoadRuns), Self::load_automations()]
+            }
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
             Screen::Files => vec![Self::load_files()],
             Screen::Chat | Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {

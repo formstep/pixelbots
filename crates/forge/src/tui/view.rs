@@ -3,6 +3,7 @@
 //! and each part every screen shares has its own module.
 
 mod ask;
+mod automations;
 mod avatar;
 mod board;
 mod card;
@@ -637,7 +638,7 @@ pub(crate) mod tests {
                 text.lines().next().unwrap().contains("◆ 1 waiting"),
                 "{text}"
             );
-            assert!(text.contains("  runs  log"), "{text}");
+            assert!(text.contains("  runs  automations  log"), "{text}");
             assert!(
                 text.contains("  ━━━━"),
                 "the open tab is underlined: {text}"

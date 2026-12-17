@@ -6,6 +6,7 @@
 mod activity;
 mod app;
 mod asks;
+mod automations;
 mod board;
 mod calls;
 mod cards;

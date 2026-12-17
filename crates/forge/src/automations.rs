@@ -2,9 +2,28 @@
 //! the Runs screen: how one is on this Mac, what last happened to it and
 //! when it's due next.
 
-use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, FireOutcome};
+use forge_proto::{
+    AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, AutomationsPaused,
+    FireOutcome,
+};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+
+/// What letting them all start again did.
+pub const RESUMED: &str = "Automations start their bots again.";
+
+/// What pausing them all did, with the runs it left going.
+pub fn paused(paused: &AutomationsPaused) -> String {
+    let what = "No automation starts anything until you let them again (`resume-all`)";
+    if paused.under_way.is_empty() {
+        return format!("{what}.");
+    }
+    let runs: Vec<String> = paused.under_way.iter().map(|n| format!("#{n}")).collect();
+    format!(
+        "{what}. Still going, yours to cancel: run {}.",
+        runs.join(", ")
+    )
+}
 
 /// Why none of them starts anything here, if none does, and what to do
 /// about it.

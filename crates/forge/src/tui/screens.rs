@@ -69,7 +69,28 @@ impl Screen {
 pub enum RunsTab {
     #[default]
     Runs,
+    Automations,
     Log,
+}
+
+impl RunsTab {
+    /// The tabs as they stand on screen, with their names.
+    pub const ALL: [(Self, &str); 3] = [
+        (Self::Runs, "runs"),
+        (Self::Automations, "automations"),
+        (Self::Log, "log"),
+    ];
+
+    /// The tab `by` places on, around the end.
+    #[must_use]
+    pub fn step(self, by: usize) -> Self {
+        Self::ALL[(self.at() + by) % Self::ALL.len()].0
+    }
+
+    pub fn at(self) -> usize {
+        let at = Self::ALL.iter().position(|(tab, _)| *tab == self);
+        at.unwrap_or_default()
+    }
 }
 
 /// What the keys act on (spec §17.3).

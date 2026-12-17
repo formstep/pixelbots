@@ -5,11 +5,15 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     pub(super) fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        if key.code == KeyCode::Tab || key.code == KeyCode::BackTab {
-            return self.next_runs_tab();
+        match key.code {
+            KeyCode::Tab => return self.show_runs_tab(self.runs_tab.step(1)),
+            KeyCode::BackTab => return self.show_runs_tab(self.runs_tab.step(2)),
+            _ => {}
         }
-        if self.runs_tab == RunsTab::Log {
-            return self.log_key(key);
+        match self.runs_tab {
+            RunsTab::Runs => {}
+            RunsTab::Automations => return self.automations_key(key),
+            RunsTab::Log => return self.log_key(key),
         }
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
@@ -41,18 +45,16 @@ impl App {
         Vec::new()
     }
 
-    /// The other tab of the Runs screen; the log loads the first time.
-    fn next_runs_tab(&mut self) -> Vec<Effect> {
-        self.runs_tab = match self.runs_tab {
-            RunsTab::Runs => RunsTab::Log,
-            RunsTab::Log => RunsTab::Runs,
-        };
-        match self.runs_tab {
+    /// Show a tab of the Runs screen; the log loads the first time.
+    fn show_runs_tab(&mut self, tab: RunsTab) -> Vec<Effect> {
+        self.runs_tab = tab;
+        match tab {
             RunsTab::Log if !self.log.loaded => {
                 vec![Effect::Request(Request::LoadLog(self.log.search.clone()))]
             }
             RunsTab::Log => Vec::new(),
             RunsTab::Runs => vec![Effect::Request(Request::LoadRuns)],
+            RunsTab::Automations => vec![Self::load_automations()],
         }
     }
 

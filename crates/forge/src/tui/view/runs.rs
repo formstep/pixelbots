@@ -18,7 +18,7 @@ use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
 
 /// Blank columns left and right of each pane.
-const MARGIN: u16 = 2;
+pub(super) const MARGIN: u16 = 2;
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
 /// The columns of a run's line: `run #153`, the bot, its status.
@@ -35,46 +35,82 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     ])
     .areas(area);
     tab_row(frame, app, t, inside(head));
+    let panes = Panes { area, body, pad };
     match app.runs_tab {
         RunsTab::Log => super::log::log(frame, app, t, inside(body)),
-        RunsTab::Runs if area.width >= 110 => {
+        RunsTab::Runs => panes.draw(
+            frame,
+            t,
+            |width| list_rows(app, t, width),
+            |area| detail_rows(app, t, area),
+        ),
+        RunsTab::Automations => panes.draw(
+            frame,
+            t,
+            |width| super::automations::list_rows(app, t, width),
+            |area| super::automations::detail_rows(app, t, area),
+        ),
+    }
+}
+
+/// Where a tab draws its list and the detail of what's selected in it.
+struct Panes {
+    /// All of the screen, and what's under the tabs.
+    area: Rect,
+    body: Rect,
+    pad: u16,
+}
+
+impl Panes {
+    /// The list, with its selected line in view, and beside it the detail,
+    /// or under it where the terminal is narrow. `list` gives its rows and
+    /// the one selected.
+    fn draw(
+        &self,
+        frame: &mut Frame<'_>,
+        t: &Theme,
+        list: impl Fn(u16) -> (Vec<Row>, usize),
+        detail: impl Fn(Rect) -> Vec<Row>,
+    ) {
+        let Self { area, body, pad } = *self;
+        let (list_area, detail_area) = if area.width >= 110 {
             let [list, rule, detail] = Layout::horizontal([
                 Constraint::Length(LIST),
                 Constraint::Length(1),
                 Constraint::Min(0),
             ])
             .areas(area);
-            run_list(
-                frame,
-                app,
-                t,
-                Rect {
-                    y: body.y,
-                    height: body.height,
-                    ..list
-                },
-            );
             vrule(frame, t, rule);
+            let list = Rect {
+                y: body.y,
+                height: body.height,
+                ..list
+            };
             let detail = Rect {
                 y: detail.y + pad,
                 height: detail.height.saturating_sub(pad),
                 ..detail
             };
-            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
-        }
-        RunsTab::Runs => {
-            // The list keeps what it needs, up to half; the run goes below.
-            let wanted = u16::try_from(list_rows(app, t, body.width).0.len()).unwrap_or(u16::MAX);
+            (list, detail)
+        } else {
+            // The list keeps what it needs, up to half; the rest goes below.
+            let wanted = u16::try_from(list(body.width).0.len()).unwrap_or(u16::MAX);
             let [list, rule, detail] = Layout::vertical([
                 Constraint::Length(wanted.min(body.height / 2)),
                 Constraint::Length(1),
                 Constraint::Min(0),
             ])
             .areas(body);
-            run_list(frame, app, t, list);
             hrule(frame, t, rule);
-            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
-        }
+            (list, detail)
+        };
+        let (rows, selected) = list(list_area.width);
+        // The line selected and the one under it stay in view.
+        let height = usize::from(list_area.height);
+        let start = (selected + 2).saturating_sub(height).min(rows.len());
+        paint(frame, list_area, &rows[start..]);
+        let detail_area = inside(detail_area);
+        paint(frame, detail_area, &detail(detail_area));
     }
 }
 
@@ -89,11 +125,14 @@ fn inside(area: Rect) -> Rect {
 
 /// The tabs, the current one underlined, and the log's search beside them.
 fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let current = match app.runs_tab {
-        RunsTab::Runs => 0,
-        RunsTab::Log => 1,
-    };
-    let (mut spans, (from, width)) = tabs(&["runs", "log"], current, t);
+    let names = RunsTab::ALL.map(|(_, name)| name);
+    let (mut spans, (from, width)) = tabs(&names, app.runs_tab.at(), t);
+    if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
+        spans.push(Span::styled(
+            format!("   {} on", app.automations.on()),
+            t.muted,
+        ));
+    }
     if app.runs_tab == RunsTab::Log {
         match (&app.log.typing, app.log.search.as_str()) {
             (Some(typed), _) => {
@@ -113,14 +152,6 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         area,
         &[Row::line(Line::from(spans)), Row::line(under)],
     );
-}
-
-fn run_list(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (rows, selected) = list_rows(app, t, area.width);
-    // Keep the selected run's two lines in view.
-    let height = usize::from(area.height);
-    let start = (selected + 2).saturating_sub(height).min(rows.len());
-    paint(frame, area, &rows[start..]);
 }
 
 /// The list's rows in a pane `width` wide, and the row the selected run

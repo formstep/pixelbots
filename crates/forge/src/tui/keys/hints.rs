@@ -7,7 +7,7 @@ use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
 use crate::tui::completion::What;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge_proto::{Ask, GrantScope};
+use forge_proto::{Ask, AutomationSwitch, GrantScope};
 use std::borrow::Cow;
 
 /// Keys the composer's placeholder names too: the first hints a narrow
@@ -186,9 +186,24 @@ fn files(app: &App) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// In the Runs screen's list or log.
+/// On the Runs screen's automations.
+fn automations(app: &App) -> Vec<Hint> {
+    let mut keys = vec![("↑/↓", "automation")];
+    if let Some(current) = app.automations.current() {
+        keys.push(match current.switch {
+            AutomationSwitch::On => ("space", "switch off"),
+            AutomationSwitch::Off | AutomationSwitch::Tripped => ("space", "switch on"),
+        });
+        keys.push(("r", "run now"));
+    }
+    keys.extend([("tab", "log"), ("esc", "screens")]);
+    fixed(&keys)
+}
+
+/// On one of the Runs screen's tabs.
 fn runs(app: &App) -> Vec<Hint> {
     fixed(match app.runs_tab {
+        RunsTab::Automations => return automations(app),
         RunsTab::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
         RunsTab::Log if app.log.search.is_empty() => &[
             ("↑/↓", "move"),
@@ -207,7 +222,7 @@ fn runs(app: &App) -> Vec<Hint> {
             ("r", "resume"),
             ("d", "discard"),
             ("^c", "stop"),
-            ("tab", "log"),
+            ("tab", "automations"),
             ("esc", "screens"),
         ],
     })

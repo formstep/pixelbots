@@ -61,13 +61,13 @@ pub async fn automation(
             let paused: AutomationsPaused = client
                 .call(method::AUTOMATION_PAUSE_ALL, FactoryParams { factory })
                 .await?;
-            println!("{}", paused_words(&paused));
+            println!("{}", forge::automations::paused(&paused));
         }
         AutomationCommand::ResumeAll => {
             let () = client
                 .call(method::AUTOMATION_RESUME_ALL, FactoryParams { factory })
                 .await?;
-            println!("Automations start their bots again.");
+            println!("{}", forge::automations::RESUMED);
         }
     }
     Ok(())
@@ -139,18 +139,5 @@ fn line(a: &AutomationInfo, now_ms: i64) -> String {
         switch(a),
         a.bot,
         clean(&a.when)
-    )
-}
-
-/// What pausing them all did, with the runs it left going.
-pub fn paused_words(paused: &AutomationsPaused) -> String {
-    let what = "No automation starts anything until you let them again";
-    if paused.under_way.is_empty() {
-        return format!("{what}.");
-    }
-    let runs: Vec<String> = paused.under_way.iter().map(|n| format!("#{n}")).collect();
-    format!(
-        "{what}. Still going, yours to cancel: run {}.",
-        runs.join(", ")
     )
 }

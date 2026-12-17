@@ -344,6 +344,16 @@ pub fn git_words(_: &App, before: &[&str]) -> Vec<Item> {
     first_word(before, "restore", "put a snapshot back, by its number")
 }
 
+/// `/automate pause-all` and `resume-all`.
+pub fn automation_words(app: &App, before: &[&str]) -> Vec<Item> {
+    let list = app.automations.list.as_ref();
+    if list.is_some_and(|l| l.paused_at_ms.is_some()) {
+        first_word(before, "resume-all", "let them start their bots again")
+    } else {
+        first_word(before, "pause-all", "none starts anything until you say so")
+    }
+}
+
 /// `/instructions clear`.
 pub fn instruction_words(_: &App, before: &[&str]) -> Vec<Item> {
     first_word(before, "clear", "take this channel's instructions away")

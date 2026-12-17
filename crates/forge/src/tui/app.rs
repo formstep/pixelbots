@@ -4,6 +4,7 @@
 
 use super::activity::Activity;
 use super::asks::Asks;
+use super::automations::{AutomationCall, AutomationsMsg, AutomationsTab};
 use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
@@ -160,6 +161,8 @@ pub enum Request {
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
+    /// The Runs screen's automations: listed, switched, started, paused.
+    Automations(AutomationCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -239,6 +242,7 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
+    Automations(AutomationsMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -317,6 +321,8 @@ pub struct App {
     /// What bots did with their tools, by run.
     pub activity: Activity,
     pub runs_tab: RunsTab,
+    /// The Runs screen's automations tab.
+    pub automations: AutomationsTab,
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
@@ -370,6 +376,7 @@ impl Default for App {
             detail: None,
             activity: Activity::default(),
             runs_tab: RunsTab::default(),
+            automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
             scroll: 0,
@@ -482,6 +489,7 @@ impl App {
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
+            Msg::Automations(msg) => self.automations_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
@@ -670,6 +678,15 @@ impl App {
             // A bot.toml may grant another secret, or none.
             Screen::Secrets if kind == "factory.loaded" => {
                 vec![Effect::Request(Request::Secrets(SecretCall::Load))]
+            }
+            // A run that ends changes what's said of the one that started it.
+            Screen::Runs
+                if self.runs_tab == RunsTab::Automations
+                    && (kind.starts_with("automation.")
+                        || kind.starts_with("run.")
+                        || kind == "factory.loaded") =>
+            {
+                vec![Self::load_automations()]
             }
             Screen::Chat
             | Screen::Board
