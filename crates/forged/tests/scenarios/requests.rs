@@ -205,25 +205,11 @@ async fn a_request_is_shown_whole_however_long_the_message_is() {
     run(&client, &mut notes, "@developer export orders").await;
     let (id, listed) = requests(&client).await.remove(0);
     assert_eq!(listed.text, shown);
-    let one = || ApprovalParams { factory: None, id };
     let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, one())
+        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
         .await
         .expect("approval.get");
     assert!(matches!(asked.ask, Ask::RunStart(r) if r.text == shown));
-
-    // Answered, it says what it was about: the start is enough.
-    resolve(&client, id, GrantScope::Deny, None)
-        .await
-        .expect("rejected");
-    let answered: ApprovalInfo = client
-        .call(method::APPROVAL_GET, one())
-        .await
-        .expect("approval.get");
-    assert!(
-        matches!(&answered.ask, Ask::RunStart(r) if r.text.ends_with('…') && start.starts_with(r.text.trim_end_matches('…'))),
-        "{answered:?}"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

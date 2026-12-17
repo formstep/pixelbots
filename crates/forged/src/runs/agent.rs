@@ -552,12 +552,12 @@ impl Agent {
             .collect();
         self.ask_new_servers().await?;
         if self.run.mode != RunMode::Question {
-            let offered = self.offered().await?;
+            let (offered, secrets) = (self.offered().await?, self.secrets().await);
             specs.extend(
                 offered
                     .iter()
                     .filter(|o| !rules.never_tool(o.server.id.as_str(), &o.tool))
-                    .map(tools::mcp::Offered::spec),
+                    .map(|o| o.spec(&secrets)),
             );
         }
         Ok(specs)

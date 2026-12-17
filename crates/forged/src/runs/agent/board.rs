@@ -3,7 +3,6 @@
 //! as the bot on that board: its project's, or the factory's own.
 
 use super::{Agent, Decided, Ready};
-use crate::asks;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
 use crate::tools::command::Check;
 use crate::tools::{Outcome, Write};
@@ -85,25 +84,21 @@ impl Agent {
 }
 
 /// What a board call asks you: the card and its board, or the comment and
-/// its card, without secrets, as they would be written (of a long text, its
-/// start); stored so too.
+/// its card, whole, without secrets, as they would be written; stored so
+/// too.
 pub(super) fn ask_target(call: &BoardCall, project: Option<&str>, secrets: &Redactor) -> AskTarget {
-    let prose = |text: &str| asks::shown(&secrets.redact(text.trim()), asks::MAX_PROSE);
+    let shown = |text: &str| secrets.redact(text.trim()).into_owned();
     match call {
         BoardCall::CreateCard(a) => AskTarget::Card {
             project: project.map(String::from),
-            title: secrets.redact(a.title.trim()).into_owned(),
-            description: prose(&a.description),
-            labels: a
-                .labels
-                .iter()
-                .map(|l| secrets.redact(l.trim()).into_owned())
-                .collect(),
+            title: shown(&a.title),
+            description: shown(&a.description),
+            labels: a.labels.iter().map(|l| shown(l)).collect(),
             priority: a.priority,
         },
         BoardCall::Comment(a) => AskTarget::Comment {
             card: i64::try_from(a.card).unwrap_or(i64::MAX),
-            text: prose(&a.text),
+            text: shown(&a.text),
         },
     }
 }

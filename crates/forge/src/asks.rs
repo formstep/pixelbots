@@ -3,7 +3,8 @@
 
 use crate::text::{clean, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, GrantScope, McpToolsAsk, PermissionAsk, TrustAsk, TrustChange,
+    ApprovalInfo, Ask, AskTarget, AskedWrite, GrantScope, McpToolsAsk, PermissionAsk, TrustAsk,
+    TrustChange,
 };
 use std::borrow::Cow;
 
@@ -43,6 +44,37 @@ pub fn what(a: &ApprovalInfo) -> String {
         ),
     };
     clean(&text)
+}
+
+/// What a write would do to its file, in a few words.
+pub fn write_words(w: &AskedWrite) -> String {
+    let lines = |n: u32| format!("{n} line{}", if n == 1 { "" } else { "s" });
+    match w {
+        AskedWrite {
+            new: true,
+            empty: true,
+            ..
+        } => "a new file, empty".into(),
+        AskedWrite { new: true, .. } => format!("a new file of {}", lines(w.added)),
+        AskedWrite {
+            added: 0,
+            removed: 0,
+            ..
+        } => "changes nothing in the file".into(),
+        AskedWrite { empty: true, .. } => {
+            format!("leaves the file empty: takes away {}", lines(w.removed))
+        }
+        _ => format!(
+            "changes the file: takes away {}, adds {}",
+            lines(w.removed),
+            w.added
+        ),
+    }
+}
+
+/// Where the changed lines are that an ask to write a file leaves out.
+pub fn whole_text(id: u64) -> String {
+    format!("`forge approval text {id}` prints the text whole")
 }
 
 /// `! ` for what a run wrote after reading untrusted content (spec §16.1).

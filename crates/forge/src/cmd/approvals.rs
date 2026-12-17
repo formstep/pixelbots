@@ -5,13 +5,16 @@
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::asks::{Act, answers, what};
+use forge::asks::{Act, answers, what, whole_text, write_words};
+use forge::columns::hung;
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, DiffLine, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
+    DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
     RunDetail, RunParams, RunStartAsk, SkillChangeAsk, method,
 };
+use ratatui::crossterm::terminal::size;
+use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
@@ -33,7 +36,8 @@ pub enum ApprovalCommand {
         #[arg(long)]
         command: Option<String>,
     },
-    /// Print the text a skill change would write.
+    /// Print the text a skill change, or a file a bot asks to write, would
+    /// have.
     Text { id: u64 },
     /// Replace the text a skill change would write with a file's (`-`:
     /// standard input), checked as the bot's was; it still waits for your
@@ -91,17 +95,13 @@ pub async fn approval(
             if found.is_empty() {
                 println!("nothing waits on you");
             }
-            for a in &found {
-                println!("{}", line(a));
-            }
+            print(&found.iter().map(line).collect::<Vec<_>>());
         }
         ApprovalCommand::Show { id } => {
             let a: ApprovalInfo = client
                 .call(method::APPROVAL_GET, ApprovalParams { factory, id })
                 .await?;
-            for shown in show(&a) {
-                println!("{shown}");
-            }
+            print(&show(&a));
         }
         ApprovalCommand::Resolve {
             id,
@@ -141,9 +141,7 @@ pub async fn approval(
                     },
                 )
                 .await?;
-            for shown in show(&a) {
-                println!("{shown}");
-            }
+            print(&show(&a));
         }
     }
     Ok(())
@@ -230,11 +228,14 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             AskTarget::Tool { arguments, .. } => {
                 out.push(format!("  with:    {}", clean(arguments)));
             }
-            AskTarget::File { content, .. } => {
-                if let Some(content) = content {
-                    out.push(format!("  writes:  {}", set_in(content)));
-                }
+            AskTarget::File { write: Some(w), .. } => {
+                out.push(format!("  writes:  {}", write_words(w)));
+                out.extend(diff(&w.diff, w.more, &whole_text(a.id)));
             }
+            AskTarget::File {
+                op: FileOp::Write, ..
+            } => out.push("  writes:  Forge can't show what it changes; read the file".into()),
+            AskTarget::File { .. } => {}
         }
         if let Keep::Rules(rules) = &p.keep {
             out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
@@ -254,7 +255,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             } else if t.diff.is_empty() {
                 out.push("  diff:    Forge can't show what changed; read the file".into());
             }
-            out.extend(diff(&t.diff, t.more));
+            out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) => {}
     }
@@ -265,10 +266,31 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     out
 }
 
+/// How far in what goes on from a line of an ask starts: the column after
+/// its name.
+const SET_IN: usize = 11;
+
 /// Words of more than one line, cleaned, with each line after the first
 /// set in under it: none can pass for a line of the ask's own.
 fn set_in(text: &str) -> String {
-    clean(text.trim()).replace('\n', "\n           ")
+    let next = format!("\n{}", " ".repeat(SET_IN));
+    clean(text.trim_end()).replace('\n', &next)
+}
+
+/// Print an ask's lines. On a terminal, the rest of one that's too long
+/// for it is set in too: at the edge, it would read like Forge's.
+fn print(lines: &[String]) {
+    let wide = match Out::stdout() {
+        Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
+        Out::File => None,
+    };
+    for line in lines {
+        println!("{}", fitted(line, wide));
+    }
+}
+
+fn fitted(line: &str, wide: Option<usize>) -> Cow<'_, str> {
+    wide.map_or(line.into(), |wide| hung(line, wide, SET_IN).into())
 }
 
 /// Said of what a run wrote after reading untrusted content (spec §16.1).
@@ -355,16 +377,17 @@ fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
     if s.stale {
         out.push("  stale:   the file changed since; accepting it is refused".into());
     }
-    out.extend(diff(&s.diff, s.more));
+    out.extend(diff(&s.diff, s.more, &whole_text(id)));
     out.push(format!(
         "  edit:    forge approval text {id} > skill.md; then forge approval edit {id} skill.md"
     ));
     out
 }
 
-/// What changes in a file, a line each, cleaned.
-fn diff(lines: &[DiffLine], more: u32) -> Vec<String> {
-    if lines.is_empty() {
+/// What changes in a file, a line each, cleaned; then how many more
+/// changed lines there are, and `where_`.
+fn diff(lines: &[DiffLine], more: u32, where_: &str) -> Vec<String> {
+    if lines.is_empty() && more == 0 {
         return Vec::new();
     }
     let mut out = vec!["  diff:".to_string()];
@@ -378,7 +401,8 @@ fn diff(lines: &[DiffLine], more: u32) -> Vec<String> {
         });
     }
     if more > 0 {
-        out.push(format!("        ⋯ {more} more changed lines"));
+        let s = if more == 1 { "" } else { "s" };
+        out.push(format!("        ⋯ {more} more changed line{s}: {where_}"));
     }
     out
 }
@@ -599,6 +623,94 @@ mod tests {
         );
     }
 
+    /// An OK to write a file covers what goes, not only what comes.
+    #[test]
+    fn a_write_is_shown_with_what_it_changes() {
+        let shown = |write| {
+            let asked = board_ask(AskTarget::File {
+                op: FileOp::Write,
+                path: "Makefile".into(),
+                write,
+            });
+            let shown = show(&asked);
+            let end = shown.len() - 2;
+            shown[2..end].to_vec()
+        };
+        let gone = DiffLine {
+            kind: DiffKind::Removed,
+            line: 1,
+            text: "a\u{1b}[2Jll:".into(),
+        };
+        let emptied = forge_proto::AskedWrite {
+            new: false,
+            empty: true,
+            added: 0,
+            removed: 2,
+            diff: vec![gone],
+            more: 1,
+        };
+        assert_eq!(
+            shown(Some(emptied.clone())),
+            [
+                "  writes:  leaves the file empty: takes away 2 lines",
+                "  diff:",
+                "      1 - all:",
+                "        ⋯ 1 more changed line: `forge approval text 9` prints the text whole",
+            ]
+        );
+        // Too much to show any of it is still said.
+        let huge = forge_proto::AskedWrite {
+            empty: false,
+            added: 1,
+            diff: Vec::new(),
+            more: 3,
+            ..emptied
+        };
+        assert_eq!(
+            shown(Some(huge)),
+            [
+                "  writes:  changes the file: takes away 2 lines, adds 1",
+                "  diff:",
+                "        ⋯ 3 more changed lines: `forge approval text 9` prints the text whole",
+            ]
+        );
+        assert_eq!(
+            shown(None),
+            ["  writes:  Forge can't show what it changes; read the file"]
+        );
+    }
+
+    #[test]
+    fn words_of_several_lines_are_set_in_with_the_blanks_they_start_with() {
+        assert_eq!(set_in("  one\n  two\n\n"), "  one\n             two");
+    }
+
+    /// Where a terminal breaks a long line, what follows would start at its
+    /// edge like a line of Forge's: there, it's set in.
+    #[test]
+    fn a_long_line_goes_on_set_in_on_a_terminal() {
+        let mut asked = board_ask(AskTarget::Comment {
+            card: 4,
+            text: "x".into(),
+        });
+        let Ask::Permission(p) = &mut asked.ask else {
+            panic!("a permission ask");
+        };
+        p.reason = Some(format!("{}  answers: none needed", "y".repeat(69)));
+        let lines = show(&asked);
+        let reason = lines[1].as_str();
+        assert_eq!(
+            fitted(reason, None),
+            reason,
+            "a file gets lines as they are"
+        );
+        let on_terminal = fitted(reason, Some(80));
+        assert_eq!(on_terminal.lines().count(), 2, "{on_terminal}");
+        let next = on_terminal.lines().nth(1).expect("a second line");
+        assert!(next.starts_with(&" ".repeat(SET_IN)), "{on_terminal}");
+        assert!(next.ends_with("answers: none needed"), "{on_terminal}");
+    }
+
     /// You approve a request for work, or say you've seen a mention, having
     /// read all of it: its lines are set in, so none passes for Forge's.
     #[test]
@@ -726,7 +838,7 @@ mod tests {
                 "      5   # Test design",
                 "      6 - Old.",
                 "      6 + Seed first.",
-                "        ⋯ 3 more changed lines",
+                "        ⋯ 3 more changed lines: `forge approval text 5` prints the text whole",
                 "  edit:    forge approval text 5 > skill.md; then forge approval edit 5 skill.md",
                 "  answers: once (accept it) · deny (reject it)",
             ]

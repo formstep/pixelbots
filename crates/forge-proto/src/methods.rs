@@ -49,7 +49,8 @@ pub mod method {
     pub const APPROVAL_LIST: &str = "approval.list";
     pub const APPROVAL_GET: &str = "approval.get";
     pub const APPROVAL_RESOLVE: &str = "approval.resolve";
-    /// The text a skill change would write, to edit it.
+    /// The text a skill change would write, to edit it, or the one of a
+    /// file a bot asks to write, to read it whole.
     pub const PROPOSAL_GET: &str = "proposal.get";
     /// Change the text a skill change would write, before you answer it.
     pub const PROPOSAL_EDIT: &str = "proposal.edit";
@@ -676,13 +677,32 @@ pub enum DiffKind {
     Gap,
 }
 
-/// The text a skill change would write (`proposal.get`).
+/// What a write a bot asks to do would change in its file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskedWrite {
+    /// Whether there's no such file yet.
+    pub new: bool,
+    /// Whether the file would hold nothing.
+    pub empty: bool,
+    /// How many lines are new, and how many of the old go.
+    pub added: u32,
+    pub removed: u32,
+    /// Like [`SkillChangeAsk::diff`].
+    pub diff: Vec<DiffLine>,
+    /// Changed lines left out of `diff`, which is cut when long:
+    /// `proposal.get` has the whole text.
+    pub more: u32,
+}
+
+/// The text a skill change, or a file a bot asks to write, would have
+/// (`proposal.get`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalText {
     /// The proposal's approval.
     pub id: u64,
-    /// The file it would write, from the factory folder.
+    /// The file it would write, from the factory folder or the run's.
     pub file: String,
     pub content: String,
 }
@@ -839,13 +859,13 @@ pub enum AskTarget {
         #[serde(default)]
         given: Vec<String>,
     },
-    /// A file action on a path in the run's workspace, and what it would
-    /// write there: the start of a long text, saying how long it is.
+    /// A file action on a path in the run's workspace; of a write, what it
+    /// would change there, unless forged can't tell.
     File {
         op: FileOp,
         path: String,
         #[serde(default)]
-        content: Option<String>,
+        write: Option<AskedWrite>,
     },
     /// A card the bot would make, in Backlog of `project`'s board (the
     /// factory's own when `None`), as the bot; of a long description, the

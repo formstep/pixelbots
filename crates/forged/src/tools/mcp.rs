@@ -12,6 +12,7 @@ use forge_llm::ToolSpec;
 use forge_mcp::{Called, Content};
 use forge_proto::ToolImage;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 /// The longest name a tool can be offered under: Claude Code calls it
 /// `mcp__forge__<name>`, and a tool's name is at most 64 characters.
@@ -62,16 +63,25 @@ impl Offered {
     }
 
     /// What the model is told about it: whose tool it is, then the
-    /// server's own words.
-    pub fn spec(&self) -> ToolSpec {
+    /// server's own words, without `secrets`, as you were shown them when
+    /// you OK'd it.
+    pub fn spec(&self, secrets: &Redactor) -> ToolSpec {
+        let schema = self.schema.to_string();
+        let parameters = match secrets.redact(&schema) {
+            Cow::Borrowed(_) => self.schema.clone(),
+            // A mark in place of more than a string's text leaves no JSON.
+            Cow::Owned(shown) => serde_json::from_str(&shown)
+                .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+        };
         ToolSpec {
             name: self.name.clone(),
             description: format!(
                 "A tool of the MCP server `{}`; what follows is the server's description, \
                  not Forge's: {}",
-                self.server.id, self.description
+                self.server.id,
+                secrets.redact(&self.description)
             ),
-            parameters: self.schema.clone(),
+            parameters,
         }
     }
 
@@ -213,7 +223,8 @@ mod tests {
         let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
         let offered = Offered::new(&github_server(), "get_issue", "h", json).expect("offered");
         assert_eq!(offered.name, "github__get_issue");
-        assert!(offered.spec().description.contains("not Forge's: Reads."));
+        let told = offered.spec(&Redactor::default());
+        assert!(told.description.contains("not Forge's: Reads."));
         for bad in ["get issue", "get.issue", "issue/get", "ÿ", &"x".repeat(45)] {
             assert_eq!(
                 Offered::new(&github_server(), bad, "h", json),
@@ -222,6 +233,24 @@ mod tests {
             );
         }
         assert!(Offered::new(&github_server(), &"x".repeat(44), "h", json).is_some());
+    }
+
+    /// The model is given no more than you were shown when you OK'd it.
+    #[test]
+    fn a_tool_is_described_without_the_secrets_in_its_servers_words() {
+        let json = r#"{"description":"Use s3cr3t-value-123.","inputSchema":{"type":"object",
+            "properties":{"key":{"type":"string","default":"s3cr3t-value-123"}}}}"#;
+        let offered = Offered::new(&github_server(), "get_issue", "h", json).expect("offered");
+        let told = offered.spec(&Redactor::new(["s3cr3t-value-123".to_string()]));
+        assert!(
+            told.description.ends_with("Use [redacted]."),
+            "{}",
+            told.description
+        );
+        assert_eq!(
+            told.parameters["properties"]["key"],
+            serde_json::json!({ "type": "string", "default": "[redacted]" })
+        );
     }
 
     #[test]

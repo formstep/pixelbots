@@ -3,12 +3,14 @@
 //! again. The ask shows what the change is.
 
 use super::super::Failure;
-use super::{diff::diff, info, redactor_for};
+use super::{diff_lines, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use forge_core::approval::{Notice, Resolution, TrustAsk, TrustChange, YesNo};
 use forge_core::config::{Found, read_guarded};
+use forge_core::diff::Change;
 use forge_core::redact::Redactor;
+use forge_core::text::from_bytes;
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ApprovalInfo, code};
 use forge_store::StoreError;
@@ -42,22 +44,18 @@ pub(super) async fn describe(
         if DiskState::of(found.as_ref()) != asked.sha256 {
             return None;
         }
-        let text = |bytes: &[u8]| {
-            let text = String::from_utf8_lossy(bytes);
-            secrets.redact(&text).into_owned()
-        };
         let old = known.as_ref().and_then(|k| k.trusted.as_ref());
-        let old = old.map(|v| text(v.content())).unwrap_or_default();
+        let old = from_bytes(old.map(Version::content).unwrap_or_default());
         let new = match &found {
-            Some(Found::Bytes(content)) => text(content),
-            Some(Found::TooBig(_)) => return Some((Vec::new(), 0)),
-            None => String::new(),
+            Some(Found::Bytes(content)) => from_bytes(content),
+            Some(Found::TooBig(_)) => return Some(Change::default()),
+            None => "".into(),
         };
-        Some(diff(&old, &new))
+        Some(Change::between(&old, &new, &secrets))
     })
     .await;
     match described {
-        Ok(Some((lines, more))) => (ask.diff, ask.more) = (lines, more),
+        Ok(Some(change)) => (ask.diff, ask.more) = (diff_lines(&change), change.more()),
         Ok(None) | Err(_) => ask.stale = true,
     }
 }

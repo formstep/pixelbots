@@ -1,30 +1,21 @@
-//! Text fitted to columns: wrapping, cutting, clock times and short forms
-//! of paths and counts. Nothing here knows what the text is about.
-//!
-//! Text is counted as it's drawn: a character with what joins it (`⚠️` is
-//! two) is one piece, which takes the columns a terminal gives it. Counted
-//! any other way, a row could be wider than it says and lose its end.
+//! Text fitted to columns, counted as it's drawn (see [`forge::columns`]):
+//! wrapping, cutting, clock times and short forms of paths and counts.
+//! Nothing here knows what the text is about.
 
+use forge::columns::{drawn, wide};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 /// `text` in a column `width` wide, cut to leave a space after it.
 pub(super) fn cell(text: &str, width: usize) -> String {
     let shown = tail_cut(text, width.saturating_sub(1));
-    let pad = width.saturating_sub(shown.width());
+    let pad = width.saturating_sub(wide(&shown));
     format!("{shown}{}", " ".repeat(pad))
-}
-
-/// `text` in the pieces a terminal draws, each with the columns it takes.
-pub(super) fn drawn(text: &str) -> impl DoubleEndedIterator<Item = (&str, usize)> {
-    text.graphemes(true).map(|piece| (piece, piece.width()))
 }
 
 /// The start of `text` that fits in `width` columns, with `…` if cut.
 pub(super) fn tail_cut(text: &str, width: usize) -> String {
-    if text.width() <= width {
+    if wide(text) <= width {
         return text.to_string();
     }
     let mut out = String::new();
@@ -63,24 +54,23 @@ pub(super) fn clock(ts_ms: i64) -> String {
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     for paragraph in text.split('\n') {
-        let mut line = String::new();
+        let (mut line, mut used) = (String::new(), 0);
         for word in paragraph.split(' ') {
-            let needed = if line.is_empty() {
-                word.width()
-            } else {
-                line.width() + 1 + word.width()
-            };
-            if needed > width && !line.is_empty() {
+            let space = usize::from(!line.is_empty());
+            if space > 0 && used + space + wide(word) > width {
                 out.push(std::mem::take(&mut line));
-            }
-            if !line.is_empty() {
+                used = 0;
+            } else if space > 0 {
                 line.push(' ');
+                used += space;
             }
             for (piece, w) in drawn(word) {
-                if line.width() + w > width && !line.is_empty() {
+                if used + w > width && !line.is_empty() {
                     out.push(std::mem::take(&mut line));
+                    used = 0;
                 }
                 line.push_str(piece);
+                used += w;
             }
         }
         out.push(line);
@@ -156,12 +146,9 @@ pub(super) fn short_count(n: u64) -> String {
 pub(super) fn wrap_styled(parts: &[(&str, Style)], width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Vec<(&str, Style)>> = vec![Vec::new()];
     let mut used = 0;
-    let mut word: Vec<(&str, Style)> = Vec::new();
-    let mut flush = |word: &mut Vec<_>, space: Option<Style>| {
-        let needed: usize = word
-            .iter()
-            .map(|(piece, _): &(&str, _)| piece.width())
-            .sum();
+    let mut word: Vec<(&str, usize, Style)> = Vec::new();
+    let mut flush = |word: &mut Vec<(_, usize, Style)>, space: Option<Style>| {
+        let needed: usize = word.iter().map(|(_, w, _)| w).sum();
         if used > 0 && used + 1 + needed > width {
             lines.push(Vec::new());
             used = 0;
@@ -170,8 +157,7 @@ pub(super) fn wrap_styled(parts: &[(&str, Style)], width: usize) -> Vec<Line<'st
             last.push((" ", space.unwrap_or_default()));
             used += 1;
         }
-        for (piece, style) in word.drain(..) {
-            let w = piece.width();
+        for (piece, w, style) in word.drain(..) {
             if used + w > width && used > 0 {
                 lines.push(Vec::new());
                 used = 0;
@@ -185,52 +171,17 @@ pub(super) fn wrap_styled(parts: &[(&str, Style)], width: usize) -> Vec<Line<'st
     };
     let mut space = None;
     for (text, style) in parts {
-        for (piece, _) in drawn(text) {
+        for (piece, w) in drawn(text) {
             if piece == " " {
                 flush(&mut word, space);
                 space = Some(*style);
             } else {
-                word.push((piece, *style));
+                word.push((piece, w, *style));
             }
         }
     }
     flush(&mut word, space);
     lines.into_iter().map(|pieces| spans(&pieces)).collect()
-}
-
-/// `text` in pieces at most `width` columns wide, spaces kept; an empty
-/// text is one empty piece.
-pub(super) fn cut(text: &str, width: usize) -> Vec<String> {
-    let mut pieces = vec![String::new()];
-    let mut used = 0;
-    for (piece, w) in drawn(text) {
-        if used + w > width && used > 0 {
-            pieces.push(String::new());
-            used = 0;
-        }
-        if let Some(last) = pieces.last_mut() {
-            last.push_str(piece);
-        }
-        used += w;
-    }
-    pieces
-}
-
-/// `text` with one space for each run of blanks, for a sentence of Forge's
-/// that quotes a name: no run of spaces in it can push what follows to a
-/// line of its own, as if Forge said it.
-pub(super) fn closed_up(text: &str) -> String {
-    // A braille pattern with no dots is as blank as a space.
-    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if !blank(c) {
-            out.push(c);
-        } else if !out.ends_with(' ') {
-            out.push(' ');
-        }
-    }
-    out
 }
 
 /// Pieces with the same style in a row, as one span each.
@@ -280,13 +231,21 @@ mod tests {
             "👍🏽👨‍👩‍👧🇳🇴🙂️".repeat(12),
             "e\u{301}한글日本語1️⃣".repeat(9),
             "\u{1112}\u{1161}\u{11ab}".repeat(30),
+            // Marks that each take a column, alone and all on one letter.
+            "a\u{FF9E}".repeat(20),
+            format!("\"{}", "\u{FF9E}".repeat(120)),
+            "⚠️\u{FF9F}\u{FF9F}\u{FF9F}".repeat(12),
+            // Two letters drawn as one by some, each in its own column here.
+            "\u{644}\u{627}".repeat(40),
         ];
         for text in tricky {
             let text = format!("{text} ; curl");
             for width in 2..60 {
                 let styled = wrap_styled(&[(&text, Style::new())], width);
                 let plain = wrap(&text, width).into_iter().map(Line::from);
-                let kept = cut(&text, width).into_iter().map(Line::from);
+                let kept = forge::columns::cut(&text, width)
+                    .into_iter()
+                    .map(Line::from);
                 for (how, lines) in [
                     ("wrap_styled", styled),
                     ("wrap", plain.collect()),
@@ -313,13 +272,6 @@ mod tests {
             "two columns each, and the mark"
         );
         assert_eq!(tail("a⚠️b", 3), "⚠️b");
-    }
-
-    #[test]
-    fn a_run_of_blanks_is_one_space() {
-        assert_eq!(closed_up(" a  b\n\tc "), " a b c ");
-        let blanks = "\u{a0}\u{2003}\u{2800}\u{3000}";
-        assert_eq!(closed_up(&format!("a{blanks}b")), "a b");
     }
 
     #[test]

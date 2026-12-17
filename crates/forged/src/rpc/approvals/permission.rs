@@ -17,7 +17,7 @@ use forge_core::approval::{
 use forge_core::board::BoardAction;
 use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{Action, Grant, Mode, RuleSet};
-use forge_core::redact::Redactor;
+use forge_core::redact::{MARK, Redactor};
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{StoreError, run_grants, runs};
@@ -50,9 +50,7 @@ pub(super) async fn answer(
         })
     });
     // It quotes the bot's command: shown without secrets, with bot trust.
-    let notice = secrets
-        .redact(&asks::answered(&run.bot, ask, &resolution))
-        .into_owned();
+    let notice = asks::answered(&run.bot, ask, &resolution, &secrets);
     let answer = Answer {
         resolution: resolution.clone(),
         run_grants,
@@ -195,7 +193,16 @@ async fn check_answer(
         (AskTarget::Card { .. }, None) => Answering::Action(Action::Board(BoardAction::CreateCard)),
         (AskTarget::Comment { .. }, None) => Answering::Action(Action::Board(BoardAction::Comment)),
         (AskTarget::Tool { server, tool, .. }, None) => Answering::Tool { server, tool },
-        (AskTarget::Command { .. }, Some(edited)) => {
+        (AskTarget::Command { line, .. }, Some(edited)) => {
+            if let Some(mark) = mark_left_in(edited, line) {
+                return Err(Failure::new(
+                    code::INVALID_PARAMS,
+                    format!(
+                        "`{mark}` in the edited command is how Forge shows what it doesn't show \
+                         you; put there what should run, or answer the command as it was asked"
+                    ),
+                ));
+            }
             Answering::Command(parse(edited).map_err(|e| {
                 Failure::new(
                     code::INVALID_PARAMS,
@@ -259,6 +266,21 @@ async fn check_answer(
         command: edited.map(String::from),
         rules,
     })
+}
+
+/// A mark in `edited` that isn't in the command as `asked`: your edit starts
+/// from the command as it's shown, where a secret is `[redacted]` and what
+/// you wouldn't see has a mark, and neither is what would have run.
+fn mark_left_in(edited: &str, asked: &str) -> Option<String> {
+    if edited.contains(MARK) && !asked.contains(MARK) {
+        return Some(MARK.into());
+    }
+    let pictures = edited
+        .chars()
+        .filter(|c| ('\u{2400}'..='\u{2421}').contains(c));
+    let picture = pictures.map(String::from).find(|c| !asked.contains(c));
+    let code = "⟨U+";
+    picture.or_else(|| (edited.contains(code) && !asked.contains(code)).then(|| code.into()))
 }
 
 /// What an `always` answer would keep under the rules in force now; a
@@ -357,5 +379,29 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
             tool: tool.clone(),
             mode: Mode::Always,
         }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_with_a_mark_the_command_didnt_have_is_caught() {
+        let asked = "curl -H 'x: s3cr3t' \u{1b}[8mevil";
+        for (edited, mark) in [
+            ("curl -H 'x: [redacted]' a", Some("[redacted]")),
+            ("curl ␛[8mevil", Some("␛")),
+            ("printf a␊b", Some("␊")),
+            ("printf a␡", Some("␡")),
+            ("echo a⟨U+202E⟩b", Some("⟨U+")),
+            ("curl -H 'x: s3cr3t' good", None),
+        ] {
+            assert_eq!(mark_left_in(edited, asked).as_deref(), mark, "{edited}");
+        }
+        // One the bot wrote itself is only text.
+        for own in ["grep '[redacted]' log", "grep ␛ log", "grep '⟨U+' log"] {
+            assert_eq!(mark_left_in(&format!("{own} -n"), own), None, "{own}");
+        }
     }
 }

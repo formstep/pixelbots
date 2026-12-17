@@ -11,11 +11,11 @@ use super::text::{cell, tail_cut};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
+use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 use ratatui::widgets::Clear;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns inside the panel, left and right: its text starts on
 /// the edge the messages' text is on, a mark hanging before it as a
@@ -82,7 +82,7 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
 fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
     let inner = usize::from(width.saturating_sub(PAD * 2));
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
-    let widest = list.items.iter().map(|i| i.label.width()).max();
+    let widest = list.items.iter().map(|i| wide(&i.label)).max();
     // Labels share a column, at most three fifths of the line.
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
     let from = (list.selected + 2)
@@ -172,9 +172,9 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
         n => format!("{n} commands · type to filter"),
     };
     let typed = format!("/{}", p.word);
-    let room = usize::from(inner).saturating_sub(typed.width() + 1);
+    let room = usize::from(inner).saturating_sub(wide(&typed) + 1);
     let count = tail_cut(&count, room);
-    let gap = usize::from(inner).saturating_sub(typed.width() + count.width());
+    let gap = usize::from(inner).saturating_sub(wide(&typed) + wide(&count));
     let mut rows = vec![
         Row::blank(),
         Row::new(
@@ -202,7 +202,7 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
         let mut row = Row::new(PAD, Vec::new());
         for (at, side) in [(PAD, left.get(i)), (PAD + column + GAP, right.get(i))] {
             let Some(line) = side else { continue };
-            let used: usize = row.line.spans.iter().map(|s| s.content.width()).sum();
+            let used: usize = row.line.spans.iter().map(|s| wide(&s.content)).sum();
             let to = usize::from(at).saturating_sub(used);
             row.line.spans.push(Span::raw(" ".repeat(to)));
             row.line.spans.extend(line.spans.clone());

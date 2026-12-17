@@ -45,7 +45,7 @@ fn whole_as_asked() -> AskTarget {
     AskTarget::Card {
         project: Some("app".into()),
         title: "First [redacted]".into(),
-        description: format!("{}… (2510 characters in all)", "long ".repeat(400)),
+        description: format!("{}[redacted]", "long ".repeat(500)),
         labels: vec!["ci".into(), "x [redacted]".into()],
         priority: Some(CardPriority::Urgent),
     }
@@ -559,7 +559,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let notices = asked_in_chat(&client).await;
     assert!(
         notices.iter().any(|n| n.starts_with(
-            "developer asks to create the card \"First [redacted]\" on project `app`'s board (reason: found it)."
+            "developer asks to create the card \"First [redacted]\" on project `app`'s board (reason: \"found it\")."
         )),
         "{notices:?}"
     );

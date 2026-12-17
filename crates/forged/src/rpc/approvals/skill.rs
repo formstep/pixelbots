@@ -10,15 +10,18 @@
 
 use super::super::factory_edit::{self, Answering};
 use super::super::{Failure, admitting, grant_scope, host};
-use super::{diff::diff, find, info, redactor_for};
+use super::{diff_lines, find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside;
 use crate::rpc::wire;
 use crate::tools::skills::{check_text, sha256};
 use forge_core::Slug;
-use forge_core::approval::{ApprovalStatus, Ask, GrantScope, Resolution, SkillChangeAsk, YesNo};
+use forge_core::approval::{
+    ApprovalStatus, Ask, AskTarget, GrantScope, PermissionAsk, Resolution, SkillChangeAsk, YesNo,
+};
 use forge_core::config::MAX_SKILL;
+use forge_core::diff::Change;
 use forge_core::redact::Redactor;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, ProposalEditParams, ProposalText, code};
 use forge_store::approvals::Approval;
@@ -78,22 +81,37 @@ pub(super) async fn answer(
     Ok(info(&answered, None, &secrets))
 }
 
-/// `proposal.get`: the text a skill change would write, to edit it.
+/// `proposal.get`: the text a skill change would write, to edit it, or the
+/// one of a file a bot asks to write, to read it whole.
 pub async fn text(
     daemon: &Daemon,
     p: forge_proto::ApprovalParams,
 ) -> Result<ProposalText, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
-    let Ask::SkillChange(ask) = &approval.ask else {
-        return Err(not_a_skill_change(p.id));
+    let (file, content) = match &approval.ask {
+        Ask::SkillChange(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Permission(PermissionAsk {
+            target:
+                AskTarget::File {
+                    path,
+                    write: Some(write),
+                    ..
+                },
+            ..
+        }) => (path.clone(), write.text.clone()),
+        _ => {
+            return Err(Failure::new(
+                code::CONFLICT,
+                format!("approval {} asks to write no text", p.id),
+            ));
+        }
     };
-    let proposal = stored(&host, approval.id).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     Ok(ProposalText {
         id: p.id,
-        file: ask.file(),
-        content: secrets.redact(&proposal.content).into_owned(),
+        file: secrets.redact(&file).into_owned(),
+        content: secrets.redact(&content).into_owned(),
     })
 }
 
@@ -148,15 +166,12 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, secre
     let described = tokio::task::spawn_blocking(move || {
         let now = inside::read(&root, &rel, MAX_SKILL).ok();
         let stale = now.as_deref().map(sha256).as_deref() != Some(proposal.base_sha256.as_str());
-        let old = secrets
-            .redact(now.as_deref().unwrap_or_default())
-            .into_owned();
-        let new = secrets.redact(&proposal.content).into_owned();
-        (stale, diff(&old, &new))
+        let old = now.as_deref().unwrap_or_default();
+        (stale, Change::between(old, &proposal.content, &secrets))
     })
     .await;
-    if let Ok((stale, (lines, more))) = described {
-        (ask.stale, ask.diff, ask.more) = (stale, lines, more);
+    if let Ok((stale, change)) = described {
+        (ask.stale, ask.diff, ask.more) = (stale, diff_lines(&change), change.more());
     }
 }
 

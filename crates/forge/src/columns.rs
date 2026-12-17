@@ -1,0 +1,158 @@
+//! Text in columns, counted as it's drawn.
+//!
+//! A character with what joins it (`⚠️` is two) is one piece, which takes
+//! the columns a terminal gives it. Counted any other way, a row could be
+//! wider than it says, and what's past its end isn't shown.
+
+use ratatui::buffer::CellWidth;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// The most columns of a piece: wide letters and emoji take two.
+const WIDEST: usize = 2;
+
+/// `text` in the pieces that are drawn, each with the columns it takes: at
+/// most [`WIDEST`].
+pub fn drawn(text: &str) -> impl DoubleEndedIterator<Item = (&str, usize)> {
+    text.graphemes(true).flat_map(|piece| {
+        let whole = width(piece);
+        let (one, parts) = if whole <= WIDEST {
+            (Some((piece, whole)), Vec::new())
+        } else {
+            (None, parted(piece))
+        };
+        let parts = parts.into_iter().map(|part| (part, width(part)));
+        one.into_iter().chain(parts)
+    })
+}
+
+/// The columns `text` takes.
+pub fn wide(text: &str) -> usize {
+    drawn(text).map(|(_, width)| width).sum()
+}
+
+/// The columns one piece takes. A control character isn't drawn.
+fn width(piece: &str) -> usize {
+    if piece.contains(char::is_control) {
+        0
+    } else {
+        usize::from(piece.cell_width())
+    }
+}
+
+/// A piece too wide to be one, parted where it would grow past [`WIDEST`]:
+/// any number of some marks (`ﾞ`) join the letter before them, and each
+/// takes columns of its own.
+fn parted(piece: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (at, c) in piece.char_indices() {
+        if at > start && width(&piece[start..at + c.len_utf8()]) > WIDEST {
+            parts.push(&piece[start..at]);
+            start = at;
+        }
+    }
+    parts.push(&piece[start..]);
+    parts
+}
+
+/// `text` in stretches at most `most` columns wide, spaces kept; an empty
+/// text is one empty stretch.
+pub fn cut(text: &str, most: usize) -> Vec<&str> {
+    let mut stretches = Vec::new();
+    let (mut start, mut at, mut used) = (0, 0, 0);
+    for (piece, width) in drawn(text) {
+        if used + width > most && used > 0 {
+            stretches.push(&text[start..at]);
+            (start, used) = (at, 0);
+        }
+        at += piece.len();
+        used += width;
+    }
+    stretches.push(&text[start..]);
+    stretches
+}
+
+/// Lines for a terminal `most` columns wide, each going on `indent`
+/// columns in.
+///
+/// A terminal would go on at its edge. Set in, what a bot wrote never
+/// starts a line, so none of it passes for a line of Forge's. A tab is four
+/// spaces: how far it goes depends on the terminal.
+pub fn hung(lines: &str, most: usize, indent: usize) -> String {
+    // A terminal too narrow for the indent gets one character a line.
+    let rest = most.saturating_sub(indent).max(WIDEST);
+    let mut out = String::with_capacity(lines.len());
+    for (i, line) in lines.replace('\t', "    ").split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let first = cut(line, most).first().copied().unwrap_or_default();
+        out.push_str(first);
+        if first.len() == line.len() {
+            continue;
+        }
+        for more in cut(&line[first.len()..], rest) {
+            out.push('\n');
+            out.extend(std::iter::repeat_n(' ', indent));
+            out.push_str(more);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_takes_the_columns_its_pieces_are_drawn_in() {
+        for (text, takes) in [
+            ("", 0),
+            ("abc", 3),
+            ("⚠️", 2),
+            ("日本", 4),
+            ("e\u{301}", 1),
+            // Two letters, which a font may draw as one.
+            ("\u{644}\u{627}", 2),
+            ("a\u{1b}b\u{7}", 2),
+        ] {
+            assert_eq!(wide(text), takes, "{text:?}");
+        }
+        // However many marks join a letter, each takes the columns it's
+        // drawn in, and they're told apart.
+        for text in [
+            format!("\"{}", "\u{FF9E}".repeat(120)),
+            format!("⚠️{}", "\u{FF9F}".repeat(5)),
+        ] {
+            assert_eq!(wide(&text), usize::from(text.cell_width()), "{text}");
+            assert!(drawn(&text).all(|(_, w)| w <= WIDEST));
+            let back: String = drawn(&text).map(|(piece, _)| piece).collect();
+            assert_eq!(back, text);
+        }
+    }
+
+    #[test]
+    fn a_text_is_cut_into_stretches_with_nothing_lost() {
+        assert_eq!(cut("", 4), [""]);
+        assert_eq!(cut("ab  cdefg", 4), ["ab  ", "cdef", "g"]);
+        assert_eq!(cut("日本語", 3), ["日", "本", "語"]);
+    }
+
+    #[test]
+    fn a_long_line_goes_on_set_in_and_never_at_the_edge() {
+        assert_eq!(hung("short\n\nlines", 10, 4), "short\n\nlines");
+        assert_eq!(hung("ab cdefghijkl\nm", 6, 2), "ab cde\n  fghi\n  jkl\nm");
+        let blanks = format!("  says:    ok{}   9  pending", " ".repeat(60));
+        let shown = hung(&blanks, 40, 11);
+        for line in shown.lines().skip(1) {
+            assert!(line.starts_with(&" ".repeat(11)), "{line:?}");
+            assert!(wide(line) <= 40, "{line:?}");
+        }
+        assert_eq!(hung("abcdef", 1, 11).lines().count(), 4, "still all there");
+        assert_eq!(
+            hung("a\t\tbc", 8, 2),
+            "a       \n   bc",
+            "a tab takes columns"
+        );
+    }
+}

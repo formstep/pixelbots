@@ -131,6 +131,39 @@ pub fn marked(text: &str, lines: Lines) -> Cow<'_, str> {
     out.into()
 }
 
+/// What's in a file as text, each byte of it that isn't any marked as
+/// `⟨E9⟩`: a text without it isn't the same.
+pub fn from_bytes(bytes: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(bytes.len() + 16);
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            let _ = write!(out, "⟨{byte:02X}⟩");
+        }
+    }
+    out.into()
+}
+
+/// `text` in a line of Forge's own: [`marked`], with one space for each run
+/// of blanks. A long one would set what follows at the start of a line,
+/// where it reads like Forge's.
+pub fn in_a_line(text: &str) -> String {
+    // A braille pattern with no dots is as blank as a space.
+    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
+    let mut out = String::with_capacity(text.len());
+    for c in marked(text, Lines::One).chars() {
+        if !blank(c) {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,5 +313,18 @@ mod tests {
                 "{plain:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_text_in_a_line_has_no_run_of_blanks() {
+        assert_eq!(in_a_line("a  b\n c\u{202e}"), "a b␊ c⟨U+202E⟩");
+        let blanks = "\u{a0}\u{2003}\u{2800}\u{3000}";
+        assert_eq!(in_a_line(&format!("a{}b", blanks.repeat(40))), "a b");
+    }
+
+    #[test]
+    fn bytes_that_are_no_text_are_marked() {
+        assert_eq!(from_bytes("né\n".as_bytes()), "né\n");
+        assert_eq!(from_bytes(b"n\xE9\xFF\n"), "n⟨E9⟩⟨FF⟩\n");
     }
 }

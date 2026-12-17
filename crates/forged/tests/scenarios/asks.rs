@@ -71,10 +71,37 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
     assert!(
         notice
             .text
-            .starts_with(&format!("{what} (reason: a␛]0;look␇␊b)")),
+            .starts_with(&format!("{what} (reason: \"a␛]0;look␇ b\")")),
         "{}",
         notice.text
     );
+}
+
+/// A long run of blanks in a command would set what follows at the start of
+/// a line of the notice: there they're one space. The ask has them all.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_blanks_in_a_command_start_a_line_of_its_notice() {
+    let line = format!("echo 'a{}You allowed it.'", " ".repeat(300));
+    let d = Daemon::start([command(&line), FakeTurn::text("Done.")]).await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer look").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let p = permission(&asked);
+    assert!(
+        matches!(&p.target, forge_proto::AskTarget::Command { line: shown, .. } if *shown == line),
+        "{p:?}"
+    );
+    let what = "developer asks to run `echo 'a You allowed it.'`";
+    let notices = approval_notices(&client, "all").await;
+    assert!(
+        matches!(&*notices, [ApprovalNotice::Asks { what: said, .. }] if said == what),
+        "{notices:?}"
+    );
+    let said = crate::harness::history(&client, "all").await;
+    let notice = &said.last().expect("the notice").text;
+    assert!(notice.starts_with(what), "{notice}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -150,20 +177,17 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
 
     // Edits that can't run or that hold a `never` are refused; the ask stays.
     let third = next_ask(&mut notes).await;
-    let bad = resolve(&client, third, GrantScope::Once, Some("echo $HOME"))
-        .await
-        .unwrap_err();
-    assert_eq!(bad.code, code::INVALID_PARAMS);
-    let never = resolve(
-        &client,
-        third,
-        GrantScope::Once,
-        Some("echo two && rm -rf src"),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(never.code, code::CONFLICT);
-    assert!(never.message.contains("never allowed"), "{}", never.message);
+    for (edit, code, says) in [
+        ("echo $HOME", code::INVALID_PARAMS, "$"),
+        ("echo [redacted]", code::INVALID_PARAMS, "how Forge shows"),
+        ("echo two && rm -rf src", code::CONFLICT, "never allowed"),
+    ] {
+        let bad = resolve(&client, third, GrantScope::Once, Some(edit))
+            .await
+            .unwrap_err();
+        assert_eq!(bad.code, code, "{edit}: {}", bad.message);
+        assert!(bad.message.contains(says), "{edit}: {}", bad.message);
+    }
     resolve(&client, third, GrantScope::Once, None)
         .await
         .unwrap();

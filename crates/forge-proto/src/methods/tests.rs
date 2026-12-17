@@ -136,7 +136,9 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
     assert!(ask.keepable());
     let file = json!({
         "tool": "delete_file",
-        "target": { "kind": "file", "op": "write", "path": "a.txt", "content": "a\n" },
+        "target": { "kind": "file", "op": "write", "path": "a.txt", "write": {
+            "new": true, "empty": false, "added": 1, "removed": 0, "more": 0,
+            "diff": [{ "kind": "added", "line": 1, "text": "a" }] } },
         "reason": "tidy",
         "keep": { "only_once": "a factory policy asks each time" }
     });

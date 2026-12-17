@@ -13,12 +13,12 @@ use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use crate::tui::app::App;
 use crate::tui::secrets::{Item, SecretCall};
+use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
@@ -124,8 +124,8 @@ fn server_line(t: &Theme, s: &McpServerInfo, picked: bool, width: usize) -> Row 
 /// A line of the list: `name`, and `state` at the right edge, in the
 /// accent while something is missing.
 fn marked(t: &Theme, name: &str, state: String, done: bool, picked: bool, width: usize) -> Row {
-    let name = tail_cut(&clean(name), width.saturating_sub(4 + state.width()));
-    let gap = width.saturating_sub(2 + name.width() + state.width());
+    let name = tail_cut(&clean(name), width.saturating_sub(4 + wide(&state)));
+    let gap = width.saturating_sub(2 + wide(&name) + wide(&state));
     let (mark, style) = if picked {
         ("› ", t.strong)
     } else {

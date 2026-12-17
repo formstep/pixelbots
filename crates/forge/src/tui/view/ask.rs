@@ -7,13 +7,14 @@
 
 use super::Theme;
 use super::rows::Row;
-use super::text::{closed_up, cut, tail_cut, tilde_home, wrap_styled};
+use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
-use forge::asks::{Act, Answer, answers, trust_words};
-use forge::text::{clean, one_line, place};
+use forge::asks::{Act, Answer, answers, trust_words, whole_text, write_words};
+use forge::columns::cut;
+use forge::text::{clean, closed_up, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, GrantScope, Keep, PermissionAsk,
-    ProposalAsk, SkillChangeAsk, TrustAsk,
+    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep,
+    PermissionAsk, ProposalAsk, SkillChangeAsk, TrustAsk,
 };
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -39,6 +40,8 @@ struct Card<'t> {
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
+    /// The first row of what goes before any of that does, at its end.
+    extra: Option<usize>,
 }
 
 impl<'t> Card<'t> {
@@ -49,6 +52,7 @@ impl<'t> Card<'t> {
             room,
             rows: Vec::new(),
             stays: 0,
+            extra: None,
         }
     }
 
@@ -163,7 +167,7 @@ impl<'t> Card<'t> {
             };
             self.inset_row(vec![
                 Span::styled(lead, t.muted),
-                Span::styled(piece, style),
+                Span::styled(piece.to_string(), style),
             ]);
         }
     }
@@ -197,19 +201,24 @@ impl<'t> Card<'t> {
     /// keeps its title and its answers: a line between them says how many
     /// rows it leaves out, and what shows them.
     fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
-        let all = self.rows.len();
-        if all <= most {
-            return self.rows;
-        }
+        let blank = self.part();
         let left_out = |rows: usize| {
-            let mut part = self.part();
+            let mut part = blank.part();
             let says = format!(
                 "⋯ {rows} more lines of this request: `forge approval show {id}` shows them"
             );
             part.text(&[(&says, self.t.accent)]);
             part.rows
         };
+        let all = self.rows.len();
         let room = most.saturating_sub(left_out(all).len());
+        if all > most && all - self.stays > room.saturating_sub(1) {
+            self.rows.truncate(self.extra.unwrap_or(all));
+        }
+        let all = self.rows.len();
+        if all <= most {
+            return self.rows;
+        }
         let end = (all - self.stays).min(room.saturating_sub(1));
         let start = room - end;
         let says = left_out(all - start - end);
@@ -360,8 +369,7 @@ fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk) {
     }
     card.inset("why: ", &s.reason);
     card.gap();
-    let whole = format!("`forge approval text {}` prints the text whole", a.id);
-    card.diff(&s.diff, s.more, &whole);
+    card.diff(&s.diff, s.more, &whole_text(a.id));
     card.stay();
     card.gap();
     if s.stale {
@@ -393,9 +401,12 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
                 format!("in {} · given {}", tilde_home(cwd), given.join(", "))
             },
         ),
-        AskTarget::File { op, .. } => (
+        AskTarget::File { op, write, .. } => (
             format!("{bot} wants to {op} a file it isn't allowed to yet"),
-            "in the project".to_string(),
+            match write {
+                Some(write) => format!("in the project · {}", write_words(write)),
+                None => "in the project".to_string(),
+            },
         ),
         AskTarget::Card { project, .. } => (
             format!("{bot} wants to create a card it isn't allowed to yet"),
@@ -427,14 +438,16 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         AskTarget::Command { line, .. } => {
             card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
         }
-        AskTarget::File { op, path, content } => {
+        AskTarget::File { op, path, write } => {
             card.inset(&format!("{op} "), path);
-            for (text, line) in content.iter().flat_map(|c| c.lines()).zip(1..) {
-                card.diff_line(&DiffLine {
-                    kind: DiffKind::Added,
-                    line,
-                    text: text.into(),
-                });
+            match write {
+                Some(write) => card.diff(&write.diff, write.more, &whole_text(a.id)),
+                None if *op == FileOp::Write => {
+                    let unsaid = "Forge can't show what it changes: read the file before you \
+                                  answer.";
+                    card.text(&[(unsaid, t.bad)]);
+                }
+                None => {}
             }
         }
         AskTarget::Card {
@@ -507,6 +520,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
             // was asked.
             Act::Edit if app.screen == Screen::Waiting => {}
             Act::Edit => {
+                card.extra = Some(card.rows.len());
                 card.gap();
                 card.text(&[
                     ("you can edit the command first · ", t.muted),

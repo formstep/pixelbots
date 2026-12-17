@@ -10,13 +10,13 @@ use super::text::{tail, tail_cut};
 use crate::tui::app::{App, Connection};
 use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state};
+use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the screen's text.
 const MARGIN: u16 = 2;
@@ -275,7 +275,7 @@ fn card_lines(app: &App, card: &CardInfo, t: &Theme, text: usize, chosen: bool) 
         room = room.saturating_sub(2);
     }
     let number = format!("#{} ", card.number);
-    room = room.saturating_sub(number.width());
+    room = room.saturating_sub(wide(&number));
     first.push(Span::styled(number, t.muted));
     first.push(Span::styled(tail_cut(&clean(&card.title), room), t.strong));
     [
@@ -304,7 +304,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
         return spans;
     };
     let words = state.words();
-    let both = name.width() + 3 + words.width();
+    let both = wide(&name) + 3 + wide(&words);
     if both <= room {
         spans.push(Span::styled(format!("{name} · "), t.muted));
     }
@@ -462,7 +462,7 @@ fn prompt_height(prompt: &Prompt) -> u16 {
 fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, area: Rect) {
     let width = usize::from(area.width);
     let line = |label: String, text: &str| {
-        let room = width.saturating_sub(label.width() + 3);
+        let room = width.saturating_sub(wide(&label) + 3);
         (label, tail(text, room))
     };
     let (label, typed, y) = match prompt {
@@ -519,7 +519,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
             }
             paint(frame, area, &rows);
             let typed = tail(&form.values[form.at], room);
-            let x = area.x + u16::try_from(2 + LABEL + typed.width()).unwrap_or(u16::MAX);
+            let x = area.x + u16::try_from(2 + LABEL + wide(&typed)).unwrap_or(u16::MAX);
             let y = area.y + 1 + u16::try_from(form.at).unwrap_or(0);
             frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
             return;
@@ -546,7 +546,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
             ..area
         },
     );
-    let x = area.x + u16::try_from(label.width() + 3 + typed.width()).unwrap_or(u16::MAX);
+    let x = area.x + u16::try_from(wide(&label) + 3 + wide(&typed)).unwrap_or(u16::MAX);
     frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
 }
 
@@ -588,7 +588,7 @@ fn confirm_line(t: &Theme, number: u64, confirm: &Confirm, width: usize) -> Line
     }
     let said: String = spans.iter().map(|s| s.content.as_ref()).collect();
     let keys = " · ⏎ comment · esc edit";
-    if said.width() + keys.width() <= width {
+    if wide(&said) + wide(keys) <= width {
         spans.push(Span::styled(keys, t.muted));
     }
     Line::from(spans)

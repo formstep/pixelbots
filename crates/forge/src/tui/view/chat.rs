@@ -13,13 +13,13 @@ use crate::replies::Stream;
 use crate::tui::app::{App, Author, ComposerMode, Entry, Focus};
 use crate::tui::cards;
 use crate::tui::panes::sidebar_width;
+use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge_proto::StepStatus;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;
@@ -64,7 +64,7 @@ pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> O
     let line = &shown.get(usize::from(row - messages.y))?.line;
     let mut left = usize::from(column - messages.x);
     for span in &line.spans {
-        let width = span.content.width();
+        let width = wide(&span.content);
         if left < width {
             let number = span.content.strip_prefix('#')?.parse().ok()?;
             return (span.style == link(&t)).then_some(number);
@@ -265,7 +265,7 @@ fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
         (format!("# {}", app.current), about.join(" · "))
     };
     let name = tail_cut(&name, width);
-    let room = width.saturating_sub(name.width() + 3);
+    let room = width.saturating_sub(wide(&name) + 3);
     let about = tail_cut(&about.replace('\n', " "), room);
     Line::from(vec![
         Span::styled(name, t.strong),
@@ -292,7 +292,7 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         lines.truncate(PURPOSE_LINES);
         if let Some(last) = lines.last_mut() {
             // A character too many, so the cut shows.
-            *last = tail_cut(&format!("{last}  "), last.width());
+            *last = tail_cut(&format!("{last}  "), wide(last));
         }
     }
     lines
@@ -342,7 +342,7 @@ fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     frame.render_widget(Line::from(vec![prompt, shown]), area);
     let writing = typing && (app.card().is_none() || app.composer_mode() != ComposerMode::Empty);
     if writing {
-        let x = area.x + 2 + u16::try_from(typed.width()).unwrap_or(u16::MAX);
+        let x = area.x + 2 + u16::try_from(wide(&typed)).unwrap_or(u16::MAX);
         frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
     }
 }

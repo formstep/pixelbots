@@ -12,11 +12,11 @@ use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut};
 use crate::tui::app::App;
 use crate::tui::waiting::{Group, Item};
+use forge::columns::wide;
 use forge::text::{clean, place};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
@@ -127,8 +127,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     let room = width.saturating_sub(2 + KIND);
     // What it is goes before who and where, which the card says again.
     let source = tail_cut(&source, room / 3);
-    let what = tail_cut(&what, room.saturating_sub(source.width() + 2));
-    let gap = room.saturating_sub(what.width() + source.width());
+    let what = tail_cut(&what, room.saturating_sub(wide(&source) + 2));
+    let gap = room.saturating_sub(wide(&what) + wide(&source));
     let (mark, kind, text) = if picked {
         ("› ", t.accent, t.strong)
     } else {

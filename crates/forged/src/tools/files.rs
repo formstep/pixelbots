@@ -7,9 +7,12 @@
 
 use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
 use crate::workspace::{PathError, Workspace};
+use forge_core::approval::AskedWrite;
+use forge_core::diff::Change;
 use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
+use forge_core::text::from_bytes;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -390,6 +393,37 @@ pub fn check_write(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<()
     }
 }
 
+/// The file a write or a delete of `path` would act on, as it's shown:
+/// the one a link leads to. `None` if it can't be told.
+pub fn acts_on(ws: &Workspace, path: &str) -> Option<String> {
+    let real = match ws.open_read(path) {
+        Ok((_, real)) => real,
+        Err(_) => ws.resolve_new(path).ok()?,
+    };
+    Some(ws.relative(&real))
+}
+
+/// What a write of `new` to `path` would change there now, without
+/// `secrets`. `None` if what's there can't be read.
+pub fn asked_write(
+    ws: &Workspace,
+    path: &str,
+    new: &str,
+    secrets: &Redactor,
+) -> Option<AskedWrite> {
+    let old = match ws.open_read(path) {
+        Ok((file, real)) => Some(read_all(&file, &ws.relative(&real)).ok()?),
+        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
+    let was = from_bytes(old.as_deref().unwrap_or_default());
+    Some(AskedWrite {
+        new: old.is_none(),
+        change: Change::between(&was, new, secrets),
+        text: secrets.redact(new).into_owned(),
+    })
+}
+
 /// Whether a delete could go ahead, changing nothing.
 pub fn check_delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
     let (file, real) = ws.open_deletable(path).map_err(|e| format!("{e}."))?;
@@ -620,6 +654,38 @@ mod tests {
         // Read again, and the change goes through.
         f.read("src/lib.rs");
         assert!(f.write("src/lib.rs", "fn mine() {}\n").ok);
+    }
+
+    /// What you're asked to OK is about the file a link leads to, as it
+    /// is, or says it can't tell.
+    #[test]
+    fn an_ask_to_write_tells_what_goes_and_what_comes() {
+        let f = fixture();
+        std::os::unix::fs::symlink("src", f.root.join("code")).unwrap();
+        std::os::unix::fs::symlink("../outside", f.root.join("escape")).unwrap();
+        let secrets = Redactor::new(["s3cr3t-value-123".to_string()]);
+        let asked = |path: &str, new: &str| asked_write(&f.ws, path, new, &secrets);
+
+        let change = asked("code/lib.rs", "let k = \"s3cr3t-value-123\";\n").unwrap();
+        assert!(!change.new);
+        assert_eq!((change.change.added, change.change.removed), (1, 1));
+        assert_eq!(change.text, "let k = \"[redacted]\";\n");
+        assert_eq!(acts_on(&f.ws, "code/lib.rs").unwrap(), "src/lib.rs");
+
+        let new = asked("code/new.rs", "a\nb\n").unwrap();
+        assert!(new.new);
+        assert_eq!((new.change.added, new.change.removed), (2, 0));
+        assert_eq!(acts_on(&f.ws, "code/new.rs").unwrap(), "src/new.rs");
+
+        // Bytes that are no text don't pass for the mark a bot writes back.
+        std::fs::write(f.root.join("latin.txt"), b"caf\xE9\n").unwrap();
+        let latin = asked("latin.txt", "caf\u{fffd}\n").unwrap();
+        assert_eq!((latin.change.added, latin.change.removed), (1, 1));
+
+        for cant in ["src", "escape/secret.txt"] {
+            assert_eq!(asked(cant, "x"), None, "{cant}");
+        }
+        assert_eq!(acts_on(&f.ws, "escape/secret.txt"), None);
     }
 
     #[test]

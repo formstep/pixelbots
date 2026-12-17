@@ -11,7 +11,6 @@
 //! it.
 
 mod budget;
-mod diff;
 mod mcp_tools;
 mod mention;
 mod permission;
@@ -26,6 +25,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
+use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
 use forge_core::text::{Lines, marked};
@@ -85,7 +85,7 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
 /// what would change in a file as it is now.
 async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secrets: &Redactor) {
     match ask {
-        Ask::RunStart(_) => request::describe(host, shown, ask, secrets).await,
+        Ask::RunStart(_) => request::describe(host, shown),
         Ask::SkillChange(_) => skill::describe(host, shown, secrets).await,
         Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
         Ask::Permission(_)
@@ -196,6 +196,22 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 /// see, so your OK covers nothing you weren't shown.
 fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
     marked(&secrets.redact(text), lines).into_owned()
+}
+
+/// The lines of a change as clients see them: redacted and marked when the
+/// change was made out, since a secret may have several lines.
+fn diff_lines(change: &Change) -> Vec<forge_proto::DiffLine> {
+    let line = |l: &forge_core::diff::DiffLine| forge_proto::DiffLine {
+        kind: match l.kind {
+            DiffKind::Kept => forge_proto::DiffKind::Kept,
+            DiffKind::Added => forge_proto::DiffKind::Added,
+            DiffKind::Removed => forge_proto::DiffKind::Removed,
+            DiffKind::Gap => forge_proto::DiffKind::Gap,
+        },
+        line: l.line,
+        text: l.text.clone(),
+    };
+    change.lines.iter().map(line).collect()
 }
 
 /// An approval as clients see it.
@@ -313,10 +329,17 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             cwd: one(cwd),
             given: many(given),
         },
-        AskTarget::File { op, path, content } => forge_proto::AskTarget::File {
+        AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
             path: one(path),
-            content: content.as_deref().map(prose),
+            write: write.as_ref().map(|w| forge_proto::AskedWrite {
+                new: w.new,
+                empty: w.text.is_empty(),
+                added: w.change.added,
+                removed: w.change.removed,
+                diff: diff_lines(&w.change),
+                more: w.change.more(),
+            }),
         },
         AskTarget::Card {
             project,
@@ -392,7 +415,8 @@ mod tests {
             AskTarget::File {
                 op: forge_core::run::FileOp::Write,
                 path: text(),
-                content: Some(text()),
+                // [`Change::between`] marks what it would change.
+                write: None,
             },
             AskTarget::Card {
                 project: Some(text()),

@@ -9,12 +9,12 @@ use super::rows::{Row, paint};
 use super::text::{day, day_label, tail_cut, wrap};
 use crate::tui::app::App;
 use crate::tui::files::{Collection, FilesTab, kind_name};
+use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of each pane.
 const MARGIN: u16 = 2;
@@ -196,10 +196,7 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
         0,
         vec![
             Span::styled(name, t.strong),
-            Span::styled(
-                tail_cut(&about, width.saturating_sub(name.width())),
-                t.muted,
-            ),
+            Span::styled(tail_cut(&about, width.saturating_sub(wide(name))), t.muted),
         ],
     )
 }
@@ -208,9 +205,9 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
 /// it, in which run and when at the right edge.
 fn line(t: &Theme, a: &ArtifactInfo, name: &str, indent: usize, picked: bool, width: usize) -> Row {
     let made = tail_cut(&made(a, false), width / 2);
-    let room = width.saturating_sub(4 + indent + made.width() + 2);
+    let room = width.saturating_sub(4 + indent + wide(&made) + 2);
     let name = tail_cut(&clean(name), room);
-    let gap = width.saturating_sub(4 + indent + name.width() + made.width());
+    let gap = width.saturating_sub(4 + indent + wide(&name) + wide(&made));
     let (mark, style) = if picked {
         ("  › ", t.strong)
     } else {

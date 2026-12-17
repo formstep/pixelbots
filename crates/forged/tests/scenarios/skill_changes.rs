@@ -533,7 +533,7 @@ async fn a_change_from_a_tainted_run_is_marked_and_only_skill_changes_are_edited
     refused(
         &text_of(&client, asked).await.unwrap_err(),
         code::CONFLICT,
-        "isn't a skill change",
+        "asks to write no text",
     );
 }
 

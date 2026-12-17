@@ -11,9 +11,12 @@ use crate::platform::secrets::Store;
 use crate::runner;
 use crate::tools::command::browser::BrowserCall;
 use crate::tools::command::{Check, Prepared};
+use crate::tools::files;
 use crate::tools::{self, BoardCall, Call, CommandArgs, FileCall, FileMemory, Outcome, OwnCall};
 use crate::workspace::Workspace;
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, Notice, PermissionAsk};
+use forge_core::approval::{
+    ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
+};
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
@@ -330,7 +333,8 @@ impl Agent {
             rules,
         } = asked;
         let secrets = self.secrets().await;
-        let (target, keep) = self.asked(decided, asking, rules, &secrets)?;
+        let write = self.asked_write(decided, &secrets).await;
+        let (target, keep) = self.asked(decided, write, asking, rules, &secrets)?;
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
@@ -339,7 +343,8 @@ impl Agent {
         let mut ask = PermissionAsk {
             tool: call.name(),
             target,
-            reason: reason.map(|r| start(r.trim(), MAX_REASON)),
+            // Redacted before it's cut: a secret at the cut would show.
+            reason: reason.map(|r| start(&secrets.redact(r.trim()), MAX_REASON)),
             keep,
         };
         let (run_id, bot, channel, key) = (
@@ -379,13 +384,11 @@ impl Agent {
                     None,
                 )?;
                 // It quotes the bot's command and reason: bot trust.
-                let what = asks::asking(&bot, &ask);
-                let text = secrets
-                    .redact(&asks::asked(&what, approval.id, &ask))
-                    .into_owned();
+                let what = asks::asking(&bot, &ask, &secrets);
+                let text = asks::asked(&what, approval.id, &ask, &secrets);
                 let about = Notice::Asks {
                     id: approval.id,
-                    what: secrets.redact(&what).into_owned(),
+                    what,
                 };
                 let run = Some(run_id.as_str());
                 post_approval_notice(tx, &notice_id, &channel, &text, run, "bot", &about)?;
@@ -400,10 +403,24 @@ impl Agent {
         Ok(())
     }
 
+    /// What a write to ask about would change in its file as it is now.
+    async fn asked_write(&self, decided: &Decided, secrets: &Redactor) -> Option<AskedWrite> {
+        let (Ready::File(FileCall::Write(w)), Some(ws)) = (&decided.ready, &self.workspace) else {
+            return None;
+        };
+        let (w, ws, secrets) = (w.clone(), ws.clone(), secrets.clone());
+        // File work and a diff: off the async threads.
+        tokio::task::spawn_blocking(move || files::asked_write(&ws, &w.path, &w.content, &secrets))
+            .await
+            .ok()
+            .flatten()
+    }
+
     /// What an ask is about, and what an `always` answer would keep.
     fn asked(
         &self,
         decided: &Decided,
+        write: Option<AskedWrite>,
         asking: &[String],
         rules: &RuleSet,
         secrets: &Redactor,
@@ -413,12 +430,7 @@ impl Agent {
                 AskTarget::File {
                     op: f.op(),
                     path: decided.target.clone(),
-                    content: match f {
-                        FileCall::Write(w) => {
-                            Some(asks::shown(&secrets.redact(&w.content), asks::MAX_CONTENT))
-                        }
-                        FileCall::Read(_) | FileCall::List(_) | FileCall::Delete(_) => None,
-                    },
+                    write,
                 },
                 asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),
@@ -553,10 +565,15 @@ fn decide_file(
             }
         }
     };
+    // The file itself, where the path leads through a link.
+    let target = match file {
+        FileCall::Write(_) | FileCall::Delete(_) => files::acts_on(ws, file.path()),
+        FileCall::Read(_) | FileCall::List(_) => None,
+    };
     Ok(Decided {
         check,
         capability: Capability::Files(op),
-        target: file.path().to_string(),
+        target: target.unwrap_or_else(|| file.path().to_string()),
         rule: None,
         source: decision.source,
         ready: Ready::File(file.clone()),

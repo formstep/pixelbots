@@ -44,6 +44,7 @@ pub mod budget;
 pub mod chat;
 pub mod command;
 pub mod config;
+pub mod diff;
 pub mod digest;
 pub mod files;
 pub mod git;

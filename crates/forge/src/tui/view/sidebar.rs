@@ -8,12 +8,12 @@ use super::avatar;
 use super::rows::{Row, paint};
 use super::text::tail_cut;
 use crate::tui::app::{App, Focus, Screen};
+use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left of the sidebar's text; the first holds the cursor.
 const MARGIN: u16 = 2;
@@ -83,7 +83,7 @@ fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     } else {
         let count = count.to_string();
         let label = "◆ waiting";
-        let gap = usize::from(width).saturating_sub(label.width() + count.width());
+        let gap = usize::from(width).saturating_sub(wide(label) + wide(&count));
         spans.extend([
             Span::styled("◆", t.accent),
             Span::styled(" waiting", t.strong),
@@ -128,7 +128,7 @@ fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'s
 fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static>> {
     let room = usize::from(width).saturating_sub(AVATAR);
     let name = tail_cut(&bot.id, room);
-    let left = room.saturating_sub(name.width() + 1);
+    let left = room.saturating_sub(wide(&name) + 1);
     let mut spans = avatar(app, bot, t);
     spans.push(Span::styled(name, t.strong));
     if let Some((status, style)) = status(bot, t)

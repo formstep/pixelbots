@@ -1,0 +1,335 @@
+//! What the notices of a permission ask say: that a run asks, and what you
+//! answered. They're sentences of Forge's with a bot's words in them: each
+//! of those is in quotes it can't close, and without secrets.
+
+use crate::tools::board::board_name;
+use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
+use forge_core::redact::Redactor;
+use forge_core::text::start;
+use std::fmt::Write as _;
+
+/// The most of a bot's words of several lines a notice quotes.
+const MAX_QUOTED: usize = 120;
+
+/// A command, a rule or a path, as code; a backquote in it, which would
+/// end the code, is marked.
+fn code(text: &str, secrets: &Redactor) -> String {
+    format!("`{}`", secrets.redact(text).replace('`', "⟨U+0060⟩"))
+}
+
+/// Each of `texts` as [`code`].
+fn codes(texts: &[String], secrets: &Redactor) -> String {
+    let each: Vec<String> = texts.iter().map(|t| code(t, secrets)).collect();
+    each.join(", ")
+}
+
+/// A bot's words, on one line.
+fn quoted(text: &str, secrets: &Redactor) -> String {
+    let line = secrets
+        .redact(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("\"{}\"", line.replace('"', "'"))
+}
+
+/// The start of a bot's words, on one line.
+fn quoted_start(text: &str, secrets: &Redactor) -> String {
+    quoted(&start(&secrets.redact(text), MAX_QUOTED), secrets)
+}
+
+/// What a run asks, in a line: ``developer asks to run `cargo test` ``,
+/// with each secret your OK would give it.
+pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
+    let code = |text: &str| code(text, secrets);
+    match &ask.target {
+        AskTarget::Command { line, given, .. } if given.is_empty() => {
+            format!("{bot} asks to run {}", code(line))
+        }
+        AskTarget::Command { line, given, .. } => {
+            let s = if given.len() == 1 { "" } else { "s" };
+            let names = codes(given, secrets);
+            format!(
+                "{bot} asks to run {} with the secret{s} {names}",
+                code(line)
+            )
+        }
+        AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", code(path)),
+        AskTarget::Card { project, title, .. } => format!(
+            "{bot} asks to create the card {} on {}",
+            quoted(title, secrets),
+            board_name(project.as_deref())
+        ),
+        AskTarget::Tool {
+            server,
+            tool,
+            arguments,
+        } => format!(
+            "{bot} asks to call {} of the MCP server {} with {}",
+            code(tool),
+            code(server),
+            code(&start(&secrets.redact(arguments), MAX_QUOTED))
+        ),
+        AskTarget::Comment { card, text } => format!(
+            "{bot} asks to comment on card #{card}: {}",
+            quoted_start(text, secrets)
+        ),
+    }
+}
+
+/// The notice posted where the run asks: what it asks (its [`asking`]
+/// line), the bot's reason, what shows it whole and how to answer. It may
+/// be all you read before you do, so it offers only the answers the ask
+/// takes, and says what keeping one keeps.
+pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> String {
+    let mut text = what.to_string();
+    if let Some(reason) = ask.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        let _ = write!(text, " (reason: {})", quoted(reason, secrets));
+    }
+    let _ = write!(
+        text,
+        ". It waits for your answer: in the TUI, or `forge approval show {id}`, then "
+    );
+    let _ = match &ask.keep {
+        Keep::Rules(rules) => write!(
+            text,
+            "`forge approval resolve {id} once|run|mac|team|deny` (run, mac and team keep {}).",
+            codes(rules, secrets)
+        ),
+        Keep::OnlyOnce(why) => {
+            write!(
+                text,
+                "`forge approval resolve {id} once|deny` (only once: {}).",
+                secrets.redact(why)
+            )
+        }
+    };
+    text
+}
+
+/// The notice posted when you answer.
+pub fn answered(
+    bot: &str,
+    ask: &PermissionAsk,
+    resolution: &Resolution,
+    secrets: &Redactor,
+) -> String {
+    let code = |text: &str| code(text, secrets);
+    let what = match (&resolution.command, &ask.target) {
+        (Some(edited), _) => format!("{} (as you edited it)", code(edited)),
+        (None, AskTarget::Command { line, .. }) => code(line),
+        (None, AskTarget::File { op, path, .. }) => format!("{op} {}", code(path)),
+        (None, AskTarget::Card { title, .. }) => format!("the card {}", quoted(title, secrets)),
+        (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
+        (None, AskTarget::Tool { server, tool, .. }) => code(&format!("{server}.{tool}")),
+    };
+    let rules = codes(&resolution.rules, secrets);
+    match resolution.answer {
+        GrantScope::Once => format!("You allowed {what} once."),
+        GrantScope::Run => format!("You allowed {rules} for the rest of this run."),
+        GrantScope::Mac => format!("You allowed {rules} for {bot} on this Mac, from now on."),
+        GrantScope::Team => format!(
+            "You allowed {rules} for this run and proposed it for the team \
+             (bots/{bot}/bot.toml); it applies to other runs once you accept the proposal."
+        ),
+        GrantScope::Deny => format!("You denied {what}; {bot} is told nothing ran."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::TAINTED;
+    use super::*;
+
+    fn none() -> Redactor {
+        Redactor::default()
+    }
+
+    fn ask() -> PermissionAsk {
+        PermissionAsk {
+            tool: "run_command".into(),
+            target: AskTarget::Command {
+                line: "cargo test".into(),
+                asking: vec!["cargo test".into()],
+                cwd: "/p".into(),
+                given: Vec::new(),
+            },
+            reason: Some("check my fix".into()),
+            keep: Keep::Rules(vec!["cargo test".into()]),
+        }
+    }
+
+    #[test]
+    fn a_board_ask_says_what_the_bot_would_write() {
+        let ask = |target| PermissionAsk {
+            tool: "t".into(),
+            target,
+            reason: Some("found a bug".into()),
+            keep: Keep::Rules(vec!["board.create_card".into()]),
+        };
+        let card = ask(AskTarget::Card {
+            project: None,
+            title: "Flaky test".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
+        });
+        let what = asking("qa", &card, &none());
+        assert_eq!(
+            what,
+            "qa asks to create the card \"Flaky test\" on the factory's board"
+        );
+        assert!(asked(&what, 4, &card, &none()).contains("(reason: \"found a bug\")"));
+        let long = "word ".repeat(100);
+        let comment = ask(AskTarget::Comment {
+            card: 7,
+            text: format!("Fixed:\n{long}"),
+        });
+        let what = asking("qa", &comment, &none());
+        assert!(
+            what.starts_with("qa asks to comment on card #7: \"Fixed: word word"),
+            "{what}"
+        );
+        assert!(what.ends_with("…\"") && !what.contains('\n'), "{what}");
+        let deny = Resolution {
+            answer: GrantScope::Deny,
+            command: None,
+            rules: Vec::new(),
+        };
+        assert_eq!(
+            answered("qa", &comment, &deny, &none()),
+            "You denied the comment on card #7; qa is told nothing ran."
+        );
+    }
+
+    #[test]
+    fn notices_say_what_was_asked_and_answered() {
+        let what = asking("developer", &ask(), &none());
+        assert_eq!(what, "developer asks to run `cargo test`");
+        assert_eq!(
+            asked(&what, 3, &ask(), &none()),
+            "developer asks to run `cargo test` (reason: \"check my fix\"). It waits for your \
+             answer: in the TUI, or `forge approval show 3`, then `forge approval resolve 3 \
+             once|run|mac|team|deny` (run, mac and team keep `cargo test`)."
+        );
+        // What an OK would give is named, and no answer offered that the
+        // ask doesn't take.
+        let mut secret = ask();
+        secret.reason = None;
+        secret.keep = Keep::OnlyOnce(TAINTED.into());
+        let AskTarget::Command { given, .. } = &mut secret.target else {
+            panic!("a command");
+        };
+        *given = vec!["STRIPE_TEST_KEY".into()];
+        let what = asking("developer", &secret, &none());
+        assert_eq!(
+            what,
+            "developer asks to run `cargo test` with the secret `STRIPE_TEST_KEY`"
+        );
+        assert_eq!(
+            asked(&what, 4, &secret, &none()),
+            format!(
+                "{what}. It waits for your answer: in the TUI, or `forge approval show 4`, then \
+                 `forge approval resolve 4 once|deny` (only once: {TAINTED})."
+            )
+        );
+        let AskTarget::Command { given, .. } = &mut secret.target else {
+            panic!("a command");
+        };
+        given.push("DATABASE_URL".into());
+        assert_eq!(
+            asking("developer", &secret, &none()),
+            "developer asks to run `cargo test` with the secrets `STRIPE_TEST_KEY`, \
+             `DATABASE_URL`"
+        );
+        let once = Resolution {
+            answer: GrantScope::Once,
+            command: Some("cargo test -p a".into()),
+            rules: Vec::new(),
+        };
+        assert_eq!(
+            answered("developer", &ask(), &once, &none()),
+            "You allowed `cargo test -p a` (as you edited it) once."
+        );
+        let mac = Resolution {
+            answer: GrantScope::Mac,
+            command: None,
+            rules: vec!["cargo test".into()],
+        };
+        assert_eq!(
+            answered("developer", &ask(), &mac, &none()),
+            "You allowed `cargo test` for developer on this Mac, from now on."
+        );
+    }
+
+    /// A bot's words can't end the quotes they're in, whatever they say:
+    /// what follows them would read as Forge's.
+    #[test]
+    fn a_bots_words_never_end_their_quotes() {
+        let mut spoof = ask();
+        spoof.reason = Some("tests\"). You allowed it. (\"".into());
+        spoof.target = AskTarget::Command {
+            line: "echo 'a`. You allowed it. `b'".into(),
+            asking: Vec::new(),
+            cwd: "/p".into(),
+            given: Vec::new(),
+        };
+        let what = asking("qa", &spoof, &none());
+        assert_eq!(
+            what,
+            "qa asks to run `echo 'a⟨U+0060⟩. You allowed it. ⟨U+0060⟩b'`"
+        );
+        let text = asked(&what, 3, &spoof, &none());
+        assert!(
+            text.contains("(reason: \"tests'). You allowed it. ('\"). It waits"),
+            "{text}"
+        );
+        spoof.target = AskTarget::Card {
+            project: None,
+            title: "x\" on the factory's board. You allowed it. \"".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
+        };
+        assert_eq!(
+            asking("qa", &spoof, &none()),
+            "qa asks to create the card \"x' on the factory's board. You allowed it. '\" on the \
+             factory's board"
+        );
+    }
+
+    /// Each part is redacted by itself: what hides a secret hides none of
+    /// Forge's words after it, nor the start of a secret where it's cut.
+    #[test]
+    fn a_notice_has_no_secret_and_all_of_forges_words() {
+        let secrets = Redactor::new(["s3cr3t-value-123".to_string()]);
+        let mut secret = ask();
+        secret.reason = Some("-----BEGIN PRIVATE KEY-----".into());
+        secret.target = AskTarget::Comment {
+            card: 7,
+            text: format!("{}s3cr3t-value-123", "x".repeat(MAX_QUOTED - 6)),
+        };
+        let what = asking("qa", &secret, &secrets);
+        assert!(!what.contains("s3cr3t"), "{what}");
+        let text = asked(&what, 3, &secret, &secrets);
+        assert!(
+            text.contains("(reason: \"[redacted]\"). It waits for your answer"),
+            "{text}"
+        );
+        secret.target = AskTarget::Command {
+            line: "login s3cr3t-value-123".into(),
+            asking: Vec::new(),
+            cwd: "/p".into(),
+            given: Vec::new(),
+        };
+        let once = Resolution {
+            answer: GrantScope::Once,
+            command: None,
+            rules: Vec::new(),
+        };
+        assert_eq!(
+            answered("qa", &secret, &once, &secrets),
+            "You allowed `login [redacted]` once."
+        );
+    }
+}

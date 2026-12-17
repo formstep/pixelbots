@@ -5,10 +5,10 @@
 use super::Theme;
 use crate::tui::app::{App, Connection, Focus, Screen};
 use crate::tui::keys::{Hint, SAID_BY_COMPOSER, hints};
+use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns at the left and right edge of the header and footer.
 const MARGIN: usize = 2;
@@ -38,7 +38,7 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     let mut right = waiting(app, t);
     let place = place(app);
     let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
-    if !place.is_empty() && used(&right) + 3 + place.width() + 3 <= width {
+    if !place.is_empty() && used(&right) + 3 + wide(&place) + 3 <= width {
         right.push(Span::styled(format!("   {place}"), t.muted));
     }
     let gap = width.saturating_sub(used(&right)).max(2);
@@ -124,12 +124,12 @@ pub(super) fn tabs(
             at += 2;
         }
         if i == current {
-            underline = (at, u16::try_from(name.width()).unwrap_or(0));
+            underline = (at, u16::try_from(wide(name)).unwrap_or(0));
             spans.push(Span::styled((*name).to_string(), t.strong));
         } else {
             spans.push(Span::styled((*name).to_string(), t.muted));
         }
-        at += name.width();
+        at += wide(name);
     }
     (spans, underline)
 }
@@ -263,7 +263,7 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
 
 /// How wide `hints` are side by side.
 fn hints_width(hints: &[&Hint]) -> usize {
-    let text: usize = hints.iter().map(|(k, l)| k.width() + 1 + l.width()).sum();
+    let text: usize = hints.iter().map(|(k, l)| wide(k) + 1 + wide(l)).sum();
     text + 3 * hints.len().saturating_sub(1)
 }
 
@@ -285,7 +285,7 @@ fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut used = 0;
     for (key, label) in kept {
         let gap = if spans.is_empty() { 0 } else { 3 };
-        let needed = gap + key.width() + 1 + label.width();
+        let needed = gap + wide(key) + 1 + wide(label);
         if used + needed > room {
             break;
         }

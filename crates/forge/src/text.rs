@@ -26,6 +26,23 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// `text` with one space for each run of blanks, for a sentence of Forge's
+/// that quotes a name: no run of spaces in it can push what follows to a
+/// line of its own, as if Forge said it.
+pub fn closed_up(text: &str) -> String {
+    // A braille pattern with no dots is as blank as a space.
+    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !blank(c) {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
+}
+
 /// Where printed text goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Out {
@@ -146,6 +163,13 @@ mod tests {
             "link"
         );
         assert_eq!(clean("x\u{9b}1;2Hy"), "xy");
+    }
+
+    #[test]
+    fn a_run_of_blanks_is_one_space() {
+        assert_eq!(closed_up(" a  b\n\tc "), " a b c ");
+        let blanks = "\u{a0}\u{2003}\u{2800}\u{3000}";
+        assert_eq!(closed_up(&format!("a{blanks}b")), "a b");
     }
 
     #[test]

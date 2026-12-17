@@ -8,6 +8,7 @@ use super::rows::{Row, paint};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
+use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
@@ -15,7 +16,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of each pane.
 const MARGIN: u16 = 2;
@@ -170,7 +170,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     let (glyph, style) = status_look(forge::cards::shown(r.status, r.wait_reason), t);
     let time = clock(r.created_at_ms);
-    let bot = if width >= NUMBER + BOT + STATUS + time.width() {
+    let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
     } else {
         10
@@ -185,8 +185,8 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
         Span::styled(r.status.to_string(), t.text),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
-    if used + 1 + time.width() <= width {
-        spans.push(Span::raw(" ".repeat(width - used - time.width())));
+    if used + 1 + wide(&time) <= width {
+        spans.push(Span::raw(" ".repeat(width - used - wide(&time))));
         spans.push(Span::styled(time, t.muted));
     }
     Row::new(MARGIN, spans)
@@ -394,7 +394,7 @@ fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
         StepStatus::Failed => (" · failed", t.bad),
         StepStatus::Unknown => (" · outcome unknown", t.bad),
     };
-    let room = width.saturating_sub(4 + 9 + status.width());
+    let room = width.saturating_sub(4 + 9 + wide(status));
     Row::new(
         0,
         vec![

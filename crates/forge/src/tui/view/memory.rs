@@ -10,12 +10,12 @@ use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use crate::tui::app::App;
+use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::MemoryInfo;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use unicode_width::UnicodeWidthStr;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
@@ -107,10 +107,10 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// its first line, and where it came from at the right edge.
 fn line(t: &Theme, m: &MemoryInfo, picked: bool, width: usize) -> Row {
     let source = tail_cut(&format!("{} · used {}×", from(m), m.use_count), width / 3);
-    let room = width.saturating_sub(4 + source.width() + 2);
+    let room = width.saturating_sub(4 + wide(&source) + 2);
     let first = clean(m.text.lines().next().unwrap_or_default());
     let text = tail_cut(&first, room);
-    let gap = width.saturating_sub(4 + text.width() + source.width());
+    let gap = width.saturating_sub(4 + wide(&text) + wide(&source));
     let (mark, style) = if picked {
         ("› ", t.strong)
     } else {
