@@ -153,10 +153,10 @@ async fn a_tainted_run_asks_before_a_command_of_its_gets_a_secret() {
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
     let asked = permission(&ask);
     assert!(
-        matches!(&asked.target, AskTarget::Command { line, given, .. }
-            if line == "env" && given == &["STRIPE_TEST_KEY"]),
+        matches!(&asked.target, AskTarget::Command { line, .. } if line == "env"),
         "{asked:?}"
     );
+    assert_eq!(given(&ask), ["STRIPE_TEST_KEY"]);
     assert!(matches!(asked.keep, Keep::OnlyOnce(_)), "{asked:?}");
     resolve(&client, ask.id, GrantScope::Once, None)
         .await
@@ -282,11 +282,12 @@ async fn a_secret_a_command_wrote_down_is_still_redacted_after_a_restart() {
 }
 
 /// The secrets an ask for a command says it would be given.
-fn given(asked: &forge_proto::ApprovalInfo) -> &[String] {
+/// The secrets `asked` names, whichever commands they're for.
+pub(crate) fn given(asked: &forge_proto::ApprovalInfo) -> Vec<String> {
     let AskTarget::Command { given, .. } = &permission(asked).target else {
         panic!("a command ask: {asked:?}");
     };
-    given
+    given.iter().flat_map(|g| g.secrets.clone()).collect()
 }
 
 /// An ask says which secrets your OK gives. One granted to the command
@@ -565,7 +566,7 @@ async fn a_run_gets_no_secret_while_the_factory_cant_be_loaded() {
 }
 
 /// Write `text` to the bot's file at `path`, as you, and trust it.
-async fn trusted(
+pub(crate) async fn trusted(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     path: &std::path::Path,

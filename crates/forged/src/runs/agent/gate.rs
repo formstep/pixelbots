@@ -4,7 +4,7 @@
 //! about when they say so.
 
 use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
-use crate::asks::{self, Asking, Gives};
+use crate::asks::{self, Asking, Gives, Told};
 use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
@@ -85,6 +85,9 @@ pub(super) struct Go {
 /// A call checked where it would act and decided by the rules.
 pub(super) struct Decided {
     pub(super) check: Check,
+    /// Why it can't run as things are now, whatever the rules or you say,
+    /// if it can't. A `never` and your denial are told first.
+    pub(super) stops: Option<String>,
     /// What it needs permission for, and the line or path.
     pub(super) capability: Capability,
     pub(super) target: String,
@@ -145,18 +148,19 @@ impl Agent {
     async fn gate(&self, key: &str, raw: &ToolCall, call: Call) -> Result<Gate, StoreError> {
         let (approval, call, args, edited) = self.answered(key, raw, call).await?;
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let cant_run = |text: String| {
+            Gate::now(Settle::Refuse {
+                text: if edited {
+                    format!("You changed the command, and it can't run: {text}")
+                } else {
+                    text
+                },
+                decision: None,
+            })
+        };
         let decided = match self.decide(&call, &rules).await? {
             Ok(d) => d,
-            Err(text) => {
-                return Ok(Gate::now(Settle::Refuse {
-                    text: if edited {
-                        format!("You changed the command, and it can't run: {text}")
-                    } else {
-                        text
-                    },
-                    decision: None,
-                }));
-            }
+            Err(text) => return Ok(cant_run(text)),
         };
         // The decision is shown in the log: no secrets in its target.
         let target = self.secrets().await.redact(&decided.target).into_owned();
@@ -206,6 +210,7 @@ impl Agent {
                     decision: Some(decision),
                 }))
             }
+            _ if decided.stops.is_some() => Ok(cant_run(decided.stops.clone().unwrap_or_default())),
             (Check::Allow, _) => go(decision),
             (Check::Ask(asking), None) => {
                 let asked = Asked {
@@ -308,7 +313,8 @@ impl Agent {
             }
             (Call::File(file), Some(ws)) => {
                 let file = file.clone();
-                tokio::task::spawn_blocking(move || decide_file(&file, &ws, &memory, &rules)).await
+                tokio::task::spawn_blocking(move || Ok(decide_file(&file, &ws, &memory, &rules)))
+                    .await
             }
         };
         Ok(checked.unwrap_or_else(|e| {
@@ -435,14 +441,15 @@ impl Agent {
                 asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),
             Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }) => {
-                let given: Vec<String> = p.given.names().iter().map(ToString::to_string).collect();
+                let given = p.given.by_command();
+                let told = Told::new(&p.line, &given);
                 let secrets_now = RunSecrets::now(&self.host, &self.loaded.factory, &self.run.bot)?;
                 let command = Asking::Command {
                     line: &p.line,
                     asking,
                     gives: Gives {
                         grants: &secrets_now.grants,
-                        named: &given,
+                        told: &told,
                     },
                 };
                 let keep = asks::keepable(command, rules, secrets);
@@ -464,13 +471,13 @@ impl Agent {
 }
 
 /// Why a command you allowed doesn't run, if it would be given a secret its
-/// ask didn't name: one granted while the ask waited, or to the command as
-/// you `edited` it. The bot is told what to run so the next ask names it.
+/// ask didn't name for it: one granted while the ask waited, or to the
+/// command as you `edited` it. The bot is told what to run so the next ask names it.
 fn gives_unnamed(ask: &Ask, ready: &Ready, edited: bool) -> Option<String> {
     let (Ask::Permission(asked), Ready::Command(prepared)) = (ask, ready) else {
         return None;
     };
-    let secret = prepared.given.unnamed(asked.target.given())?;
+    let secret = Told::by(&asked.target).leaves_out(&prepared.line, &prepared.given)?;
     Some(if edited {
         let line = &prepared.shown;
         format!(
@@ -502,7 +509,7 @@ struct CommandIn<'a> {
 /// secret store.
 fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
     let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws)?;
-    prepared.given = cmd.secrets.given(&prepared.line)?;
+    prepared.given = cmd.secrets.given(&prepared.line);
     let (check, decision) = tools::command::check(&prepared.line, rules);
     // A run that has read untrusted content asks before it sends anything
     // outside, or gives a command a secret (spec §16.1, §16.2).
@@ -511,18 +518,6 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
     } else {
         check
     };
-    // Like a file tool: a `never` first, then the stale-write check.
-    if !matches!(check, Check::Deny(_)) {
-        tools::command::check_redirect_writes(&prepared.line, cmd.ws, cmd.memory)?;
-        // Before any ask; the runner checks them again.
-        runner::check_git_files(&prepared.line, cmd.ws, &prepared.cwd)
-            .map_err(|why| format!("{why}; nothing was run."))?;
-        // A secret that isn't set here stops the line before any ask;
-        // it's read again when the line runs.
-        prepared
-            .given
-            .values(cmd.store, cmd.factory, &prepared.line)?;
-    }
     // The rule that decided: the refusing one, else the first.
     let deciding = decision
         .segments
@@ -530,6 +525,7 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
         .find(|s| s.verdict == Verdict::Deny)
         .or_else(|| decision.segments.first());
     Ok(Decided {
+        stops: runs_now(cmd, &prepared, &check).err(),
         check,
         capability: Capability::Command,
         target: prepared.shown.clone(),
@@ -542,42 +538,61 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
     })
 }
 
+/// Whether a command the rules don't refuse could run as things are now,
+/// checked before any ask. One they do is looked at no further: reading its
+/// secret could have macOS ask you about it.
+fn runs_now(cmd: &CommandIn<'_>, prepared: &Prepared, check: &Check) -> Result<(), String> {
+    if matches!(check, Check::Deny(_)) {
+        return Ok(());
+    }
+    tools::command::check_redirect_writes(&prepared.line, cmd.ws, cmd.memory)?;
+    // The runner checks them again.
+    runner::check_git_files(&prepared.line, cmd.ws, &prepared.cwd)
+        .map_err(|why| format!("{why}; nothing was run."))?;
+    cmd.secrets.sure(&prepared.given)?;
+    // A secret that isn't set here stops the line; it's read again when the
+    // line runs.
+    let values = prepared
+        .given
+        .values(cmd.store, cmd.factory, &prepared.line);
+    values.map(drop)
+}
+
 /// Check and decide a file call. Blocking: file system work.
-fn decide_file(
-    file: &FileCall,
-    ws: &Workspace,
-    memory: &FileMemory,
-    rules: &RuleSet,
-) -> Result<Decided, String> {
+fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &RuleSet) -> Decided {
     let op = file.op();
     let decision = rules.decide(Action::File(op));
-    let check = match decision.verdict {
-        Verdict::Deny => Check::Deny(format!(
-            "This bot may never {op} files (set in {}).",
-            decision.source.map_or("its rules", RuleSource::place)
-        )),
-        verdict => {
-            tools::check_file_call(file, ws, memory)?;
+    let (check, stops) = match decision.verdict {
+        Verdict::Deny => (
+            Check::Deny(format!(
+                "This bot may never {op} files (set in {}).",
+                decision.source.map_or("its rules", RuleSource::place)
+            )),
+            None,
+        ),
+        verdict => (
             if verdict == Verdict::Allow {
                 Check::Allow
             } else {
                 Check::Ask(vec![format!("{op} {}", file.path())])
-            }
-        }
+            },
+            tools::check_file_call(file, ws, memory).err(),
+        ),
     };
     // The file itself, where the path leads through a link.
     let target = match file {
         FileCall::Write(_) | FileCall::Delete(_) => files::acts_on(ws, file.path()),
         FileCall::Read(_) | FileCall::List(_) => None,
     };
-    Ok(Decided {
+    Decided {
         check,
+        stops,
         capability: Capability::Files(op),
         target: target.unwrap_or_else(|| file.path().to_string()),
         rule: None,
         source: decision.source,
         ready: Ready::File(file.clone()),
-    })
+    }
 }
 
 /// The call's arguments with your edited command in place, as stored with

@@ -4,6 +4,7 @@
 use crate::board::{BoardAction, Priority};
 use crate::diff::Change;
 use crate::run::FileOp;
+use crate::secret::SecretName;
 use serde::{Deserialize, Serialize};
 
 /// A bot asking for something its rules don't allow (spec §8.4): what it
@@ -24,12 +25,13 @@ pub struct PermissionAsk {
 pub enum AskTarget {
     /// A command line as Forge parsed it and would run it, in `cwd`;
     /// `asking` are the commands in it that aren't allowed yet, `given`
-    /// the secrets its commands would be given, by name (spec §16.2).
+    /// the secrets each of its commands would be given, in their order
+    /// (spec §16.2); empty if none is given any.
     Command {
         line: String,
         asking: Vec<String>,
         cwd: String,
-        given: Vec<String>,
+        given: Vec<Vec<SecretName>>,
     },
     /// A file action on a path in the run's workspace; of a write, what it
     /// would change there, unless Forge can't tell.
@@ -65,14 +67,6 @@ impl AskTarget {
             Self::Card { .. } => Some(BoardAction::CreateCard),
             Self::Comment { .. } => Some(BoardAction::Comment),
             Self::Command { .. } | Self::File { .. } | Self::Tool { .. } => None,
-        }
-    }
-
-    /// The secrets the ask named, as given to the command it's about.
-    pub fn given(&self) -> &[String] {
-        match self {
-            Self::Command { given, .. } => given,
-            Self::File { .. } | Self::Card { .. } | Self::Comment { .. } | Self::Tool { .. } => &[],
         }
     }
 }
@@ -128,7 +122,7 @@ struct StoredPermissionAsk {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     cwd: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    given: Vec<String>,
+    given: Vec<Vec<SecretName>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     board: Option<BoardAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,13 +323,13 @@ mod tests {
                 line: "cargo test".into(),
                 asking: vec!["cargo test".into()],
                 cwd: "/p".into(),
-                given: vec!["DATABASE_URL".into()],
+                given: vec![vec![SecretName::new("DATABASE_URL").unwrap()]],
             },
             reason: Some("check".into()),
             keep: Keep::Rules(vec!["cargo test".into()]),
         };
         let stored = json!({ "tool": "run_command", "command": "cargo test",
-            "asking": ["cargo test"], "cwd": "/p", "given": ["DATABASE_URL"], "reason": "check",
+            "asking": ["cargo test"], "cwd": "/p", "given": [["DATABASE_URL"]], "reason": "check",
             "rules": ["cargo test"] });
         assert_eq!(serde_json::to_value(&command).unwrap(), stored);
         assert_eq!(

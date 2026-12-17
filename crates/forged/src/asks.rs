@@ -4,17 +4,15 @@
 //! goes on.
 
 mod notices;
+mod told;
 
 pub use notices::{answered, asked, asking};
+pub use told::{Gives, Told};
 
-use crate::tools::command::Given;
 use forge_core::approval::Keep;
 use forge_core::command::CommandLine;
-use forge_core::permissions::{
-    Action, CommandRule, Mode, RuleError, RuleSet, RuleSource, Verdict, suggest_rule,
-};
+use forge_core::permissions::{Action, RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
-use forge_core::secret::{SecretGrants, SecretName};
 
 /// What an ask is about, to say what an `always` answer would keep.
 #[derive(Debug, Clone, Copy)]
@@ -29,56 +27,6 @@ pub enum Asking<'a> {
     Action(Action),
     /// A tool of an MCP server.
     Tool { server: &'a str, tool: &'a str },
-}
-
-/// The secrets the bot's commands are given, and the ones an ask names:
-/// your answer gives only those, so it keeps no rule that would give
-/// another to a later command without asking (spec §16.2).
-#[derive(Debug, Clone, Copy)]
-pub struct Gives<'a> {
-    pub grants: &'a SecretGrants,
-    pub named: &'a [String],
-}
-
-impl Gives<'_> {
-    /// A secret that `rule` would give to a command it covers, and that
-    /// the ask didn't name for the command of `line` the rule is kept for,
-    /// if there's one. The ask names a whole line's secrets, so what one
-    /// command is given says nothing of the next.
-    pub fn unnamed_under(
-        &self,
-        line: &CommandLine,
-        rule: &str,
-    ) -> Result<Option<SecretName>, RuleError> {
-        let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant)?;
-        let covered = line.segments.iter().filter(|seg| rule.matches(&seg.argv));
-        let told: Vec<SecretName> = covered
-            .flat_map(|seg| self.grants.for_command(&seg.argv))
-            .filter(|name| self.named.iter().any(|n| n == name.as_str()))
-            .collect();
-        let mut given = self.grants.under(&rule);
-        Ok(given.find(|name| !told.contains(name)).cloned())
-    }
-
-    /// Why `rules` can't be kept for `line`, if they would give a secret
-    /// the ask didn't name.
-    fn refuses(&self, line: &CommandLine, rules: &[String]) -> Option<String> {
-        if let Some(name) = Given::new(self.grants, line).unnamed(self.named) {
-            return Some(format!(
-                "the command would now be given the secret `{name}`, which the card didn't name"
-            ));
-        }
-        rules
-            .iter()
-            .find_map(|rule| match self.unnamed_under(line, rule) {
-                Ok(None) => None,
-                Ok(Some(name)) => Some(format!(
-                    "`{rule}` would also let commands run with the secret `{name}`, which this one \
-                 isn't given"
-                )),
-                Err(e) => Some(e.to_string()),
-            })
-    }
 }
 
 /// Why a tainted run's ask can't be answered with a rule (spec §16.1).
@@ -166,14 +114,15 @@ mod tests {
     use forge_core::approval::Resolution;
     use forge_core::board::BoardAction;
     use forge_core::run::FileOp;
+    use forge_core::secret::{SecretGrants, SecretName};
     use std::sync::LazyLock;
 
     /// A bot none of whose commands are given a secret.
     fn nothing() -> Gives<'static> {
-        static NO_GRANTS: LazyLock<SecretGrants> = LazyLock::new(SecretGrants::default);
+        static NONE: LazyLock<(SecretGrants, Told)> = LazyLock::new(Default::default);
         Gives {
-            grants: &NO_GRANTS,
-            named: &[],
+            grants: &NONE.0,
+            told: &NONE.1,
         }
     }
 
@@ -318,16 +267,18 @@ mod tests {
             commands: vec!["npm test".into(), "deploy prod".into()],
         }])
         .unwrap();
+        // What the first command of the line was named for.
         let kept = |cmd: &str, named: &[&str]| {
             let line = forge_core::command::parse(cmd).unwrap();
             let asking: Vec<String> = line.segments.iter().map(|s| s.argv.join(" ")).collect();
-            let named: Vec<String> = named.iter().map(ToString::to_string).collect();
+            let named = named.iter().map(|n| SecretName::new(*n).unwrap());
+            let told = Told::new(&line, &[named.collect()]);
             let command = Asking::Command {
                 line: &line,
                 asking: &asking,
                 gives: Gives {
                     grants: &grants,
-                    named: &named,
+                    told: &told,
                 },
             };
             keepable(command, &RuleSet::default(), &Redactor::default())
@@ -348,17 +299,11 @@ mod tests {
                     .into()
             )
         );
+        let told = Told::default();
         let gives = Gives {
             grants: &grants,
-            named: &[],
+            told: &told,
         };
-        let line = forge_core::command::parse("npm test").unwrap();
-        let unnamed = gives.unnamed_under(&line, "npm test …").unwrap();
-        assert_eq!(
-            unnamed.as_ref().map(SecretName::as_str),
-            Some("STRIPE_TEST_KEY"),
-            "its own command is given it, and the ask named none"
-        );
         let line = forge_core::command::parse("npm run build").unwrap();
         assert!(
             gives
@@ -372,7 +317,12 @@ mod tests {
         ] {
             assert_eq!(kept(cmd, named), Keep::Rules(vec![rule.into()]), "{cmd}");
         }
-        // Named for `npm test`, not for the command after it.
+        // Named for `npm test`, not for the command after it, whichever the
+        // rule kept for that one covers.
+        assert!(matches!(
+            kept("npm test && npm test --watch", &["STRIPE_TEST_KEY"]),
+            Keep::OnlyOnce(_)
+        ));
         assert_eq!(
             kept("npm test && deploy prod --dry-run", &["STRIPE_TEST_KEY"]),
             Keep::OnlyOnce(

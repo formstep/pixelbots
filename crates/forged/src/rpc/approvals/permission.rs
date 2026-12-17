@@ -5,7 +5,7 @@
 
 use super::super::Failure;
 use super::{info, redactor_for};
-use crate::asks::{self, Asking, Gives};
+use crate::asks::{self, Asking, Gives, Told};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use crate::permits;
@@ -246,7 +246,7 @@ async fn check_answer(
     let grants = permits::secrets_for(&loaded.factory, &run.bot)?;
     let gives = Gives {
         grants: &grants,
-        named: ask.target.given(),
+        told: &Told::by(&ask.target),
     };
     let rules = match keepable(&answering, &in_force, gives, secrets)? {
         _ if !answer.keeps() => Vec::new(),

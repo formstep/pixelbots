@@ -843,6 +843,14 @@ impl PermissionAsk {
     }
 }
 
+/// A command of an asked line, and the secrets it would be given, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GivenTo {
+    pub command: String,
+    pub secrets: Vec<String>,
+}
+
 /// What a permission ask would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -850,14 +858,14 @@ pub enum AskTarget {
     /// A command line as Forge parsed it and would run it, in `cwd`, with
     /// its own line breaks and tabs: a client shows where they are;
     /// `asking` are the commands in it that aren't allowed yet, `given`
-    /// the secrets its commands would be given, by name. Only a command
-    /// can be edited before it's answered.
+    /// the ones that would be given a secret. Only a command can be edited
+    /// before it's answered.
     Command {
         line: String,
         asking: Vec<String>,
         cwd: String,
         #[serde(default)]
-        given: Vec<String>,
+        given: Vec<GivenTo>,
     },
     /// A file action on a path in the run's workspace; of a write, what it
     /// would change there, unless forged can't tell.

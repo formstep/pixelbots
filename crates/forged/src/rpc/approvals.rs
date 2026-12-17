@@ -20,6 +20,7 @@ pub(super) mod skill;
 mod trust;
 
 use super::{Failure, admitting, board, host};
+use crate::asks::Told;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
@@ -319,15 +320,18 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
     let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     let target = match &p.target {
         AskTarget::Command {
-            line,
-            asking,
-            cwd,
-            given,
+            line, asking, cwd, ..
         } => forge_proto::AskTarget::Command {
             line: prose(line),
             asking: many(asking),
             cwd: one(cwd),
-            given: many(given),
+            given: Told::by(&p.target)
+                .given()
+                .map(|(command, names)| forge_proto::GivenTo {
+                    command: one(&command),
+                    secrets: names.iter().map(ToString::to_string).collect(),
+                })
+                .collect(),
         },
         AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
@@ -388,6 +392,7 @@ mod tests {
         TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
+    use forge_core::secret::SecretName;
     use forge_core::trust::DiskState;
     use forge_proto::GrantScope;
     use serde_json::Value;
@@ -410,7 +415,7 @@ mod tests {
                 line: text(),
                 asking: texts(),
                 cwd: text(),
-                given: texts(),
+                given: vec![vec![SecretName::new("KEY").expect("a name")]],
             },
             AskTarget::File {
                 op: forge_core::run::FileOp::Write,

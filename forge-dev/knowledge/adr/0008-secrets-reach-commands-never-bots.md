@@ -28,22 +28,26 @@ model. In Forge, anything in a model's context can be leaked by injected instruc
     (§8.6), or on the Secrets page.
 - **A tainted run asks before a command of its gets a secret**, as it asks before sending
   anything outside (§16.1).
-- **An answer gives only the secrets its ask named.** A secret granted while the ask waited,
-  or to the command as you edited it, isn't given: the command isn't run, and the bot's next
+- **An answer gives only the secrets its ask named, each to the command it was named for.** A
+  secret granted while the ask waited, or to the command as you edited it, isn't given, even
+  if the ask named it for another command of the line: the line isn't run, and the bot's next
   ask names it.
 - **A kept rule gives no secret its ask didn't name.** The rule an answer keeps may cover
   more than the command asked about (`npm test …` for `npm test --watch`), so it's compared
   with the bot's grants: if a command it covers would be given a secret the ask didn't name
-  for the command the rule is kept for, only once or deny is offered. (An ask names a whole
-  line's secrets: that `npm test` in it gets one says nothing of the command after it.) A rule
-  proposed for the team is compared again when you accept it. Afterwards the rules in force
-  decide: a secret you then grant to a command you already always allow is given without
-  another ask, because you granted it.
+  for each command the rule is kept for, only once or deny is offered. (That `npm test` in a
+  line gets one says nothing of `npm test --watch` after it, though the second's rule covers
+  both.) A rule proposed for the team is compared again when you accept it. Afterwards the
+  rules in force decide: a secret you then grant to a command you already always allow is
+  given without another ask, because you granted it.
 - **A grant you take back is gone at once.** A live run's other rules stay as they were when
   it started; a secret it's given has to be granted both then and now. Otherwise a rule you
   keep for a new run, whose ask rightly names no secret, would give an older run one
   unasked. While the factory can't be loaded, Forge can't tell what's still granted, so a
-  command that would be given a secret isn't run.
+  command that would be given a secret isn't run. A command line that has already started
+  keeps what it was given: revoke the key itself where you made it if it must stop at once.
+- **A grant you add reaches runs that start after it.** A run that goes on after forged
+  restarted counts as one: it reads the factory again, like the rest of its rules.
 - **A secret that isn't set on this Mac** stops the command. The bot is told the name, and
   the Secrets page shows it missing.
 - **Per-factory names:** a secret is kept in the Keychain under the factory's name

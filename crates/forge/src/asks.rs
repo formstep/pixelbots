@@ -3,8 +3,8 @@
 
 use crate::text::{clean, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, AskedWrite, GrantScope, McpToolsAsk, PermissionAsk, TrustAsk,
-    TrustChange,
+    ApprovalInfo, Ask, AskTarget, AskedWrite, GivenTo, GrantScope, McpToolsAsk, PermissionAsk,
+    TrustAsk, TrustChange,
 };
 use std::borrow::Cow;
 
@@ -17,7 +17,11 @@ pub fn what(a: &ApprovalInfo) -> String {
                 format!("run `{}`", one_line(line))
             }
             AskTarget::Command { line, given, .. } => {
-                format!("run `{}`, given {}", one_line(line), given.join(", "))
+                format!(
+                    "run `{}`, given {}",
+                    one_line(line),
+                    given_words(line, given)
+                )
             }
             AskTarget::File { op, path, .. } => format!("{op} `{path}`"),
             AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
@@ -44,6 +48,20 @@ pub fn what(a: &ApprovalInfo) -> String {
         ),
     };
     clean(&text)
+}
+
+/// The secrets the commands of `line` would be `given`, and which of them
+/// is given which, if it has several: `A, B for env; C for npm test`.
+pub fn given_words(line: &str, given: &[GivenTo]) -> String {
+    let each = given.iter().map(|g| {
+        let names = clean(&g.secrets.join(", "));
+        if given.len() == 1 && g.command == line {
+            names
+        } else {
+            format!("{names} for {}", one_line(&g.command))
+        }
+    });
+    each.collect::<Vec<_>>().join("; ")
 }
 
 /// What a write would do to its file, in a few words.
@@ -297,12 +315,29 @@ mod tests {
             line: "npm test".into(),
             asking: Vec::new(),
             cwd: "/p".into(),
-            given: vec!["STRIPE_TEST_KEY".into(), "DATABASE_URL".into()],
+            given: vec![GivenTo {
+                command: "npm test".into(),
+                secrets: vec!["STRIPE_TEST_KEY".into(), "DATABASE_URL".into()],
+            }],
         });
         assert_eq!(
             what(&given),
             "run `npm test`, given STRIPE_TEST_KEY, DATABASE_URL"
         );
+        let to = |command: &str, secret: &str| GivenTo {
+            command: command.into(),
+            secrets: vec![secret.into()],
+        };
+        for (line, given, says) in [
+            ("env ; ls", vec![to("env", "A")], "A for env"),
+            (
+                "env ; npm test",
+                vec![to("env", "A"), to("npm test", "B")],
+                "A for env; B for npm test",
+            ),
+        ] {
+            assert_eq!(given_words(line, &given), says, "{line}");
+        }
     }
 
     #[test]

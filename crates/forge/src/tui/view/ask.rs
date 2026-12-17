@@ -9,7 +9,7 @@ use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
-use forge::asks::{Act, Answer, answers, trust_words, whole_text, write_words};
+use forge::asks::{Act, Answer, answers, given_words, trust_words, whole_text, write_words};
 use forge::columns::cut;
 use forge::text::{clean, closed_up, one_line, place};
 use forge_proto::{
@@ -393,12 +393,18 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     let t = card.t;
     let bot = a.requested_by.as_str();
     let (title, mut context) = match &p.target {
-        AskTarget::Command { cwd, given, .. } => (
+        AskTarget::Command {
+            line, cwd, given, ..
+        } => (
             format!("{bot} wants to run a command it isn't allowed yet"),
             if given.is_empty() {
                 format!("in {}", tilde_home(cwd))
             } else {
-                format!("in {} · given {}", tilde_home(cwd), given.join(", "))
+                format!(
+                    "in {} · given {}",
+                    tilde_home(cwd),
+                    given_words(line, given)
+                )
             },
         ),
         AskTarget::File { op, write, .. } => (

@@ -43,20 +43,29 @@ impl Given {
         all.into_iter().cloned().collect()
     }
 
-    /// The first secret given that isn't among `named`, the ones an ask
-    /// named: your answer to that ask doesn't give it.
-    pub fn unnamed(&self, named: &[String]) -> Option<SecretName> {
-        let mut given = self.names().into_iter();
-        given.find(|name| !named.iter().any(|n| n == name.as_str()))
+    /// The secrets of each command, in their order; none at all if no
+    /// command is given one.
+    pub fn by_command(&self) -> Vec<Vec<SecretName>> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        self.0.clone()
+    }
+
+    /// The commands of `line`, each with its secrets.
+    pub fn each<'a>(
+        &'a self,
+        line: &'a CommandLine,
+    ) -> impl Iterator<Item = (&'a [String], &'a [SecretName])> {
+        let commands = line.segments.iter().zip(&self.0);
+        commands.map(|(seg, names)| (seg.argv.as_slice(), names.as_slice()))
     }
 
     /// The commands of `line` that are given a secret, as an ask shows them.
     pub fn commands(&self, line: &CommandLine) -> Vec<String> {
-        line.segments
-            .iter()
-            .zip(&self.0)
+        self.each(line)
             .filter(|(_, names)| !names.is_empty())
-            .map(|(seg, _)| seg.argv.join(" "))
+            .map(|(argv, _)| argv.join(" "))
             .collect()
     }
 
@@ -142,31 +151,6 @@ mod tests {
         given.values(&store, &other, &line).unwrap_err();
         let none = Given::new(&grants(), &parse("env").unwrap());
         assert!(none.is_empty());
-    }
-
-    #[test]
-    fn a_secret_its_ask_didnt_name_is_found_beside_one_it_did() {
-        let both = ["DATABASE_URL", "STRIPE_TEST_KEY"].map(|name| SecretGrantToml {
-            name: SecretName::new(name).unwrap(),
-            commands: vec!["npm test".into()],
-        });
-        let grants = SecretGrants::parse(&both).unwrap();
-        let given = Given::new(&grants, &parse("npm test").unwrap());
-        let unnamed = |named: &[&str]| {
-            let named: Vec<String> = named.iter().map(ToString::to_string).collect();
-            given.unnamed(&named).map(|name| name.to_string())
-        };
-        assert_eq!(unnamed(&[]).as_deref(), Some("DATABASE_URL"));
-        assert_eq!(
-            unnamed(&["DATABASE_URL"]).as_deref(),
-            Some("STRIPE_TEST_KEY")
-        );
-        assert_eq!(
-            unnamed(&["STRIPE_TEST_KEY"]).as_deref(),
-            Some("DATABASE_URL")
-        );
-        assert_eq!(unnamed(&["STRIPE_TEST_KEY", "DATABASE_URL"]), None);
-        assert_eq!(Given::default().unnamed(&[]), None);
     }
 
     #[test]

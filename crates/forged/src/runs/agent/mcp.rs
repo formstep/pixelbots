@@ -80,6 +80,7 @@ impl Agent {
             }
         };
         Ok(Ok(Decided {
+            stops: None,
             check,
             capability: Capability::Mcp,
             target,

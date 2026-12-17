@@ -51,6 +51,7 @@ impl Agent {
             }
         };
         Ok(Ok(Decided {
+            stops: None,
             check,
             capability: Capability::Board(action),
             target: call.target(),

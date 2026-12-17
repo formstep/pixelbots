@@ -5,7 +5,7 @@
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::asks::{Act, answers, what, whole_text, write_words};
+use forge::asks::{Act, answers, given_words, what, whole_text, write_words};
 use forge::columns::hung;
 use forge::text::{Out, clean, printed};
 use forge_proto::{
@@ -192,14 +192,17 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
         }
         match &p.target {
             AskTarget::Command {
-                asking, cwd, given, ..
+                line,
+                asking,
+                cwd,
+                given,
             } => {
                 out.push(format!("  in:      {}", clean(cwd)));
                 if !asking.is_empty() {
                     out.push(format!("  asking:  {}", clean(&asking.join(" · "))));
                 }
                 if !given.is_empty() {
-                    out.push(format!("  given:   {}", clean(&given.join(", "))));
+                    out.push(format!("  given:   {}", given_words(line, given)));
                 }
             }
             AskTarget::Card {

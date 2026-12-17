@@ -45,7 +45,8 @@ pub use methods::{
 };
 pub use methods::{
     AskedWrite, ChannelChange, ChannelCreateParams, ChannelUpdateParams, DiffKind, DiffLine,
-    MeInfo, MeSetParams, MentionAsk, ProposalEditParams, ProposalText, RunStartAsk, SkillChangeAsk,
+    GivenTo, MeInfo, MeSetParams, MentionAsk, ProposalEditParams, ProposalText, RunStartAsk,
+    SkillChangeAsk,
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
