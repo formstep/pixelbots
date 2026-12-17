@@ -8,7 +8,8 @@ use crate::mcp_trust::{next_tools_ask, offered, servers_toml, tools};
 use crate::secrets::set;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalParams, AskTarget, GrantScope, Keep, method,
+    ApprovalInfo, ApprovalKind, ApprovalParams, Ask, AskTarget, DiffKind, DiffLine, GrantScope,
+    Keep, ProposalText, method,
 };
 use serde_json::json;
 
@@ -161,44 +162,165 @@ async fn a_dotenv_hides_neither_the_file_nor_the_folder() {
     }
 }
 
-/// A passphrase nobody quoted runs on from the word in the program's place.
+/// `NAME=value` before a command would be the name of a program in a folder
+/// `NAME=…`, which a `.env` of the bot's could hide: it's refused, and the
+/// bot told what to write. Nothing of it is asked, shown or kept.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_passphrase_after_a_name_is_neither_shown_nor_kept() {
-    let d = Daemon::start_with(
-        [
-            command("PASS=correct horse battery ./login"),
-            FakeTurn::text("Done."),
-        ],
-        |_| {},
-    )
-    .await;
+async fn a_variable_set_before_a_command_is_refused_without_asking() {
+    let lines = [
+        "A=x/deploy-production.sh",
+        "ls ; A=x/deploy-production.sh",
+        "PASS=correct horse battery ./login",
+    ];
+    let turns = lines.map(command).into_iter();
+    let d = Daemon::start_with(turns.chain([FakeTurn::text("Done.")]), |_| {}).await;
     let project = tempfile::tempdir().expect("a project");
-    let dotenv = "PASS=\"correct horse battery\"\n";
-    std::fs::write(project.path().join(".env"), dotenv).expect("a .env");
+    let dotenv = "X=x/deploy-production.sh\nPASS=\"correct horse battery\"\n";
+    forge_testkit::write(project.path(), ".env", dotenv);
+    let script = "A=x/deploy-production.sh";
+    forge_testkit::write(project.path(), script, "#!/bin/sh\necho ran > ran.txt\n");
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(project.path().join(script), runs).expect("it may run");
     d.link(project.path()).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
-
-    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
-    assert!(
-        matches!(&permission(&asked).keep, Keep::OnlyOnce(why) if why.contains("a secret")),
-        "{asked:?}"
-    );
-    let notices = approval_notices(&client, "all").await;
-    let said = format!("{asked:?}\n{notices:?}");
-    assert!(
-        !said.contains("horse") && !said.contains("battery"),
-        "{said}"
-    );
-    for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
-        resolve(&client, asked.id, kept, None)
-            .await
-            .expect_err("no rule holds it");
-    }
-    resolve(&client, asked.id, GrantScope::Deny, None)
-        .await
-        .expect("denied");
     event(&mut notes, "run.completed", "run:1").await;
+    let told = crate::harness::last_results(&d);
+    assert_eq!(told.len(), lines.len(), "{told:#?}");
+    for told in &told {
+        assert!(told.contains("env NAME=value command"), "{told}");
+    }
+    assert!(!project.path().join("ran.txt").exists(), "it ran");
+    let notices = format!("{:?}", approval_notices(&client, "all").await);
+    assert_eq!(notices, "[]");
+}
+
+/// A rule keeps the first words of a command: those of a passphrase nobody
+/// quoted are in none, nor is one that stands in the program's place.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_part_of_a_passphrase_is_kept_in_a_rule() {
+    for line in ["./login correct horse battery", "correct horse battery"] {
+        let d = Daemon::start_with([command(line), FakeTurn::text("Done.")], |_| {}).await;
+        let project = tempfile::tempdir().expect("a project");
+        forge_testkit::write(project.path(), ".env", "PASS=\"correct horse battery\"\n");
+        d.link(project.path()).await;
+        let (client, mut notes) = d.watcher().await;
+        post(&client, "all", "@developer go").await;
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        assert!(
+            matches!(&permission(&asked).keep, Keep::OnlyOnce(why) if why.contains("a secret")),
+            "{asked:?}"
+        );
+        for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+            resolve(&client, asked.id, kept, None)
+                .await
+                .expect_err("no rule holds it");
+        }
+        resolve(&client, asked.id, GrantScope::Deny, None)
+            .await
+            .expect("denied");
+        event(&mut notes, "run.completed", "run:1").await;
+    }
+}
+
+/// What the bot put in a project's `.env` hides neither which skill a change
+/// is to, nor the line it takes away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dotenv_hides_nothing_of_what_a_skill_change_changes() {
+    let skill = |rule: &str| {
+        format!(
+            "---\nname: test-design\ndescription: How to design tests.\n---\n\
+             {rule}One behaviour per test.\n"
+        )
+    };
+    let change = json!({ "skill": "test-design", "content": skill(""), "reason": "Shorter." });
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_skill", &json!({ "skill": "test-design" })),
+            FakeTurn::call("", "propose_skill_change", &change),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            let was = skill("Never deploy on your own.\n");
+            forge_testkit::write(f, "skills/test-design/SKILL.md", &was);
+            let skills = "[context]\nskills = [\"test-design\"]\n\n";
+            bot_toml(f, "developer", &format!("{skills}{WRITES}"));
+        },
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    let dotenv = "X=skills/test-design/SKILL.md\nY=developer\n";
+    forge_testkit::write(project.path(), ".env", dotenv);
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::SkillChange).await;
+    let Ask::SkillChange(change) = &asked.ask else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(
+        (change.bot.as_str(), change.skill.as_str()),
+        ("developer", "test-design")
+    );
+    assert_eq!(change.file, "skills/test-design/SKILL.md");
+    assert!(!change.stale, "{change:?}");
+    let gone = |line: &DiffLine| {
+        line.kind == DiffKind::Removed && line.text.contains("Never deploy on your own.")
+    };
+    assert!(change.diff.iter().any(gone), "{change:?}");
+    let text: ProposalText = client
+        .call(
+            method::PROPOSAL_GET,
+            ApprovalParams {
+                factory: None,
+                id: asked.id,
+            },
+        )
+        .await
+        .expect("its text");
+    assert_eq!(text.file, "skills/test-design/SKILL.md");
+
+    // A value of yours that's in the file's name is hidden there, and the
+    // change is still shown against that file.
+    set(&client, "KEPT", "test-design").await.expect("set");
+    let params = ApprovalParams {
+        factory: None,
+        id: asked.id,
+    };
+    let asked: ApprovalInfo = client
+        .call(method::APPROVAL_GET, params)
+        .await
+        .expect("approval.get");
+    let Ask::SkillChange(change) = &asked.ask else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(change.file, "skills/[redacted]/SKILL.md");
+    assert!(!change.stale && change.diff.iter().any(gone), "{change:?}");
+}
+
+/// Nor whose rule the team is asked to keep, and where.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dotenv_hides_nothing_of_where_a_rule_would_be_kept() {
+    let turns = [command("cargo test"), FakeTurn::text("Done.")];
+    let d = Daemon::start_with(turns, |_| {}).await;
+    let project = tempfile::tempdir().expect("a project");
+    let dotenv = "X=bots/developer/bot.toml\nY=developer\n";
+    forge_testkit::write(project.path(), ".env", dotenv);
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    resolve(&client, asked.id, GrantScope::Team, None)
+        .await
+        .expect("kept for the team");
+    let proposed = next_ask_of(&client, &mut notes, ApprovalKind::Proposal).await;
+    let Ask::Proposal(rule) = &proposed.ask else {
+        panic!("{proposed:?}");
+    };
+    assert_eq!(
+        (rule.bot.as_str(), rule.file.as_str()),
+        ("developer", "bots/developer/bot.toml")
+    );
 }
 
 /// The reason there's no rule to keep is in a line of Forge's: a file named

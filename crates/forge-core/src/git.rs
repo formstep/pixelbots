@@ -239,7 +239,7 @@ enum GitProgram {
 }
 
 fn git_program(word: &str) -> Option<GitProgram> {
-    let name = crate::permissions::program_name(word).to_ascii_lowercase();
+    let name = crate::command::program_name(word).to_ascii_lowercase();
     if name == "git" {
         return Some(GitProgram::Git);
     }

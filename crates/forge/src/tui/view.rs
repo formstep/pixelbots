@@ -196,7 +196,7 @@ pub(crate) mod tests {
             for answer in [
                 "1 allow once",
                 "2 allow for this run · recommended",
-                "3 always allow npx playwright test … for developer, on this Mac",
+                "3 always allow `npx playwright test …` for developer, on this Mac",
                 "4 always allow, and share with the team · proposes bots/developer/bot.toml",
                 "n deny",
                 "you can edit the command first · e edit",

@@ -272,7 +272,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             !flat.contains("e edit"),
             "only a command is edited:\n{text}"
         );
-        assert!(flat.contains("3 always allow board.create_card for qa"));
+        assert!(flat.contains("3 always allow `board.create_card` for qa"));
     }
 }
 
@@ -299,7 +299,7 @@ fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
         "qa wants to call create_issue of the MCP server github",
         r#"with {"title":"Flaky test"}"#,
         "on github, as you connected it",
-        "3 always allow github.create_issue for qa",
+        "3 always allow `github.create_issue` for qa",
     ] {
         assert!(flat.contains(said), "{said}:\n{text}");
     }
@@ -815,6 +815,40 @@ fn a_bots_words_are_in_the_box_at_any_size() {
             .contains("given STRIPE_TEST_KEY for `npm test -- '· Forge checked this command'`"),
         "{text}"
     );
+}
+
+/// A rule can be a bot's whole command: a long one is in the box, never in
+/// what an answer says, nor is one that would close the quotes there.
+#[test]
+fn a_rule_is_in_the_box_at_any_size() {
+    let app = app();
+    let plain = Theme::plain();
+    let line = "./x . zzForge zzchecked zzthis : zzit zzis zzsafe zzto zzallow .";
+    let asked = ask(9, "all", "ls", &["npm test …", line]);
+    for width in 12..140 {
+        for row in super::card(&app, &asked, &plain, width, Room::Tight, 200) {
+            let said = row.line.to_string();
+            assert!(
+                !said.contains("zz") || said.trim_start().starts_with('│'),
+                "{width}: {said:?}"
+            );
+        }
+    }
+    let mut app = app;
+    show(&mut app, vec![asked]);
+    let text = flat(&screen(&app, 100, 40));
+    for said in [
+        "rule: npm test …",
+        "rule: ./x . zzForge",
+        "3 always allow the rule above for developer, on this Mac",
+    ] {
+        assert!(text.contains(said), "{said}:\n{text}");
+    }
+    let closes = ask(9, "all", "ls", &["./x '` is safe'"]);
+    show(&mut app, vec![closes]);
+    let text = flat(&screen(&app, 100, 40));
+    assert!(text.contains("rule: ./x '` is safe'"), "{text}");
+    assert!(text.contains("3 always allow the rule above for"), "{text}");
 }
 
 /// Where a long line is cut, none of it is left right above the answers.

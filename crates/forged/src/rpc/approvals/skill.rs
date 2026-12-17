@@ -110,7 +110,7 @@ pub async fn text(
     let secrets = redactor_for(daemon, run.as_ref()).await;
     Ok(ProposalText {
         id: p.id,
-        file: secrets.redact(&file).into_owned(),
+        file: secrets.name(&file).into_owned(),
         content: secrets.redact(&content).into_owned(),
     })
 }
@@ -144,13 +144,19 @@ pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<Approva
     .await?;
     let (edited, run) = find(&host, p.id).await?;
     let mut shown = info(&edited, run.as_ref(), &secrets);
-    describe(&host, &mut shown, &secrets).await;
+    describe(&host, &mut shown, ask, &secrets).await;
     Ok(shown)
 }
 
 /// What a pending skill change would change in the file as it is now:
 /// the diff, and whether the file changed since the change was made to it.
-pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, secrets: &Redactor) {
+/// `asked` says which file: the one in `shown` is made out for reading.
+pub(super) async fn describe(
+    host: &FactoryHost,
+    shown: &mut ApprovalInfo,
+    asked: &SkillChangeAsk,
+    secrets: &Redactor,
+) {
     let forge_proto::Ask::SkillChange(ask) = &mut shown.ask else {
         return;
     };
@@ -161,7 +167,7 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, secre
     let Ok(proposal) = stored(host, id).await else {
         return;
     };
-    let (root, rel, secrets) = (host.path.clone(), ask.file.clone(), secrets.clone());
+    let (root, rel, secrets) = (host.path.clone(), asked.file(), secrets.clone());
     // File work and a diff of up to two 64 KB texts: off the async threads.
     let described = tokio::task::spawn_blocking(move || {
         let now = inside::read(&root, &rel, MAX_SKILL).ok();

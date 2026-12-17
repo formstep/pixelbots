@@ -12,7 +12,8 @@
 //! are cleared only of what no bot can choose (see [`Redactor::name`]).
 
 use crate::redaction;
-use forge_core::command::{clear_words, parse, shown_words};
+use forge_core::command::{CommandLine, parse, shown_words};
+use forge_core::permissions::is_ellipsis;
 use forge_core::redact::{MARK, Redactor};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -66,12 +67,31 @@ pub fn rule_holds_secret(rule: &str, secrets: &Redactor) -> bool {
     let Ok(line) = parse(rule) else {
         return secrets.holds_secret(rule);
     };
-    let hidden = |word: &Cow<'_, str>| matches!(word, Cow::Owned(_));
-    let held = |argv: &[String]| {
-        argv.first().is_some_and(|name| secrets.holds_secret(name))
-            || clear_words(argv, secrets).iter().any(hidden)
+    line.segments.iter().any(|seg| {
+        // The last word may stand for any more of them: it's none itself.
+        let open = seg.argv.last().is_some_and(|word| is_ellipsis(word));
+        let words = &seg.argv[..seg.argv.len() - usize::from(open)];
+        hidden_in(words, secrets).next().is_some()
+    })
+}
+
+/// Whether `rule`, kept for the command `argv`, would tell a secret: one in
+/// it, or the first words of one that goes on in the command.
+pub fn rule_tells_secret(rule: &str, argv: &[String], secrets: &Redactor) -> bool {
+    let hidden: Vec<&String> = hidden_in(argv, secrets).collect();
+    let tells = |line: CommandLine| {
+        let mut words = line.segments.iter().flat_map(|seg| &seg.argv);
+        words.any(|word| hidden.contains(&word))
     };
-    line.segments.iter().any(|seg| held(&seg.argv))
+    parse(rule).map_or_else(|_unreadable| secrets.holds_secret(rule), tells)
+}
+
+/// The words of `argv` that are a secret or a part of one, the program's
+/// name too.
+fn hidden_in<'w>(argv: &'w [String], secrets: &Redactor) -> impl Iterator<Item = &'w String> {
+    let clear = secrets.words(argv);
+    let hidden = argv.iter().zip(clear);
+    hidden.filter_map(|(word, clear)| matches!(clear, Cow::Owned(_)).then_some(word))
 }
 
 #[cfg(test)]
@@ -169,8 +189,25 @@ mod tests {
             ("1234567890 …", true),
             ("login 1234567890", true),
             ("login $1234567890", true),
+            ("correct horse battery", true),
+            ("correct horse …", false),
         ] {
             assert_eq!(rule_holds_secret(rule, &secrets), holds, "{rule}");
         }
+        // A part of a secret is one where the command has the rest.
+        let tells = |rule: &str, command: &str| {
+            let argv = parse(command).expect("a command").segments.remove(0).argv;
+            rule_tells_secret(rule, &argv, &secrets)
+        };
+        assert!(tells(
+            "./login correct horse …",
+            "./login correct horse battery"
+        ));
+        assert!(tells("correct horse battery", "correct horse battery"));
+        assert!(!tells(
+            "./login correct horse …",
+            "./login correct horse shoe"
+        ));
+        assert!(!tells("./login …", "./login correct horse battery"));
     }
 }
