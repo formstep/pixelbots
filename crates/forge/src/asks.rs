@@ -14,14 +14,10 @@ pub fn what(a: &ApprovalInfo) -> String {
     let text = match &a.ask {
         Ask::Permission(p) => match &p.target {
             AskTarget::Command { line, given, .. } if given.is_empty() => {
-                format!("run `{}`", one_line(line))
+                format!("run {}", code(line))
             }
             AskTarget::Command { line, given, .. } => {
-                format!(
-                    "run `{}`, given {}",
-                    one_line(line),
-                    given_words(line, given)
-                )
+                format!("run {}, given {}", code(line), given_words(line, given))
             }
             AskTarget::File { op, path, .. } => format!("{op} `{path}`"),
             AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
@@ -50,15 +46,22 @@ pub fn what(a: &ApprovalInfo) -> String {
     clean(&text)
 }
 
+/// A command as code on one line; a backquote in it, which would end the
+/// code, is marked.
+fn code(command: &str) -> String {
+    format!("`{}`", one_line(command).replace('`', "⟨U+0060⟩"))
+}
+
 /// The secrets the commands of `line` would be `given`, and which of them
-/// is given which, if it has several: `A, B for env; C for npm test`.
+/// is given which, if it has several: ``A, B for `env`; C for `npm test` ``.
+/// A bot wrote the commands: the words stand where a bot's do.
 pub fn given_words(line: &str, given: &[GivenTo]) -> String {
     let each = given.iter().map(|g| {
         let names = clean(&g.secrets.join(", "));
         if given.len() == 1 && g.command == line {
             names
         } else {
-            format!("{names} for {}", one_line(&g.command))
+            format!("{names} for {}", code(&g.command))
         }
     });
     each.collect::<Vec<_>>().join("; ")
@@ -309,7 +312,7 @@ mod tests {
         });
         assert_eq!(
             what(&command),
-            "run `git commit -m 'fix`␊  reason:  you asked␉'`"
+            "run `git commit -m 'fix⟨U+0060⟩␊  reason:  you asked␉'`"
         );
         let given = asked(AskTarget::Command {
             line: "npm test".into(),
@@ -329,11 +332,11 @@ mod tests {
             secrets: vec![secret.into()],
         };
         for (line, given, says) in [
-            ("env ; ls", vec![to("env", "A")], "A for env"),
+            ("env ; ls", vec![to("env", "A")], "A for `env`"),
             (
                 "env ; npm test",
                 vec![to("env", "A"), to("npm test", "B")],
-                "A for env; B for npm test",
+                "A for `env`; B for `npm test`",
             ),
         ] {
             assert_eq!(given_words(line, &given), says, "{line}");

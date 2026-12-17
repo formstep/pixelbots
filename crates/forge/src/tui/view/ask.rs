@@ -392,20 +392,10 @@ fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk) {
 fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
     let t = card.t;
     let bot = a.requested_by.as_str();
-    let (title, mut context) = match &p.target {
-        AskTarget::Command {
-            line, cwd, given, ..
-        } => (
+    let (title, where_) = match &p.target {
+        AskTarget::Command { .. } => (
             format!("{bot} wants to run a command it isn't allowed yet"),
-            if given.is_empty() {
-                format!("in {}", tilde_home(cwd))
-            } else {
-                format!(
-                    "in {} · given {}",
-                    tilde_home(cwd),
-                    given_words(line, given)
-                )
-            },
+            String::new(),
         ),
         AskTarget::File { op, write, .. } => (
             format!("{bot} wants to {op} a file it isn't allowed to yet"),
@@ -433,16 +423,30 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     // An interactive run's commands and files are worked as you, not in a
     // sandbox (spec §8.6); a bot writes on the board as itself.
     let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
-    if run.is_some_and(|r| r.mode == "interactive") && p.works_as_the_run() {
-        context.push_str(" · as you");
-    }
-    if app.edit_for(a.id).is_some() {
-        context.push_str(" · edited by you");
-    }
+    let as_you = run.is_some_and(|r| r.mode == "interactive") && p.works_as_the_run();
+    let edited = app.edit_for(a.id).is_some();
+    let context = [
+        (!where_.is_empty()).then_some(where_.as_str()),
+        as_you.then_some("as you"),
+        edited.then_some("edited by you"),
+    ];
+    let context = context
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
     card.text(&[(&title, t.strong)]);
     match &p.target {
-        AskTarget::Command { line, .. } => {
+        // The folder may be one a bot named, and a secret's command is in
+        // its words: they're in the box too.
+        AskTarget::Command {
+            line, cwd, given, ..
+        } => {
             card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
+            card.inset("in ", &tilde_home(cwd));
+            if !given.is_empty() {
+                card.inset("given ", &given_words(line, given));
+            }
         }
         AskTarget::File { op, path, write } => {
             card.inset(&format!("{op} "), path);
@@ -481,7 +485,9 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         card.inset("reason: ", reason.trim());
     }
     card.stay();
-    card.text(&[(&context, t.muted)]);
+    if !context.is_empty() {
+        card.text(&[(&context, t.muted)]);
+    }
     card.gap();
     permission_answers(card, app, a, p);
 }

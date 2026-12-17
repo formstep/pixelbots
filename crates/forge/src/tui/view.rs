@@ -190,7 +190,7 @@ pub(crate) mod tests {
                 "the whole command shows:\n{text}"
             );
             assert!(
-                flat.contains("reason: check the fix in /code/shop · as you"),
+                flat.contains("in /code/shop reason: check the fix as you"),
                 "{text}"
             );
             for answer in [
