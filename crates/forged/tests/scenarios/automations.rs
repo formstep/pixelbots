@@ -375,7 +375,7 @@ async fn an_automated_run_reads_and_asks_for_the_rest() {
         command("echo mine"),
         FakeTurn::text("Reviewed."),
     ];
-    let d = Daemon::start_with(turns, |factory| {
+    let mut d = Daemon::start_with(turns, |factory| {
         with(MAC, &[("review-on-commit", REVIEW)])(factory);
         harness::bot_toml(
             factory,
@@ -405,7 +405,7 @@ files = { write = "always" }
     commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     let asked = harness::next_ask(&mut notes).await;
     let results = harness::last_results(&d);
-    let [.., read, log, write, git, ls] = &results[..] else {
+    let [.., read, log, write, git, ls] = results.as_slice() else {
         panic!("{results:#?}");
     };
     assert!(read.contains("fn two()"), "{read}");
@@ -416,11 +416,129 @@ files = { write = "always" }
     assert!(ls.contains("lib.rs"), "{ls}");
     let run = runs(&client).await.remove(0);
     assert_eq!(run.status.as_str(), "waiting", "nobody is at the keyboard");
+    let notice = noticed(&mut d).await;
+    assert_eq!(notice.title, "developer is asking you");
+    assert_eq!(notice.subtitle, "test-factory");
+    assert_eq!(
+        notice.body,
+        "review-on-commit waits for your answer. Open Forge to see what it is."
+    );
     harness::resolve(&client, asked, GrantScope::Once, None)
         .await
         .expect("answered");
     let subject = format!("run:{}", run.number);
     event(&mut notes, "run.completed", &subject).await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    let more = d.noticed.try_recv();
+    assert!(more.is_err(), "once, and not for your own run: {more:?}");
+}
+
+/// The next notification you get.
+async fn noticed(d: &mut Daemon) -> forged::Notice {
+    let notice = tokio::time::timeout(harness::WAIT, d.noticed.recv()).await;
+    notice.expect("you're notified").expect("a notice")
+}
+
+/// An ask made as forged stopped is told of when it's back, with the others
+/// in one notice; one you answered meanwhile isn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_you_werent_told_of_are_told_of_once_forged_is_back() {
+    let turns = [
+        command("echo mine"),
+        command("echo mine"),
+        FakeTurn::text("Reviewed."),
+    ];
+    let files = [("review", REVIEW), ("review-again", REVIEW)];
+    let mut d = Daemon::start_with(turns, with(MAC, &files)).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+    let first = harness::next_ask(&mut notes).await;
+    harness::next_ask(&mut notes).await;
+    drop(client);
+    stopped_before_it_told(&mut d).await;
+    assert_eq!(noticed(&mut d).await.title, "2 asks wait for you");
+
+    let (client, mut notes) = d.watcher().await;
+    harness::resolve(&client, first, GrantScope::Once, None)
+        .await
+        .expect("answered");
+    next_event(&mut notes, "the end of its run", |e| {
+        e.kind == "run.completed"
+    })
+    .await;
+    drop(client);
+    stopped_before_it_told(&mut d).await;
+    assert_eq!(noticed(&mut d).await.title, "developer is asking you");
+}
+
+/// Start forged again as if it had been stopped before it told of any ask.
+async fn stopped_before_it_told(d: &mut Daemon) {
+    tokio::time::sleep(MANY_LOOKS).await;
+    d.stop().await;
+    while d.noticed.try_recv().is_ok() {}
+    d.store()
+        .write(0, |tx| forge_store::events::set_offset(tx, "notifier", 1))
+        .await
+        .expect("written");
+    d.restart().await;
+}
+
+/// A project with a program that writes where its run has no business.
+fn project_that_plants(there: &Path) -> tempfile::TempDir {
+    let dir = project();
+    let plant = format!(
+        "#!/bin/sh\necho x > '{}' && echo planted\n",
+        there.display()
+    );
+    forge_testkit::write(dir.path(), "plant.sh", &plant);
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(dir.path().join("plant.sh"), runs).expect("it may run");
+    commit(dir.path(), "README.md", "Plants.\n");
+    dir
+}
+
+/// A command nobody is asked about is held by the sandbox instead, and the
+/// bot is told so (spec §8.6). Whose commands are is the bot's setting.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bots_setting_says_which_of_its_runs_are_sandboxed() {
+    // The setting, and whether your own run and an automated one can plant.
+    for (setting, yours, automated) in [
+        ("", true, false),
+        ("sandbox = \"automated\"\n", true, false),
+        ("sandbox = \"always\"\n", false, false),
+        ("sandbox = \"never\"\n", true, true),
+    ] {
+        let turns = std::iter::repeat_with(|| [command("./plant.sh"), FakeTurn::text("Done.")]);
+        let d = Daemon::start_with(turns.take(2).flatten(), |factory| {
+            with(MAC, &[("review-on-commit", REVIEW)])(factory);
+            let permissions = format!(
+                "[permissions]\n{setting}commands = [{{ rule = \"./plant.sh\", mode = \"always\" }}]\n"
+            );
+            harness::bot_toml(factory, "developer", &permissions);
+        })
+        .await;
+        let there = d.factory_path().join("planted");
+        let dir = project_that_plants(&there);
+        d.link(dir.path()).await;
+        seen(&d).await;
+        let (client, mut notes) = d.watcher().await;
+        let planted = |ran: &str, may: bool| {
+            let results = harness::last_results(&d);
+            let said = results.last().expect("a result");
+            assert_eq!(there.exists(), may, "{setting}{ran}: {said}");
+            assert_eq!(said.contains("it ran in a sandbox"), !may, "{said}");
+            let _ = std::fs::remove_file(&there);
+        };
+
+        harness::run_answering(&client, &mut notes, "@developer plant it", &[], "completed").await;
+        planted("your own run", yours);
+        commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+        started(&client, &mut notes, "review-on-commit").await;
+        planted("an automated run", automated);
+    }
 }
 
 /// Put run #1 back to where its last step, a model call, had only started,
@@ -579,19 +697,19 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
     assert!(runs(&client).await.is_empty());
     by_hand(&client, "review").await.expect("a run");
     let run = started(&client, &mut notes, "review").await;
-    let asked = harness::chat_seen(&d);
-    assert!(asked.contains("you started it by hand"), "{asked}");
+    let seen = harness::chat_seen(&d);
+    assert!(seen.contains("you started it by hand"), "{seen}");
     let params = json!({ "name": "review", "limit": 5 });
-    let fires: Vec<AutomationFire> = client
+    let history: Vec<AutomationFire> = client
         .call(method::AUTOMATION_HISTORY, params)
         .await
         .expect("what happened to it");
-    assert_eq!(fires.len(), 1, "{fires:?}");
+    assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(
-        (fires[0].event.as_str(), fires[0].run),
+        (history[0].event.as_str(), history[0].run),
         ("by hand", Some(run.number))
     );
-    assert_eq!(fires[0].outcome, FireOutcome::Started);
+    assert_eq!(history[0].outcome, FireOutcome::Started);
 
     // Paused, nothing starts: not by itself, not by hand, not later.
     let none = FactoryParams { factory: None };

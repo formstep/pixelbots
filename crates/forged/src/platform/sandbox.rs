@@ -1,0 +1,199 @@
+//! The macOS sandbox (Seatbelt) around a bot's commands (spec §8.6).
+//!
+//! A sandboxed command, and everything it starts, writes only to the
+//! folder its run works in and to the system's temporary folders. Never to
+//! your projects, the factory or Forge's data, wherever they are, and it
+//! can't even read Forge's data. It has the network, but no way to have
+//! something outside the sandbox act for it: it reaches no service of
+//! macOS that opens apps or starts jobs, no local socket but its own
+//! (forged's, Docker's), and signals nothing it didn't start.
+//!
+//! The policy is closed: what it doesn't name is refused. `sandbox-exec`
+//! applies it, so what it says holds from the program's first instruction,
+//! and a command can't take it off.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use tokio::process::Command;
+
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+/// What any command may do. Where it may write is added per run.
+const POLICY: &str = r#"(version 1)
+(deny default)
+
+(allow process-exec process-fork)
+(allow process-info* signal (target same-sandbox))
+(allow file-read* file-test-existence)
+(allow file-write-data file-ioctl
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty")
+  (literal "/dev/dtracehelper") (regex #"^/dev/ttys[0-9]+$"))
+(allow pseudo-tty sysctl-read ipc-posix-sem ipc-posix-shm*)
+
+; The network, and name lookups.
+(allow system-socket)
+(allow network-bind network-inbound (local ip))
+(allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
+
+; None of these starts a program or writes a file for who asks.
+(allow mach-lookup
+  (global-name "com.apple.FSEvents")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.TrustEvaluationAgent")
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent"))
+"#;
+
+/// What a command may do in a folder, and in all that's in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Write,
+    Read,
+    Nothing,
+}
+
+impl Access {
+    /// Its rule for the folder in the parameter `param`.
+    fn rule(self, param: &str) -> String {
+        let folder = format!("(subpath (param \"{param}\"))");
+        match self {
+            Self::Write => format!("(allow file-read* file-write* {folder})\n"),
+            Self::Read => format!("(deny file-write* {folder})\n"),
+            Self::Nothing => format!("(deny file-read* file-write* {folder})\n"),
+        }
+    }
+}
+
+/// The folders that matter to a run's commands. All are real paths: the
+/// kernel compares them with where a file really is.
+#[derive(Debug, Clone, Copy)]
+pub struct Folders<'a> {
+    /// The folder the run works in.
+    pub work: &'a Path,
+    /// Your projects and the factory.
+    pub yours: &'a [PathBuf],
+    /// Forge's data folder.
+    pub forge: &'a Path,
+}
+
+/// A policy, ready to start commands under.
+#[derive(Debug, Clone)]
+pub struct Sandbox {
+    policy: String,
+    /// The paths the policy names, as `NAME=path`, so none is read as part
+    /// of it.
+    params: Vec<OsString>,
+    temp: PathBuf,
+}
+
+impl Sandbox {
+    /// The sandbox of a run's commands. The error says why there's none;
+    /// its commands don't run then.
+    pub fn new(folders: &Folders<'_>) -> Result<Self, String> {
+        if !cfg!(target_os = "macos") {
+            return Err("this bot's commands run in a sandbox, which only macOS has".into());
+        }
+        let shared = ["/private/tmp", "/private/var/tmp"].map(PathBuf::from);
+        let mut temp = vec![own_temp().unwrap_or_else(|| shared[0].clone())];
+        temp.extend(shared);
+        Ok(Self::with_temp(folders, &temp))
+    }
+
+    /// The sandbox with the temporary folders `temp`; the first is its
+    /// commands' `TMPDIR`.
+    fn with_temp(folders: &Folders<'_>, temp: &[PathBuf]) -> Self {
+        let mut places: Vec<_> = temp.iter().map(|at| (at.clone(), Access::Write)).collect();
+        places.push((folders.forge.to_path_buf(), Access::Nothing));
+        let yours = folders.yours.iter().filter(|at| *at != folders.work);
+        places.extend(yours.map(|at| (at.clone(), Access::Read)));
+        places.push((folders.work.to_path_buf(), Access::Write));
+        // The last rule that names a file holds, so a folder inside another
+        // comes after it: the run's worktree is inside Forge's data, and
+        // Forge's data may be inside your project.
+        places.sort_by_key(|(at, _)| at.components().count());
+
+        let mut made = Self {
+            policy: POLICY.to_string(),
+            params: Vec::new(),
+            temp: temp[0].clone(),
+        };
+        for (at, access) in &places {
+            let param = made.param(at);
+            made.policy.push_str(&access.rule(&param));
+        }
+        made.keep_git(&folders.work.join(".git"));
+        made.reach(folders.work);
+        made
+    }
+
+    /// `program`, to be started in the sandbox; its arguments go after.
+    pub fn command(&self, program: &str) -> Command {
+        let mut cmd = Command::new(SANDBOX_EXEC);
+        for param in &self.params {
+            cmd.arg("-D").arg(param);
+        }
+        cmd.arg("-p").arg(&self.policy).arg("--").arg(program);
+        cmd
+    }
+
+    /// The temporary folder its commands can write to, for their `TMPDIR`.
+    pub fn temp(&self) -> &Path {
+        &self.temp
+    }
+
+    /// Git's own programs and settings in the folder stay as they are: your
+    /// next `git status` there, outside the sandbox, would run what a hook
+    /// or `core.fsmonitor` names. In a worktree `.git` is a file, which
+    /// says where its repository is.
+    fn keep_git(&mut self, git: &Path) {
+        if git.symlink_metadata().is_err() {
+            return;
+        }
+        let param = self.param(git);
+        let rule = format!(
+            "(deny file-write* (literal (param \"{param}\"))\n  \
+             (require-all (subpath (param \"{param}\"))\n    \
+             (regex #\"/([hH][oO][oO][kK][sS]|[cC][oO][nN][fF][iI][gG][^/]*)(/|$)\")))\n"
+        );
+        self.policy.push_str(&rule);
+    }
+
+    /// Looking up the folders above `work`, which finding its real path
+    /// does, though Forge's data may be one; and sockets in it.
+    fn reach(&mut self, work: &Path) {
+        for above in work.ancestors().skip(1) {
+            let param = self.param(above);
+            let rule = format!("(allow file-read-metadata (literal (param \"{param}\")))\n");
+            self.policy.push_str(&rule);
+        }
+        let param = self.param(work);
+        let rule = format!("(allow network* (subpath (param \"{param}\")))\n");
+        self.policy.push_str(&rule);
+    }
+
+    fn param(&mut self, at: &Path) -> String {
+        let name = format!("P{}", self.params.len());
+        let mut value = OsString::from(format!("{name}="));
+        value.push(at);
+        self.params.push(value);
+        name
+    }
+}
+
+/// Your temporary folder, if it's one macOS made for that: `TMPDIR` may
+/// name any folder of yours.
+fn own_temp() -> Option<PathBuf> {
+    let real = std::env::temp_dir().canonicalize().ok()?;
+    let made = ["/private/var/folders", "/private/tmp"];
+    made.iter().any(|at| real.starts_with(at)).then_some(real)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests;

@@ -40,6 +40,9 @@ pub struct Daemon {
     pub mac: String,
     /// The Mac's clock.
     pub clock: Arc<Ahead>,
+    /// The notifications you'd have seen, across restarts.
+    pub noticed: UnboundedReceiver<forged::Notice>,
+    notices: forged::Notices,
     stop: CancellationToken,
     task: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
 }
@@ -107,6 +110,7 @@ impl Daemon {
             .expect("the fake model's socket");
         // Lives as long as the test's runtime, across restarts.
         tokio::spawn(forge_llm::serve(Arc::clone(&fake), model));
+        let (told, noticed) = tokio::sync::mpsc::unbounded_channel();
         let mut d = Self {
             socket: home.path().join("forged.sock"),
             home,
@@ -117,6 +121,8 @@ impl Daemon {
             real_claude: false,
             mac: MAC.into(),
             clock: Arc::default(),
+            noticed,
+            notices: forged::Notices::Told(told),
             stop: CancellationToken::new(),
             task: None,
         };
@@ -161,6 +167,7 @@ impl Daemon {
                     zone: jiff::tz::TimeZone::UTC,
                     looks_every: Duration::from_millis(50),
                 },
+                notices: self.notices.clone(),
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }
         };

@@ -5,6 +5,7 @@
 
 mod approvals;
 mod artifacts;
+mod automations;
 mod board;
 mod channels;
 mod chat;

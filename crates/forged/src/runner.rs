@@ -13,6 +13,7 @@
 
 use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
+use crate::platform::sandbox::Sandbox;
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment, shown_words};
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
@@ -51,6 +52,8 @@ pub struct Job<'a> {
     pub cwd: PathBuf,
     /// The whole environment the commands get; `CI=1` is added.
     pub env: Vec<(String, String)>,
+    /// What the commands run in, if this run's do (spec §8.6).
+    pub sandbox: Option<&'a Sandbox>,
     pub timeout: Duration,
     /// Cancelled when the run is stopped.
     pub stop: CancellationToken,
@@ -508,12 +511,17 @@ fn spawn(
         }
     }
 
-    let mut cmd = Command::new(program);
+    let mut cmd = match job.sandbox {
+        Some(_) if !installed(program, job) => return Err(not_found(program)),
+        Some(sandbox) => sandbox.command(program),
+        None => Command::new(program),
+    };
     cmd.args(&seg.argv[1..])
         .current_dir(&job.cwd)
         .env_clear()
         .envs(job.env.iter().map(|(k, v)| (k, v)))
         .env("CI", "1")
+        .envs(job.sandbox.map(|s| ("TMPDIR", s.temp())))
         .envs(
             job.granted
                 .get(place)
@@ -528,12 +536,30 @@ fn spawn(
         .kill_on_drop(true);
     let child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("command not found: {program}")
+            not_found(program)
         } else {
             io(e)
         }
     })?;
     Ok((child, next))
+}
+
+fn not_found(program: &str) -> String {
+    format!("command not found: {program}")
+}
+
+/// Whether `program` is there to run: started by the sandbox's own program,
+/// a missing one would be that program's failure, not the line's.
+fn installed(program: &str, job: &Job<'_>) -> bool {
+    if program.contains('/') {
+        return job.cwd.join(program).exists();
+    }
+    let path = job.env.iter().find(|(name, _)| name == "PATH");
+    let folders = path.map(|(_, path)| std::env::split_paths(path));
+    folders
+        .into_iter()
+        .flatten()
+        .any(|folder| job.cwd.join(folder).join(program).exists())
 }
 
 /// Open a redirect's file: truncated for `>`, appended to for `>>`.
@@ -650,6 +676,7 @@ mod tests {
             workspace: &f.ws,
             cwd: f.root.clone(),
             env: env(),
+            sandbox: None,
             timeout: limit,
             stop: CancellationToken::new(),
             snapshot_prefix: "t".into(),
@@ -679,6 +706,7 @@ mod tests {
                     workspace: ws,
                     cwd,
                     env: env(),
+                    sandbox: None,
                     timeout: Duration::from_secs(20),
                     stop: CancellationToken::new(),
                     snapshot_prefix: "t".into(),
@@ -794,6 +822,7 @@ mod tests {
                 workspace: &f.ws,
                 cwd: f.root.clone(),
                 env: env(),
+                sandbox: None,
                 timeout: Duration::from_secs(5),
                 stop: CancellationToken::new(),
                 snapshot_prefix: "t".into(),
@@ -932,6 +961,7 @@ mod tests {
             workspace: &f.ws,
             cwd: f.root.clone(),
             env: env(),
+            sandbox: None,
             timeout: Duration::from_secs(60),
             stop,
             snapshot_prefix: "t".into(),

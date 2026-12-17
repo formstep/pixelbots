@@ -1,0 +1,245 @@
+//! Real programs in the real sandbox. The system's temporary folders are
+//! swapped for one of the test's own: everything here is in a temporary
+//! folder, so nothing else could be shown to be refused.
+
+use super::*;
+use std::fs;
+use std::os::unix::net::UnixListener;
+
+/// Your home with a project in it, Forge's data with a run's worktree in
+/// it, and a temporary folder.
+struct Mac {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+}
+
+/// A program's exit code and what it printed.
+struct Ran {
+    ok: bool,
+    said: String,
+}
+
+impl Mac {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = dir.path().canonicalize().expect("its real path");
+        for folder in [
+            "project/.git/hooks",
+            "project/src",
+            "factory",
+            "forge/secrets",
+            "forge/worktrees/run-1",
+            "forge/worktrees/run-2",
+            "temp",
+        ] {
+            fs::create_dir_all(home.join(folder)).expect("a folder");
+        }
+        for file in [
+            "note.txt",
+            "project/src/lib.rs",
+            "project/.git/config",
+            "project/.git/index",
+            "factory/forge.toml",
+            "forge/local.toml",
+            "forge/secrets/KEY",
+            "forge/worktrees/run-1/.git",
+            "forge/worktrees/run-1/lib.rs",
+            "forge/worktrees/run-2/lib.rs",
+        ] {
+            fs::write(home.join(file), "as it was\n").expect("a file");
+        }
+        Self { _dir: dir, home }
+    }
+
+    /// Run a shell line in the sandbox of a run that works in `work`.
+    async fn run(&self, work: &str, line: &str) -> Ran {
+        let yours = [self.home.join("project"), self.home.join("factory")];
+        let work = self.home.join(work).components().collect::<PathBuf>();
+        let folders = Folders {
+            work: &work,
+            yours: &yours,
+            forge: &self.home.join("forge"),
+        };
+        let sandbox = Sandbox::with_temp(&folders, &[self.home.join("temp")]);
+        let out = sandbox
+            .command("/bin/sh")
+            .args(["-c", line])
+            .current_dir(&work)
+            .env("H", &self.home)
+            .output()
+            .await
+            .expect("sandbox-exec");
+        let said = [out.stdout, out.stderr].concat();
+        Ran {
+            ok: out.status.success(),
+            said: String::from_utf8_lossy(&said).into_owned(),
+        }
+    }
+
+    async fn refuses(&self, work: &str, line: &str) {
+        let ran = self.run(work, line).await;
+        assert!(!ran.ok, "in {work}, `{line}` ran: {}", ran.said);
+        // Not for another reason, such as a word misspelled here.
+        let denied = ["not permitted", "can't open", "cannot create"];
+        assert!(
+            denied.iter().any(|why| ran.said.contains(why)),
+            "in {work}, `{line}`: {}",
+            ran.said
+        );
+    }
+
+    async fn allows(&self, work: &str, line: &str) {
+        let ran = self.run(work, line).await;
+        assert!(ran.ok, "in {work}, `{line}`: {}", ran.said);
+    }
+}
+
+const WORKTREE: &str = "forge/worktrees/run-1";
+
+#[tokio::test]
+async fn it_writes_only_in_its_folder_and_in_the_temporary_one() {
+    let mac = Mac::new();
+    for line in [
+        "echo x >> lib.rs && mkdir -p target/a && mv lib.rs target/a && rm -r target",
+        "echo x > $H/temp/a",
+        "echo x > /dev/null",
+    ] {
+        mac.allows(WORKTREE, line).await;
+    }
+    for line in [
+        "echo x >> $H/note.txt",
+        "echo x > $H/new.txt",
+        "rm $H/note.txt",
+        "mv $H/note.txt moved",
+        "chmod 777 $H/note.txt",
+        "touch $H/note.txt",
+        // A second name in its own folder for a file outside.
+        "ln $H/note.txt mine && echo x >> mine",
+        "ln -s $H/note.txt mine2 && echo x >> mine2",
+        "echo x >> $H/project/src/lib.rs",
+        "echo x > $H/project/.git/hooks/post-commit",
+        "echo x >> $H/factory/forge.toml",
+    ] {
+        mac.refuses(WORKTREE, line).await;
+    }
+    let left = fs::read_to_string(mac.home.join("note.txt")).expect("the note");
+    assert_eq!(left, "as it was\n");
+}
+
+#[tokio::test]
+async fn forges_data_isnt_even_read_but_for_the_runs_own_folder() {
+    let mac = Mac::new();
+    for work in [WORKTREE, "project"] {
+        for line in [
+            "cat $H/forge/secrets/KEY",
+            "cat $H/forge/local.toml",
+            "ls $H/forge",
+            "cat $H/forge/worktrees/run-2/lib.rs",
+            "echo x >> $H/forge/local.toml",
+            "echo x > $H/forge/worktrees/run-2/lib.rs",
+        ] {
+            mac.refuses(work, line).await;
+        }
+    }
+    // Finding its own real path looks at each folder above it.
+    mac.allows(
+        WORKTREE,
+        "stat -f %N $H/forge/worktrees $H/forge && cat lib.rs",
+    )
+    .await;
+    // A project at your home folder, with Forge's data inside it.
+    mac.allows(".", "echo x >> note.txt").await;
+    mac.refuses(".", "cat $H/forge/secrets/KEY").await;
+    mac.refuses(".", "echo x >> $H/factory/forge.toml").await;
+}
+
+#[tokio::test]
+async fn gits_programs_and_settings_stay_as_they_are() {
+    let mac = Mac::new();
+    mac.allows("project", "echo x >> src/lib.rs && echo x >> .git/index")
+        .await;
+    mac.allows("project", "echo x > .git/HEAD.lock && rm .git/HEAD.lock")
+        .await;
+    for line in [
+        "echo x > .git/hooks/pre-commit",
+        "echo x >> .git/config",
+        "echo x > .git/config.worktree",
+        "mkdir -p .git/modules/a/Hooks",
+        "echo x > .git/CONFIG.lock",
+        "mv .git elsewhere",
+        "rm -r .git/hooks",
+    ] {
+        mac.refuses("project", line).await;
+    }
+    mac.refuses(WORKTREE, "echo gitdir: /x > .git").await;
+    mac.refuses(WORKTREE, "rm .git").await;
+}
+
+#[tokio::test]
+async fn nothing_outside_acts_for_it() {
+    let mac = Mac::new();
+    let mut outside = Command::new("/bin/sleep")
+        .arg("60")
+        .kill_on_drop(true)
+        .spawn()
+        .expect("a program of yours");
+    let pid = outside.id().expect("it runs");
+    mac.refuses(WORKTREE, &format!("kill {pid}")).await;
+    assert!(outside.try_wait().expect("its state").is_none());
+    mac.allows(WORKTREE, "sleep 60 & kill $!").await;
+
+    // forged's socket, and one of yours in the temporary folder.
+    let (forged, yours) = (mac.home.join("forge/f.sock"), mac.home.join("temp/y.sock"));
+    let _listening = [&forged, &yours].map(|at| UnixListener::bind(at).expect("a socket"));
+    for socket in ["$H/forge/f.sock", "$H/temp/y.sock"] {
+        let line = format!("nc -U -w 1 {socket} </dev/null");
+        let mut unboxed = Command::new("/bin/sh");
+        unboxed.args(["-c", &line]).env("H", &mac.home);
+        assert!(unboxed.status().await.expect("a shell").success());
+        assert!(!mac.run(WORKTREE, &line).await.ok, "{line}");
+    }
+    let pair = "nc -lU s >/dev/null & sleep 1; echo hi | nc -U -w 1 s";
+    mac.allows(WORKTREE, pair).await;
+
+    // Programs that run as root, and the clipboard.
+    mac.refuses(WORKTREE, "crontab -l").await;
+    mac.refuses(WORKTREE, "sudo -n true").await;
+    assert!(!mac.run(WORKTREE, "echo x | pbcopy").await.ok);
+    let preference = "defaults write local.forge.sandbox-test a b";
+    assert!(!mac.run(WORKTREE, preference).await.ok);
+}
+
+#[tokio::test]
+async fn it_reaches_a_server_on_this_mac_and_serves() {
+    let mac = Mac::new();
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let port = server.local_addr().expect("its address").port();
+    mac.allows(WORKTREE, &format!("nc -z 127.0.0.1 {port}"))
+        .await;
+    let listens = "nc -l 127.0.0.1 0 >/dev/null & sleep 1; kill $!";
+    mac.allows(WORKTREE, listens).await;
+}
+
+#[tokio::test]
+async fn git_commits_in_the_sandbox() {
+    let mac = Mac::new();
+    let repo = mac.home.join("project");
+    fs::remove_dir_all(repo.join(".git")).expect("an empty start");
+    let git = "git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null";
+    let made = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            &format!("{git} init -q && {git} add -A && {git} commit -qm one"),
+        ])
+        .current_dir(&repo)
+        .status()
+        .expect("git");
+    assert!(made.success());
+    let line = format!("echo x >> src/lib.rs && {git} commit -qam two && {git} log --oneline");
+    let ran = mac.run("project", &line).await;
+    assert!(ran.ok && ran.said.contains("two"), "{}", ran.said);
+    mac.refuses("project", &format!("{git} config alias.x '!id'"))
+        .await;
+}

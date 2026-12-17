@@ -17,6 +17,7 @@
 //! stale-write check are the file tools' job.
 
 use crate::platform::realpath;
+use crate::platform::sandbox::{Folders, Sandbox};
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -122,6 +123,20 @@ impl Workspace {
         } else {
             None
         }
+    }
+
+    /// The sandbox of commands that run here (spec §8.6). `projects` are the
+    /// folders of yours Forge knows, which stay as they are unless this is
+    /// one.
+    pub fn sandbox(&self, projects: &[PathBuf]) -> Result<Sandbox, String> {
+        // One that isn't there has nothing in it to keep.
+        let mut yours: Vec<PathBuf> = projects.iter().filter_map(|at| real_dir(at).ok()).collect();
+        yours.push(self.factory.clone());
+        Sandbox::new(&Folders {
+            work: &self.root,
+            yours: &yours,
+            forge: &self.forge_data,
+        })
     }
 
     /// Open an existing file or folder for reading.

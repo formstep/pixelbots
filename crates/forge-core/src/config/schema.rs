@@ -6,6 +6,7 @@
 
 use crate::ids::Slug;
 use crate::permissions::Mode;
+use crate::run::RunMode;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------- forge.toml
@@ -187,13 +188,27 @@ pub struct SetupSection {
     pub skill: Slug,
 }
 
+/// Which of a bot's runs have their commands in the macOS sandbox (spec
+/// §8.6; an open decision, §21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sandbox {
+    /// Those nobody sits in front of.
     #[default]
     Automated,
     Always,
     Never,
+}
+
+impl Sandbox {
+    /// Whether the commands of a run of `mode` run in the sandbox.
+    pub fn holds(self, mode: RunMode) -> bool {
+        match self {
+            Self::Automated => mode != RunMode::Interactive,
+            Self::Always => true,
+            Self::Never => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

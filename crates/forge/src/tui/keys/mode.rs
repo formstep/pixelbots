@@ -169,8 +169,10 @@ mod tests {
             run(2, "all", RunStatus::Completed),
         ]));
         app.show(Screen::Runs, Focus::Within);
-        if tab == RunsTab::Log {
+        while app.runs_tab != tab {
             press(&mut app, KeyCode::Tab);
+        }
+        if tab == RunsTab::Log {
             let event = |seq| forge_proto::EventRecord {
                 seq,
                 factory: "acme".into(),
@@ -257,6 +259,7 @@ mod tests {
         }),
         ("in files", || files(Focus::Within)),
         ("in the runs", || runs(RunsTab::Runs)),
+        ("in the automations", || runs(RunsTab::Automations)),
         ("in the log", || runs(RunsTab::Log)),
         ("searching the log", || {
             let mut app = runs(RunsTab::Log);

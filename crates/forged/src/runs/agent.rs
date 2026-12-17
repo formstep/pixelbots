@@ -21,6 +21,7 @@ use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::permits;
 use crate::platform::login_env;
+use crate::platform::sandbox::Sandbox;
 use crate::redaction;
 use crate::rpc;
 use crate::tools::command::{Prepared, given};
@@ -148,6 +149,16 @@ impl Agent {
             .bots
             .get(self.run.bot.as_str())
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{}` is gone", self.run.bot)))
+    }
+
+    /// What the run's commands run in, if `bot`'s setting says they do
+    /// (spec §8.6).
+    fn sandbox(&self, bot: &Bot, ws: &Workspace) -> Result<Option<Sandbox>, String> {
+        if !bot.config.permissions.sandbox.holds(self.run.mode) {
+            return Ok(None);
+        }
+        let projects = self.host.local.projects().into_iter().map(|p| p.path);
+        ws.sandbox(&projects.collect::<Vec<_>>()).map(Some)
     }
 
     /// The first call in the run's journal that has no result yet, with its
@@ -291,10 +302,15 @@ impl Agent {
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
             (Ready::Command(prepared), Some(ws)) => {
-                let env = match self.bot() {
-                    Ok(bot) => self.command_env(bot).await,
+                let bot = match self.bot() {
+                    Ok(bot) => bot,
                     Err(e) => return Outcome::refused(e.to_string()),
                 };
+                let sandbox = match self.sandbox(bot, &ws) {
+                    Ok(sandbox) => sandbox,
+                    Err(why) => return Outcome::refused(format!("{why}; nothing was run.")),
+                };
+                let env = self.command_env(bot).await;
                 // Read before the redactor is made, so it knows the values.
                 let granted = match self.give(&prepared, step).await {
                     Ok(granted) => granted,
@@ -303,6 +319,7 @@ impl Agent {
                 let cx = tools::command::Context {
                     workspace: &ws,
                     env,
+                    sandbox,
                     timeout: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
                     stop: self.control.token.clone(),
                     hooks: go.hooks,

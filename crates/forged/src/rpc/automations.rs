@@ -50,7 +50,7 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<AutomationList, F
                 let next = starts(state.switch)
                     .then(|| next(&automation, here, daemon.now_ms()))
                     .flatten();
-                info(&automation, state.switch, last, next)
+                info(&automation, state.switch, last.as_ref(), next)
             })
             .collect(),
     })
@@ -177,7 +177,7 @@ fn next(automation: &Automation, here: &Here, now_ms: i64) -> Option<i64> {
 fn info(
     automation: &Automation,
     switch: Switch,
-    last: Option<Fire>,
+    last: Option<&Fire>,
     next_ms: Option<i64>,
 ) -> AutomationInfo {
     AutomationInfo {
@@ -193,7 +193,7 @@ fn info(
             Switch::Off => AutomationSwitch::Off,
             Switch::Tripped => AutomationSwitch::Tripped,
         },
-        last: last.as_ref().map(fire),
+        last: last.map(fire),
         next_ms,
     }
 }

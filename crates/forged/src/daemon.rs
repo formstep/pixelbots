@@ -42,6 +42,8 @@ pub struct DaemonConfig {
     pub browser: crate::browser::BrowserConfig,
     /// This Mac's name, clock and time zone, by which automations start.
     pub here: crate::automations::Here,
+    /// Where notifications go: macOS for your installed Forge only.
+    pub notices: crate::platform::notify::Notices,
 }
 
 impl DaemonConfig {
@@ -57,6 +59,7 @@ impl DaemonConfig {
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
             here: crate::automations::Here::default(),
+            notices: crate::platform::notify::Notices::default(),
         }
     }
 }

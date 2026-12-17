@@ -1,0 +1,119 @@
+//! Telling you, with a notification of macOS, that a run nobody sits in
+//! front of waits for your answer (spec §8.5).
+//!
+//! The asks are read from the event log, whose place is kept once you were
+//! told: an ask made as forged stopped is told of when it's back, if it's
+//! still open.
+
+use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use crate::platform::notify::Notice;
+use forge_core::approval::ApprovalStatus;
+use forge_store::{StoreError, approvals, events, runs};
+use std::sync::Arc;
+
+/// The notifier's place in the event log.
+const CONSUMER: &str = "notifier";
+
+/// The most events read at once; the next look takes the rest.
+const EVENTS: u32 = 1000;
+
+/// Look in every factory for asks to tell of, until forged stops.
+pub async fn keep_telling(daemon: Arc<Daemon>) {
+    let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    while !daemon.is_draining() {
+        ticks.tick().await;
+        for host in daemon.hosts() {
+            if let Err(e) = look(&daemon, &host).await {
+                tracing::error!(factory = %host.id, error = %e, "asks can't be told of");
+            }
+        }
+    }
+}
+
+/// An ask of a run nobody sits in front of.
+#[derive(Debug)]
+struct Waits {
+    bot: String,
+    automation: String,
+}
+
+/// Tell of the asks made in `host`'s factory since the last look.
+async fn look(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    let last = *host.seq.borrow();
+    let (seen, waits) = host
+        .store
+        .read(move |c| {
+            let from = events::offset(c, CONSUMER)?;
+            if from == last {
+                return Ok((None, Vec::new()));
+            }
+            let logged = events::after(c, from, EVENTS)?;
+            let mut waits = Vec::new();
+            for event in &logged {
+                waits.extend(open_ask(c, event)?);
+            }
+            Ok((logged.last().map(|e| e.seq), waits))
+        })
+        .await?;
+    let Some(seen) = seen else {
+        return Ok(());
+    };
+    if let Some(notice) = notice(&host.id, &waits)
+        && let Err(e) = daemon.cfg.notices.show(notice).await
+    {
+        tracing::warn!(factory = %host.id, error = %e, "a notification wasn't shown");
+    }
+    host.write(daemon.now_ms(), move |tx| {
+        events::set_offset(tx, CONSUMER, seen)
+    })
+    .await
+}
+
+/// The ask `event` logged, if it waits for you still and the run that asks
+/// was started by an automation.
+fn open_ask(
+    conn: &forge_store::Connection,
+    event: &events::Event,
+) -> Result<Option<Waits>, StoreError> {
+    if event.kind != "approval.requested" {
+        return Ok(None);
+    }
+    let Some(id) = event.data["id"].as_i64() else {
+        return Ok(None);
+    };
+    let Some(ask) = approvals::get(conn, id)? else {
+        return Ok(None);
+    };
+    let Some(run) = ask.run_id.filter(|_| ask.status == ApprovalStatus::Pending) else {
+        return Ok(None);
+    };
+    let run = runs::get(conn, &run)?;
+    Ok(run.and_then(|run| {
+        Some(Waits {
+            bot: run.bot,
+            automation: run.automation?,
+        })
+    }))
+}
+
+/// One notification for all that `waits` in `factory`, if anything does.
+fn notice(factory: &str, waits: &[Waits]) -> Option<Notice> {
+    let (title, body) = match waits {
+        [] => return None,
+        [one] => (
+            format!("{} is asking you", one.bot),
+            format!("{} waits for your answer.", one.automation),
+        ),
+        many => (
+            format!("{} asks wait for you", many.len()),
+            "Runs of automations wait for your answers.".into(),
+        ),
+    };
+    Some(Notice {
+        title,
+        subtitle: factory.into(),
+        body: format!("{body} Open Forge to see what it is."),
+    })
+}

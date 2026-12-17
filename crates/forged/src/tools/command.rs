@@ -10,6 +10,7 @@ pub use given::Given;
 
 use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
+use crate::platform::sandbox::Sandbox;
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::browser::BrowserCommand;
@@ -214,6 +215,8 @@ pub fn refusal(decision: &CommandDecision) -> String {
 pub struct Context<'a> {
     pub workspace: &'a Workspace,
     pub env: Vec<(String, String)>,
+    /// What its commands run in, if they do (spec §8.6).
+    pub sandbox: Option<Sandbox>,
     pub timeout: Duration,
     pub stop: CancellationToken,
     /// Whether git hooks may run (`git.hooks = "always"`).
@@ -237,6 +240,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         workspace: cx.workspace,
         cwd: prepared.cwd.clone(),
         env,
+        sandbox: cx.sandbox.as_ref(),
         timeout: cx.timeout,
         stop: cx.stop,
         snapshot_prefix: cx.snapshot_prefix,
@@ -268,6 +272,12 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         }
         Ending::Stopped => write!(text, "[stopped: the run was stopped]"),
     };
+    if !ok && cx.sandbox.is_some() && finished.output.contains("Operation not permitted") {
+        text.push_str(
+            "\n[it ran in a sandbox: it can write only in your folder, outside `.git`'s hooks and \
+             settings, and in $TMPDIR]",
+        );
+    }
     Outcome {
         ok,
         text,
@@ -446,6 +456,7 @@ mod tests {
         let cx = Context {
             workspace: ws,
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            sandbox: None,
             timeout: Duration::from_secs(20),
             stop: CancellationToken::new(),
             hooks: Hooks::Off,

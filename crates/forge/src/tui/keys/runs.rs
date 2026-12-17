@@ -103,6 +103,8 @@ mod tests {
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.focus, Focus::Within, "a command lands in the list");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.runs_tab, RunsTab::Automations);
         assert_eq!(
             press(&mut app, KeyCode::Tab),
             [Effect::Request(Request::LoadLog(String::new()))]
@@ -112,6 +114,7 @@ mod tests {
             search: String::new(),
             events: Vec::new(),
         });
+        press(&mut app, KeyCode::Tab);
         press(&mut app, KeyCode::Tab);
         assert_eq!(press(&mut app, KeyCode::Tab), [], "loaded already");
 

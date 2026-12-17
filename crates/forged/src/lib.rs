@@ -19,6 +19,7 @@ mod local;
 pub mod log;
 mod mcp;
 mod me;
+mod notifier;
 mod permits;
 mod platform;
 mod redaction;
@@ -37,6 +38,7 @@ mod worktrees;
 pub use automations::Here;
 pub use browser::BrowserConfig;
 pub use daemon::{Daemon, DaemonConfig};
+pub use platform::notify::{Notice, Notices};
 pub use platform::secrets::Store as SecretStore;
 
 use anyhow::Context;
@@ -75,6 +77,7 @@ pub async fn serve_until(
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
     daemon.in_background(automations::keep_looking(Arc::clone(&daemon)));
+    daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}
