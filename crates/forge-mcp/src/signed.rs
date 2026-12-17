@@ -28,8 +28,10 @@ type Events = futures_core::stream::BoxStream<'static, Result<sse_stream::Sse, S
 pub(crate) struct Signed {
     http: reqwest::Client,
     manager: Arc<Mutex<AuthorizationManager>>,
-    /// Reads of the token under way, with any refresh they need.
-    reading: TaskTracker,
+    /// Where reads of the token are tracked, with any refresh they need:
+    /// whoever stops the server waits for them, and closes it, after which
+    /// no token is read.
+    refreshes: TaskTracker,
     /// Whether the server took back the sign-in: no token it still takes
     /// could be had.
     out: Arc<AtomicBool>,
@@ -42,20 +44,17 @@ impl std::fmt::Debug for Signed {
 }
 
 impl Signed {
-    pub(crate) fn new(manager: AuthorizationManager) -> Self {
+    pub(crate) fn new(
+        http: reqwest::Client,
+        manager: AuthorizationManager,
+        refreshes: TaskTracker,
+    ) -> Self {
         Self {
-            http: reqwest::Client::default(),
+            http,
             manager: Arc::new(Mutex::new(manager)),
-            reading: TaskTracker::new(),
+            refreshes,
             out: Arc::default(),
         }
-    }
-
-    /// Wait until every refresh under way is kept. Once the connection is
-    /// closed, none starts after that.
-    pub(crate) async fn settled(&self) {
-        self.reading.close();
-        self.reading.wait().await;
     }
 
     /// Whether the server refused the last request for want of a sign-in.
@@ -66,8 +65,14 @@ impl Signed {
     /// The token to send: the kept one, refreshed first if it has run out or
     /// is the one the server `refused`. `None` if there's none to send.
     async fn token(&self, refused: Option<String>) -> Result<Option<String>, AuthError> {
+        // Counted first: a stop then either waits for this one, or has
+        // closed the tracker by now.
+        let counted = self.refreshes.token();
+        if self.refreshes.is_closed() {
+            return Err(AuthError::InternalError("the server was stopped".into()));
+        }
         let manager = Arc::clone(&self.manager);
-        let reading = self.reading.spawn(async move {
+        let reading = self.refreshes.spawn(async move {
             let manager = manager.lock().await;
             let token = manager.get_access_token().await?;
             if refused.is_none_or(|refused| refused != token) {
@@ -76,6 +81,7 @@ impl Signed {
             manager.refresh_token().await?;
             manager.get_access_token().await
         });
+        drop(counted);
         match reading.await {
             Ok(Ok(token)) => Ok(Some(token)),
             Ok(Err(AuthError::AuthorizationRequired | AuthError::TokenRefreshRejected(_))) => {
@@ -116,19 +122,18 @@ impl StreamableHttpClient for Signed {
         uri: Arc<str>,
         message: ClientJsonRpcMessage,
         session_id: Option<Arc<str>>,
-        _auth_header: Option<String>,
+        auth_header: Option<String>,
         custom_headers: Headers,
     ) -> Result<StreamableHttpPostResponse, HttpError> {
-        self.signed(|token| {
-            let (uri, message) = (Arc::clone(&uri), message.clone());
-            self.http.post_message(
-                uri,
-                message,
-                session_id.clone(),
-                token,
-                custom_headers.clone(),
-            )
-        })
+        let limits = StreamableHttpResponseLimits::default();
+        self.post_message_with_response_limits(
+            uri,
+            message,
+            session_id,
+            auth_header,
+            custom_headers,
+            limits,
+        )
         .await
     }
 

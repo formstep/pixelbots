@@ -2,7 +2,6 @@
 //! OAuth): each waits in the background for your browser to come back, and
 //! whoever asked can wait for how it went.
 
-use forge_mcp::McpError;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -43,29 +42,19 @@ impl SignIns {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Wait for `sign_in` to `account` in the background, then run `then`
-    /// with how it went. One started before for the account is given up.
-    /// Giving this one up cancels `given_up`: whoever keeps its tokens
-    /// looks at it first.
-    pub fn begin<F, Then>(
+    /// Sign in to `account` in the background, as `sign_in` does. One
+    /// begun before for the account is given up. Giving this one up cancels
+    /// `given_up`: whoever keeps its tokens looks at it first. It's here
+    /// from the start, so it can be given up before there's a page to show.
+    pub fn begin(
         &self,
         account: String,
         given_up: CancellationToken,
-        sign_in: impl Future<Output = Result<(), McpError>> + Send + 'static,
-        then: Then,
-    ) where
-        Then: FnOnce(Result<(), McpError>) -> F + Send + 'static,
-        F: Future<Output = ()> + Send + 'static,
-    {
+        sign_in: impl Future<Output = Result<(), String>> + Send + 'static,
+    ) {
         let (tx, done) = watch::channel(None);
         let task = tokio::spawn(async move {
-            let finished = sign_in.await;
-            let said = match &finished {
-                Ok(()) => Ok(()),
-                Err(e) => Err(e.to_string()),
-            };
-            then(finished).await;
-            let _ = tx.send(Some(said));
+            let _ = tx.send(Some(sign_in.await));
         });
         let pending = Pending {
             done,

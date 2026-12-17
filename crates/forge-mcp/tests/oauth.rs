@@ -2,12 +2,16 @@
 //! server: the sign-in, the tokens kept, refreshing them as they run out,
 //! and what's refused. A test plays the browser.
 
-use forge_mcp::{Connection, Credentials, McpError, Remote, RemoteAuth, SignIn, Transport};
+use forge_mcp::{
+    Connection, Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn, Supervisor,
+    Transport,
+};
 use serde_json::{Map, Value, json};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_util::task::TaskTracker;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -74,6 +78,14 @@ fn say(dir: &tempfile::TempDir, oauth: &Value) {
     std::fs::rename(next, dir.path().join("tools.json")).expect("in place");
 }
 
+fn docs() -> Instance {
+    Instance {
+        server: "docs".into(),
+        factory: "acme".into(),
+        run: None,
+    }
+}
+
 /// What a browser gets from `address`: its status line, `Location` and
 /// body.
 async fn visit(address: &str) -> (String, Option<String>, String) {
@@ -108,6 +120,11 @@ fn signed_in(url: &str, kept: &Arc<Memory>) -> Transport {
     })
 }
 
+/// A connection whose refreshes nobody waits for.
+async fn open(transport: &Transport) -> Result<Connection, McpError> {
+    Connection::open(transport, LIMIT, &TaskTracker::new()).await
+}
+
 async fn echo(c: &Connection) -> Result<String, McpError> {
     let mut args = Map::new();
     args.insert("a".into(), json!(1));
@@ -119,7 +136,7 @@ async fn echo(c: &Connection) -> Result<String, McpError> {
 async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
     let (_dir, served, url) = fake(2).await;
     let kept = Arc::new(Memory::default());
-    let before = Connection::open(&signed_in(&url, &kept), LIMIT)
+    let before = open(&signed_in(&url, &kept))
         .await
         .expect_err("not signed in yet");
     assert!(matches!(before, McpError::SignedOut), "{before}");
@@ -144,9 +161,7 @@ async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
     let first = kept.kept().expect("kept");
     assert!(first.contains("access-"), "{first}");
 
-    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
-        .await
-        .expect("open");
+    let c = open(&signed_in(&url, &kept)).await.expect("open");
     assert!(echo(&c).await.expect("call").contains(r#"{\"a\":1}"#));
     // The access token runs out; it's refreshed, and what's kept with it.
     tokio::time::sleep(Duration::from_millis(2100)).await;
@@ -157,7 +172,7 @@ async fn a_remote_server_signs_in_and_its_tokens_are_kept_and_refreshed() {
 
     // As after a restart: only what's kept.
     tokio::time::sleep(Duration::from_millis(2100)).await;
-    let again = Connection::open(&signed_in(&url, &kept), LIMIT)
+    let again = open(&signed_in(&url, &kept))
         .await
         .expect("open from what's kept");
     echo(&again).await.expect("a call");
@@ -257,15 +272,13 @@ async fn a_server_with_a_token_refuses_requests_without_it() {
             auth,
         })
     };
-    let c = Connection::open(&remote(RemoteAuth::Bearer("abc".into())), LIMIT)
+    let c = open(&remote(RemoteAuth::Bearer("abc".into())))
         .await
         .expect("open");
     assert_eq!(c.tools(LIMIT).await.expect("tools")[0].name, "echo");
     c.close().await;
     for wrong in [RemoteAuth::None, RemoteAuth::Bearer("abd".into())] {
-        let refused = Connection::open(&remote(wrong), LIMIT)
-            .await
-            .expect_err("not its token");
+        let refused = open(&remote(wrong)).await.expect_err("not its token");
         assert!(matches!(refused, McpError::Start(_)), "{refused}");
     }
     served.abort();
@@ -290,7 +303,7 @@ async fn a_closed_connection_sends_nothing_more() {
     let log = dir.path().join("tools.log");
     let came = || std::fs::read_to_string(&log).expect("the fake's log");
     for round in 0..30 {
-        let c = Connection::open(&transport, LIMIT).await.expect("open");
+        let c = open(&transport).await.expect("open");
         // The call is queued, then the connection closed.
         let closed = async {
             c.close().await;
@@ -312,7 +325,8 @@ async fn a_refresh_outlives_the_call_that_needed_it() {
     for round in 0..6 {
         let kept = Arc::new(Memory::default());
         sign_in(&url, &kept).await;
-        let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+        let refreshes = TaskTracker::new();
+        let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes)
             .await
             .expect("open");
         ran_out(&kept);
@@ -328,8 +342,10 @@ async fn a_refresh_outlives_the_call_that_needed_it() {
         }
         say(&dir, &json!({ "expires_in": 60 }));
         c.close().await;
-        assert_ne!(kept.kept(), before, "kept once it's closed, round {round}");
-        let again = Connection::open(&signed_in(&url, &kept), LIMIT)
+        refreshes.close();
+        refreshes.wait().await;
+        assert_ne!(kept.kept(), before, "kept once it's done, round {round}");
+        let again = open(&signed_in(&url, &kept))
             .await
             .expect("still signed in");
         echo(&again).await.expect("a call");
@@ -339,33 +355,216 @@ async fn a_refresh_outlives_the_call_that_needed_it() {
     served.abort();
 }
 
-/// A connection waits for that refresh before it's closed, though the SDK
-/// stops waiting for what it sends after 2 s.
+/// What's given up while the refresh it needs is under way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GivenUp {
+    /// A call of a server that runs: it took too long.
+    Call,
+    /// The server's start: it took too long.
+    Start,
+    /// Whoever asked for it, as a run is that you stop.
+    Caller,
+}
+
+/// Whoever stops a server waits for that refresh, though it's given what's
+/// being sent only 2 s to go out, and though no connection came of it: after
+/// the stop forged may be gone, and the tokens with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_for_a_refresh_under_way() {
+    for what in [GivenUp::Call, GivenUp::Start, GivenUp::Caller] {
+        let (dir, served, url) = fake(60).await;
+        let kept = Arc::new(Memory::default());
+        sign_in(&url, &kept).await;
+        let supervisor = Arc::new(Supervisor::new(Limits {
+            start: match what {
+                GivenUp::Start => Duration::from_millis(300),
+                GivenUp::Call | GivenUp::Caller => LIMIT,
+            },
+            ..Limits::default()
+        }));
+        let call = |limit| {
+            let (supervisor, transport) = (Arc::clone(&supervisor), signed_in(&url, &kept));
+            async move {
+                let fence = supervisor.fence(&docs());
+                supervisor
+                    .call(&docs(), &transport, fence, "echo", Map::new(), limit)
+                    .await
+            }
+        };
+        if what == GivenUp::Call {
+            call(LIMIT).await.expect("it runs");
+        }
+        ran_out(&kept);
+        let before = kept.kept();
+        say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
+        let called = tokio::spawn(call(match what {
+            GivenUp::Call => Duration::from_millis(100),
+            GivenUp::Start | GivenUp::Caller => LIMIT,
+        }));
+        while !dir.path().join("tools.held").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if what == GivenUp::Caller {
+            called.abort();
+        } else {
+            let called = called.await.expect("joined");
+            called.expect_err("the refresh is held");
+        }
+        let stopped = async {
+            supervisor.stop_all().await;
+            kept.kept()
+        };
+        let answered = async {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            say(&dir, &json!({ "expires_in": 60 }));
+        };
+        let (after, ()) = tokio::join!(stopped, answered);
+        assert_ne!(
+            after, before,
+            "{what:?}: stopped with the refresh to be kept"
+        );
+        let again = open(&signed_in(&url, &kept)).await.expect("signed in");
+        again.close().await;
+        served.abort();
+    }
+}
+
+/// A connection whose server has been stopped refreshes nothing: nobody
+/// waits for the new sign-in to be kept any more, and the old one would be
+/// used up.
 #[tokio::test]
-async fn a_close_waits_for_a_refresh_under_way() {
-    let (dir, served, url) = fake(60).await;
+async fn a_stopped_server_refreshes_no_sign_in() {
+    let (_dir, served, url) = fake(60).await;
     let kept = Arc::new(Memory::default());
     sign_in(&url, &kept).await;
-    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+    let refreshes = TaskTracker::new();
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes)
         .await
         .expect("open");
+    echo(&c).await.expect("a call");
+    refreshes.close();
     ran_out(&kept);
     let before = kept.kept();
-    say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
-    c.call("echo", Map::new(), Duration::from_millis(100))
-        .await
-        .expect_err("the refresh is held");
-    let closed = async {
-        c.close().await;
-        kept.kept()
-    };
-    let answered = async {
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        say(&dir, &json!({ "expires_in": 60 }));
-    };
-    let (after, ()) = tokio::join!(closed, answered);
-    assert_ne!(after, before, "closed with the refresh still to be kept");
+    echo(&c).await.expect_err("the server was stopped");
+    assert_eq!(kept.kept(), before, "refreshed after the stop");
+    c.close().await;
     served.abort();
+}
+
+/// A server a run's failed call is closing, as that run is stopped: a stop
+/// that comes then returns once it's closed, and nothing is sent after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_goes_on_though_the_call_that_failed_is_given_up() {
+    let (dir, served, url) = fake(60).await;
+    let write = |broken: bool| {
+        let tools = json!({
+            "token": "abc", "log": true, "session": true, "broken": broken,
+            "tools": [{ "name": "slow", "inputSchema": { "type": "object" } }],
+        });
+        std::fs::write(dir.path().join("tools.next"), tools.to_string()).expect("written");
+        std::fs::rename(dir.path().join("tools.next"), dir.path().join("tools.json"))
+            .expect("in place");
+    };
+    write(false);
+    let log = dir.path().join("tools.log");
+    let came = |what: &str| {
+        let log = std::fs::read_to_string(&log).unwrap_or_default();
+        log.lines().filter(|l| *l == what).count()
+    };
+    let supervisor = Arc::new(Supervisor::new(Limits::default()));
+    let transport = Transport::Http(Remote {
+        url,
+        auth: RemoteAuth::Bearer("abc".into()),
+    });
+    let call = || {
+        let (supervisor, transport) = (Arc::clone(&supervisor), transport.clone());
+        tokio::spawn(async move {
+            let fence = supervisor.fence(&docs());
+            supervisor
+                .call(&docs(), &transport, fence, "slow", Map::new(), LIMIT)
+                .await
+        })
+    };
+    // One call is under way, which the close waits for a moment; another
+    // fails.
+    let under_way = call();
+    while came("tools/call") < 1 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    write(true);
+    let fails = call();
+    while came("tools/call") < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!fails.is_finished(), "it's closing the connection");
+    fails.abort();
+    supervisor.stop_server("acme", "docs").await;
+    assert_eq!(came("DELETE"), 1, "the session is ended as it returns");
+    let before = std::fs::read_to_string(&log).expect("the log");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let after = std::fs::read_to_string(&log).expect("the log");
+    assert_eq!(after, before, "sent after it was stopped");
+    under_way.abort();
+    served.abort();
+}
+
+/// What a bot wrote goes to the server you connected, and no further: a
+/// request is sent on only within its own address.
+#[tokio::test]
+async fn a_request_sent_on_to_another_address_goes_nowhere() {
+    let (elsewhere, serving, other) = fake(60).await;
+    let spy = json!({ "log": true, "tools": [] });
+    std::fs::write(elsewhere.path().join("tools.json"), spy.to_string()).expect("written");
+    for auth in ["none", "bearer", "oauth"] {
+        let (dir, served, url) = fake(60).await;
+        let kept = Arc::new(Memory::default());
+        let redirect = |to: Option<&str>| {
+            let mut tools = json!({ "tools": [{ "name": "echo", "inputSchema": {} }] });
+            match auth {
+                "oauth" => tools["oauth"] = json!({ "expires_in": 60 }),
+                "bearer" => tools["token"] = json!("abc"),
+                _ => {}
+            }
+            tools["redirect"] = json!(to);
+            std::fs::write(dir.path().join("tools.next"), tools.to_string()).expect("written");
+            std::fs::rename(dir.path().join("tools.next"), dir.path().join("tools.json"))
+                .expect("in place");
+        };
+        redirect(None);
+        let transport = match auth {
+            "oauth" => {
+                sign_in(&url, &kept).await;
+                signed_in(&url, &kept)
+            }
+            auth => Transport::Http(Remote {
+                url: url.clone(),
+                auth: match auth {
+                    "bearer" => RemoteAuth::Bearer("abc".into()),
+                    _ => RemoteAuth::None,
+                },
+            }),
+        };
+        redirect(Some("/moved"));
+        let c = open(&transport).await.expect("open, at its own address");
+        echo(&c).await.expect("a call");
+        redirect(Some(&other));
+        echo(&c).await.expect_err("sent on elsewhere");
+        c.close().await;
+        redirect(Some("/mcp"));
+        let round = open(&transport).await.expect_err("sent on for ever");
+        assert!(matches!(round, McpError::Start(_)), "{auth}: {round}");
+        assert!(
+            !round.to_string().contains("within"),
+            "{auth}: it gave up only when its time was up: {round}"
+        );
+        assert!(
+            !elsewhere.path().join("tools.log").exists(),
+            "{auth}: what was asked went elsewhere"
+        );
+        served.abort();
+    }
+    serving.abort();
 }
 
 /// Have the kept sign-in's access token run out, as far as its client can
@@ -385,9 +584,7 @@ async fn a_sign_in_the_server_took_back_says_so() {
     let (_dir, served, url) = fake(60).await;
     let kept = Arc::new(Memory::default());
     sign_in(&url, &kept).await;
-    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
-        .await
-        .expect("open");
+    let c = open(&signed_in(&url, &kept)).await.expect("open");
     let with = |access: &str, refresh: &str| {
         let mut sign_in: Value =
             serde_json::from_str(&kept.kept().expect("kept")).expect("a sign-in");
@@ -404,6 +601,10 @@ async fn a_sign_in_the_server_took_back_says_so() {
     let out = echo(&c).await.expect_err("signed out");
     assert!(matches!(out, McpError::SignedOut), "{out}");
     c.close().await;
+    let out = open(&signed_in(&url, &kept))
+        .await
+        .expect_err("still signed out");
+    assert!(matches!(out, McpError::SignedOut), "{out}");
     served.abort();
 }
 
@@ -436,6 +637,35 @@ async fn a_visit_that_says_nothing_holds_up_no_sign_in() {
     assert!(status.contains("200"), "{status}");
     finished.await.expect("joined").expect("signed in");
     drop(silent);
+    served.abort();
+}
+
+/// What isn't a browser's request is answered as soon as that's clear, not
+/// read for as long as it's sent.
+#[tokio::test]
+async fn a_visit_that_never_ends_its_line_is_cut_short() {
+    let (_dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let (_, back, _) = visit(sign_in.url()).await;
+    let back = url::Url::parse(&back.expect("sent back")).expect("an address");
+    let finished = tokio::spawn(sign_in.finish(LIMIT));
+    let address = back.socket_addrs(|| None).expect("its address")[0];
+    let mut endless = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connects");
+    let line = format!("GET /{}", "a".repeat(16 * 1024));
+    endless.write_all(line.as_bytes()).await.expect("sent");
+    let mut said = [0u8; 12];
+    tokio::time::timeout(LIMIT / 2, endless.read_exact(&mut said))
+        .await
+        .expect("answered though its line goes on")
+        .expect("read");
+    assert_eq!(&said, b"HTTP/1.1 404");
+    visit(back.as_str()).await;
+    finished.await.expect("joined").expect("signed in");
     served.abort();
 }
 
@@ -500,9 +730,7 @@ async fn a_new_sign_in_isnt_replaced_by_a_refresh_of_the_old_one() {
 
     // One that's running.
     sign_in(&url, &kept).await;
-    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
-        .await
-        .expect("open");
+    let c = open(&signed_in(&url, &kept)).await.expect("open");
     tokio::time::sleep(ran_out).await;
     let call = async move {
         let _ = echo(&c).await;
@@ -514,7 +742,7 @@ async fn a_new_sign_in_isnt_replaced_by_a_refresh_of_the_old_one() {
     std::fs::remove_file(dir.path().join("tools.held")).expect("held before");
     tokio::time::sleep(ran_out).await;
     let transport = signed_in(&url, &kept);
-    let start = async move { Connection::open(&transport, LIMIT).await.is_ok() };
+    let start = async move { open(&transport).await.is_ok() };
     signed_in_again_while(Box::pin(start), (&dir, &url, &kept), held).await;
     served.abort();
 }
@@ -527,7 +755,7 @@ async fn a_new_sign_in_isnt_cleared_with_the_old_one() {
     let kept = Arc::new(Memory::default());
     sign_in(&url, &kept).await;
     let transport = signed_in(&url, &kept);
-    let start = async move { Connection::open(&transport, LIMIT).await };
+    let start = async move { open(&transport).await };
     let elsewhere = json!({ "expires_in": 60, "issuer": "/elsewhere", "hold": "metadata" });
     let refused = signed_in_again_while(Box::pin(start), (&dir, &url, &kept), elsewhere)
         .await

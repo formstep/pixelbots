@@ -151,10 +151,8 @@ fn about_to_keep(
         held.recv().expect("let go on");
         went.send(kept.save(TOKENS)).expect("the test waits");
     });
-    let sign_in = async move { keeping.await.map_err(|e| McpError::SignIn(e.to_string())) };
-    daemon
-        .sign_ins
-        .begin(account, given_up, sign_in, |_| async {});
+    let sign_in = async move { keeping.await.map_err(|e| e.to_string()) };
+    daemon.sign_ins.begin(account, given_up, sign_in);
     (go_on, how)
 }
 
@@ -229,4 +227,77 @@ async fn a_server_is_stopped_though_what_it_was_given_cant_be_forgotten() {
         .expect_err("it can't be removed");
     assert!(matches!(refused, ServerError::Kept(..)), "{refused}");
     assert_ne!(daemon.mcp.fence(&instance), before, "it was stopped");
+}
+
+/// A sign-in is here from when it starts, before there's a page: given up
+/// as Forge still asks the server how it signs you in, it shows none, and
+/// nothing comes of it later.
+#[tokio::test]
+async fn a_sign_in_still_starting_is_given_up() {
+    for since in [None, Some("tok_given_since")] {
+        let (home, daemon, host) = daemon().await;
+        let file = home.path().join("tools.json");
+        std::fs::write(&file, r#"{ "oauth": { "hold": "metadata" } }"#).expect("written");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+        let fake = tokio::spawn(forge_mcp::fake::serve_http(listener, file));
+        let at = |auth| McpServer {
+            reach: Reach::Url {
+                url: url.clone(),
+                auth,
+            },
+            ..remote(auth)
+        };
+        let (d, h, oauth) = (Arc::clone(&daemon), Arc::clone(&host), at(Auth::OAuth));
+        let starting = tokio::spawn(async move { connect(&d, &h, &oauth, BTreeMap::new()).await });
+        while !home.path().join("tools.held").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        if let Some(token) = since {
+            let values = BTreeMap::from([("token".to_string(), token.to_string())]);
+            let given = connect(&daemon, &host, &at(Auth::Token), values).await;
+            given.expect("connected");
+        } else {
+            let gone = disconnect(&daemon, &host, &at(Auth::OAuth)).await;
+            gone.expect("disconnected");
+        }
+        let given_up = starting.await.expect("joined").expect_err("given up");
+        assert!(matches!(given_up, ServerError::GivenUp(_)), "{given_up}");
+        let server = at(Auth::OAuth);
+        let account = kept::account(&host.id, &server);
+        assert_eq!(
+            kept::read(&daemon.cfg.secrets, &account, &server).expect("read"),
+            since.map_or(Found::Nothing, |t| Found::Given(Given::Token(t.into())))
+        );
+        fake.abort();
+    }
+}
+
+/// What can't be started says why to whoever asked, and to who waits.
+#[tokio::test]
+async fn a_sign_in_that_cant_start_says_why() {
+    let (_home, daemon, host) = daemon().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a port");
+    let nobody = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    drop(listener);
+    let server = McpServer {
+        reach: Reach::Url {
+            url: nobody,
+            auth: Auth::OAuth,
+        },
+        ..remote(Auth::OAuth)
+    };
+    let refused = connect(&daemon, &host, &server, BTreeMap::new())
+        .await
+        .expect_err("nobody answers there");
+    assert!(
+        matches!(refused, ServerError::Mcp(_, McpError::SignIn(_))),
+        "{refused}"
+    );
+    let waited = signed_in(&daemon, &host, &server).await.expect("begun");
+    assert!(waited.expect_err("it failed").contains("signing in failed"));
 }

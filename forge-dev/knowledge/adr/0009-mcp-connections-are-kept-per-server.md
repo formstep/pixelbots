@@ -36,6 +36,16 @@ would go wherever an edited entry points.
   journal. The journal records `mcp.connected` and `mcp.disconnected`, never a value.
 - **Connecting or disconnecting starts the server again**, so a running one never keeps a
   token you replaced or removed.
+  - A stop returns once the server is stopped: nothing is sent to it after, even if the run
+    whose failed call was closing it is gone. Connecting and closing a remote server are
+    tasks of their own, which nobody's giving up cuts short.
+  - A sign-in under way is known from its start, so connecting again or disconnecting gives
+    it up even before there's a page to show.
+- **A refresh is waited for.** A server may take a refresh token once, so whoever stops a
+  server waits up to 40 s for a refresh under way to be kept. launchd gives forged 120 s to
+  stop for the same reason: its 20 s could cut a refresh short, and you'd sign in again.
+- **A request is sent on only within the server's own address.** A redirect elsewhere would
+  take what a bot wrote to an address you never connected; it fails, and says so.
 
 ## Consequences
 

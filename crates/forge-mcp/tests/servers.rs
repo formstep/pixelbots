@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
+use tokio_util::task::TaskTracker;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -32,7 +33,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 17] = [
+    let tests: [(&str, Test); 18] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -61,6 +62,9 @@ fn main() {
         ),
         ("a_runs_own_instance_is_apart_from_the_shared_one", || {
             Box::pin(per_run())
+        }),
+        ("a_run_that_ended_starts_no_server_of_its_own", || {
+            Box::pin(run_over())
         }),
         ("a_server_started_another_way_is_started_again", || {
             Box::pin(transport_changed())
@@ -237,9 +241,15 @@ fn shared(server: &str) -> Instance {
     }
 }
 
+/// A connection to a server that takes no sign-in, so has nothing to
+/// refresh.
+async fn open(transport: &Transport) -> Result<Connection, McpError> {
+    Connection::open(transport, LIMIT, &TaskTracker::new()).await
+}
+
 async fn lists_and_calls() {
     let tools = Tools::new(&["echo", "image", "fail"]);
-    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    let c = open(&tools.stdio()).await.expect("open");
     let listed = c.tools(LIMIT).await.expect("tools");
     let names: Vec<&str> = listed.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["echo", "image", "fail"]);
@@ -264,7 +274,7 @@ async fn lists_and_calls() {
 
 async fn environment() {
     let tools = Tools::new(&["env"]);
-    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    let c = open(&tools.stdio()).await.expect("open");
     for (name, value) in [
         ("TOKEN", "t-1"),
         ("PATH", "/usr/bin:/bin"),
@@ -282,9 +292,7 @@ async fn environment() {
 async fn fails_to_start() {
     let tools = Tools::new(&[]);
     tools.set(&[], json!({ "fail_start": "GITHUB_TOKEN isn't set" }));
-    let e = Connection::open(&tools.stdio(), LIMIT)
-        .await
-        .expect_err("it can't start");
+    let e = open(&tools.stdio()).await.expect_err("it can't start");
     assert!(matches!(e, McpError::Start(_)), "{e}");
     assert!(e.to_string().contains("GITHUB_TOKEN isn't set"), "{e}");
 
@@ -292,9 +300,7 @@ async fn fails_to_start() {
         command: vec!["no-such-server-anywhere".into()],
         ..tools.launch()
     });
-    let e = Connection::open(&missing, LIMIT)
-        .await
-        .expect_err("not found");
+    let e = open(&missing).await.expect_err("not found");
     assert!(
         e.to_string()
             .contains("`no-such-server-anywhere` can't be started"),
@@ -304,7 +310,7 @@ async fn fails_to_start() {
 
 async fn stops_its_group() {
     let tools = Tools::new(&["spawn", "pid"]);
-    let c = Connection::open(&tools.stdio(), LIMIT).await.expect("open");
+    let c = open(&tools.stdio()).await.expect("open");
     let sleeper: i32 = said(&c.call("spawn", Map::new(), LIMIT).await.expect("call"))
         .parse()
         .expect("a pid");
@@ -324,7 +330,7 @@ async fn stop_given_up() {
         "trap '' TERM; sleep 600 </dev/null >/dev/null 2>&1 & echo $! > '{}'; {FAKE}; sleep 600",
         helper.display()
     ));
-    let c = Connection::open(&stubborn, LIMIT).await.expect("open");
+    let c = open(&stubborn).await.expect("open");
     let server = i32::try_from(c.pid().expect("a pid")).expect("a pid");
     let helper = pid_in(&helper).await;
     tokio::time::timeout(Duration::from_millis(200), c.close())
@@ -484,6 +490,34 @@ async fn per_run() {
     assert_eq!(count(Some("r2")).await, "count 2");
     supervisor.stop_all().await;
     until_gone(i32::try_from(r2).expect("a pid")).await;
+}
+
+/// What was read for a run's own server before the run ended starts it no
+/// more; a run that goes on reads it again.
+async fn run_over() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits::default());
+    let own = Instance {
+        run: Some("r1".into()),
+        ..shared("github")
+    };
+    let other = Instance {
+        run: Some("r2".into()),
+        ..shared("github")
+    };
+    let stdio = tools.stdio();
+    let (late, others) = (supervisor.fence(&own), supervisor.fence(&other));
+    supervisor.stop_run("r1").await;
+    let late = supervisor.tools(&own, &stdio, late).await;
+    let late = late.expect_err("the run ended");
+    assert!(matches!(late, McpError::Stopped), "{late}");
+    assert!(!supervisor.status(&own).await.running);
+    let others = supervisor.tools(&other, &stdio, others).await;
+    others.expect("another run goes on");
+    let again = supervisor.fence(&own);
+    let again = supervisor.tools(&own, &stdio, again).await;
+    again.expect("the run goes on");
+    supervisor.stop_all().await;
 }
 
 async fn transport_changed() {

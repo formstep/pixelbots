@@ -20,6 +20,7 @@ use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept, Read};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 /// Why a server couldn't be used or connected.
@@ -38,6 +39,8 @@ pub enum ServerError {
     WrongValues { server: Slug, wanted: String },
     #[error("`{0}`'s connection on this Mac: {1}")]
     Kept(Slug, StoreError),
+    #[error("the sign-in to `{0}` was given up: it was connected or disconnected meanwhile")]
+    GivenUp(Slug),
     #[error("`{0}`: {1}")]
     Mcp(Slug, McpError),
 }
@@ -283,22 +286,31 @@ async fn sign_in(
         server: server.clone(),
         keeping: Keeping::SignIn(given_up.clone()),
     };
-    let sign_in = SignIn::start(url, Arc::new(kept))
-        .await
-        .map_err(|e| ServerError::Mcp(server.id.clone(), e))?;
-    let page = sign_in.url().to_string();
-    let (waiting, host, server) = (Arc::clone(daemon), Arc::clone(host), server.clone());
-    daemon.sign_ins.begin(
-        account,
-        given_up,
-        sign_in.finish(sign_ins::WITHIN),
-        move |finished| async move {
-            if finished.is_ok() {
-                connected_now(&waiting, &host, &server).await;
-            }
-        },
-    );
-    Ok(page)
+    let (show, page) = oneshot::channel();
+    let signing_in = {
+        let (daemon, host) = (Arc::clone(daemon), Arc::clone(host));
+        let (server, url) = (server.clone(), url.clone());
+        async move {
+            let sign_in = match SignIn::start(&url, Arc::new(kept)).await {
+                Ok(sign_in) => sign_in,
+                Err(e) => {
+                    let why = e.to_string();
+                    let _ = show.send(Err(e));
+                    return Err(why);
+                }
+            };
+            let _ = show.send(Ok(sign_in.url().to_string()));
+            let finished = sign_in.finish(sign_ins::WITHIN).await;
+            finished.map_err(|e| e.to_string())?;
+            connected_now(&daemon, &host, &server).await;
+            Ok(())
+        }
+    };
+    daemon.sign_ins.begin(account, given_up, signing_in);
+    match page.await {
+        Ok(page) => page.map_err(|e| ServerError::Mcp(server.id.clone(), e)),
+        Err(_given_up) => Err(ServerError::GivenUp(server.id.clone())),
+    }
 }
 
 /// A server just connected: what runs of it starts again with what's

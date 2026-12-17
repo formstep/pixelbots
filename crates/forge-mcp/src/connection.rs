@@ -17,10 +17,14 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::task::TaskTracker;
 
 /// How long a connection has to end. The SDK lets what's being sent go out
 /// for 2 s, then ends the session with the server for up to 5.
 const ENDS_WITHIN: Duration = Duration::from_secs(10);
+
+/// The most redirects a request is sent on by.
+const MAX_REDIRECTS: usize = 5;
 
 /// How forged reaches a server.
 #[derive(Clone, PartialEq, Eq)]
@@ -116,8 +120,14 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Connect and agree on the protocol, within `limit`.
-    pub async fn open(transport: &Transport, limit: Duration) -> Result<Self, McpError> {
+    /// Connect and agree on the protocol, within `limit`. A refresh of a
+    /// sign-in may outlast it, and the connection: it's tracked in
+    /// `refreshes`, and lost with what it was given if nobody waits for it.
+    pub async fn open(
+        transport: &Transport,
+        limit: Duration,
+        refreshes: &TaskTracker,
+    ) -> Result<Self, McpError> {
         let changed = Arc::new(AtomicBool::new(false));
         let client = Client {
             info: ClientConfig::new(
@@ -153,29 +163,34 @@ impl Connection {
                     )));
                 }
                 let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
+                let client_of = http_client()?;
                 let started = match &remote.auth {
                     RemoteAuth::None => {
-                        let http = StreamableHttpClientTransport::from_config(config);
+                        let http = StreamableHttpClientTransport::with_client(client_of, config);
                         tokio::time::timeout(limit, client.serve(http)).await
                     }
                     RemoteAuth::Bearer(token) => {
-                        let http = StreamableHttpClientTransport::from_config(
+                        let http = StreamableHttpClientTransport::with_client(
+                            client_of,
                             config.auth_header(token.as_str()),
                         );
                         tokio::time::timeout(limit, client.serve(http)).await
                     }
                     RemoteAuth::OAuth(credentials) => {
-                        let client_of =
-                            tokio::time::timeout(limit, signed_client(&remote.url, credentials))
-                                .await
-                                .map_err(|_elapsed| McpError::TimedOut(limit))??;
-                        signed = Some(client_of.clone());
-                        let http = StreamableHttpClientTransport::with_client(client_of, config);
+                        let signing = signed_client(client_of, &remote.url, credentials, refreshes);
+                        let signing = tokio::time::timeout(limit, signing)
+                            .await
+                            .map_err(|_elapsed| McpError::TimedOut(limit))??;
+                        signed = Some(signing.clone());
+                        let http = StreamableHttpClientTransport::with_client(signing, config);
                         tokio::time::timeout(limit, client.serve(http)).await
                     }
                 };
                 match started {
                     Ok(Ok(service)) => (None, service),
+                    _ if signed.as_ref().is_some_and(Signed::signed_out) => {
+                        return Err(McpError::SignedOut);
+                    }
                     failed => return Err(McpError::Start(start_failure(failed, limit))),
                 }
             }
@@ -262,15 +277,13 @@ impl Connection {
 
     /// End the connection, and stop a local server's whole process group.
     /// It returns once nothing more is sent to the server: what was queued
-    /// went out or never will, and a refresh under way is kept.
+    /// went out or never will. A refresh under way goes on (see
+    /// [`Connection::open`]).
     pub async fn close(&self) {
         let (service, process) = (taken(&self.service), taken(&self.process));
         let ends = async {
             if let Some(mut service) = service {
                 let _ = service.close().await;
-            }
-            if let Some(signed) = &self.signed {
-                signed.settled().await;
             }
         };
         let stops = async {
@@ -290,6 +303,28 @@ impl Connection {
         }
         McpError::Failed(with_stderr(e.to_string(), Some(&self.stderr)))
     }
+}
+
+/// The HTTP client servers are reached with. It follows a redirect only
+/// within the server's own address: one that sends a request on elsewhere
+/// would send what a bot wrote to an address you never connected.
+fn http_client() -> Result<reqwest::Client, McpError> {
+    let within = reqwest::redirect::Policy::custom(|attempt| {
+        let before = attempt.previous();
+        if before.len() > MAX_REDIRECTS {
+            return attempt.error("it keeps sending requests on");
+        }
+        let from = before.last().map(reqwest::Url::origin);
+        if from == Some(attempt.url().origin()) {
+            attempt.follow()
+        } else {
+            attempt.error("it sends requests on to another address")
+        }
+    });
+    reqwest::Client::builder()
+        .redirect(within)
+        .build()
+        .map_err(|e| McpError::Start(e.to_string()))
 }
 
 fn taken<T>(from: &Mutex<Option<T>>) -> Option<T> {
@@ -331,7 +366,7 @@ mod tests {
             url: "http://evil.example\\@127.0.0.1/mcp".into(),
             auth: RemoteAuth::Bearer("tok_never_sent".into()),
         });
-        match Connection::open(&transport, Duration::from_secs(1)).await {
+        match Connection::open(&transport, Duration::from_secs(1), &TaskTracker::new()).await {
             Err(McpError::Start(why)) => assert!(why.contains("isn't https"), "{why}"),
             Err(e) => panic!("refused for another reason: {e}"),
             Ok(_) => panic!("a token went over plain http"),

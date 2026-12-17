@@ -12,11 +12,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
-use tokio::task::JoinSet;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 /// The longest wait before a server that keeps stopping is started again.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// How long whoever stops a server waits for refreshes of its sign-in: the
+/// SDK gives a request of one 30 s.
+const REFRESHED_WITHIN: Duration = Duration::from_secs(40);
 
 /// Which instance of a server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -61,6 +66,9 @@ pub struct Status {
 #[derive(Debug, Default)]
 struct Slot {
     connection: Option<Arc<Connection>>,
+    /// Refreshes of its sign-in under way, for any of its connections, the
+    /// ones that never opened included.
+    refreshes: TaskTracker,
     /// How it was started, so a change to it starts it again.
     transport: Option<Transport>,
     tools: Option<Vec<Tool>>,
@@ -73,11 +81,13 @@ struct Slot {
 
 impl Slot {
     /// An open connection made as `transport` says: the one there is, or a
-    /// new one unless the last attempt failed too recently.
+    /// new one unless the last attempt failed too recently. `cut` cuts its
+    /// start short.
     async fn ready(
         &mut self,
         transport: &Transport,
         limits: Limits,
+        cut: &CancellationToken,
     ) -> Result<Arc<Connection>, McpError> {
         if self.transport.as_ref() != Some(transport) {
             self.stop().await;
@@ -108,7 +118,12 @@ impl Slot {
                 retry_in: at - Instant::now(),
             });
         }
-        match Connection::open(transport, limits.start).await {
+        let opened = tokio::select! {
+            biased;
+            () = cut.cancelled() => return Err(McpError::Stopped),
+            opened = Connection::open(transport, limits.start, &self.refreshes) => opened,
+        };
+        match opened {
             Ok(c) => {
                 let c = Arc::new(c);
                 self.connection = Some(Arc::clone(&c));
@@ -135,22 +150,54 @@ impl Slot {
         self.last_error = None;
     }
 
+    /// Close its connection, and wait until every refresh of its sign-in is
+    /// kept: a server may take a refresh token only once, so tokens that
+    /// come after forged is gone would sign you out.
     async fn stop(&mut self) {
         self.tools = None;
         if let Some(c) = self.connection.take() {
             c.close().await;
         }
+        let refreshes = std::mem::take(&mut self.refreshes);
+        refreshes.close();
+        let kept = tokio::time::timeout(REFRESHED_WITHIN, refreshes.wait()).await;
+        if kept.is_err() {
+            tracing::warn!("a sign-in wasn't refreshed within {REFRESHED_WITHIN:?}");
+        }
     }
+}
+
+/// Do `work`, which starts or stops a server whose slot it holds, in a task
+/// of its own. Whoever asked for it may be given up meanwhile, as a run you
+/// stop is, and a server left half started or half stopped would still be
+/// sent requests once a stop that came after had returned.
+async fn whole<R: Send + 'static>(
+    work: impl Future<Output = R> + Send + 'static,
+) -> Result<R, McpError> {
+    tokio::spawn(work)
+        .await
+        .map_err(|e| McpError::Failed(e.to_string()))
 }
 
 /// What a server's transport was read under.
 ///
 /// It counts how many times the server had been stopped as a whole
-/// ([`Supervisor::stop_server`]). A transport read before such a stop is
-/// stale, and nothing is started with it: what it carries may have been
-/// taken back.
+/// ([`Supervisor::stop_server`]), and its run's servers
+/// ([`Supervisor::stop_run`]). A transport read before such a stop is stale,
+/// and nothing is started with it: what it carries may have been taken back,
+/// or the run it was for may be over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Fence(u64);
+pub struct Fence {
+    server: u64,
+    run: u64,
+}
+
+/// What is stopped as a whole.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Stopped {
+    Server { factory: String, server: String },
+    Run(String),
+}
 
 /// Every running server instance.
 #[derive(Debug, Default)]
@@ -162,16 +209,25 @@ pub struct Supervisor {
 #[derive(Debug, Default)]
 struct Slots {
     open: HashMap<Instance, Arc<tokio::sync::Mutex<Slot>>>,
-    /// How many times each server, by factory and name, was stopped.
-    stops: HashMap<(String, String), u64>,
+    /// How many times each was stopped.
+    stops: HashMap<Stopped, u64>,
     /// Whether everything was stopped for good.
     over: bool,
 }
 
 impl Slots {
     fn fence(&self, instance: &Instance) -> Fence {
-        let key = (instance.factory.clone(), instance.server.clone());
-        Fence(self.stops.get(&key).copied().unwrap_or(0))
+        let count = |stopped: &Stopped| self.stops.get(stopped).copied().unwrap_or(0);
+        Fence {
+            server: count(&Stopped::Server {
+                factory: instance.factory.clone(),
+                server: instance.server.clone(),
+            }),
+            run: instance
+                .run
+                .as_ref()
+                .map_or(0, |run| count(&Stopped::Run(run.clone()))),
+        }
     }
 }
 
@@ -198,10 +254,17 @@ impl Supervisor {
         Arc::clone(self.slots().open.entry(instance.clone()).or_default())
     }
 
+    /// Fence off what was read before now for `stopped`. Done before its
+    /// instances are stopped: one started after that is fenced off already.
+    fn fence_off(&self, stopped: Stopped) {
+        *self.slots().stops.entry(stopped).or_default() += 1;
+    }
+
     /// `instance`'s slot, held, and its open connection, unless its server
-    /// was stopped since `fence`, or everything was. That's checked once the slot is held,
-    /// since whoever waited for it may have waited for the stop, and again
-    /// once the connection is open, which can take a while.
+    /// or its run was stopped since `fence`, or everything was. That's
+    /// checked once the slot is held, since whoever waited for it may have
+    /// waited for the stop, and again once the connection is open, which can
+    /// take a while.
     async fn ready(
         &self,
         instance: &Instance,
@@ -218,7 +281,18 @@ impl Supervisor {
         };
         let mut slot = self.slot(instance).lock_owned().await;
         fenced()?;
-        let connection = slot.ready(transport, self.limits).await?;
+        // A local server nobody waits for anymore is killed as it starts; a
+        // remote one is first sent what it's being sent.
+        let cut = CancellationToken::new();
+        let local = matches!(transport, Transport::Stdio(_));
+        let _waiting = local.then(|| cut.clone().drop_guard());
+        let (transport, limits) = (transport.clone(), self.limits);
+        let (slot, connection) = whole(async move {
+            let connection = slot.ready(&transport, limits, &cut).await;
+            (slot, connection)
+        })
+        .await?;
+        let connection = connection?;
         fenced()?;
         Ok((slot, connection))
     }
@@ -267,7 +341,7 @@ impl Supervisor {
         let unheld = Arc::clone(OwnedMutexGuard::mutex(&slot));
         drop(slot);
         let called = connection.call(tool, arguments, limit).await;
-        let mut slot = unheld.lock().await;
+        let mut slot = unheld.lock_owned().await;
         // A server that stops fails every call it had: the first to get
         // here counts it, and the rest say nothing of the one that's
         // started next.
@@ -281,8 +355,12 @@ impl Supervisor {
             Err(McpError::TimedOut(_)) => {}
             Err(e) => {
                 // The next use starts the server again, once it's waited.
-                slot.stop().await;
-                slot.failed(e.to_string());
+                let why = e.to_string();
+                whole(async move {
+                    slot.stop().await;
+                    slot.failed(why);
+                })
+                .await?;
             }
         }
         called
@@ -310,19 +388,28 @@ impl Supervisor {
             let matching = slots.open.iter().filter(|(i, _)| matches(i));
             matching.map(|(_, slot)| Arc::clone(slot)).collect()
         };
-        let mut stops = JoinSet::new();
-        for slot in stopping {
-            stops.spawn(async move {
-                let mut slot = slot.lock().await;
-                slot.stop().await;
-                *slot = Slot::default();
-            });
+        // All begin now, and go on if whoever asked is given up.
+        let stops: Vec<_> = stopping
+            .into_iter()
+            .map(|slot| {
+                tokio::spawn(async move {
+                    let mut slot = slot.lock().await;
+                    slot.stop().await;
+                    *slot = Slot::default();
+                })
+            })
+            .collect();
+        for stop in stops {
+            if let Err(e) = stop.await {
+                tracing::warn!(error = %e, "a server wasn't stopped");
+            }
         }
-        stops.join_all().await;
     }
 
-    /// Stop a run's own instances, and forget them: the run has ended.
+    /// Stop a run's own instances, and forget them: the run has ended, or
+    /// waits to go on. A transport read for one before now starts nothing.
     pub async fn stop_run(&self, run: &str) {
+        self.fence_off(Stopped::Run(run.to_string()));
         let of_run = |i: &Instance| i.run.as_deref() == Some(run);
         self.stop_where(of_run).await;
         self.slots().open.retain(|i, _| !of_run(i));
@@ -331,13 +418,10 @@ impl Supervisor {
     /// Stop a server's every instance in a factory: it changed, or you
     /// signed out of it. A transport read for it before now starts nothing.
     pub async fn stop_server(&self, factory: &str, server: &str) {
-        // Before its instances are stopped: one started after that is
-        // fenced off already.
-        *self
-            .slots()
-            .stops
-            .entry((factory.to_string(), server.to_string()))
-            .or_default() += 1;
+        self.fence_off(Stopped::Server {
+            factory: factory.to_string(),
+            server: server.to_string(),
+        });
         self.stop_where(|i| i.factory == factory && i.server == server)
             .await;
     }

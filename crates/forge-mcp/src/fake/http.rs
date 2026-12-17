@@ -5,8 +5,13 @@
 //! access tokens that run out after `expires_in` seconds with refresh
 //! tokens that work once: each refresh gives a new one.
 //!
-//! With `"log": true` in the file, each MCP request that comes is a line of
-//! `<file>.log`: its method.
+//! The file may also hold:
+//!
+//! - `"log": true`: each MCP request that comes is a line of `<file>.log`,
+//!   its method, or `DELETE` for the end of a session.
+//! - `"session": true`: a client is given a session, and ends it.
+//! - `"broken": true`: a tool's call is answered with a server error.
+//! - `"redirect": "<address>"`: what's asked of `/mcp` is sent on there.
 //!
 //! For tests, `"oauth"` may also hold:
 //!
@@ -195,15 +200,35 @@ impl Server {
             );
             return ("401 Unauthorized", vec![challenge], String::new());
         }
+        if let Some(to) = config["redirect"].as_str()
+            && request.path == "/mcp"
+        {
+            let to = format!("Location: {to}");
+            return ("307 Temporary Redirect", vec![to], String::new());
+        }
+        if request.method == "DELETE" && config["session"] == true {
+            self.log("DELETE");
+            return ("200 OK", Vec::new(), String::new());
+        }
         if request.method != "POST" {
             return ("405 Method Not Allowed", Vec::new(), String::new());
         }
         let message: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        let asked = message["method"].as_str().unwrap_or("?");
         if config["log"] == true {
-            self.log(message["method"].as_str().unwrap_or("?"));
+            self.log(asked);
         }
+        if config["broken"] == true && asked == "tools/call" {
+            return ("500 Internal Server Error", Vec::new(), String::new());
+        }
+        let session = config["session"] == true && asked == "initialize";
+        let headers = session.then(|| "Mcp-Session-Id: s1".to_string());
         match self.fake.handle(&message).await.into_iter().next() {
-            Some(answered) => ("200 OK", Vec::new(), answered.to_string()),
+            Some(answered) => (
+                "200 OK",
+                headers.into_iter().collect(),
+                answered.to_string(),
+            ),
             None => ("202 Accepted", Vec::new(), String::new()),
         }
     }

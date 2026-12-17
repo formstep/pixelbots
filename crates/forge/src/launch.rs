@@ -159,6 +159,12 @@ fn xml_escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// How long launchd lets forged stop before it kills it, in seconds (20 if
+/// the plist doesn't say). Runs get 20 s to reach a step's end, then an MCP
+/// server that's starting 30 s, its connection 10 s to close, and a sign-in
+/// being refreshed 40 s to be kept: cut short, you'd have to sign in again.
+const STOPS_WITHIN: u32 = 120;
+
 fn plist_xml(forged: &Path, log: &Path) -> String {
     let env = std::env::var("FORGE_HOME").map_or_else(
         |_| String::new(),
@@ -184,6 +190,8 @@ fn plist_xml(forged: &Path, log: &Path) -> String {
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ExitTimeOut</key>
+  <integer>{STOPS_WITHIN}</integer>
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardErrorPath</key>
@@ -206,6 +214,7 @@ mod tests {
         assert!(xml.contains("<string>/Users/a&amp;b/forged</string>"));
         assert!(xml.contains("<string>/tmp/&lt;log&gt;</string>"));
         assert!(xml.contains("<key>KeepAlive</key>\n  <true/>"));
+        assert!(xml.contains("<key>ExitTimeOut</key>\n  <integer>120</integer>"));
         assert!(xml.contains(&format!("<string>{LABEL}</string>")));
     }
 }

@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinSet;
+use tokio_util::task::TaskTracker;
 
 /// The longest first line of a request the sign-in's listener reads.
 const MAX_REQUEST_LINE: u64 = 16 * 1024;
@@ -100,11 +101,13 @@ impl CredentialStore for Kept {
     }
 }
 
-/// An HTTP client that signs each request with the kept sign-in, and
-/// refreshes it when it runs out.
+/// `http`, signing each request with the kept sign-in, and refreshing it
+/// when it runs out, in a task `refreshes` tracks.
 pub(crate) async fn signed_client(
+    http: reqwest::Client,
     url: &str,
     credentials: &Arc<dyn Credentials>,
+    refreshes: &TaskTracker,
 ) -> Result<Signed, McpError> {
     let mut manager = AuthorizationManager::new(url)
         .await
@@ -113,7 +116,7 @@ pub(crate) async fn signed_client(
     // It clears a sign-in made where the server no longer signs you in.
     let _held = hold(credentials.key()).await;
     match manager.initialize_from_store().await {
-        Ok(true) => Ok(Signed::new(manager)),
+        Ok(true) => Ok(Signed::new(http, manager, refreshes.clone())),
         Ok(false) => Err(McpError::SignedOut),
         Err(e) => Err(McpError::Start(e.to_string())),
     }

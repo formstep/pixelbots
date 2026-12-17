@@ -14,7 +14,7 @@ use std::sync::{Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 /// What's kept for a server.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Kept {
     /// Where it was given for: see [`bound`].
     bound: String,
@@ -22,7 +22,7 @@ struct Kept {
 }
 
 /// What a server is given.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Given {
     /// A remote server's bearer token.
@@ -31,6 +31,17 @@ pub enum Given {
     Values(BTreeMap<String, String>),
     /// An OAuth sign-in, as the SDK keeps it.
     OAuth(String),
+}
+
+impl std::fmt::Debug for Given {
+    /// Without what's secret: the variables' names, no values.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Token(_) => f.write_str("Token([set])"),
+            Self::Values(values) => f.debug_tuple("Values").field(&values.keys()).finish(),
+            Self::OAuth(_) => f.write_str("OAuth([set])"),
+        }
+    }
 }
 
 /// What's kept for a server, as it stands.
@@ -128,8 +139,15 @@ pub enum Keeping {
 }
 
 /// The sign-in last read, as it's kept.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Read(Mutex<Option<String>>);
+
+impl std::fmt::Debug for Read {
+    /// Without the sign-in.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Read").finish_non_exhaustive()
+    }
+}
 
 impl Read {
     fn now(&self, text: Option<String>) {
@@ -276,6 +294,31 @@ mod tests {
             ..kept
         };
         assert_eq!(moved.load().expect("loaded"), None);
+    }
+
+    /// Nothing kept is in what's logged of it.
+    #[test]
+    fn what_a_server_is_given_isnt_in_its_debug_text() {
+        let home = tempfile::tempdir().expect("a home");
+        let here = server("https://docs.example/mcp");
+        let read = Read::default();
+        read.now(Some("tok_kept_for_docs".into()));
+        let kept = OAuthKept {
+            store: Store::files(home.path()),
+            account: account("acme", &here),
+            server: here,
+            keeping: Keeping::Refresh(read),
+        };
+        let values = BTreeMap::from([("KEY".to_string(), "tok_kept_for_docs".to_string())]);
+        let token = || "tok_kept_for_docs".to_string();
+        let given = [
+            Given::Token(token()),
+            Given::Values(values),
+            Given::OAuth(token()),
+        ];
+        let text = format!("{kept:?} {given:?}");
+        assert!(text.contains("KEY"), "{text}");
+        assert!(!text.contains("tok_kept_for_docs"), "{text}");
     }
 
     /// A refresh replaces the sign-in it read, and the SDK takes back one
