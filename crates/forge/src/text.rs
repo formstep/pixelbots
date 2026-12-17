@@ -20,6 +20,12 @@ pub fn clean(s: &str) -> String {
     strip(s, |c| matches!(c, '\n' | '\t'))
 }
 
+/// Text that stands on one line, such as a command, cleaned: a line break
+/// in it is shown as `␊` and a tab as `␉`, since neither would be seen.
+pub fn one_line(s: &str) -> String {
+    clean(s).replace('\n', "␊").replace('\t', "␉")
+}
+
 /// Where printed text goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Out {

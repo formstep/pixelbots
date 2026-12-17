@@ -5,7 +5,7 @@ use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
 use crate::mcp::{self, ServerError};
 use forge_core::config::{Instances, McpServer};
-use forge_core::text::marked;
+use forge_core::text::{Lines, marked};
 use forge_proto::{
     FactoryParams, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams,
     McpTestReport, McpToolInfo, code,
@@ -20,6 +20,8 @@ impl From<ServerError> for Failure {
 }
 
 /// Every server in `mcp/servers.toml`, with how its shared instance is.
+/// You connect one on these words, so what you wouldn't see in them is
+/// marked.
 pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(&host)?;
@@ -28,7 +30,7 @@ pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerI
         let status = daemon.mcp.status(&mcp::instance(&host, server, None)).await;
         infos.push(McpServerInfo {
             id: server.id.to_string(),
-            reach: mcp::reach(server),
+            reach: marked(&mcp::reach(server), Lines::One).into_owned(),
             instances: match server.instances {
                 Instances::Shared => "shared",
                 Instances::PerRun => "per-run",
@@ -36,7 +38,9 @@ pub async fn servers(daemon: &Daemon, p: FactoryParams) -> Result<Vec<McpServerI
             .into(),
             running: status.running,
             tools: status.tools.and_then(|n| u32::try_from(n).ok()),
-            last_error: status.last_error,
+            last_error: status
+                .last_error
+                .map(|why| marked(&why, Lines::Many).into_owned()),
             connect: mcp::connects(server),
             connected: mcp::connected(daemon, &host, server),
         });
@@ -78,8 +82,8 @@ pub async fn tools(daemon: &Daemon, p: McpServerParams) -> Result<Vec<McpToolInf
         .into_iter()
         .map(|t| McpToolInfo {
             offered: offered.contains(&(t.name.clone(), t.hash.clone())),
-            name: marked(&t.name).into_owned(),
-            description: marked(&t.description).into_owned(),
+            name: marked(&t.name, Lines::One).into_owned(),
+            description: marked(&t.description, Lines::Many).into_owned(),
             hash: t.hash,
         })
         .collect())
@@ -105,7 +109,7 @@ pub async fn test(daemon: &Daemon, p: McpServerParams) -> Result<McpTestReport, 
             ok: false,
             tools: 0,
             took_ms,
-            error: Some(e.to_string()),
+            error: Some(marked(&e.to_string(), Lines::Many).into_owned()),
         },
     })
 }

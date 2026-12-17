@@ -727,8 +727,8 @@ pub struct RunStartAsk {
     pub channel: String,
     /// The run that wrote the message, by number.
     pub run: i64,
-    /// What the message says, cut to 500 characters; the whole message is
-    /// in the channel.
+    /// What the message says: all of it while the ask waits for you, as the
+    /// bot it starts reads all of it; its first 500 characters after.
     pub text: String,
     /// Whose words the message is: a bot's, or from outside.
     pub trust: Trust,
@@ -815,7 +815,8 @@ impl PermissionAsk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AskTarget {
-    /// A command line as Forge parsed it and would run it, in `cwd`;
+    /// A command line as Forge parsed it and would run it, in `cwd`, with
+    /// its own line breaks and tabs: a client shows where they are;
     /// `asking` are the commands in it that aren't allowed yet, `given`
     /// the secrets its commands would be given, by name. Only a command
     /// can be edited before it's answered.

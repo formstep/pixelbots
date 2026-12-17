@@ -20,6 +20,7 @@ use forge_core::Slug;
 use forge_core::approval::{ApprovalStatus, Ask, GrantScope, Resolution, SkillChangeAsk, YesNo};
 use forge_core::config::MAX_SKILL;
 use forge_core::redact::Redactor;
+use forge_core::text::{Lines, marked};
 use forge_proto::{
     ApprovalInfo, ApprovalResolveParams, DiffKind, DiffLine, ProposalEditParams, ProposalText, code,
 };
@@ -173,7 +174,8 @@ pub(super) async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, secre
 
 /// The lines that change from `old` to `new`, with [`AROUND`] unchanged
 /// ones around each change and a `gap` for those left out; at most
-/// [`SHOWN_LINES`], and the number of changed lines past them.
+/// [`SHOWN_LINES`], and the number of changed lines past them. What you
+/// wouldn't see in a line is marked.
 pub fn diff(old: &str, new: &str) -> (Vec<DiffLine>, u32) {
     // Past it, the diff is a correct one but maybe not the shortest.
     let changes = TextDiff::configure()
@@ -199,10 +201,11 @@ pub fn diff(old: &str, new: &str) -> (Vec<DiffLine>, u32) {
                     more += u32::from(kind != DiffKind::Kept);
                     continue;
                 }
+                let text = change.value().trim_end_matches(['\n', '\r']);
                 shown.push(DiffLine {
                     kind,
                     line: count(line.unwrap_or_default() + 1),
-                    text: change.value().trim_end_matches(['\n', '\r']).to_string(),
+                    text: marked(text, Lines::Many).into_owned(),
                 });
             }
             next_old = op.old_range().end;
@@ -287,6 +290,18 @@ mod tests {
         let (all_new, _) = diff("", "a\nb\n");
         assert_eq!(kinds(&all_new), [(Added, 1, "a"), (Added, 2, "b")]);
         assert_eq!(diff("same\n", "same\n"), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn a_diff_shows_what_its_lines_hide() {
+        let (shown, _) = diff("a\u{202e}b\n", "\tkept\u{1b}[8mhidden\r\n");
+        assert_eq!(
+            kinds(&shown),
+            [
+                (DiffKind::Removed, 1, "a⟨U+202E⟩b"),
+                (DiffKind::Added, 1, "\tkept␛[8mhidden"),
+            ]
+        );
     }
 
     #[test]

@@ -7,23 +7,39 @@
 
 use super::super::Failure;
 use super::super::chat::check_channel;
-use super::{find, info, redactor_for};
+use super::{as_shown, find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::wire;
 use crate::runs::{self, Start};
-use forge_core::approval::{Resolution, RunStartAsk, YesNo};
+use forge_core::approval::{Ask, Resolution, RunStartAsk, YesNo};
 use forge_core::authz::Authorization;
+use forge_core::redact::Redactor;
+use forge_core::text::Lines;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
+use forge_store::messages;
 use std::sync::Arc;
 
 /// What a run start would start, as a confirm line says it: the model the
 /// bot runs on and the project whose checkout it works in, as they are now.
-pub(super) fn describe(host: &FactoryHost, shown: &mut ApprovalInfo) {
-    let forge_proto::Ask::RunStart(ask) = &mut shown.ask else {
+/// While it waits for you, it says the whole message: the ask keeps the
+/// start of it, and the bot it starts reads all of it.
+pub(super) async fn describe(
+    host: &FactoryHost,
+    shown: &mut ApprovalInfo,
+    asked: &Ask,
+    secrets: &Redactor,
+) {
+    let (forge_proto::Ask::RunStart(ask), Ask::RunStart(stored)) = (&mut shown.ask, asked) else {
         return;
     };
+    if shown.status == forge_proto::ApprovalStatus::Pending {
+        let id = stored.message.clone();
+        if let Ok(Some(message)) = host.store.read(move |c| messages::get(c, &id)).await {
+            ask.text = as_shown(&message.text, Lines::Many, secrets);
+        }
+    }
     if let Ok(loaded) = host.loaded()
         && let Some(bot) = loaded.factory.bots.get(ask.bot.as_str())
     {

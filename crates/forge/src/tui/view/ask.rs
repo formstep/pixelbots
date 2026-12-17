@@ -1,13 +1,14 @@
 //! The cards of asks answered in place (spec §8.4, §7.3, §8.6; mockup
 //! `QaChat`): a permission ask with what each answer keeps, and the
-//! yes-or-no asks. Every part wraps, so nothing of a command is ever hidden.
+//! yes-or-no asks. Every part wraps, and a card taller than its room says
+//! what it leaves out, so nothing of an ask is hidden without a word.
 
 use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::{Act, Answer, answers, trust_words};
-use forge::text::{clean, place};
+use forge::text::{clean, one_line, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, GrantScope, Keep, PermissionAsk,
     ProposalAsk, SkillChangeAsk,
@@ -39,9 +40,22 @@ struct Card<'t> {
     width: u16,
     room: Room,
     rows: Vec<Row>,
+    /// The first row of the part that stays on screen: what an answer
+    /// does, and the answers.
+    stays: usize,
 }
 
-impl Card<'_> {
+impl<'t> Card<'t> {
+    fn new(t: &'t Theme, width: u16, room: Room) -> Self {
+        Self {
+            t,
+            width,
+            room,
+            rows: Vec::new(),
+            stays: 0,
+        }
+    }
+
     fn inner(&self) -> usize {
         usize::from(self.width.saturating_sub(PAD * 2)).max(10)
     }
@@ -79,7 +93,7 @@ impl Card<'_> {
         let indent = if key.is_empty() { 0 } else { KEY };
         let cleaned: Vec<(String, Style)> = parts
             .iter()
-            .map(|(text, style)| (clean(text).replace('\n', " "), *style))
+            .map(|(text, style)| (clean(text).replace(['\n', '\t'], " "), *style))
             .collect();
         let parts: Vec<(&str, Style)> = cleaned.iter().map(|(s, st)| (s.as_str(), *st)).collect();
         let lines = wrap_styled(&parts, self.inner().saturating_sub(indent));
@@ -99,7 +113,7 @@ impl Card<'_> {
     fn inset(&mut self, lead: &str, what: &str) {
         let t = self.t;
         let inner = self.inner().saturating_sub(2);
-        let what = clean(what).replace('\n', " ");
+        let what = clean(what).replace(['\n', '\t'], " ");
         let lines = wrap_styled(&[(lead, t.muted), (&what, t.text)], inner);
         for line in lines {
             self.inset_row(line.spans);
@@ -158,22 +172,41 @@ impl Card<'_> {
 
     /// An empty card like this one, to put a part together apart.
     fn part(&self) -> Self {
-        Self {
-            t: self.t,
-            width: self.width,
-            room: self.room,
-            rows: Vec::new(),
-        }
+        Self::new(self.t, self.width, self.room)
     }
 
-    fn done(mut self) -> Vec<Row> {
-        self.gap();
+    /// What's put on the card from here on stays on screen.
+    fn stay(&mut self) {
+        self.stays = self.rows.len();
+    }
+
+    /// The card of ask `id` in at most `most` rows. One that's taller
+    /// keeps its title and its answers: a line between them says how many
+    /// rows it leaves out, and what shows them.
+    fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
+        let all = self.rows.len();
+        if all <= most {
+            return self.rows;
+        }
+        let left_out = |rows: usize| {
+            let mut part = self.part();
+            let says = format!(
+                "⋯ {rows} more lines of this request: `forge approval show {id}` shows them"
+            );
+            part.text(&[(&says, self.t.accent)]);
+            part.rows
+        };
+        let room = most.saturating_sub(left_out(all).len());
+        let end = (all - self.stays).min(room.saturating_sub(1));
+        let start = room - end;
+        let says = left_out(all - start - end);
+        self.rows.splice(start..all - end, says);
+        self.rows.truncate(most);
         self.rows
     }
 }
 
-/// The card for an ask, `width` columns wide. A skill change's diff is
-/// cut to fit the card in `most` rows, so its answers stay on screen.
+/// The card for an ask, `width` columns wide and at most `most` rows tall.
 pub(super) fn card(
     app: &App,
     a: &ApprovalInfo,
@@ -182,12 +215,7 @@ pub(super) fn card(
     room: Room,
     most: usize,
 ) -> Vec<Row> {
-    let mut card = Card {
-        t,
-        width,
-        room,
-        rows: Vec::new(),
-    };
+    let mut card = Card::new(t, width, room);
     card.gap();
     match &a.ask {
         Ask::Permission(p) => permission(&mut card, app, a, p),
@@ -195,14 +223,16 @@ pub(super) fn card(
         Ask::Trust(ask) => {
             let (title, _, _) = trust_words(ask);
             let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-            yes_no(&mut card, &[&title, why], None, &a.ask);
+            about(&mut card, &[&title], None);
+            yes_no(&mut card, &[why], &a.ask);
         }
         Ask::Mention(m) => {
             let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
             let said = clean(&m.text);
             let why = format!("! {} had read content from outside", clean(&m.bot));
             let why = m.tainted.then_some(why.as_str());
-            yes_no(&mut card, &[&title, &said], why, &a.ask);
+            about(&mut card, &[&title, &said], why);
+            yes_no(&mut card, &[], &a.ask);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
@@ -227,18 +257,20 @@ pub(super) fn card(
             let why = format!(
                 "! {by} had read content from outside: {bot} would count as having read it too"
             );
-            yes_no(
-                &mut card,
-                &[&title, &said, &would, &what],
-                r.tainted.then_some(why.as_str()),
-                &a.ask,
-            );
+            let why = r.tainted.then_some(why.as_str());
+            about(&mut card, &[&title, &said], why);
+            yes_no(&mut card, &[&would, &what], &a.ask);
         }
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
         Ask::SkillChange(s) => skill_change(&mut card, a, s, most),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
     }
-    card.done()
+    card.gap();
+    // Blank lines go before words do.
+    if card.rows.len() > most && room == Room::Roomy {
+        return self::card(app, a, t, width, Room::Tight, most);
+    }
+    card.fit(a.id, most)
 }
 
 /// The most of a tool's description an ask shows.
@@ -270,24 +302,20 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsA
         ));
     }
     if m.server_only() {
-        text.push(
-            "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
-             only once you OK it, and then asks about its tools."
-                .into(),
-        );
         let text: Vec<&str> = text.iter().map(String::as_str).collect();
         let warn = "! Its command line or address is the factory's; OK it only if you know it.";
-        yes_no(card, &text, Some(warn), ask);
+        about(card, &text, Some(warn));
+        let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
+                    only once you OK it, and then asks about its tools.";
+        yes_no(card, &[what], ask);
         return;
     }
-    text.push(
-        "Bots are offered only these versions; each call is still ruled by their \
-         permissions."
-            .into(),
-    );
     let text: Vec<&str> = text.iter().map(String::as_str).collect();
     let warn = "! What each tool says it does is the server's, not yours or the factory's.";
-    yes_no(card, &text, Some(warn), ask);
+    about(card, &text, Some(warn));
+    let what = "Bots are offered only these versions; each call is still ruled by their \
+                permissions.";
+    yes_no(card, &[what], ask);
 }
 
 /// `text` in pieces at most `width` columns wide, spaces kept; an empty
@@ -360,6 +388,7 @@ fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk, most:
     if left > 0 {
         card.text(&[(&more(left), t.muted)]);
     }
+    card.stay();
     card.rows.append(&mut end.rows);
 }
 
@@ -430,14 +459,24 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     }
     card.text(&[(&title, t.strong)]);
     match &p.target {
-        AskTarget::Command { line, .. } => card.inset("$ ", app.edit_for(a.id).unwrap_or(line)),
+        AskTarget::Command { line, .. } => {
+            card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
+        }
         AskTarget::File { op, path } => card.inset(&format!("{op} "), path),
         AskTarget::Card { title, .. } => card.inset("card ", title),
         AskTarget::Comment { text, .. } => card.inset("“", &format!("{text}”")),
         AskTarget::Tool { arguments, .. } => card.inset("with ", arguments),
     }
+    card.stay();
     card.text(&[(&context, t.muted)]);
     card.gap();
+    permission_answers(card, app, a, p);
+}
+
+/// The answers to a permission ask, each with what it keeps.
+fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
+    let t = card.t;
+    let bot = a.requested_by.as_str();
     let keep = match &p.keep {
         Keep::Rules(rules) => rules.join(", "),
         Keep::OnlyOnce(_) => String::new(),
@@ -503,321 +542,41 @@ fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
     }
     let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
                 share it. Rejecting changes nothing.";
-    yes_no(card, &[what], None, ask);
+    yes_no(card, &[what], ask);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
 fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = format!("{} reached {}{run}", a.requested_by, b.reached);
-    yes_no(card, &[&title], None, &a.ask);
+    about(card, &[&title], None);
+    yes_no(card, &[], &a.ask);
 }
 
-/// An ask answered `y` or `n`: its title, a warning under it if there's
-/// one, any lines that explain it, then its answers.
-fn yes_no(card: &mut Card<'_>, text: &[&str], warn: Option<&str>, ask: &Ask) {
+/// What an ask answered `y` or `n` asks: its title, a warning under it if
+/// there's one, then what it's about.
+fn about(card: &mut Card<'_>, text: &[&str], warn: Option<&str>) {
     let t = card.t;
     for (i, part) in text.iter().enumerate() {
         card.text(&[(part, if i == 0 { t.strong } else { t.muted })]);
-        // A warning goes under the title.
         if i == 0
             && let Some(warn) = warn
         {
             card.text(&[(warn, t.bad)]);
         }
     }
+}
+
+/// The part of a yes-or-no ask that stays on screen: what a yes does, then
+/// the answers.
+fn yes_no(card: &mut Card<'_>, what: &[&str], ask: &Ask) {
+    card.stay();
+    for part in what {
+        card.text(&[(part, card.t.muted)]);
+    }
     card.gap();
     card.answers(ask);
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::tui::app::Msg;
-    use crate::tui::keys::asks::tests::{ask, show};
-    use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{app, flat, screen};
-    use forge_proto::{Ask, AskTarget, Keep, RunStatus};
-
-    /// A board ask from qa's interactive run 1.
-    fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
-        let mut asked = ask(9, "all", "", &["board.create_card"]);
-        asked.requested_by = "qa".into();
-        if let Ask::Permission(p) = &mut asked.ask {
-            p.tool = "create_card".into();
-            p.target = target;
-            p.reason = Some("the test fails one run in five".into());
-        }
-        asked
-    }
-
-    #[test]
-    fn a_mention_shows_what_the_bot_said_without_escapes() {
-        let mut app = app();
-        show(
-            &mut app,
-            vec![crate::tui::keys::asks::tests::mention_ask(8)],
-        );
-        let text = screen(&app, 100, 30);
-        let flat = flat(&text);
-        for said in [
-            "developer mentioned you in #all",
-            "@you which format?",
-            "CSV or Excel",
-            "y seen",
-            "n dismiss it",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
-        assert!(
-            flat.contains("@you which format? CSV or Excel"),
-            "its lines wrap as one paragraph:\n{text}"
-        );
-    }
-
-    #[test]
-    fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
-        let mut app = app();
-        let tool = |name: &str, says: &str, changed| forge_proto::McpToolAsked {
-            name: name.into(),
-            description: says.into(),
-            arguments: vec!["id".into()],
-            schema: "{}".into(),
-            changed,
-        };
-        let asked = forge_proto::ApprovalInfo {
-            id: 12,
-            status: forge_proto::ApprovalStatus::Pending,
-            run: None,
-            requested_by: "forge".into(),
-            channel: Some("all".into()),
-            ask: Ask::McpTools(forge_proto::McpToolsAsk {
-                server: "github".into(),
-                reach: "gh-mcp".into(),
-                settings: vec!["env = [\"SSH_AUTH_SOCK\"]".into()],
-                known: true,
-                tools: vec![
-                    tool("get_issue", "Reads an issue.\u{1b}[2J", true),
-                    tool("create_issue", "Opens one.", false),
-                ],
-            }),
-            answer: None,
-            created_at_ms: 0,
-        };
-        show(&mut app, vec![asked]);
-        let text = screen(&app, 120, 30);
-        let flat = flat(&text);
-        for said in [
-            "MCP server github has new or changed tools: get_issue, create_issue",
-            "get_issue (id) · changed: Reads an issue.",
-            "create_issue (id) · new: Opens one.",
-            "Its entry: env = [\"SSH_AUTH_SOCK\"]",
-            "`forge approval show 12` shows them",
-            "What each tool says it does is the server's",
-            "y offer them to bots",
-            "n leave them out",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
-        assert!(!flat.contains("[2J"), "the whole escape is gone:\n{text}");
-    }
-
-    #[test]
-    fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
-        let mut app = app();
-        show(
-            &mut app,
-            vec![crate::tui::keys::asks::tests::proposal_ask(4)],
-        );
-        let text = screen(&app, 100, 30);
-        let flat = flat(&text);
-        for said in [
-            "developer proposes a rule for the team",
-            "bots/developer/bot.toml",
-            "+ cargo test = always",
-            "uncommitted",
-            "y accept it",
-            "n reject it",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-    }
-
-    #[test]
-    fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
-        let mut app = app();
-        show(
-            &mut app,
-            vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
-        );
-        let text = screen(&app, 100, 40);
-        let flat = flat(&text);
-        for said in [
-            "qa proposes a change to the skill test-design",
-            "skills/test-design/SKILL.md",
-            "why: My first attempt failed on data it didn't create.",
-            "⋯ 4 unchanged lines",
-            "6 - One behaviour per test.",
-            "6 + Seed the test database first.",
-            "nothing",
-            "y accept it",
-            "e edit it first",
-            "n reject it",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-        for kept in [
-            "5   # Test design",
-            "7 +     cargo run --bin seed -- --reset",
-        ] {
-            assert!(text.contains(kept), "spaces kept, {kept}:\n{text}");
-        }
-        assert!(!flat.contains("from outside"), "{text}");
-        assert!(!flat.contains("changed since"), "{text}");
-
-        // A tainted run's change says so; a stale one says accepting fails;
-        // a long diff says how much is left out.
-        let mut marked = crate::tui::keys::asks::tests::skill_change_ask(6);
-        if let Ask::SkillChange(s) = &mut marked.ask {
-            s.tainted = true;
-            s.stale = true;
-            s.more = 12;
-        }
-        let mut app = super::super::tests::app();
-        show(&mut app, vec![marked]);
-        let text = screen(&app, 100, 40);
-        let flat = super::super::tests::flat(&text);
-        for said in [
-            "from a run that read content from outside",
-            "The file changed since: accepting is refused.",
-            "12 more lines of the diff: `forge approval show 6` shows them",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-    }
-
-    /// A diff taller than the screen is cut to fit, so the card's answers
-    /// stay on it; a line wider than the card takes at most three rows.
-    #[test]
-    fn a_long_skill_change_is_cut_to_keep_its_answers_on_screen() {
-        use forge_proto::{DiffKind, DiffLine};
-        let mut long = crate::tui::keys::asks::tests::skill_change_ask(6);
-        if let Ask::SkillChange(s) = &mut long.ask {
-            s.diff = (1..=40)
-                .map(|n| DiffLine {
-                    kind: DiffKind::Added,
-                    line: n,
-                    text: format!("line {n}"),
-                })
-                .collect();
-            s.diff[1].text = "x".repeat(5000);
-            s.more = 7;
-        }
-        for (width, height) in [(80, 24), (120, 40)] {
-            let mut app = app();
-            show(&mut app, vec![long.clone()]);
-            let text = screen(&app, width, height);
-            let flat = flat(&text);
-            for said in [
-                "qa proposes a change to the skill test-design",
-                "1 + line 1",
-                "more lines of the diff: `forge approval show 6` shows them",
-                "y accept it",
-                "e edit it first",
-                "n reject it",
-            ] {
-                assert!(flat.contains(said), "{width}x{height} {said}:\n{text}");
-            }
-            if height > 24 {
-                let wide = text.lines().filter(|l| l.contains("xxxx")).count();
-                assert_eq!(wide, 3, "{text}");
-                assert!(text.contains("x…"), "cut where it's left out:\n{text}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
-        let card = board_ask(AskTarget::Card {
-            project: None,
-            title: "Flaky \u{1b}[2Jcheckout test".into(),
-        });
-        let comment = board_ask(AskTarget::Comment {
-            card: 4,
-            text: "Fixed in abc123:\nthe \u{1b}]8;;x\u{7}retry\u{1b}]8;;\u{7} was racing".into(),
-        });
-        for (asked, says) in [
-            (
-                card,
-                [
-                    "qa wants to create a card it isn't allowed to yet",
-                    "card Flaky checkout test",
-                    "in Backlog of the factory's board · as qa · reason: the test fails",
-                ],
-            ),
-            (
-                comment,
-                [
-                    "qa wants to comment on card #4, which it isn't allowed to yet",
-                    "“Fixed in abc123: the retry was racing”",
-                    "as qa · reason: the test fails one run in five",
-                ],
-            ),
-        ] {
-            let mut app = app();
-            app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
-            show(&mut app, vec![asked]);
-            let text = screen(&app, 100, 30);
-            let flat = flat(&text);
-            for said in says {
-                assert!(flat.contains(said), "{said}:\n{text}");
-            }
-            assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
-            assert!(!flat.contains("as you"), "a bot writes as itself:\n{text}");
-            assert!(
-                !flat.contains("e edit"),
-                "only a command is edited:\n{text}"
-            );
-            assert!(flat.contains("3 always allow board.create_card for qa"));
-        }
-    }
-
-    #[test]
-    fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
-        let mut asked = board_ask(AskTarget::Tool {
-            server: "github".into(),
-            tool: "create_issue".into(),
-            arguments: "{\"title\":\"Flaky \u{1b}[2Jtest\"}".into(),
-        });
-        if let Ask::Permission(p) = &mut asked.ask {
-            p.tool = "github__create_issue".into();
-            p.reason = None;
-            p.keep = Keep::Rules(vec!["github.create_issue".into()]);
-        }
-        let mut app = app();
-        let mut interactive = run(1, "all", RunStatus::Waiting);
-        interactive.mode = "interactive".into();
-        app.update(Msg::Runs(vec![interactive]));
-        show(&mut app, vec![asked]);
-        let text = screen(&app, 100, 30);
-        let flat = flat(&text);
-        for said in [
-            "qa wants to call create_issue of the MCP server github",
-            r#"with {"title":"Flaky test"}"#,
-            "on github, as you connected it",
-            "3 always allow github.create_issue for qa",
-        ] {
-            assert!(flat.contains(said), "{said}:\n{text}");
-        }
-        assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
-        assert!(
-            !flat.contains("· as you"),
-            "the server acts, not the run:\n{text}"
-        );
-        assert!(
-            !flat.contains("e edit"),
-            "only a command is edited:\n{text}"
-        );
-    }
-}
+mod tests;

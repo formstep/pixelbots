@@ -27,7 +27,7 @@ use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
-use forge_core::text::marked;
+use forge_core::text::{Lines, marked};
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval};
 use forge_store::runs;
@@ -65,7 +65,7 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
             redactors.insert(root.clone(), secrets);
         }
         let mut one = info(a, run.as_ref(), &redactors[&root]);
-        request::describe(&host, &mut one);
+        request::describe(&host, &mut one, &a.ask, &redactors[&root]).await;
         skill::describe(&host, &mut one, &redactors[&root]).await;
         shown.push(one);
     }
@@ -77,7 +77,7 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
     let (a, run) = find(&host, p.id).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let mut shown = info(&a, run.as_ref(), &secrets);
-    request::describe(&host, &mut shown);
+    request::describe(&host, &mut shown, &a.ask, &secrets).await;
     skill::describe(&host, &mut shown, &secrets).await;
     Ok(shown)
 }
@@ -180,8 +180,8 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 /// Words of a bot's, a server's or a file's, as an ask shows them: without
 /// secrets (spec §16.2), and with a mark for each character you wouldn't
 /// see, so your OK covers nothing you weren't shown.
-fn shown(text: &str, secrets: &Redactor) -> String {
-    marked(&secrets.redact(text)).into_owned()
+fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
+    marked(&secrets.redact(text), lines).into_owned()
 }
 
 /// An approval as clients see it.
@@ -201,34 +201,36 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
     }
 }
 
+/// An ask as clients see it, with every text in it [`as_shown`].
 fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     use forge_proto::Ask as W;
-    let shown = |text: &str| shown(text, secrets);
-    let all = |texts: &[String]| texts.iter().map(|t| shown(t)).collect();
+    let line = |text: &str| as_shown(text, Lines::One, secrets);
+    let lines = |texts: &[String]| texts.iter().map(|t| line(t)).collect();
+    let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     match ask {
         Ask::Permission(p) => W::Permission(permission_info(p, secrets)),
         Ask::Budget(b) => W::Budget(forge_proto::BudgetAsk {
             budget: super::budget(b.budget),
-            reached: b.reached.clone(),
-            more: b.more.clone(),
+            reached: line(&b.reached),
+            more: line(&b.more),
         }),
         Ask::Trust(t) => W::Trust(forge_proto::TrustAsk {
-            path: shown(&t.path),
+            path: line(&t.path),
             change: super::trust_change(t.change),
             sha256: t.sha256.to_string(),
         }),
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
-            bot: p.bot.clone(),
-            file: p.file.clone(),
-            rules: all(&p.rules),
+            bot: line(&p.bot),
+            file: line(&p.file),
+            rules: lines(&p.rules),
             from_approval: wire(p.from_approval),
         }),
         // Its diff is [`skill::describe`]'s: it needs the file as it is.
         Ask::SkillChange(s) => W::SkillChange(forge_proto::SkillChangeAsk {
-            bot: s.bot.clone(),
-            skill: s.skill.clone(),
-            file: s.file(),
-            reason: shown(&s.reason),
+            bot: line(&s.bot),
+            skill: line(&s.skill),
+            file: line(&s.file()),
+            reason: line(&s.reason),
             tainted: s.tainted,
             diff: Vec::new(),
             more: 0,
@@ -236,35 +238,35 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         }),
         // The server's own words: what it says its tools do.
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
-            server: m.server.clone(),
-            reach: shown(&m.reach),
-            settings: all(&m.settings),
+            server: line(&m.server),
+            reach: line(&m.reach),
+            settings: lines(&m.settings),
             known: m.known,
             tools: m
                 .tools
                 .iter()
                 .map(|t| forge_proto::McpToolAsked {
-                    name: shown(&t.name),
-                    description: shown(&t.description),
-                    arguments: all(&t.arguments),
-                    schema: shown(&t.schema),
+                    name: line(&t.name),
+                    description: prose(&t.description),
+                    arguments: lines(&t.arguments),
+                    schema: prose(&t.schema),
                     changed: t.changed,
                 })
                 .collect(),
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
-            bot: m.bot.clone(),
-            channel: m.channel.clone(),
+            bot: line(&m.bot),
+            channel: line(&m.channel),
             run: m.run,
-            text: shown(&m.text),
+            text: prose(&m.text),
             tainted: m.tainted,
         }),
         Ask::RunStart(r) => W::RunStart(forge_proto::RunStartAsk {
-            bot: r.bot.clone(),
-            by: r.by.clone(),
-            channel: r.channel.clone(),
+            bot: line(&r.bot),
+            by: line(&r.by),
+            channel: line(&r.channel),
             run: r.run,
-            text: shown(&r.text),
+            text: prose(&r.text),
             trust: super::trust_label(r.trust),
             // Said by [`request::describe`], which knows the factory.
             model: None,
@@ -274,9 +276,13 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     }
 }
 
-/// A permission ask, with all a bot wrote as [`shown`].
+/// A permission ask, with every text in it [`as_shown`]. A command keeps
+/// its own line breaks and tabs, since your edit starts from it; clients
+/// mark them where they show it.
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
-    let shown = |text: &str| shown(text, secrets);
+    let one = |text: &str| as_shown(text, Lines::One, secrets);
+    let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
+    let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     let target = match &p.target {
         AskTarget::Command {
             line,
@@ -284,41 +290,41 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             cwd,
             given,
         } => forge_proto::AskTarget::Command {
-            line: shown(line),
-            asking: asking.iter().map(|a| shown(a)).collect(),
-            cwd: shown(cwd),
-            given: given.clone(),
+            line: prose(line),
+            asking: many(asking),
+            cwd: one(cwd),
+            given: many(given),
         },
         AskTarget::File { op, path } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
-            path: shown(path),
+            path: one(path),
         },
         AskTarget::Card { project, title } => forge_proto::AskTarget::Card {
-            project: project.clone(),
-            title: shown(title),
+            project: project.as_deref().map(one),
+            title: one(title),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
             card: wire(*card),
-            text: shown(text),
+            text: prose(text),
         },
         AskTarget::Tool {
             server,
             tool,
             arguments,
         } => forge_proto::AskTarget::Tool {
-            server: server.clone(),
-            tool: shown(tool),
-            arguments: shown(arguments),
+            server: one(server),
+            tool: one(tool),
+            arguments: one(arguments),
         },
     };
     let keep = match &p.keep {
-        Keep::Rules(rules) => forge_proto::Keep::Rules(rules.iter().map(|r| shown(r)).collect()),
-        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(shown(why)),
+        Keep::Rules(rules) => forge_proto::Keep::Rules(many(rules)),
+        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(one(why)),
     };
     forge_proto::PermissionAsk {
-        tool: p.tool.clone(),
+        tool: one(&p.tool),
         target,
-        reason: p.reason.as_deref().map(shown),
+        reason: p.reason.as_deref().map(one),
         keep,
     }
 }
@@ -326,8 +332,143 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::approval::{
+        BudgetAsk, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk,
+        TrustAsk, TrustChange,
+    };
+    use forge_core::budget::Exhausted;
+    use forge_core::trust::DiskState;
     use forge_proto::GrantScope;
+    use serde_json::Value;
     use std::time::Duration;
+
+    /// Words that hide one of each: an escape that swallows what it
+    /// carries, a mark that turns letters around, and a line of their own.
+    const HIDING: &str = "a\u{1b}]0;rm -rf\u{7}b\u{202e}c\nd";
+    const ON_ONE_LINE: &str = "a␛]0;rm -rf␇b⟨U+202E⟩c␊d";
+    const WITH_ITS_LINES: &str = "a␛]0;rm -rf␇b⟨U+202E⟩c\nd";
+
+    /// An ask of every kind and about every target, hiding something in
+    /// every text it has.
+    fn hiding_asks() -> Vec<Ask> {
+        let text = || HIDING.to_string();
+        let texts = || vec![text()];
+        let keeps = [Keep::Rules(texts()), Keep::OnlyOnce(text())];
+        let targets = [
+            AskTarget::Command {
+                line: text(),
+                asking: texts(),
+                cwd: text(),
+                given: texts(),
+            },
+            AskTarget::File {
+                op: forge_core::run::FileOp::Delete,
+                path: text(),
+            },
+            AskTarget::Card {
+                project: Some(text()),
+                title: text(),
+            },
+            AskTarget::Comment {
+                card: 4,
+                text: text(),
+            },
+            AskTarget::Tool {
+                server: text(),
+                tool: text(),
+                arguments: text(),
+            },
+        ];
+        let mut asks: Vec<Ask> = targets
+            .into_iter()
+            .zip(keeps.into_iter().cycle())
+            .map(|(target, keep)| {
+                Ask::Permission(PermissionAsk {
+                    tool: text(),
+                    target,
+                    reason: Some(text()),
+                    keep,
+                })
+            })
+            .collect();
+        asks.extend([
+            Ask::Budget(BudgetAsk {
+                budget: Exhausted::ToolCalls,
+                reached: text(),
+                more: text(),
+            }),
+            Ask::Trust(TrustAsk {
+                path: text(),
+                change: TrustChange::Changed,
+                sha256: DiskState::Deleted,
+            }),
+            Ask::Proposal(ProposalAsk {
+                bot: text(),
+                file: text(),
+                rules: texts(),
+                from_approval: 3,
+            }),
+            Ask::SkillChange(SkillChangeAsk {
+                bot: text(),
+                skill: text(),
+                reason: text(),
+                tainted: false,
+            }),
+            Ask::McpTools(McpToolsAsk {
+                server: text(),
+                reach: text(),
+                settings: texts(),
+                entry: text(),
+                known: true,
+                tools: vec![McpToolAsked {
+                    name: text(),
+                    hash: text(),
+                    description: text(),
+                    arguments: texts(),
+                    schema: text(),
+                    changed: false,
+                }],
+            }),
+            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING)),
+            Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
+        ]);
+        asks
+    }
+
+    /// Every text in `value`, with the name of the field it's in.
+    fn texts<'a>(name: &'a str, value: &'a Value, found: &mut Vec<(&'a str, &'a str)>) {
+        match value {
+            Value::String(text) => found.push((name, text)),
+            Value::Array(all) => all.iter().for_each(|v| texts(name, v, found)),
+            Value::Object(fields) => fields.iter().for_each(|(name, v)| texts(name, v, found)),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+
+    /// Whatever an ask is about, no text in it hides anything: only a
+    /// command and prose keep their lines, which clients set in or mark.
+    #[test]
+    fn every_text_of_every_ask_shows_what_it_hides() {
+        const PROSE: [&str; 4] = ["line", "text", "description", "schema"];
+        for ask in hiding_asks() {
+            let shown = serde_json::to_value(ask_info(&ask, &Redactor::default())).expect("JSON");
+            let mut found = Vec::new();
+            texts("", &shown, &mut found);
+            let hid = found.iter().filter(|(_, text)| text.contains("rm -rf"));
+            assert!(hid.count() > 0, "{shown}");
+            for (name, text) in found {
+                let expected = if PROSE.contains(&name) {
+                    WITH_ITS_LINES
+                } else {
+                    ON_ONE_LINE
+                };
+                if text.contains("rm -rf") {
+                    let text = text.replace("skills/", "").replace("/SKILL.md", "");
+                    assert_eq!(text, expected, "{name} of {shown}");
+                }
+            }
+        }
+    }
 
     #[tokio::test]
     async fn nothing_is_answered_while_forged_shuts_down() {

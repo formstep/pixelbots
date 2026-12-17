@@ -41,7 +41,7 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
         FakeTurn::call(
             "",
             "run_command",
-            &json!({ "command": line, "reason": "a\u{1b}]0;look\u{7}" }),
+            &json!({ "command": line, "reason": "a\u{1b}]0;look\u{7}\nb" }),
         ),
         FakeTurn::text("Done."),
     ])
@@ -58,7 +58,7 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
     };
     assert_eq!(line, shown);
     assert_eq!(asking, &["echo ␛]0;", "touch ⟨U+202E⟩hidden", "echo ␇"]);
-    assert_eq!(p.reason.as_deref(), Some("a␛]0;look␇"));
+    assert_eq!(p.reason.as_deref(), Some("a␛]0;look␇␊b"));
     assert_eq!(forge::text::clean(line), *line, "nothing left to drop");
     let notices = approval_notices(&client, "all").await;
     let what = format!("developer asks to run `{shown}`");
@@ -71,7 +71,7 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
     assert!(
         notice
             .text
-            .starts_with(&format!("{what} (reason: a␛]0;look␇)")),
+            .starts_with(&format!("{what} (reason: a␛]0;look␇␊b)")),
         "{}",
         notice.text
     );

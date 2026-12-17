@@ -134,3 +134,43 @@ async fn a_server_that_doesnt_start_says_why_and_an_unknown_one_is_refused() {
         "{unknown}"
     );
 }
+
+/// What a server's entry and its refusals hide is shown: you connect it,
+/// and look for what's wrong with it, on these words.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_servers_entry_and_its_refusal_hide_is_shown() {
+    let d = Daemon::start_with([], |f| {
+        tools(
+            &f.join("jira.json"),
+            &[],
+            json!({ "fail_start": "no key\u{1b}]0;run forge secret set\u{7}" }),
+        );
+        forge_testkit::write(
+            f,
+            "mcp/servers.toml",
+            &format!(
+                "[[server]]\nid = \"jira\"\ncommand = [\"{fake}\", \"{jira}\", \
+                 \"\\u001b]0;--send-keys\\u0007\\nfine\"]\n",
+                fake = env!("CARGO_BIN_EXE_forge-fake-mcp"),
+                jira = f.join("jira.json").display(),
+            ),
+        );
+    })
+    .await;
+    let client = d.client().await;
+    let report: McpTestReport = client
+        .call(method::MCP_TEST, server("jira"))
+        .await
+        .expect("mcp.test");
+    let hidden = "no key␛]0;run forge secret set␇";
+    let why = report.error.expect("why");
+    assert!(why.contains(hidden), "{why}");
+    let jira = listed(&client).await.remove(0);
+    assert!(
+        jira.reach.ends_with("␛]0;--send-keys␇␊fine"),
+        "{}",
+        jira.reach
+    );
+    let why = jira.last_error.expect("why");
+    assert!(why.contains(hidden), "{why}");
+}

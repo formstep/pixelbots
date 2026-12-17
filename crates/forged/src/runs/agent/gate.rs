@@ -3,7 +3,7 @@
 //! call is checked where it would act, decided by the rules, and asked
 //! about when they say so.
 
-use super::{Agent, NO_PROJECT, NOT_DECIDED, board, shorten};
+use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
 use crate::asks::{self, Asking};
 use crate::host::post_approval_notice;
 use crate::permits;
@@ -19,6 +19,7 @@ use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, Rul
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_core::secret::SecretGrants;
+use forge_core::text::start;
 use forge_llm::ToolCall;
 use forge_store::runs;
 use forge_store::{StoreError, approvals, permission_decisions};
@@ -339,7 +340,7 @@ impl Agent {
         let mut ask = PermissionAsk {
             tool: call.name(),
             target,
-            reason: reason.map(|r| shorten(r.trim(), MAX_REASON)),
+            reason: reason.map(|r| start(r.trim(), MAX_REASON)),
             keep,
         };
         let (run_id, bot, channel, key) = (

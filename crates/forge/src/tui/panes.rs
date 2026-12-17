@@ -16,7 +16,7 @@ pub const SIDEBAR_MAX: u16 = 48;
 pub const MAIN_MIN: u16 = 44;
 
 /// The terminal's size and how you divided it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Panes {
     /// The terminal's width in columns, as the runtime last said.
     pub width: u16,
@@ -27,6 +27,18 @@ pub struct Panes {
     pub wanted: Option<u16>,
     /// Whether you hold the divider now.
     pub dragging: bool,
+}
+
+impl Default for Panes {
+    /// A terminal's usual size, until the runtime says what it is.
+    fn default() -> Self {
+        Self {
+            width: 80,
+            height: 24,
+            wanted: None,
+            dragging: false,
+        }
+    }
 }
 
 impl Panes {

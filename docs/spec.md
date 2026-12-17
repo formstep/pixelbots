@@ -713,6 +713,8 @@ forged listens only on a Unix socket in your user's Application Support folder, 
 
 Text from outside (tool output, emails, model replies) is stripped of ANSI and OSC escape sequences before the TUI draws it, so it can't rewrite the screen, set the window title or create hidden links.
 
+What you're asked to OK is shown more strictly, since your answer covers all of it: a mark stands where something would be hidden (`␛` for an escape sequence, `⟨U+202E⟩` for a character that turns text around, `␊` for a line break in a command), and an ask with more to say than the screen holds says how many lines it leaves out and that `forge approval show` prints them. A terminal too short for that takes no answer.
+
 ### 16.9 Accepted risks in v1
 
 - **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.

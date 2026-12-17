@@ -13,7 +13,7 @@ use crate::replies::Stream;
 use crate::tui::app::{App, Author, ComposerMode, Entry, Focus};
 use crate::tui::cards;
 use crate::tui::panes::sidebar_width;
-use forge::text::clean;
+use forge::text::{clean, one_line};
 use forge_proto::StepStatus;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -153,9 +153,7 @@ impl Parts {
             .map(|a| card(app, a, t, body.width, room, most))
             .unwrap_or_default();
         // The card is never cut short for messages: they give way.
-        let card_height = u16::try_from(asked.len())
-            .unwrap_or(u16::MAX)
-            .min(inner.height.saturating_sub(fixed));
+        let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
         let [
             title,
             purpose_area,
@@ -329,7 +327,7 @@ fn confirm_line(app: &App, t: &Theme) -> Option<Line<'static>> {
 fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let typing = app.focus == Focus::Typing;
     let room = usize::from(area.width).saturating_sub(3);
-    let typed = tail(app.composer.text(), room);
+    let typed = tail(&one_line(app.composer.text()), room);
     let shown = if !app.composer.is_empty() {
         Span::styled(typed.clone(), t.text)
     } else if let Some(ask) = app.card() {

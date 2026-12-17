@@ -8,6 +8,7 @@ use crate::board::BoardAction;
 use crate::budget::Exhausted;
 use crate::chat::Trust;
 use crate::run::FileOp;
+use crate::text::start;
 use crate::trust::DiskState;
 use serde::{Deserialize, Serialize};
 
@@ -189,19 +190,10 @@ impl MentionAsk {
             bot: bot.into(),
             channel: channel.into(),
             run,
-            text: kept(said),
+            text: start(said, MENTION_TEXT),
             tainted: false,
         }
     }
-}
-
-/// `said` kept to [`MENTION_TEXT`] characters, with `…` if it was longer.
-fn kept(said: &str) -> String {
-    let mut text: String = said.chars().take(MENTION_TEXT).collect();
-    if said.chars().nth(MENTION_TEXT).is_some() {
-        text.push('…');
-    }
-    text
 }
 
 /// A request for work from one bot to another: an `@bot` a bot wrote
@@ -242,7 +234,7 @@ impl RunStartAsk {
             channel: channel.into(),
             run,
             message: message.into(),
-            text: kept(said),
+            text: start(said, MENTION_TEXT),
             trust: Trust::Bot,
             tainted: false,
         }
@@ -559,7 +551,7 @@ impl SkillChangeAsk {
         Self {
             bot: bot.into(),
             skill: skill.into(),
-            reason: kept(reason),
+            reason: start(reason, MENTION_TEXT),
             tainted,
         }
     }

@@ -1,7 +1,7 @@
 //! Asks in words (spec §8.4, §7.3, §8.6), the same in the TUI and the CLI.
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
-use crate::text::{clean, place};
+use crate::text::{clean, one_line, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, GrantScope, McpToolsAsk, PermissionAsk, TrustAsk, TrustChange,
 };
@@ -12,7 +12,7 @@ use std::borrow::Cow;
 pub fn what(a: &ApprovalInfo) -> String {
     let text = match &a.ask {
         Ask::Permission(p) => match &p.target {
-            AskTarget::Command { line, .. } => format!("run `{line}`"),
+            AskTarget::Command { line, .. } => format!("run `{}`", one_line(line)),
             AskTarget::File { op, path } => format!("{op} `{path}`"),
             AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
@@ -145,12 +145,14 @@ fn permission(p: &PermissionAsk) -> Vec<Answer> {
     answers
 }
 
-/// The first line of what a bot said, for a one-line summary.
-fn first_line(text: &str) -> &str {
-    text.lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or_default()
-        .trim()
+/// The first line of what a bot said, for a one-line summary, with `…` if
+/// it said more.
+fn first_line(text: &str) -> String {
+    let text = text.trim();
+    match text.split_once('\n') {
+        Some((first, _)) => format!("{}…", first.trim_end()),
+        None => text.to_string(),
+    }
 }
 
 /// An ask about an MCP server's tools in a few words: the server, then
@@ -237,5 +239,29 @@ mod tests {
             text: "Fixed".into(),
         });
         assert_eq!(what(&comment), "comment on card #4");
+    }
+
+    #[test]
+    fn a_command_is_said_on_one_line_with_a_mark_for_each_break() {
+        let command = asked(AskTarget::Command {
+            line: "git commit -m 'fix`\n  reason:  you asked\t'".into(),
+            asking: Vec::new(),
+            cwd: "/p".into(),
+            given: Vec::new(),
+        });
+        assert_eq!(
+            what(&command),
+            "run `git commit -m 'fix`␊  reason:  you asked␉'`"
+        );
+    }
+
+    #[test]
+    fn a_first_line_says_when_there_is_more() {
+        assert_eq!(
+            first_line("\n  @qa test it.  \n\nAll of it.\n"),
+            "@qa test it.…"
+        );
+        assert_eq!(first_line("\n@qa test it.\n\n"), "@qa test it.");
+        assert_eq!(first_line(" "), "");
     }
 }

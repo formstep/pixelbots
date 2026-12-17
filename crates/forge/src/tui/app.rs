@@ -244,6 +244,9 @@ pub enum Msg {
 /// How long a card is on screen before it takes keys, so a key pressed as
 /// it appears (while typing, or a double press) answers nothing.
 pub const CARD_SETTLE: Duration = Duration::from_millis(400);
+/// The lines a terminal needs for a card to say what it asks, or that it
+/// leaves something out: in a shorter one it takes no keys.
+pub const CARD_HEIGHT: u16 = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
@@ -550,9 +553,11 @@ impl App {
         effects
     }
 
-    /// The screen was drawn at `at`: a card first shown now starts settling.
+    /// The screen was drawn at `at`: a card first shown now starts
+    /// settling, if the terminal has room for one.
     pub fn drawn(&mut self, at: Instant) {
-        let card = self.card().map(|a| a.id);
+        let room = self.panes.height >= CARD_HEIGHT;
+        let card = self.card().filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
     }
 

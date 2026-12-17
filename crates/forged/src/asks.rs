@@ -8,6 +8,7 @@ use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolutio
 use forge_core::command::CommandLine;
 use forge_core::permissions::{Action, RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
+use forge_core::text::start;
 use std::fmt::Write as _;
 
 /// What an ask is about, to say what an `always` answer would keep.
@@ -125,18 +126,12 @@ pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
             tool,
             arguments,
         } => {
-            let mut said: String = arguments.chars().take(MAX_COMMENT_IN_LINE).collect();
-            if said.len() < arguments.len() {
-                said.push('…');
-            }
+            let said = start(arguments, MAX_COMMENT_IN_LINE);
             format!("{bot} asks to call `{tool}` of the MCP server `{server}` with {said}")
         }
         AskTarget::Comment { card, text } => {
             let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let mut said: String = line.chars().take(MAX_COMMENT_IN_LINE).collect();
-            if said.len() < line.len() {
-                said.push('…');
-            }
+            let said = start(&line, MAX_COMMENT_IN_LINE);
             format!("{bot} asks to comment on card #{card}: \"{said}\"")
         }
     }

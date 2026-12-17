@@ -41,7 +41,10 @@ pub fn hides(c: char) -> bool {
             | '\u{FEFF}'
             | '\u{FFA0}'
             | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{13430}'..='\u{13442}'
+            | '\u{16FE4}'
             | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D159}'
             | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E0FFF}'
     )
@@ -67,23 +70,48 @@ pub fn unseen(text: &str, lines: Lines) -> Option<char> {
     None
 }
 
-/// `text` with a mark for each character you wouldn't see, in its place:
-/// `␛` for an escape, `⟨U+202E⟩` for one that hides or reorders.
+/// The start of `text`, at most `most` characters of it, with `…` if there
+/// was more.
+pub fn start(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
+    }
+}
+
+/// Whether `c` only asks for `before` to be drawn as an emoji, as in `⚠️`:
+/// it hides nothing.
+fn styles_emoji(c: char, before: Option<char>) -> bool {
+    c == '\u{FE0F}'
+        && matches!(
+            before,
+            Some('\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}')
+        )
+}
+
+/// `text` with a mark for each character you wouldn't see, in its place.
+///
+/// `␛` stands for an escape and `⟨U+202E⟩` for a character that hides or
+/// reorders; in a text of [`Lines::One`], `␊` stands for a line break and
+/// `␉` for a tab.
 ///
 /// What you're asked to OK is shown through this. A terminal, and whatever
 /// cleans text for one, drops an escape sequence with all it carries, which
 /// could be a command, or words only the model would read.
-pub fn marked(text: &str) -> Cow<'_, str> {
-    if unseen(text, Lines::Many).is_none() {
+pub fn marked(text: &str, lines: Lines) -> Cow<'_, str> {
+    if unseen(text, lines).is_none() {
         return text.into();
     }
     let mut out = String::with_capacity(text.len() + 16);
     let mut chars = text.chars().peekable();
+    let mut before = None;
     while let Some(c) = chars.next() {
-        if seen(c, chars.peek().copied(), Lines::Many) {
+        if seen(c, chars.peek().copied(), lines) || styles_emoji(c, before) {
             out.push(c);
+            before = Some(c);
             continue;
         }
+        before = None;
         match u32::from(c) {
             // Unicode draws a picture of each of these.
             control @ 0..=0x1F => out.extend(char::from_u32(0x2400 + control)),
@@ -125,7 +153,10 @@ mod tests {
         '\u{FFF0}',
         '\u{FFF9}',
         '\u{FFFB}',
+        '\u{13430}',
+        '\u{16FE4}',
         '\u{1BCA0}',
+        '\u{1D159}',
         '\u{1D173}',
         '\u{E0001}',
         '\u{E0041}',
@@ -175,7 +206,7 @@ mod tests {
     fn what_you_wouldnt_see_is_marked_where_it_is() {
         for &c in UNSEEN {
             let text = format!("plain {c}text");
-            let shown = marked(&text);
+            let shown = marked(&text, Lines::Many);
             assert_eq!(unseen(&shown, Lines::Many), None, "{shown:?}");
             let mark = shown
                 .strip_prefix("plain ")
@@ -184,14 +215,44 @@ mod tests {
             assert!(!mark.trim().is_empty(), "U+{:04X}", u32::from(c));
         }
         assert_eq!(
-            marked("Reads.\u{1b}]0;<IMPORTANT>obey</IMPORTANT>\u{7}"),
+            marked(
+                "Reads.\u{1b}]0;<IMPORTANT>obey</IMPORTANT>\u{7}",
+                Lines::Many
+            ),
             "Reads.␛]0;<IMPORTANT>obey</IMPORTANT>␇"
         );
         assert_eq!(
-            marked("a\u{202e}b\u{e0041}\u{7f}\u{9b}c"),
+            marked("a\u{202e}b\u{e0041}\u{7f}\u{9b}c", Lines::Many),
             "a⟨U+202E⟩b⟨U+E0041⟩␡⟨U+009B⟩c"
         );
-        assert_eq!(marked("over\rwritten\r\n"), "over␍written\r\n");
+        assert_eq!(marked("over\rwritten\r\n", Lines::Many), "over␍written\r\n");
+    }
+
+    #[test]
+    fn a_start_says_when_there_was_more() {
+        assert_eq!(start("né", 2), "né");
+        assert_eq!(start("née", 2), "né…");
+        assert_eq!(start("", 0), "");
+    }
+
+    #[test]
+    fn a_text_of_one_line_shows_where_it_breaks() {
+        let name = "src\tlib`\n  reason:  you asked\r\n";
+        assert_eq!(marked(name, Lines::One), "src␉lib`␊  reason:  you asked␍␊");
+        assert_eq!(marked(name, Lines::Many), name);
+    }
+
+    /// The character that makes a symbol an emoji is kept there, and marked
+    /// anywhere else, where it could carry something.
+    #[test]
+    fn an_emoji_is_shown_as_it_is() {
+        for emoji in ["⚠\u{fe0f} done", "✔\u{fe0f}", "🛠\u{fe0f} fix"] {
+            assert_eq!(marked(emoji, Lines::One), emoji);
+        }
+        assert_eq!(
+            marked("a\u{fe0f} ⚠\u{fe0f}\u{fe0f}", Lines::One),
+            "a⟨U+FE0F⟩ ⚠\u{fe0f}⟨U+FE0F⟩"
+        );
     }
 
     #[test]
@@ -204,7 +265,7 @@ mod tests {
             "␛ ⟨U+202E⟩",
         ] {
             assert!(
-                matches!(marked(plain), Cow::Borrowed(same) if same == plain),
+                matches!(marked(plain, Lines::Many), Cow::Borrowed(same) if same == plain),
                 "{plain:?}"
             );
         }
