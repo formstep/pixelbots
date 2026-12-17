@@ -7,6 +7,7 @@
 //! changes what a tool says it does.
 
 mod auth;
+mod bounded;
 mod child;
 mod connection;
 pub mod fake;
@@ -35,6 +36,9 @@ pub enum McpError {
     /// A request to it failed.
     #[error("it failed: {0}")]
     Failed(String),
+    /// It didn't list its tools, though it still answers.
+    #[error("it didn't list its tools: {0}")]
+    NotListed(String),
     #[error("it didn't answer within {}s", .0.as_secs())]
     TimedOut(Duration),
     /// It failed lately and isn't started again yet.

@@ -34,7 +34,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 18] = [
+    let tests: [(&str, Test); 19] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -46,6 +46,9 @@ fn main() {
         }),
         ("stopping_a_server_stops_everything_it_started", || {
             Box::pin(stops_its_group())
+        }),
+        ("a_stop_kills_a_helper_that_ignores_being_told", || {
+            Box::pin(stubborn_helper())
         }),
         (
             "a_stop_given_up_midway_still_ends_everything_it_started",
@@ -327,6 +330,22 @@ async fn stops_its_group() {
     until_gone(sleeper).await;
 }
 
+/// The server ends when it's told to, a helper of its own doesn't.
+async fn stubborn_helper() {
+    let tools = Tools::new(&["pid"]);
+    let helper = tools.dir.path().join("helper");
+    // It says its id once it ignores SIGTERM, as what it runs then does.
+    let with_helper = tools.script(&format!(
+        "sh -c 'trap \"\" TERM; echo $$ > \"$0\"; exec sleep 600' '{}' \
+         </dev/null >/dev/null 2>&1 & exec {FAKE}",
+        helper.display()
+    ));
+    let c = open(&with_helper).await.expect("open");
+    let helper = pid_in(&helper).await;
+    c.close().await;
+    until_gone(helper).await;
+}
+
 /// A server that ignores SIGTERM, with a helper of its own: the stop waits
 /// for it, and is dropped while it does.
 async fn stop_given_up() {
@@ -386,6 +405,10 @@ async fn crash_and_restart() {
             LIMIT,
         )
     };
+    let fence = supervisor.fence(&github);
+    let listed = supervisor.tools(&github, &stdio, fence).await;
+    assert_eq!(listed.expect("listed").len(), 2);
+    assert_eq!(supervisor.status(&github).await.tools, Some(2));
     assert_eq!(said(&call("count").await.expect("call")), "count 1");
     let crashed = call("crash").await.expect_err("it crashed");
     assert!(matches!(crashed, McpError::Failed(_)), "{crashed}");
@@ -395,7 +418,11 @@ async fn crash_and_restart() {
         matches!(&down, McpError::Down { retry_in, .. } if *retry_in <= Duration::from_secs(1)),
         "{down}"
     );
-    assert!(supervisor.status(&github).await.last_error.is_some());
+    let status = supervisor.status(&github).await;
+    assert!(
+        status.last_error.is_some() && status.tools.is_none(),
+        "{status:?}"
+    );
     tokio::time::sleep(Duration::from_millis(1100)).await;
     // A new process: its count starts again.
     assert_eq!(said(&call("count").await.expect("call")), "count 1");

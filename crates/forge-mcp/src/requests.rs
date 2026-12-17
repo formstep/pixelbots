@@ -40,10 +40,16 @@ impl Requests {
         }
     }
 
-    /// Send nothing more. Once it returns, what was under way has been
+    /// Send nothing more, and give up what's under way, the events a server
+    /// sends included.
+    pub(crate) fn shut(&self) {
+        self.ended.cancel();
+    }
+
+    /// [`Self::shut`] them. Once it returns, what was under way has been
     /// given up, with the connection it was sent on.
     pub(crate) async fn end(&self) {
-        self.ended.cancel();
+        self.shut();
         self.under_way.close();
         self.under_way.wait().await;
     }
@@ -211,5 +217,62 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Gated<C> {
                 .await
         };
         Ok(self.requests.until_ended(self.requests.send(got).await?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::sync::oneshot;
+
+    type Answer = Result<(), StreamableHttpError<std::io::Error>>;
+
+    /// A request never answered, which says when it's sent, and whose
+    /// second channel closes once it's given up.
+    fn unanswered() -> (
+        impl Future<Output = Answer> + Send + 'static,
+        oneshot::Receiver<()>,
+        oneshot::Receiver<()>,
+    ) {
+        let (sent, is_sent) = oneshot::channel();
+        let (held, given_up) = oneshot::channel::<()>();
+        let request = async move {
+            let _held = held;
+            let _ = sent.send(());
+            std::future::pending().await
+        };
+        (request, is_sent, given_up)
+    }
+
+    /// On one thread, so nothing but waiting for it lets the request go.
+    #[tokio::test]
+    async fn once_they_have_ended_nothing_is_under_way() {
+        let requests = Requests::default();
+        let (request, is_sent, mut given_up) = unanswered();
+        let sending = {
+            let requests = requests.clone();
+            tokio::spawn(async move { requests.send(request).await })
+        };
+        is_sent.await.expect("it's sent");
+        requests.end().await;
+        let closed = oneshot::error::TryRecvError::Closed;
+        assert_eq!(given_up.try_recv(), Err(closed), "it was given up");
+        sending.await.expect("it ran").expect_err("no answer");
+    }
+
+    #[tokio::test]
+    async fn a_request_is_given_up_with_whoever_waits_for_it() {
+        let requests = Requests::default();
+        let (request, is_sent, given_up) = unanswered();
+        {
+            let sending = requests.send(request);
+            tokio::select! {
+                answer = sending => panic!("{answer:?}"),
+                sent = is_sent => sent.expect("it's sent"),
+            }
+        }
+        let gone = tokio::time::timeout(Duration::from_secs(5), given_up).await;
+        gone.expect("it's given up").expect_err("not answered");
     }
 }

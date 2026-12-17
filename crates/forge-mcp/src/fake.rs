@@ -18,7 +18,8 @@
 //! line to stderr and exits before it answers. Over HTTP, it may hold
 //! `"token": "<token>"`, so the server answers only requests that bear it,
 //! or `"oauth": { "expires_in": <seconds> }`, so it signs clients in itself
-//! (see [`http`]).
+//! (see [`http`]). While it holds `"hang_list": true`, tools aren't listed,
+//! and a file beside it with the extension `listing` says one asked.
 
 mod http;
 
@@ -27,6 +28,7 @@ pub use http::serve_http;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 /// A 1x1 PNG.
@@ -59,7 +61,15 @@ impl Fake {
                 "serverInfo": { "name": "forge-fake-mcp", "version": "1" },
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": self.config()["tools"].clone() })),
+            "tools/list" => {
+                while self.config()["hang_list"] == true {
+                    let _ = std::fs::write(self.config.with_extension("listing"), "");
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                // It says its list lasts, as a server may that changes it.
+                let (tools, hour) = (self.config()["tools"].clone(), 3_600_000);
+                Ok(json!({ "tools": tools, "ttlMs": hour, "cacheScope": "private" }))
+            }
             "tools/call" => {
                 let n = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
                 Ok(call(params, n).await)

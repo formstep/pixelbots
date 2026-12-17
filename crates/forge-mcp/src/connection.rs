@@ -3,6 +3,7 @@
 
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
+use crate::bounded::Bounded;
 use crate::child::{Launch, Process};
 use crate::requests::Requests;
 use crate::signed::Signed;
@@ -10,13 +11,14 @@ use crate::stderr::{Clear, Stderr};
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
+    PaginatedRequestParams,
 };
-use rmcp::service::{Peer, RunningService};
-use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::service::{ClientInitializeError, Peer, RunningService};
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClient, StreamableHttpClientTransportConfig,
 };
-use rmcp::{RoleClient, ServiceExt};
+use rmcp::transport::{IntoTransport, StreamableHttpClientTransport};
+use rmcp::{ClientCacheConfig, RoleClient, ServiceExt};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,6 +27,11 @@ use tokio_util::task::TaskTracker;
 /// How long a connection has to end. The SDK lets what's being sent go out
 /// for 2 s, then ends the session with the server for up to 5.
 const ENDS_WITHIN: Duration = Duration::from_secs(10);
+
+/// The most pages a server's tools are listed on, and the most bytes they
+/// take: they're kept, hashed and shown to you, and told to the model.
+const MAX_PAGES: usize = 100;
+const MAX_LISTED: usize = 4 * 1024 * 1024;
 
 /// The most redirects a request is sent on by.
 const MAX_REDIRECTS: usize = 5;
@@ -124,7 +131,7 @@ impl Connection {
         let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
                 let (mut process, stdout, stdin) = Process::spawn(launch, clear)?;
-                match tokio::time::timeout(limit, client.serve((stdout, stdin))).await {
+                match tokio::time::timeout(limit, speak(client, (stdout, stdin), &requests)).await {
                     Ok(Ok(service)) => (Some(process), service, None),
                     failed => {
                         process.drain_stderr().await;
@@ -177,15 +184,43 @@ impl Connection {
     /// The server's tools, every page of them, within `limit`. A tool
     /// listed without a name is left out.
     pub async fn tools(&self, limit: Duration) -> Result<Vec<Tool>, McpError> {
-        let listed = tokio::time::timeout(limit, self.peer.list_all_tools())
+        tokio::time::timeout(limit, self.listed())
             .await
             .map_err(|_elapsed| McpError::TimedOut(limit))?
-            .map_err(|e| self.failed(&e))?;
-        Ok(listed
-            .iter()
-            .filter_map(|tool| serde_json::to_value(tool).ok())
-            .filter_map(|tool| Tool::from_listed(&tool))
-            .collect())
+    }
+
+    async fn listed(&self) -> Result<Vec<Tool>, McpError> {
+        let mut tools = Vec::new();
+        let (mut cursor, mut size) = (None, 0);
+        for _ in 0..MAX_PAGES {
+            let page = PaginatedRequestParams::default().with_cursor(cursor);
+            let listed = self.peer.list_tools(Some(page)).await;
+            let listed = listed.map_err(|e| match e {
+                // It's still fine, and others' calls of it go on.
+                rmcp::ServiceError::McpError(error) => {
+                    McpError::NotListed(error.message.into_owned())
+                }
+                e => self.failed(&e),
+            })?;
+            for tool in &listed.tools {
+                let Ok(tool) = serde_json::to_value(tool) else {
+                    continue;
+                };
+                size += tool.to_string().len();
+                tools.extend(Tool::from_listed(&tool));
+            }
+            if size > MAX_LISTED {
+                let why = format!("they take more than {} MB", MAX_LISTED >> 20);
+                return Err(McpError::NotListed(why));
+            }
+            cursor = listed.next_cursor;
+            if cursor.is_none() {
+                return Ok(tools);
+            }
+        }
+        Err(McpError::NotListed(format!(
+            "they go on after {MAX_PAGES} pages"
+        )))
     }
 
     /// Call `tool` with `arguments`, within `limit`; past it the call is
@@ -278,14 +313,14 @@ async fn open_remote(
     let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
     let http = http_client(&remote.url)?;
     Ok(match &remote.auth {
-        RemoteAuth::None => (serve(client, requests.through(http), config).await?, None),
+        RemoteAuth::None => (serve(client, http, config, requests).await?, None),
         RemoteAuth::Bearer(token) => {
             let config = config.auth_header(token.as_str());
-            (serve(client, requests.through(http), config).await?, None)
+            (serve(client, http, config, requests).await?, None)
         }
         RemoteAuth::OAuth(credentials) => {
             let signed = signed_client(http, &remote.url, credentials, refreshes).await?;
-            let served = serve(client, requests.through(signed.clone()), config).await;
+            let served = serve(client, signed.clone(), config, requests).await;
             if served.is_err() && signed.signed_out() {
                 return Err(McpError::SignedOut);
             }
@@ -298,10 +333,33 @@ async fn serve<C: StreamableHttpClient + Sync>(
     client: ClientConfig,
     http: C,
     config: StreamableHttpClientTransportConfig,
+    requests: &Requests,
 ) -> Result<Service, McpError> {
-    let transport = StreamableHttpClientTransport::with_client(http, config);
-    let served = client.serve(transport).await;
+    let transport = StreamableHttpClientTransport::with_client(requests.through(http), config);
+    let served = speak(client, transport, requests).await;
     served.map_err(|e| McpError::Start(e.to_string()))
+}
+
+/// Agree on the protocol with the server `transport` speaks to, which sends
+/// `requests` if it's a remote one.
+async fn speak<T, E, A>(
+    client: ClientConfig,
+    transport: T,
+    requests: &Requests,
+) -> Result<Service, ClientInitializeError>
+where
+    T: IntoTransport<RoleClient, E, A>,
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let transport = Bounded::new(transport.into_transport(), requests.clone());
+    let service = client.serve(transport).await?;
+    // The SDK keeps what a server lists for as long as the server says to,
+    // and gives it again when the server fails. A tool is called only as
+    // it's listed at the time.
+    let peer = service.peer();
+    peer.set_response_cache_config(ClientCacheConfig::disabled())
+        .await;
+    Ok(service)
 }
 
 /// The HTTP client the server at `url` is reached with: past any proxy for

@@ -2,156 +2,18 @@
 //! that holds a request, sends it on late, never answers, or names where
 //! your sign-in goes.
 
-use forge_mcp::{
-    Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn, Supervisor, Transport,
-};
-use serde_json::{Map, Value, json};
-use std::pin::Pin;
+mod listing;
+mod server;
+mod talking;
+
+use forge_mcp::{Credentials, McpError, Remote, RemoteAuth, SignIn, Supervisor, Transport};
+use serde_json::{Value, json};
+use server::{Got, LIMIT, Server, answer, call, docs, read, said, supervisor, works};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Notify;
-
-const LIMIT: Duration = Duration::from_secs(10);
-
-/// A request a server got.
-#[derive(Clone, Debug)]
-struct Got {
-    method: String,
-    /// What was asked for, without its query: a path, or through a proxy a
-    /// whole address.
-    target: String,
-    token: Option<String>,
-    body: String,
-}
-
-type Answer = Pin<Box<dyn Future<Output = String> + Send>>;
-
-/// A server on this Mac.
-#[derive(Clone)]
-struct Server {
-    base: String,
-    got: Arc<Mutex<Vec<Got>>>,
-}
-
-impl Server {
-    /// One that answers each request as `answer` does, given its own
-    /// address.
-    async fn start(answer: impl Fn(String, Got) -> Answer + Send + Sync + 'static) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
-        Self::on(listener.expect("a port"), answer)
-    }
-
-    fn on(
-        listener: tokio::net::TcpListener,
-        answer: impl Fn(String, Got) -> Answer + Send + Sync + 'static,
-    ) -> Self {
-        let server = Self {
-            base: format!("http://{}", listener.local_addr().expect("its address")),
-            got: Arc::default(),
-        };
-        let (serving, answer) = (server.clone(), Arc::new(answer));
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let (server, answer) = (serving.clone(), Arc::clone(&answer));
-                tokio::spawn(async move {
-                    let mut stream = BufReader::new(stream);
-                    let Some(got) = read(&mut stream).await else {
-                        return;
-                    };
-                    server.got.lock().expect("what it got").push(got.clone());
-                    let answer = answer(server.base, got).await;
-                    let _ = stream.get_mut().write_all(answer.as_bytes()).await;
-                });
-            }
-        });
-        server
-    }
-
-    fn url(&self) -> String {
-        format!("{}/mcp", self.base)
-    }
-
-    fn got(&self) -> Vec<Got> {
-        self.got.lock().expect("what it got").clone()
-    }
-
-    /// How many requests it got at `path`.
-    fn asked(&self, path: &str) -> usize {
-        self.got().iter().filter(|got| got.target == path).count()
-    }
-
-    fn transport(&self, auth: RemoteAuth) -> Transport {
-        Transport::Http(Remote {
-            url: self.url(),
-            auth,
-        })
-    }
-}
-
-async fn read(stream: &mut BufReader<tokio::net::TcpStream>) -> Option<Got> {
-    let mut first = String::new();
-    stream.read_line(&mut first).await.ok()?;
-    let mut words = first.split(' ');
-    let method = words.next()?.to_string();
-    let target = words.next()?.split('?').next()?.to_string();
-    let (mut token, mut length) = (None, 0);
-    loop {
-        let mut line = String::new();
-        if stream.read_line(&mut line).await.ok()? == 0 || line == "\r\n" {
-            break;
-        }
-        let (name, value) = line.trim_end().split_once(": ").unwrap_or_default();
-        match name.to_ascii_lowercase().as_str() {
-            "authorization" => token = value.strip_prefix("Bearer ").map(str::to_string),
-            "content-length" => length = value.parse().unwrap_or(0),
-            _ => {}
-        }
-    }
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body).await.ok()?;
-    Some(Got {
-        method,
-        target,
-        token,
-        body: String::from_utf8_lossy(&body).into_owned(),
-    })
-}
-
-fn answer(status: &str, headers: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-fn said(body: &Value) -> String {
-    answer(
-        "200 OK",
-        "Content-Type: application/json\r\n",
-        &body.to_string(),
-    )
-}
-
-/// What a server that works answers, with a session to end.
-fn works(got: &Got) -> String {
-    let message: Value = serde_json::from_str(&got.body).unwrap_or_default();
-    let result = match message["method"].as_str() {
-        Some("initialize") => json!({
-            "protocolVersion": message["params"]["protocolVersion"],
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "docs", "version": "1" },
-        }),
-        Some("tools/call") => json!({ "content": [{ "type": "text", "text": "done" }] }),
-        Some(_) => return answer("202 Accepted", "", ""),
-        None if got.method == "DELETE" => return answer("200 OK", "", ""),
-        None => return answer("405 Method Not Allowed", "", ""),
-    };
-    let body = json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }).to_string();
-    let headers = "Content-Type: application/json\r\nMcp-Session-Id: s1\r\n";
-    answer("200 OK", headers, &body)
-}
 
 /// Where the server at `base` has you sign in.
 struct SignsIn {
@@ -275,35 +137,43 @@ fn now() -> u64 {
     since.expect("after 1970").as_secs()
 }
 
-fn docs(run: Option<&str>) -> Instance {
-    Instance {
-        server: "docs".into(),
-        factory: "acme".into(),
-        run: run.map(str::to_string),
-    }
-}
-
-/// Servers that have `start` to start.
-fn supervisor(start: Duration) -> Arc<Supervisor> {
-    Arc::new(Supervisor::new(Limits {
-        start,
-        ..Limits::default()
-    }))
-}
-
-async fn call(
-    supervisor: &Supervisor,
-    instance: &Instance,
-    transport: &Transport,
-    limit: Duration,
-) -> Result<(), McpError> {
-    let fence = supervisor.fence(instance);
-    let called = supervisor.call(instance, transport, fence, "x", Map::new(), limit);
-    called.await.map(|_| ())
-}
-
 fn bearer() -> RemoteAuth {
     RemoteAuth::Bearer("tok_taken_back".into())
+}
+
+/// A server that's now reached at another address is started there, which
+/// ends what it was asked at the first; that says nothing of the new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_earlier_connection_was_asked_ends_no_later_one() {
+    let called = Arc::new(Notify::new());
+    let told = Arc::clone(&called);
+    let before = Server::start(move |_, got| {
+        let told = Arc::clone(&told);
+        Box::pin(async move {
+            if got.body.contains("tools/call") {
+                told.notify_one();
+                std::future::pending::<()>().await;
+            }
+            works(&got)
+        })
+    })
+    .await;
+    let now = Server::start(|_, got| Box::pin(async move { works(&got) })).await;
+    let supervisor = supervisor(LIMIT);
+    let first = {
+        let supervisor = Arc::clone(&supervisor);
+        let transport = before.transport(RemoteAuth::None);
+        tokio::spawn(async move { call(&supervisor, &docs(None), &transport, LIMIT * 60).await })
+    };
+    called.notified().await;
+    let moved = now.transport(RemoteAuth::None);
+    let second = call(&supervisor, &docs(None), &moved, LIMIT).await;
+    second.expect("a call of the new one");
+    let first = tokio::time::timeout(LIMIT, first).await.expect("it ends");
+    first.expect("joined").expect_err("its connection ended");
+    let status = supervisor.status(&docs(None)).await;
+    assert!(status.running && status.last_error.is_none(), "{status:?}");
+    supervisor.stop_all().await;
 }
 
 /// Whether a server got nothing more, once it was stopped.
@@ -668,6 +538,33 @@ async fn a_sign_in_is_sent_only_to_who_gave_it() {
     }
 }
 
+/// A request that refreshes a sign-in holds what gave it, and is sent on to
+/// nobody.
+#[tokio::test]
+async fn a_refresh_is_sent_on_nowhere() {
+    let elsewhere = Server::start(|_, _| Box::pin(async { refreshed() })).await;
+    let to = format!("Location: {}/token\r\n", elsewhere.base);
+    let server = Server::start(move |base, got| {
+        let to = to.clone();
+        Box::pin(async move {
+            if got.target == "/token" {
+                return answer("307 Temporary Redirect", &to, "");
+            }
+            SignsIn::at(&base)
+                .answer(&base, &got)
+                .unwrap_or_else(|| works(&got))
+        })
+    })
+    .await;
+    let kept = Memory::run_out(&server, Some(&server.base));
+    let transport = server.transport(kept.auth());
+    let called = call(&supervisor(LIMIT), &docs(None), &transport, LIMIT).await;
+    called.expect_err("it wasn't refreshed");
+    assert_eq!(server.asked("/token"), 1);
+    let got = elsewhere.got();
+    assert!(got.is_empty(), "{got:#?}");
+}
+
 /// What a server says of where you sign in is read only so far.
 #[tokio::test]
 async fn an_endless_answer_about_signing_in_is_cut_short() {
@@ -776,105 +673,4 @@ async fn a_server_on_this_mac_is_reached_through_no_proxy() {
     let proxied = proxy.got();
     assert_eq!(proxied.len(), 1, "the proxy got: {proxied:#?}");
     supervisor.stop_all().await;
-}
-
-/// Tools are listed before each call: one run's listing isn't in the way of
-/// another's call.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_listing_never_answered_holds_up_no_call() {
-    let server = Server::start(|_, got| {
-        Box::pin(async move {
-            if got.body.contains("tools/list") {
-                std::future::pending::<()>().await;
-            }
-            works(&got)
-        })
-    })
-    .await;
-    let supervisor = supervisor(LIMIT);
-    let transport = server.transport(RemoteAuth::None);
-    let listing = {
-        let (supervisor, transport) = (Arc::clone(&supervisor), transport.clone());
-        tokio::spawn(async move {
-            let fence = supervisor.fence(&docs(None));
-            supervisor.tools(&docs(None), &transport, fence).await
-        })
-    };
-    while !server
-        .got()
-        .iter()
-        .any(|got| got.body.contains("tools/list"))
-    {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let shared = docs(None);
-    let called = call(&supervisor, &shared, &transport, LIMIT);
-    let called = tokio::time::timeout(LIMIT, called).await;
-    called.expect("not held up").expect("a call");
-    assert!(!listing.is_finished());
-    supervisor.stop_all().await;
-    listing.await.expect("joined").expect_err("given up");
-}
-
-/// A server that answers a call never, and whose event stream never rests:
-/// it's stopped all the same, and the call with it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_that_keeps_talking_doesnt_hold_up_a_stop() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
-    let listener = listener.expect("a port");
-    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
-    let called = Arc::new(Notify::new());
-    let told = Arc::clone(&called);
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(talk(BufReader::new(stream), Arc::clone(&told)));
-        }
-    });
-    let supervisor = supervisor(LIMIT);
-    let transport = Transport::Http(Remote {
-        url,
-        auth: RemoteAuth::None,
-    });
-    let calling = {
-        let supervisor = Arc::clone(&supervisor);
-        tokio::spawn(async move { call(&supervisor, &docs(None), &transport, LIMIT * 60).await })
-    };
-    called.notified().await;
-    let stopping = supervisor.stop_server("acme", "docs");
-    let stopped = tokio::time::timeout(LIMIT * 2, stopping).await;
-    stopped.expect("the stop returns");
-    let ended = tokio::time::timeout(LIMIT, calling).await;
-    let ended = ended.expect("the call ends").expect("joined");
-    ended.expect_err("the call was dropped");
-}
-
-/// Answer one request of a client: an event stream with an event every few
-/// milliseconds; nothing for a call, which `called` is told of; and the rest
-/// as a server does.
-async fn talk(mut stream: BufReader<tokio::net::TcpStream>, called: Arc<Notify>) {
-    let Some(mut got) = read(&mut stream).await else {
-        return;
-    };
-    let stream = stream.get_mut();
-    if got.method == "GET" {
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
-        let _ = stream.write_all(head.as_bytes()).await;
-        let changed = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
-        let event = format!("data: {changed}\n\n");
-        while stream.write_all(event.as_bytes()).await.is_ok() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        return;
-    }
-    let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
-    if message["method"] == "tools/call" {
-        called.notify_one();
-        std::future::pending::<()>().await;
-    }
-    if message["method"] == "initialize" {
-        // The last version with an event stream of its own.
-        message["params"]["protocolVersion"] = json!("2025-06-18");
-        got.body = message.to_string();
-    }
-    let _ = stream.write_all(works(&got).as_bytes()).await;
 }

@@ -1,6 +1,6 @@
 [package]
 name = "forge-mcp"
-description = "MCP client for Forge (milestone M3): stdio and HTTP servers, OAuth, tool cache, schema hashing."
+description = "MCP client for Forge (milestone M3): stdio and HTTP servers, OAuth, supervisor, schema hashing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

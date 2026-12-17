@@ -189,8 +189,8 @@ async fn settle(
             slot.worked();
             Ok(Some(slot))
         }
-        // Past its time the server may still be fine.
-        Some(McpError::TimedOut(_)) => Ok(None),
+        // The server may still be fine.
+        Some(McpError::TimedOut(_) | McpError::NotListed(_)) => Ok(None),
         Some(e) => {
             // The next use starts the server again, once it's waited.
             let why = e.to_string();
