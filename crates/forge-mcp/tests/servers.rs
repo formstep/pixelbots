@@ -4,7 +4,7 @@
 //! runs each test as a task and reports them the way libtest does.
 
 use forge_mcp::{
-    Called, Connection, Content, Instance, Launch, Limits, McpError, Supervisor, Transport,
+    Called, Connection, Content, Instance, Launch, Limits, McpError, Status, Supervisor, Transport,
 };
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -32,7 +32,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 15] = [
+    let tests: [(&str, Test); 17] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -78,6 +78,12 @@ fn main() {
         }),
         ("every_stop_returns_once_the_server_is_stopped", || {
             Box::pin(stopped_twice())
+        }),
+        ("a_stopped_server_starts_afresh", || {
+            Box::pin(stopped_after_failing())
+        }),
+        ("once_everything_is_stopped_nothing_starts", || {
+            Box::pin(stopped_for_good())
         }),
         (
             "a_call_past_its_time_is_given_up_and_the_server_goes_on",
@@ -690,4 +696,55 @@ async fn stopped_twice() {
     let fence = supervisor.fence(&github);
     let (started, (), ()) = tokio::join!(supervisor.tools(&github, &silent, fence), stop, again);
     started.expect_err("it never answered");
+}
+
+/// Stopped as a whole, as when you connect it: what it failed at before
+/// isn't held against it.
+async fn stopped_after_failing() {
+    let tools = Tools::new(&["pid"]);
+    tools.set(&["pid"], json!({ "fail_start": "no key" }));
+    let supervisor = Supervisor::new(Limits::default());
+    let github = shared("github");
+    let stdio = tools.stdio();
+    let start = || supervisor.tools(&github, &stdio, supervisor.fence(&github));
+    start().await.expect_err("it fails");
+    let wait = start().await.expect_err("it just failed");
+    assert!(matches!(wait, McpError::Down { .. }), "{wait}");
+    tools.set(&["pid"], json!({}));
+    supervisor
+        .stop_server(&github.factory, &github.server)
+        .await;
+    assert_eq!(supervisor.status(&github).await, Status::default());
+    start().await.expect("it starts at once");
+    supervisor.stop_all().await;
+}
+
+/// forged is stopping: what waits for a server, or comes after, starts
+/// nothing that would outlive it.
+async fn stopped_for_good() {
+    let tools = Tools::new(&["pid"]);
+    let supervisor = Supervisor::new(Limits {
+        start: Duration::from_millis(300),
+        ..Limits::default()
+    });
+    let github = shared("github");
+    let mut silent = tools.launch();
+    silent.command = vec!["/bin/sleep".into(), "30".into()];
+    let (silent, stdio) = (Transport::Stdio(silent), tools.stdio());
+    let fence = supervisor.fence(&github);
+    let (first, waited, ()) = tokio::join!(
+        biased;
+        supervisor.tools(&github, &silent, fence),
+        supervisor.tools(&github, &stdio, fence),
+        supervisor.stop_all(),
+    );
+    first.expect_err("it never answered");
+    let waited = waited.expect_err("stopped meanwhile");
+    assert!(matches!(waited, McpError::Stopped), "{waited}");
+    let late = supervisor
+        .tools(&github, &stdio, supervisor.fence(&github))
+        .await
+        .expect_err("stopped for good");
+    assert!(matches!(late, McpError::Stopped), "{late}");
+    assert!(!supervisor.status(&github).await.running);
 }

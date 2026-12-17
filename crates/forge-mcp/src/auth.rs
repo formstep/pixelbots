@@ -3,17 +3,22 @@
 //! gives, kept where forged says and refreshed as they run out.
 
 use crate::McpError;
+use crate::signed::Signed;
 use async_trait::async_trait;
 use rmcp::transport::auth::{
-    AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
+    AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
     CredentialRefreshGuard, CredentialStore, StoredCredentials,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OwnedMutexGuard;
+use tokio::task::JoinSet;
+
+/// The longest first line of a request the sign-in's listener reads.
+const MAX_REQUEST_LINE: u64 = 16 * 1024;
 
 /// Where a server's sign-in is kept: forged keeps it in the Keychain, bound
 /// to the address it was given for. The value is the SDK's, as text.
@@ -100,7 +105,7 @@ impl CredentialStore for Kept {
 pub(crate) async fn signed_client(
     url: &str,
     credentials: &Arc<dyn Credentials>,
-) -> Result<AuthClient<reqwest::Client>, McpError> {
+) -> Result<Signed, McpError> {
     let mut manager = AuthorizationManager::new(url)
         .await
         .map_err(|e| McpError::Start(e.to_string()))?;
@@ -108,7 +113,7 @@ pub(crate) async fn signed_client(
     // It clears a sign-in made where the server no longer signs you in.
     let _held = hold(credentials.key()).await;
     match manager.initialize_from_store().await {
-        Ok(true) => Ok(AuthClient::new(reqwest::Client::default(), manager)),
+        Ok(true) => Ok(Signed::new(manager)),
         Ok(false) => Err(McpError::SignedOut),
         Err(e) => Err(McpError::Start(e.to_string())),
     }
@@ -193,17 +198,22 @@ impl SignIn {
     }
 
     async fn answer(self) -> Result<(), McpError> {
+        // A browser opens connections before it needs them, and may say
+        // nothing on one: each is read by itself.
+        let mut visits = JoinSet::new();
         loop {
-            let (mut stream, _) = self
-                .listener
-                .accept()
-                .await
-                .map_err(|e| McpError::SignIn(e.to_string()))?;
-            let mut line = String::new();
-            BufReader::new(&mut stream)
-                .read_line(&mut line)
-                .await
-                .map_err(|e| McpError::SignIn(e.to_string()))?;
+            let (mut stream, line) = tokio::select! {
+                accepted = self.listener.accept() => {
+                    let (stream, _) = accepted.map_err(|e| McpError::SignIn(e.to_string()))?;
+                    visits.spawn(asked(stream));
+                    continue;
+                }
+                Some(visit) = visits.join_next() => match visit {
+                    Ok(Ok(asked)) => asked,
+                    // It went away, or sent what isn't a request.
+                    Ok(Err(_)) | Err(_) => continue,
+                },
+            };
             let target = line.split(' ').nth(1).unwrap_or_default();
             if !target.starts_with("/callback?") {
                 // A browser asks for its icon too.
@@ -232,6 +242,17 @@ impl SignIn {
             return traded;
         }
     }
+}
+
+/// What a browser asks for on `stream`: its request's first line.
+async fn asked(stream: TcpStream) -> std::io::Result<(TcpStream, String)> {
+    let mut stream = BufReader::new(stream);
+    let mut line = String::new();
+    (&mut stream)
+        .take(MAX_REQUEST_LINE)
+        .read_line(&mut line)
+        .await?;
+    Ok((stream.into_inner(), line))
 }
 
 fn page(status: &str, said: &str) -> String {

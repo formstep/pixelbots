@@ -36,8 +36,12 @@ rmcp = { version = "3.15", default-features = false, features = [
     "auth",
     "reqwest",
 ] }
-# The HTTP client rmcp sends with; forge-mcp names it to sign requests in.
+# The HTTP client rmcp sends with, and the types its requests are made of;
+# forge-mcp names them to sign requests in.
 reqwest = { version = "0.13", default-features = false }
+futures-core = "0.3"
+http = "1"
+sse-stream = "0.2"
 rpassword = "7"
 rusqlite = { version = "0.41", features = ["bundled"] }
 security-framework = "3"

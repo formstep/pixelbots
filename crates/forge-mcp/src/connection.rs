@@ -4,11 +4,12 @@
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
 use crate::child::{Launch, Process, Stderr};
+use crate::signed::Signed;
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
 };
-use rmcp::service::{NotificationContext, RunningService};
+use rmcp::service::{NotificationContext, Peer, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{ClientHandler, RoleClient, ServiceExt};
@@ -16,6 +17,10 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// How long a connection has to end. The SDK lets what's being sent go out
+/// for 2 s, then ends the session with the server for up to 5.
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
 
 /// How forged reaches a server.
 #[derive(Clone, PartialEq, Eq)]
@@ -98,8 +103,12 @@ impl ClientHandler for Client {
 /// An open connection. Its calls may run side by side.
 #[derive(Debug)]
 pub struct Connection {
-    service: RunningService<RoleClient, Client>,
+    peer: Peer<RoleClient>,
+    /// The task that speaks to the server, until it's closed.
+    service: Mutex<Option<RunningService<RoleClient, Client>>>,
     process: Mutex<Option<Process>>,
+    /// What signs its requests in, for a server you signed in to.
+    signed: Option<Signed>,
     /// The last lines a local server wrote to stderr.
     stderr: Stderr,
     pid: Option<u32>,
@@ -117,6 +126,7 @@ impl Connection {
             ),
             changed: Arc::clone(&changed),
         };
+        let mut signed = None;
         let (process, service) = match transport {
             Transport::Stdio(launch) => {
                 let (mut process, stdout, stdin) = Process::spawn(launch)?;
@@ -155,11 +165,12 @@ impl Connection {
                         tokio::time::timeout(limit, client.serve(http)).await
                     }
                     RemoteAuth::OAuth(credentials) => {
-                        let signed =
+                        let client_of =
                             tokio::time::timeout(limit, signed_client(&remote.url, credentials))
                                 .await
                                 .map_err(|_elapsed| McpError::TimedOut(limit))??;
-                        let http = StreamableHttpClientTransport::with_client(signed, config);
+                        signed = Some(client_of.clone());
+                        let http = StreamableHttpClientTransport::with_client(client_of, config);
                         tokio::time::timeout(limit, client.serve(http)).await
                     }
                 };
@@ -170,7 +181,9 @@ impl Connection {
             }
         };
         Ok(Self {
-            service,
+            peer: service.peer().clone(),
+            service: Mutex::new(Some(service)),
+            signed,
             stderr: process
                 .as_ref()
                 .map(|p| p.stderr.clone())
@@ -185,7 +198,7 @@ impl Connection {
     /// listed without a name is left out.
     pub async fn tools(&self, limit: Duration) -> Result<Vec<Tool>, McpError> {
         self.changed.store(false, Ordering::Release);
-        let listed = tokio::time::timeout(limit, self.service.peer().list_all_tools())
+        let listed = tokio::time::timeout(limit, self.peer.list_all_tools())
             .await
             .map_err(|_elapsed| McpError::TimedOut(limit))?
             .map_err(|e| self.failed(&e))?;
@@ -210,7 +223,7 @@ impl Connection {
         limit: Duration,
     ) -> Result<Called, McpError> {
         let params = CallToolRequestParams::new(tool.to_string()).with_arguments(arguments);
-        let answered = tokio::time::timeout(limit, self.service.peer().call_tool(params))
+        let answered = tokio::time::timeout(limit, self.peer.call_tool(params))
             .await
             .map_err(|_elapsed| McpError::TimedOut(limit))?;
         match answered {
@@ -230,7 +243,11 @@ impl Connection {
 
     /// Whether the connection has ended: the server exited or hung up.
     pub fn closed(&self) -> bool {
-        self.service.is_closed()
+        let service = self
+            .service
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        service.as_ref().is_none_or(RunningService::is_closed)
     }
 
     /// The local server's process id, if it's one forged started.
@@ -244,21 +261,41 @@ impl Connection {
     }
 
     /// End the connection, and stop a local server's whole process group.
+    /// It returns once nothing more is sent to the server: what was queued
+    /// went out or never will, and a refresh under way is kept.
     pub async fn close(&self) {
-        self.service.cancellation_token().cancel();
-        let process = self
-            .process
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(process) = process {
-            process.stop().await;
+        let (service, process) = (taken(&self.service), taken(&self.process));
+        let ends = async {
+            if let Some(mut service) = service {
+                let _ = service.close().await;
+            }
+            if let Some(signed) = &self.signed {
+                signed.settled().await;
+            }
+        };
+        let stops = async {
+            if let Some(process) = process {
+                process.stop().await;
+            }
+        };
+        let (ended, ()) = tokio::join!(tokio::time::timeout(ENDS_WITHIN, ends), stops);
+        if ended.is_err() {
+            tracing::warn!("a server's connection didn't end within {ENDS_WITHIN:?}");
         }
     }
 
     fn failed(&self, e: &rmcp::ServiceError) -> McpError {
+        if self.signed.as_ref().is_some_and(Signed::signed_out) {
+            return McpError::SignedOut;
+        }
         McpError::Failed(with_stderr(e.to_string(), Some(&self.stderr)))
     }
+}
+
+fn taken<T>(from: &Mutex<Option<T>>) -> Option<T> {
+    from.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
 }
 
 /// Why a connection didn't start.

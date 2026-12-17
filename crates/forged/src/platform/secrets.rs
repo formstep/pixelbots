@@ -157,10 +157,13 @@ impl Store {
         self.set_if(account, value, || Ok(true)).map(|_| ())
     }
 
-    /// Replace what's kept under `account` with `value`, trimmed, if
-    /// anything is: `false` if nothing is, and then nothing is kept.
-    pub fn replace(&self, account: &str, value: &str) -> Result<bool, StoreError> {
-        self.set_if(account, value, || Ok(self.get(account)?.is_some()))
+    /// Replace what's kept under `account` with `value`, trimmed, if it's
+    /// still what `was` there, and say whether it was: anything kept or
+    /// deleted since stays as it is.
+    pub fn replace(&self, account: &str, was: &str, value: &str) -> Result<bool, StoreError> {
+        self.set_if(account, value, || {
+            Ok(self.get(account)?.as_deref() == Some(was))
+        })
     }
 
     /// Keep `value` under `account`, trimmed, if it's still `wanted`, and
@@ -200,6 +203,20 @@ impl Store {
     pub fn delete(&self, account: &str) -> Result<(), StoreError> {
         check(account)?;
         let _writing = self.writing();
+        self.remove(account)
+    }
+
+    /// Remove what's kept under `account` if it's still what `was` there:
+    /// anything kept since stays.
+    pub fn delete_if(&self, account: &str, was: &str) -> Result<(), StoreError> {
+        let _writing = self.writing();
+        if self.get(account)?.as_deref() == Some(was) {
+            self.remove(account)?;
+        }
+        Ok(())
+    }
+
+    fn remove(&self, account: &str) -> Result<(), StoreError> {
         match &self.place {
             Place::Keychain => keychain::delete(account),
             Place::Files(dir) => files::delete(dir, account),
@@ -387,21 +404,35 @@ mod tests {
     }
 
     #[test]
-    fn a_value_is_replaced_only_where_one_is_kept() {
+    fn a_value_is_replaced_or_removed_only_while_its_the_one_read() {
         let home = tempfile::tempdir().expect("a home");
         let store = Store::files(home.path());
         // Beside one that is: its folder is there.
         store.set("acme/mcp/other", "other-value").expect("set");
         assert!(
             !store
-                .replace("acme/mcp/docs", "first-value")
+                .replace("acme/mcp/docs", "first-value", "second-value")
                 .expect("replace")
         );
         assert_eq!(store.get("acme/mcp/docs").expect("get"), None, "none made");
+        store.set("acme/mcp/docs", "newer-value").expect("set");
+        assert!(
+            !store
+                .replace("acme/mcp/docs", "first-value", "second-value")
+                .expect("replace")
+        );
+        store
+            .delete_if("acme/mcp/docs", "first-value")
+            .expect("delete");
+        assert_eq!(
+            store.get("acme/mcp/docs").expect("get").as_deref(),
+            Some("newer-value"),
+            "kept since it was read"
+        );
         store.set("acme/mcp/docs", "first-value").expect("set");
         assert!(
             store
-                .replace("acme/mcp/docs", " second-value\n")
+                .replace("acme/mcp/docs", "first-value", " second-value\n")
                 .expect("replace")
         );
         assert_eq!(
@@ -409,12 +440,19 @@ mod tests {
             Some("second-value")
         );
         assert!(matches!(
-            store.replace("acme/mcp/docs", "  "),
+            store.replace("acme/mcp/docs", "second-value", "  "),
             Err(StoreError::Empty)
         ));
         store
-            .replace("../out", "a-value-here")
+            .replace("../out", "was-there", "a-value-here")
             .expect_err("a bad name");
+        store
+            .delete_if("../out", "was-there")
+            .expect_err("a bad name");
+        store
+            .delete_if("acme/mcp/docs", "second-value")
+            .expect("delete");
+        assert_eq!(store.get("acme/mcp/docs").expect("get"), None);
     }
 
     /// A refresh of a sign-in as `/disconnect` forgets it: whichever comes
@@ -430,7 +468,7 @@ mod tests {
                 s.spawn(|| {
                     both.wait();
                     store
-                        .replace("acme/mcp/docs", "second-value")
+                        .replace("acme/mcp/docs", "first-value", "second-value")
                         .expect("replace")
                 });
                 both.wait();

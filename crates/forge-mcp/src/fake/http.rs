@@ -5,6 +5,9 @@
 //! access tokens that run out after `expires_in` seconds with refresh
 //! tokens that work once: each refresh gives a new one.
 //!
+//! With `"log": true` in the file, each MCP request that comes is a line of
+//! `<file>.log`: its method.
+//!
 //! For tests, `"oauth"` may also hold:
 //!
 //! - `"sign_in_at"`: another sign-in page to publish, one Forge won't open.
@@ -17,6 +20,7 @@ use base64::Engine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -195,10 +199,21 @@ impl Server {
             return ("405 Method Not Allowed", Vec::new(), String::new());
         }
         let message: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        if config["log"] == true {
+            self.log(message["method"].as_str().unwrap_or("?"));
+        }
         match self.fake.handle(&message).await.into_iter().next() {
             Some(answered) => ("200 OK", Vec::new(), answered.to_string()),
             None => ("202 Accepted", Vec::new(), String::new()),
         }
+    }
+
+    fn log(&self, method: &str) {
+        let _ = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(self.fake.config.with_extension("log"))
+            .and_then(|mut f| writeln!(f, "{method}"));
     }
 
     fn signed(&self) -> std::sync::MutexGuard<'_, Signed> {

@@ -10,6 +10,7 @@ use crate::platform::secrets::{Store, StoreError};
 use forge_core::config::{McpServer, Reach};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 /// What's kept for a server.
@@ -59,18 +60,22 @@ fn bound(server: &McpServer) -> String {
 
 /// What's kept for `server`, if it's still where it was.
 pub fn read(store: &Store, account: &str, server: &McpServer) -> Result<Found, StoreError> {
-    let Some(text) = store.get(account)? else {
-        return Ok(Found::Nothing);
-    };
+    Ok(match store.get(account)? {
+        Some(text) => found(store, &text, server),
+        None => Found::Nothing,
+    })
+}
+
+fn found(store: &Store, text: &str, server: &McpServer) -> Found {
     // Kept by forged in this form; anything else is as good as nothing.
-    let Ok(kept) = serde_json::from_str::<Kept>(&text) else {
-        return Ok(Found::Nothing);
+    let Ok(kept) = serde_json::from_str::<Kept>(text) else {
+        return Found::Nothing;
     };
     if kept.bound != bound(server) {
-        return Ok(Found::Moved { was: kept.bound });
+        return Found::Moved { was: kept.bound };
     }
     remember(store, &kept.given);
-    Ok(Found::Given(kept.given))
+    Found::Given(kept.given)
 }
 
 fn text(server: &McpServer, given: Given) -> Result<String, StoreError> {
@@ -110,15 +115,33 @@ fn remember(store: &Store, given: &Given) {
 }
 
 /// What an OAuth sign-in is kept for, which decides what saving it does.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Keeping {
     /// You're signing in: what comes is kept, unless the sign-in was given
     /// up by then (the token), by `/disconnect` or another `/connect`.
     SignIn(CancellationToken),
-    /// It's used, and refreshed as it runs out: what comes only replaces
-    /// what's kept, so a refresh that runs into `/disconnect` keeps
-    /// nothing.
-    Refresh,
+    /// It's used, and refreshed as it runs out: what comes only replaces,
+    /// or removes, the sign-in it was read from, so a refresh that runs into
+    /// `/disconnect` keeps nothing, and whatever `/connect` keeps meanwhile
+    /// stays.
+    Refresh(Read),
+}
+
+/// The sign-in last read, as it's kept.
+#[derive(Debug, Default)]
+pub struct Read(Mutex<Option<String>>);
+
+impl Read {
+    fn now(&self, text: Option<String>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = text;
+    }
+
+    fn last(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 /// A server's OAuth sign-in, as forge-mcp keeps and refreshes it: bound to
@@ -137,10 +160,19 @@ impl forge_mcp::Credentials for OAuthKept {
     }
 
     fn load(&self) -> Result<Option<String>, String> {
-        match read(&self.store, &self.account, &self.server).map_err(|e| e.to_string())? {
-            Found::Given(Given::OAuth(text)) => Ok(Some(text)),
-            Found::Given(_) | Found::Nothing | Found::Moved { .. } => Ok(None),
+        let kept = self
+            .store
+            .get(&self.account)
+            .map_err(|e| e.to_string())?
+            .and_then(|text| match found(&self.store, &text, &self.server) {
+                Found::Given(Given::OAuth(sign_in)) => Some((text, sign_in)),
+                Found::Given(_) | Found::Nothing | Found::Moved { .. } => None,
+            });
+        let (text, sign_in) = kept.unzip();
+        if let Keeping::Refresh(read) = &self.keeping {
+            read.now(text);
         }
+        Ok(sign_in)
     }
 
     fn save(&self, value: &str) -> Result<(), String> {
@@ -153,9 +185,11 @@ impl forge_mcp::Credentials for OAuthKept {
                     .set_if(&self.account, &text, || Ok(!given_up.is_cancelled())),
                 "the sign-in was given up",
             ),
-            Keeping::Refresh => (
-                self.store.replace(&self.account, &text),
-                "it was disconnected",
+            Keeping::Refresh(read) => (
+                read.last().map_or(Ok(false), |was| {
+                    self.store.replace(&self.account, &was, &text)
+                }),
+                "it was disconnected, or connected again",
             ),
         };
         match kept {
@@ -166,7 +200,14 @@ impl forge_mcp::Credentials for OAuthKept {
     }
 
     fn clear(&self) -> Result<(), String> {
-        self.store.delete(&self.account).map_err(|e| e.to_string())
+        match &self.keeping {
+            // What's there isn't this sign-in's.
+            Keeping::SignIn(_) => Ok(()),
+            Keeping::Refresh(read) => read
+                .last()
+                .map_or(Ok(()), |was| self.store.delete_if(&self.account, &was))
+                .map_err(|e| e.to_string()),
+        }
     }
 }
 
@@ -235,17 +276,13 @@ mod tests {
             ..kept
         };
         assert_eq!(moved.load().expect("loaded"), None);
-        moved.clear().expect("cleared");
-        assert_eq!(
-            read(&store, &moved.account, &moved.server).expect("read"),
-            Found::Nothing
-        );
     }
 
-    /// A refresh replaces the sign-in that's kept; once `/disconnect`
-    /// forgot it, a refresh under way keeps nothing.
+    /// A refresh replaces the sign-in it read, and the SDK takes back one
+    /// made where the server no longer signs you in; once `/disconnect` or
+    /// `/connect` came between, neither does anything.
     #[test]
-    fn a_refresh_after_a_disconnect_keeps_nothing() {
+    fn a_refresh_after_a_disconnect_or_another_connect_changes_nothing() {
         let home = tempfile::tempdir().expect("a home");
         let store = Store::files(home.path());
         let here = server("https://docs.example/mcp");
@@ -257,20 +294,38 @@ mod tests {
             keeping,
         };
         let signing_in = kept(Keeping::SignIn(CancellationToken::new()));
-        let refreshing = kept(Keeping::Refresh);
+        let refreshing = kept(Keeping::Refresh(Read::default()));
         let token = |n: u8| {
             format!(
                 r#"{{"client_id":"c","token_response":{{"access_token":"at_refresh_{n}","token_type":"bearer"}}}}"#
             )
         };
         let refused = refreshing.save(&token(1)).expect_err("nothing to refresh");
-        assert_eq!(refused, "it was disconnected");
+        assert_eq!(refused, "it was disconnected, or connected again");
         assert_eq!(refreshing.load().expect("loaded"), None);
         signing_in.save(&token(2)).expect("signed in");
+        refreshing.save(&token(3)).expect_err("not the one it read");
+        assert_eq!(refreshing.load().expect("loaded"), Some(token(2)));
         refreshing.save(&token(3)).expect("refreshed");
         assert_eq!(refreshing.load().expect("loaded"), Some(token(3)));
         store.delete(&account).expect("disconnected");
         refreshing.save(&token(4)).expect_err("disconnected");
+        assert_eq!(read(&store, &account, &here).expect("read"), Found::Nothing);
+
+        for since in [Given::OAuth(token(6)), Given::Token("tok_since".into())] {
+            signing_in.save(&token(5)).expect("signed in");
+            refreshing.load().expect("loaded");
+            write(&store, &account, &here, since.clone()).expect("connected again");
+            refreshing.save(&token(7)).expect_err("connected again");
+            refreshing.clear().expect("nothing of its own to take back");
+            assert_eq!(
+                read(&store, &account, &here).expect("read"),
+                Found::Given(since)
+            );
+        }
+        signing_in.save(&token(8)).expect("signed in");
+        refreshing.load().expect("loaded");
+        refreshing.clear().expect("taken back");
         assert_eq!(read(&store, &account, &here).expect("read"), Found::Nothing);
     }
 }

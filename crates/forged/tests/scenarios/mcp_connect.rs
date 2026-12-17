@@ -167,10 +167,15 @@ async fn a_remote_oauth_server_stays_signed_in_across_restarts() {
     assert!(log.contains("mcp.connected"));
 
     let client = d.client().await;
+    assert!(listed(&client, "docs").await.running);
     let () = client
         .call(method::MCP_DISCONNECT, server("docs"))
         .await
         .expect("mcp.disconnect");
+    assert!(
+        !listed(&client, "docs").await.running,
+        "stopped, not just forgotten"
+    );
     let gone = tools(&client, "docs").await.expect_err("disconnected");
     assert!(gone.contains("isn't connected on this Mac"), "{gone}");
     assert!(!listed(&client, "docs").await.connected);

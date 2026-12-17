@@ -15,7 +15,8 @@ use std::time::Instant;
 
 impl From<ServerError> for Failure {
     fn from(e: ServerError) -> Self {
-        Failure::new(code::CONFLICT, e.to_string())
+        // It may quote the server, so what you wouldn't see is marked.
+        Failure::new(code::CONFLICT, marked(&e.to_string(), Lines::Many))
     }
 }
 
@@ -136,7 +137,7 @@ pub async fn connect_wait(daemon: &Daemon, p: McpServerParams) -> Result<(), Fai
         Some(Ok(())) => Ok(()),
         Some(Err(why)) => Err(Failure::new(
             code::CONFLICT,
-            format!("`{}`: {why}", server.id),
+            marked(&format!("`{}`: {why}", server.id), Lines::Many),
         )),
         None => Err(Failure::new(
             code::NOT_FOUND,

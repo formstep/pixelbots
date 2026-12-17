@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 /// The longest wait before a server that keeps stopping is started again.
@@ -163,6 +164,8 @@ struct Slots {
     open: HashMap<Instance, Arc<tokio::sync::Mutex<Slot>>>,
     /// How many times each server, by factory and name, was stopped.
     stops: HashMap<(String, String), u64>,
+    /// Whether everything was stopped for good.
+    over: bool,
 }
 
 impl Slots {
@@ -196,7 +199,7 @@ impl Supervisor {
     }
 
     /// `instance`'s slot, held, and its open connection, unless its server
-    /// was stopped since `fence`. That's checked once the slot is held,
+    /// was stopped since `fence`, or everything was. That's checked once the slot is held,
     /// since whoever waited for it may have waited for the stop, and again
     /// once the connection is open, which can take a while.
     async fn ready(
@@ -206,7 +209,8 @@ impl Supervisor {
         fence: Fence,
     ) -> Result<(OwnedMutexGuard<Slot>, Arc<Connection>), McpError> {
         let fenced = || {
-            if self.fence(instance) == fence {
+            let slots = self.slots();
+            if !slots.over && slots.fence(instance) == fence {
                 Ok(())
             } else {
                 Err(McpError::Stopped)
@@ -297,19 +301,24 @@ impl Supervisor {
         }
     }
 
-    /// Stop the instances that match. Each keeps its slot, so whoever else
-    /// stops it meanwhile returns only once it's stopped too.
+    /// Stop the instances that match, side by side: one can take a while.
+    /// Each keeps its slot, so whoever else stops it meanwhile returns only
+    /// once it's stopped too.
     async fn stop_where(&self, matches: impl Fn(&Instance) -> bool) {
         let stopping: Vec<_> = {
             let slots = self.slots();
             let matching = slots.open.iter().filter(|(i, _)| matches(i));
             matching.map(|(_, slot)| Arc::clone(slot)).collect()
         };
+        let mut stops = JoinSet::new();
         for slot in stopping {
-            let mut slot = slot.lock().await;
-            slot.stop().await;
-            *slot = Slot::default();
+            stops.spawn(async move {
+                let mut slot = slot.lock().await;
+                slot.stop().await;
+                *slot = Slot::default();
+            });
         }
+        stops.join_all().await;
     }
 
     /// Stop a run's own instances, and forget them: the run has ended.
@@ -333,8 +342,10 @@ impl Supervisor {
             .await;
     }
 
-    /// Stop everything: forged is stopping.
+    /// Stop everything for good: forged is stopping. What waited for a
+    /// server meanwhile starts nothing.
     pub async fn stop_all(&self) {
+        self.slots().over = true;
         self.stop_where(|_| true).await;
     }
 }

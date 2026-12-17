@@ -17,7 +17,7 @@ use forge_core::ids::Slug;
 use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Tool, Transport};
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
-use kept::{Found, Given, Keeping, OAuthKept};
+use kept::{Found, Given, Keeping, OAuthKept, Read};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -111,7 +111,7 @@ pub async fn transport(
                     store: daemon.cfg.secrets.clone(),
                     account: kept::account(&host.id, server),
                     server: server.clone(),
-                    keeping: Keeping::Refresh,
+                    keeping: Keeping::Refresh(Read::default()),
                 })),
                 _ => return Err(not_connected()),
             },
@@ -239,7 +239,10 @@ pub async fn connect(
         }
     };
     let account = kept::account(&host.id, server);
+    // What you give now is what's kept: not what a sign-in you started
+    // before still brings.
     let keep = |given: Given| {
+        daemon.sign_ins.cancel(&account);
         kept::write(&daemon.cfg.secrets, &account, server, given)
             .map_err(|e| ServerError::Kept(server.id.clone(), e))
     };
@@ -316,12 +319,10 @@ pub async fn disconnect(
 ) -> Result<(), ServerError> {
     let account = kept::account(&host.id, server);
     daemon.sign_ins.cancel(&account);
-    daemon
-        .cfg
-        .secrets
-        .delete(&account)
-        .map_err(|e| ServerError::Kept(server.id.clone(), e))?;
+    let forgotten = daemon.cfg.secrets.delete(&account);
+    // Even if the Keychain refused: you want it stopped.
     daemon.mcp.stop_server(&host.id, server.id.as_str()).await;
+    forgotten.map_err(|e| ServerError::Kept(server.id.clone(), e))?;
     journal(daemon, host, server, "mcp.disconnected").await;
     Ok(())
 }

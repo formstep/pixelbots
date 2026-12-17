@@ -271,6 +271,174 @@ async fn a_server_with_a_token_refuses_requests_without_it() {
     served.abort();
 }
 
+/// A request may be queued as the connection is closed: it goes out before
+/// the close returns, or never, so nothing is sent with a token that was
+/// taken back since.
+#[tokio::test]
+async fn a_closed_connection_sends_nothing_more() {
+    let (dir, served, url) = fake(60).await;
+    std::fs::write(
+        dir.path().join("tools.json"),
+        json!({ "token": "abc", "log": true, "tools": [{ "name": "echo", "inputSchema": { "type": "object" } }] })
+            .to_string(),
+    )
+    .expect("written");
+    let transport = Transport::Http(Remote {
+        url,
+        auth: RemoteAuth::Bearer("abc".into()),
+    });
+    let log = dir.path().join("tools.log");
+    let came = || std::fs::read_to_string(&log).expect("the fake's log");
+    for round in 0..30 {
+        let c = Connection::open(&transport, LIMIT).await.expect("open");
+        // The call is queued, then the connection closed.
+        let closed = async {
+            c.close().await;
+            came()
+        };
+        let (_, before) = tokio::join!(biased; echo(&c), closed);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(came(), before, "sent after it was closed, round {round}");
+    }
+    served.abort();
+}
+
+/// The server takes a refresh token once, so a refresh it answered is kept
+/// though the call that needed it was given up meanwhile.
+#[tokio::test]
+async fn a_refresh_outlives_the_call_that_needed_it() {
+    let (dir, served, url) = fake(60).await;
+    let held = dir.path().join("tools.held");
+    for round in 0..6 {
+        let kept = Arc::new(Memory::default());
+        sign_in(&url, &kept).await;
+        let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+            .await
+            .expect("open");
+        ran_out(&kept);
+        let before = kept.kept();
+        say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
+        let given_up = c
+            .call("echo", Map::new(), Duration::from_millis(100))
+            .await
+            .expect_err("the refresh is held");
+        assert!(matches!(given_up, McpError::TimedOut(_)), "{given_up}");
+        while !held.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        say(&dir, &json!({ "expires_in": 60 }));
+        c.close().await;
+        assert_ne!(kept.kept(), before, "kept once it's closed, round {round}");
+        let again = Connection::open(&signed_in(&url, &kept), LIMIT)
+            .await
+            .expect("still signed in");
+        echo(&again).await.expect("a call");
+        again.close().await;
+        std::fs::remove_file(&held).expect("it was held");
+    }
+    served.abort();
+}
+
+/// A connection waits for that refresh before it's closed, though the SDK
+/// stops waiting for what it sends after 2 s.
+#[tokio::test]
+async fn a_close_waits_for_a_refresh_under_way() {
+    let (dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    sign_in(&url, &kept).await;
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect("open");
+    ran_out(&kept);
+    let before = kept.kept();
+    say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
+    c.call("echo", Map::new(), Duration::from_millis(100))
+        .await
+        .expect_err("the refresh is held");
+    let closed = async {
+        c.close().await;
+        kept.kept()
+    };
+    let answered = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        say(&dir, &json!({ "expires_in": 60 }));
+    };
+    let (after, ()) = tokio::join!(closed, answered);
+    assert_ne!(after, before, "closed with the refresh still to be kept");
+    served.abort();
+}
+
+/// Have the kept sign-in's access token run out, as far as its client can
+/// tell.
+fn ran_out(kept: &Memory) {
+    let mut sign_in: Value =
+        serde_json::from_str(&kept.kept().expect("signed in")).expect("a sign-in");
+    let at = sign_in["token_received_at"].as_u64().expect("when it came");
+    sign_in["token_received_at"] = json!(at - 3600);
+    kept.save(&sign_in.to_string()).expect("kept");
+}
+
+/// A token the server refuses is refreshed, once; a sign-in it took back
+/// altogether says so, not just that a call failed.
+#[tokio::test]
+async fn a_sign_in_the_server_took_back_says_so() {
+    let (_dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    sign_in(&url, &kept).await;
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT)
+        .await
+        .expect("open");
+    let with = |access: &str, refresh: &str| {
+        let mut sign_in: Value =
+            serde_json::from_str(&kept.kept().expect("kept")).expect("a sign-in");
+        let tokens = &mut sign_in["token_response"];
+        tokens["access_token"] = json!(access);
+        if !refresh.is_empty() {
+            tokens["refresh_token"] = json!(refresh);
+        }
+        kept.save(&sign_in.to_string()).expect("kept");
+    };
+    with("revoked", "");
+    echo(&c).await.expect("refreshed, and sent again");
+    with("revoked", "revoked too");
+    let out = echo(&c).await.expect_err("signed out");
+    assert!(matches!(out, McpError::SignedOut), "{out}");
+    c.close().await;
+    served.abort();
+}
+
+/// A browser opens connections before it needs them: one that says nothing
+/// doesn't hold up the one that brings you back.
+#[tokio::test]
+async fn a_visit_that_says_nothing_holds_up_no_sign_in() {
+    let (_dir, served, url) = fake(60).await;
+    let kept = Arc::new(Memory::default());
+    let sign_in = SignIn::start(&url, Arc::clone(&kept) as Arc<dyn Credentials>)
+        .await
+        .expect("starts");
+    let (_, back, _) = visit(sign_in.url()).await;
+    let back = back.expect("sent back");
+    let finished = tokio::spawn(sign_in.finish(LIMIT));
+    let address = url::Url::parse(&back)
+        .expect("an address")
+        .socket_addrs(|| None)
+        .expect("its address")[0];
+    let silent = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connects");
+    let gone = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connects");
+    drop(gone);
+    let (status, _, _) = tokio::time::timeout(LIMIT / 2, visit(&back))
+        .await
+        .expect("answered while the other says nothing");
+    assert!(status.contains("200"), "{status}");
+    finished.await.expect("joined").expect("signed in");
+    drop(silent);
+    served.abort();
+}
+
 /// Sign in, as your browser would.
 async fn sign_in(url: &str, kept: &Arc<Memory>) {
     let sign_in = SignIn::start(url, Arc::clone(kept) as Arc<dyn Credentials>)

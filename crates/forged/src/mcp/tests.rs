@@ -190,3 +190,43 @@ async fn a_sign_in_still_being_kept_when_you_start_another_isnt() {
         .await
         .expect("still signed in");
 }
+
+/// And when you give the server a token instead, its entry changed.
+#[tokio::test]
+async fn a_sign_in_still_being_kept_doesnt_replace_a_token_you_gave() {
+    let (_home, daemon, host) = daemon().await;
+    let (go_on, how) = about_to_keep(&daemon, &host, &remote(Auth::OAuth));
+    let server = remote(Auth::Token);
+    let values = BTreeMap::from([("token".to_string(), "tok_given_since".to_string())]);
+    connect(&daemon, &host, &server, values)
+        .await
+        .expect("connected");
+    go_on.send(()).expect("it waits");
+    let went = how.await.expect("it answers");
+    assert_eq!(went, Err("the sign-in was given up".into()));
+    let Ok(Transport::Http(sent)) = transport(&daemon, &host, &server).await else {
+        panic!("still connected");
+    };
+    assert_eq!(sent.auth, RemoteAuth::Bearer("tok_given_since".into()));
+}
+
+/// The Keychain may refuse to forget it; the server is stopped all the
+/// same.
+#[tokio::test]
+async fn a_server_is_stopped_though_what_it_was_given_cant_be_forgotten() {
+    let (home, daemon, host) = daemon().await;
+    let server = remote(Auth::Token);
+    let instance = instance(&host, &server, None);
+    let before = daemon.mcp.fence(&instance);
+    // A folder where its file would be, with something in it.
+    let kept = home
+        .path()
+        .join("secrets")
+        .join(kept::account(&host.id, &server));
+    std::fs::create_dir_all(kept.join("in the way")).expect("made");
+    let refused = disconnect(&daemon, &host, &server)
+        .await
+        .expect_err("it can't be removed");
+    assert!(matches!(refused, ServerError::Kept(..)), "{refused}");
+    assert_ne!(daemon.mcp.fence(&instance), before, "it was stopped");
+}
