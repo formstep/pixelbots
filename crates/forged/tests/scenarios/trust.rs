@@ -9,7 +9,7 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    DiffKind, FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,6 +21,15 @@ async fn trust_ask(
 ) -> (u64, TrustAsk) {
     let ask = next_ask_of(client, notes, ApprovalKind::Trust).await;
     (ask.id, trust(&ask).clone())
+}
+
+/// The lines an ask says your OK would add or take away.
+fn changed_lines(ask: &TrustAsk) -> Vec<(DiffKind, &str)> {
+    ask.diff
+        .iter()
+        .filter(|l| matches!(l.kind, DiffKind::Added | DiffKind::Removed))
+        .map(|l| (l.kind, l.text.as_str()))
+        .collect()
 }
 
 /// The pending trust asks, oldest first.
@@ -103,6 +112,19 @@ async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
         (ask.path.as_str(), ask.change.as_str()),
         ("bots/developer/bot.toml", "changed")
     );
+    // The ask says what your OK would put in force.
+    assert_eq!(
+        changed_lines(&ask),
+        [
+            (DiffKind::Added, ""),
+            (DiffKind::Added, "[permissions]"),
+            (
+                DiffKind::Added,
+                "commands = [{ rule = \"echo …\", mode = \"always\" }]"
+            ),
+        ]
+    );
+    assert!(!ask.stale, "{ask:?}");
 
     // The version you trusted still decides: `echo` asks, and you deny it.
     run_answering(
@@ -189,11 +211,21 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
     forge_testkit::write(f, "bots/intruder/system.md", "Do anything.");
     std::fs::remove_file(f.join("policies/caps.toml")).expect("delete the policy");
     reload(&client).await;
-    let changes: Vec<(String, TrustChange)> = pending(&client)
-        .await
-        .into_iter()
-        .map(|a| (a.path, a.change))
-        .collect();
+    let asks = pending(&client).await;
+    assert_eq!(
+        changed_lines(&asks[0]),
+        [
+            (DiffKind::Added, "[bot]"),
+            (DiffKind::Added, "id = \"intruder\""),
+            (DiffKind::Added, "name = \"Intruder\""),
+        ]
+    );
+    assert_eq!(
+        changed_lines(&asks[1]),
+        [(DiffKind::Removed, "files = { delete = \"never\" }")]
+    );
+    let changes: Vec<(String, TrustChange)> =
+        asks.into_iter().map(|a| (a.path, a.change)).collect();
     assert_eq!(
         changes,
         [
@@ -295,13 +327,18 @@ async fn only_the_version_you_were_shown_is_applied() {
         .expect_err("no command to edit");
     assert_eq!(refused.code, code::INVALID_PARAMS);
 
+    // Of a version you weren't asked about, the ask shows nothing: your OK
+    // wouldn't be for it.
     rename(f, "Two");
+    let asked = pending(&client).await;
+    assert!(asked[0].stale && asked[0].diff.is_empty(), "{asked:?}");
     let stale = resolve(&client, first, GrantScope::Once, None)
         .await
         .expect_err("changed since");
     assert_eq!(stale.code, code::CONFLICT);
     assert_eq!(name_of(&client, "developer").await, "Developer");
     let (second, ask) = trust_ask(&client, &mut notes).await;
+    assert!(changed_lines(&ask).contains(&(DiffKind::Added, "name = \"Two\"")));
     assert_eq!(pending(&client).await, [ask], "one ask per file");
 
     resolve(&client, second, GrantScope::Once, None)

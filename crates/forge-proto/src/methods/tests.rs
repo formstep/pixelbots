@@ -84,7 +84,10 @@ fn an_ask_carries_its_kind_and_only_its_own_fields() {
         "kind": "trust",
         "path": "bots/developer/bot.toml",
         "change": "new",
-        "sha256": "ab"
+        "sha256": "ab",
+        "diff": [{ "kind": "added", "line": 1, "text": "[bot]" }],
+        "more": 2,
+        "stale": false
     });
     let ask: Ask = serde_json::from_value(trust.clone()).unwrap();
     assert_eq!(ask.kind(), ApprovalKind::Trust);
@@ -133,7 +136,7 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
     assert!(ask.keepable());
     let file = json!({
         "tool": "delete_file",
-        "target": { "kind": "file", "op": "delete", "path": "a.txt" },
+        "target": { "kind": "file", "op": "write", "path": "a.txt", "content": "a\n" },
         "reason": "tidy",
         "keep": { "only_once": "a factory policy asks each time" }
     });
@@ -141,8 +144,10 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
     assert!(!ask.keepable());
     assert_eq!(serde_json::to_value(&ask).unwrap(), file, "round trip");
     for target in [
-        json!({ "kind": "card", "project": "app", "title": "Flaky test" }),
-        json!({ "kind": "card", "project": null, "title": "Flaky test" }),
+        json!({ "kind": "card", "project": "app", "title": "Flaky test",
+            "description": "One run in five.", "labels": ["tests"], "priority": "high" }),
+        json!({ "kind": "card", "project": null, "title": "Flaky test", "description": "",
+            "labels": [], "priority": null }),
         json!({ "kind": "comment", "card": 3, "text": "Fixed" }),
         json!({ "kind": "tool", "server": "github", "tool": "get_issue",
             "arguments": "{\"id\":1}" }),

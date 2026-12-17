@@ -1,31 +1,27 @@
 //! The cards of asks answered in place (spec §8.4, §7.3, §8.6; mockup
 //! `QaChat`): a permission ask with what each answer keeps, and the
 //! yes-or-no asks. Every part wraps, and a card taller than its room says
-//! what it leaves out, so nothing of an ask is hidden without a word.
+//! what it leaves out, so nothing of an ask is hidden without a word. What
+//! a bot, a server or a file says is in a box of its own, so none of it can
+//! pass for what Forge says.
 
 use super::Theme;
 use super::rows::Row;
-use super::text::{tail_cut, tilde_home, wrap_styled};
+use super::text::{closed_up, cut, tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
 use forge::asks::{Act, Answer, answers, trust_words};
 use forge::text::{clean, one_line, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, GrantScope, Keep, PermissionAsk,
-    ProposalAsk, SkillChangeAsk,
+    ProposalAsk, SkillChangeAsk, TrustAsk,
 };
 use ratatui::style::Style;
 use ratatui::text::Span;
-use std::fmt::Write as _;
-use unicode_width::UnicodeWidthChar;
 
 /// Blank columns inside the card's edge.
 const PAD: u16 = 2;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
-/// The most lines of a skill change's diff a card shows.
-const DIFF_LINES: usize = 40;
-/// The most rows one line of a diff takes, wrapped; the rest is cut.
-const LINE_ROWS: usize = 3;
 
 /// How much room the card has: with blank lines around its parts, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,9 +67,9 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// Text across the card, wrapped. Everything a card says may come from
-    /// a bot or its command: it's shown cleaned of terminal escapes (spec
-    /// §16.8).
+    /// What Forge says, across the card, wrapped. A name in it may come
+    /// from a bot: it's cleaned of terminal escapes (spec §16.8), and of
+    /// blanks that would set a line of its own (see [`closed_up`]).
     fn text(&mut self, parts: &[(&str, Style)]) {
         self.keyed("", self.t.muted, parts);
     }
@@ -93,7 +89,7 @@ impl<'t> Card<'t> {
         let indent = if key.is_empty() { 0 } else { KEY };
         let cleaned: Vec<(String, Style)> = parts
             .iter()
-            .map(|(text, style)| (clean(text).replace(['\n', '\t'], " "), *style))
+            .map(|(text, style)| (closed_up(&clean(text)), *style))
             .collect();
         let parts: Vec<(&str, Style)> = cleaned.iter().map(|(s, st)| (s.as_str(), *st)).collect();
         let lines = wrap_styled(&parts, self.inner().saturating_sub(indent));
@@ -109,7 +105,8 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// The exact command or file action, in a box of its own.
+    /// The exact command or file action, or words that aren't Forge's, in a
+    /// box of their own.
     fn inset(&mut self, lead: &str, what: &str) {
         let t = self.t;
         let inner = self.inner().saturating_sub(2);
@@ -120,10 +117,19 @@ impl<'t> Card<'t> {
         }
     }
 
+    /// A text of several lines that isn't Forge's, in the box, each line of
+    /// it wrapped.
+    fn quote(&mut self, text: &str) {
+        for line in clean(text).trim().lines() {
+            self.inset("", line);
+        }
+    }
+
     /// One row of the box [`Card::inset`] draws.
-    fn inset_row(&mut self, spans: Vec<Span<'static>>) {
+    fn inset_row(&mut self, mut spans: Vec<Span<'static>>) {
         let (t, width) = (self.t, self.width);
-        let row = Row::new(PAD + 1, spans);
+        spans.insert(0, Span::styled(t.edge, t.muted));
+        let row = Row::new(PAD, spans);
         self.rows.push(row.fill(0, width, t.panel).fill(
             PAD,
             width.saturating_sub(PAD * 2),
@@ -132,7 +138,7 @@ impl<'t> Card<'t> {
     }
 
     /// A line of a diff, in the box: its number, `+`, `-` or a space, then
-    /// the line with its spaces kept, cut where it's wider than the card.
+    /// the line with its spaces kept, on as many rows as it takes.
     fn diff_line(&mut self, line: &DiffLine) {
         let t = self.t;
         let (sign, style) = match line.kind {
@@ -149,15 +155,7 @@ impl<'t> Card<'t> {
         let lead = format!("{:>4} {sign} ", line.line);
         let text = clean(&line.text).replace('\t', "    ");
         let room = self.inner().saturating_sub(2 + lead.len()).max(2);
-        let mut pieces = cut(&text, room);
-        if pieces.len() > LINE_ROWS {
-            pieces.truncate(LINE_ROWS);
-            if let Some(last) = pieces.last_mut() {
-                last.pop();
-                last.push('…');
-            }
-        }
-        for (i, piece) in pieces.into_iter().enumerate() {
+        for (i, piece) in cut(&text, room).into_iter().enumerate() {
             let lead = if i == 0 {
                 lead.clone()
             } else {
@@ -167,6 +165,21 @@ impl<'t> Card<'t> {
                 Span::styled(lead, t.muted),
                 Span::styled(piece, style),
             ]);
+        }
+    }
+
+    /// What changes in a file, then how many more changed lines there are,
+    /// if it's long, and `where_` they are.
+    fn diff(&mut self, lines: &[DiffLine], more: u32, where_: &str) {
+        for line in lines {
+            self.diff_line(line);
+        }
+        if more > 0 {
+            let s = if more == 1 { "" } else { "s" };
+            self.text(&[(
+                &format!("⋯ {more} more changed line{s}: {where_}"),
+                self.t.accent,
+            )]);
         }
     }
 
@@ -220,24 +233,18 @@ pub(super) fn card(
     match &a.ask {
         Ask::Permission(p) => permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
-        Ask::Trust(ask) => {
-            let (title, _, _) = trust_words(ask);
-            let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-            about(&mut card, &[&title], None);
-            yes_no(&mut card, &[why], &a.ask);
-        }
+        Ask::Trust(ask) => trust(&mut card, &a.ask, ask),
         Ask::Mention(m) => {
             let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
-            let said = clean(&m.text);
             let why = format!("! {} had read content from outside", clean(&m.bot));
             let why = m.tainted.then_some(why.as_str());
-            about(&mut card, &[&title, &said], why);
+            about(&mut card, &title, why);
+            card.quote(&m.text);
             yes_no(&mut card, &[], &a.ask);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
-            let said = clean(&r.text);
             let channel = place(&r.channel);
             let folder = match r.project.as_deref() {
                 Some(project) => format!("in your checkout of {}", clean(project)),
@@ -258,11 +265,12 @@ pub(super) fn card(
                 "! {by} had read content from outside: {bot} would count as having read it too"
             );
             let why = r.tainted.then_some(why.as_str());
-            about(&mut card, &[&title, &said], why);
+            about(&mut card, &title, why);
+            card.quote(&r.text);
             yes_no(&mut card, &[&would, &what], &a.ask);
         }
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
-        Ask::SkillChange(s) => skill_change(&mut card, a, s, most),
+        Ask::SkillChange(s) => skill_change(&mut card, a, s),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
     }
     card.gap();
@@ -281,67 +289,64 @@ const MAX_DESCRIPTION: usize = 300;
 /// tool's input schema) is named, and `forge approval show` prints it: an
 /// OK covers all the model is shown.
 fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsAsk) {
-    let mut text = vec![clean(&forge::asks::mcp_tools_words(m))];
+    let warn = if m.server_only() {
+        "! Its command line or address is the factory's; OK it only if you know it."
+    } else {
+        "! What each tool says it does is the server's, not yours or the factory's."
+    };
+    about(card, &forge::asks::mcp_tools_words(m), Some(warn));
     if !m.settings.is_empty() {
-        text.push(format!("Its entry: {}", clean(&m.settings.join(" · "))));
+        card.inset("Its entry: ", &m.settings.join(" · "));
     }
     for tool in &m.tools {
         let state = if tool.changed { "changed" } else { "new" };
         let description = clean(&tool.description);
         let description = tail_cut(description.trim(), MAX_DESCRIPTION);
-        text.push(format!(
-            "{} ({}) · {state}: {description}",
-            clean(&tool.name),
-            clean(&tool.arguments.join(", "))
-        ));
-    }
-    if !m.tools.is_empty() {
-        text.push(format!(
-            "Bots are also given each tool's input schema, in the server's words: \
-             `forge approval show {id}` shows them, and every description whole."
-        ));
+        let arguments = tool.arguments.join(", ");
+        card.inset(
+            "",
+            &format!("{} ({arguments}) · {state}: {description}", tool.name),
+        );
     }
     if m.server_only() {
-        let text: Vec<&str> = text.iter().map(String::as_str).collect();
-        let warn = "! Its command line or address is the factory's; OK it only if you know it.";
-        about(card, &text, Some(warn));
         let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
                     only once you OK it, and then asks about its tools.";
         yes_no(card, &[what], ask);
         return;
     }
-    let text: Vec<&str> = text.iter().map(String::as_str).collect();
-    let warn = "! What each tool says it does is the server's, not yours or the factory's.";
-    about(card, &text, Some(warn));
+    let schemas = format!(
+        "Bots are also given each tool's input schema, in the server's words: \
+         `forge approval show {id}` shows them, and every description whole."
+    );
+    card.text(&[(&schemas, card.t.muted)]);
     let what = "Bots are offered only these versions; each call is still ruled by their \
                 permissions.";
     yes_no(card, &[what], ask);
 }
 
-/// `text` in pieces at most `width` columns wide, spaces kept; an empty
-/// text is one empty piece.
-fn cut(text: &str, width: usize) -> Vec<String> {
-    let mut pieces = vec![String::new()];
-    let mut used = 0;
-    for c in text.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w > width && used > 0 {
-            pieces.push(String::new());
-            used = 0;
-        }
-        if let Some(piece) = pieces.last_mut() {
-            piece.push(c);
-        }
-        used += w;
+/// A factory file that changed outside Forge (spec §8.6): what changed,
+/// since your OK puts it in force.
+fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
+    let (title, _, _) = trust_words(trust);
+    about(card, &title, None);
+    card.diff(&trust.diff, trust.more, "read them in the file");
+    if trust.diff.is_empty() && !trust.stale {
+        let unsaid = "Forge can't show what changed: read the file before you answer.";
+        card.text(&[(unsaid, card.t.bad)]);
     }
-    pieces
+    if trust.stale {
+        let stale = "It changed again since you were asked: trusting it is refused, and Forge \
+                     asks about it as it is now.";
+        card.text(&[(stale, card.t.bad)]);
+    }
+    let why = "It decides what bots may do; the change isn't in the factory's last commit.";
+    yes_no(card, &[why], ask);
 }
 
 /// A change a bot proposes to one of its skills (spec §5.2): why, the
 /// diff from the file as it is, and the answers. Nothing changes until you
 /// accept it.
-fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk, most: usize) {
-    let id = a.id;
+fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk) {
     let t = card.t;
     let title = format!("{} proposes a change to the skill {}", s.bot, s.skill);
     card.text(&[(&title, t.strong)]);
@@ -353,48 +358,11 @@ fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk, most:
     } else {
         card.text(&[(&s.file, t.muted)]);
     }
-    card.text(&[("why: ", t.muted), (&s.reason, t.text)]);
+    card.inset("why: ", &s.reason);
     card.gap();
-    let mut end = card.part();
-    skill_change_answers(&mut end, &a.ask, s);
-    // What the diff may take: the rest, but for the card's last gap and
-    // a line saying what's left out.
-    let closing = usize::from(card.room == Room::Roomy);
-    let fits = most.saturating_sub(card.rows.len() + end.rows.len() + closing);
-    let more = |left: usize| {
-        format!("{left} more lines of the diff: `forge approval show {id}` shows them")
-    };
-    let notice = {
-        let mut most_left = card.part();
-        most_left.text(&[(
-            &more(s.diff.len() + usize::try_from(s.more).unwrap_or(0)),
-            t.muted,
-        )]);
-        most_left.rows.len()
-    };
-    let mut diff = card.part();
-    let mut shown = 0;
-    for line in s.diff.iter().take(DIFF_LINES) {
-        let before = diff.rows.len();
-        diff.diff_line(line);
-        if diff.rows.len() + notice > fits {
-            diff.rows.truncate(before);
-            break;
-        }
-        shown += 1;
-    }
-    let left = s.diff.len() - shown + usize::try_from(s.more).unwrap_or(usize::MAX);
-    card.rows.append(&mut diff.rows);
-    if left > 0 {
-        card.text(&[(&more(left), t.muted)]);
-    }
+    let whole = format!("`forge approval text {}` prints the text whole", a.id);
+    card.diff(&s.diff, s.more, &whole);
     card.stay();
-    card.rows.append(&mut end.rows);
-}
-
-/// What accepting a skill change does, and its answers.
-fn skill_change_answers(card: &mut Card<'_>, ask: &Ask, s: &SkillChangeAsk) {
-    let t = card.t;
     card.gap();
     if s.stale {
         let stale = format!(
@@ -408,7 +376,7 @@ fn skill_change_answers(card: &mut Card<'_>, ask: &Ask, s: &SkillChangeAsk) {
                 uncommitted; commit and push it to share it. Rejecting changes nothing.";
     card.text(&[(what, t.muted)]);
     card.gap();
-    card.answers(ask);
+    card.answers(&a.ask);
 }
 
 /// A permission ask (spec §8.4): what the bot wants, the exact command,
@@ -454,18 +422,44 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     if app.edit_for(a.id).is_some() {
         context.push_str(" · edited by you");
     }
-    if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
-        let _ = write!(context, " · reason: {}", reason.trim());
-    }
     card.text(&[(&title, t.strong)]);
     match &p.target {
         AskTarget::Command { line, .. } => {
             card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
         }
-        AskTarget::File { op, path } => card.inset(&format!("{op} "), path),
-        AskTarget::Card { title, .. } => card.inset("card ", title),
-        AskTarget::Comment { text, .. } => card.inset("“", &format!("{text}”")),
+        AskTarget::File { op, path, content } => {
+            card.inset(&format!("{op} "), path);
+            for (text, line) in content.iter().flat_map(|c| c.lines()).zip(1..) {
+                card.diff_line(&DiffLine {
+                    kind: DiffKind::Added,
+                    line,
+                    text: text.into(),
+                });
+            }
+        }
+        AskTarget::Card {
+            title,
+            description,
+            labels,
+            priority,
+            ..
+        } => {
+            card.inset("card ", title);
+            if !description.is_empty() {
+                card.quote(description);
+            }
+            if !labels.is_empty() {
+                card.inset("labels: ", &labels.join(", "));
+            }
+            if let Some(priority) = priority {
+                card.inset("priority: ", priority.as_str());
+            }
+        }
+        AskTarget::Comment { text, .. } => card.quote(text),
         AskTarget::Tool { arguments, .. } => card.inset("with ", arguments),
+    }
+    if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        card.inset("reason: ", reason.trim());
     }
     card.stay();
     card.text(&[(&context, t.muted)]);
@@ -549,21 +543,16 @@ fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
 fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = format!("{} reached {}{run}", a.requested_by, b.reached);
-    about(card, &[&title], None);
+    about(card, &title, None);
     yes_no(card, &[], &a.ask);
 }
 
-/// What an ask answered `y` or `n` asks: its title, a warning under it if
-/// there's one, then what it's about.
-fn about(card: &mut Card<'_>, text: &[&str], warn: Option<&str>) {
-    let t = card.t;
-    for (i, part) in text.iter().enumerate() {
-        card.text(&[(part, if i == 0 { t.strong } else { t.muted })]);
-        if i == 0
-            && let Some(warn) = warn
-        {
-            card.text(&[(warn, t.bad)]);
-        }
+/// What an ask answered `y` or `n` asks: its title, and a warning under it
+/// if there's one.
+fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
+    card.text(&[(title, card.t.strong)]);
+    if let Some(warn) = warn {
+        card.text(&[(warn, card.t.bad)]);
     }
 }
 

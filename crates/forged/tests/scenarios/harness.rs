@@ -609,6 +609,18 @@ pub async fn resolve(
         })
 }
 
+/// Every ask stored, as the store reads it back; stops the daemon.
+pub async fn stored_asks(d: &mut Daemon) -> Vec<String> {
+    d.stop().await;
+    d.store()
+        .read(|c| forge_store::approvals::recent(c, 50))
+        .await
+        .expect("the asks")
+        .into_iter()
+        .map(|a| format!("{:?}", a.ask))
+        .collect()
+}
+
 /// Every event in the log so far, oldest first.
 pub async fn events(client: &Client) -> Vec<EventRecord> {
     client

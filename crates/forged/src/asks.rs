@@ -74,9 +74,11 @@ impl Gives<'_> {
 /// Why a tainted run's ask can't be answered with a rule (spec §16.1).
 pub const TAINTED: &str = "this run has read untrusted content, so it can't widen its permissions";
 
-/// The most of a comment an ask shows, in characters; a longer one is
-/// shown cut, with its length.
-pub const MAX_SHOWN_COMMENT: usize = 2000;
+/// The most of a comment or a card's description an ask shows, in
+/// characters; a longer one is shown cut, with its length.
+pub const MAX_PROSE: usize = 2000;
+/// The same for what a file would hold.
+pub const MAX_CONTENT: usize = 20_000;
 /// The most of a comment the line saying what is asked shows.
 const MAX_COMMENT_IN_LINE: usize = 120;
 
@@ -156,22 +158,30 @@ fn unknown_git_option(argv: &[String]) -> Option<String> {
     forge_core::git::classify(argv).ok()?.unknown
 }
 
-/// A comment as an ask shows it: whole, or its start and its length.
-pub fn shown_comment(text: &str) -> String {
+/// A bot's text as an ask shows it: whole, or its first `most` characters
+/// and its length.
+pub fn shown(text: &str, most: usize) -> String {
     let length = text.chars().count();
-    if length <= MAX_SHOWN_COMMENT {
+    if length <= most {
         return text.to_string();
     }
-    let start: String = text.chars().take(MAX_SHOWN_COMMENT).collect();
-    format!("{start}… ({length} characters in all)")
+    format!("{} ({length} characters in all)", start(text, most))
 }
 
-/// What a run asks, in a line: ``developer asks to run `cargo test` ``.
+/// What a run asks, in a line: ``developer asks to run `cargo test` ``,
+/// with each secret your OK would give it.
 pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
     match &ask.target {
-        AskTarget::Command { line, .. } => format!("{bot} asks to run `{line}`"),
-        AskTarget::File { op, path } => format!("{bot} asks to {op} `{path}`"),
-        AskTarget::Card { project, title } => format!(
+        AskTarget::Command { line, given, .. } if given.is_empty() => {
+            format!("{bot} asks to run `{line}`")
+        }
+        AskTarget::Command { line, given, .. } => {
+            let s = if given.len() == 1 { "" } else { "s" };
+            let names = given.join("`, `");
+            format!("{bot} asks to run `{line}` with the secret{s} `{names}`")
+        }
+        AskTarget::File { op, path, .. } => format!("{bot} asks to {op} `{path}`"),
+        AskTarget::Card { project, title, .. } => format!(
             "{bot} asks to create the card \"{title}\" on {}",
             board_name(project.as_deref())
         ),
@@ -192,7 +202,9 @@ pub fn asking(bot: &str, ask: &PermissionAsk) -> String {
 }
 
 /// The notice posted where the run asks: what it asks (its [`asking`]
-/// line), the bot's reason and how to answer.
+/// line), the bot's reason, what shows it whole and how to answer. It may
+/// be all you read before you do, so it offers only the answers the ask
+/// takes, and says what keeping one keeps.
 pub fn asked(what: &str, id: i64, ask: &PermissionAsk) -> String {
     let mut text = what.to_string();
     if let Some(reason) = ask.reason.as_deref().filter(|r| !r.trim().is_empty()) {
@@ -200,9 +212,21 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk) -> String {
     }
     let _ = write!(
         text,
-        ". It waits for your answer: in the TUI, or \
-         `forge approval resolve {id} once|run|mac|team|deny`."
+        ". It waits for your answer: in the TUI, or `forge approval show {id}`, then "
     );
+    let _ = match &ask.keep {
+        Keep::Rules(rules) => write!(
+            text,
+            "`forge approval resolve {id} once|run|mac|team|deny` (run, mac and team keep `{}`).",
+            rules.join("`, `")
+        ),
+        Keep::OnlyOnce(why) => {
+            write!(
+                text,
+                "`forge approval resolve {id} once|deny` (only once: {why})."
+            )
+        }
+    };
     text
 }
 
@@ -211,7 +235,7 @@ pub fn answered(bot: &str, ask: &PermissionAsk, resolution: &Resolution) -> Stri
     let what = match (&resolution.command, &ask.target) {
         (Some(edited), _) => format!("`{edited}` (as you edited it)"),
         (None, AskTarget::Command { line, .. }) => format!("`{line}`"),
-        (None, AskTarget::File { op, path }) => format!("{op} `{path}`"),
+        (None, AskTarget::File { op, path, .. }) => format!("{op} `{path}`"),
         (None, AskTarget::Card { title, .. }) => format!("the card \"{title}\""),
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
         (None, AskTarget::Tool { server, tool, .. }) => format!("`{server}.{tool}`"),
@@ -352,6 +376,9 @@ mod tests {
         let card = ask(AskTarget::Card {
             project: None,
             title: "Flaky test".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
         });
         let what = asking("qa", &card);
         assert_eq!(
@@ -379,17 +406,8 @@ mod tests {
             answered("qa", &comment, &deny),
             "You denied the comment on card #7; qa is told nothing ran."
         );
-        let text = "é".repeat(MAX_SHOWN_COMMENT + 5);
-        let shown = shown_comment(&text);
-        assert!(
-            shown.ends_with(&format!("… ({} characters in all)", MAX_SHOWN_COMMENT + 5)),
-            "{shown}"
-        );
-        assert_eq!(
-            shown.chars().filter(|c| *c == 'é').count(),
-            MAX_SHOWN_COMMENT
-        );
-        assert_eq!(shown_comment("short"), "short");
+        assert_eq!(shown(&"é".repeat(8), 3), "ééé… (8 characters in all)");
+        assert_eq!(shown("short", 5), "short");
     }
 
     #[test]
@@ -513,7 +531,38 @@ mod tests {
         assert_eq!(
             asked(&what, 3, &ask()),
             "developer asks to run `cargo test` (reason: check my fix). It waits for your \
-             answer: in the TUI, or `forge approval resolve 3 once|run|mac|team|deny`."
+             answer: in the TUI, or `forge approval show 3`, then `forge approval resolve 3 \
+             once|run|mac|team|deny` (run, mac and team keep `cargo test`)."
+        );
+        // What an OK would give is named, and no answer offered that the
+        // ask doesn't take.
+        let mut secret = ask();
+        secret.reason = None;
+        secret.keep = Keep::OnlyOnce(TAINTED.into());
+        let AskTarget::Command { given, .. } = &mut secret.target else {
+            panic!("a command");
+        };
+        *given = vec!["STRIPE_TEST_KEY".into()];
+        let what = asking("developer", &secret);
+        assert_eq!(
+            what,
+            "developer asks to run `cargo test` with the secret `STRIPE_TEST_KEY`"
+        );
+        assert_eq!(
+            asked(&what, 4, &secret),
+            format!(
+                "{what}. It waits for your answer: in the TUI, or `forge approval show 4`, then \
+                 `forge approval resolve 4 once|deny` (only once: {TAINTED})."
+            )
+        );
+        let AskTarget::Command { given, .. } = &mut secret.target else {
+            panic!("a command");
+        };
+        given.push("DATABASE_URL".into());
+        assert_eq!(
+            asking("developer", &secret),
+            "developer asks to run `cargo test` with the secrets `STRIPE_TEST_KEY`, \
+             `DATABASE_URL`"
         );
         let once = Resolution {
             answer: GrantScope::Once,

@@ -190,7 +190,7 @@ pub(crate) mod tests {
                 "the whole command shows:\n{text}"
             );
             assert!(
-                flat.contains("in /code/shop · as you · reason: check the fix"),
+                flat.contains("reason: check the fix in /code/shop · as you"),
                 "{text}"
             );
             for answer in [
@@ -417,8 +417,8 @@ pub(crate) mod tests {
     fn notices_are_one_muted_line_and_a_card_isnt_repeated() {
         let mut app = app();
         let asked = "developer asks to run `cargo test` (reason: check the fix). It waits for \
-                     your answer: in the TUI, or `forge approval resolve 7 \
-                     once|run|mac|team|deny`.";
+                     your answer: in the TUI, or `forge approval show 7`, then `forge \
+                     approval resolve 7 once|deny` (only once: it's a test).";
         let mut notice = message(1, "all", "forge", "forge", asked);
         notice.run_id = Some("r1".into());
         notice.approval = Some(forge_proto::ApprovalNotice::Asks {

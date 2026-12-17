@@ -71,8 +71,8 @@ mod tests {
 
     /// forged's whole notice of ask 7; the TUI shows what it asks instead.
     const ASKED: &str = "developer asks to run `cargo test` (reason: check my fix). It waits for \
-                         your answer: in the TUI, or `forge approval resolve 7 \
-                         once|run|mac|team|deny`.";
+                         your answer: in the TUI, or `forge approval show 7`, then `forge \
+                         approval resolve 7 once|deny` (only once: it's a test).";
     const CARGO_TEST: &str = "developer asks to run `cargo test`";
     const BUDGET: &str = "Run #1 of @developer reached its tool-call budget (2 calls). Continue \
                           with 2 more tool calls, or stop it";

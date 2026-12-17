@@ -11,6 +11,7 @@
 //! it.
 
 mod budget;
+mod diff;
 mod mcp_tools;
 mod mention;
 mod permission;
@@ -19,7 +20,7 @@ mod request;
 pub(super) mod skill;
 mod trust;
 
-use super::{Failure, admitting, host};
+use super::{Failure, admitting, board, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
@@ -65,8 +66,7 @@ pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<Approval
             redactors.insert(root.clone(), secrets);
         }
         let mut one = info(a, run.as_ref(), &redactors[&root]);
-        request::describe(&host, &mut one, &a.ask, &redactors[&root]).await;
-        skill::describe(&host, &mut one, &redactors[&root]).await;
+        describe(&host, &mut one, &a.ask, &redactors[&root]).await;
         shown.push(one);
     }
     Ok(shown)
@@ -77,9 +77,23 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
     let (a, run) = find(&host, p.id).await?;
     let secrets = redactor_for(daemon, run.as_ref()).await;
     let mut shown = info(&a, run.as_ref(), &secrets);
-    request::describe(&host, &mut shown, &a.ask, &secrets).await;
-    skill::describe(&host, &mut shown, &secrets).await;
+    describe(&host, &mut shown, &a.ask, &secrets).await;
     Ok(shown)
+}
+
+/// Say of an ask what the ask itself doesn't hold: what would start, and
+/// what would change in a file as it is now.
+async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secrets: &Redactor) {
+    match ask {
+        Ask::RunStart(_) => request::describe(host, shown, ask, secrets).await,
+        Ask::SkillChange(_) => skill::describe(host, shown, secrets).await,
+        Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
+        Ask::Permission(_)
+        | Ask::Budget(_)
+        | Ask::Proposal(_)
+        | Ask::McpTools(_)
+        | Ask::Mention(_) => {}
+    }
 }
 
 /// Answer an ask. The run that waits for it goes on by itself.
@@ -218,6 +232,10 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             path: line(&t.path),
             change: super::trust_change(t.change),
             sha256: t.sha256.to_string(),
+            // [`trust::describe`]'s, which reads the file as it is.
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
         }),
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
             bot: line(&p.bot),
@@ -295,13 +313,23 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             cwd: one(cwd),
             given: many(given),
         },
-        AskTarget::File { op, path } => forge_proto::AskTarget::File {
+        AskTarget::File { op, path, content } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
             path: one(path),
+            content: content.as_deref().map(prose),
         },
-        AskTarget::Card { project, title } => forge_proto::AskTarget::Card {
+        AskTarget::Card {
+            project,
+            title,
+            description,
+            labels,
+            priority,
+        } => forge_proto::AskTarget::Card {
             project: project.as_deref().map(one),
             title: one(title),
+            description: prose(description),
+            labels: many(labels),
+            priority: priority.map(board::card_priority),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
             card: wire(*card),
@@ -362,12 +390,16 @@ mod tests {
                 given: texts(),
             },
             AskTarget::File {
-                op: forge_core::run::FileOp::Delete,
+                op: forge_core::run::FileOp::Write,
                 path: text(),
+                content: Some(text()),
             },
             AskTarget::Card {
                 project: Some(text()),
                 title: text(),
+                description: text(),
+                labels: texts(),
+                priority: None,
             },
             AskTarget::Comment {
                 card: 4,
@@ -449,7 +481,7 @@ mod tests {
     /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
-        const PROSE: [&str; 4] = ["line", "text", "description", "schema"];
+        const PROSE: [&str; 5] = ["line", "text", "content", "description", "schema"];
         for ask in hiding_asks() {
             let shown = serde_json::to_value(ask_info(&ask, &Redactor::default())).expect("JSON");
             let mut found = Vec::new();

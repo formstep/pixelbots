@@ -84,18 +84,26 @@ impl Agent {
     }
 }
 
-/// What a board call asks you: the card's title and its board, or the
-/// comment (its start, if it's long) and its card, without secrets, as
-/// they would be written; stored so too.
+/// What a board call asks you: the card and its board, or the comment and
+/// its card, without secrets, as they would be written (of a long text, its
+/// start); stored so too.
 pub(super) fn ask_target(call: &BoardCall, project: Option<&str>, secrets: &Redactor) -> AskTarget {
+    let prose = |text: &str| asks::shown(&secrets.redact(text.trim()), asks::MAX_PROSE);
     match call {
         BoardCall::CreateCard(a) => AskTarget::Card {
             project: project.map(String::from),
             title: secrets.redact(a.title.trim()).into_owned(),
+            description: prose(&a.description),
+            labels: a
+                .labels
+                .iter()
+                .map(|l| secrets.redact(l.trim()).into_owned())
+                .collect(),
+            priority: a.priority,
         },
         BoardCall::Comment(a) => AskTarget::Comment {
             card: i64::try_from(a.card).unwrap_or(i64::MAX),
-            text: asks::shown_comment(&secrets.redact(a.text.trim())),
+            text: prose(&a.text),
         },
     }
 }

@@ -1,19 +1,66 @@
 //! Answering a trust ask (spec §8.6): yes applies the change to a factory
 //! file, no keeps the version in force and the change isn't asked about
-//! again.
+//! again. The ask shows what the change is.
 
 use super::super::Failure;
-use super::{info, redactor_for};
+use super::{diff::diff, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use forge_core::approval::{Notice, Resolution, TrustAsk, TrustChange, YesNo};
 use forge_core::config::{Found, read_guarded};
+use forge_core::redact::Redactor;
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ApprovalInfo, code};
 use forge_store::StoreError;
 use forge_store::approvals::{self, Approval};
 use forge_store::factory_files;
 use std::sync::Arc;
+
+/// Say what a pending ask's change is: the diff from the version in force
+/// to the file as it is, if that's still the version asked about. Of a file
+/// too big to be trusted there's none, and the ask says nothing changes.
+pub(super) async fn describe(
+    host: &FactoryHost,
+    shown: &mut ApprovalInfo,
+    asked: &TrustAsk,
+    secrets: &Redactor,
+) {
+    let forge_proto::Ask::Trust(ask) = &mut shown.ask else {
+        return;
+    };
+    if shown.status != forge_proto::ApprovalStatus::Pending {
+        return;
+    }
+    let path = asked.path.clone();
+    let Ok(known) = host.store.read(move |c| factory_files::get(c, &path)).await else {
+        return;
+    };
+    let (root, asked, secrets) = (host.path.clone(), asked.clone(), secrets.clone());
+    // File work and a diff: off the async threads.
+    let described = tokio::task::spawn_blocking(move || {
+        let found = read_guarded(&root, &asked.path);
+        if DiskState::of(found.as_ref()) != asked.sha256 {
+            return None;
+        }
+        let text = |bytes: &[u8]| {
+            let text = String::from_utf8_lossy(bytes);
+            secrets.redact(&text).into_owned()
+        };
+        let old = known.as_ref().and_then(|k| k.trusted.as_ref());
+        let old = old.map(|v| text(v.content())).unwrap_or_default();
+        let new = match &found {
+            Some(Found::Bytes(content)) => text(content),
+            Some(Found::TooBig(_)) => return Some((Vec::new(), 0)),
+            None => String::new(),
+        };
+        Some(diff(&old, &new))
+    })
+    .await;
+    match described {
+        Ok(Some((lines, more))) => (ask.diff, ask.more) = (lines, more),
+        Ok(None) | Err(_) => ask.stale = true,
+    }
+}
 
 pub(super) async fn answer(
     daemon: &Arc<Daemon>,

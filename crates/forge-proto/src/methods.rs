@@ -2,8 +2,9 @@
 
 use crate::notices::ApprovalNotice;
 use crate::status::{
-    ApprovalKind, ApprovalStatus, BotStatus, Budget, CheckStatus, FactoryState, FileOp, GrantScope,
-    RunStatus, SnapshotKind, StepKind, StepStatus, Trust, TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, BotStatus, Budget, CardPriority, CheckStatus, FactoryState,
+    FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust, TrustChange,
+    Visibility, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 
@@ -778,6 +779,17 @@ pub struct TrustAsk {
     /// The SHA-256 of the version asked about (`deleted` for a deletion):
     /// only that version is applied.
     pub sha256: String,
+    /// What the change is: from the version in force to the one asked
+    /// about, like [`SkillChangeAsk::diff`]. Empty if it can't be shown.
+    #[serde(default)]
+    pub diff: Vec<DiffLine>,
+    /// Changed lines left out of `diff`, which is cut when long.
+    #[serde(default)]
+    pub more: u32,
+    /// Whether the file changed again since it was asked about: trusting it
+    /// is refused then, and it's asked about anew.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 /// A bot asking for something its rules don't allow (spec §8.4): what it
@@ -827,14 +839,27 @@ pub enum AskTarget {
         #[serde(default)]
         given: Vec<String>,
     },
-    /// A file action on a path in the run's workspace.
-    File { op: FileOp, path: String },
+    /// A file action on a path in the run's workspace, and what it would
+    /// write there: the start of a long text, saying how long it is.
+    File {
+        op: FileOp,
+        path: String,
+        #[serde(default)]
+        content: Option<String>,
+    },
     /// A card the bot would make, in Backlog of `project`'s board (the
-    /// factory's own when `None`), as the bot.
+    /// factory's own when `None`), as the bot; of a long description, the
+    /// start, saying how long it is.
     Card {
         #[serde(default)]
         project: Option<String>,
         title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        labels: Vec<String>,
+        #[serde(default)]
+        priority: Option<CardPriority>,
     },
     /// A comment the bot would write on card `card`, as the bot: the start
     /// of a long one, saying how long it is.

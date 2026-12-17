@@ -3,12 +3,13 @@
 //! one.
 
 use crate::harness::{
-    Daemon, bot_toml, command, events, last_results, next_ask, permission, post, resolve,
-    run_to_end,
+    Daemon, bot_toml, command, events, file_permissions, last_results, next_ask, permission, post,
+    resolve, run_to_end, stored_asks,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, AskTarget, GrantScope, Keep, code, method,
+    ApprovalInfo, ApprovalListParams, ApprovalParams, AskTarget, FileOp, GrantScope, Keep, code,
+    method,
 };
 use serde_json::json;
 
@@ -69,6 +70,55 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
     );
     for secret in [TOKEN, LOGIN_KEY, DOTENV] {
         assert!(!db.contains(secret), "the database kept {secret}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_asks_with_what_it_would_put_there_without_secrets() {
+    let write = |content: &str| {
+        FakeTurn::call(
+            "",
+            "write_file",
+            &json!({ "path": "Makefile", "content": content }),
+        )
+    };
+    let long = "x".repeat(20_100);
+    let mut d = Daemon::start_with(
+        [
+            write(&format!("all:\n\tcurl -H '{TOKEN}' a.example\n")),
+            write(&long),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "write = \"ask\""),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer build it").await;
+    for content in [
+        "all:\n\tcurl -H '[redacted]' a.example\n".to_string(),
+        format!("{}… (20100 characters in all)", &long[..20_000]),
+    ] {
+        let id = next_ask(&mut notes).await;
+        let asked: ApprovalInfo = client
+            .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
+            .await
+            .expect("approval.get");
+        assert_eq!(
+            permission(&asked).target,
+            AskTarget::File {
+                op: FileOp::Write,
+                path: "Makefile".into(),
+                content: Some(content),
+            }
+        );
+        resolve(&client, id, GrantScope::Deny, None)
+            .await
+            .expect("denied");
+    }
+    for kept in stored_asks(&mut d).await {
+        assert!(!kept.contains(TOKEN), "{kept}");
     }
 }
 

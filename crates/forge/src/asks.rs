@@ -12,8 +12,13 @@ use std::borrow::Cow;
 pub fn what(a: &ApprovalInfo) -> String {
     let text = match &a.ask {
         Ask::Permission(p) => match &p.target {
-            AskTarget::Command { line, .. } => format!("run `{}`", one_line(line)),
-            AskTarget::File { op, path } => format!("{op} `{path}`"),
+            AskTarget::Command { line, given, .. } if given.is_empty() => {
+                format!("run `{}`", one_line(line))
+            }
+            AskTarget::Command { line, given, .. } => {
+                format!("run `{}`, given {}", one_line(line), given.join(", "))
+            }
+            AskTarget::File { op, path, .. } => format!("{op} `{path}`"),
             AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
             AskTarget::Tool { server, tool, .. } => format!("call {tool} of MCP server {server}"),
@@ -232,6 +237,9 @@ mod tests {
         let card = asked(AskTarget::Card {
             project: Some("shop".into()),
             title: "Flaky \u{1b}[31mtest".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
         });
         assert_eq!(what(&card), "create the card \"Flaky test\"");
         let comment = asked(AskTarget::Comment {
@@ -252,6 +260,16 @@ mod tests {
         assert_eq!(
             what(&command),
             "run `git commit -m 'fix`␊  reason:  you asked␉'`"
+        );
+        let given = asked(AskTarget::Command {
+            line: "npm test".into(),
+            asking: Vec::new(),
+            cwd: "/p".into(),
+            given: vec!["STRIPE_TEST_KEY".into(), "DATABASE_URL".into()],
+        });
+        assert_eq!(
+            what(&given),
+            "run `npm test`, given STRIPE_TEST_KEY, DATABASE_URL"
         );
     }
 

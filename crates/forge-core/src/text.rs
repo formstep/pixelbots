@@ -80,12 +80,19 @@ pub fn start(text: &str, most: usize) -> String {
 }
 
 /// Whether `c` only asks for `before` to be drawn as an emoji, as in `⚠️`:
-/// it hides nothing.
+/// it hides nothing. No emoji is made of a control picture (`␛`), a box
+/// line or a braille pattern.
 fn styles_emoji(c: char, before: Option<char>) -> bool {
     c == '\u{FE0F}'
         && matches!(
             before,
-            Some('\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}')
+            Some(
+                '\u{2190}'..='\u{23FF}'
+                | '\u{24C2}'
+                | '\u{25AA}'..='\u{27BF}'
+                | '\u{2900}'..='\u{2BFF}'
+                | '\u{1F000}'..='\u{1FAFF}',
+            )
         )
 }
 
@@ -253,6 +260,10 @@ mod tests {
             marked("a\u{fe0f} ⚠\u{fe0f}\u{fe0f}", Lines::One),
             "a⟨U+FE0F⟩ ⚠\u{fe0f}⟨U+FE0F⟩"
         );
+        for none in ["␛", "│", "⠿"] {
+            let styled = format!("{none}\u{fe0f}");
+            assert_eq!(marked(&styled, Lines::One), format!("{none}⟨U+FE0F⟩"));
+        }
     }
 
     #[test]

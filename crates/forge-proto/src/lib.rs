@@ -59,9 +59,11 @@ pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 /// The oldest protocol this build still speaks.
 ///
+/// 13: an ask says all your OK covers: a file's new content, all of a card,
+/// and what changed in a factory file you're asked to trust.
 /// 12: secrets belong to a factory and are named by its files
 /// (`secret.list` takes the factory and says where each is used); a
 /// command ask says which secrets the command is given. `mcp.*` is new; an
@@ -85,7 +87,7 @@ pub const PROTOCOL_VERSION: u32 = 12;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 12;
+pub const MIN_PROTOCOL_VERSION: u32 = 13;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

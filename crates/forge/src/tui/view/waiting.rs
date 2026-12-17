@@ -392,7 +392,7 @@ mod tests {
         for said in [
             "› proposal",
             "1 + line 1",
-            "more lines of the diff",
+            "more lines of this request",
             "n reject it",
         ] {
             assert!(shown.contains(said), "{said}:\n{text}");

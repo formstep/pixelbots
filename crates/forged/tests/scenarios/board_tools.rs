@@ -4,6 +4,7 @@
 
 use crate::harness::{
     Daemon, bot_toml, event, events, last_results, next_ask, permission, post, resolve, run_to_end,
+    stored_asks,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -25,6 +26,29 @@ fn create(title: &str) -> FakeTurn {
         "create_card",
         &json!({ "title": title, "reason": "found it" }),
     )
+}
+
+/// The model makes a card with all a card takes, `secret` in each part.
+fn create_whole(secret: &str) -> FakeTurn {
+    let card = json!({
+        "title": format!("First {secret}"),
+        "description": format!("{}{secret}", "long ".repeat(500)),
+        "labels": ["ci", format!("x {secret}")],
+        "priority": "urgent",
+        "reason": "found it",
+    });
+    FakeTurn::call("", "create_card", &card)
+}
+
+/// What the ask for [`create_whole`] shows.
+fn whole_as_asked() -> AskTarget {
+    AskTarget::Card {
+        project: Some("app".into()),
+        title: "First [redacted]".into(),
+        description: format!("{}… (2510 characters in all)", "long ".repeat(400)),
+        labels: vec!["ci".into(), "x [redacted]".into()],
+        priority: Some(CardPriority::Urgent),
+    }
 }
 
 /// The model comments on card `card`, saying why.
@@ -157,19 +181,10 @@ fn card_in_app(title: &str) -> AskTarget {
     AskTarget::Card {
         project: Some("app".into()),
         title: title.into(),
+        description: String::new(),
+        labels: Vec::new(),
+        priority: None,
     }
-}
-
-/// Every ask stored, as the store reads it back; stops the daemon.
-async fn stored_asks(d: &mut Daemon) -> Vec<String> {
-    d.stop().await;
-    d.store()
-        .read(|c| forge_store::approvals::recent(c, 50))
-        .await
-        .expect("the asks")
-        .into_iter()
-        .map(|a| format!("{:?}", a.ask))
-        .collect()
 }
 
 /// A daemon with the project `app` linked, so cards you make go on its board.
@@ -458,7 +473,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     let secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
     let (mut d, _dir) = in_app(
         [
-            create(&format!("First {secret}")),
+            create_whole(secret),
             create("Second"),
             comment(1, &format!("Token {secret} works.")),
             comment(1, "Again."),
@@ -478,7 +493,7 @@ async fn a_board_ask_shows_what_the_bot_would_write_and_answers_reach_as_far_as_
     assert_eq!(
         (&asked.target, asked.reason.as_deref(), &asked.keep),
         (
-            &card_in_app("First [redacted]"),
+            &whole_as_asked(),
             Some("found it"),
             &Keep::Rules(vec!["board.create_card".into()])
         )

@@ -412,7 +412,7 @@ fn priority(p: CardPriority) -> Priority {
     }
 }
 
-fn card_priority(p: Priority) -> CardPriority {
+pub(super) fn card_priority(p: Priority) -> CardPriority {
     match p {
         Priority::Low => CardPriority::Low,
         Priority::Normal => CardPriority::Normal,

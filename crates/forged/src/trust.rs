@@ -262,7 +262,7 @@ fn ask(
         ),
     };
     let id = approval.id;
-    let text = format!("{what} (approval {id}).");
+    let text = format!("{what}: `forge approval show {id}` shows the change.");
     let about = Notice::Asks { id, what };
     post_approval_notice(tx, notice_id, CHANNEL, &text, None, "factory", &about)
 }

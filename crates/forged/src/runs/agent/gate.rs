@@ -414,6 +414,12 @@ impl Agent {
                 AskTarget::File {
                     op: f.op(),
                     path: decided.target.clone(),
+                    content: match f {
+                        FileCall::Write(w) => {
+                            Some(asks::shown(&secrets.redact(&w.content), asks::MAX_CONTENT))
+                        }
+                        FileCall::Read(_) | FileCall::List(_) | FileCall::Delete(_) => None,
+                    },
                 },
                 asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),

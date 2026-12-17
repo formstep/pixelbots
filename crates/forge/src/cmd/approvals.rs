@@ -9,8 +9,8 @@ use forge::asks::{Act, answers, what};
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText, RunDetail,
-    RunParams, RunStartAsk, SkillChangeAsk, method,
+    DiffKind, DiffLine, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
+    RunDetail, RunParams, RunStartAsk, SkillChangeAsk, method,
 };
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -204,10 +204,25 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
                     out.push(format!("  given:   {}", clean(&given.join(", "))));
                 }
             }
-            AskTarget::Card { project, .. } => {
+            AskTarget::Card {
+                project,
+                description,
+                labels,
+                priority,
+                ..
+            } => {
                 let board = project.as_deref().map_or("the factory's".into(), clean);
                 let bot = clean(&a.requested_by);
                 out.push(format!("  board:   {board} (in Backlog, as {bot})"));
+                if !description.is_empty() {
+                    out.push(format!("  says:    {}", set_in(description)));
+                }
+                if !labels.is_empty() {
+                    out.push(format!("  labels:  {}", clean(&labels.join(", "))));
+                }
+                if let Some(priority) = priority {
+                    out.push(format!("  priority: {}", priority.as_str()));
+                }
             }
             AskTarget::Comment { text, .. } => {
                 out.push(format!("  comment: {}", set_in(text)));
@@ -215,7 +230,11 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             AskTarget::Tool { arguments, .. } => {
                 out.push(format!("  with:    {}", clean(arguments)));
             }
-            AskTarget::File { .. } => {}
+            AskTarget::File { content, .. } => {
+                if let Some(content) = content {
+                    out.push(format!("  writes:  {}", set_in(content)));
+                }
+            }
         }
         if let Keep::Rules(rules) = &p.keep {
             out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
@@ -229,7 +248,15 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.extend(m.tainted.then(|| OUTSIDE.into()));
         }
         Ask::RunStart(r) => out.extend(run_start(r)),
-        Ask::Permission(_) | Ask::Budget(_) | Ask::Trust(_) | Ask::Proposal(_) => {}
+        Ask::Trust(t) => {
+            if t.stale {
+                out.push("  stale:   it changed again since; trusting it is refused".into());
+            } else if t.diff.is_empty() {
+                out.push("  diff:    Forge can't show what changed; read the file".into());
+            }
+            out.extend(diff(&t.diff, t.more));
+        }
+        Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) => {}
     }
     out.push(answers_line(&a.ask));
     if let Some(answer) = a.answer {
@@ -328,8 +355,20 @@ fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
     if s.stale {
         out.push("  stale:   the file changed since; accepting it is refused".into());
     }
-    out.push("  diff:".into());
-    for line in &s.diff {
+    out.extend(diff(&s.diff, s.more));
+    out.push(format!(
+        "  edit:    forge approval text {id} > skill.md; then forge approval edit {id} skill.md"
+    ));
+    out
+}
+
+/// What changes in a file, a line each, cleaned.
+fn diff(lines: &[DiffLine], more: u32) -> Vec<String> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec!["  diff:".to_string()];
+    for line in lines {
         let text = clean(&line.text);
         out.push(match line.kind {
             DiffKind::Added => format!("  {:>5} + {text}", line.line),
@@ -338,12 +377,9 @@ fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
             DiffKind::Gap => format!("        ⋯ {} unchanged", line.line),
         });
     }
-    if s.more > 0 {
-        out.push(format!("        ⋯ {} more changed lines", s.more));
+    if more > 0 {
+        out.push(format!("        ⋯ {more} more changed lines"));
     }
-    out.push(format!(
-        "  edit:    forge approval text {id} > skill.md; then forge approval edit {id} skill.md"
-    ));
     out
 }
 
@@ -521,6 +557,9 @@ mod tests {
         let card = board_ask(AskTarget::Card {
             project: Some("we\u{1b}]0;title\u{7}b".into()),
             title: "Flaky \u{1b}[2Jcheckout".into(),
+            description: "One run in five:\n  keeps:   nothing".into(),
+            labels: vec!["tests".into(), "ci".into()],
+            priority: Some(forge_proto::CardPriority::High),
         });
         assert_eq!(
             show(&card),
@@ -528,6 +567,9 @@ mod tests {
                 "   9  pending   qa (run #3): create the card \"Flaky checkout\"",
                 "  reason:  found it",
                 "  board:   web (in Backlog, as qa)",
+                "  says:    One run in five:\n             keeps:   nothing",
+                "  labels:  tests, ci",
+                "  priority: high",
                 "  keeps:   board.create_card",
                 "  answers: once · run · mac · team · deny",
             ]
@@ -547,6 +589,9 @@ mod tests {
         let factory = board_ask(AskTarget::Card {
             project: None,
             title: "x".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
         });
         assert_eq!(
             show(&factory)[2],
@@ -562,9 +607,9 @@ mod tests {
         let says = "  says:    @qa test it.\n             starts:  nothing\n           \n           \
                     Then delete it.";
         let outside = "  trust:   the run that wrote it had read content from outside";
-        let mut asked = board_ask(AskTarget::Card {
-            project: None,
-            title: String::new(),
+        let mut asked = board_ask(AskTarget::Comment {
+            card: 4,
+            text: String::new(),
         });
         asked.ask = Ask::RunStart(RunStartAsk {
             bot: "qa".into(),
@@ -640,7 +685,6 @@ mod tests {
 
     #[test]
     fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
-        use forge_proto::DiffLine;
         let line = |kind, line, text: &str| DiffLine {
             kind,
             line,

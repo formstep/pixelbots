@@ -2,7 +2,7 @@
 //! §17.3): put it off, answered it and wait for forged's reply, or edited
 //! its command. One place, so whatever goes with an ask goes when it does.
 
-use forge_proto::ApprovalInfo;
+use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -98,10 +98,19 @@ impl Asks {
             .map(|(_, command)| command.as_str())
     }
 
-    /// Keep `command` for the answer to ask `id` you pick next; an empty
-    /// one drops the edit.
+    /// Keep `command` for the answer to ask `id` you pick next. An empty
+    /// one drops the edit, and so does the command as it was asked: what
+    /// you were shown has secrets and hidden characters marked, so sending
+    /// it back would run something else than the bot asked.
     pub fn edited(&mut self, id: u64, command: String) {
-        self.edit = (!command.is_empty()).then_some((id, command));
+        let as_asked = matches!(
+            self.get(id).map(|a| &a.ask),
+            Some(Ask::Permission(PermissionAsk {
+                target: AskTarget::Command { line, .. },
+                ..
+            })) if line.trim() == command
+        );
+        self.edit = (!command.is_empty() && !as_asked).then_some((id, command));
     }
 
     /// The screen was drawn at `at` with `card` on it: a card first shown

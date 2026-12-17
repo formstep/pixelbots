@@ -49,6 +49,12 @@ impl Row {
         self.fills.push((from, width, style));
         self
     }
+
+    /// Whether part of the row is filled with `style`.
+    #[cfg(test)]
+    pub fn filled(&self, style: Style) -> bool {
+        self.fills.iter().any(|(_, _, s)| *s == style)
+    }
 }
 
 /// Draw `rows` from the top of `area`; what doesn't fit isn't drawn.

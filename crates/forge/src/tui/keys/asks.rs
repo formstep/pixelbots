@@ -166,6 +166,9 @@ pub(crate) mod tests {
                 path: "bots/developer/bot.toml".into(),
                 change,
                 sha256: "abc".into(),
+                diff: Vec::new(),
+                more: 0,
+                stale: false,
             }),
             ..ask(id, "all", "", &[])
         }
