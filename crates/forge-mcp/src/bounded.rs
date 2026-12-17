@@ -7,7 +7,7 @@
 
 use crate::requests::Requests;
 use rmcp::RoleClient;
-use rmcp::model::{JsonRpcMessage, RequestId, ServerNotification};
+use rmcp::model::{GetMeta, JsonRpcMessage, RequestId, ServerNotification};
 use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
 use std::collections::HashSet;
@@ -85,7 +85,12 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for Bounded<T> {
     }
 
     async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleClient>> {
-        let message = self.transport.receive().await?;
+        let mut message = self.transport.receive().await?;
+        // Forge reports no progress, and the SDK would keep the token of each
+        // request that's taken back: the last 1,024, however long they are.
+        if let JsonRpcMessage::Request(request) = &mut message {
+            request.request.get_meta_mut().remove("progressToken");
+        }
         if self.too_much(&message) {
             tracing::warn!("a server asked more than {MAX_ASKED} things at once; hung up on it");
             self.requests.shut();
@@ -185,6 +190,17 @@ mod tests {
             slow.receive().await.expect("it's taken back");
         }
         assert_eq!(heard(&mut slow).await, 0);
+    }
+
+    /// The SDK would keep it once the request is taken back.
+    #[tokio::test]
+    async fn what_a_server_would_have_progress_reported_by_isnt_passed_on() {
+        let mut asks = ping(1);
+        asks["params"] = json!({ "_meta": { "progressToken": "t1", "other": "kept" } });
+        let mut server = server(true, [asks]);
+        let heard = server.receive().await.expect("a ping");
+        let heard = serde_json::to_value(heard).expect("json");
+        assert_eq!(heard["params"]["_meta"], json!({ "other": "kept" }));
     }
 
     #[tokio::test]

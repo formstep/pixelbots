@@ -88,7 +88,7 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
 async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secrets: &Redactor) {
     match ask {
         Ask::RunStart(_) => request::describe(host, shown),
-        Ask::SkillChange(_) => skill::describe(host, shown, secrets).await,
+        Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
         Ask::Permission(_)
         | Ask::Budget(_)
@@ -233,11 +233,19 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
     }
 }
 
-/// An ask as clients see it, with every text in it [`as_shown`].
+/// The name of something an ask would act on, or of who is in it: no value
+/// of a `.env` hides it (see [`Redactor::name`]).
+fn name_shown(name: &str, secrets: &Redactor) -> String {
+    marked(&secrets.name(name), Lines::One).into_owned()
+}
+
+/// An ask as clients see it, with every text in it [`as_shown`] and every
+/// name [`name_shown`].
 fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     use forge_proto::Ask as W;
     let line = |text: &str| as_shown(text, Lines::One, secrets);
     let lines = |texts: &[String]| texts.iter().map(|t| line(t)).collect();
+    let named = |name: &str| name_shown(name, secrets);
     let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     match ask {
         Ask::Permission(p) => W::Permission(permission_info(p, secrets)),
@@ -247,7 +255,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             more: line(&b.more),
         }),
         Ask::Trust(t) => W::Trust(forge_proto::TrustAsk {
-            path: line(&t.path),
+            path: named(&t.path),
             change: super::trust_change(t.change),
             sha256: t.sha256.to_string(),
             // [`trust::describe`]'s, which reads the file as it is.
@@ -256,16 +264,16 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             stale: false,
         }),
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
-            bot: line(&p.bot),
-            file: line(&p.file),
+            bot: named(&p.bot),
+            file: named(&p.file),
             rules: rules_shown(&p.rules, secrets),
             from_approval: wire(p.from_approval),
         }),
         // Its diff is [`skill::describe`]'s: it needs the file as it is.
         Ask::SkillChange(s) => W::SkillChange(forge_proto::SkillChangeAsk {
-            bot: line(&s.bot),
-            skill: line(&s.skill),
-            file: line(&s.file()),
+            bot: named(&s.bot),
+            skill: named(&s.skill),
+            file: named(&s.file()),
             reason: line(&s.reason),
             tainted: s.tainted,
             diff: Vec::new(),
@@ -274,7 +282,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         }),
         // The server's own words: what it says its tools do.
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
-            server: line(&m.server),
+            server: named(&m.server),
             reach: line(&m.reach),
             settings: lines(&m.settings),
             known: m.known,
@@ -282,7 +290,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
                 .tools
                 .iter()
                 .map(|t| forge_proto::McpToolAsked {
-                    name: line(&t.name),
+                    name: named(&t.name),
                     description: prose(&t.description),
                     arguments: lines(&t.arguments),
                     schema: prose(&t.schema),
@@ -291,16 +299,16 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
                 .collect(),
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
-            bot: line(&m.bot),
-            channel: line(&m.channel),
+            bot: named(&m.bot),
+            channel: named(&m.channel),
             run: m.run,
             text: prose(&m.text),
             tainted: m.tainted,
         }),
         Ask::RunStart(r) => W::RunStart(forge_proto::RunStartAsk {
-            bot: line(&r.bot),
-            by: line(&r.by),
-            channel: line(&r.channel),
+            bot: named(&r.bot),
+            by: named(&r.by),
+            channel: named(&r.channel),
             run: r.run,
             text: prose(&r.text),
             trust: super::trust_label(r.trust),
@@ -329,7 +337,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
     let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
     let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
-    let named = |name: &str| in_one(&secrets.name(name));
+    let named = |name: &str| name_shown(name, secrets);
     let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
     let target = match &p.target {
         AskTarget::Command {
@@ -368,7 +376,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             labels,
             priority,
         } => forge_proto::AskTarget::Card {
-            project: project.as_deref().map(one),
+            project: project.as_deref().map(named),
             title: one(title),
             description: prose(description),
             labels: many(labels),
@@ -393,7 +401,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(in_one(why)),
     };
     forge_proto::PermissionAsk {
-        tool: one(&p.tool),
+        tool: named(&p.tool),
         target,
         reason: p.reason.as_deref().map(one),
         keep,

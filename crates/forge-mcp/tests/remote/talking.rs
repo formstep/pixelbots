@@ -4,8 +4,9 @@ use crate::server::{LIMIT, call, docs, read, supervisor, works};
 use forge_mcp::{Remote, RemoteAuth, Transport};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
@@ -55,6 +56,87 @@ async fn asks(mut stream: BufReader<TcpStream>, hung_up: Arc<Notify>) {
     let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
     if message.get("result").is_some() {
         std::future::pending::<()>().await;
+    }
+    if message["method"] == "initialize" {
+        // The last version with an event stream of its own.
+        message["params"]["protocolVersion"] = json!("2025-06-18");
+        got.body = message.to_string();
+    }
+    let _ = stream.write_all(works(&got).as_bytes()).await;
+}
+
+/// A server that opens an event stream for each answer of Forge's and
+/// leaves it open: Forge keeps none, where each would be a connection, and
+/// forged has only so many.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_opened_for_an_answer_isnt_kept() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let url = format!("http://{}/mcp", listener.local_addr().expect("its address"));
+    let held = Arc::new(Held::default());
+    let serving = Arc::clone(&held);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(holds(BufReader::new(stream), Arc::clone(&serving)));
+        }
+    });
+    let supervisor = supervisor(LIMIT);
+    let transport = Transport::Http(Remote {
+        url,
+        auth: RemoteAuth::None,
+    });
+    let called = call(&supervisor, &docs(None), &transport, LIMIT).await;
+    called.expect("an answer");
+    let asked = tokio::time::timeout(LIMIT, held.asked.notified()).await;
+    asked.expect("every ping is answered");
+    let most = held.most.load(Ordering::SeqCst);
+    assert!(most < PINGS / 4, "{most} connections open at once");
+    supervisor.stop_all().await;
+}
+
+/// How often the server of [`holds`] asks: enough to see connections pile
+/// up, and few enough to let them.
+const PINGS: usize = 100;
+
+/// The connections a server holds open for answers it got.
+#[derive(Default)]
+struct Held {
+    open: AtomicUsize,
+    most: AtomicUsize,
+    taken: Notify,
+    /// Told once every ping has had its answer.
+    asked: Notify,
+}
+
+/// Answer one request of a client: on an event stream, [`PINGS`] pings, one
+/// after the other's answer; an event stream held open for each answer; and
+/// the rest as a server does.
+async fn holds(mut stream: BufReader<TcpStream>, held: Arc<Held>) {
+    let Some(mut got) = read(&mut stream).await else {
+        return;
+    };
+    let stream = stream.get_mut();
+    let events = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+    if got.method == "GET" {
+        let _ = stream.write_all(events.as_bytes()).await;
+        for id in 0..PINGS {
+            let ping = json!({ "jsonrpc": "2.0", "id": id, "method": "ping" });
+            let _ = stream
+                .write_all(format!("data: {ping}\n\n").as_bytes())
+                .await;
+            held.taken.notified().await;
+        }
+        held.asked.notify_one();
+        return std::future::pending().await;
+    }
+    let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
+    if message.get("result").is_some() {
+        let open = held.open.fetch_add(1, Ordering::SeqCst) + 1;
+        held.most.fetch_max(open, Ordering::SeqCst);
+        let _ = stream.write_all(events.as_bytes()).await;
+        held.taken.notify_one();
+        let _ = stream.read(&mut [0]).await; // until Forge lets it go
+        held.open.fetch_sub(1, Ordering::SeqCst);
+        return;
     }
     if message["method"] == "initialize" {
         // The last version with an event stream of its own.

@@ -331,18 +331,38 @@ fn quote_clear(clear: Cow<'_, str>) -> String {
 ///
 /// What hides one word hides nothing else of the line. What would run is
 /// never hidden, nor a part of what hides a word after it: a value in a
-/// project's `.env` may be a program's name, or be made to be one.
+/// project's `.env` may be a program's name, or be made to be one. The
+/// program `env` starts is one too.
 pub fn clear_words<'w>(argv: &'w [String], secrets: &Redactor) -> Vec<Cow<'w, str>> {
     let Some((program, arguments)) = argv.split_first() else {
         return Vec::new();
     };
-    let name = program.split_once('=').map(|(name, _)| name);
-    if name.is_some_and(|name| !name.contains('/')) {
-        // `KEY=value` in place of a program is no program's name.
+    if sets_variable(program) {
+        // No program's name: such a command isn't run.
         return secrets.words(argv);
     }
-    let program = std::iter::once(Cow::Borrowed(program.as_str()));
-    program.chain(secrets.words(arguments)).collect()
+    let mut clear = vec![Cow::Borrowed(program.as_str())];
+    clear.extend(secrets.words(arguments));
+    let starts = |word: &String| !sets_variable(word) && !word.starts_with('-');
+    if program_name(program) == "env"
+        && let Some(at) = argv[1..].iter().position(starts)
+    {
+        clear[at + 1] = Cow::Borrowed(argv[at + 1].as_str());
+    }
+    clear
+}
+
+/// Whether `word` reads as a variable being set, `NAME=value`: before a
+/// command a shell takes it so, and Forge, which has none, would take it
+/// for a program. One with a `/` before the `=` is a path.
+pub fn sets_variable(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| !name.contains('/'))
+}
+
+/// A program word's file name: `rm` for `/bin/rm`.
+pub fn program_name(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
 }
 
 /// A command as it's shown: each word of it as [`clear_words`] has it.
@@ -580,6 +600,18 @@ mod tests {
                 "./login correct horse battery | cat",
                 "./login [redacted] [redacted] [redacted] | cat",
             ),
+            // What `env` starts is a program too.
+            ("env ./deploy.sh ./deploy.sh", "env ./deploy.sh [redacted]"),
+            (
+                "/usr/bin/env A=1 \"B=it's-a-pass-123\" ./deploy.sh",
+                "/usr/bin/env A=1 B=[redacted] ./deploy.sh",
+            ),
+            (
+                "env PASS=correct horse battery ./login",
+                "env [redacted] horse [redacted] ./login",
+            ),
+            ("env -i A=1 ./deploy.sh", "env -i A=1 ./deploy.sh"),
+            ("env A=./deploy.sh", "env A=[redacted]"),
             // The same letters, written by a bot, are no mark.
             ("echo '[redacted]'", "echo '[redacted]'"),
             ("echo 'a b' 2>&1", "echo 'a b' 2>&1"),

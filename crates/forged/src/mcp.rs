@@ -49,10 +49,22 @@ pub enum ServerError {
     Mcp(Slug, String),
 }
 
+/// The most characters of what a server says went wrong that are passed on.
+const MAX_SAID: usize = 4_000;
+
 /// What went wrong at a server, with no secret in it: a server may say back
 /// what it was sent, its token among it, and this is logged and shown.
 pub fn said(daemon: &Daemon, e: &McpError) -> String {
-    daemon.cfg.secrets.redacted(&e.to_string())
+    in_short(daemon.cfg.secrets.redacted(&e.to_string()))
+}
+
+/// `clear`, cut if a server made it long: only once it's without secrets,
+/// or half of one could be left.
+fn in_short(clear: String) -> String {
+    match clear.char_indices().nth(MAX_SAID) {
+        Some((end, _)) => format!("{}… (cut)", &clear[..end]),
+        None => clear,
+    }
 }
 
 /// The instance of `server` a run uses: its factory's shared one, or the

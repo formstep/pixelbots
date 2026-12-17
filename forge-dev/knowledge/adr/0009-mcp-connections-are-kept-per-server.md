@@ -55,6 +55,12 @@ would go wherever an edited entry points.
   refresh short, and you'd sign in again.
 - **A request is sent on only within the server's own address.** A redirect elsewhere would
   take what a bot wrote to an address you never connected; it fails, and says so.
+- **A server can't fill or hold up forged.** A connection lasts as long as forged, so what a
+  server may leave in it is bounded: 16 of its requests at once, 4 MB of tools on 100 pages, no
+  event stream but for an answer Forge waits for, and one asked for again at most once a
+  second. Forge speaks MCP up to 2025-11-25: at the next version the SDK keeps every tool a
+  server ever listed for as long as it's connected, and a server that answers with that one is
+  refused. A server that speaks nothing older needs a fix in the SDK first.
 
 ## Consequences
 

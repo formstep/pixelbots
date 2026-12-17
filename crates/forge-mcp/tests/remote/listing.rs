@@ -61,6 +61,39 @@ async fn tools_are_listed_again_however_long_the_server_says_they_last() {
     supervisor.stop_all().await;
 }
 
+/// At a protocol without `initialize` the SDK keeps every tool ever listed
+/// while it's connected: a server that answers with one is no server here,
+/// and it's asked for the newest there is with it.
+#[tokio::test]
+async fn a_server_that_answers_with_a_protocol_forge_doesnt_speak_is_refused() {
+    for (version, speaks) in [("2025-11-25", true), ("2026-07-28", false)] {
+        let server = Server::start(move |_, mut got| {
+            Box::pin(async move {
+                let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
+                if message["method"] == "initialize" {
+                    assert_eq!(message["params"]["protocolVersion"], "2025-11-25");
+                    message["params"]["protocolVersion"] = json!(version);
+                    got.body = message.to_string();
+                }
+                if message["method"] == "tools/list" {
+                    return page(&message["id"], "Pushes.", &json!({}));
+                }
+                works(&got)
+            })
+        })
+        .await;
+        let supervisor = supervisor(LIMIT);
+        let listed = list(&supervisor, &server.transport(RemoteAuth::None)).await;
+        assert_eq!(listed.is_ok(), speaks, "{version}: {listed:?}");
+        if let Err(e) = listed {
+            assert!(e.to_string().contains("no compatible protocol"), "{e}");
+            let got = server.got();
+            assert!(!got.iter().any(|got| got.body.contains("tools/list")));
+        }
+        supervisor.stop_all().await;
+    }
+}
+
 #[tokio::test]
 async fn a_listing_that_fails_isnt_the_one_before() {
     let server = lists(|n, id| match n {
@@ -104,7 +137,8 @@ async fn a_listing_the_server_refuses_ends_no_call() {
         let (supervisor, transport) = (Arc::clone(&supervisor), transport.clone());
         tokio::spawn(async move { call(&supervisor, &docs(None), &transport, LIMIT).await })
     };
-    called.notified().await;
+    let reached = tokio::time::timeout(LIMIT, called.notified()).await;
+    reached.expect("it's called");
     let listed = list(&supervisor, &transport).await;
     assert!(
         matches!(&listed, Err(McpError::NotListed(why)) if why == "try again"),
@@ -156,13 +190,17 @@ async fn a_listing_never_answered_holds_up_no_call() {
             supervisor.tools(&docs(None), &transport, fence).await
         })
     };
-    while !server
-        .got()
-        .iter()
-        .any(|got| got.body.contains("tools/list"))
-    {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let asked = async {
+        while !server
+            .got()
+            .iter()
+            .any(|got| got.body.contains("tools/list"))
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let asked = tokio::time::timeout(LIMIT, asked).await;
+    asked.expect("its tools are asked for");
     let shared = docs(None);
     let called = call(&supervisor, &shared, &transport, LIMIT);
     let called = tokio::time::timeout(LIMIT, called).await;

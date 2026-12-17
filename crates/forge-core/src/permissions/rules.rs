@@ -3,7 +3,7 @@
 
 use super::RuleSet;
 use crate::board::BoardAction;
-use crate::command::{ParseError, parse, quote};
+use crate::command::{ParseError, parse, program_name, quote};
 use crate::git::GitAction;
 use crate::run::FileOp;
 use serde::{Deserialize, Serialize};
@@ -73,7 +73,8 @@ pub enum RuleError {
     UnknownBot(String),
 }
 
-fn is_ellipsis(w: &str) -> bool {
+/// Whether a rule's word is the one for any words that remain.
+pub fn is_ellipsis(w: &str) -> bool {
     w == "…" || w == "..."
 }
 
@@ -154,11 +155,6 @@ impl CommandRule {
 /// as a Mac's disk compares ASCII names, in any case.
 pub fn same_program(a: &str, b: &str) -> bool {
     program_name(a).eq_ignore_ascii_case(program_name(b))
-}
-
-/// A program word's file name: `rm` for `/bin/rm`.
-pub fn program_name(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
 }
 
 /// The rule an `always` answer to an ask suggests (spec §8.4).

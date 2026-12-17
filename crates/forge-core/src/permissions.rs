@@ -18,7 +18,7 @@ pub use commands::{CommandDecision, RedirectDecision, SegmentDecision};
 
 pub use rules::{
     BoardRule, CommandRule, FileRule, GitRule, Grant, McpRule, Mode, RuleError, RuleSource,
-    program_name, same_program, suggest_rule,
+    is_ellipsis, same_program, suggest_rule,
 };
 
 str_enum!(

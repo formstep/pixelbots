@@ -14,7 +14,7 @@ use crate::platform::sandbox::Sandbox;
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::browser::BrowserCommand;
-use forge_core::command::{CommandLine, RedirectKind, parse};
+use forge_core::command::{CommandLine, RedirectKind, parse, sets_variable};
 use forge_core::permissions::{
     CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,
 };
@@ -46,6 +46,16 @@ pub fn prepare(
     ws: &Workspace,
 ) -> Result<(Prepared, Option<BrowserCommand>), String> {
     let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
+    // Run, the word would be a program's name: one in a folder `NAME=…`.
+    let mut programs = line.segments.iter().filter_map(|seg| seg.argv.first());
+    if programs.any(|word| sets_variable(word)) {
+        return Err(
+            "The command can't be run: no shell reads it, so nothing sets a variable before a \
+             command. Write `env NAME=value command`, or `./` before a program whose path has a \
+             `=`. Nothing was run."
+                .into(),
+        );
+    }
     let shown = line.to_string();
     let browser = browser::builtin(&mut line)?;
     let cwd = match args.cwd.as_deref() {

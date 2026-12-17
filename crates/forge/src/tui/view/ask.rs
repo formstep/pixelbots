@@ -492,12 +492,30 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     permission_answers(card, app, a, p);
 }
 
+/// The longest rules an answer says in its own line.
+const SHORT: usize = 40;
+
+/// The rules an answer would keep, in quotes they can't close. `None` if
+/// they're long: a rule may be a bot's whole command, and where that goes
+/// on in a line of Forge's it would read as Forge's.
+fn in_quotes(rules: &[String]) -> Option<String> {
+    let quoted: Vec<String> = rules.iter().map(|rule| format!("`{rule}`")).collect();
+    let said = quoted.join(", ");
+    let closed = rules.iter().any(|rule| rule.contains('`'));
+    (!closed && said.chars().count() <= SHORT).then_some(said)
+}
+
 /// The answers to a permission ask, each with what it keeps.
 fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
     let t = card.t;
     let bot = a.requested_by.as_str();
-    let keep = match &p.keep {
-        Keep::Rules(rules) => rules.join(", "),
+    let keeps = match &p.keep {
+        Keep::Rules(rules) => in_quotes(rules).unwrap_or_else(|| {
+            for rule in rules {
+                card.inset("rule: ", rule);
+            }
+            "the rule above".into()
+        }),
         Keep::OnlyOnce(_) => String::new(),
     };
     for answer in answers(&a.ask).into_iter().filter(Answer::offered) {
@@ -516,7 +534,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
                 t.muted,
                 &[
                     ("always allow ", t.text),
-                    (&keep, t.strong),
+                    (&keeps, t.strong),
                     (&format!(" for {bot}, on this Mac"), t.text),
                 ],
             ),

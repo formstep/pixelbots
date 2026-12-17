@@ -383,3 +383,20 @@ async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
     assert!(last.contains("Bearer [redacted]"), "{last}");
     assert!(!last.contains(token), "{last}");
 }
+
+/// A server may say as much as it likes of what went wrong, and end in half
+/// of what it was sent.
+#[tokio::test]
+async fn what_a_server_says_went_wrong_is_cut_once_its_without_secrets() {
+    let (_home, daemon, _host) = daemon().await;
+    let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    for before in MAX_SAID - 80..MAX_SAID {
+        let long = format!("{} {token} {}", "é".repeat(before), "x".repeat(MAX_SAID));
+        let said = said(&daemon, &McpError::NotListed(long));
+        assert!(!said.contains("ghp_"), "{before}");
+        assert!(said.ends_with("… (cut)"), "{before}");
+        assert_eq!(said.chars().count(), MAX_SAID + "… (cut)".chars().count());
+    }
+    let short = McpError::NotListed("try again".into());
+    assert!(said(&daemon, &short).ends_with("try again"));
+}
