@@ -12,7 +12,7 @@ use forge_core::diff::Change;
 use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
-use forge_core::text::from_bytes;
+use forge_core::text::before_and_after;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -416,10 +416,10 @@ pub fn asked_write(
         Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let was = from_bytes(old.as_deref().unwrap_or_default());
+    let (was, is) = before_and_after(old.as_deref().unwrap_or_default(), new.as_bytes());
     Some(AskedWrite {
         new: old.is_none(),
-        change: Change::between(&was, new, secrets),
+        change: Change::between(&was, &is, secrets),
         text: secrets.redact(new).into_owned(),
     })
 }

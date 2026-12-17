@@ -418,10 +418,20 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (server_id, tool_name)
     );
     ",
+    // 27: asks from before one named each command's own secrets and showed
+    // what a write changes. What they said of either doesn't read any more:
+    // without it, an answer gives no secret, and a write says it can't be
+    // shown.
+    r"
+    UPDATE approvals SET payload = json_remove(payload, '$.given')
+        WHERE kind = 'permission' AND json_type(payload, '$.given[0]') = 'text';
+    UPDATE approvals SET payload = json_remove(payload, '$.content')
+        WHERE kind = 'permission' AND json_type(payload, '$.content') IS NOT NULL;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 27;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -580,6 +590,50 @@ mod tests {
             .unwrap();
         assert_eq!(kinds, ["skill_change", "proposal"]);
         assert!(dir.path().join("backups/before-schema-24.db").exists());
+    }
+
+    /// One that doesn't read would keep every other from being listed.
+    #[test]
+    fn asks_from_before_a_secret_was_named_for_a_command_still_read() {
+        use forge_core::approval::{Ask, AskTarget};
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..26] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 26).unwrap();
+        for payload in [
+            r#"{"tool":"run_command","command":"env","asking":["env"],"cwd":"/p",
+                "given":["KEY"],"rules":["env"]}"#,
+            r#"{"tool":"write_file","file_op":"write","path":"a","content":"x",
+                "rules":["files.write"]}"#,
+            r#"{"tool":"run_command","command":"env","asking":["env"],"cwd":"/p",
+                "given":[["KEY"]],"rules":["env"]}"#,
+        ] {
+            conn.execute(
+                "INSERT INTO approvals (kind, status, requested_by, payload, created_at)
+                 VALUES ('permission', 'pending', 'qa', ?1, 1)",
+                [payload],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let asks = crate::approvals::recent(&conn, 10).expect("each reads");
+        let targets: Vec<_> = asks.iter().rev().map(|a| &a.ask).collect();
+        let [
+            Ask::Permission(flat),
+            Ask::Permission(write),
+            Ask::Permission(each),
+        ] = targets[..]
+        else {
+            panic!("{targets:?}");
+        };
+        let given = |target: &AskTarget| match target {
+            AskTarget::Command { given, .. } => given.len(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((given(&flat.target), given(&each.target)), (0, 1));
+        assert!(matches!(write.target, AskTarget::File { write: None, .. }));
     }
 
     #[test]

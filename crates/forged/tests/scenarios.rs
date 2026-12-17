@@ -86,6 +86,8 @@ mod secrets;
 mod sessions;
 #[path = "scenarios/shell.rs"]
 mod shell;
+#[path = "scenarios/shown.rs"]
+mod shown;
 #[path = "scenarios/skill_changes.rs"]
 mod skill_changes;
 #[path = "scenarios/skills.rs"]

@@ -184,14 +184,66 @@ impl Redactor {
                 out = Cow::Owned(out.replace(literal.as_str(), &marks(literal)));
             }
         }
-        if let Some(pem) = redact_pem(&out) {
-            out = Cow::Owned(pem);
-        }
-        if let Some(shaped) = redact_shapes(&out) {
-            out = Cow::Owned(shaped);
+        for spans in [pem_spans, shape_spans] {
+            if let Some(clear) = without(&out, &spans(&out)) {
+                out = Cow::Owned(clear);
+            }
         }
         out
     }
+
+    /// Each of `words` without secrets, so that what's hidden in one hides
+    /// nothing of the next; a word with none is borrowed. A secret that
+    /// runs on over several of them, like a passphrase nobody quoted, hides
+    /// each of those whole.
+    pub fn words<'w>(&self, words: &'w [String]) -> Vec<Cow<'w, str>> {
+        let mut clear: Vec<Cow<'w, str>> = words.iter().map(|w| self.redact(w)).collect();
+        let line = words.join(" ");
+        let mut spans = pem_spans(&line);
+        spans.extend(shape_spans(&line));
+        for literal in self.literals.iter().filter(|l| l.contains(' ')) {
+            let found = line.match_indices(literal.as_str());
+            spans.extend(found.map(|(at, _)| at..at + literal.len()));
+        }
+        if spans.is_empty() {
+            return clear;
+        }
+        // Where each word is in the line.
+        let mut at = 0;
+        let places: Vec<Range<usize>> = words
+            .iter()
+            .map(|w| {
+                let place = at..at + w.len();
+                at = place.end + 1;
+                place
+            })
+            .collect();
+        for span in spans {
+            let first = places.partition_point(|p| p.end <= span.start);
+            let end = places.partition_point(|p| p.start < span.end);
+            // In one word, it's hidden already if it's a secret by itself.
+            let hidden = end == first + 1 && matches!(clear[first], Cow::Owned(_));
+            if !hidden {
+                clear[first..end].fill(Cow::Owned(MARK.into()));
+            }
+        }
+        clear
+    }
+}
+
+/// `text` with [`MARK`] in place of each of `spans`, which are in order;
+/// `None` if there are none.
+fn without(text: &str, spans: &[Range<usize>]) -> Option<String> {
+    let last = spans.last()?;
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for span in spans {
+        out.push_str(&text[copied..span.start]);
+        out.push_str(MARK);
+        copied = span.end;
+    }
+    out.push_str(&text[last.end..]);
+    Some(out)
 }
 
 /// A mark for each line of `value`, with its line ends.
@@ -217,34 +269,28 @@ fn marks(value: &str) -> String {
 /// it: what you're asked to OK is shown through this. Of a block that ends
 /// so, short words stay: a key's are long but for its last, and these may
 /// be words to read.
-fn redact_pem(text: &str) -> Option<String> {
-    let mut out = String::new();
-    let (mut copied, mut at) = (0, 0);
+fn pem_spans(text: &str) -> Vec<Range<usize>> {
+    let mut spans = Vec::new();
+    let mut at = 0;
     while let Some(found) = text[at..].find(PEM_BEGIN) {
         let begin = at + found;
         let Some(len) = pem_line(&text[begin..], PEM_BEGIN) else {
             at = begin + PEM_BEGIN.len();
             continue;
         };
-        out.push_str(&text[copied..begin]);
-        out.push_str(MARK);
-        copied = begin + len;
+        spans.push(begin..begin + len);
+        at = begin + len;
         // What a diff or a search puts before each line of a file.
         let before = text[..begin].rsplit('\n').next().unwrap_or_default();
-        let (words, whole) = key_words(text, copied, before);
+        let (words, whole) = key_words(text, at, before);
         for word in words {
             if whole || word.len() >= LONG_WORD {
-                out.push_str(&text[copied..word.start]);
-                out.push_str(MARK);
-                copied = word.end;
+                at = word.end;
+                spans.push(word);
             }
         }
-        at = copied;
     }
-    (copied > 0).then(|| {
-        out.push_str(&text[copied..]);
-        out
-    })
+    spans
 }
 
 /// The words of a key in `text` from `at` on, the END line last, and
@@ -340,10 +386,8 @@ fn key_word(at: &str) -> Option<usize> {
 }
 
 /// Tokens in a known format. A token starts at a word boundary.
-fn redact_shapes(text: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut found = false;
-    let mut copied = 0;
+fn shape_spans(text: &str) -> Vec<Range<usize>> {
+    let mut spans = Vec::new();
     let mut i = 0;
     let bytes = text.as_bytes();
     while i < text.len() {
@@ -351,20 +395,14 @@ fn redact_shapes(text: &str) -> Option<String> {
         if boundary && text.is_char_boundary(i) {
             let at = &text[i..];
             if let Some(len) = SHAPES.iter().find_map(|s| shaped_len(s, at)) {
-                found = true;
-                out.push_str(&text[copied..i]);
-                out.push_str(MARK);
+                spans.push(i..i + len);
                 i += len;
-                copied = i;
                 continue;
             }
         }
         i += 1;
     }
-    found.then(|| {
-        out.push_str(&text[copied..]);
-        out
-    })
+    spans
 }
 
 /// The length of the token of shape `s` at the start of `at`, if one is there.
@@ -384,6 +422,48 @@ mod tests {
 
     fn none() -> Redactor {
         Redactor::default()
+    }
+
+    /// A value takes away no word beside it, and not the space between two.
+    #[test]
+    fn words_hide_only_their_own_secrets() {
+        let r = Redactor::new([
+            "; touch pwned".to_string(),
+            "touch pwned".to_string(),
+            "correct horse battery".to_string(),
+            "it's-a-pass-123".to_string(),
+        ]);
+        let words = |line: &str| {
+            let words: Vec<String> = line.split('|').map(String::from).collect();
+            r.words(&words).join("|")
+        };
+        for (line, clear) in [
+            ("echo|hi", "echo|hi"),
+            ("a; touch pwned|b", "a[redacted]|b"),
+            ("--pass=it's-a-pass-123|x", "--pass=[redacted]|x"),
+            // One that runs on over words hides each of them, whole.
+            (
+                "-p|correct|horse|battery|x",
+                "-p|[redacted]|[redacted]|[redacted]|x",
+            ),
+            ("-p|correct|horse battery|x", "-p|[redacted]|[redacted]|x"),
+            (
+                "-p=correct|horse|battery1|x",
+                "[redacted]|[redacted]|[redacted]|x",
+            ),
+            (
+                "Authorization:|Bearer|abcdefghijklmnop1234|x",
+                "Authorization:|[redacted]|[redacted]|x",
+            ),
+            (
+                "-----BEGIN|PRIVATE|KEY-----|MIIEvQIBADANBgkqhkiG|-----END|PRIVATE|KEY-----|x",
+                "[redacted]|[redacted]|[redacted]|[redacted]|[redacted]|[redacted]|[redacted]|x",
+            ),
+            ("|", "|"),
+        ] {
+            assert_eq!(words(line), clear, "{line}");
+        }
+        assert!(r.words(&[]).is_empty());
     }
 
     #[test]

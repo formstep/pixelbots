@@ -10,7 +10,7 @@ use forge_core::approval::{Notice, Resolution, TrustAsk, TrustChange, YesNo};
 use forge_core::config::{Found, read_guarded};
 use forge_core::diff::Change;
 use forge_core::redact::Redactor;
-use forge_core::text::from_bytes;
+use forge_core::text::before_and_after;
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::{ApprovalInfo, code};
 use forge_store::StoreError;
@@ -45,12 +45,13 @@ pub(super) async fn describe(
             return None;
         }
         let old = known.as_ref().and_then(|k| k.trusted.as_ref());
-        let old = from_bytes(old.map(Version::content).unwrap_or_default());
+        let old = old.map(Version::content).unwrap_or_default();
         let new = match &found {
-            Some(Found::Bytes(content)) => from_bytes(content),
+            Some(Found::Bytes(content)) => &**content,
             Some(Found::TooBig(_)) => return Some(Change::default()),
-            None => "".into(),
+            None => &[],
         };
+        let (old, new) = before_and_after(old, new);
         Some(Change::between(&old, &new, &secrets))
     })
     .await;

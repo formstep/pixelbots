@@ -14,7 +14,7 @@
 use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::workspace::{PathError, Workspace};
-use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
+use forge_core::command::{CommandLine, Op, RedirectKind, Segment, shown_words};
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
@@ -231,7 +231,7 @@ async fn ready(
         if command.only_reads && command.destructive.is_none() {
             continue;
         }
-        let shown = job.secrets.redact(&seg.argv.join(" ")).into_owned();
+        let shown = shown_words(&seg.argv, job.secrets);
         plan.add(shown, loses(job, command).await?);
     }
     if plan.is_empty() {

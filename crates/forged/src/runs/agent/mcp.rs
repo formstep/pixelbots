@@ -171,7 +171,7 @@ pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (Ask
         AskTarget::Tool {
             server: call.server.id.to_string(),
             tool: call.tool.clone(),
-            arguments: secrets.redact(&call.arguments_json()).into_owned(),
+            arguments: asks::shown::arguments(&call.arguments_json(), secrets),
         },
         asks::keepable(
             Asking::Tool {

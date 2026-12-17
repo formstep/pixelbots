@@ -96,6 +96,16 @@ pub(super) struct Decided {
     pub(super) ready: Ready,
 }
 
+impl Decided {
+    /// Its line or path without `secrets`.
+    fn target_shown(&self, secrets: &Redactor) -> String {
+        match self.capability {
+            Capability::Command => asks::shown::line(&self.target, secrets),
+            _ => secrets.redact(&self.target).into_owned(),
+        }
+    }
+}
+
 /// A call checked where it would act, as it runs if it may.
 #[derive(Debug, Clone)]
 pub(super) enum Ready {
@@ -163,12 +173,12 @@ impl Agent {
             Err(text) => return Ok(cant_run(text)),
         };
         // The decision is shown in the log: no secrets in its target.
-        let target = self.secrets().await.redact(&decided.target).into_owned();
+        let secrets = self.secrets().await;
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
             capability: decided.capability,
-            target,
+            target: decided.target_shown(&secrets),
             // The rules' verdict; your answer, if any, replaces it below.
             outcome: match decided.check {
                 Check::Allow => Verdict::Allow,
@@ -225,7 +235,9 @@ impl Agent {
             }
             (Check::Ask(_), Some((ApprovalStatus::Pending, _))) => Ok(Gate::Wait),
             (Check::Ask(_), Some((ApprovalStatus::Approved, ask))) => {
-                if let Some(text) = gives_unnamed(ask, &decided.ready, edited) {
+                let unnamed = gives_unnamed(ask, &decided.ready, edited, &secrets);
+                let elsewhere = self.acts_elsewhere(ask, &decided, &secrets).await;
+                if let Some(text) = unnamed.or(elsewhere) {
                     return Ok(Gate::now(Settle::Refuse {
                         text,
                         decision: None,
@@ -422,6 +434,51 @@ impl Agent {
             .flatten()
     }
 
+    /// Why a call you allowed doesn't go ahead, if it would act somewhere
+    /// else than its ask showed: a link leads to another file or folder
+    /// since, or a file is there that wasn't. The bot is told to make the
+    /// call again, which asks about what it would do now.
+    async fn acts_elsewhere(
+        &self,
+        ask: &Ask,
+        decided: &Decided,
+        secrets: &Redactor,
+    ) -> Option<String> {
+        let Ask::Permission(asked) = ask else {
+            return None;
+        };
+        let (shown, now) = match (&asked.target, &decided.ready) {
+            (AskTarget::File { path, .. }, Ready::File(_)) if *path != decided.target => {
+                (path.clone(), decided.target.clone())
+            }
+            (AskTarget::File { path, write, .. }, Ready::File(_)) => {
+                let new = write.as_ref().is_some_and(|w| w.new);
+                let now = if new {
+                    self.asked_write(decided, secrets).await
+                } else {
+                    None
+                };
+                return now.is_some_and(|now| !now.new).then(|| {
+                    format!(
+                        "Nothing was done: there's a file at `{path}` now, and the person was \
+                         shown a new one. Read it, then make the call again to ask them about it."
+                    )
+                });
+            }
+            (
+                AskTarget::Command { cwd, .. },
+                Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }),
+            ) => (cwd.clone(), p.cwd.display().to_string()),
+            _ => return None,
+        };
+        (shown != now).then(|| {
+            format!(
+                "Nothing was done: it would act in `{now}` now, and the person was shown \
+                 `{shown}`. Make the call again to ask them about it."
+            )
+        })
+    }
+
     /// What an ask is about, and what an `always` answer would keep.
     fn asked(
         &self,
@@ -472,14 +529,15 @@ impl Agent {
 
 /// Why a command you allowed doesn't run, if it would be given a secret its
 /// ask didn't name for it: one granted while the ask waited, or to the
-/// command as you `edited` it. The bot is told what to run so the next ask names it.
-fn gives_unnamed(ask: &Ask, ready: &Ready, edited: bool) -> Option<String> {
+/// command as you `edited` it. The bot is told what to run so the next ask
+/// names it, without `secrets` in it.
+fn gives_unnamed(ask: &Ask, ready: &Ready, edited: bool, secrets: &Redactor) -> Option<String> {
     let (Ask::Permission(asked), Ready::Command(prepared)) = (ask, ready) else {
         return None;
     };
     let secret = Told::by(&asked.target).leaves_out(&prepared.line, &prepared.given)?;
     Some(if edited {
-        let line = &prepared.shown;
+        let line = asks::shown::line(&prepared.shown, secrets);
         format!(
             "Nothing was run: the person changed the command to `{line}`, which would be given \
              the secret `{secret}`, and what they were shown didn't name it. Run `{line}` to ask \
@@ -598,11 +656,12 @@ fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &Rul
 /// The call's arguments with your edited command in place, as stored with
 /// its step.
 fn edited_args(original: &str, command: &str) -> String {
-    let mut args: serde_json::Value =
-        serde_json::from_str(original).unwrap_or_else(|_| serde_json::json!({}));
-    args["command"] = serde_json::Value::String(command.to_string());
-    args["edited_by_you"] = serde_json::Value::Bool(true);
-    args.to_string()
+    // A model may write them as a list, which has no place for an edit.
+    let mut args: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(original).unwrap_or_default();
+    args.insert("command".into(), command.into());
+    args.insert("edited_by_you".into(), true.into());
+    serde_json::Value::Object(args).to_string()
 }
 
 #[cfg(test)]
@@ -619,5 +678,10 @@ mod tests {
         assert_eq!(v["command"], "cargo test -p a");
         assert_eq!(v["reason"], "r");
         assert_eq!(v["edited_by_you"], true);
+        let list = edited_args(r#"["cargo test"]"#, "cargo test -p a");
+        assert_eq!(
+            list,
+            r#"{"command":"cargo test -p a","edited_by_you":true}"#
+        );
     }
 }

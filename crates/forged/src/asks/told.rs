@@ -35,9 +35,9 @@ impl Told {
     }
 
     /// The commands that are given a secret, each with its names.
-    pub fn given(&self) -> impl Iterator<Item = (String, &[SecretName])> {
+    pub fn given(&self) -> impl Iterator<Item = (&[String], &[SecretName])> {
         let given = self.0.iter().filter(|(_, names)| !names.is_empty());
-        given.map(|(argv, names)| (argv.join(" "), names.as_slice()))
+        given.map(|(argv, names)| (argv.as_slice(), names.as_slice()))
     }
 
     /// Whether the line is one command.
@@ -190,7 +190,7 @@ mod tests {
             given: vec![Vec::new(), vec![SecretName::new("KEY").unwrap()]],
         };
         let stored = Told::by(&target("ls ; env"));
-        let given: Vec<_> = stored.given().map(|(command, _)| command).collect();
+        let given: Vec<_> = stored.given().map(|(argv, _)| argv.join(" ")).collect();
         assert_eq!(given, ["env"]);
         assert!(!stored.is_one_command());
         assert_eq!(Told::by(&target("env 'unclosed")), Told::default());

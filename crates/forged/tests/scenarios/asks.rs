@@ -57,7 +57,10 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
         panic!("a command ask: {p:?}");
     };
     assert_eq!(line, shown);
-    assert_eq!(asking, &["echo ␛]0;", "touch ⟨U+202E⟩hidden", "echo ␇"]);
+    assert_eq!(
+        asking,
+        &["echo '␛]0;'", "touch '⟨U+202E⟩hidden'", "echo '␇'"]
+    );
     assert_eq!(p.reason.as_deref(), Some("a␛]0;look␇␊b"));
     assert_eq!(forge::text::clean(line), *line, "nothing left to drop");
     let notices = approval_notices(&client, "all").await;

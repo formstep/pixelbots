@@ -4,13 +4,14 @@
 //! goes on.
 
 mod notices;
+pub mod shown;
 mod told;
 
 pub use notices::{answered, asked, asking};
 pub use told::{Gives, Told};
 
 use forge_core::approval::Keep;
-use forge_core::command::CommandLine;
+use forge_core::command::{CommandLine, shown_words};
 use forge_core::permissions::{Action, RuleSet, Verdict, suggest_rule};
 use forge_core::redact::Redactor;
 
@@ -72,7 +73,7 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             continue;
         }
         // What is said is kept and shown: never with a secret in it.
-        let shown = secrets.redact(&words);
+        let shown = shown_words(&seg.argv, secrets);
         if rules.capped_command(&seg.argv) {
             return Keep::OnlyOnce(format!("a factory policy asks each time for `{shown}`"));
         }
@@ -83,7 +84,7 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             ));
         }
         match suggest_rule(&seg.argv) {
-            Some(rule) if secrets.holds_secret(&rule) => {
+            Some(rule) if shown::rule_holds_secret(&rule, secrets) => {
                 return Keep::OnlyOnce(format!(
                     "`{shown}` holds what looks like a secret; it can't be kept as a rule"
                 ));

@@ -131,20 +131,26 @@ pub fn marked(text: &str, lines: Lines) -> Cow<'_, str> {
     out.into()
 }
 
-/// What's in a file as text, each byte of it that isn't any marked as
-/// `⟨E9⟩`: a text without it isn't the same.
-pub fn from_bytes(bytes: &[u8]) -> Cow<'_, str> {
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        return text.into();
+/// What a file holds and what it would hold instead, each as text.
+///
+/// They read the same only if they are, byte for byte. If a byte of either isn't text, each such byte is marked as
+/// `⟨E9⟩`, and so is each `⟨` written in them, which could make a mark.
+pub fn before_and_after<'t>(before: &'t [u8], after: &'t [u8]) -> (Cow<'t, str>, Cow<'t, str>) {
+    match (std::str::from_utf8(before), std::str::from_utf8(after)) {
+        (Ok(before), Ok(after)) => (before.into(), after.into()),
+        _ => (bytes_marked(before).into(), bytes_marked(after).into()),
     }
+}
+
+fn bytes_marked(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() + 16);
     for chunk in bytes.utf8_chunks() {
-        out.push_str(chunk.valid());
+        out.push_str(&chunk.valid().replace('⟨', "⟨U+27E8⟩"));
         for byte in chunk.invalid() {
             let _ = write!(out, "⟨{byte:02X}⟩");
         }
     }
-    out.into()
+    out
 }
 
 /// `text` in a line of Forge's own: [`marked`], with one space for each run
@@ -324,7 +330,15 @@ mod tests {
 
     #[test]
     fn bytes_that_are_no_text_are_marked() {
-        assert_eq!(from_bytes("né\n".as_bytes()), "né\n");
-        assert_eq!(from_bytes(b"n\xE9\xFF\n"), "n⟨E9⟩⟨FF⟩\n");
+        let both = |a: &[u8], b: &str| {
+            let (a, b) = before_and_after(a, b.as_bytes());
+            (a.into_owned(), b.into_owned())
+        };
+        let same = ("né⟨\n".to_string(), "né⟨\n".to_string());
+        assert_eq!(both("né⟨\n".as_bytes(), "né⟨\n"), same);
+        // The marks themselves are text, which a bot can write.
+        let (was, is) = both(b"n\xE9\xFF\n", "n⟨E9⟩⟨FF⟩\n");
+        assert_eq!(was, "n⟨E9⟩⟨FF⟩\n");
+        assert_eq!(is, "n⟨U+27E8⟩E9⟩⟨U+27E8⟩FF⟩\n");
     }
 }

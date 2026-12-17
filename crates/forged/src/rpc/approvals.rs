@@ -20,12 +20,13 @@ pub(super) mod skill;
 mod trust;
 
 use super::{Failure, admitting, board, host};
-use crate::asks::Told;
+use crate::asks::{Told, shown};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
+use forge_core::command::shown_words;
 use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
@@ -257,7 +258,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::Proposal(p) => W::Proposal(forge_proto::ProposalAsk {
             bot: line(&p.bot),
             file: line(&p.file),
-            rules: lines(&p.rules),
+            rules: rules_shown(&p.rules, secrets),
             from_approval: wire(p.from_approval),
         }),
         // Its diff is [`skill::describe`]'s: it needs the file as it is.
@@ -311,24 +312,37 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     }
 }
 
-/// A permission ask, with every text in it [`as_shown`]. A command keeps
-/// its own line breaks and tabs, since your edit starts from it; clients
-/// mark them where they show it.
+/// Each of `rules` as an ask shows it.
+fn rules_shown(rules: &[String], secrets: &Redactor) -> Vec<String> {
+    let each = rules.iter().map(|rule| shown::line(rule, secrets));
+    each.map(|rule| marked(&rule, Lines::One).into_owned())
+        .collect()
+}
+
+/// A permission ask, with every text in it [`as_shown`], and a command, a
+/// rule and a call's arguments as [`shown`] has them. A command keeps its
+/// own line breaks and tabs, since your edit starts from it; clients mark
+/// them where they show it.
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
     let one = |text: &str| as_shown(text, Lines::One, secrets);
     let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
     let prose = |text: &str| as_shown(text, Lines::Many, secrets);
+    let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
+    let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
     let target = match &p.target {
         AskTarget::Command {
             line, asking, cwd, ..
         } => forge_proto::AskTarget::Command {
-            line: prose(line),
-            asking: many(asking),
+            line: in_many(&shown::line(line, secrets)),
+            asking: shown::asking(line, asking, secrets)
+                .iter()
+                .map(|part| in_one(part))
+                .collect(),
             cwd: one(cwd),
             given: Told::by(&p.target)
                 .given()
-                .map(|(command, names)| forge_proto::GivenTo {
-                    command: one(&command),
+                .map(|(argv, names)| forge_proto::GivenTo {
+                    command: in_many(&shown_words(argv, secrets)),
                     secrets: names.iter().map(ToString::to_string).collect(),
                 })
                 .collect(),
@@ -369,11 +383,11 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         } => forge_proto::AskTarget::Tool {
             server: one(server),
             tool: one(tool),
-            arguments: one(arguments),
+            arguments: in_one(&shown::arguments(arguments, secrets)),
         },
     };
     let keep = match &p.keep {
-        Keep::Rules(rules) => forge_proto::Keep::Rules(many(rules)),
+        Keep::Rules(rules) => forge_proto::Keep::Rules(rules_shown(rules, secrets)),
         Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(one(why)),
     };
     forge_proto::PermissionAsk {

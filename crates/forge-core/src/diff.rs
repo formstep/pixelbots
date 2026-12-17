@@ -1,9 +1,9 @@
 //! What changes from one text to another, as an ask shows it.
 
-use crate::redact::Redactor;
+use crate::redact::{MARK, Redactor};
 use crate::text::{Lines, marked};
 use serde::{Deserialize, Serialize};
-use similar::{ChangeTag, DiffableStr, TextDiff};
+use similar::{ChangeTag, TextDiff};
 use std::time::Duration;
 
 /// The most lines of a diff an ask shows; the rest are counted.
@@ -14,6 +14,9 @@ const SHOWN_BYTES: usize = 64 * 1024;
 const AROUND: usize = 3;
 /// The longest a diff looks for the shortest way from one text to another.
 const DIFF_TIME: Duration = Duration::from_millis(500);
+
+/// Stands after a last line without an end, where the other text's has one.
+const NO_LINE_END: &str = "⟨no line end⟩";
 
 /// What changes from one text to another.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,17 +53,23 @@ str_enum!(
 impl Change {
     /// What changes from `old` to `new`, without `secrets` and with a mark
     /// for what you wouldn't see in a line. A line whose secret alone
-    /// changes is still a changed line.
+    /// changes is still a changed line. Only `\n` ends one: to a shell and
+    /// most else, what follows another `\r` goes on with the line, so a
+    /// `\r` is marked.
     pub fn between(old: &str, new: &str, secrets: &Redactor) -> Self {
         // Past the time, the diff is a correct one but maybe not the
         // shortest.
+        let (old_lines, new_lines) = (lines(old), lines(new));
         let changes = TextDiff::configure()
             .timeout(DIFF_TIME)
-            .diff_lines(old, new);
+            .diff_slices(&old_lines, &new_lines);
         // Redacted whole, since a key has several lines, and no line end is
         // lost: each line has the same place in both.
         let (old_shown, new_shown) = (secrets.redact(old), secrets.redact(new));
-        let shown = [old_shown.tokenize_lines(), new_shown.tokenize_lines()];
+        let shown = [lines(&old_shown), lines(&new_shown)];
+        // Whether the last line ends is a change you'd not see else.
+        let end_changes =
+            !old.is_empty() && !new.is_empty() && old.ends_with('\n') != new.ends_with('\n');
         let mut change = Self::default();
         let (mut bytes, mut full, mut next_old) = (0, false, 0);
         for group in changes.grouped_ops(AROUND) {
@@ -77,17 +86,21 @@ impl Change {
                         ChangeTag::Delete => (DiffKind::Removed, 0, one.old_index()),
                     };
                     let at = at.unwrap_or_default();
-                    let text = shown[of].get(at).copied().unwrap_or_default();
+                    let text = shown[of].get(at).copied().unwrap_or(MARK);
                     bytes += text.len();
                     full |= change.lines.len() >= SHOWN_LINES || bytes > SHOWN_BYTES;
                     change.added += u32::from(kind == DiffKind::Added);
                     change.removed += u32::from(kind == DiffKind::Removed);
                     if !full {
-                        let text = text.trim_end_matches(['\n', '\r']);
+                        let (text, end) = match text.strip_suffix('\n') {
+                            Some(text) => (text, ""),
+                            None if end_changes => (text, NO_LINE_END),
+                            None => (text, ""),
+                        };
                         change.lines.push(DiffLine {
                             kind,
                             line: count(at + 1),
-                            text: marked(text, Lines::Many).into_owned(),
+                            text: format!("{}{end}", marked(text, Lines::Many)),
                         });
                     }
                 }
@@ -106,6 +119,11 @@ impl Change {
         let changed = |l: &&DiffLine| matches!(l.kind, DiffKind::Added | DiffKind::Removed);
         (self.added + self.removed).saturating_sub(count(self.lines.iter().filter(changed).count()))
     }
+}
+
+/// The lines of `text`, each with its end.
+fn lines(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
 }
 
 fn gap(lines: usize) -> DiffLine {
@@ -175,9 +193,37 @@ mod tests {
             kinds(&shown.lines),
             [
                 (DiffKind::Removed, 1, "a⟨U+202E⟩b"),
-                (DiffKind::Added, 1, "\tkept␛[8mhidden"),
+                (DiffKind::Added, 1, "\tkept␛[8mhidden␍"),
             ]
         );
+    }
+
+    /// A `\r` alone ends no line: what's after it would read as a line of
+    /// its own, when a shell takes it for more of a comment.
+    #[test]
+    fn a_diff_shows_each_line_end_that_changes() {
+        use DiffKind::{Added, Kept, Removed};
+        let shown = change("a\nb\nc\n", "# a\rb\nb\r\nc\n");
+        assert_eq!(
+            kinds(&shown.lines),
+            [
+                (Removed, 1, "a"),
+                (Removed, 2, "b"),
+                (Added, 1, "# a␍b"),
+                (Added, 2, "b␍"),
+                (Kept, 3, "c"),
+            ]
+        );
+        for (old, new, shown) in [
+            ("a", "a\n", ["a⟨no line end⟩", "a"]),
+            ("a\n", "a", ["a", "a⟨no line end⟩"]),
+            ("a", "b", ["a", "b"]),
+        ] {
+            let lines = change(old, new).lines;
+            let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+            assert_eq!(texts, shown, "{old:?} to {new:?}");
+        }
+        assert_eq!(kinds(&change("", "a").lines), [(Added, 1, "a")]);
     }
 
     #[test]

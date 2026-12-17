@@ -253,7 +253,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     };
     let mut text = format!(
         "$ {}\n{}",
-        prepared.line,
+        prepared.line.shown(&cx_secrets),
         super::files::shorten(&cx_secrets.redact(&finished.output))
     );
     if !text.ends_with('\n') {

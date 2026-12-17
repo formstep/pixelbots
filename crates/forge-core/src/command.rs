@@ -9,6 +9,8 @@
 //! silently: variables, command substitution, subshells, globs, `~`, brace
 //! expansion, background jobs, here-documents and comments.
 
+use crate::redact::{MARK, Redactor};
+use std::borrow::Cow;
 use std::fmt;
 
 /// A parsed command line: one or more commands joined by operators.
@@ -308,36 +310,90 @@ pub(crate) fn quote(word: &str) -> String {
     }
 }
 
+/// A word without its secrets, as [`quote`] writes it. The mark of a secret
+/// needs no quotes; the same letters written by a bot have them.
+fn quote_clear(clear: Cow<'_, str>) -> String {
+    match clear {
+        Cow::Borrowed(word) => quote(word),
+        Cow::Owned(word) => {
+            let around = word.replace(MARK, "");
+            if quote(&around) == around || around.is_empty() {
+                word
+            } else {
+                format!("'{}'", word.replace('\'', r"'\''"))
+            }
+        }
+    }
+}
+
+/// A command as it's shown: each word without `secrets`.
+///
+/// What hides one word hides nothing else of the line. What would run is
+/// never hidden: a value in a project's `.env` may be a program's name, or
+/// be made to be one.
+pub fn shown_words(argv: &[String], secrets: &Redactor) -> String {
+    let Some((program, arguments)) = argv.split_first() else {
+        return String::new();
+    };
+    // `KEY=value` in place of a program is no program's name.
+    let assigned = program.split_once('=');
+    let program = match assigned.filter(|(name, _)| !name.contains('/')) {
+        Some(_) => quote_clear(secrets.redact(program)),
+        None => quote(program),
+    };
+    let arguments = secrets.words(arguments);
+    let words = std::iter::once(program).chain(arguments.into_iter().map(quote_clear));
+    words.collect::<Vec<_>>().join(" ")
+}
+
+impl Segment {
+    /// The command as text, with its words written out as `words`, and each
+    /// file of a redirect by `file`.
+    fn text(&self, words: &str, file: impl Fn(&str) -> String) -> String {
+        let redirects = self.redirects.iter().map(|r| match r.kind {
+            RedirectKind::In => format!(" < {}", file(&r.target)),
+            RedirectKind::Out => format!(" > {}", file(&r.target)),
+            RedirectKind::Append => format!(" >> {}", file(&r.target)),
+            RedirectKind::Err => format!(" 2> {}", file(&r.target)),
+            RedirectKind::ErrAppend => format!(" 2>> {}", file(&r.target)),
+            RedirectKind::ErrToOut => " 2>&1".into(),
+        });
+        std::iter::once(words.to_string())
+            .chain(redirects)
+            .collect()
+    }
+}
+
+impl CommandLine {
+    /// The line as it's shown: every command and operator of it, each word
+    /// without `secrets` (see [`shown_words`]).
+    pub fn shown(&self, secrets: &Redactor) -> String {
+        self.text(|seg| {
+            let words = shown_words(&seg.argv, secrets);
+            seg.text(&words, |file| quote_clear(secrets.redact(file)))
+        })
+    }
+
+    /// The line as text, with each command of it by `command`.
+    fn text(&self, command: impl Fn(&Segment) -> String) -> String {
+        let commands = self.segments.iter().map(|seg| match seg.then {
+            Some(op) => format!("{} {op}", command(seg)),
+            None => command(seg),
+        });
+        commands.collect::<Vec<_>>().join(" ")
+    }
+}
+
 impl fmt::Display for Segment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let words: Vec<String> = self.argv.iter().map(|w| quote(w)).collect();
-        f.write_str(&words.join(" "))?;
-        for r in &self.redirects {
-            match r.kind {
-                RedirectKind::In => write!(f, " < {}", quote(&r.target))?,
-                RedirectKind::Out => write!(f, " > {}", quote(&r.target))?,
-                RedirectKind::Append => write!(f, " >> {}", quote(&r.target))?,
-                RedirectKind::Err => write!(f, " 2> {}", quote(&r.target))?,
-                RedirectKind::ErrAppend => write!(f, " 2>> {}", quote(&r.target))?,
-                RedirectKind::ErrToOut => f.write_str(" 2>&1")?,
-            }
-        }
-        Ok(())
+        f.write_str(&self.text(&words.join(" "), quote))
     }
 }
 
 impl fmt::Display for CommandLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (n, seg) in self.segments.iter().enumerate() {
-            if n > 0 {
-                f.write_str(" ")?;
-            }
-            write!(f, "{seg}")?;
-            if let Some(op) = seg.then {
-                write!(f, " {op}")?;
-            }
-        }
-        Ok(())
+        f.write_str(&self.text(ToString::to_string))
     }
 }
 
@@ -480,6 +536,46 @@ mod tests {
             parse("> out.txt"),
             Err(ParseError::MissingRedirectTarget { .. })
         ));
+    }
+
+    /// What's hidden of a line is a word of a command, never a command, an
+    /// operator or a program's name, and it's hidden however it's quoted.
+    #[test]
+    fn a_shown_line_hides_secrets_and_no_command() {
+        let secrets = Redactor::new(
+            [
+                "; touch pwned",
+                "touch pwned",
+                "touch built now",
+                "./deploy.sh",
+                "it's-a-pass-123",
+                "correct horse battery",
+            ]
+            .map(String::from),
+        );
+        for (line, shown) in [
+            ("echo hi ; touch pwned", "echo hi ; touch pwned"),
+            ("touch built now", "touch built now"),
+            ("./deploy.sh > ./deploy.sh", "./deploy.sh > [redacted]"),
+            ("sh ./deploy.sh && ls", "sh [redacted] && ls"),
+            ("./login \"it's-a-pass-123\"", "./login [redacted]"),
+            ("./login \"-p it's-a-pass-123\"", "./login '-p [redacted]'"),
+            ("./login -p=\"it's-a-pass-123\"", "./login -p=[redacted]"),
+            (
+                "PASS=\"it's-a-pass-123\" ./login",
+                "PASS=[redacted] ./login",
+            ),
+            ("./a=./deploy.sh x", "./a=./deploy.sh x"),
+            (
+                "./login correct horse battery | cat",
+                "./login [redacted] [redacted] [redacted] | cat",
+            ),
+            // The same letters, written by a bot, are no mark.
+            ("echo '[redacted]'", "echo '[redacted]'"),
+            ("echo 'a b' 2>&1", "echo 'a b' 2>&1"),
+        ] {
+            assert_eq!(parse(line).unwrap().shown(&secrets), shown, "{line}");
+        }
     }
 
     #[test]

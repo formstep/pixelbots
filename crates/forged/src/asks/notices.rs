@@ -2,9 +2,10 @@
 //! answered. They're sentences of Forge's with a bot's words in them: each
 //! of those is in quotes it can't close, and without secrets.
 
-use super::Told;
+use super::{Told, shown};
 use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
+use forge_core::command::shown_words;
 use forge_core::redact::Redactor;
 use forge_core::text::start;
 use std::fmt::Write as _;
@@ -12,16 +13,16 @@ use std::fmt::Write as _;
 /// The most of a bot's words of several lines a notice quotes.
 const MAX_QUOTED: usize = 120;
 
-/// A command, a rule or a path, as code; a backquote in it, which would
-/// end the code, is marked.
-fn code(text: &str, secrets: &Redactor) -> String {
-    format!("`{}`", secrets.redact(text).replace('`', "⟨U+0060⟩"))
+/// A command, a rule or a name without secrets, as code; a backquote in
+/// it, which would end the code, is marked.
+fn code(clear: &str) -> String {
+    format!("`{}`", clear.replace('`', "⟨U+0060⟩"))
 }
 
-/// Each of `texts` as [`code`].
-fn codes(texts: &[String], secrets: &Redactor) -> String {
-    let each: Vec<String> = texts.iter().map(|t| code(t, secrets)).collect();
-    each.join(", ")
+/// Each of `rules` as [`code`].
+fn rules(rules: &[String], secrets: &Redactor) -> String {
+    let each = rules.iter().map(|rule| code(&shown::line(rule, secrets)));
+    each.collect::<Vec<_>>().join(", ")
 }
 
 /// A bot's words, on one line.
@@ -42,15 +43,15 @@ fn quoted_start(text: &str, secrets: &Redactor) -> String {
 /// The secrets an OK would give: `` with the secret `KEY` ``, and to which
 /// command of the line, if it has several.
 fn giving(told: &Told, secrets: &Redactor) -> String {
-    let each = told.given().map(|(command, names)| {
-        let names: Vec<String> = names.iter().map(ToString::to_string).collect();
+    let each = told.given().map(|(argv, names)| {
+        let names: Vec<String> = names.iter().map(|name| code(name.as_str())).collect();
         let s = if names.len() == 1 { "" } else { "s" };
         let to = if told.is_one_command() {
             String::new()
         } else {
-            format!(" for {}", code(&command, secrets))
+            format!(" for {}", code(&shown_words(argv, secrets)))
         };
-        format!("the secret{s} {}{to}", codes(&names, secrets))
+        format!("the secret{s} {}{to}", names.join(", "))
     });
     let each: Vec<String> = each.collect();
     if each.is_empty() {
@@ -63,13 +64,16 @@ fn giving(told: &Told, secrets: &Redactor) -> String {
 /// What a run asks, in a line: ``developer asks to run `cargo test` ``,
 /// with each secret your OK would give it.
 pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
-    let code = |text: &str| code(text, secrets);
+    let name = |text: &str| code(&secrets.redact(text));
     match &ask.target {
         AskTarget::Command { line, .. } => {
             let gives = giving(&Told::by(&ask.target), secrets);
-            format!("{bot} asks to run {}{gives}", code(line))
+            format!(
+                "{bot} asks to run {}{gives}",
+                code(&shown::line(line, secrets))
+            )
         }
-        AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", code(path)),
+        AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", name(path)),
         AskTarget::Card { project, title, .. } => format!(
             "{bot} asks to create the card {} on {}",
             quoted(title, secrets),
@@ -81,9 +85,9 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
             arguments,
         } => format!(
             "{bot} asks to call {} of the MCP server {} with {}",
-            code(tool),
-            code(server),
-            code(&start(&secrets.redact(arguments), MAX_QUOTED))
+            name(tool),
+            name(server),
+            code(&start(&shown::arguments(arguments, secrets), MAX_QUOTED))
         ),
         AskTarget::Comment { card, text } => format!(
             "{bot} asks to comment on card #{card}: {}",
@@ -106,10 +110,10 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> St
         ". It waits for your answer: in the TUI, or `forge approval show {id}`, then "
     );
     let _ = match &ask.keep {
-        Keep::Rules(rules) => write!(
+        Keep::Rules(kept) => write!(
             text,
             "`forge approval resolve {id} once|run|mac|team|deny` (run, mac and team keep {}).",
-            codes(rules, secrets)
+            rules(kept, secrets)
         ),
         Keep::OnlyOnce(why) => {
             write!(
@@ -129,16 +133,17 @@ pub fn answered(
     resolution: &Resolution,
     secrets: &Redactor,
 ) -> String {
-    let code = |text: &str| code(text, secrets);
+    let name = |text: &str| code(&secrets.redact(text));
+    let command = |line: &str| code(&shown::line(line, secrets));
     let what = match (&resolution.command, &ask.target) {
-        (Some(edited), _) => format!("{} (as you edited it)", code(edited)),
-        (None, AskTarget::Command { line, .. }) => code(line),
-        (None, AskTarget::File { op, path, .. }) => format!("{op} {}", code(path)),
+        (Some(edited), _) => format!("{} (as you edited it)", command(edited)),
+        (None, AskTarget::Command { line, .. }) => command(line),
+        (None, AskTarget::File { op, path, .. }) => format!("{op} {}", name(path)),
         (None, AskTarget::Card { title, .. }) => format!("the card {}", quoted(title, secrets)),
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
-        (None, AskTarget::Tool { server, tool, .. }) => code(&format!("{server}.{tool}")),
+        (None, AskTarget::Tool { server, tool, .. }) => name(&format!("{server}.{tool}")),
     };
-    let rules = codes(&resolution.rules, secrets);
+    let rules = rules(&resolution.rules, secrets);
     match resolution.answer {
         GrantScope::Once => format!("You allowed {what} once."),
         GrantScope::Run => format!("You allowed {rules} for the rest of this run."),

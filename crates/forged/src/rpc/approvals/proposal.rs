@@ -12,7 +12,7 @@
 use super::super::factory_edit::{self, Answering};
 use super::super::{Failure, grant_scope};
 use super::{find, info, permission, redactor_for};
-use crate::asks::{Gives, Told};
+use crate::asks::{Gives, Told, shown};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::permits;
@@ -135,12 +135,16 @@ async fn proposed(
             format!("approval {} isn't a permission ask", ask.from_approval),
         ));
     };
-    if let Some(rule) = ask.rules.iter().find(|r| secrets.holds_secret(r)) {
+    if let Some(rule) = ask
+        .rules
+        .iter()
+        .find(|rule| shown::rule_holds_secret(rule, secrets))
+    {
         return Err(Failure::new(
             code::CONFLICT,
             format!(
                 "`{}` holds what looks like a secret; it can't be kept as a rule",
-                secrets.redact(rule)
+                shown::line(rule, secrets)
             ),
         ));
     }
