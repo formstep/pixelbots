@@ -16,6 +16,9 @@ use forge_core::redact::Redactor;
 use forge_store::StoreError;
 use std::time::Duration;
 
+/// What a call is answered with once its run is stopped.
+const STOPPED: &str = "The run was stopped; the call was dropped.";
+
 impl Agent {
     /// The tools of the factory's MCP servers the run may call by name:
     /// the versions you OK'd, of each server as its entry is now.
@@ -69,7 +72,7 @@ impl Agent {
                 decision.source.map_or("its rules", RuleSource::place)
             )),
             verdict => {
-                if let Err(why) = self.as_offered(call).await {
+                if let Err(why) = Box::pin(self.as_offered(call)).await {
                     return Ok(Err(why));
                 }
                 if verdict == Verdict::Allow && !self.tainted().await? {
@@ -91,25 +94,28 @@ impl Agent {
     }
 
     /// Whether the server lists the tool as it was offered. Listing it
-    /// asks you about a version you haven't OK'd.
+    /// asks you about a version you haven't OK'd; stopping the run drops it.
     async fn as_offered(&self, call: &McpCall) -> Result<(), String> {
-        let listed = crate::mcp::tools(&self.daemon, &self.host, &call.server, Some(&self.run.id))
-            .await
-            .map_err(|e| match e {
-                // What went wrong is the server's to say: not for the
-                // model of a run it hasn't tainted.
-                ServerError::Mcp(..) => {
-                    tracing::warn!(run = self.run.number, error = %e, "an MCP server wasn't listed");
-                    format!(
-                        "`{}` can't be called: the MCP server `{}` can't be reached now \
+        let listing = crate::mcp::tools(&self.daemon, &self.host, &call.server, Some(&self.run.id));
+        let listed = tokio::select! {
+            listed = listing => listed,
+            () = self.control.token.cancelled() => return Err(STOPPED.into()),
+        };
+        let listed = listed.map_err(|e| match e {
+            // What went wrong is the server's to say: not for the
+            // model of a run it hasn't tainted.
+            ServerError::Mcp(..) => {
+                tracing::warn!(run = self.run.number, error = %e, "an MCP server wasn't listed");
+                format!(
+                    "`{}` can't be called: the MCP server `{}` can't be reached now \
                          (`forge mcp test {}` says why).",
-                        call.target(),
-                        call.server.id,
-                        call.server.id
-                    )
-                }
-                e => format!("`{}` can't be called: {e}.", call.target()),
-            })?;
+                    call.target(),
+                    call.server.id,
+                    call.server.id
+                )
+            }
+            e => format!("`{}` can't be called: {e}.", call.target()),
+        })?;
         match listed.iter().find(|t| t.name == call.tool) {
             Some(tool) if tool.hash == call.hash => Ok(()),
             Some(_) => Err(format!(
@@ -148,7 +154,7 @@ impl Agent {
         let called = tokio::select! {
             called = called => called,
             () = self.control.token.cancelled() => {
-                return Outcome::refused("The run was stopped; the call was dropped.");
+                return Outcome::refused(STOPPED);
             }
         };
         match called {

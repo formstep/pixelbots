@@ -154,18 +154,28 @@ const PEM_HEADERS: [&str; 2] = ["Proc-Type: ", "DEK-Info: "];
 pub struct Redactor {
     /// Longest first, so a value containing another is removed whole.
     literals: Vec<String>,
+    /// Those of them Forge keeps itself, which no bot can choose.
+    kept: Vec<String>,
 }
 
 impl Redactor {
-    pub fn new(literals: impl IntoIterator<Item = String>) -> Self {
-        let mut literals: Vec<String> = literals
-            .into_iter()
-            .map(|l| l.trim().to_string())
-            .filter(|l| l.chars().count() >= MIN_LITERAL)
-            .collect();
-        literals.sort_by_key(|l| std::cmp::Reverse(l.len()));
-        literals.dedup();
-        Self { literals }
+    /// Removes `kept`, the values Forge keeps or was started with, and
+    /// key-shaped tokens.
+    pub fn new(kept: impl IntoIterator<Item = String>) -> Self {
+        let kept = longest_first(kept.into_iter().collect());
+        Self {
+            literals: kept.clone(),
+            kept,
+        }
+    }
+
+    /// Removes `found` too: values from a project's files, which a bot may
+    /// write. They hide no [`Self::name`].
+    #[must_use]
+    pub fn and_found(mut self, found: impl IntoIterator<Item = String>) -> Self {
+        self.literals.extend(found);
+        self.literals = longest_first(self.literals);
+        self
     }
 
     /// Whether `text` holds a known value or a key-shaped token: what
@@ -178,18 +188,23 @@ impl Redactor {
     /// [`MARK`]. Borrows when nothing was found. No line end is lost, so a
     /// line keeps its number.
     pub fn redact<'t>(&self, text: &'t str) -> Cow<'t, str> {
-        let mut out = Cow::Borrowed(text);
-        for literal in &self.literals {
-            if out.contains(literal.as_str()) {
-                out = Cow::Owned(out.replace(literal.as_str(), &marks(literal)));
-            }
+        match replaced(text, &self.literals) {
+            Cow::Borrowed(text) => shapeless(text),
+            Cow::Owned(clear) => Cow::Owned(shapeless(&clear).into_owned()),
         }
-        for spans in [pem_spans, shape_spans] {
-            if let Some(clear) = without(&out, &spans(&out)) {
-                out = Cow::Owned(clear);
-            }
+    }
+
+    /// The name of what a call acts on, such as a file or a tool, without
+    /// the secrets Forge keeps and without key-shaped tokens. What a project's
+    /// files hold hides nothing here: a bot may write them, and would choose
+    /// what you don't see. A token hides no more than its part of a path.
+    pub fn name<'t>(&self, name: &'t str) -> Cow<'t, str> {
+        let kept = replaced(name, &self.kept);
+        let parts: Vec<Cow<'_, str>> = kept.split('/').map(shapeless).collect();
+        if parts.iter().all(|part| matches!(part, Cow::Borrowed(_))) {
+            return kept;
         }
-        out
+        Cow::Owned(parts.join("/"))
     }
 
     /// Each of `words` without secrets, so that what's hidden in one hides
@@ -201,9 +216,16 @@ impl Redactor {
         let line = words.join(" ");
         let mut spans = pem_spans(&line);
         spans.extend(shape_spans(&line));
-        for literal in self.literals.iter().filter(|l| l.contains(' ')) {
-            let found = line.match_indices(literal.as_str());
-            spans.extend(found.map(|(at, _)| at..at + literal.len()));
+        for literal in &self.literals {
+            // Unquoted, its words are apart whatever was between them.
+            let apart: Vec<&str> = literal.split_whitespace().collect();
+            if apart.len() < 2 {
+                continue;
+            }
+            for spelled in [literal.clone(), apart.join(" ")] {
+                let found = line.match_indices(spelled.as_str());
+                spans.extend(found.map(|(at, _)| at..at + spelled.len()));
+            }
         }
         if spans.is_empty() {
             return clear;
@@ -229,6 +251,40 @@ impl Redactor {
         }
         clear
     }
+}
+
+/// The values long enough to look for, each once, the longest first.
+fn longest_first(values: Vec<String>) -> Vec<String> {
+    let mut values: Vec<String> = values
+        .into_iter()
+        .map(|v| v.trim().to_string())
+        .filter(|v| v.chars().count() >= MIN_LITERAL)
+        .collect();
+    values.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    values.dedup();
+    values
+}
+
+/// `text` with each of `literals` replaced by [`MARK`].
+fn replaced<'t>(text: &'t str, literals: &[String]) -> Cow<'t, str> {
+    let mut out = Cow::Borrowed(text);
+    for literal in literals {
+        if out.contains(literal.as_str()) {
+            out = Cow::Owned(out.replace(literal.as_str(), &marks(literal)));
+        }
+    }
+    out
+}
+
+/// `text` with each key-shaped token replaced by [`MARK`].
+fn shapeless(text: &str) -> Cow<'_, str> {
+    let mut out = Cow::Borrowed(text);
+    for spans in [pem_spans, shape_spans] {
+        if let Some(clear) = without(&out, &spans(&out)) {
+            out = Cow::Owned(clear);
+        }
+    }
+    out
 }
 
 /// `text` with [`MARK`] in place of each of `spans`, which are in order;
@@ -464,6 +520,39 @@ mod tests {
             assert_eq!(words(line), clear, "{line}");
         }
         assert!(r.words(&[]).is_empty());
+    }
+
+    /// A bot that writes a project's files chooses no name you don't see.
+    #[test]
+    fn a_name_is_cleared_only_of_what_forge_keeps_and_of_keys() {
+        let r = Redactor::new(["kept-value".to_string()])
+            .and_found(["delete_repo", "deploy/production"].map(String::from));
+        let key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+        for (name, clear) in [
+            ("delete_repo", "delete_repo"),
+            ("deploy/production/a", "deploy/production/a"),
+            ("a/kept-value/b", "a/[redacted]/b"),
+            (&format!("a/{key}/b"), "a/[redacted]/b"),
+            // Nothing after the slash is a part of the token.
+            (
+                "Bearer abcdefghijklmnop1234/.git/hooks/pre-commit",
+                "[redacted]/.git/hooks/pre-commit",
+            ),
+        ] {
+            assert_eq!(r.name(name), clear);
+        }
+        assert_eq!(r.redact("delete_repo kept-value"), "[redacted] [redacted]");
+    }
+
+    /// The shell takes blanks between words as one.
+    #[test]
+    fn a_value_with_several_blanks_is_found_in_a_commands_words() {
+        let r = Redactor::new(["correct  horse\tbattery".to_string()]);
+        let words = ["-p", "correct", "horse", "battery"].map(String::from);
+        assert_eq!(
+            r.words(&words),
+            ["-p", "[redacted]", "[redacted]", "[redacted]"]
+        );
     }
 
     #[test]

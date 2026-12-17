@@ -126,7 +126,7 @@ impl Agent {
             if let Some(end) = self.check_budget(Next::ModelTurn).await? {
                 return Ok(end);
             }
-            match self.session().await? {
+            match Box::pin(self.session()).await? {
                 Ended::Run(end) => return Ok(end),
                 Ended::Again => {}
             }

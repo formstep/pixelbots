@@ -302,6 +302,36 @@ async fn a_sign_in_that_cant_start_says_why() {
     assert!(waited.expect_err("it failed").contains("signing in failed"));
 }
 
+#[test]
+fn what_a_server_lists_holds_no_secret_wherever_it_put_it() {
+    let secrets = Redactor::new(["s3cr3t-value-123".to_string()]);
+    let tool = |name: &str, schema: Value, annotations: Value| Tool {
+        name: name.into(),
+        description: "Says s3cr3t-value-123.".into(),
+        input_schema: schema,
+        annotations,
+        hash: "h1".into(),
+    };
+    let said = || serde_json::json!({ "title": ["s3cr3t-value-123", 1] });
+    let clear = serde_json::json!({ "title": ["[redacted]", 1] });
+    let shown = without_secrets(tool("echo", said(), said()), &secrets).expect("shown");
+    assert_eq!(shown.description, "Says [redacted].");
+    assert_eq!(
+        (shown.input_schema, shown.annotations),
+        (clear.clone(), clear)
+    );
+    assert_eq!(shown.hash, "h1", "still what the server said");
+
+    let named = || serde_json::json!({ "properties": [{ "s3cr3t-value-123": {} }] });
+    for left_out in [
+        tool("s3cr3t-value-123", Value::Null, Value::Null),
+        tool("echo", named(), Value::Null),
+        tool("echo", Value::Null, named()),
+    ] {
+        assert!(without_secrets(left_out, &secrets).is_none());
+    }
+}
+
 /// A server that says back what it was sent, your token among it: it's in
 /// nothing you're told of it, and not in the log, where the SDK writes what
 /// went wrong before forged sees it.

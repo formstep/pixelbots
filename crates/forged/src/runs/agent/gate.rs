@@ -97,11 +97,12 @@ pub(super) struct Decided {
 }
 
 impl Decided {
-    /// Its line or path without `secrets`.
+    /// Its line, or what it acts on, without `secrets`.
     fn target_shown(&self, secrets: &Redactor) -> String {
         match self.capability {
             Capability::Command => asks::shown::line(&self.target, secrets),
-            _ => secrets.redact(&self.target).into_owned(),
+            Capability::Files(_) | Capability::Mcp => secrets.name(&self.target).into_owned(),
+            Capability::Board(_) => secrets.redact(&self.target).into_owned(),
         }
     }
 }

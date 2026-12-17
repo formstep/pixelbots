@@ -326,23 +326,28 @@ fn quote_clear(clear: Cow<'_, str>) -> String {
     }
 }
 
-/// A command as it's shown: each word without `secrets`.
+/// The words of a command, each without `secrets`; one with none is
+/// borrowed.
 ///
 /// What hides one word hides nothing else of the line. What would run is
-/// never hidden: a value in a project's `.env` may be a program's name, or
-/// be made to be one.
-pub fn shown_words(argv: &[String], secrets: &Redactor) -> String {
+/// never hidden, nor a part of what hides a word after it: a value in a
+/// project's `.env` may be a program's name, or be made to be one.
+pub fn clear_words<'w>(argv: &'w [String], secrets: &Redactor) -> Vec<Cow<'w, str>> {
     let Some((program, arguments)) = argv.split_first() else {
-        return String::new();
+        return Vec::new();
     };
-    // `KEY=value` in place of a program is no program's name.
-    let assigned = program.split_once('=');
-    let program = match assigned.filter(|(name, _)| !name.contains('/')) {
-        Some(_) => quote_clear(secrets.redact(program)),
-        None => quote(program),
-    };
-    let arguments = secrets.words(arguments);
-    let words = std::iter::once(program).chain(arguments.into_iter().map(quote_clear));
+    let name = program.split_once('=').map(|(name, _)| name);
+    if name.is_some_and(|name| !name.contains('/')) {
+        // `KEY=value` in place of a program is no program's name.
+        return secrets.words(argv);
+    }
+    let program = std::iter::once(Cow::Borrowed(program.as_str()));
+    program.chain(secrets.words(arguments)).collect()
+}
+
+/// A command as it's shown: each word of it as [`clear_words`] has it.
+pub fn shown_words(argv: &[String], secrets: &Redactor) -> String {
+    let words = clear_words(argv, secrets).into_iter().map(quote_clear);
     words.collect::<Vec<_>>().join(" ")
 }
 
@@ -366,11 +371,12 @@ impl Segment {
 
 impl CommandLine {
     /// The line as it's shown: every command and operator of it, each word
-    /// without `secrets` (see [`shown_words`]).
+    /// without `secrets` (see [`shown_words`]), and the name of each file it
+    /// reads or writes by a redirect (see [`Redactor::name`]).
     pub fn shown(&self, secrets: &Redactor) -> String {
         self.text(|seg| {
             let words = shown_words(&seg.argv, secrets);
-            seg.text(&words, |file| quote_clear(secrets.redact(file)))
+            seg.text(&words, |file| quote_clear(secrets.name(file)))
         })
     }
 
@@ -566,6 +572,10 @@ mod tests {
                 "PASS=[redacted] ./login",
             ),
             ("./a=./deploy.sh x", "./a=./deploy.sh x"),
+            (
+                "PASS=correct horse battery ./login",
+                "[redacted] [redacted] [redacted] ./login",
+            ),
             (
                 "./login correct horse battery | cat",
                 "./login [redacted] [redacted] [redacted] | cat",

@@ -320,14 +320,16 @@ fn rules_shown(rules: &[String], secrets: &Redactor) -> Vec<String> {
 }
 
 /// A permission ask, with every text in it [`as_shown`], and a command, a
-/// rule and a call's arguments as [`shown`] has them. A command keeps its
-/// own line breaks and tabs, since your edit starts from it; clients mark
-/// them where they show it.
+/// rule, a call's arguments and what it acts on as [`shown`] has them.
+/// Forge's reason there's no rule to keep is only marked. A command keeps
+/// its own line breaks and tabs, since your edit starts from it; clients
+/// mark them where they show it.
 fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
     let one = |text: &str| as_shown(text, Lines::One, secrets);
     let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
     let prose = |text: &str| as_shown(text, Lines::Many, secrets);
     let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
+    let named = |name: &str| in_one(&secrets.name(name));
     let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
     let target = match &p.target {
         AskTarget::Command {
@@ -338,7 +340,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
                 .iter()
                 .map(|part| in_one(part))
                 .collect(),
-            cwd: one(cwd),
+            cwd: named(cwd),
             given: Told::by(&p.target)
                 .given()
                 .map(|(argv, names)| forge_proto::GivenTo {
@@ -349,7 +351,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         },
         AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
-            path: one(path),
+            path: named(path),
             write: write.as_ref().map(|w| forge_proto::AskedWrite {
                 new: w.new,
                 empty: w.text.is_empty(),
@@ -381,14 +383,14 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             tool,
             arguments,
         } => forge_proto::AskTarget::Tool {
-            server: one(server),
-            tool: one(tool),
+            server: named(server),
+            tool: named(tool),
             arguments: in_one(&shown::arguments(arguments, secrets)),
         },
     };
     let keep = match &p.keep {
         Keep::Rules(rules) => forge_proto::Keep::Rules(rules_shown(rules, secrets)),
-        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(one(why)),
+        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(in_one(why)),
     };
     forge_proto::PermissionAsk {
         tool: one(&p.tool),

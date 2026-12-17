@@ -87,7 +87,7 @@ impl Gives<'_> {
     }
 
     /// Why `rules` can't be kept for `line`, if they would give a secret
-    /// the ask didn't name.
+    /// the ask didn't name: in Forge's words, with the factory's name of it.
     pub(super) fn refuses(&self, line: &CommandLine, rules: &[String]) -> Option<String> {
         let given = Given::new(self.grants, line);
         if let Some(name) = self.told.leaves_out(line, &given) {
@@ -100,10 +100,10 @@ impl Gives<'_> {
             .find_map(|rule| match self.unnamed_under(rule) {
                 Ok(None) => None,
                 Ok(Some(name)) => Some(format!(
-                    "`{rule}` would also let commands run with the secret `{name}`, which this one \
-                 isn't given"
+                    "a rule for it would also let commands run with the secret `{name}`, which \
+                     this one isn't given"
                 )),
-                Err(e) => Some(e.to_string()),
+                Err(_unreadable) => Some("no rule can say it".into()),
             })
     }
 }

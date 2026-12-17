@@ -5,6 +5,7 @@
 
 use super::Outcome;
 use super::files::{MAX_IMAGE, image_kind};
+use crate::redaction;
 use forge_core::config::McpServer;
 use forge_core::ids::Slug;
 use forge_core::redact::Redactor;
@@ -12,7 +13,6 @@ use forge_llm::ToolSpec;
 use forge_mcp::{Called, Content};
 use forge_proto::ToolImage;
 use serde_json::{Map, Value};
-use std::borrow::Cow;
 
 /// The longest name a tool can be offered under: Claude Code calls it
 /// `mcp__forge__<name>`, and a tool's name is at most 64 characters.
@@ -66,13 +66,6 @@ impl Offered {
     /// server's own words, without `secrets`, as you were shown them when
     /// you OK'd it.
     pub fn spec(&self, secrets: &Redactor) -> ToolSpec {
-        let schema = self.schema.to_string();
-        let parameters = match secrets.redact(&schema) {
-            Cow::Borrowed(_) => self.schema.clone(),
-            // A mark in place of more than a string's text leaves no JSON.
-            Cow::Owned(shown) => serde_json::from_str(&shown)
-                .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
-        };
         ToolSpec {
             name: self.name.clone(),
             description: format!(
@@ -81,7 +74,7 @@ impl Offered {
                 self.server.id,
                 secrets.redact(&self.description)
             ),
-            parameters,
+            parameters: redaction::json(self.schema.clone(), secrets),
         }
     }
 

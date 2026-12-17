@@ -12,6 +12,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::secrets::StoreError;
+use crate::redaction;
 use forge_core::config::{Auth, Instances, McpServer, Reach};
 use forge_core::ids::Slug;
 use forge_core::redact::Redactor;
@@ -19,8 +20,7 @@ use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Status, 
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept, Read};
-use serde_json::{Map, Value};
-use std::borrow::Cow;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::oneshot;
@@ -151,39 +151,26 @@ fn without_secrets(tool: Tool, secrets: &Redactor) -> Option<Tool> {
     if secrets.holds_secret(&tool.name) {
         return None;
     }
+    let names_one = |value: &Value| named_in(value, &|name| secrets.holds_secret(name));
+    if names_one(&tool.input_schema) || names_one(&tool.annotations) {
+        return None;
+    }
     Some(Tool {
         name: tool.name,
         description: secrets.redact(&tool.description).into_owned(),
-        input_schema: clear(tool.input_schema, secrets)?,
-        annotations: clear(tool.annotations, secrets)?,
+        input_schema: redaction::json(tool.input_schema, secrets),
+        annotations: redaction::json(tool.annotations, secrets),
         hash: tool.hash,
     })
 }
 
-/// Each value in `value` without `secrets`; `None` if a name holds one.
-fn clear(value: Value, secrets: &Redactor) -> Option<Value> {
-    Some(match value {
-        Value::String(text) => secrets.redact(&text).into_owned().into(),
-        Value::Array(each) => {
-            let each: Option<Vec<Value>> = each.into_iter().map(|v| clear(v, secrets)).collect();
-            each?.into()
-        }
-        Value::Object(fields) => {
-            let field = |(name, value): (String, Value)| {
-                (!secrets.holds_secret(&name))
-                    .then(|| clear(value, secrets))
-                    .flatten()
-                    .map(|value| (name, value))
-            };
-            let fields: Option<Map<String, Value>> = fields.into_iter().map(field).collect();
-            fields?.into()
-        }
-        Value::Number(n) => match secrets.redact(&n.to_string()) {
-            Cow::Borrowed(_) => n.into(),
-            Cow::Owned(hidden) => hidden.into(),
-        },
-        plain @ (Value::Null | Value::Bool(_)) => plain,
-    })
+/// Whether a name in `value`, however deep, is one that `is`.
+fn named_in(value: &Value, is: &impl Fn(&str) -> bool) -> bool {
+    match value {
+        Value::Object(fields) => fields.iter().any(|(name, v)| is(name) || named_in(v, is)),
+        Value::Array(each) => each.iter().any(|v| named_in(v, is)),
+        _ => false,
+    }
 }
 
 /// The server's tools, as it lists them now, kept with their hashes so a

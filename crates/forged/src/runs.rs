@@ -474,7 +474,7 @@ async fn drive(
         Err(why) => return fail(&daemon, &host, &run, None, &why).await,
     };
     tracing::info!(run = run.number, bot = %run.bot, "run started");
-    match agent.run().await? {
+    match Box::pin(agent.run()).await? {
         End::Completed => {
             tracing::info!(run = run.number, "run completed");
             Ok(())

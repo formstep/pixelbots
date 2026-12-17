@@ -286,7 +286,8 @@ async fn a_redirect_the_file_rules_ask_about_is_allowed_once() {
     assert_eq!(
         crate::harness::permission(&shown).keep,
         Keep::OnlyOnce(
-            "`> notes.txt` writes a file, which this bot's file rules ask about each time".into()
+            "a redirect in it writes a file, which this bot's file rules ask about each time"
+                .into()
         )
     );
     crate::harness::resolve(&client, shown.id, GrantScope::Once, None)

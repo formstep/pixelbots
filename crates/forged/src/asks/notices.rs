@@ -2,7 +2,8 @@
 //! answered. They're sentences of Forge's with a bot's words in them: each
 //! of those is in quotes it can't close, and without secrets.
 
-use super::{Told, shown};
+use super::Told;
+use super::shown::{self, code};
 use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::command::shown_words;
@@ -12,12 +13,6 @@ use std::fmt::Write as _;
 
 /// The most of a bot's words of several lines a notice quotes.
 const MAX_QUOTED: usize = 120;
-
-/// A command, a rule or a name without secrets, as code; a backquote in
-/// it, which would end the code, is marked.
-fn code(clear: &str) -> String {
-    format!("`{}`", clear.replace('`', "⟨U+0060⟩"))
-}
 
 /// Each of `rules` as [`code`].
 fn rules(rules: &[String], secrets: &Redactor) -> String {
@@ -64,7 +59,7 @@ fn giving(told: &Told, secrets: &Redactor) -> String {
 /// What a run asks, in a line: ``developer asks to run `cargo test` ``,
 /// with each secret your OK would give it.
 pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
-    let name = |text: &str| code(&secrets.redact(text));
+    let name = |text: &str| code(&secrets.name(text));
     match &ask.target {
         AskTarget::Command { line, .. } => {
             let gives = giving(&Told::by(&ask.target), secrets);
@@ -118,8 +113,7 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> St
         Keep::OnlyOnce(why) => {
             write!(
                 text,
-                "`forge approval resolve {id} once|deny` (only once: {}).",
-                secrets.redact(why)
+                "`forge approval resolve {id} once|deny` (only once: {why})."
             )
         }
     };
@@ -133,7 +127,7 @@ pub fn answered(
     resolution: &Resolution,
     secrets: &Redactor,
 ) -> String {
-    let name = |text: &str| code(&secrets.redact(text));
+    let name = |text: &str| code(&secrets.name(text));
     let command = |line: &str| code(&shown::line(line, secrets));
     let what = match (&resolution.command, &ask.target) {
         (Some(edited), _) => format!("{} (as you edited it)", command(edited)),

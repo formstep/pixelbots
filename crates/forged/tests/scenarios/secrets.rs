@@ -395,7 +395,7 @@ async fn a_rule_that_would_give_a_secret_its_ask_didnt_name_isnt_kept() {
     crate::harness::post(&client, "all", "@developer check").await;
     let wide = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
     assert_eq!(given(&wide), Vec::<String>::new());
-    let why = "`printenv STRIPE_TEST_KEY …` would also let commands run with the secret \
+    let why = "a rule for it would also let commands run with the secret \
                `STRIPE_TEST_KEY`, which this one isn't given";
     assert_eq!(permission(&wide).keep, Keep::OnlyOnce(why.into()));
     for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {

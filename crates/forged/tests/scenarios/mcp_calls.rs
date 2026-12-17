@@ -13,9 +13,10 @@ use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalKind, Ask, AskTarget, ChannelCreateParams, ChannelInfo, FactoryParams, GrantScope,
     Keep, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, Notification,
-    PermissionAsk, code, method,
+    PermissionAsk, RunParams, code, method,
 };
 use serde_json::json;
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const SECRET: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -344,7 +345,7 @@ async fn a_policy_cap_or_a_new_never_on_a_tool_leaves_less_to_answer() {
     let (id, p) = next_permission(&client, &mut notes).await;
     assert_eq!(
         p.keep,
-        Keep::OnlyOnce("a factory policy asks each time for github.echo".into())
+        Keep::OnlyOnce("a factory policy asks each time for this tool".into())
     );
     let refused = resolve(&client, id, GrantScope::Run, None)
         .await
@@ -369,7 +370,7 @@ async fn a_policy_cap_or_a_new_never_on_a_tool_leaves_less_to_answer() {
         (refused.code, refused.message.as_str()),
         (
             code::CONFLICT,
-            "a rule now says never for github.echo; it can't be allowed"
+            "a rule now says never for `github.echo`; it can't be allowed"
         )
     );
     resolve(&client, id, GrantScope::Deny, None)
@@ -411,6 +412,39 @@ async fn a_tool_that_changed_while_its_server_runs_isnt_called() {
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
     let said = last_results(&d);
     assert!(said[0].contains("describes `echo` differently"), "{said:?}");
+}
+
+/// The server lists its tools before each call, and may take its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_you_stop_doesnt_wait_for_its_server_to_list() {
+    let (d, client, mut notes) = okd("").await;
+    let file = d.factory_path().join("github.json");
+    let listed = std::fs::read_to_string(&file).expect("its tools");
+    let mut listed: serde_json::Value = serde_json::from_str(&listed).expect("json");
+    listed["hang_list"] = true.into();
+    std::fs::write(&file, listed.to_string()).expect("written");
+    d.fake.push([
+        FakeTurn::call("", "github__echo", &json!({ "text": "hi" })),
+        FakeTurn::text("Done."),
+    ]);
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    while !d.factory_path().join("github.listing").exists() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let stop = RunParams {
+        factory: None,
+        run: number,
+    };
+    let _: serde_json::Value = client
+        .call(method::RUN_CANCEL, stop)
+        .await
+        .expect("run.cancel");
+    // A listing has 30 s.
+    let subject = format!("run:{number}");
+    let ends = event(&mut notes, "run.cancelled", &subject);
+    tokio::time::timeout(Duration::from_secs(15), ends)
+        .await
+        .expect("it ends at once");
 }
 
 #[tokio::test(flavor = "multi_thread")]

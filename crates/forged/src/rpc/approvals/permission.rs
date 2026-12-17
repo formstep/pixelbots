@@ -5,7 +5,7 @@
 
 use super::super::Failure;
 use super::{info, redactor_for};
-use crate::asks::{self, Asking, Gives, Told};
+use crate::asks::{self, Asking, Gives, Told, shown};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use crate::permits;
@@ -297,7 +297,10 @@ fn keepable(
             if in_force.never_tool(server, tool) {
                 return Err(Failure::new(
                     code::CONFLICT,
-                    format!("a rule now says never for {server}.{tool}; it can't be allowed"),
+                    format!(
+                        "a rule now says never for {}; it can't be allowed",
+                        shown::code(&format!("{server}.{tool}"))
+                    ),
                 ));
             }
             asks::keepable(Asking::Tool { server, tool }, in_force, secrets)
@@ -324,14 +327,14 @@ fn keepable(
 /// A kept answer keeps no more than the card showed: rules in force can
 /// change while an ask waits (a pulled commit needs no trust), and a rule
 /// you never saw is never kept.
-fn within_the_card(shown: &Keep, rules: &[String], secrets: &Redactor) -> Result<(), Failure> {
-    let why = match shown {
+fn within_the_card(card: &Keep, rules: &[String], secrets: &Redactor) -> Result<(), Failure> {
+    let why = match card {
         Keep::OnlyOnce(_) => "the card offered only once or deny".to_string(),
-        Keep::Rules(shown) => {
+        Keep::Rules(seen) => {
             let unseen: Vec<String> = rules
                 .iter()
-                .filter(|r| !shown.contains(r))
-                .map(|r| format!("`{r}`"))
+                .filter(|r| !seen.contains(r))
+                .map(|rule| shown::code(&shown::line(rule, secrets)))
                 .collect();
             if unseen.is_empty() {
                 return Ok(());
@@ -344,7 +347,7 @@ fn within_the_card(shown: &Keep, rules: &[String], secrets: &Redactor) -> Result
     };
     Err(Failure::new(
         code::CONFLICT,
-        secrets.redact(&format!("{why}; allow it once or deny it")),
+        format!("{why}; allow it once or deny it"),
     ))
 }
 

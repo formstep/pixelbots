@@ -413,7 +413,7 @@ async fn a_policy_cap_asks_again_after_a_grant() {
         assert_eq!(refused.code, code::CONFLICT);
         assert_eq!(
             refused.message,
-            "a factory policy asks each time for `head -n 1 a.txt`; allow it once or deny it"
+            "a factory policy asks each time for this command; allow it once or deny it"
         );
     }
     resolve(&client, first, GrantScope::Once, None)
@@ -699,7 +699,7 @@ async fn answers_that_cant_be_taken_are_refused() {
         assert_eq!(refused.code, code::CONFLICT);
         assert_eq!(
             refused.message,
-            "`echo …` can't be kept as a rule; allow it once or deny it"
+            "this command can't be kept as a rule; allow it once or deny it"
         );
     }
     resolve(&client, dots, GrantScope::Deny, None)

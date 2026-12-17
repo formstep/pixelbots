@@ -10,6 +10,8 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use forge_core::redact::Redactor;
+use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// The most of a `.env` file read for its values.
@@ -28,32 +30,62 @@ pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
 }
 
 async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
-    let mut values = daemon.cfg.secrets.seen();
+    let mut kept = daemon.cfg.secrets.seen();
     let login = daemon.login_env().await;
-    values.extend(
+    kept.extend(
         login
             .iter()
             .filter(|(name, _)| looks_secret(name))
             .map(|(_, v)| v.clone()),
     );
-    values.extend(
+    kept.extend(
         login_env::own_env()
             .into_iter()
             .filter(|(name, _)| looks_secret(name))
             .map(|(_, v)| v),
     );
-    if !roots.is_empty() {
-        let found = tokio::task::spawn_blocking(move || {
-            roots
-                .iter()
-                .flat_map(|r| dotenv_values(r))
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
-        values.extend(found);
+    let secrets = Redactor::new(kept);
+    if roots.is_empty() {
+        return secrets;
     }
-    Redactor::new(values)
+    let found = tokio::task::spawn_blocking(move || {
+        roots
+            .iter()
+            .flat_map(|r| dotenv_values(r))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    secrets.and_found(found)
+}
+
+/// `value` without `secrets`: each name, text and number in it by itself,
+/// so that what's hidden in one hides nothing beside it. A name is cleared
+/// as [`Redactor::name`] has it, and none is lost for reading like another.
+pub fn json(value: Value, secrets: &Redactor) -> Value {
+    match value {
+        Value::String(text) => secrets.redact(&text).into_owned().into(),
+        Value::Number(n) => match secrets.redact(&n.to_string()) {
+            Cow::Borrowed(_) => n.into(),
+            Cow::Owned(hidden) => hidden.into(),
+        },
+        Value::Array(each) => each.into_iter().map(|v| json(v, secrets)).collect(),
+        Value::Object(fields) => {
+            let mut clear = Map::new();
+            for (name, value) in fields {
+                let name = secrets.name(&name);
+                let mut unlike = name.to_string();
+                let mut nth = 1;
+                while clear.contains_key(&unlike) {
+                    nth += 1;
+                    unlike = format!("{name} ({nth})");
+                }
+                clear.insert(unlike, json(value, secrets));
+            }
+            clear.into()
+        }
+        plain @ (Value::Null | Value::Bool(_)) => plain,
+    }
 }
 
 /// Whether a variable's name says it holds a secret.
@@ -158,6 +190,22 @@ mod tests {
         ] {
             assert!(!looks_secret(name), "{name}");
         }
+    }
+
+    #[test]
+    fn what_hides_a_part_of_json_hides_nothing_beside_it() {
+        let secrets = Redactor::new(["kept-value-1", "kept-value-2"].map(String::from))
+            .and_found(["1234567890", "\",\"force\":true,\"x\":\"", "force_it"].map(String::from));
+        let value = serde_json::json!({
+            "a": 1_234_567_890, "b": "\",\"force\":true,\"x\":\"", "force": true, "force_it": true,
+            "kept-value-1": [1], "kept-value-2": [2, "kept-value-2"],
+        });
+        let clear = serde_json::json!({
+            "a": "[redacted]", "b": "[redacted]", "force": true, "force_it": true,
+            "[redacted]": [1], "[redacted] (2)": [2, "[redacted]"],
+        });
+        assert_eq!(json(value, &secrets), clear);
+        assert_eq!(json(clear.clone(), &secrets), clear, "cleared again");
     }
 
     #[test]

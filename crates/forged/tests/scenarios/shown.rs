@@ -5,8 +5,11 @@
 use crate::harness::{
     Daemon, approval_notices, bot_toml, command, event, next_ask_of, permission, post, resolve,
 };
+use crate::secrets::set;
 use forge_llm::FakeTurn;
-use forge_proto::{ApprovalKind, AskTarget, GrantScope};
+use forge_proto::{
+    ApprovalInfo, ApprovalKind, ApprovalParams, AskTarget, GrantScope, Keep, method,
+};
 use serde_json::json;
 
 /// forge-dev's developer writes files without asking.
@@ -197,6 +200,62 @@ async fn a_secret_with_an_apostrophe_is_never_shown_or_kept() {
         .await
         .expect_err("a rule with a secret in it");
     d.stop().await;
+    let store = d.store();
+    let decided = store.read(|c| {
+        let run: String =
+            c.query_row("SELECT id FROM runs WHERE number = 1", [], |row| row.get(0))?;
+        forge_store::permission_decisions::for_run(c, &run)
+    });
+    let decided = decided.await.expect("what was decided");
+    assert_eq!(decided[0].target, "./login [redacted]", "the journal");
+}
+
+/// What an ask shows is cleared each time it's shown: a value you keep as a
+/// secret while it waits is hidden from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_becomes_a_secret_while_an_ask_waits_is_hidden_in_it() {
+    const VALUE: &str = "deploy-prod-123";
+    let d = Daemon::start_with(
+        [
+            command(&format!("npm run {VALUE}")),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            let granted = format!(
+                "[permissions]\nsecrets = [{{ name = \"KEY\", commands = [\"npm run {VALUE}\"] }}]"
+            );
+            bot_toml(f, "developer", &granted);
+        },
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "KEY", "sk-live-1234").await.expect("set");
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let parts = |asked: &ApprovalInfo| {
+        let ask = permission(asked);
+        let AskTarget::Command { line, given, .. } = &ask.target else {
+            panic!("a command: {ask:?}");
+        };
+        let Keep::Rules(rules) = &ask.keep else {
+            panic!("a rule to keep: {ask:?}");
+        };
+        [line.clone(), given[0].command.clone(), rules[0].clone()]
+    };
+    assert_eq!(parts(&asked), [const { "npm run deploy-prod-123" }; 3]);
+
+    std::fs::write(project.path().join(".env"), format!("TARGET={VALUE}\n")).expect("a .env");
+    let params = ApprovalParams {
+        factory: None,
+        id: asked.id,
+    };
+    let asked: ApprovalInfo = client
+        .call(method::APPROVAL_GET, params)
+        .await
+        .expect("approval.get");
+    assert_eq!(parts(&asked), [const { "npm run [redacted]" }; 3]);
 }
 
 /// The card says it's a new file. It isn't by the time you answer, and
