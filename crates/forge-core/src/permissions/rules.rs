@@ -130,6 +130,18 @@ impl CommandRule {
         };
         program && argv[1..n] == self.words[1..]
     }
+
+    /// Whether some command is covered both by this rule and by `other`,
+    /// each read as an `always`.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let (short, long) = if self.words.len() <= other.words.len() {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        long.words.starts_with(&short.words)
+            && (short.prefix || long.words.len() == short.words.len())
+    }
 }
 
 /// Whether two program words name the same program: the same file name,
@@ -409,6 +421,35 @@ mod tests {
         }
         assert!(same_program("/bin/sh", "SH"));
         assert!(!same_program("sh", "sh2"));
+    }
+
+    #[test]
+    fn rules_overlap_where_one_command_is_covered_by_both() {
+        let overlap = |a: &str, b: &str| {
+            let (a, b) = (rule(a, Mode::Always), rule(b, Mode::Always));
+            assert_eq!(a.overlaps(&b), b.overlaps(&a), "{} {}", a.text, b.text);
+            a.overlaps(&b)
+        };
+        for (a, b) in [
+            ("npm test", "npm test"),
+            ("npm test …", "npm test"),
+            ("npm test …", "npm test --watch"),
+            ("npm …", "npm test …"),
+            ("npm test …", "npm test …"),
+        ] {
+            assert!(overlap(a, b), "{a} and {b}");
+        }
+        for (a, b) in [
+            ("npm test", "npm test --watch"),
+            ("npm test --watch", "npm test"),
+            ("npm test …", "npm run …"),
+            ("npm test …", "npm"),
+            ("npm test", "./npm test"),
+            ("npm te", "npm test"),
+            ("npm te …", "npm test …"),
+        ] {
+            assert!(!overlap(a, b), "{a} and {b}");
+        }
     }
 
     #[test]

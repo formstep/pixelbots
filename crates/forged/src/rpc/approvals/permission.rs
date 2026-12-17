@@ -5,11 +5,11 @@
 
 use super::super::Failure;
 use super::{info, redactor_for};
-use crate::asks::{self, Asking};
+use crate::asks::{self, Asking, Gives};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use crate::permits;
-use crate::tools::command::{self, Check, Given};
+use crate::tools::command::{self, Check};
 use forge_core::Slug;
 use forge_core::approval::{
     Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
@@ -232,10 +232,16 @@ async fn check_answer(
     }
     // What an `always` answer keeps, checked against the rules in force
     // now: a factory policy that asks each time, a command no rule can
-    // say, or nothing left to ask leaves only once or deny.
+    // say, a secret the card didn't name, or nothing left to ask leaves
+    // only once or deny.
     let loaded = crate::rpc::loaded(host)?;
     let in_force = permits::for_run(host, &loaded.factory, run).await?;
-    let rules = match keepable(&answering, &in_force, secrets)? {
+    let grants = permits::secrets_for(&loaded.factory, &run.bot)?;
+    let gives = Gives {
+        grants: &grants,
+        named: ask.target.given(),
+    };
+    let rules = match keepable(&answering, &in_force, gives, secrets)? {
         _ if !answer.keeps() => Vec::new(),
         Keep::Rules(rules) => rules,
         Keep::OnlyOnce(why) => {
@@ -247,10 +253,6 @@ async fn check_answer(
     };
     if answer.keeps() {
         within_the_card(&ask.keep, &rules, secrets)?;
-        if let Answering::Command(line) = &answering {
-            let grants = permits::secrets_for(&loaded.factory, &run.bot)?;
-            names_every_secret(&ask.target, &Given::new(&grants, line))?;
-        }
     }
     Ok(Resolution {
         answer,
@@ -264,6 +266,7 @@ async fn check_answer(
 fn keepable(
     answering: &Answering<'_>,
     in_force: &RuleSet,
+    gives: Gives<'_>,
     secrets: &Redactor,
 ) -> Result<Keep, Failure> {
     Ok(match answering {
@@ -289,6 +292,7 @@ fn keepable(
             let asking = Asking::Command {
                 line,
                 asking: &asking,
+                gives,
             };
             asks::keepable(asking, in_force, secrets)
         }
@@ -320,21 +324,6 @@ fn within_the_card(shown: &Keep, rules: &[String], secrets: &Redactor) -> Result
         code::CONFLICT,
         secrets.redact(&format!("{why}; allow it once or deny it")),
     ))
-}
-
-/// A kept answer lets the command run from now on without asking, so it's
-/// refused when the command is now given a secret the card didn't name. One
-/// given once is checked as the command runs, and asked about again.
-fn names_every_secret(asked: &AskTarget, given: &Given) -> Result<(), Failure> {
-    given.unnamed(asked.given()).map_or(Ok(()), |secret| {
-        Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "the command would now be given the secret `{secret}`, which the card didn't \
-                 name; allow it once or deny it"
-            ),
-        ))
-    })
 }
 
 /// The grants an answer gives: always-rules for run, Mac and team answers.

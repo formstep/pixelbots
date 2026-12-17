@@ -4,15 +4,18 @@
 //! the kept answer that made it: the rules written are the ones its card
 //! showed, for what the permission ask that proposed them was about, and
 //! only while no factory policy asks each time for them, nothing says never
-//! for them, and none holds a secret now. The file is changed the one way
-//! Forge changes factory files ([`factory_edit::change`]), which answers the
-//! proposal in the transaction that trusts the file.
+//! for them, none holds a secret now, and none gives a command a secret that
+//! ask didn't name. The file is changed the one way Forge changes factory
+//! files ([`factory_edit::change`]), which answers the proposal in the
+//! transaction that trusts the file.
 
 use super::super::factory_edit::{self, Answering};
 use super::super::{Failure, grant_scope};
 use super::{find, info, permission, redactor_for};
+use crate::asks::Gives;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::permits;
 use crate::rpc::wire;
 use forge_core::Slug;
 use forge_core::approval::{Ask, GrantScope, ProposalAsk, Resolution, YesNo};
@@ -58,7 +61,7 @@ pub(super) async fn answer(
     }
     let bot = Slug::new(&ask.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's bot: {e}")))?;
-    let grants = proposed(host, ask, &secrets).await?;
+    let Proposed { grants, named } = proposed(host, ask, &secrets).await?;
     // Where a bot's rules are, whatever the stored proposal says.
     let file = format!("bots/{bot}/bot.toml");
     let resolution = Resolution {
@@ -76,8 +79,14 @@ pub(super) async fn answer(
         let rules = factory.rules_for(&bot).map_err(|e| {
             Failure::new(code::CONFLICT, format!("{bot}'s rules can't be used: {e}"))
         })?;
+        let granted = permits::secrets_for(factory, bot.as_str())?;
+        let gives = Gives {
+            grants: &granted,
+            named: &named,
+        };
         let mut text = text.to_string();
         for grant in &grants {
+            gives_no_other_secret(grant, gives, id)?;
             text = grant_in_bot_toml(&text, grant, &rules).map_err(|e| {
                 let why = format!("{e}; reject approval {id}");
                 Failure::new(code::CONFLICT, secrets.redact(&why).into_owned())
@@ -90,14 +99,42 @@ pub(super) async fn answer(
     Ok(info(&answered, None, &secrets))
 }
 
-/// The grants a proposal keeps: its rules, for what the permission ask
-/// that proposed it was about. A rule that holds a secret now is never
-/// written: `bot.toml` is shared through Git.
+/// A secret granted since the ask that made the proposal isn't one you were
+/// told of: a rule that would give it to a command without asking isn't
+/// written.
+fn gives_no_other_secret(grant: &Grant, gives: Gives<'_>, id: i64) -> Result<(), Failure> {
+    let Grant::Command { rule, .. } = grant else {
+        return Ok(());
+    };
+    let why = match gives.unnamed_under(rule) {
+        Ok(None) => return Ok(()),
+        Ok(Some(name)) => format!(
+            "`{rule}` would now let commands run with the secret `{name}`, which you weren't \
+             told when you allowed it"
+        ),
+        Err(e) => e.to_string(),
+    };
+    Err(Failure::new(
+        code::CONFLICT,
+        format!("{why}; reject approval {id}"),
+    ))
+}
+
+/// What a proposal keeps.
+struct Proposed {
+    /// Its rules, for what the permission ask that made it was about.
+    grants: Vec<Grant>,
+    /// The secrets that ask named.
+    named: Vec<String>,
+}
+
+/// What a proposal keeps, from the permission ask that made it. A rule that
+/// holds a secret now is never written: `bot.toml` is shared through Git.
 async fn proposed(
     host: &FactoryHost,
     ask: &ProposalAsk,
     secrets: &Redactor,
-) -> Result<Vec<Grant>, Failure> {
+) -> Result<Proposed, Failure> {
     let (from, _) = find(host, wire(ask.from_approval)).await?;
     let Ask::Permission(asked) = &from.ask else {
         return Err(Failure::new(
@@ -126,5 +163,8 @@ async fn proposed(
             "the proposal keeps no rule; reject it",
         ));
     }
-    Ok(grants)
+    Ok(Proposed {
+        grants,
+        named: asked.target.given().to_vec(),
+    })
 }

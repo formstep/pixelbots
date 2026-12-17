@@ -4,10 +4,14 @@
 //! goes on.
 
 use crate::tools::board::board_name;
+use crate::tools::command::Given;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::command::CommandLine;
-use forge_core::permissions::{Action, RuleSet, Verdict, suggest_rule};
+use forge_core::permissions::{
+    Action, CommandRule, Mode, RuleError, RuleSet, RuleSource, Verdict, suggest_rule,
+};
 use forge_core::redact::Redactor;
+use forge_core::secret::{SecretGrants, SecretName};
 use forge_core::text::start;
 use std::fmt::Write as _;
 
@@ -18,11 +22,53 @@ pub enum Asking<'a> {
     Command {
         line: &'a CommandLine,
         asking: &'a [String],
+        gives: Gives<'a>,
     },
     /// A file or board action.
     Action(Action),
     /// A tool of an MCP server.
     Tool { server: &'a str, tool: &'a str },
+}
+
+/// The secrets the bot's commands are given, and the ones an ask names:
+/// your answer gives only those, so it keeps no rule that would give
+/// another to a later command without asking (spec §16.2).
+#[derive(Debug, Clone, Copy)]
+pub struct Gives<'a> {
+    pub grants: &'a SecretGrants,
+    pub named: &'a [String],
+}
+
+impl Gives<'_> {
+    /// A secret the ask didn't name that `rule` would give to a command it
+    /// covers, if there's one.
+    pub fn unnamed_under(&self, rule: &str) -> Result<Option<SecretName>, RuleError> {
+        let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant)?;
+        let mut given = self.grants.under(&rule);
+        Ok(given
+            .find(|name| !self.named.iter().any(|n| n == name.as_str()))
+            .cloned())
+    }
+
+    /// Why `rules` can't be kept for `line`, if they would give a secret
+    /// the ask didn't name.
+    fn refuses(&self, line: &CommandLine, rules: &[String]) -> Option<String> {
+        if let Some(name) = Given::new(self.grants, line).unnamed(self.named) {
+            return Some(format!(
+                "the command would now be given the secret `{name}`, which the card didn't name"
+            ));
+        }
+        rules
+            .iter()
+            .find_map(|rule| match self.unnamed_under(rule) {
+                Ok(None) => None,
+                Ok(Some(name)) => Some(format!(
+                    "`{rule}` would also let commands run with the secret `{name}`, which this one \
+                 isn't given"
+                )),
+                Err(e) => Some(e.to_string()),
+            })
+    }
 }
 
 /// Why a tainted run's ask can't be answered with a rule (spec §16.1).
@@ -37,10 +83,11 @@ const MAX_COMMENT_IN_LINE: usize = 120;
 /// What an `always` answer to an ask would keep: one rule per command
 /// asked about, or the file or board action. Only once or deny can be
 /// answered when a factory policy asks each time (no grant could lift it),
-/// a command can't be said as a rule, or nothing in it needs a rule; the
-/// reason says which, without secrets.
+/// a command can't be said as a rule, nothing in it needs a rule, or the
+/// rule would give a secret the ask doesn't name; the reason says which,
+/// without secrets.
 pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
-    let (line, asking) = match what {
+    let (line, asking, gives) = match what {
         Asking::Action(action) if rules.capped(action) => {
             return Keep::OnlyOnce(format!("a factory policy asks each time for {action}"));
         }
@@ -51,7 +98,11 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             ));
         }
         Asking::Tool { server, tool } => return Keep::Rules(vec![format!("{server}.{tool}")]),
-        Asking::Command { line, asking } => (line, asking),
+        Asking::Command {
+            line,
+            asking,
+            gives,
+        } => (line, asking, gives),
     };
     // A redirect is a file action: the file rules decide it each time.
     let file_asks = rules.decide_redirects(line);
@@ -90,7 +141,10 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             None => return Keep::OnlyOnce(format!("`{shown}` can't be kept as a rule")),
         }
     }
-    Keep::rules(kept)
+    match gives.refuses(line, &kept) {
+        Some(why) => Keep::OnlyOnce(why),
+        None => Keep::rules(kept),
+    }
 }
 
 /// The option of a git command Forge can't tell the meaning of, if any: a
@@ -185,6 +239,16 @@ mod tests {
     use super::*;
     use forge_core::board::BoardAction;
     use forge_core::run::FileOp;
+    use std::sync::LazyLock;
+
+    /// A bot none of whose commands are given a secret.
+    fn nothing() -> Gives<'static> {
+        static NO_GRANTS: LazyLock<SecretGrants> = LazyLock::new(SecretGrants::default);
+        Gives {
+            grants: &NO_GRANTS,
+            named: &[],
+        }
+    }
 
     fn ask() -> PermissionAsk {
         PermissionAsk {
@@ -214,6 +278,7 @@ mod tests {
         let command = |asking| Asking::Command {
             line: &line,
             asking,
+            gives: nothing(),
         };
         assert_eq!(
             keepable(command(&asking), &none, &secrets),
@@ -334,6 +399,7 @@ mod tests {
         let command = Asking::Command {
             line: &line,
             asking: &asking,
+            gives: nothing(),
         };
         assert_eq!(
             keepable(command, &RuleSet::default(), &Redactor::default()),
@@ -353,6 +419,7 @@ mod tests {
         let command = Asking::Command {
             line: &line,
             asking: &asking,
+            gives: nothing(),
         };
         assert_eq!(
             keepable(command, &RuleSet::default(), &Redactor::default()),
@@ -368,6 +435,7 @@ mod tests {
         let command = Asking::Command {
             line: &line,
             asking: &asking,
+            gives: nothing(),
         };
         assert!(
             matches!(
@@ -376,6 +444,66 @@ mod tests {
             ),
             "a known secret is never kept"
         );
+    }
+
+    /// `npm test --watch` is given nothing, but the rule kept for it would
+    /// cover `npm test`, which is.
+    #[test]
+    fn a_rule_that_would_give_a_secret_the_ask_doesnt_name_is_never_kept() {
+        use forge_core::secret::SecretGrantToml;
+        let grants = SecretGrants::parse(&[SecretGrantToml {
+            name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
+            commands: vec!["npm test".into()],
+        }])
+        .unwrap();
+        let kept = |cmd: &str, named: &[&str]| {
+            let line = forge_core::command::parse(cmd).unwrap();
+            let asking: Vec<String> = line.segments.iter().map(|s| s.argv.join(" ")).collect();
+            let named: Vec<String> = named.iter().map(ToString::to_string).collect();
+            let command = Asking::Command {
+                line: &line,
+                asking: &asking,
+                gives: Gives {
+                    grants: &grants,
+                    named: &named,
+                },
+            };
+            keepable(command, &RuleSet::default(), &Redactor::default())
+        };
+        assert_eq!(
+            kept("npm test --watch", &[]),
+            Keep::OnlyOnce(
+                "`npm test …` would also let commands run with the secret `STRIPE_TEST_KEY`, \
+                 which this one isn't given"
+                    .into()
+            )
+        );
+        assert_eq!(
+            kept("npm test", &[]),
+            Keep::OnlyOnce(
+                "the command would now be given the secret `STRIPE_TEST_KEY`, which the card \
+                 didn't name"
+                    .into()
+            )
+        );
+        let gives = Gives {
+            grants: &grants,
+            named: &[],
+        };
+        let line = forge_core::command::parse("npm run build").unwrap();
+        assert!(
+            gives
+                .refuses(&line, &["npm run build && env".into()])
+                .is_some(),
+            "a rule that doesn't read is refused, not taken to give nothing"
+        );
+        for (cmd, named, rule) in [
+            ("npm test", &["STRIPE_TEST_KEY"][..], "npm test"),
+            ("npm test --watch", &["STRIPE_TEST_KEY"], "npm test …"),
+            ("npm run build", &[], "npm run build"),
+        ] {
+            assert_eq!(kept(cmd, named), Keep::Rules(vec![rule.into()]), "{cmd}");
+        }
     }
 
     #[test]

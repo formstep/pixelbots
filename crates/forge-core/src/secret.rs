@@ -127,6 +127,14 @@ impl SecretGrants {
             .collect()
     }
 
+    /// The secrets given to any of the commands `rule` covers.
+    pub fn under(&self, rule: &CommandRule) -> impl Iterator<Item = &SecretName> {
+        self.0
+            .iter()
+            .filter(|g| g.commands.iter().any(|granted| granted.overlaps(rule)))
+            .map(|g| &g.name)
+    }
+
     /// The secrets each command of `line` is given, in its order.
     pub fn for_line(&self, line: &CommandLine) -> Vec<Vec<SecretName>> {
         line.segments
@@ -209,6 +217,24 @@ mod tests {
         ] {
             assert!(given(not).iter().all(Vec::is_empty), "{not}");
         }
+    }
+
+    /// A rule you keep may cover more than the command you were asked about.
+    #[test]
+    fn a_rule_reaches_the_secrets_of_every_command_it_covers() {
+        let g = grants(&[
+            ("STRIPE_TEST_KEY", &["npm test", "npx playwright test …"]),
+            ("DATABASE_URL", &["npm run migrate"]),
+        ]);
+        let under = |rule: &str| {
+            let rule = CommandRule::parse(rule, Mode::Always, RuleSource::RunGrant).unwrap();
+            g.under(&rule).map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(under("npm test …"), ["STRIPE_TEST_KEY"]);
+        assert_eq!(under("npm …"), ["STRIPE_TEST_KEY", "DATABASE_URL"]);
+        assert_eq!(under("npx playwright test e2e"), ["STRIPE_TEST_KEY"]);
+        assert_eq!(under("npm test --watch"), [""; 0]);
+        assert_eq!(under("env"), [""; 0]);
     }
 
     #[test]

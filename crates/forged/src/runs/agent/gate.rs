@@ -4,7 +4,7 @@
 //! about when they say so.
 
 use super::{Agent, NO_PROJECT, NOT_DECIDED, board};
-use crate::asks::{self, Asking};
+use crate::asks::{self, Asking, Gives};
 use crate::host::post_approval_notice;
 use crate::permits;
 use crate::platform::secrets::Store;
@@ -331,7 +331,7 @@ impl Agent {
             rules,
         } = asked;
         let secrets = self.secrets().await;
-        let (target, keep) = self.asked(decided, asking, rules, &secrets);
+        let (target, keep) = self.asked(decided, asking, rules, &secrets)?;
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
@@ -408,8 +408,8 @@ impl Agent {
         asking: &[String],
         rules: &RuleSet,
         secrets: &Redactor,
-    ) -> (AskTarget, Keep) {
-        match &decided.ready {
+    ) -> Result<(AskTarget, Keep), StoreError> {
+        Ok(match &decided.ready {
             Ready::File(f) => (
                 AskTarget::File {
                     op: f.op(),
@@ -417,28 +417,32 @@ impl Agent {
                 },
                 asks::keepable(Asking::Action(Action::File(f.op())), rules, secrets),
             ),
-            Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }) => (
-                AskTarget::Command {
+            Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }) => {
+                let given: Vec<String> = p.given.names().iter().map(ToString::to_string).collect();
+                let grants = permits::secrets_for(&self.loaded.factory, &self.run.bot)?;
+                let command = Asking::Command {
+                    line: &p.line,
+                    asking,
+                    gives: Gives {
+                        grants: &grants,
+                        named: &given,
+                    },
+                };
+                let keep = asks::keepable(command, rules, secrets);
+                let target = AskTarget::Command {
                     line: p.shown.clone(),
                     asking: asking.to_vec(),
                     cwd: p.cwd.display().to_string(),
-                    given: p.given.names().iter().map(ToString::to_string).collect(),
-                },
-                asks::keepable(
-                    Asking::Command {
-                        line: &p.line,
-                        asking,
-                    },
-                    rules,
-                    secrets,
-                ),
-            ),
+                    given,
+                };
+                (target, keep)
+            }
             Ready::Board(b) => (
                 board::ask_target(b, self.run.project.as_deref(), secrets),
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
-        }
+        })
     }
 }
 

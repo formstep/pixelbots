@@ -270,6 +270,47 @@ async fn a_policy_that_asks_each_time_or_a_secret_now_in_it_refuses_the_proposal
     assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
 }
 
+/// Nobody told you of a secret when you allowed `env`, so a rule that would
+/// now give it one isn't written, though the grant is one you trust.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_granted_since_refuses_the_proposal() {
+    let (d, _dir) = daemon(vec![command("env"), FakeTurn::text("Done.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    let id = proposed(&client, &mut notes, "env").await;
+    let path = d.factory_path().join("bots/developer/bot.toml");
+    let granted = format!(
+        "{}[permissions]\nsecrets = [{{ name = \"STRIPE_TEST_KEY\", commands = [\"env\"] }}]\n",
+        bot_toml_of(d.factory_path(), "developer")
+    );
+    std::fs::write(&path, &granted).unwrap();
+    reload(&client).await;
+    for (trust, _) in trust_asks(&client).await {
+        resolve(&client, trust, GrantScope::Once, None)
+            .await
+            .expect("trusted");
+    }
+    let refused = resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect_err("its card named no secret");
+    assert_eq!(refused.code, code::CONFLICT);
+    assert_eq!(
+        refused.message,
+        format!(
+            "`env` would now let commands run with the secret `STRIPE_TEST_KEY`, which you \
+             weren't told when you allowed it; reject approval {id}"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        granted,
+        "unchanged"
+    );
+    assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
+    resolve(&client, id, GrantScope::Deny, None)
+        .await
+        .expect("rejected");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_made_outside_forge_holds_the_proposal_until_you_trust_it() {
     let (d, _dir) = daemon(vec![command("ls"), FakeTurn::text("Done.")]).await;

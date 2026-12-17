@@ -363,6 +363,62 @@ async fn a_secret_granted_while_an_ask_waits_isnt_given_by_its_answer() {
     assert!(sent(&d).contains("STRIPE_TEST_KEY=[redacted]"));
 }
 
+/// The rule an answer keeps covers more than the command asked about:
+/// `printenv STRIPE_TEST_KEY HOME=1` is given nothing, and the rule kept for
+/// it would cover `printenv STRIPE_TEST_KEY`, which is given the key. The
+/// card offers only once or deny, says why, and no answer is taken that
+/// keeps it; the command that gets the key still asks, and names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_that_would_give_a_secret_its_ask_didnt_name_isnt_kept() {
+    let d = Daemon::start_with(
+        [
+            command("printenv STRIPE_TEST_KEY HOME=1"),
+            command("printenv STRIPE_TEST_KEY"),
+            FakeTurn::text("Done."),
+        ],
+        |f| {
+            bot_toml(
+                f,
+                "developer",
+                "[permissions]\nsecrets = [{ name = \"STRIPE_TEST_KEY\", \
+                 commands = [\"printenv STRIPE_TEST_KEY\"] }]",
+            );
+        },
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
+    crate::harness::post(&client, "all", "@developer check").await;
+    let wide = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(given(&wide), Vec::<String>::new());
+    let why = "`printenv STRIPE_TEST_KEY …` would also let commands run with the secret \
+               `STRIPE_TEST_KEY`, which this one isn't given";
+    assert_eq!(permission(&wide).keep, Keep::OnlyOnce(why.into()));
+    for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+        let refused = resolve(&client, wide.id, kept, None)
+            .await
+            .expect_err("it would give a secret nobody named");
+        assert_eq!(refused.code, code::CONFLICT, "{kept:?}");
+        assert_eq!(refused.message, format!("{why}; allow it once or deny it"));
+    }
+    resolve(&client, wide.id, GrantScope::Once, None)
+        .await
+        .expect("once");
+    let named = loop {
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        if asked.id != wide.id {
+            break asked;
+        }
+    };
+    assert_eq!(given(&named), ["STRIPE_TEST_KEY"]);
+    resolve(&client, named.id, GrantScope::Mac, None)
+        .await
+        .expect("the card named it");
+    crate::harness::event(&mut notes, "run.completed", "run:1").await;
+}
+
 /// A command you edited into one that's given a secret isn't run by the
 /// answer to an ask that named none. The bot is told the command you wrote,
 /// so it asks with that one, and the ask names the secret.
