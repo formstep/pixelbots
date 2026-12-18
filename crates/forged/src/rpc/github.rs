@@ -1,7 +1,8 @@
-//! `github.*` (spec §9, §16.2): connect a project to its repository on
-//! GitHub with your token, and forget it. The token comes in and never
-//! goes out: no reply says it, and forged sends it only to the address it
-//! was given for.
+//! `github.*` (spec §9, §16.2): connect a project to its repository on GitHub
+//! with your token, and forget it.
+//!
+//! The token comes in and never goes out: no reply says it, and forged sends it
+//! only to the address it was given for.
 
 use super::{Failure, host};
 use crate::daemon::Daemon;
@@ -29,7 +30,11 @@ fn api(daemon: &Daemon) -> Result<&str, Failure> {
 /// The project named, else your default one.
 fn project(host: &FactoryHost, named: Option<&str>) -> Result<Project, Failure> {
     let found = match named {
-        Some(named) => host.local.projects().into_iter().find(|p| p.id.as_str() == named),
+        Some(named) => host
+            .local
+            .projects()
+            .into_iter()
+            .find(|p| p.id.as_str() == named),
         None => host.local.default_project(),
     };
     found.ok_or_else(|| {
@@ -45,19 +50,18 @@ pub async fn connect(daemon: &Daemon, p: GithubConnectParams) -> Result<GithubCo
     let host = host(daemon, p.factory.as_deref())?;
     let api = api(daemon)?;
     let project = project(&host, p.project.as_deref())?;
-    let repo = match &p.repo {
-        Some(named) => Repo::parse(named).map_err(refused)?,
-        None => {
-            let env = crate::worktrees::git_env(daemon, &project.path).await;
-            let origin = crate::git::origin(&project.path, &env).await;
-            origin.as_deref().and_then(Repo::of_remote).ok_or_else(|| {
-                refused(format!(
-                    "the project `{}` has no `origin` on GitHub; name its repository: \
-                     `forge github connect owner/name`",
-                    project.id
-                ))
-            })?
-        }
+    let repo = if let Some(named) = &p.repo {
+        Repo::parse(named).map_err(refused)?
+    } else {
+        let env = crate::worktrees::git_env(daemon, &project.path).await;
+        let origin = crate::git::origin(&project.path, &env).await;
+        origin.as_deref().and_then(Repo::of_remote).ok_or_else(|| {
+            refused(format!(
+                "the project `{}` has no `origin` on GitHub; name its repository: \
+                 `forge github connect owner/name`",
+                project.id
+            ))
+        })?
     };
     let token = p.token.trim();
     if token.chars().count() < MIN_LITERAL || token.chars().any(char::is_whitespace) {

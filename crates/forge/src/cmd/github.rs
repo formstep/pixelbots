@@ -59,7 +59,10 @@ pub async fn github(
                 return Ok(());
             }
             let () = client
-                .call(method::GITHUB_DISCONNECT, GithubDisconnectParams { factory })
+                .call(
+                    method::GITHUB_DISCONNECT,
+                    GithubDisconnectParams { factory },
+                )
                 .await?;
             println!("✓ GitHub is disconnected on this Mac");
         }

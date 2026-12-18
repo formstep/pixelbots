@@ -1,5 +1,6 @@
-//! GitHub (spec §9, §16.2): `github.connect` and `github.disconnect`. Your
-//! token comes in and never goes out: no reply, event or notification
+//! GitHub (spec §9, §16.2): `github.connect` and `github.disconnect`.
+//!
+//! Your token comes in and never goes out: no reply, event or notification
 //! carries it. Yours alone; a bot's session can't call them.
 
 use serde::{Deserialize, Serialize};
@@ -51,8 +52,11 @@ mod tests {
             token: "ghp_x".into(),
         };
         let text = serde_json::to_string(&p).expect("encoded");
-        assert_eq!(serde_json::from_str::<GithubConnectParams>(&text).ok(), Some(p));
+        assert_eq!(
+            serde_json::from_str::<GithubConnectParams>(&text).ok(),
+            Some(p)
+        );
         let extra = r#"{"token":"t","api":"https://evil.example"}"#;
-        assert!(serde_json::from_str::<GithubConnectParams>(extra).is_err());
+        serde_json::from_str::<GithubConnectParams>(extra).expect_err("an address isn't taken");
     }
 }

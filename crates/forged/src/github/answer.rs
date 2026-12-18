@@ -2,6 +2,7 @@
 //! means for Forge.
 
 use super::GithubError;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 /// The most pages one listing reads.
@@ -49,11 +50,10 @@ impl Answer {
         }
         match status {
             200..=299 | 304 => Ok(Self { status, etag, body }),
-            401 => Err(GithubError::Refused),
             403 | 429 if wait.is_some() || status == 429 => {
                 Err(GithubError::Limited(wait.unwrap_or(LIMITED_FOR)))
             }
-            403 => Err(GithubError::Refused),
+            401 | 403 => Err(GithubError::Refused),
             404 => Err(GithubError::NotFound),
             _ => Err(GithubError::Said {
                 status,
@@ -94,7 +94,10 @@ fn said(body: &[u8], token: &str) -> String {
         .ok()
         .and_then(|v| v["message"].as_str().map(str::to_string))
         .unwrap_or_else(|| text.into_owned());
-    let printable: String = message.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+    let printable: String = message
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
     let one_line = printable.split_whitespace().collect::<Vec<_>>().join(" ");
     let cleared = cleared(&one_line, token);
     match cleared.char_indices().nth(MAX_SAID) {
@@ -118,7 +121,7 @@ pub fn query(text: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
             out.push(char::from(byte));
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out
@@ -132,7 +135,9 @@ pub fn path_part(text: &str) -> String {
 
 /// Refuse a commit that isn't a full hex SHA: it goes into an address.
 pub fn check_sha(sha: &str) -> Result<(), GithubError> {
-    let hex = sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let hex = sha
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if hex && matches!(sha.len(), 40 | 64) {
         Ok(())
     } else {

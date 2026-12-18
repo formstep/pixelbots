@@ -221,13 +221,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let local = Local::open(dir.path()).unwrap();
         let shop = Repo::parse("acme/shop").unwrap();
-        local.connect_github(&slug("app"), shop.clone()).unwrap_err();
+        local
+            .connect_github(&slug("app"), shop.clone())
+            .unwrap_err();
         local.link(slug("app"), "/code/app".into()).unwrap();
         local.connect_github(&slug("app"), shop.clone()).unwrap();
         local.link(slug("app"), "/code/app2".into()).unwrap();
         let again = Local::open(dir.path()).unwrap();
         assert_eq!(again.github(&slug("app")), Some(shop));
-        assert_eq!(again.default_project().unwrap().path, PathBuf::from("/code/app2"));
+        assert_eq!(
+            again.default_project().unwrap().path,
+            PathBuf::from("/code/app2")
+        );
         again.disconnect_github().unwrap();
         assert_eq!(Local::open(dir.path()).unwrap().github(&slug("app")), None);
     }

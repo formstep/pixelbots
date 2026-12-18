@@ -763,7 +763,10 @@ dependencies = [
 name = "forge-testkit"
 version = "0.1.0"
 dependencies = [
+ "jiff 0.2.46",
+ "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -782,6 +785,7 @@ dependencies = [
  "forge-testkit",
  "jiff 0.2.46",
  "nix 0.30.1",
+ "reqwest",
  "security-framework",
  "serde",
  "serde_json",

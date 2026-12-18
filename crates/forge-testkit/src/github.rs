@@ -1,12 +1,14 @@
-//! A fake GitHub on this Mac, for forged's GitHub client and the scenarios
-//! that open, check and merge pull requests (spec §9). It answers the few
-//! calls Forge makes, as GitHub does, for one repository and one token; it
-//! keeps every request it got. It serves a few connections at a time, each
-//! as a task, and reads a bounded request: a test can't make it fill this
-//! Mac.
+//! A fake GitHub on this Mac (spec §9).
+//!
+//! For forged's GitHub client and the scenarios that open, check and merge
+//! pull requests. It answers the few calls Forge makes, as GitHub does, for
+//! one repository and one token, and keeps every request it got. It serves
+//! a few connections at a time, each as a task, and reads a bounded
+//! request: a test can't make it fill this Mac.
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -57,7 +59,7 @@ struct State {
 }
 
 /// GitHub for repository `owner/name`, with one token.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct FakeGithub {
     pub api: String,
     state: Arc<Mutex<State>>,
@@ -154,7 +156,11 @@ impl FakeGithub {
         self.with(|s| {
             let runs = s.check_runs.entry(sha.into()).or_default();
             runs.retain(|run| run["name"] != name);
-            let status = if conclusion.is_some() { "completed" } else { "in_progress" };
+            let status = if conclusion.is_some() {
+                "completed"
+            } else {
+                "in_progress"
+            };
             runs.push(json!({ "name": name, "status": status, "conclusion": conclusion }));
         });
     }
@@ -189,13 +195,14 @@ impl FakeGithub {
         });
         let mut text = format!("HTTP/1.1 {} {}\r\n", answer.status, reason(answer.status));
         for (name, value) in &answer.headers {
-            text.push_str(&format!("{name}: {value}\r\n"));
+            let _ = write!(text, "{name}: {value}\r\n");
         }
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             "Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             answer.body.len(),
             answer.body
-        ));
+        );
         let _ = stream.get_mut().write_all(text.as_bytes()).await;
     }
 }
@@ -229,7 +236,7 @@ impl State {
 
     fn answer(&mut self, got: &Got) -> Canned {
         if got.token.as_deref() != Some(self.token.as_str()) {
-            return said(401, json!({ "message": "Bad credentials" }));
+            return said(401, &json!({ "message": "Bad credentials" }));
         }
         let (path, query) = got.target.split_once('?').unwrap_or((&got.target, ""));
         let query: BTreeMap<&str, String> = query
@@ -238,34 +245,37 @@ impl State {
             .map(|(k, v)| (k, decoded(v)))
             .collect();
         let Some(rest) = path.strip_prefix(&format!("/repos/{}", self.repo)) else {
-            return said(404, json!({ "message": "Not Found" }));
+            return said(404, &json!({ "message": "Not Found" }));
         };
         let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
         match (got.method.as_str(), parts.as_slice()) {
-            ("GET", []) => said(200, json!({ "default_branch": self.default_branch })),
+            ("GET", []) => said(200, &json!({ "default_branch": self.default_branch })),
             ("GET", ["pulls"]) => self.list(&query, got.if_none_match.as_deref()),
             ("POST", ["pulls"]) => self.open(&got.body),
             ("GET", ["pulls", number, "reviews"]) => {
                 let number: u64 = number.parse().unwrap_or(0);
                 let all = self.reviews.get(&number).cloned().unwrap_or_default();
-                said(200, json!(page(&all, &query)))
+                said(200, &json!(page(&all, &query)))
             }
             ("PUT", ["pulls", number, "merge"]) => self.merge(number, &got.body),
             ("GET", ["commits", sha, "check-runs"]) => {
                 let runs = self.check_runs.get(*sha).cloned().unwrap_or_default();
-                said(200, json!({ "total_count": runs.len(), "check_runs": runs }))
+                said(
+                    200,
+                    &json!({ "total_count": runs.len(), "check_runs": runs }),
+                )
             }
             ("GET", ["commits", sha, "status"]) => {
                 let statuses = self.statuses.get(*sha).cloned().unwrap_or_default();
-                said(200, json!({ "statuses": statuses }))
+                said(200, &json!({ "statuses": statuses }))
             }
             ("GET", ["branches", _branch, "protection", "required_status_checks"]) => {
                 match &self.required {
-                    Some(contexts) => said(200, json!({ "contexts": contexts })),
-                    None => said(404, json!({ "message": "Branch not protected" })),
+                    Some(contexts) => said(200, &json!({ "contexts": contexts })),
+                    None => said(404, &json!({ "message": "Branch not protected" })),
                 }
             }
-            _ => said(404, json!({ "message": "Not Found" })),
+            _ => said(404, &json!({ "message": "Not Found" })),
         }
     }
 
@@ -298,7 +308,7 @@ impl State {
             let at = |p: &Value| p["updated_at"].as_str().unwrap_or_default().to_string();
             at(b).cmp(&at(a))
         });
-        let mut answer = said(200, json!(page(&pulls, query)));
+        let mut answer = said(200, &json!(page(&pulls, query)));
         answer.headers.push(("ETag".into(), etag));
         answer
     }
@@ -311,14 +321,14 @@ impl State {
             .iter()
             .any(|p| p["head"]["ref"] == head && p["state"] == "open");
         if head.is_empty() || open {
-            return said(422, json!({ "message": "Validation Failed" }));
+            return said(422, &json!({ "message": "Validation Failed" }));
         }
         let title = asked["title"].as_str().unwrap_or_default();
         let text = asked["body"].as_str().unwrap_or_default();
         let sha = "1".repeat(40);
         let number = self.add_pull(head, &sha, "forge", title, text);
         let pull = self.pull_mut(number).cloned().unwrap_or_default();
-        said(201, pull)
+        said(201, &pull)
     }
 
     fn merge(&mut self, number: &str, body: &str) -> Canned {
@@ -326,27 +336,34 @@ impl State {
         let number: u64 = number.parse().unwrap_or(0);
         let now = self.tick();
         let Some(pull) = self.pull_mut(number) else {
-            return said(404, json!({ "message": "Not Found" }));
+            return said(404, &json!({ "message": "Not Found" }));
         };
         let head = pull["head"]["sha"].clone();
         if asked["sha"] != head {
-            return said(409, json!({ "message": "Head branch was modified" }));
+            return said(409, &json!({ "message": "Head branch was modified" }));
         }
         pull["state"] = json!("closed");
         pull["merged_at"] = json!(now);
         let sha = head.as_str().unwrap_or_default().to_string();
         self.merged.push((number, sha));
-        said(200, json!({ "merged": true }))
+        said(200, &json!({ "merged": true }))
     }
 }
 
 fn page(all: &[Value], query: &BTreeMap<&str, String>) -> Vec<Value> {
-    let per: usize = query.get("per_page").and_then(|p| p.parse().ok()).unwrap_or(PAGE);
+    let per: usize = query
+        .get("per_page")
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PAGE);
     let page: usize = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
-    all.iter().skip(per * page.saturating_sub(1)).take(per).cloned().collect()
+    all.iter()
+        .skip(per * page.saturating_sub(1))
+        .take(per)
+        .cloned()
+        .collect()
 }
 
-fn said(status: u16, body: Value) -> Canned {
+fn said(status: u16, body: &Value) -> Canned {
     Canned {
         status,
         headers: Vec::new(),
@@ -374,7 +391,9 @@ fn decoded(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
         match (bytes[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
             (b'%', Some(byte)) => {
                 out.push(byte);

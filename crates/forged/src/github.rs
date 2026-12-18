@@ -1,10 +1,11 @@
-//! Forge's GitHub client (spec §9.1, §9.3): what an automation's
-//! `pull_request` trigger reads, and what a workflow's `open_pr`,
-//! `wait_checks` and `merge` steps do. It talks only to the address the
-//! daemon was given ([`GithubConfig::api`]), over https or on this Mac,
-//! with your token for one repository, which no bot sees. Each request is
-//! bounded in time and bytes, a list in pages, and a redirect stays at that
-//! address.
+//! Forge's GitHub client (spec §9.1, §9.3): what an automation's `pull_request`
+//! trigger reads, and what a workflow's `open_pr`, `wait_checks` and `merge`
+//! steps do.
+//!
+//! It talks only to the address the daemon was given ([`GithubConfig::api`]),
+//! over https or on this Mac, with your token for one repository, which no bot
+//! sees. Each request is bounded in time and bytes, a list in pages, and a
+//! redirect stays at that address.
 
 pub(crate) mod answer;
 #[cfg(test)]
@@ -149,7 +150,9 @@ pub struct Github {
 
 impl std::fmt::Debug for Github {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Github").field("api", &self.api).finish_non_exhaustive()
+        f.debug_struct("Github")
+            .field("api", &self.api)
+            .finish_non_exhaustive()
     }
 }
 
@@ -160,8 +163,8 @@ impl Github {
         if !forge_core::address::keeps_secrets(api) {
             return Err(GithubError::Address);
         }
-        let http = forge_mcp::http::client(api)
-            .map_err(|e| GithubError::Unreachable(e.to_string()))?;
+        let http =
+            forge_mcp::http::client(api).map_err(|e| GithubError::Unreachable(e.to_string()))?;
         Ok(Self {
             http,
             api: api.trim_end_matches('/').to_string(),
@@ -221,7 +224,8 @@ impl Github {
     pub async fn reviews(&self, repo: &Repo, number: u64) -> Result<Vec<Review>, GithubError> {
         let mut all = Vec::new();
         for page in 1..=MAX_PAGES {
-            let path = format!("/repos/{repo}/pulls/{number}/reviews?per_page={PER_PAGE}&page={page}");
+            let path =
+                format!("/repos/{repo}/pulls/{number}/reviews?per_page={PER_PAGE}&page={page}");
             let listed: Vec<Review> = self.get(&path, None).await?.read()?;
             let full = listed.len() == PER_PAGE as usize;
             all.extend(listed);
@@ -246,7 +250,14 @@ impl Github {
             return Ok(open);
         }
         let asked = json!({ "title": title, "head": branch, "base": base, "body": body });
-        match self.send(reqwest::Method::POST, &format!("/repos/{repo}/pulls"), &asked).await {
+        match self
+            .send(
+                reqwest::Method::POST,
+                &format!("/repos/{repo}/pulls"),
+                &asked,
+            )
+            .await
+        {
             Ok(answer) => answer.read(),
             // Opened meanwhile, by another look of Forge's or by hand.
             Err(GithubError::Said { status: 422, .. }) => self
@@ -260,7 +271,11 @@ impl Github {
         }
     }
 
-    async fn open_from(&self, repo: &Repo, branch: &str) -> Result<Option<PullRequest>, GithubError> {
+    async fn open_from(
+        &self,
+        repo: &Repo,
+        branch: &str,
+    ) -> Result<Option<PullRequest>, GithubError> {
         let head = answer::query(&format!("{}:{branch}", repo.owner()));
         let path = format!("/repos/{repo}/pulls?state=open&head={head}&per_page=1");
         let listed: Vec<PullRequest> = self.get(&path, None).await?.read()?;
@@ -270,8 +285,6 @@ impl Github {
     /// The checks of commit `sha` that `base`'s protection requires, or all
     /// of them.
     pub async fn checks(&self, repo: &Repo, base: &str, sha: &str) -> Result<Checks, GithubError> {
-        answer::check_sha(sha)?;
-        let required = self.required(repo, base).await?;
         #[derive(Deserialize)]
         struct Runs {
             check_runs: Vec<Run>,
@@ -291,6 +304,8 @@ impl Github {
             context: String,
             state: String,
         }
+        answer::check_sha(sha)?;
+        let required = self.required(repo, base).await?;
         let path = format!("/repos/{repo}/commits/{sha}/check-runs?per_page={PER_PAGE}");
         let runs: Runs = self.get(&path, None).await?.read()?;
         let path = format!("/repos/{repo}/commits/{sha}/status?per_page={PER_PAGE}");

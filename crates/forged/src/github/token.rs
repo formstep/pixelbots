@@ -1,7 +1,8 @@
-//! Your GitHub token for a factory (spec §16.2), kept in the secrets store
-//! as `<factory>/github`: a secret a bot is granted is named in capitals,
-//! so none is this one. It's kept bound to the address it was given for,
-//! and goes to no other.
+//! Your GitHub token for a factory (spec §16.2), kept in the secrets store as
+//! `<factory>/github`: a secret a bot is granted is named in capitals, so none
+//! is this one.
+//!
+//! It's kept bound to the address it was given for, and goes to no other.
 
 use crate::platform::secrets::{Store, StoreError};
 use serde::{Deserialize, Serialize};
@@ -55,12 +56,18 @@ mod tests {
         let home = tempfile::tempdir().expect("a home");
         let store = Store::files(home.path());
         let token = "ghp_kept_0123456789";
-        assert_eq!(read(&store, "acme", "https://api.github.com").ok(), Some(None));
+        assert_eq!(
+            read(&store, "acme", "https://api.github.com").ok(),
+            Some(None)
+        );
         write(&store, "acme", "https://api.github.com", token).expect("kept");
         let read_at = |api| read(&store, "acme", api).expect("read");
         assert_eq!(read_at("https://api.github.com").as_deref(), Some(token));
         assert_eq!(read_at("https://github.example.com/api/v3"), None);
-        assert_eq!(read(&store, "other", "https://api.github.com").ok(), Some(None));
+        assert_eq!(
+            read(&store, "other", "https://api.github.com").ok(),
+            Some(None)
+        );
         assert!(!store.redacted(&format!("it was {token}")).contains(token));
         delete(&store, "acme").expect("deleted");
         assert_eq!(read_at("https://api.github.com"), None);

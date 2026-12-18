@@ -1,7 +1,8 @@
-//! The pull requests forged watches for automations (spec §9.1): what it
-//! saw of each when it last looked at its repository, and where that look
-//! left off. A repository never looked at has no cursor: its first look
-//! only writes down what is.
+//! The pull requests forged watches for automations (spec §9.1): what it saw of
+//! each when it last looked at its repository, and where that look left off.
+//!
+//! A repository never looked at has no cursor: its first look only writes down
+//! what is.
 
 use crate::{Result, Tx, unknown};
 use forge_core::github::{PullState, Watched};
@@ -59,7 +60,12 @@ pub fn watched(conn: &Connection, repo: &str, number: u64) -> Result<Option<Watc
 
 /// `repo` was looked at up to `cursor`, and these pull requests are as
 /// `pulls` says.
-pub fn looked(tx: &mut Tx<'_>, repo: &str, cursor: &Cursor, pulls: &[(u64, Watched)]) -> Result<()> {
+pub fn looked(
+    tx: &mut Tx<'_>,
+    repo: &str,
+    cursor: &Cursor,
+    pulls: &[(u64, Watched)],
+) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO watched_repos (repo, etag, newest) VALUES (?1, ?2, ?3)
          ON CONFLICT (repo) DO UPDATE SET etag = ?2, newest = ?3",
@@ -70,9 +76,16 @@ pub fn looked(tx: &mut Tx<'_>, repo: &str, cursor: &Cursor, pulls: &[(u64, Watch
          ON CONFLICT (repo, number) DO UPDATE SET head = ?3, state = ?4, review = ?5",
     )?;
     for (number, pull) in pulls {
-        let number = i64::try_from(*number).map_err(|_too_big| unknown("pull request", "a number"))?;
+        let number =
+            i64::try_from(*number).map_err(|_too_big| unknown("pull request", "a number"))?;
         let review = pull.review.and_then(|r| i64::try_from(r).ok());
-        st.execute(params![repo, number, pull.head, pull.state.as_str(), review])?;
+        st.execute(params![
+            repo,
+            number,
+            pull.head,
+            pull.state.as_str(),
+            review
+        ])?;
     }
     Ok(())
 }
@@ -119,7 +132,9 @@ mod tests {
         };
         let pulls = vec![(7, merged.clone())];
         store
-            .write(2, move |tx| looked(tx, "acme/shop", &Cursor::default(), &pulls))
+            .write(2, move |tx| {
+                looked(tx, "acme/shop", &Cursor::default(), &pulls)
+            })
             .await
             .unwrap();
         let seven = store.read(|c| watched(c, "acme/shop", 7)).await.unwrap();

@@ -251,7 +251,8 @@ impl Look {
 
     /// Whether nothing happened; `last` is the newest event.
     fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
-        let news = self.seen.iter().any(|s| s.changed) || self.pulls.iter().any(pulls::Pulls::is_news);
+        let news =
+            self.seen.iter().any(|s| s.changed) || self.pulls.iter().any(pulls::Pulls::is_news);
         if events::offset(conn, CONSUMER)? != last || news {
             return Ok(false);
         }

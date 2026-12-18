@@ -103,10 +103,12 @@ pub struct Watched {
     pub review: Option<u64>,
 }
 
-/// What happened to a pull request between two looks, from what was seen
-/// `before` (`None` if it never was) and what is seen `now`. One reopened
-/// is opened again. A review is new only against reviews read before: the
-/// first time they're read of one seen before, what's there is old.
+/// What happened to a pull request between two looks.
+///
+/// From what was seen `before` (`None` if it never was) and what is seen
+/// `now`. One reopened is opened again. A review is new only against
+/// reviews read before: the first time they're read of one seen before,
+/// what's there is old.
 pub fn happened(before: Option<&Watched>, now: &Watched) -> Vec<PullEvent> {
     let mut events = Vec::new();
     let was = before.map(|b| b.state);
@@ -173,20 +175,48 @@ mod tests {
         let cases = [
             (None, open.clone(), vec![Opened]),
             (None, unread.clone(), vec![Opened]),
-            (None, pull("a", PullState::Merged, Some(1)), vec![Opened, Reviewed, Merged]),
+            (
+                None,
+                pull("a", PullState::Merged, Some(1)),
+                vec![Opened, Reviewed, Merged],
+            ),
             (Some(open.clone()), open.clone(), vec![]),
-            (Some(open.clone()), pull("b", PullState::Open, Some(0)), vec![Updated]),
-            (Some(open.clone()), pull("a", PullState::Open, Some(4)), vec![Reviewed]),
-            (Some(unread.clone()), pull("a", PullState::Open, Some(4)), vec![]),
+            (
+                Some(open.clone()),
+                pull("b", PullState::Open, Some(0)),
+                vec![Updated],
+            ),
+            (
+                Some(open.clone()),
+                pull("a", PullState::Open, Some(4)),
+                vec![Reviewed],
+            ),
+            (
+                Some(unread.clone()),
+                pull("a", PullState::Open, Some(4)),
+                vec![],
+            ),
             (Some(open.clone()), unread.clone(), vec![]),
             (
                 Some(pull("a", PullState::Open, Some(4))),
                 pull("a", PullState::Open, Some(4)),
                 vec![],
             ),
-            (Some(open.clone()), pull("b", PullState::Merged, Some(0)), vec![Updated, Merged]),
-            (Some(open.clone()), pull("a", PullState::Closed, Some(0)), vec![Closed]),
-            (Some(pull("a", PullState::Closed, Some(0))), open.clone(), vec![Opened]),
+            (
+                Some(open.clone()),
+                pull("b", PullState::Merged, Some(0)),
+                vec![Updated, Merged],
+            ),
+            (
+                Some(open.clone()),
+                pull("a", PullState::Closed, Some(0)),
+                vec![Closed],
+            ),
+            (
+                Some(pull("a", PullState::Closed, Some(0))),
+                open.clone(),
+                vec![Opened],
+            ),
             (
                 Some(pull("a", PullState::Closed, Some(0))),
                 pull("a", PullState::Closed, Some(0)),
@@ -194,7 +224,11 @@ mod tests {
             ),
         ];
         for (before, now, events) in cases {
-            assert_eq!(happened(before.as_ref(), &now), events, "{before:?} {now:?}");
+            assert_eq!(
+                happened(before.as_ref(), &now),
+                events,
+                "{before:?} {now:?}"
+            );
         }
     }
 

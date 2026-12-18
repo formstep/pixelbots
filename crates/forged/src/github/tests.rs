@@ -21,11 +21,20 @@ fn sha(c: char) -> String {
 
 #[test]
 fn a_token_goes_only_to_https_or_this_mac() {
-    for refused in ["http://api.example.com", "http://10.0.0.2:8080", "ftp://x", "api.github.com"] {
+    for refused in [
+        "http://api.example.com",
+        "http://10.0.0.2:8080",
+        "ftp://x",
+        "api.github.com",
+    ] {
         let made = Github::new(refused, TOKEN.into());
         assert_eq!(made.err(), Some(GithubError::Address), "{refused}");
     }
-    for taken in ["https://api.github.com", "http://127.0.0.1:9", "http://localhost:9"] {
+    for taken in [
+        "https://api.github.com",
+        "http://127.0.0.1:9",
+        "http://localhost:9",
+    ] {
         assert!(Github::new(taken, TOKEN.into()).is_ok(), "{taken}");
     }
 }
@@ -46,7 +55,10 @@ async fn a_look_finds_only_what_changed_since_the_last() {
     let (fake, github) = fake().await;
     let one = fake.add_pull("fix-login", &sha('a'), "dana", "Fix login");
     let two = fake.add_pull("csv", &sha('b'), "lee", "CSV export");
-    let first = github.look(&repo(), &Seen::default()).await.expect("a look");
+    let first = github
+        .look(&repo(), &Seen::default())
+        .await
+        .expect("a look");
     let numbers = |looked: &Looked| looked.changed.iter().map(|p| p.number).collect::<Vec<_>>();
     assert_eq!(numbers(&first), [two, one]);
 
@@ -54,7 +66,10 @@ async fn a_look_finds_only_what_changed_since_the_last() {
     assert_eq!(numbers(&again), Vec::<u64>::new());
     assert_eq!(again.seen, first.seen);
     let tagged = fake.got().last().cloned().expect("a request");
-    assert_eq!(tagged.if_none_match, first.seen.etag, "GitHub's tag is sent");
+    assert_eq!(
+        tagged.if_none_match, first.seen.etag,
+        "GitHub's tag is sent"
+    );
 
     fake.push(one, &sha('c'));
     let later = github.look(&repo(), &first.seen).await.expect("a look");
@@ -68,16 +83,27 @@ async fn a_look_reads_pages_until_one_is_no_newer_and_no_more() {
     for n in 0..250 {
         fake.add_pull(&format!("b{n}"), &sha('a'), "dana", "A change");
     }
-    let first = github.look(&repo(), &Seen::default()).await.expect("a look");
+    let first = github
+        .look(&repo(), &Seen::default())
+        .await
+        .expect("a look");
     assert_eq!(first.changed.len(), 250);
-    let pages = fake.got().iter().filter(|g| g.target.contains("/pulls?")).count();
+    let pages = fake
+        .got()
+        .iter()
+        .filter(|g| g.target.contains("/pulls?"))
+        .count();
     assert_eq!(pages, 3, "the last page is short");
 
     fake.add_pull("new", &sha('a'), "dana", "One more");
     let before = fake.got().len();
     let later = github.look(&repo(), &first.seen).await.expect("a look");
     assert_eq!(later.changed.len(), 1);
-    assert_eq!(fake.got().len() - before, 1, "the first page held one it had seen");
+    assert_eq!(
+        fake.got().len() - before,
+        1,
+        "the first page held one it had seen"
+    );
 
     for n in 0..1200 {
         fake.add_pull(&format!("c{n}"), &sha('a'), "dana", "A change");
@@ -146,16 +172,27 @@ async fn a_merge_is_of_the_commit_checked_only() {
         Err(GithubError::Moved)
     );
     assert!(fake.merged().is_empty());
-    github.merge(&repo(), number, &sha('b')).await.expect("merged");
+    github
+        .merge(&repo(), number, &sha('b'))
+        .await
+        .expect("merged");
     assert_eq!(fake.merged(), [(number, sha('b'))]);
 }
 
 #[tokio::test]
 async fn what_isnt_a_full_sha_goes_into_no_address() {
     let (fake, github) = fake().await;
-    for wrong in ["abc", "../../../user", &"A".repeat(40), &format!("{}?x=1", sha('a'))] {
+    for wrong in [
+        "abc",
+        "../../../user",
+        &"A".repeat(40),
+        &format!("{}?x=1", sha('a')),
+    ] {
         assert!(github.merge(&repo(), 1, wrong).await.is_err(), "{wrong}");
-        assert!(github.checks(&repo(), "main", wrong).await.is_err(), "{wrong}");
+        assert!(
+            github.checks(&repo(), "main", wrong).await.is_err(),
+            "{wrong}"
+        );
     }
     assert!(fake.got().is_empty());
 }
@@ -234,6 +271,6 @@ async fn a_redirect_elsewhere_takes_no_token_there() {
         headers: vec![("Location".into(), format!("{to}/repos/acme/shop"))],
         body: String::new(),
     });
-    assert!(github.check(&repo()).await.is_err());
+    github.check(&repo()).await.expect_err("not sent on");
     assert!(elsewhere.got().is_empty(), "{:?}", elsewhere.got());
 }

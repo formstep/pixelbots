@@ -31,6 +31,7 @@ pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
 };
+pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 pub use mcp::{
     McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
     McpToolAsked, McpToolInfo, McpToolsAsk,
@@ -56,7 +57,6 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
-pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AutomationSwitch, BotStatus, Budget, CardColumn,

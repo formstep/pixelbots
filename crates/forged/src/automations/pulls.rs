@@ -1,10 +1,11 @@
-//! Pull requests and their reviews (spec §9.1). forged looks at the GitHub
-//! repository of each project an automation watches for them, about once a
-//! minute, and compares each pull request GitHub says changed with what it
-//! wrote down when it last looked: what happened in between is what starts
-//! automations. The first look only writes down what is. A repository that
-//! can't be looked at now is looked at again next time, all of it: nothing
-//! of that look is written down.
+//! Pull requests and their reviews (spec §9.1).
+//!
+//! forged looks at the GitHub repository of each project an automation watches
+//! for them, about once a minute, and compares each pull request GitHub says
+//! changed with what it wrote down when it last looked: what happened in
+//! between is what starts automations. The first look only writes down what is.
+//! A repository that can't be looked at now is looked at again next time, all
+//! of it: nothing of that look is written down.
 
 use super::fire::Cause;
 use crate::daemon::Daemon;
@@ -107,7 +108,10 @@ async fn look_at(
             .and_then(|n| n.parse().ok()),
     };
     let github = Github::new(api, token).map_err(|e| e.to_string())?;
-    let looked = github.look(&repo, &since).await.map_err(|e| e.to_string())?;
+    let looked = github
+        .look(&repo, &since)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut cursor = Cursor {
         etag: looked.seen.etag,
         newest: looked.seen.newest.map(|t| t.to_string()),
@@ -133,12 +137,17 @@ async fn look_at(
                 let (last, _): &(PullRequest, Watched) = changed.last().ok_or("no pull request")?;
                 cursor = Cursor {
                     etag: None,
-                    newest: Some((last.updated_at - jiff::SignedDuration::from_secs(1)).to_string()),
+                    newest: Some(
+                        (last.updated_at - jiff::SignedDuration::from_secs(1)).to_string(),
+                    ),
                 };
                 break;
             }
             read += 1;
-            let given = github.reviews(&repo, number).await.map_err(|e| e.to_string())?;
+            let given = github
+                .reviews(&repo, number)
+                .await
+                .map_err(|e| e.to_string())?;
             let newest = given
                 .iter()
                 .filter(|r| r.state != "PENDING")
@@ -154,7 +163,14 @@ async fn look_at(
             PullState::Open
         };
         let head = pull.head.sha.clone();
-        changed.push((pull, Watched { head, state, review }));
+        changed.push((
+            pull,
+            Watched {
+                head,
+                state,
+                review,
+            },
+        ));
     }
     if before.is_some() {
         fetch_heads(daemon, project, &changed).await;
@@ -175,7 +191,9 @@ async fn look_at(
 async fn fetch_heads(daemon: &Daemon, project: &Project, changed: &[(PullRequest, Watched)]) {
     let env = crate::worktrees::git_env(daemon, &project.path).await;
     for (pull, now) in changed {
-        if now.state != PullState::Open || crate::git::has_commit(&project.path, &env, &now.head).await {
+        if now.state != PullState::Open
+            || crate::git::has_commit(&project.path, &env, &now.head).await
+        {
             continue;
         }
         if let Err(e) = crate::git::fetch_pull(&project.path, &env, pull.number).await {

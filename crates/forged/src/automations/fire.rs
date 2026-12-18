@@ -4,17 +4,17 @@
 use super::Look;
 use crate::context::{self, Place};
 use crate::git::branches::Moved;
+use crate::github::PullRequest;
 use crate::host::post_notice;
 use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
-use crate::github::PullRequest;
 use forge_core::Slug;
-use forge_core::github::Repo;
 use forge_core::authz::Authorization;
 use forge_core::automation::{
     self, Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, PullEvent, Switch,
 };
 use forge_core::chat::bot_chat;
+use forge_core::github::Repo;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
@@ -166,7 +166,9 @@ impl Cause {
                 pull.head.sha
             ),
             given: Some(context::pull_given(&pull.user.login, &pull.title)),
-            sources: vec![format!("pull request #{number} of {repo}, written on GitHub")],
+            sources: vec![format!(
+                "pull request #{number} of {repo}, written on GitHub"
+            )],
             by: None,
         }
     }
