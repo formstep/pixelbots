@@ -531,7 +531,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Blob store for large outputs, with a tool to page through them; today the model sees the
   first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
 - Share one provider per name across runs so the rate-limit gate is shared (spec §12).
-- A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
 - Git reads and writes inside the project without the file permissions: the files git opens
   itself (`commit -F`, `apply`, `init <dir>`, a repository's folder) are checked on disk, but
   a checkout or a merge writes any tracked file (spec §8.6). Git run through a wrapper

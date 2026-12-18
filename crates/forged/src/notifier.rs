@@ -1,5 +1,5 @@
 //! Telling you, with a notification of macOS, that a run nobody sits in
-//! front of waits for your answer (spec §8.5).
+//! front of waits for your answer (spec §8.4).
 //!
 //! The asks are read from the event log, whose place is kept once you were
 //! told: an ask made as forged stopped is told of when it's back, if it's
