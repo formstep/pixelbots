@@ -389,7 +389,8 @@ async fn whats_planted_between_commands_is_taken_out_by_the_next() {
     let plants = sandbox.plants();
     let sandbox = sandbox.keeping(plants);
     std::fs::create_dir_all(f.root.join("later/.git")).unwrap();
-    let line = parse("echo hi").unwrap();
+    // Gone before the line runs, and so before Forge's own git looks.
+    let line = parse("test ! -e later/.git && echo clean").unwrap();
     let done = run(Job {
         line: &line,
         workspace: &f.ws,
@@ -409,5 +410,6 @@ async fn whats_planted_between_commands_is_taken_out_by_the_next() {
         "{}",
         done.output
     );
+    assert!(done.output.contains("clean"), "{}", done.output);
     assert!(!f.root.join("later/.git").exists());
 }
