@@ -812,6 +812,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   quarantine folder is made with default permissions, not `create_private_dir`; `/git restore`
   (rpc/git.rs) runs git in the run's folder with no check first; a copy (`cp -c`) of a file
   with `uchg` keeps the flag, which stops the folder (only the bot's own).
+- **Decided 2026-12-18 (ADR 11, option a):** Forge guarantees its own git in a sandboxed run;
+  the plant scan is best-effort for yours. Hardening left for later, each closing one of the
+  two ways past the scan: bots' commands as a macOS user of their own, so forged stops every
+  process of a run before it scans and when the run ends (closes a process left running);
+  refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a folder that
+  already holds one).
 - The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
   included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
@@ -820,29 +826,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
-- **The plant scan can't make your git safe in a run's folder** (spec §8.6; decide, it holds
-  M4). Four re-reads have each found a way past it; the fourth: a folder that already holds a
-  `HEAD` (a committed `web/head`, a fixture `x.git/`) can be moved out, given a `config`, and
-  moved back with its inode, or written into in place, and the scan, which trusts what it found
-  by place and inode, passes it; and a process a command left running can swap folders while the
-  scan reads (5 scans passed before one caught it) or plant after the run's last command. Forge's
-  own git is guarded apart from the scan (it runs no hook; what a plant's config sets is
-  disarmed or forced). Options: *(a)* guarantee only Forge's own git, call the scan best-effort
-  for yours and say so in the spec (now); *(b)* run bots' commands as a macOS user of their own,
-  so forged can kill every process of a run before it scans and when the run ends; *(c)* refuse
-  sandboxed runs where the folder already holds a `HEAD` outside `.git`. *(b)* closes the
-  leftover process; *(c)* the existing `HEAD`; neither alone closes both. Also open: forged's
-  git finds the repository from the bot's working folder, not from the run's root.
-- **What a sandboxed bot plants lives until the next scan** (spec §8.6; say which): the sandbox
-  checks names as they're made, and a folder moved in whole carries any names, so forged reads
-  the folder after each command and moves out a repository, a link in `.git` or an alternates
-  list that's new since Forge first read the folder (what can't be read stops the folder). Until then it's there: during the command, and
-  after the run's last one if a process escaped its command (`setsid`) and plants later. A `git
-  status` meanwhile (an editor's, a prompt's) runs the planted repository's `core.fsmonitor`.
-  Options: *(a, recommended for now)* accept it, said in the spec; *(b)* run bots' commands as a
-  macOS user of their own, so forged can stop all their processes when a run ends; *(c)* put the
-  run's temporary folder on a volume of its own, so a move from it is a copy and every name in it
-  is checked (closes building in the temporary folder only).
 - **A planted rebase runs its `exec` lines when you continue it** (spec §8.6; say which): a bot may
   write `.git/rebase-merge/` (git's own rebase writes it, and bots rebase), so it can leave a
   rebase "in progress" whose todo has `exec <command>`; your `git rebase --continue` runs it,

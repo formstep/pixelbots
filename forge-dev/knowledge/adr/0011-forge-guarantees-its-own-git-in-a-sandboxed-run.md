@@ -1,0 +1,50 @@
+# 11. Forge guarantees its own git in a sandboxed run; yours there is best-effort
+
+Date: 2026-12-18 · Status: accepted (Onur, 2026-12-18: "Do recommended", option a)
+
+## Context
+
+A sandboxed bot's commands may write only in the run's folder and the temporary folders
+(spec §8.6). Git run in that folder outside the sandbox, by forged or by you, reads what's
+there: another repository's `config` (`core.fsmonitor`, `core.pager`, an alias), its hooks,
+a link it writes through, another store of objects. The sandbox refuses each of these by
+name as it's made, but a folder moved in whole is checked by its own name only, so forged
+reads the folder after each command and moves what's new to a quarantine folder (the plant
+scan, `platform/sandbox/planted.rs`).
+
+Four re-reads each found a way past the scan. Two stay open:
+
+- A folder that already holds a `HEAD` (a committed file named `head`, a test's bare
+  repository such as `fixtures/x.git/`) can be given a `config` in place, or moved out and
+  back with its inode; the scan knows what it found by place and inode.
+- A process a command left running (`setsid`) can swap folders while the scan reads, or plant
+  after the run's last command, when nothing reads the folder again.
+
+## Decision
+
+- **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
+  the repository, the snapshot before a git write, the settings it reads to disarm) runs at
+  the run's root, never in the folder the bot chose, and runs no hook, whatever the bot's
+  `hooks` says. A sandboxed bot's git runs only in the run's own repository: in a folder
+  inside the run's folder that holds a `.git` or a `HEAD` that isn't a folder, in any case,
+  found by name without running git there, it's refused. The file tools write no `HEAD`.
+- **The scan stays, as a check, not a wall.** It moves out what's new and stops the folder on
+  what it can't read or move, so a plant lives at most until the next command in most cases.
+  Git you run yourself in a run's folder (or your editor's, or your prompt's) may still obey
+  a plant; the spec says so.
+
+## Options not taken now
+
+- Running bots' commands as a macOS user of their own, so forged can stop every process of a
+  run before it scans and when the run ends: closes the leftover process; needs a user made
+  with admin rights and a helper to start commands as it.
+- Refusing sandboxed runs where the folder already holds a `HEAD` outside `.git`: closes the
+  existing `HEAD`; refuses projects whose tests carry bare repositories.
+
+Neither alone closes both. Both are listed in PROGRESS.md's follow-ups.
+
+## Consequences
+
+Forge's snapshots, restores and fetches in a run's folder don't depend on the scan. A bot
+can't run git in a test's fixture repository while sandboxed. You shouldn't run git in a
+run's worktree under Forge's data while a run that may have left a process is going.
