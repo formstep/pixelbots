@@ -431,6 +431,7 @@ async fn an_automated_run_reads_and_asks_for_the_rest() {
                     &json!({ "path": "new.rs", "content": "fn new() {}" }),
                 ),
                 ("run_command", &json!({ "command": "git commit -m mine" })),
+                ("run_command", &json!({ "command": "git push origin main" })),
                 ("run_command", &json!({ "command": "ls src" })),
             ],
         ),
@@ -443,7 +444,11 @@ async fn an_automated_run_reads_and_asks_for_the_rest() {
             factory,
             "developer",
             r#"[permissions]
-commands = [{ rule = "ls …", mode = "always" }, { rule = "git commit …", mode = "always" }]
+commands = [
+  { rule = "ls …", mode = "always" },
+  { rule = "git commit …", mode = "always" },
+  { rule = "git push …", mode = "always" },
+]
 files = { write = "always" }
 "#,
         );
@@ -467,12 +472,14 @@ files = { write = "always" }
     commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     let asked = harness::next_ask(&mut notes).await;
     let results = harness::last_results(&d);
-    let [.., read, log, write, git, ls] = results.as_slice() else {
+    let [.., read, log, write, commit, push, ls] = results.as_slice() else {
         panic!("{results:#?}");
     };
     assert!(read.contains("fn two()"), "{read}");
     assert!(log.contains("change src/lib.rs"), "{log}");
-    for refused in [write, git] {
+    // Its rules say always; an automated run commits and pushes nothing,
+    // so no automation's commit starts another's.
+    for refused in [write, commit, push] {
         assert!(refused.contains("the rules of automated runs"), "{refused}");
     }
     assert!(ls.contains("lib.rs"), "{ls}");
