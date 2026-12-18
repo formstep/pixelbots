@@ -92,7 +92,12 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
         AutomationSwitch::Off => t.muted,
         AutomationSwitch::Tripped => t.bad,
     };
-    let state = format!("{}  ", switch(a));
+    // Short in the list, which gives the time the room; the detail says
+    // it in full.
+    let state = match a.switch {
+        AutomationSwitch::Tripped => "off, failed  ".to_string(),
+        _ => format!("{}  ", switch(a)),
+    };
     let room = |bot: bool| width.saturating_sub(NAME + if bot { BOT } else { 0 } + wide(&state));
     // The times before the bot, which the detail names; when it's next
     // before when it was last, which the detail tells.
@@ -172,12 +177,13 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     fitted(rows, recent, usize::from(area.height), t)
 }
 
-/// `top` and then `recent` in `height` rows: what last happened gets up to
-/// half of them, and `top` is cut short with `…` if it doesn't fit.
+/// `top` and then `recent` in `height` rows: what last happened gets what
+/// `top` leaves, and at least its heading and the newest; `top` is cut
+/// short with `…` if it doesn't fit.
 fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
-    let recent_room = recent
-        .len()
-        .min(height.saturating_sub(top.len().min(height / 2)));
+    const LEAST: usize = 3;
+    let left = height.saturating_sub(top.len());
+    let recent_room = recent.len().min(left.max(LEAST.min(height / 2)));
     let top_room = height.saturating_sub(recent_room);
     if top.len() > top_room {
         top.truncate(top_room.saturating_sub(1));
@@ -290,7 +296,7 @@ mod tests {
                 "1 on",
                 "on commit",
                 "on schedule",
-                "off after failing",
+                "off, failed",
                 "review · on",
                 "defined in automations/review.toml",
                 "on a commit to main",
@@ -353,18 +359,24 @@ mod tests {
         }
         for a in &mut list.automations {
             a.last = Some(fire.clone());
-            a.next_ms = Some(now + 26 * 3_600_000);
+            // As forged says: one switched off isn't due.
+            if a.switch == AutomationSwitch::On {
+                a.next_ms = Some(now + 26 * 3_600_000);
+            }
             a.guards.push("at most 200000 tokens a day".into());
         }
         let mut app = on_automations(list);
+        let mut fires = vec![fire.clone(); 20];
+        fires[0].event = "commit 1d0e5ed".into();
         app.update(Msg::Automations(AutomationsMsg::Happened(
             "review".into(),
-            vec![fire.clone()],
+            fires,
         )));
         let text = screen(&app, 80, 24);
+        assert!(text.contains("when     on a commit to main"), "{text}");
         assert!(text.contains("recent"), "{text}");
         assert!(
-            text.contains("commit c41e7a2 · run #17 completed"),
+            text.contains("commit 1d0e5ed · run #17 completed"),
             "{text}"
         );
         let text = screen(&app, 120, 30);
@@ -373,6 +385,11 @@ mod tests {
             forge::automations::near(now + 26 * 3_600_000, now)
         );
         assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
+        let was = format!("last {}", forge::automations::near(now - 3_600_000, now));
+        assert!(
+            text.contains(&format!("off, failed  {was}")),
+            "{was}: {text}"
+        );
     }
 
     /// What forged says to what you asked is on the tab, where you asked:
@@ -388,6 +405,9 @@ mod tests {
         let text = screen(&app, 80, 24);
         assert!(text.contains("forge.toml is broken"), "{text}");
         assert!(!text.contains("Loading"), "{text}");
+        // Listed at last, it's no longer said.
+        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+        assert!(!screen(&app, 80, 24).contains("forge.toml is broken"));
 
         let mut app = on_automations(listed(None));
         let refused = "forge: this Mac isn't the factory's automation host";
@@ -398,6 +418,11 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("review"), "{text}");
+        // Listed again, it's still said; your next key ends it.
+        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+        assert!(screen(&app, 80, 24).contains("automation host"));
+        press(&mut app, KeyCode::Down);
+        assert!(!screen(&app, 80, 24).contains("automation host"));
     }
 
     /// One of a project works in a copy of the commit, which it may not

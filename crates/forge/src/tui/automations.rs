@@ -139,6 +139,10 @@ impl App {
     pub(super) fn automations_msg(&mut self, msg: AutomationsMsg) -> Vec<Effect> {
         match msg {
             AutomationsMsg::Listed(list) => {
+                // Why it couldn't be listed is over once it is.
+                if self.automations.list.is_none() {
+                    self.automations.said = None;
+                }
                 self.automations.list = Some(list);
                 return self.automations.load_happened();
             }
@@ -172,6 +176,8 @@ impl App {
     }
 
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        // What forged said stays until you do something next.
+        self.automations.said = None;
         let (at, last) = (
             self.automations.at(),
             self.automations.shown().len().saturating_sub(1),
