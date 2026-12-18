@@ -14,13 +14,20 @@ name as it's made, but a folder moved in whole is checked by its own name only, 
 reads the folder after each command and moves what's new to a quarantine folder (the plant
 scan, `platform/sandbox/planted.rs`).
 
-Four re-reads each found a way past the scan. Two stay open:
+Five re-reads each found a way past the scan. Three stay open:
 
 - A folder that already holds a `HEAD` (a committed file named `head`, a test's bare
   repository such as `fixtures/x.git/`) can be given a `config` in place, or moved out and
   back with its inode; the scan knows what it found by place and inode.
 - A process a command left running (`setsid`) can swap folders while the scan reads, or plant
   after the run's last command, when nothing reads the folder again.
+- A link in the run's folder to a repository in a temporary folder (found by the M4
+  review, 2026-12-19): the sandbox lets a command make one, and the scan neither follows nor
+  flags a link outside the folder's own `.git`, nor reads the temporary folders, so the
+  repository can be made after the link. `cd` into it, as your prompt's `git status` or an
+  editor does, runs what its `config` names. Forge's git is walled, and git itself refuses
+  a submodule reached through a link; your own git there isn't. Closing it would mean
+  moving out new links that lead outside the folder, dangling ones too.
 
 ## Decision
 

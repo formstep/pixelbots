@@ -46,7 +46,7 @@ is under "Follow-ups" in PROGRESS.md.
   folder and what git writes as it works in its repository, start only git and reach no
   network (`platform/sandbox/walled.rs`). Its git at a project's own path (fetches, trust
   checks, `worktree add`) isn't walled yet; ADR 11 lists each. For git you run in a run's folder
-  the scan is best-effort; two ways past it are known and left for later.
+  the scan is best-effort; three ways past it are known and left for later.
   Forge removes a run's worktree itself, not by git: a folder at a time from `/`, none a
   link (`platform/beneath.rs`), with the data folder's real path found as forged starts, and
   only the project's own record of it. Four re-reads in a row found a way for the old

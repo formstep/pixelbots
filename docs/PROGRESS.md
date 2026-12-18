@@ -859,10 +859,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the wall's tests with a fake `git` live under `target/` and fail in a checkout under a
   temporary folder. Not tested: a project outside the temporary folders (the reviewer's
   sandbox couldn't make one). Hardening left for later, each closing one of the
-  two ways past the scan: bots' commands as a macOS user of their own, so forged stops every
-  process of a run before it scans and when the run ends (closes a process left running);
-  refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a folder that
-  already holds one).
+  three ways past the scan (ADR 11): bots' commands as a macOS user of their own, so forged
+  stops every process of a run before it scans and when the run ends (closes a process left
+  running); refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a
+  folder that already holds one); moving out new links that lead outside the folder, dangling
+  ones too (closes a link to a repository made in a temporary folder).
 - The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
   included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
