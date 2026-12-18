@@ -49,7 +49,9 @@ pub async fn github(
             let done: GithubConnected = client.call(method::GITHUB_CONNECT, params).await?;
             println!(
                 "✓ {} is connected to {} on GitHub (its default branch is {})",
-                done.project, done.repo, done.default_branch
+                done.project,
+                done.repo,
+                forge::text::clean(&done.default_branch)
             );
         }
         GithubCommand::Disconnect { yes } => {

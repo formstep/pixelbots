@@ -223,6 +223,24 @@ async fn what_github_says_keeps_no_token_and_is_cut_short() {
     assert!(said.chars().count() <= 301, "{}", said.len());
 }
 
+/// A default branch whose name would write to your terminal isn't taken.
+#[tokio::test]
+async fn a_branch_name_that_would_steer_a_terminal_isnt_taken() {
+    let (fake, github) = fake().await;
+    for name in ["main\\u009b2J", "main\\u001b[2J", "a\\nb"] {
+        fake.answer_next(Canned {
+            status: 200,
+            headers: Vec::new(),
+            body: format!("{{\"default_branch\":\"{name}\"}}"),
+        });
+        let checked = github.check(&repo()).await;
+        assert!(
+            matches!(checked, Err(GithubError::Unreadable(_))),
+            "{name}: {checked:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_long_answer_isnt_read_on() {
     let (fake, github) = fake().await;

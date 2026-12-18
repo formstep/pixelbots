@@ -192,6 +192,13 @@ impl Github {
             default_branch: String,
         }
         let found: Found = self.get(&format!("/repos/{repo}"), None).await?.read()?;
+        // A branch's name is anyone's with the repository's admin to write,
+        // and git lets a control character other than ASCII's through.
+        if found.default_branch.chars().any(char::is_control) {
+            return Err(GithubError::Unreadable(
+                "its default branch has a control character in its name".into(),
+            ));
+        }
         Ok(found.default_branch)
     }
 
