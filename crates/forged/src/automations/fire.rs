@@ -91,11 +91,13 @@ impl Cause {
         }
     }
 
+    /// What happened to `card`; `by` is the run that made it, if one did.
     pub(super) fn card(
         project: Option<Slug>,
         card: &Card,
         authors: &Authors,
         on: CardEvent,
+        by: Option<Run>,
     ) -> Self {
         let did = match on {
             CardEvent::Created => "was made",
@@ -108,7 +110,7 @@ impl Cause {
             told: format!("card #{} {did}", card.number),
             given: Some(context::card_given(card, authors)),
             sources: trust::of_cards([card]),
-            by: None,
+            by: by.map(Box::new),
         }
     }
 

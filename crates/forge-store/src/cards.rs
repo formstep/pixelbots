@@ -233,6 +233,8 @@ pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
             "column": c.column.as_str(),
             "assignee": c.assignee.map(Who::to_text),
             "by": by.to_text(),
+            // What an automation it starts leads on from (spec §9.1).
+            "run": c.run,
         }),
     )?;
     found(tx.conn(), number)

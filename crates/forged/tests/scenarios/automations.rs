@@ -321,6 +321,55 @@ async fn automations_that_start_each_other_come_to_an_end() {
     assert!(said.contains("<untrusted>\nDone.\n</untrusted>"), "{said}");
 }
 
+/// Two whose bots make cards for each other: a card a run made leads on
+/// from it, three deep and no deeper, as a run's end does (spec §9.1).
+#[tokio::test(flavor = "multi_thread")]
+async fn automations_that_make_cards_for_each_other_come_to_an_end() {
+    let on_card = |bot: &str| {
+        format!(
+            "[trigger]\non = \"card\"\nevents = [\"created\"]\n\n[action]\nbot = \"{bot}\"\n\
+             instruction = \"Split it.\"\n"
+        )
+    };
+    let files = [
+        ("to-dev", on_card("developer")),
+        ("to-po", on_card("product-owner")),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, f)| (*n, f.as_str())).collect();
+    let make = || {
+        FakeTurn::call(
+            "",
+            "create_card",
+            &json!({ "title": "A part", "reason": "split" }),
+        )
+    };
+    let turns = std::iter::repeat_with(|| [make(), FakeTurn::text("Split.")]).take(8);
+    let d = Daemon::start_with(turns.flatten(), |factory| {
+        with(MAC, &files)(factory);
+        for bot in ["developer", "product-owner"] {
+            harness::bot_toml(
+                factory,
+                bot,
+                "[permissions.board]\ncreate_card = \"always\"",
+            );
+        }
+    })
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    harness::post(&client, "all", "@developer split it").await;
+    for automation in ["to-po", "to-dev", "to-po"] {
+        started(&client, &mut notes, automation).await;
+    }
+    let fired = next_event(&mut notes, "held back", |e| {
+        e.kind == "automation.fired" && e.data["outcome"] == "too_deep"
+    })
+    .await;
+    assert_eq!(fired.data["automation"], "to-dev", "{fired:?}");
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(runs(&client).await.len(), 4, "yours, and three it led to");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_comes_into_a_column_starts_one_and_its_budget_holds() {
     let triage = r#"[trigger]

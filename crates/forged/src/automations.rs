@@ -416,7 +416,11 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
         },
     };
     let authors = cards::authors(tx.conn(), number)?;
-    let cause = Cause::card(project, &card, &authors, on);
+    let made_by = match event.data["run"].as_str() {
+        Some(run) => forge_store::runs::get(tx.conn(), run)?,
+        None => None,
+    };
+    let cause = Cause::card(project, &card, &authors, on, made_by);
     Ok(Some((happened, cause)))
 }
 
