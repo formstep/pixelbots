@@ -142,7 +142,7 @@ async fn a_restore_writes_no_hook_through_a_link_in_git() {
     let d = Daemon::start_with(
         [
             command(&format!("git checkout -q -b {branch}")),
-            command("git branch -D side"),
+            command("git reset -q --hard"),
             FakeTurn::text("Done."),
         ],
         |f| bot_toml(f, "developer", GIT_OPEN),
@@ -150,7 +150,6 @@ async fn a_restore_writes_no_hook_through_a_link_in_git() {
     .await;
     let dir = tempfile::tempdir().unwrap();
     repo(dir.path());
-    git(dir.path(), &["branch", "side"]);
     let root = d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
