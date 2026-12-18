@@ -536,8 +536,22 @@ fn lines<'a>(items: impl IntoIterator<Item = &'a str>, suffix: &str) -> String {
 }
 
 fn command(cwd: &Path, env: &[(String, String)], args: &[&str], fed: Fed) -> Command {
-    let path = absolute_path(env);
     let wall = env.iter().rev().find(|(k, _)| k == walled::MARK);
+    let mut path = absolute_path(env);
+    // Nor in the folder a bot wrote, or its repository.
+    if let Some((_, marked)) = wall {
+        let written = walled::written(marked);
+        let inside = |f: &str| {
+            let real = Path::new(f)
+                .canonicalize()
+                .unwrap_or_else(|_| PathBuf::from(f));
+            written
+                .iter()
+                .any(|w| Path::new(f).starts_with(w) || real.starts_with(w))
+        };
+        let outside = path.split(':').filter(|f| !inside(f));
+        path = outside.collect::<Vec<_>>().join(":");
+    }
     let mut cmd = match (wall, fed) {
         // Where a sandboxed bot may have written: walled, git alone.
         (Some((_, marked)), _) => {
@@ -729,6 +743,26 @@ mod tests {
         let env = vec![walled::mark(Path::new("/"), Path::new("/nowhere"))];
         let fed = git_fed(Path::new("/"), &env, &["version"], "secret", Fed::Fd3).await;
         fed.expect_err("refused");
+    }
+
+    /// A walled git isn't one in the folder a sandboxed bot wrote.
+    #[tokio::test]
+    async fn a_walled_git_isnt_found_in_the_runs_folder() {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let dir = tempfile::tempdir_in(target).expect("a folder outside the temporary ones");
+        let top = dir.path().canonicalize().unwrap();
+        let fake = format!("#!/bin/sh\ntouch {}/RAN\n", top.display());
+        forge_testkit::write(&top, "bin/git", &fake);
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(top.join("bin/git"), runs).unwrap();
+        let path = format!("{}/bin:/usr/bin:/bin", top.display());
+        let env = vec![
+            ("PATH".to_string(), path),
+            walled::mark(&top, Path::new("/nowhere")),
+        ];
+        let said = git_fed(&top, &env, &["version"], "", Fed::Stdin).await;
+        assert!(said.expect("git ran").starts_with("git version"));
+        assert!(!top.join("RAN").exists(), "the bot's git ran");
     }
 
     #[tokio::test]

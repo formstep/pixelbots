@@ -87,6 +87,13 @@ fn repository(top: &Path) -> Vec<PathBuf> {
     std::iter::once(gitdir).chain(common).collect()
 }
 
+/// The folders `marked` lets git write: a program there may be a bot's.
+pub fn written(marked: &str) -> Vec<PathBuf> {
+    let lines = marked.lines().filter_map(|line| line.split_once(' '));
+    let written = lines.filter(|(kind, path)| matches!(*kind, "w" | "g") && !path.is_empty());
+    written.map(|(_, path)| PathBuf::from(path)).collect()
+}
+
 /// `sandbox-exec`'s arguments to start `git` (found on `PATH`) walled as
 /// `marked` says; the git command's own arguments go after them. A mark
 /// that can't be read lets git write nothing.

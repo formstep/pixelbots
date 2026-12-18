@@ -31,18 +31,59 @@ pub async fn add(
 /// git delete what the link leads to; `remove_dir_all` opens each folder
 /// from the one above it, without following a link.
 pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(), String> {
+    // What the repository keeps of it: the folder its `.git` names, which
+    // no bot may write, in the repository's own `worktrees`. Not `git
+    // worktree prune`, which forgets every worktree of yours it can't find.
+    let common = super::common_dir(dir, env).await;
+    let kept = std::fs::read_to_string(at.join(".git"))
+        .ok()
+        .and_then(|text| {
+            let named = text.strip_prefix("gitdir: ")?.trim_end_matches('\n');
+            let kept = at.join(named).canonicalize().ok()?;
+            let worktrees = common?.join("worktrees");
+            (kept.parent() == Some(worktrees.as_path())).then_some(kept)
+        });
     let gone = at.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&gone))
-        .await
-        .map_err(|e| format!("the removal stopped: {e}"))?
-        .map_err(|e| format!("`{}` wasn't removed: {e}", at.display()))?;
-    git(dir, env, &["worktree", "prune"]).await?;
-    Ok(())
+    tokio::task::spawn_blocking(move || {
+        std::fs::remove_dir_all(&gone)?;
+        kept.map_or(Ok(()), std::fs::remove_dir_all)
+    })
+    .await
+    .map_err(|e| format!("the removal stopped: {e}"))?
+    .map_err(|e| format!("`{}` wasn't removed: {e}", at.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Removing a worktree of Forge's forgets that one only: a worktree
+    /// of yours that isn't where it was, on a disk not mounted now, stays
+    /// known to your repository.
+    #[tokio::test]
+    async fn only_the_worktree_removed_is_forgotten() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args(["-c", "git init -q app && git -C app -c user.name=t -c user.email=t@t \
+                          commit -q --allow-empty -m x && git -C app worktree add -q --detach ../yours \
+                          && mv yours elsewhere"])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("wt");
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        remove(&dir, &env, &at).await.expect("removed");
+        assert!(!at.exists());
+        assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
+        assert!(
+            dir.join(".git/worktrees/yours").exists(),
+            "yours is still known"
+        );
+    }
 
     /// A process a run left running swaps the worktree's folders for links
     /// to a folder outside, again and again, as the worktree is removed:
@@ -97,6 +138,12 @@ while time.time() < end:
         let _ = racing.wait();
         let left = std::fs::read_dir(&victim).unwrap().count();
         assert_eq!(left, 200, "files outside were deleted");
+        // Once nothing swaps any more, it goes, its links as links.
+        if at.exists() {
+            remove(&dir, &env, &at).await.expect("removed");
+        }
+        assert!(!at.exists());
+        assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 200);
     }
     use crate::git::safe_env;
     use forge_core::permissions::Hooks;

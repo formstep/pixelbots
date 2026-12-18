@@ -165,23 +165,23 @@ async fn restore_through(link: &str, written: &str) {
         |f| bot_toml(f, "developer", GIT_OPEN),
     )
     .await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("a folder");
     repo(dir.path());
     let root = d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
 
-    std::fs::write(root.join(".git/hooks/pre-commit"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::write(root.join(".git/hooks/pre-commit"), "#!/bin/sh\nexit 0\n").expect("a hook");
     for folder in ["sub/objects", "sub/refs", ".git/objects/info"] {
-        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::create_dir_all(root.join(folder)).expect("a folder");
     }
     let was = std::fs::read(root.join(written)).ok();
     // Gone since, with its log; a link where git writes its log anew.
     git(&root, &["checkout", "-q", "--detach"]);
     git(&root, &["branch", "-D", branch]);
     let logs = root.join(".git/logs/refs/heads/x");
-    std::fs::create_dir_all(&logs).unwrap();
-    std::os::unix::fs::symlink(link, logs.join("c")).unwrap();
+    std::fs::create_dir_all(&logs).expect("its logs");
+    std::os::unix::fs::symlink(link, logs.join("c")).expect("a link");
 
     let snaps = snapshots(&client).await;
     let _ = restore(&client, snaps[0].id).await;
