@@ -304,6 +304,54 @@ mod tests {
         assert!(settings.contains(&("http.followRedirects".into(), "false".into())));
     }
 
+    /// While git has the token it follows no redirect and starts no other
+    /// program, whatever your own config says: git reads the settings as
+    /// Forge gives them.
+    #[test]
+    fn the_fetch_starts_nothing_and_goes_nowhere_else() {
+        let home = tempfile::tempdir().expect("a home");
+        let place = place("https://api.github.com", &repo()).expect("a place");
+        forge_testkit::write(
+            home.path(),
+            ".gitconfig",
+            &format!(
+                "[http \"{}\"]\n\tfollowRedirects = true\n[gc]\n\tauto = 1\n\
+                 \trecentObjectsHook = touch x\n[maintenance]\n\tauto = true\n\
+                 [core]\n\talternateRefsCommand = touch y\n",
+                place.url
+            ),
+        );
+        let env = [
+            ("HOME", home.path().to_str().expect("a path")),
+            ("PATH", "/usr/bin:/bin"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let env = git::with_settings(&env, &settings(&place));
+        let read = |args: &[&str]| {
+            let out = std::process::Command::new("/usr/bin/git")
+                .args(args)
+                .current_dir(home.path())
+                .env_clear()
+                .envs(env.iter().map(|(k, v)| (k, v)))
+                .output()
+                .expect("git");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let url = place.url.as_str();
+        assert_eq!(
+            read(&["config", "--get-urlmatch", "http.followRedirects", url]),
+            "false"
+        );
+        for (key, value) in [
+            ("gc.auto", "0"),
+            ("maintenance.auto", "false"),
+            ("gc.recentObjectsHook", ""),
+            ("core.alternateRefsCommand", ""),
+        ] {
+            assert_eq!(read(&["config", "--get", key]), value, "{key}");
+        }
+    }
+
     /// What could steer the fetch is found wherever the repository sets
     /// it: its config, a worktree's own, or a file either includes. Your own
     /// global settings, a proxy say, are yours and kept.
