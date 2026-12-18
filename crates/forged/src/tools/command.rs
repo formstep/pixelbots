@@ -10,7 +10,7 @@ pub use given::Given;
 
 use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
-use crate::platform::sandbox::Sandbox;
+use crate::platform::sandbox::{Sandbox, walled};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::browser::BrowserCommand;
@@ -295,12 +295,16 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         Some(_) => cx.workspace.root(),
         None => prepared.cwd.as_path(),
     };
-    let env = crate::git::safe_env(at, &cx.env, cx.hooks).await;
-    let git_env = if cx.hooks == Hooks::Off {
-        env.clone()
+    // Forge's git there runs walled, the settings it reads too (ADR 11).
+    let wall = cx.sandbox.as_ref().map(Sandbox::git_wall);
+    let base: Vec<(String, String)> = cx.env.iter().cloned().chain(wall).collect();
+    let git_env = crate::git::safe_env(at, &base, Hooks::Off).await;
+    let env = if cx.hooks == Hooks::Off {
+        git_env.clone()
     } else {
-        crate::git::safe_env(at, &cx.env, Hooks::Off).await
+        crate::git::safe_env(at, &base, cx.hooks).await
     };
+    let env = env.into_iter().filter(|(k, _)| k != walled::MARK).collect();
     let finished = runner::run(Job {
         line: &prepared.line,
         workspace: cx.workspace,

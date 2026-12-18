@@ -14,6 +14,7 @@
 //! refs were lost is read from the repository around each git command that
 //! may change it ([`state`]), not from the command's words.
 
+use crate::platform::sandbox::{SANDBOX_EXEC, walled};
 use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
 use std::collections::HashMap;
@@ -72,6 +73,8 @@ const FORCED: &[(&str, &str)] = &[
     ("core.logAllRefUpdates", "true"),
     ("gc.reflogExpire", "never"),
     ("gc.reflogExpireUnreachable", "never"),
+    // A checkout or reset goes into no repository a bot may have planted.
+    ("submodule.recurse", "false"),
 ];
 
 /// The config keys, named for a driver, a remote or refs, that Forge
@@ -97,7 +100,14 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     if hooks == Hooks::Off {
         config.push(("core.hooksPath".into(), "/dev/null".into()));
     }
-    for key in armed(cwd, &out).await {
+    // Read with the settings forced, as every git of Forge's runs.
+    let mut reading = out.clone();
+    reading.push(("GIT_CONFIG_COUNT".into(), FORCED.len().to_string()));
+    for (i, (key, value)) in FORCED.iter().enumerate() {
+        reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
+        reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
+    }
+    for key in armed(cwd, &reading).await {
         // A hook a config names (`hook.<name>.command`) is a hook: it runs
         // only where hooks do.
         if key.starts_with("hook.") && hooks != Hooks::Off {
@@ -523,9 +533,18 @@ fn lines<'a>(items: impl IntoIterator<Item = &'a str>, suffix: &str) -> String {
 }
 
 fn command(cwd: &Path, env: &[(String, String)], args: &[&str], fed: Fed) -> Command {
-    let mut cmd = match fed {
-        Fed::Stdin => Command::new("git"),
-        Fed::Fd3 => {
+    let path = absolute_path(env);
+    let wall = env.iter().rev().find(|(k, _)| k == walled::MARK);
+    let mut cmd = match (wall, fed) {
+        // Where a sandboxed bot may have written: walled, git alone.
+        (Some((_, marked)), _) => {
+            let git = on_path(&path).unwrap_or_else(|| PathBuf::from("/usr/bin/git"));
+            let mut cmd = Command::new(SANDBOX_EXEC);
+            cmd.args(walled::args(marked, &git));
+            cmd
+        }
+        (None, Fed::Stdin) => Command::new("git"),
+        (None, Fed::Fd3) => {
             let mut sh = Command::new("/bin/sh");
             sh.args(["-c", ON_FD3, "git"]);
             sh
@@ -534,10 +553,24 @@ fn command(cwd: &Path, env: &[(String, String)], args: &[&str], fed: Fed) -> Com
     cmd.args(args)
         .current_dir(cwd)
         .env_clear()
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .env("PATH", absolute_path(env))
+        .envs(
+            env.iter()
+                .filter(|(k, _)| k != walled::MARK)
+                .map(|(k, v)| (k, v)),
+        )
+        .env("PATH", path)
         .kill_on_drop(true);
     cmd
+}
+
+/// The `git` the first folder of `path` that has one holds.
+fn on_path(path: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    path.split(':')
+        .map(|dir| Path::new(dir).join("git"))
+        .find(|git| {
+            std::fs::metadata(git).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
 }
 
 /// The folders of `env`'s `PATH` named from `/`: one named from where git

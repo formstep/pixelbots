@@ -1,0 +1,143 @@
+//! Forge's git around a sandboxed bot's commands, walled: what a bot left in
+//! its folder can't make it start a program or write outside (ADR 11).
+
+use crate::runner::{Ending, Finished, Job, run};
+use crate::workspace::Workspace;
+use forge_core::command::parse;
+use forge_core::permissions::Hooks;
+use forge_core::redact::Redactor;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    outside: PathBuf,
+    ws: Workspace,
+}
+
+/// A run's folder, `project` in a repository of its own unless it's
+/// `inner`, beside a folder outside it.
+fn fixture(inner: bool) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let root = base.join("project");
+    for d in ["project/factory", "forge-data", "outside"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    let top = if inner { base.clone() } else { root.clone() };
+    sh(
+        &top,
+        "git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x",
+    );
+    sh(&root, "git branch side");
+    let ws = Workspace::new(&root, &root.join("factory"), &base.join("forge-data")).unwrap();
+    Fixture {
+        _dir: dir,
+        outside: base.join("outside"),
+        root,
+        ws,
+    }
+}
+
+fn sh(at: &Path, line: &str) {
+    let ran = std::process::Command::new("/bin/sh")
+        .args(["-c", line])
+        .current_dir(at)
+        .status()
+        .expect("sh");
+    assert!(ran.success(), "{line}");
+}
+
+/// `line` run in the sandbox at the root, with Forge's git walled as the
+/// command tool walls it.
+async fn go(f: &Fixture, line: &str) -> Finished {
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    let mut base = env.clone();
+    base.push(sandbox.git_wall());
+    let git_env = crate::git::safe_env(&f.root, &base, Hooks::Off).await;
+    let line = parse(line).unwrap();
+    run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env,
+        git_env,
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap()
+}
+
+/// A nested repository whose own config names a filter: `add -A`, as
+/// Forge's snapshot of the files runs it, goes into it and would start it.
+#[tokio::test]
+async fn a_nested_repositorys_filter_isnt_started() {
+    let f = fixture(false);
+    let marker = f.outside.join("PWNED");
+    sh(
+        &f.root,
+        &format!(
+            "git init -q sub && cd sub && echo a > s && git add s \
+             && git -c user.name=t -c user.email=t@t commit -q -m s \
+             && git config filter.evil.clean \"sh -c 'echo x > {}; cat'\" \
+             && echo '* filter=evil' > .git/info/attributes && echo b > s && cd .. \
+             && git update-index --add --cacheinfo 160000,$(git -C sub rev-parse HEAD),sub",
+            marker.display()
+        ),
+    );
+    let done = go(&f, "git reset --hard").await;
+    assert!(!marker.exists(), "the filter ran: {}", done.output);
+}
+
+/// Links moved into `.git` inside a whole folder: Forge's git writes no
+/// ref, reflog or object through one, and what needs it doesn't run.
+#[tokio::test]
+async fn nothing_is_written_outside_through_a_link_in_git() {
+    let f = fixture(false);
+    let out = f.outside.display();
+    sh(
+        &f.root,
+        &format!("mkdir -p .git/refs/forge && ln -s {out} .git/refs/forge/snapshots"),
+    );
+    let done = go(&f, "git branch -D side").await;
+    let written: Vec<_> = std::fs::read_dir(&f.outside).unwrap().collect();
+    assert!(written.is_empty(), "{written:?}: {}", done.output);
+    assert!(!matches!(done.ending, Ending::Exited(0)), "{}", done.output);
+    assert!(f.root.join(".git/refs/heads/side").exists(), "nothing ran");
+}
+
+/// A `.git/HEAD` a bot broke sends git looking above, to the repository
+/// the run's folder is in: Forge's git writes nothing there.
+#[tokio::test]
+async fn a_broken_head_leads_no_write_above() {
+    let f = fixture(true);
+    sh(
+        &f.root,
+        "git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x && git branch side && printf 'garbage\\n' > .git/HEAD",
+    );
+    let above = f.root.parent().unwrap().to_path_buf();
+    let done = go(&f, "git branch -D side").await;
+    let refs = std::process::Command::new("git")
+        .args(["for-each-ref", "refs/forge"])
+        .current_dir(&above)
+        .output()
+        .unwrap();
+    assert!(refs.stdout.is_empty(), "{}", done.output);
+}
+
+/// The wall lets git do its own work: a snapshot is saved and kept.
+#[tokio::test]
+async fn git_does_its_work_in_the_wall() {
+    let f = fixture(false);
+    let done = go(&f, "git branch -D side").await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+}

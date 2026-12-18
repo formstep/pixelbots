@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
 
-const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// What any command may do. Where it may write is added per run.
 const POLICY: &str = r#"(version 1)
@@ -131,6 +131,8 @@ pub struct Sandbox {
     /// Where what's planted goes, in Forge's data.
     quarantine: PathBuf,
     made: bool,
+    /// Forge's data folder.
+    forge: PathBuf,
 }
 
 impl Sandbox {
@@ -167,6 +169,7 @@ impl Sandbox {
             plants: None,
             quarantine: planted::folder(folders.forge),
             made: folders.made,
+            forge: folders.forge.to_path_buf(),
         };
         for (at, access) in &places {
             let param = made.param(at);
@@ -186,6 +189,12 @@ impl Sandbox {
             "(deny file-write* (literal (param \"{work}\")))"
         );
         made
+    }
+
+    /// What walls Forge's own git around this sandbox's commands, in its
+    /// environment ([`walled`]).
+    pub fn git_wall(&self) -> (String, String) {
+        walled::mark(&self.work, &self.forge)
     }
 
     /// `program`, to be started in the sandbox; its arguments go after.
@@ -290,6 +299,7 @@ fn own_temp() -> Option<PathBuf> {
 }
 
 pub mod planted;
+pub mod walled;
 pub use planted::Plants;
 
 #[cfg(all(test, target_os = "macos"))]
