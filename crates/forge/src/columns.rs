@@ -55,6 +55,35 @@ fn parted(piece: &str) -> Vec<&str> {
     parts
 }
 
+/// `text` in exactly `columns` columns: cut with `…` where it's wider (the
+/// spaces before it dropped), filled with spaces where it's narrower, so
+/// what follows it lines up.
+pub fn fitted(text: &str, columns: usize) -> String {
+    let mut out = String::new();
+    let mut taken = 0;
+    if wide(text) > columns {
+        for (piece, width) in drawn(text) {
+            if taken + width + 1 > columns {
+                break;
+            }
+            out.push_str(piece);
+            taken += width;
+        }
+        let words = out.trim_end().len();
+        taken -= out.len() - words;
+        out.truncate(words);
+        if columns > 0 {
+            out.push('…');
+            taken += 1;
+        }
+    } else {
+        out.push_str(text);
+        taken = wide(text);
+    }
+    out.push_str(&" ".repeat(columns.saturating_sub(taken)));
+    out
+}
+
 /// `text` in stretches at most `most` columns wide, spaces kept; an empty
 /// text is one empty stretch.
 pub fn cut(text: &str, most: usize) -> Vec<&str> {
@@ -103,6 +132,22 @@ pub fn hung(lines: &str, most: usize, indent: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cut or filled, a text takes the columns asked for, counted as it's
+    /// drawn: a wide letter that wouldn't fit isn't halved.
+    #[test]
+    fn a_fitted_text_takes_its_columns_exactly() {
+        assert_eq!(fitted("ab", 4), "ab  ");
+        assert_eq!(fitted("abcd", 4), "abcd");
+        assert_eq!(fitted("abcde", 4), "abc…");
+        assert_eq!(fitted("ab cd", 4), "ab… ");
+        assert_eq!(fitted("日本語", 4), "日… ");
+        assert_eq!(fitted("日本", 6), "日本  ");
+        assert_eq!(fitted("abc", 0), "");
+        for (text, columns) in [("日本語です", 5), ("a⚠️b⚠️c", 4), ("", 3)] {
+            assert_eq!(wide(&fitted(text, columns)), columns, "{text}");
+        }
+    }
 
     #[test]
     fn a_text_takes_the_columns_its_pieces_are_drawn_in() {
