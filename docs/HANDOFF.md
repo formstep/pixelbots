@@ -41,9 +41,10 @@ is under "Follow-ups" in PROGRESS.md.
 - The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
   What a command moves in whole, past the names, forged moves to a quarantine folder after it,
   before its own git or the next command runs, and what it can't read or move stops the folder
-  (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
-  choice): around a sandboxed bot's commands it runs at the run's root and runs no hook, and a
-  sandboxed bot runs git only in the run's own repository. For git you run in a run's folder
+  (`platform/sandbox/planted.rs`, spec §8.6). Forge is to guarantee its own git (ADR 11, Onur's
+  choice), and doesn't yet: a re-read found three ways its git still leaves the run's folder
+  (a nested repository's filter, a broken `.git/HEAD`, links moved into `.git`), to close by
+  running it under a Seatbelt profile of its own. For git you run in a run's folder
   the scan is best-effort; two ways past it are known and left for later.
 
 Next, in order:
