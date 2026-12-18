@@ -72,7 +72,12 @@ async fn has_new(
     Ok(!new.is_empty())
 }
 
-async fn made_by(dir: &Path, env: &[(String, String)], sha: &str) -> Result<Option<i64>, String> {
+/// The run that made `sha`, as its `Forge-Run` trailer says.
+pub async fn made_by(
+    dir: &Path,
+    env: &[(String, String)],
+    sha: &str,
+) -> Result<Option<i64>, String> {
     let format = "--format=%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
     let runs = git(dir, env, &["log", "--max-count=1", format, sha, "--"]).await?;
     let first = runs.split(',').next().unwrap_or_default().trim();

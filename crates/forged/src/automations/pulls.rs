@@ -17,10 +17,12 @@ use crate::host::{FactoryHost, Loaded};
 use crate::local::Project;
 use forge_core::Slug;
 use forge_core::automation::{Event, PullEvent, Trigger, What};
+use forge_core::board::Who;
 use forge_core::github::{PullState, Repo, Watched, happened};
 use forge_store::pulls::{self, Cursor};
 use forge_store::{StoreError, Tx};
 use jiff::Timestamp;
+use std::collections::HashMap;
 
 /// Whether a look reads the reviews of what changed: only if an automation
 /// starts on one.
@@ -38,6 +40,9 @@ pub(super) struct Pulls {
     cursor: Cursor,
     /// Those GitHub says changed, oldest first, each as it is now.
     changed: Vec<(PullRequest, Watched)>,
+    /// The run whose commit each of those that start something is at, by
+    /// the pull request's number, if one made it.
+    made: HashMap<u64, i64>,
     /// Whether there's anything to write down.
     news: bool,
 }
@@ -194,18 +199,14 @@ async fn look_at(
         }
         changed.push((pull, now));
     }
-    match &place {
-        Some(place) => fetch_heads(daemon, project, place, &token, &starting).await,
-        None => {
-            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched");
-        }
-    }
+    let made = heads(daemon, project, place.as_ref(), &token, &starting).await;
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
         project: project.id.clone(),
         repo,
         cursor,
         changed,
+        made,
         news,
     })
 }
@@ -238,6 +239,35 @@ fn events(
     happened(Some(&was), now)
 }
 
+/// The commits the pull requests that start something are at, fetched
+/// from GitHub at `place` if it's known, and the runs that made them, as
+/// their `Forge-Run` trailers say. One that can't be read was made by none.
+async fn heads(
+    daemon: &Daemon,
+    project: &Project,
+    place: Option<&fetch::Place>,
+    token: &str,
+    starting: &[(u64, String)],
+) -> HashMap<u64, i64> {
+    match place {
+        Some(place) => fetch_heads(daemon, project, place, token, starting).await,
+        None => {
+            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched");
+        }
+    }
+    let mut made = HashMap::new();
+    if starting.is_empty() {
+        return made;
+    }
+    let env = crate::worktrees::git_env(daemon, &project.path).await;
+    for (number, head) in starting {
+        if let Ok(Some(run)) = crate::git::branches::made_by(&project.path, &env, head).await {
+            made.insert(*number, run);
+        }
+    }
+    made
+}
+
 /// Fetch the commits of the pull requests that start something, if they
 /// aren't in the project yet, from GitHub at `place` with `token`, for their
 /// runs to work on. One that can't be fetched is said, and its run fails
@@ -265,6 +295,20 @@ async fn fetch_heads(
 }
 
 impl Pulls {
+    /// Who caused `on`: a pull request opened or pushed to at a commit a
+    /// bot's run made was the bot's doing. A review, a merge or a close
+    /// is someone's on GitHub, whose commit it was or not.
+    fn by(&self, tx: &Tx<'_>, number: u64, on: PullEvent) -> Result<Option<Who>, StoreError> {
+        if !matches!(on, PullEvent::Opened | PullEvent::Updated) {
+            return Ok(None);
+        }
+        let Some(&run) = self.made.get(&number) else {
+            return Ok(None);
+        };
+        let run = forge_store::runs::by_number(tx.conn(), run)?;
+        Ok(run.and_then(|r| Slug::new(&r.bot).ok()).map(Who::Bot))
+    }
+
     pub(super) fn is_news(&self) -> bool {
         self.news
     }
@@ -283,7 +327,7 @@ impl Pulls {
                 for on in events(pull, before.as_ref(), seen, since) {
                     let event = Event {
                         project: Some(self.project.clone()),
-                        by: None,
+                        by: self.by(tx, pull.number, on)?,
                         what: What::PullRequest {
                             number: pull.number,
                             head: seen.head.clone(),

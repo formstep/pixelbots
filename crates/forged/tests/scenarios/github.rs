@@ -154,6 +154,49 @@ async fn a_pull_request_starts_a_review_once_for_each_change_even_after_a_restar
     assert_eq!(runs(&client).await.len(), 3);
 }
 
+/// A pull request opened or pushed to at a commit its own bot's run made
+/// starts nothing for that bot (spec §9.1, "skip events caused by its own
+/// bot"); someone else's push to it still does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_its_own_bot_made_starts_nothing() {
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    let turns = ["One.", "Two.", "Three."].map(FakeTurn::text);
+    let mut d = Daemon::start_with(turns, with(MAC, &[("review-pr", REVIEW_PR)])).await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let _: GithubConnected = client
+        .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+        .await
+        .expect("connected");
+    seen(&d).await;
+
+    git(dir.path(), &["checkout", "-q", "-b", "fix", "main"]);
+    let first = commit(dir.path(), "src/fix.rs", "fn fix() {}\n");
+    let number = fake.add_pull("fix", &first, "lee", "Fix it");
+    let run = started(&client, &mut notes, "review-pr").await;
+
+    // The bot's own push, as its run's commit says.
+    forge_testkit::write(dir.path(), "src/fix.rs", "fn fixed() {}\n");
+    git(dir.path(), &["add", "-A"]);
+    let trailer = format!("Fix it\n\nForge-Run: #{}", run.number);
+    git(dir.path(), &["commit", "-q", "-m", &trailer]);
+    let own = git(dir.path(), &["rev-parse", "HEAD"]);
+    fake.push(number, &own);
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(runs(&client).await.len(), 1);
+
+    // A review of it is someone's on GitHub, as is their own push.
+    fake.review(number, "dana", "APPROVED");
+    started(&client, &mut notes, "review-pr").await;
+    let theirs = commit(dir.path(), "src/fix.rs", "fn fixed_again() {}\n");
+    fake.push(number, &theirs);
+    started(&client, &mut notes, "review-pr").await;
+    assert_eq!(runs(&client).await.len(), 3);
+}
+
 /// One that forged's first look didn't read, since many more changed after
 /// it, was there before forged watched: a change to it opens nothing, but
 /// its merge is told.
