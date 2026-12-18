@@ -409,3 +409,65 @@ async fn whats_planted_between_commands_is_taken_out_by_the_next() {
     assert!(done.output.contains("clean"), "{}", done.output);
     assert!(!f.root.join("later/.git").exists());
 }
+
+/// What forged can't take out stops the line, and git runs there no more,
+/// but the snapshot saved before a git write that ran is kept and told.
+#[tokio::test]
+async fn a_stuck_plant_keeps_the_snapshot_saved_before() {
+    let f = fixture();
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&f.root)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+    ]);
+    git(&["branch", "side"]);
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let line = parse(
+        "git branch -D side | sh -c 'mkdir -p \"$TMPDIR/n/.git\" && mv \"$TMPDIR/n\" n && \
+         chmod 0 n' ; echo after",
+    )
+    .unwrap();
+    let done = run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    let _ = std::fs::set_permissions(
+        f.root.join("n"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    );
+    assert!(done.output.contains("couldn't read `n`"), "{}", done.output);
+    assert!(!done.output.contains("after"), "{}", done.output);
+    assert_eq!(done.ending, Ending::Exited(1));
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+    assert!(
+        done.output.contains("saved your work as"),
+        "{}",
+        done.output
+    );
+}

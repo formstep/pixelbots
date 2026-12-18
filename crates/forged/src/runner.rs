@@ -141,7 +141,6 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     // out before Forge's git looks, as `ready` does.
     let before = take_out(plants.as_ref()).await.transpose();
     let before = before.map_err(RunError::Planted)?.unwrap_or_default();
-    let mut stuck = None;
     note(&writer, &before).await;
     // Where each pipeline's first command is in the line.
     let mut place = 0;
@@ -175,7 +174,15 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         let planted = match take_out(plants.as_ref()).await.transpose() {
             Ok(planted) => planted.unwrap_or_default(),
             Err(said) => {
-                stuck = Some(said);
+                // Git may not run there now: what was saved before stays.
+                if let Some(watching) = watching {
+                    let (snapshot, line) = watching.whole();
+                    note(&writer, &line).await;
+                    snapshots.push(snapshot);
+                }
+                note(&writer, &format!("{}\n", said.trim_end())).await;
+                status = 1;
+                ending = ran.err();
                 break;
             }
         };
@@ -220,9 +227,6 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             // Wait for the reader to be dropped, which closes the pipe.
             let _ = reading.await;
         }
-    }
-    if let Some(said) = stuck {
-        return Err(RunError::Planted(said));
     }
     let output = captured.lock().expect("captured output lock").text();
     Ok(Finished {
