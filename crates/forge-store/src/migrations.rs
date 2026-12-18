@@ -470,6 +470,7 @@ const MIGRATIONS: &[&str] = &[
         head    TEXT NOT NULL,
         state   TEXT NOT NULL,     -- open | closed | merged
         review  INTEGER,
+        updated TEXT,              -- when GitHub last changed it
         PRIMARY KEY (repo, number)
     );
     ALTER TABLE runs ADD COLUMN automation TEXT;

@@ -147,6 +147,7 @@ impl FakeGithub {
             if let Some(pull) = s.pull_mut(number) {
                 pull["state"] = json!("closed");
                 pull["merged_at"] = json!(now);
+                pull["closed_at"] = json!(now);
                 pull["updated_at"] = json!(now);
             }
         });
@@ -164,6 +165,24 @@ impl FakeGithub {
             }));
             if let Some(pull) = s.pull_mut(number) {
                 pull["updated_at"] = json!(now);
+            }
+        });
+    }
+
+    /// A review by `by` of each of pull requests `numbers`, all in the
+    /// same second, as GitHub writes the time.
+    pub fn review_at_once(&self, numbers: &[u64], by: &str, state: &str) {
+        self.with(|s| {
+            let now = s.tick();
+            for &number in numbers {
+                let id = s.reviews.values().map(Vec::len).sum::<usize>() as u64 + 1;
+                let sha = s.pull_mut(number).map(|p| p["head"]["sha"].clone());
+                s.reviews.entry(number).or_default().push(json!({
+                    "id": id, "state": state, "commit_id": sha, "user": { "login": by },
+                }));
+                if let Some(pull) = s.pull_mut(number) {
+                    pull["updated_at"] = json!(now);
+                }
             }
         });
     }
@@ -258,7 +277,7 @@ impl State {
         let base = self.default_branch.clone();
         self.pulls.push(json!({
             "number": number, "title": title, "body": body, "state": "open",
-            "merged_at": null, "created_at": now, "updated_at": now,
+            "merged_at": null, "closed_at": null, "created_at": now, "updated_at": now,
             "head": { "ref": branch, "sha": sha },
             "base": { "ref": base, "sha": "0".repeat(40) },
             "user": { "login": author },
@@ -380,6 +399,8 @@ impl State {
         }
         pull["state"] = json!("closed");
         pull["merged_at"] = json!(now);
+        pull["closed_at"] = json!(now);
+        pull["updated_at"] = json!(now);
         let sha = head.as_str().unwrap_or_default().to_string();
         self.merged.push((number, sha));
         said(200, &json!({ "merged": true }))

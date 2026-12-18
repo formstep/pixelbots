@@ -37,6 +37,9 @@ pub struct GithubConfig {
     pub api: Option<String>,
     /// How often a repository's pull requests are looked at.
     pub looks_every: Duration,
+    /// The most pull requests whose reviews one look reads; those changed
+    /// later are looked at next time.
+    pub reviews_a_look: usize,
 }
 
 impl GithubConfig {
@@ -45,6 +48,7 @@ impl GithubConfig {
         Self {
             api: Some("https://api.github.com".into()),
             looks_every: LOOKS_EVERY,
+            reviews_a_look: 20,
         }
     }
 }
@@ -85,6 +89,9 @@ pub struct PullRequest {
     pub state: String,
     #[serde(default)]
     pub merged_at: Option<Timestamp>,
+    /// When it was closed, merged or not.
+    #[serde(default)]
+    pub closed_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub head: Side,

@@ -19,6 +19,15 @@ bot = "developer"
 instruction = "Review the pull request."
 "#;
 
+const ON_MERGE: &str = r#"[trigger]
+on = "pull_request"
+events = ["merged"]
+
+[action]
+bot = "developer"
+instruction = "Write the release note."
+"#;
+
 fn connect(repo: Option<&str>, token: &str) -> GithubConnectParams {
     GithubConnectParams {
         factory: None,
@@ -146,20 +155,20 @@ async fn a_pull_request_starts_a_review_once_for_each_change_even_after_a_restar
 }
 
 /// One that forged's first look didn't read, since many more changed after
-/// it, was there before forged watched: a change to it opens nothing.
+/// it, was there before forged watched: a change to it opens nothing, but
+/// its merge is told.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_old_pull_request_forge_never_saw_opens_nothing() {
+async fn an_old_pull_request_forge_never_saw_opens_nothing_but_its_merge_is_told() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
     let dir = project();
     let at = git(dir.path(), &["rev-parse", "HEAD"]);
-    for n in 0..1001 {
+    // The first look reads the newest 1000: #1 and #2 aren't.
+    for n in 0..1002 {
         fake.add_pull(&format!("b{n}"), &at, "dana", "An old one");
     }
-    let mut d = Daemon::start_with(
-        [FakeTurn::text("New.")],
-        with(MAC, &[("review-pr", REVIEW_PR)]),
-    )
-    .await;
+    let turns = ["New.", "Noted."].map(FakeTurn::text);
+    let both = [("review-pr", REVIEW_PR), ("note", ON_MERGE)];
+    let mut d = Daemon::start_with(turns, with(MAC, &both)).await;
     d.github = Some(fake.api.clone());
     d.restart().await;
     d.link(dir.path()).await;
@@ -175,9 +184,71 @@ async fn an_old_pull_request_forge_never_saw_opens_nothing() {
     assert_eq!(runs(&client).await.len(), 0);
     let new = fake.add_pull("new", &at, "lee", "A new one");
     started(&client, &mut notes, "review-pr").await;
-    let runs = runs(&client).await;
-    assert_eq!(runs.len(), 1, "{runs:?}");
+    let all = runs(&client).await;
+    assert_eq!(all.len(), 1, "{all:?}");
     assert!(harness::chat_seen(&d).contains(&format!("pull request #{new} ")));
+
+    fake.merge_by_hand(2);
+    let run = started(&client, &mut notes, "note").await;
+    assert_eq!(run.status.as_str(), "completed", "{run:?}");
+    let told = "pull request #2 of acme/shop on GitHub was merged";
+    assert!(harness::chat_seen(&d).contains(told));
+    assert_eq!(runs(&client).await.len(), 2);
+}
+
+/// Many pull requests changed in the same second, more than a look reads
+/// the reviews of: the next look goes on from where the last stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn reviews_given_in_one_second_are_all_read_however_many() {
+    const ON_REVIEW: &str = r#"[trigger]
+on = "pull_request"
+events = ["reviewed"]
+
+[action]
+bot = "developer"
+instruction = "Answer the review."
+"#;
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    let at = git(dir.path(), &["rev-parse", "HEAD"]);
+    let turns = ["One.", "Two.", "Three."].map(FakeTurn::text);
+    let mut d = Daemon::start_with(turns, with(MAC, &[("answer", ON_REVIEW)])).await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let _: GithubConnected = client
+        .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+        .await
+        .expect("connected");
+    seen(&d).await;
+    // Opened since, so their reviews are read from the start.
+    let numbers: Vec<u64> = (0..3)
+        .map(|n| fake.add_pull(&format!("b{n}"), &at, "dana", "One"))
+        .collect();
+    tokio::time::sleep(MANY_LOOKS).await;
+
+    // The scenarios' looks read the reviews of two at most.
+    fake.review_at_once(&numbers, "lee", "APPROVED");
+    // They run side by side: each one's end, in any order.
+    for _ in &numbers {
+        harness::next_event(&mut notes, "end of a run", |e| {
+            ["run.completed", "run.failed"].contains(&e.kind.as_str())
+        })
+        .await;
+    }
+    tokio::time::sleep(MANY_LOOKS).await;
+    let all = runs(&client).await;
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(
+        all.iter().all(|r| r.status.as_str() == "completed"),
+        "{all:?}"
+    );
+    for number in numbers {
+        let source = format!("pull request #{number} of acme/shop, written on GitHub");
+        let ran = all.iter().filter(|r| r.taint_sources.contains(&source));
+        assert_eq!(ran.count(), 1, "#{number}: {all:?}");
+    }
 }
 
 /// A pull request's commit that isn't in the project is fetched from its
@@ -185,14 +256,6 @@ async fn an_old_pull_request_forge_never_saw_opens_nothing() {
 /// looked, once it's merged.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merged_pull_requests_commit_is_fetched_for_its_run() {
-    const ON_MERGE: &str = r#"[trigger]
-on = "pull_request"
-events = ["merged"]
-
-[action]
-bot = "developer"
-instruction = "Write the release note."
-"#;
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
     // GitHub keeps a pull request's commits at `refs/pull/<n>/head`; the
     // fake serves them over http, since forged's git fetches no file.

@@ -174,6 +174,7 @@ impl Daemon {
                 github: forged::github::GithubConfig {
                     api: self.github.clone(),
                     looks_every: Duration::from_millis(50),
+                    reviews_a_look: 2,
                 },
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }

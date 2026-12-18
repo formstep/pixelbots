@@ -22,9 +22,11 @@ the token lives, how often forged looks, or how it merges.
 - **forged looks about once a minute** at each connected repository an automation watches,
   newest change first, by GitHub's tag for the first page (an unchanged answer doesn't
   count against the rate limit) and the newest change it saw. Its first look only writes
-  down what is; a pull request opened before it was there all along and opens nothing when
-  it's first seen. One look reads the reviews of at most 20 pull requests and leaves the
-  rest to the next.
+  down what is. A pull request opened before it was there all along, also one that look
+  didn't read (it reads the newest 1000): when it's first seen, only its merge or close is
+  told, if that came after the first look; a push or review before then isn't. One look
+  reads the reviews of at most 20 pull requests and leaves the rest to the next, which
+  goes on from the last it read.
 - **A pull request's commit is fetched from `origin`** (`refs/pull/<n>/head`) for the run it
   starts, by forged's git with its safety settings: no credential helper, no file remotes.
 - **A merge is a squash merge pinned to the commit that was checked;** if the branch moved,
@@ -38,7 +40,8 @@ the token lives, how often forged looks, or how it merges.
   secrets are (ADR 8).
 - A private repository whose `origin` is https can't have its pull requests' commits
   fetched: forged's git doesn't use your credential helper, so a run started by one fails
-  where it can't find its commit. An ssh `origin` works with your ssh agent. Using the
+  where it can't find its commit. An ssh `origin` should work with your ssh agent, but
+  isn't tested. Using the
   GitHub token for the fetch would need a way to hand it to git that a bot can't read; it
   waits for a decision (PROGRESS "Needs you").
 - Squash is the only merge method; a repository that allows only merge commits or rebases

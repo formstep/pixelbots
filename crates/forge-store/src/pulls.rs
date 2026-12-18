@@ -41,22 +41,25 @@ pub fn watched(conn: &Connection, repo: &str, number: u64) -> Result<Option<Watc
     let number = i64::try_from(number).map_err(|_too_big| unknown("pull request", "a number"))?;
     let row = conn
         .query_row(
-            "SELECT head, state, review FROM watched_pulls WHERE repo = ?1 AND number = ?2",
+            "SELECT head, state, review, updated FROM watched_pulls
+             WHERE repo = ?1 AND number = ?2",
             params![repo, number],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(head, state, review)| {
+    row.map(|(head, state, review, updated)| {
         Ok(Watched {
             head,
             state: PullState::parse(&state).ok_or_else(|| unknown("pull state", &state))?,
             review: review.and_then(|r| u64::try_from(r).ok()),
+            updated,
         })
     })
     .transpose()
@@ -76,8 +79,9 @@ pub fn looked(
         params![repo, cursor.etag, cursor.newest, cursor.since],
     )?;
     let mut st = tx.conn().prepare_cached(
-        "INSERT INTO watched_pulls (repo, number, head, state, review) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (repo, number) DO UPDATE SET head = ?3, state = ?4, review = ?5",
+        "INSERT INTO watched_pulls (repo, number, head, state, review, updated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (repo, number) DO UPDATE SET head = ?3, state = ?4, review = ?5, updated = ?6",
     )?;
     for (number, pull) in pulls {
         let number =
@@ -88,7 +92,8 @@ pub fn looked(
             number,
             pull.head,
             pull.state.as_str(),
-            review
+            review,
+            pull.updated
         ])?;
     }
     Ok(())
@@ -115,6 +120,7 @@ mod tests {
             head: "a".repeat(40),
             state: PullState::Open,
             review: None,
+            updated: Some("2026-12-18T00:00:00Z".into()),
         };
         let at = Cursor {
             etag: Some("\"v1\"".into()),

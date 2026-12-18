@@ -101,6 +101,9 @@ pub struct Watched {
     /// The newest review given, by GitHub's number for it: `Some(0)` if
     /// none was, `None` if its reviews weren't read.
     pub review: Option<u64>,
+    /// When GitHub last changed it, as GitHub writes the time: one listed
+    /// again with the same is as it was.
+    pub updated: Option<String>,
 }
 
 /// What happened to a pull request between two looks.
@@ -169,6 +172,7 @@ mod tests {
             head: head.into(),
             state,
             review,
+            updated: None,
         };
         let open = pull("a", PullState::Open, Some(0));
         let unread = pull("a", PullState::Open, None);

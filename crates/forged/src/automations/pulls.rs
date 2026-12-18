@@ -5,7 +5,8 @@
 //! GitHub says changed with what it wrote down when it last looked: what
 //! happened in between is what starts automations. The first look only
 //! writes down what is; a pull request opened before it was there all
-//! along, whether that look read it or not. A repository that can't be
+//! along, whether that look read it or not: what happens to one it didn't
+//! read is told only once it's merged or closed. A repository that can't be
 //! looked at now is looked at again next time, all of it: nothing of that
 //! look is written down.
 
@@ -20,10 +21,6 @@ use forge_core::github::{PullState, Repo, Watched, happened};
 use forge_store::pulls::{self, Cursor};
 use forge_store::{StoreError, Tx};
 use jiff::Timestamp;
-
-/// The most pull requests whose reviews one look reads; those changed
-/// later are looked at again next time.
-const MOST_REVIEWED: usize = 20;
 
 /// Whether a look reads the reviews of what changed: only if an automation
 /// starts on one.
@@ -146,10 +143,16 @@ async fn look_at(
             .read(move |c| pulls::watched(c, &name, number))
             .await
             .map_err(|e| e.to_string())?;
+        let updated = pull.updated_at.to_string();
+        // Listed again, as the last look left it: one changed in the same
+        // second as the newest it saw is.
+        if was.as_ref().and_then(|w| w.updated.as_deref()) == Some(updated.as_str()) {
+            continue;
+        }
         let mut review = was.as_ref().and_then(|w| w.review);
         // On the first look what's there is only written down.
         if reviews == Reviews::Read && before.is_some() {
-            if read == MOST_REVIEWED {
+            if read == daemon.cfg.github.reviews_a_look {
                 // Looked at again from the last one read, which is seen
                 // again as it was.
                 let (last, _): &(PullRequest, Watched) = changed.last().ok_or("no pull request")?;
@@ -181,6 +184,7 @@ async fn look_at(
             head,
             state,
             review,
+            updated: Some(updated),
         };
         if before.is_some()
             && !events(&pull, was.as_ref(), &now, cursor.since.as_deref()).is_empty()
@@ -201,8 +205,9 @@ async fn look_at(
 }
 
 /// What happened to `pull` since the last look, which saw it as `before`.
-/// One opened before the first look was there all along: it opens nothing
-/// when it's first seen.
+/// One opened before the first look was there all along, though that look
+/// may not have read it: when it's first seen, it was only merged or
+/// closed, if that was after the first look.
 fn events(
     pull: &PullRequest,
     before: Option<&Watched>,
@@ -210,10 +215,21 @@ fn events(
     since: Option<&str>,
 ) -> Vec<PullEvent> {
     let since: Option<Timestamp> = since.and_then(|s| s.parse().ok());
-    if before.is_none() && since.is_some_and(|since| pull.created_at <= since) {
-        return Vec::new();
-    }
-    happened(before, now)
+    let Some(since) = since.filter(|since| before.is_none() && pull.created_at <= *since) else {
+        return happened(before, now);
+    };
+    let ended = [pull.merged_at, pull.closed_at];
+    let ended_since = ended.into_iter().flatten().any(|at| at > since);
+    let was = Watched {
+        state: if ended_since {
+            PullState::Open
+        } else {
+            now.state
+        },
+        review: None,
+        ..now.clone()
+    };
+    happened(Some(&was), now)
 }
 
 /// Fetch the commits of the pull requests that start something, if they
