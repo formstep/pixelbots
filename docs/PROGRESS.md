@@ -807,6 +807,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   told it runs in the sandbox; a stale `packed-refs.new` a bot leaves makes your `git pack-refs`
   fail; the sandbox test of a hard link doesn't say which step was refused; a dev home that
   connected GitHub on a draft before f83ed61 may still hold `<factory>/github`.
+- A plant forged can't take out stops the command and every later one in that drive
+  (`RunError::Planted`), but has no test: after forged clears its flags, ACLs and permissions,
+  only a system flag (root's) could keep it, which no bot's command can set. A later drive's list
+  would count such a plant as there before.
 
 ## Needs you
 
