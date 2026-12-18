@@ -127,6 +127,16 @@ impl Workspace {
         })
     }
 
+    /// Open a file that's there to change it in place: checked like a
+    /// write, and nothing is made, neither the file nor its folders.
+    pub fn open_existing(&self, given: &str) -> Result<(File, PathBuf), PathError> {
+        let path = self.join(given)?;
+        let file = realpath::open_existing_rw(&path).map_err(|e| open_error(given, e))?;
+        let real = realpath::of(&file).map_err(|e| PathError::Io(given.into(), e))?;
+        self.check(&real, given)?;
+        Ok((file, real))
+    }
+
     /// Open an existing file to delete it: checked like a read, and it must
     /// be a file, not a folder.
     pub fn open_deletable(&self, given: &str) -> Result<(File, PathBuf), PathError> {
@@ -488,6 +498,39 @@ mod tests {
         ));
         assert_eq!(
             f.ws.open_deletable("src/lib.rs").unwrap().1,
+            f.root.join("src/lib.rs")
+        );
+    }
+
+    /// A file changed in place is refused where a write is, and opening
+    /// one that isn't there makes nothing.
+    #[test]
+    fn changing_in_place_is_refused_where_writing_is() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), f.root.join("s.txt")).unwrap();
+        let refused = |given: &str| f.ws.open_existing(given).unwrap_err();
+        assert!(matches!(refused(".git/config"), PathError::Git(_)));
+        assert!(matches!(refused(".GIT/config"), PathError::Git(_)));
+        assert!(matches!(
+            refused("factory/forge.toml"),
+            PathError::Factory(_)
+        ));
+        assert!(matches!(
+            refused("escape/secret.txt"),
+            PathError::Outside(_)
+        ));
+        assert!(matches!(refused("s.txt"), PathError::Symlink(_)));
+        assert!(matches!(
+            refused(&outside.join("secret.txt").to_string_lossy()),
+            PathError::Outside(_)
+        ));
+        assert!(matches!(refused("src"), PathError::Io(..)));
+        assert!(matches!(refused("src/new/x.rs"), PathError::Io(..)));
+        assert!(!f.root.join("src/new").exists(), "nothing is made");
+        assert_eq!(
+            f.ws.open_existing("src/lib.rs").unwrap().1,
             f.root.join("src/lib.rs")
         );
     }

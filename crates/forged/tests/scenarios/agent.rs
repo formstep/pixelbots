@@ -301,7 +301,46 @@ async fn an_ok_edits_only_the_place_its_ask_showed() {
     let requests = d.fake.requests();
     let results = tool_results(&requests[requests.len() - 1].messages);
     assert!(
-        results[1].starts_with("Nothing was done: the edit would change `src/lib.rs` otherwise"),
+        results[1].starts_with("Nothing was done: it would change `src/lib.rs` otherwise"),
+        "{results:?}"
+    );
+}
+
+/// An OK covers the write its ask showed: a file that went while the ask
+/// waited isn't made again in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_writes_only_what_its_ask_showed() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            FakeTurn::call(
+                "",
+                "write_file",
+                &json!({ "path": "src/lib.rs", "content": "fn fixed() {}\n" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer fix lib.rs").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    std::fs::remove_file(dir.path().join("src/lib.rs")).unwrap();
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert!(!dir.path().join("src/lib.rs").exists());
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert!(
+        results[1].starts_with("Nothing was done: it would change `src/lib.rs` otherwise"),
         "{results:?}"
     );
 }

@@ -12,12 +12,11 @@
 //! line with a secret is refused. Telling it apart from a line that holds
 //! the mark itself says only that the line has a secret, never what.
 
-use super::{Outcome, PathError, Workspace, read_all, sha256_hex, unchanged};
+use super::{FileMemory, Held, Outcome, PathError, Put, Workspace, asked_change, current};
 use crate::tools::EditArgs;
 use forge_core::approval::AskedWrite;
 use forge_core::redact::{MARK, Redactor};
 use serde_json::json;
-use std::borrow::Cow;
 
 /// What the model is told about `edit_file`.
 pub fn spec() -> (&'static str, serde_json::Value) {
@@ -42,78 +41,56 @@ pub fn spec() -> (&'static str, serde_json::Value) {
 }
 
 /// Make the edit.
-pub fn run(
-    ws: &Workspace,
-    memory: &super::FileMemory,
-    args: &EditArgs,
-    secrets: &Redactor,
-) -> Outcome {
-    // An edit changes a file that's there; it never makes one, nor its
-    // folders.
-    if let Err(why) = existing(ws, &args.path) {
-        return Outcome::refused(why);
-    }
-    let mut at = String::new();
-    let put = super::put(ws, memory, &args.path, |old, shown| {
-        let old = old.ok_or_else(|| missing(shown))?;
-        let made = apply(old, args, secrets, shown)?;
-        at = if made.places == 1 {
-            format!("at line {}", made.line)
-        } else {
-            format!("in {} places, the first at line {}", made.places, made.line)
-        };
-        Ok(made.text.into_bytes())
-    });
-    match put {
-        Ok(put) => Outcome::done(format!("Edited `{}` {at}.", put.shown), Some(put.change)),
+pub fn run(ws: &Workspace, memory: &FileMemory, args: &EditArgs, secrets: &Redactor) -> Outcome {
+    match edit(ws, memory, args, secrets) {
+        Ok((put, made)) => Outcome::done(
+            format!("Edited `{}` {}.", put.shown, made.at()),
+            Some(put.change),
+        ),
         Err(why) => Outcome::refused(why),
     }
+}
+
+fn edit(
+    ws: &Workspace,
+    memory: &FileMemory,
+    args: &EditArgs,
+    secrets: &Redactor,
+) -> Result<(Put, Edited), String> {
+    // An edit changes a file that's there; it never makes one, nor its
+    // folders.
+    let (file, real) = ws.open_existing(&args.path).map_err(|e| match e {
+        PathError::Io(_, io) if io.kind() == std::io::ErrorKind::NotFound => missing(&args.path),
+        e => format!("{e}."),
+    })?;
+    let held = Held::seen(ws, memory, file, real)?;
+    let made = apply(&held.old, args, secrets, &held.shown)?;
+    let put = held.replace(made.text.as_bytes())?;
+    Ok((put, made))
 }
 
 /// Whether the edit could be made now, changing nothing.
 pub fn check(
     ws: &Workspace,
-    memory: &super::FileMemory,
+    memory: &FileMemory,
     args: &EditArgs,
     secrets: &Redactor,
 ) -> Result<(), String> {
-    let (old, real, shown) = current(ws, &args.path)?;
-    unchanged(memory.get(&real), Some(&sha256_hex(&old)), &shown)?;
-    apply(&old, args, secrets, &shown).map(drop)
+    let now = current(ws, &args.path)?.ok_or_else(|| missing(&args.path))?;
+    now.unchanged(memory)?;
+    apply(&now.bytes, args, secrets, &now.shown).map(drop)
 }
 
 /// What the edit would change in its file as it is now, without `secrets`,
 /// to ask about. `None` if it can't be made.
 pub fn asked(ws: &Workspace, args: &EditArgs, secrets: &Redactor) -> Option<AskedWrite> {
-    let (old, _, shown) = current(ws, &args.path).ok()?;
-    let made = apply(&old, args, secrets, &shown).ok()?;
-    super::asked_write(ws, &args.path, &made.text, secrets)
+    let now = current(ws, &args.path).ok()??;
+    let made = apply(&now.bytes, args, secrets, &now.shown).ok()?;
+    Some(asked_change(Some(&now.bytes), &made.text, secrets))
 }
 
-/// What the file at `path` holds now, its real path and how it's shown.
-fn current(ws: &Workspace, path: &str) -> Result<(Vec<u8>, std::path::PathBuf, String), String> {
-    let (file, real) = ws.open_read(path).map_err(|e| not_there(path, &e))?;
-    let shown = ws.relative(&real);
-    if file.metadata().is_ok_and(|m| m.is_dir()) {
-        return Err(format!("{}.", PathError::Folder(shown)));
-    }
-    let old = read_all(&file, &shown)?;
-    Ok((old, real, shown))
-}
-
-fn existing(ws: &Workspace, path: &str) -> Result<(), String> {
-    current(ws, path).map(drop)
-}
-
-fn not_there(path: &str, e: &PathError) -> String {
-    match e {
-        PathError::Io(_, io) if io.kind() == std::io::ErrorKind::NotFound => missing(path),
-        e => format!("{e}."),
-    }
-}
-
-fn missing(shown: &str) -> String {
-    format!("`{shown}` doesn't exist; create it with write_file.")
+fn missing(path: &str) -> String {
+    format!("`{path}` doesn't exist; create it with write_file.")
 }
 
 /// A file's text after an edit.
@@ -124,6 +101,17 @@ struct Edited {
     places: usize,
     /// The line of the first, from 1.
     line: usize,
+}
+
+impl Edited {
+    /// Where it was made, as the bot is told.
+    fn at(&self) -> String {
+        if self.places == 1 {
+            format!("at line {}", self.line)
+        } else {
+            format!("in {} places, the first at line {}", self.places, self.line)
+        }
+    }
 }
 
 /// The edit made to `old`, the bytes of the file shown as `shown`.
@@ -144,35 +132,29 @@ fn apply(old: &[u8], args: &EditArgs, secrets: &Redactor, shown: &str) -> Result
     // Looked for as the bot sees the file.
     let seen = secrets.redact(text);
     let at: Vec<usize> = seen.match_indices(find).map(|(i, _)| i).collect();
-    match at.len() {
-        0 => {
-            return Err(format!(
-                "`old_string` isn't in `{shown}`. Give it exactly as the file has it, spaces \
-                 and line ends too; read the file again if you're not sure."
-            ));
-        }
-        n if n > 1 && !args.replace_all => {
-            return Err(format!(
-                "`old_string` is in `{shown}` {n} times. Give more of the text around the \
-                 place you mean, so it's there once, or set replace_all to change every one."
-            ));
-        }
-        _ => {}
-    }
-    let line = seen[..at[0]].matches('\n').count() + 1;
-    let in_file = match &seen {
-        Cow::Borrowed(_) => at.clone(),
-        Cow::Owned(seen) => in_file(text, seen, &at, find.len()).ok_or_else(|| {
-            format!(
-                "What `old_string` covers in `{shown}` is on a line with a secret Forge hides \
-                 from you (shown as `{MARK}`), so edit_file can't change it. Edit the lines \
-                 around it, or ask the person to change it."
-            )
-        })?,
+    let Some(&first) = at.first() else {
+        return Err(format!(
+            "`old_string` isn't in `{shown}`. Give it exactly as the file has it, spaces and \
+             line ends too; read the file again if you're not sure."
+        ));
     };
+    if at.len() > 1 && !args.replace_all {
+        return Err(format!(
+            "`old_string` is in `{shown}` {} times. Give more of the text around the place \
+             you mean, so it's there once, or set replace_all to change every one.",
+            at.len()
+        ));
+    }
+    let starts = in_file(text, &seen, &at, find.len()).ok_or_else(|| {
+        format!(
+            "What `old_string` covers in `{shown}` is on a line with a secret Forge hides from \
+             you (shown as `{MARK}`), so edit_file can't change it. Edit the lines around it, \
+             or ask the person to change it."
+        )
+    })?;
     let mut out = String::with_capacity(text.len() + at.len() * args.new_string.len());
     let mut copied = 0;
-    for start in in_file {
+    for start in starts {
         out.push_str(&text[copied..start]);
         out.push_str(&args.new_string);
         copied = start + find.len();
@@ -181,7 +163,7 @@ fn apply(old: &[u8], args: &EditArgs, secrets: &Redactor, shown: &str) -> Result
     Ok(Edited {
         text: out,
         places: at.len(),
-        line,
+        line: seen[..first].matches('\n').count() + 1,
     })
 }
 
@@ -201,10 +183,9 @@ fn in_file(text: &str, seen: &str, at: &[usize], len: usize) -> Option<Vec<usize
     at.iter()
         .map(|&found| {
             let (first, last) = (of(found), of(found + len - 1));
-            let same = (first..=last)
-                .all(|i| text[line(&lines, text, i)] == seen[line(&seen_lines, seen, i)]);
-            let start = lines[first] + (found - seen_lines[first]);
-            (same && text.get(start..start + len) == seen.get(found..found + len)).then_some(start)
+            (first..=last)
+                .all(|i| text[line(&lines, text, i)] == seen[line(&seen_lines, seen, i)])
+                .then(|| lines[first] + (found - seen_lines[first]))
         })
         .collect()
 }
@@ -318,21 +299,25 @@ mod tests {
         let probe = edit(text, "hunter2", "x", true, &secrets).expect("an edit");
         assert_eq!(probe.text, "key = hunter2secret\nprobe: x\n");
         assert_eq!(probe.places, 1);
-        for old in [
-            "hunter2s",
-            "secret",
-            "key = [redacted]",
-            "key = ",
-            "[redacted]",
-            "= [red",
+        // Text in the secret isn't found; text the bot sees on its line is
+        // found, and refused.
+        for (old, said) in [
+            ("hunter2s", "isn't in"),
+            ("secret", "isn't in"),
+            ("key = hunter", "isn't in"),
+            ("key = [redacted]", "line with a secret"),
+            ("key = ", "line with a secret"),
+            ("[redacted]", "line with a secret"),
+            ("= [red", "line with a secret"),
         ] {
             let refused = edit(text, old, "x", false, &secrets).unwrap_err();
-            assert!(
-                refused.contains("isn't in") || refused.contains("line with a secret"),
-                "{old}: {refused}"
-            );
+            assert!(refused.contains(said), "{old}: {refused}");
             assert!(!refused.contains("hunter"), "{refused}");
         }
+        // Every place or none: one on a secret's line refuses them all.
+        let both = "x = 1; key = hunter2secret\nx = 1;\n";
+        let refused = edit(both, "x = 1;", "x = 2;", true, &secrets).unwrap_err();
+        assert!(refused.contains("line with a secret"), "{refused}");
         // Across lines too: one of them holds the secret.
         let across = edit(text, "acted]\nprobe", "x", false, &secrets).unwrap_err();
         assert!(across.contains("line with a secret"), "{across}");
@@ -366,28 +351,52 @@ mod tests {
     mod in_a_workspace {
         use super::*;
         use crate::tools::files::tests::{Fixture, fixture};
+        use forge_core::diff::DiffKind;
+        use forge_core::digest::sha256_hex;
         use forge_core::run::FileOp;
 
-        fn call(f: &mut Fixture, path: &str, old: &str, new: &str) -> Outcome {
-            let args = EditArgs {
+        fn edit_args(path: &str, old: &str, new: &str) -> EditArgs {
+            EditArgs {
                 path: path.into(),
-                old_string: old.into(),
-                new_string: new.into(),
-                replace_all: false,
-            };
-            let out = run(&f.ws, &f.memory, &args, &Redactor::default());
+                ..args(old, new, false)
+            }
+        }
+
+        fn call(f: &mut Fixture, path: &str, old: &str, new: &str) -> Outcome {
+            let out = run(
+                &f.ws,
+                &f.memory,
+                &edit_args(path, old, new),
+                &Redactor::default(),
+            );
             f.remember(&out);
             out
         }
 
         fn checked(f: &Fixture, path: &str, old: &str, new: &str) -> Result<(), String> {
-            let args = EditArgs {
-                path: path.into(),
-                old_string: old.into(),
-                new_string: new.into(),
-                replace_all: false,
+            check(
+                &f.ws,
+                &f.memory,
+                &edit_args(path, old, new),
+                &Redactor::default(),
+            )
+        }
+
+        #[test]
+        fn every_place_is_edited_and_counted() {
+            let mut f = fixture();
+            std::fs::write(f.root.join("src/twice.rs"), "a\nx\nx\n").unwrap();
+            assert!(f.read("src/twice.rs").ok);
+            let all = EditArgs {
+                replace_all: true,
+                ..edit_args("src/twice.rs", "x", "y")
             };
-            check(&f.ws, &f.memory, &args, &Redactor::default())
+            let out = run(&f.ws, &f.memory, &all, &Redactor::default());
+            assert_eq!(
+                out.text,
+                "Edited `src/twice.rs` in 2 places, the first at line 2."
+            );
+            assert_eq!(f.on_disk("src/twice.rs"), "a\ny\ny\n");
         }
 
         #[test]
@@ -512,10 +521,19 @@ mod tests {
             let asked = asked(&f.ws, &args, &secrets).expect("an ask");
             assert!(!asked.new);
             assert_eq!(asked.text, "KEY=[redacted]\nPORT=2\n");
-            let shown = format!("{:?}", asked.change);
-            assert!(
-                shown.contains("PORT=2") && !shown.contains("hunter2"),
-                "{shown}"
+            let lines: Vec<(DiffKind, &str)> = asked
+                .change
+                .lines
+                .iter()
+                .map(|l| (l.kind, l.text.as_str()))
+                .collect();
+            assert_eq!(
+                lines,
+                [
+                    (DiffKind::Kept, "KEY=[redacted]"),
+                    (DiffKind::Removed, "PORT=1"),
+                    (DiffKind::Added, "PORT=2")
+                ]
             );
         }
     }

@@ -25,6 +25,7 @@ pub use skills::{SkillCall, SkillProposal};
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
+use forge_core::approval::AskedWrite;
 use forge_core::board::BoardAction;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
@@ -282,6 +283,26 @@ impl FileCall {
             Self::Read(_) | Self::List(_) | Self::Search(_) => FileOp::Read,
             Self::Write(_) | Self::Edit(_) => FileOp::Write,
             Self::Delete(_) => FileOp::Delete,
+        }
+    }
+
+    /// What it acts on, as it's shown: for a change, the file a link
+    /// leads to. Blocking: file system work.
+    pub fn target(&self, ws: &Workspace) -> String {
+        let changed = (self.op() != FileOp::Read)
+            .then(|| files::acts_on(ws, self.path()))
+            .flatten();
+        changed.unwrap_or_else(|| self.path().to_string())
+    }
+
+    /// What a write or an edit would change in its file now, without
+    /// `secrets`, to ask about; `None` for the other calls, or if it can't
+    /// be told. Blocking: file system work.
+    pub fn asked(&self, ws: &Workspace, secrets: &Redactor) -> Option<AskedWrite> {
+        match self {
+            Self::Write(w) => files::asked_write(ws, &w.path, &w.content, secrets),
+            Self::Edit(e) => files::edit::asked(ws, e, secrets),
+            Self::Read(_) | Self::List(_) | Self::Search(_) | Self::Delete(_) => None,
         }
     }
 

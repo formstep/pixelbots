@@ -272,9 +272,7 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
 }
 
 pub fn write(ws: &Workspace, memory: &FileMemory, args: &WriteArgs) -> Outcome {
-    match put(ws, memory, &args.path, |_, _| {
-        Ok(args.content.as_bytes().to_vec())
-    }) {
+    match put(ws, memory, &args.path, args.content.as_bytes()) {
         Ok(put) => {
             let lines = args.content.lines().count();
             let verb = if put.created { "Created" } else { "Wrote" };
@@ -296,7 +294,7 @@ pub fn put_screenshot(
     png: &[u8],
     said: &str,
 ) -> Outcome {
-    match put(ws, memory, path, |_, _| Ok(png.to_vec())) {
+    match put(ws, memory, path, png) {
         Ok(put) => {
             let kb = png.len().div_ceil(1024);
             let mut text = format!(
@@ -319,50 +317,86 @@ struct Put {
     change: FileChange,
 }
 
-/// Replace what `path` holds with what `content` makes of it (given what's
-/// there, `None` for a new file, and the path as it's shown), if the bot
-/// saw it as it is now (or it's new). The error is what the bot is told.
-fn put(
-    ws: &Workspace,
-    memory: &FileMemory,
-    path: &str,
-    content: impl FnOnce(Option<&[u8]>, &str) -> Result<Vec<u8>, String>,
-) -> Result<Put, String> {
+/// Replace what `path` holds with `bytes`, if the bot saw it as it is now
+/// (or it's new). The error is what the bot is told.
+fn put(ws: &Workspace, memory: &FileMemory, path: &str, bytes: &[u8]) -> Result<Put, String> {
     let opened = ws.open_write(path).map_err(|e| format!("{e}."))?;
-    let shown = ws.relative(&opened.real);
-    let mut file = opened.file;
-    let old = if opened.created {
-        None
+    let held = if opened.created {
+        Held::made(ws, opened.file, opened.real)
     } else {
-        Some(read_all(&file, &shown)?)
+        Held::seen(ws, memory, opened.file, opened.real)?
     };
-    let before = old.as_deref().map(sha256_hex);
-    let made = unchanged(memory.get(&opened.real), before.as_deref(), &shown)
-        .and_then(|()| content(old.as_deref(), &shown));
-    let bytes = match made {
-        Ok(bytes) => bytes,
-        Err(why) => {
-            if opened.created {
-                // Made a moment ago, for nothing; leave nothing behind.
-                let _ = std::fs::remove_file(&opened.real);
-            }
-            return Err(why);
+    held.replace(bytes)
+}
+
+/// A file opened to be changed, as the bot last saw it, or new.
+struct Held {
+    file: File,
+    real: PathBuf,
+    shown: String,
+    /// What it holds.
+    old: Vec<u8>,
+    /// Whether it was made a moment ago.
+    made: bool,
+}
+
+impl Held {
+    /// A file just made.
+    fn made(ws: &Workspace, file: File, real: PathBuf) -> Self {
+        let shown = ws.relative(&real);
+        Self {
+            file,
+            real,
+            shown,
+            old: Vec::new(),
+            made: true,
         }
-    };
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(&bytes))
-        .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
-    Ok(Put {
-        shown,
-        created: opened.created,
-        change: FileChange {
-            path: key(&opened.real),
-            op: FileOp::Write,
-            before,
-            after: Some(sha256_hex(&bytes)),
-        },
-    })
+    }
+
+    /// A file that was there: read, and refused unless it's as the bot
+    /// last saw it.
+    fn seen(
+        ws: &Workspace,
+        memory: &FileMemory,
+        file: File,
+        real: PathBuf,
+    ) -> Result<Self, String> {
+        let shown = ws.relative(&real);
+        let old = read_all(&file, &shown)?;
+        unchanged(memory.get(&real), Some(&sha256_hex(&old)), &shown)?;
+        Ok(Self {
+            file,
+            real,
+            shown,
+            old,
+            made: false,
+        })
+    }
+
+    /// Replace what it holds with `bytes`.
+    fn replace(self, bytes: &[u8]) -> Result<Put, String> {
+        let Self {
+            mut file,
+            real,
+            shown,
+            old,
+            made,
+        } = self;
+        file.set_len(0)
+            .and_then(|()| file.seek(SeekFrom::Start(0)))
+            .and_then(|_| file.write_all(bytes))
+            .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
+        Ok(Put {
+            created: made,
+            change: FileChange {
+                path: key(&real),
+                op: FileOp::Write,
+                before: (!made).then(|| sha256_hex(&old)),
+                after: Some(sha256_hex(bytes)),
+            },
+            shown,
+        })
+    }
 }
 
 pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
@@ -400,20 +434,44 @@ pub fn check_read(ws: &Workspace, path: &str) -> Result<(), String> {
 /// Whether a write could go ahead, changing nothing: the path checks and
 /// the stale-write check, so a write refused anyway is never asked about.
 pub fn check_write(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
-    match ws.open_read(path) {
-        Ok((file, real)) => {
-            let shown = ws.relative(&real);
-            if file.metadata().is_ok_and(|m| m.is_dir()) {
-                return Err(format!("{}.", PathError::Folder(shown)));
-            }
-            let hash = sha256_hex(&read_all(&file, &shown)?);
-            unchanged(memory.get(&real), Some(&hash), &shown)
-        }
-        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            ws.resolve_new(path).map(drop).map_err(|e| format!("{e}."))
-        }
-        Err(e) => Err(format!("{e}.")),
+    match current(ws, path)? {
+        Some(now) => now.unchanged(memory),
+        None => ws.resolve_new(path).map(drop).map_err(|e| format!("{e}.")),
     }
+}
+
+/// A file as it is now, read whole.
+struct Current {
+    bytes: Vec<u8>,
+    real: PathBuf,
+    shown: String,
+}
+
+impl Current {
+    /// The stale-write check of it.
+    fn unchanged(&self, memory: &FileMemory) -> Result<(), String> {
+        unchanged(
+            memory.get(&self.real),
+            Some(&sha256_hex(&self.bytes)),
+            &self.shown,
+        )
+    }
+}
+
+/// What's at `path` now, changing nothing; `None` if nothing is. The error
+/// is what the bot is told.
+fn current(ws: &Workspace, path: &str) -> Result<Option<Current>, String> {
+    let (file, real) = match ws.open_read(path) {
+        Ok(opened) => opened,
+        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{e}.")),
+    };
+    let shown = ws.relative(&real);
+    if file.metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(format!("{}.", PathError::Folder(shown)));
+    }
+    let bytes = read_all(&file, &shown)?;
+    Ok(Some(Current { bytes, real, shown }))
 }
 
 /// The file a write or a delete of `path` would act on, as it's shown:
@@ -434,17 +492,45 @@ pub fn asked_write(
     new: &str,
     secrets: &Redactor,
 ) -> Option<AskedWrite> {
-    let old = match ws.open_read(path) {
-        Ok((file, real)) => Some(read_all(&file, &ws.relative(&real)).ok()?),
-        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return None,
-    };
-    let (was, is) = before_and_after(old.as_deref().unwrap_or_default(), new.as_bytes());
-    Some(AskedWrite {
+    let old = current(ws, path).ok()?;
+    Some(asked_change(
+        old.as_ref().map(|c| c.bytes.as_slice()),
+        new,
+        secrets,
+    ))
+}
+
+/// Why a write or an edit you OK'd doesn't go ahead, if it would change
+/// `path` otherwise than its ask `shown`: a file is there that wasn't, or
+/// what's hidden in it moved what an edit finds. The bot is told to make
+/// the call again, which asks about what it would do now.
+pub fn drift(path: &str, shown: Option<&AskedWrite>, now: Option<&AskedWrite>) -> Option<String> {
+    if shown == now {
+        return None;
+    }
+    let appeared = shown.is_some_and(|s| s.new) && now.is_some_and(|n| !n.new);
+    Some(if appeared {
+        format!(
+            "Nothing was done: there's a file at `{path}` now, and the person was shown a new \
+             one. Read it, then make the call again to ask them about it."
+        )
+    } else {
+        format!(
+            "Nothing was done: it would change `{path}` otherwise than the person was shown. \
+             Read it, then make the call again to ask them about it."
+        )
+    })
+}
+
+/// What a file that holds `old` (`None` for no file) would change to hold
+/// `new`, without `secrets`.
+fn asked_change(old: Option<&[u8]>, new: &str, secrets: &Redactor) -> AskedWrite {
+    let (was, is) = before_and_after(old.unwrap_or_default(), new.as_bytes());
+    AskedWrite {
         new: old.is_none(),
         change: Change::between(&was, &is, secrets),
         text: secrets.redact(new).into_owned(),
-    })
+    }
 }
 
 /// Whether a delete could go ahead, changing nothing.

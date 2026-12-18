@@ -169,12 +169,13 @@ impl Agent {
                 decision: None,
             })
         };
-        let decided = match self.decide(&call, &rules).await? {
+        // What's hidden from the bot: it's checked against it, and the
+        // decision, shown in the log, holds none of it.
+        let secrets = self.secrets().await;
+        let decided = match self.decide(&call, &rules, &secrets).await? {
             Ok(d) => d,
             Err(text) => return Ok(cant_run(text)),
         };
-        // The decision is shown in the log: no secrets in its target.
-        let secrets = self.secrets().await;
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
@@ -296,6 +297,7 @@ impl Agent {
         &self,
         call: &Call,
         rules: &RuleSet,
+        hidden: &Redactor,
     ) -> Result<Result<Decided, String>, StoreError> {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
@@ -311,7 +313,7 @@ impl Agent {
                 let factory = &self.loaded.factory;
                 let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
-                let hidden = self.secrets().await;
+                let hidden = hidden.clone();
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
@@ -327,11 +329,9 @@ impl Agent {
                 .await
             }
             (Call::File(file), Some(ws)) => {
-                let file = file.clone();
-                // An edit is looked for in the file as the bot sees it.
-                let secrets = self.secrets().await;
+                let (file, hidden) = (file.clone(), hidden.clone());
                 tokio::task::spawn_blocking(move || {
-                    Ok(decide_file(&file, &ws, &memory, &rules, &secrets))
+                    Ok(decide_file(&file, &ws, &memory, &rules, &hidden))
                 })
                 .await
             }
@@ -435,16 +435,10 @@ impl Agent {
         };
         let (file, ws, secrets) = (file.clone(), ws.clone(), secrets.clone());
         // File work and a diff: off the async threads.
-        tokio::task::spawn_blocking(move || match &file {
-            FileCall::Write(w) => files::asked_write(&ws, &w.path, &w.content, &secrets),
-            FileCall::Edit(e) => files::edit::asked(&ws, e, &secrets),
-            FileCall::Read(_) | FileCall::List(_) | FileCall::Search(_) | FileCall::Delete(_) => {
-                None
-            }
-        })
-        .await
-        .ok()
-        .flatten()
+        tokio::task::spawn_blocking(move || file.asked(&ws, &secrets))
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Why a call you allowed doesn't go ahead, if it would act somewhere
@@ -464,31 +458,9 @@ impl Agent {
             (AskTarget::File { path, .. }, Ready::File(_)) if *path != decided.target => {
                 (path.clone(), decided.target.clone())
             }
-            // Where an edit's text is found depends on what's hidden in the
-            // file, which a `.env` changed since the ask may have moved.
-            (AskTarget::File { path, write, .. }, Ready::File(FileCall::Edit(_))) => {
-                let now = self.asked_write(decided, secrets).await;
-                return (now != *write).then(|| {
-                    format!(
-                        "Nothing was done: the edit would change `{path}` otherwise than the \
-                         person was shown. Read it, then make the call again to ask them \
-                         about it."
-                    )
-                });
-            }
             (AskTarget::File { path, write, .. }, Ready::File(_)) => {
-                let new = write.as_ref().is_some_and(|w| w.new);
-                let now = if new {
-                    self.asked_write(decided, secrets).await
-                } else {
-                    None
-                };
-                return now.is_some_and(|now| !now.new).then(|| {
-                    format!(
-                        "Nothing was done: there's a file at `{path}` now, and the person was \
-                         shown a new one. Read it, then make the call again to ask them about it."
-                    )
-                });
+                let now = self.asked_write(decided, secrets).await;
+                return files::drift(path, write.as_ref(), now.as_ref());
             }
             (
                 AskTarget::Command { cwd, .. },
@@ -671,18 +643,11 @@ fn decide_file(
             tools::check_file_call(file, ws, memory, secrets).err(),
         ),
     };
-    // The file itself, where the path leads through a link.
-    let target = match file {
-        FileCall::Write(_) | FileCall::Edit(_) | FileCall::Delete(_) => {
-            files::acts_on(ws, file.path())
-        }
-        FileCall::Read(_) | FileCall::List(_) | FileCall::Search(_) => None,
-    };
     Decided {
         check,
         stops,
         capability: Capability::Files(op),
-        target: target.unwrap_or_else(|| file.path().to_string()),
+        target: file.target(ws),
         rule: None,
         source: decision.source,
         ready: Ready::File(file.clone()),
