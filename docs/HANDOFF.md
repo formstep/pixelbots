@@ -41,15 +41,15 @@ is under "Follow-ups" in PROGRESS.md.
 - The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
   What a command moves in whole, past the names, forged moves to a quarantine folder after it,
   before its own git or the next command runs, and what it can't read or move stops the folder
-  (`platform/sandbox/planted.rs`, spec §8.6). Forge is to guarantee its own git (ADR 11, Onur's
-  choice), and doesn't yet: a re-read found three ways its git still leaves the run's folder
-  (a nested repository's filter, a broken `.git/HEAD`, links moved into `.git`), to close by
-  running it under a Seatbelt profile of its own. For git you run in a run's folder
+  (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
+  choice) by running it walled: a Seatbelt profile of its own lets it write only the run's
+  folder and its repository, start only git and reach no network (`platform/sandbox/walled.rs`).
+  The project-level fetches aren't walled yet. For git you run in a run's folder
   the scan is best-effort; two ways past it are known and left for later.
 
 Next, in order:
 
-1. Fix what the re-read of the guarantee (forged's own git in a run's folder) finds, then a
+1. Fix what the re-read of the wall around forged's own git finds, then a
    fresh re-read of the whole branch against `main` before it's merged (`git merge --squash`,
    never auto-merged: it changes the sandbox and the git safety net). Don't patch the scan
    for your git again: ADR 11 says why.
