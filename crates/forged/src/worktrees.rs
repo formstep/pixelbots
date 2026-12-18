@@ -9,6 +9,7 @@
 use crate::daemon::Daemon;
 use crate::git;
 use crate::host::FactoryHost;
+use crate::platform::beneath;
 use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
 use crate::platform::sandbox::{Plants, planted};
@@ -64,8 +65,10 @@ pub async fn snapshot(
 /// The real path of the worktree `at` and Forge's quarantine folder, as
 /// the sandbox names them ([`Plants`]).
 fn plants_of(daemon: &Daemon, at: &Path) -> Option<(PathBuf, PathBuf)> {
-    let data = daemon.cfg.data_dir.canonicalize().ok()?;
-    Some((at.canonicalize().ok()?, planted::folder(&data)))
+    // Both already real paths, found as forged started: not again, through
+    // links a bot may have put above them.
+    let _ = at.symlink_metadata().ok()?;
+    Some((at.to_path_buf(), planted::folder(&daemon.cfg.data_dir)))
 }
 
 /// The worktree `at`, whose real path and quarantine folder are `kept`, is
@@ -113,8 +116,10 @@ pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError
         }
         // What's no project's worktree any more is only a folder.
         let kept = plants_of(daemon, &at);
-        if at.exists()
-            && let Err(e) = tokio::fs::remove_dir_all(&at).await
+        let gone = at.clone();
+        let removed = tokio::task::spawn_blocking(move || beneath::remove_at(&gone)).await;
+        if let Ok(Err(e)) = removed
+            && e != nix::errno::Errno::ENOENT
         {
             tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
         }

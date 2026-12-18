@@ -70,6 +70,23 @@ pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno>
 /// of files it may open, or of stack.
 const DEEPEST: usize = 64;
 
+/// How many times [`remove`] empties the top folder before it gives up: a
+/// process a run left running may keep adding to it.
+const PASSES: usize = 8;
+
+/// One removal at a time, so those of runs ending together hold no more
+/// than [`DEEPEST`] folders open between them.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Remove what's at `path`, an absolute one with no `.` or `..`, reached
+/// as [`folder`] reaches it.
+pub fn remove_at(path: &Path) -> Result<(), Errno> {
+    let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(Errno::EINVAL);
+    };
+    remove(folder(above)?.as_fd(), name)
+}
+
 /// Remove `name` in `parent`, and what's in it if it's a folder, each
 /// folder opened from the one above it; a link is removed, not followed.
 pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
@@ -78,18 +95,21 @@ pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
         Err(Errno::EPERM | Errno::EISDIR) => {}
         done => return done,
     }
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let top = inner(parent, name)?;
     let mut moved = 0;
-    loop {
+    for _ in 0..PASSES {
         let names = names(top.as_fd())?;
         if names.is_empty() {
-            break;
+            return unlinkat(parent, name, UnlinkatFlags::RemoveDir);
         }
         for (inside, _) in names {
             emptied(top.as_fd(), top.as_fd(), &inside, 1, &mut moved)?;
         }
     }
-    unlinkat(parent, name, UnlinkatFlags::RemoveDir)
+    Err(Errno::ENOTEMPTY)
 }
 
 /// Remove `name` in `parent`, `depth` folders below `top`; a folder at
@@ -106,7 +126,8 @@ fn emptied(
         done => return done,
     }
     if depth >= DEEPEST {
-        loop {
+        // A name nothing has; a bot may have taken some.
+        for _ in 0..PASSES {
             *moved += 1;
             let up = OsString::from(format!(".forge-deep-{moved}"));
             match renameat(parent, name, top, up.as_os_str()) {
@@ -114,6 +135,7 @@ fn emptied(
                 done => return done,
             }
         }
+        return Err(Errno::EEXIST);
     }
     let folder = inner(parent, name)?;
     for (inside, _) in names(folder.as_fd())? {
@@ -150,6 +172,42 @@ mod tests {
             read(top.as_fd(), OsStr::new("through")).unwrap_err(),
             Errno::ENOENT
         );
+    }
+
+    /// A folder something keeps adding to isn't emptied forever: Forge
+    /// gives up after a few passes.
+    #[test]
+    fn a_folder_kept_full_is_given_up() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "gone/a", "x");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let writers: Vec<_> = (0..4)
+            .map(|w| {
+                let (stop, adding) = (std::sync::Arc::clone(&stop), base.join("gone"));
+                std::thread::spawn(move || {
+                    for n in 0u64.. {
+                        if stop.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let _ = std::fs::write(adding.join(format!("{w}-{n}")), "x");
+                    }
+                })
+            })
+            .collect();
+        let (told, heard) = std::sync::mpsc::channel();
+        let at = base.clone();
+        std::thread::spawn(move || {
+            let top = folder(&at).expect("opened");
+            let _ = told.send(remove(top.as_fd(), OsStr::new("gone")));
+        });
+        let ended = heard.recv_timeout(std::time::Duration::from_secs(10));
+        stop.store(true, Ordering::Relaxed);
+        for writer in writers {
+            writer.join().expect("stopped");
+        }
+        let _done_or_given_up = ended.expect("it gave up in time");
     }
 
     /// A tree deeper than Forge opens at once is removed all the same.
