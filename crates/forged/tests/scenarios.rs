@@ -38,6 +38,8 @@ mod git;
 mod git_files;
 #[path = "scenarios/git_refused.rs"]
 mod git_refused;
+#[path = "scenarios/github.rs"]
+mod github;
 #[path = "scenarios/harness.rs"]
 mod harness;
 #[path = "scenarios/held.rs"]

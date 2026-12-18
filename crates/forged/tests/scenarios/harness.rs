@@ -40,6 +40,8 @@ pub struct Daemon {
     pub mac: String,
     /// The Mac's clock.
     pub clock: Arc<Ahead>,
+    /// Where GitHub is, from the next (re)start.
+    pub github: Option<String>,
     /// The notifications you'd have seen, across restarts.
     pub noticed: UnboundedReceiver<forged::Notice>,
     notices: forged::Notices,
@@ -121,6 +123,7 @@ impl Daemon {
             real_claude: false,
             mac: MAC.into(),
             clock: Arc::default(),
+            github: None,
             noticed,
             notices: forged::Notices::Told(told),
             stop: CancellationToken::new(),
@@ -168,6 +171,10 @@ impl Daemon {
                     looks_every: Duration::from_millis(50),
                 },
                 notices: self.notices.clone(),
+                github: forged::github::GithubConfig {
+                    api: self.github.clone(),
+                    looks_every: Duration::from_millis(50),
+                },
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }
         };

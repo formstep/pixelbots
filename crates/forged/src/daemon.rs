@@ -44,6 +44,9 @@ pub struct DaemonConfig {
     pub here: crate::automations::Here,
     /// Where notifications go: macOS for your installed Forge only.
     pub notices: crate::platform::notify::Notices,
+    /// Where GitHub is: none unless this is your installed Forge, or a
+    /// test gives one.
+    pub github: crate::github::GithubConfig,
 }
 
 impl DaemonConfig {
@@ -60,6 +63,7 @@ impl DaemonConfig {
             browser: crate::browser::BrowserConfig::default(),
             here: crate::automations::Here::default(),
             notices: crate::platform::notify::Notices::default(),
+            github: crate::github::GithubConfig::default(),
         }
     }
 }

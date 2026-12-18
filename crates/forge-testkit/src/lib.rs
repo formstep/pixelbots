@@ -1,8 +1,10 @@
 //! Test helpers shared by Forge's crates (spec §18).
 //!
-//! Today: factory fixtures. Next: a fake MCP server, git fixtures, and
-//! GitHub and Sentry fakes. (The fake `claude` runs are forged's:
+//! Today: factory fixtures and a fake GitHub ([`github`]). Next: git
+//! fixtures and a Sentry fake. (The fake `claude` runs are forged's:
 //! `forge-fake-claude`.)
+
+pub mod github;
 
 use std::fs;
 use std::path::Path;

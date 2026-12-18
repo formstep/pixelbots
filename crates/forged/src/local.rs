@@ -1,12 +1,14 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
-//! (spec §4, §8.5, §14.4): project paths, because they differ per person,
-//! and personal grants, which are never shared. Later also local automation
+//! (spec §4, §8.5, §14.4): project paths and their GitHub repositories,
+//! because they differ per person, and personal grants, which are never
+//! shared. Later also local automation
 //! switches and trust records.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it
 //! (atomically) whenever something here changes.
 
 use forge_core::Slug;
+use forge_core::github::Repo;
 use forge_core::permissions::{Grant, RuleError, RuleSource};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -33,6 +35,9 @@ pub struct LocalToml {
 pub struct ProjectEntry {
     /// The checkout on this Mac.
     pub path: PathBuf,
+    /// Its repository on GitHub, once you connected it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<Repo>,
 }
 
 /// A project and where it is on this Mac.
@@ -110,11 +115,40 @@ impl Local {
             if state.projects.is_empty() && state.default_project.is_none() {
                 state.default_project = Some(id.clone());
             }
-            state
-                .projects
-                .insert(id.clone(), ProjectEntry { path: path.clone() });
+            let entry = state.projects.entry(id.clone());
+            let entry = entry.or_insert_with(|| ProjectEntry {
+                path: path.clone(),
+                github: None,
+            });
+            entry.path.clone_from(&path);
         })?;
         Ok(Project { id, path })
+    }
+
+    /// The GitHub repository of project `id`, if you connected one.
+    pub fn github(&self, id: &Slug) -> Option<Repo> {
+        self.lock().projects.get(id)?.github.clone()
+    }
+
+    /// Project `id`'s repository on GitHub is `repo`.
+    pub fn connect_github(&self, id: &Slug, repo: Repo) -> anyhow::Result<()> {
+        if !self.lock().projects.contains_key(id) {
+            anyhow::bail!("no project `{id}` is linked on this Mac");
+        }
+        self.update(|state| {
+            if let Some(entry) = state.projects.get_mut(id) {
+                entry.github = Some(repo);
+            }
+        })
+    }
+
+    /// No project has a GitHub repository any more.
+    pub fn disconnect_github(&self) -> anyhow::Result<()> {
+        self.update(|state| {
+            for entry in state.projects.values_mut() {
+                entry.github = None;
+            }
+        })
     }
 
     /// Your personal grants for a bot.
@@ -180,6 +214,22 @@ mod tests {
             again.default_project().unwrap().path,
             PathBuf::from("/code/app")
         );
+    }
+
+    #[test]
+    fn a_projects_repository_stays_until_you_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Local::open(dir.path()).unwrap();
+        let shop = Repo::parse("acme/shop").unwrap();
+        local.connect_github(&slug("app"), shop.clone()).unwrap_err();
+        local.link(slug("app"), "/code/app".into()).unwrap();
+        local.connect_github(&slug("app"), shop.clone()).unwrap();
+        local.link(slug("app"), "/code/app2".into()).unwrap();
+        let again = Local::open(dir.path()).unwrap();
+        assert_eq!(again.github(&slug("app")), Some(shop));
+        assert_eq!(again.default_project().unwrap().path, PathBuf::from("/code/app2"));
+        again.disconnect_github().unwrap();
+        assert_eq!(Local::open(dir.path()).unwrap().github(&slug("app")), None);
     }
 
     #[test]

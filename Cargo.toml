@@ -37,7 +37,7 @@ rmcp = { version = "3.15", default-features = false, features = [
     "reqwest",
 ] }
 # The HTTP client rmcp sends with, and the types its requests are made of;
-# forge-mcp names them to sign requests in.
+# forge-mcp names them to sign requests in, and forged reaches GitHub with it.
 reqwest = { version = "0.13", default-features = false }
 futures-core = "0.3"
 http = "1"

@@ -7,6 +7,7 @@ mod automations;
 mod board;
 mod events;
 mod files;
+mod github;
 mod mcp;
 mod memory;
 mod methods;
@@ -55,6 +56,7 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AutomationSwitch, BotStatus, Budget, CardColumn,
@@ -68,7 +70,8 @@ pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, enco
 pub const PROTOCOL_VERSION: u32 = 15;
 /// The oldest protocol this build still speaks.
 ///
-/// 15: `automation.*` is new, which an older forged doesn't serve.
+/// 15: `automation.*` and `github.*` are new, which an older forged doesn't
+/// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,
 /// and `proposal.get` has the whole text.
 /// 13: an ask says all your OK covers: a file's new content, all of a card,

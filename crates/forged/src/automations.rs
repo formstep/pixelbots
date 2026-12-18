@@ -14,6 +14,7 @@
 
 mod fire;
 mod here;
+mod pulls;
 
 use crate::daemon::Daemon;
 use crate::git::branches::{self, Branches};
@@ -50,6 +51,8 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
     let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut swept_at = None;
+    let mut github_at = None;
+    let github_every = i64::try_from(daemon.cfg.github.looks_every.as_millis()).unwrap_or(i64::MAX);
     loop {
         ticks.tick().await;
         if daemon.is_draining() {
@@ -58,8 +61,12 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
         // By the clock, like the looks: the Mac may have slept.
         let now = daemon.now_ms();
         let sweeps = swept_at.is_none_or(|at| now - at >= SWEEP_EVERY_MS);
+        let github = github_at.is_none_or(|at| now - at >= github_every);
+        if github {
+            github_at = Some(now);
+        }
         for host in daemon.hosts() {
-            if let Err(e) = look(&daemon, &host).await {
+            if let Err(e) = look(&daemon, &host, github).await {
                 tracing::error!(factory = %host.id, error = %e, "automations can't look");
             }
             if sweeps && let Err(e) = worktrees::sweep(&daemon, &host).await {
@@ -73,8 +80,12 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
 }
 
 /// See what happened in `host`'s factory since the last look, and start the
-/// bots whose automations that's for.
-pub async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
+/// bots whose automations that's for; on GitHub too if `github`.
+pub async fn look(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    github: bool,
+) -> Result<(), StoreError> {
     let Ok(loaded) = host.loaded() else {
         // Nothing is seen either, so nothing is missed.
         return Ok(());
@@ -84,7 +95,14 @@ pub async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), S
         return forget(daemon, host).await;
     }
     let seen = see_branches(daemon, host, &loaded).await?;
-    let look = Arc::new(Look::new(daemon, host, loaded, seen));
+    let pulls = if github {
+        pulls::see(daemon, host, &loaded).await?
+    } else {
+        Vec::new()
+    };
+    let mut look = Look::new(daemon, host, loaded, seen);
+    look.pulls = pulls;
+    let look = Arc::new(look);
     let now = look.now.as_millisecond();
     let (read, last) = (Arc::clone(&look), *host.seq.borrow());
     if host.store.read(move |c| read.is_idle(c, last)).await? {
@@ -210,6 +228,8 @@ struct Look {
     you: Option<Slug>,
     here: Here,
     seen: Vec<Seen>,
+    /// The GitHub repositories looked at, if they were this time.
+    pulls: Vec<pulls::Pulls>,
     now: Timestamp,
 }
 
@@ -224,13 +244,15 @@ impl Look {
             you: daemon.me.handle(),
             here: daemon.cfg.here.clone(),
             seen,
+            pulls: Vec::new(),
             now: Timestamp::from_millisecond(daemon.now_ms()).unwrap_or(Timestamp::UNIX_EPOCH),
         }
     }
 
     /// Whether nothing happened; `last` is the newest event.
     fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
-        if events::offset(conn, CONSUMER)? != last || self.seen.iter().any(|s| s.changed) {
+        let news = self.seen.iter().any(|s| s.changed) || self.pulls.iter().any(pulls::Pulls::is_news);
+        if events::offset(conn, CONSUMER)? != last || news {
             return Ok(false);
         }
         for automation in self.scheduled() {
@@ -262,6 +284,9 @@ impl Look {
             if seen.changed {
                 automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
             }
+        }
+        for pulls in &self.pulls {
+            causes.extend(pulls.take(tx)?);
         }
         let all = &self.loaded.factory.automations;
         let mut happened = Vec::new();

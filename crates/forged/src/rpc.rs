@@ -14,6 +14,7 @@ mod daemon;
 mod factory;
 mod factory_edit;
 mod git;
+mod github;
 mod mcp;
 mod me;
 mod memory;
@@ -141,6 +142,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::SECRET_SET => ok(secrets::set(daemon, &params(p)?)?),
         method::SECRET_LIST => ok(secrets::list(daemon, params(p)?).await?),
         method::SECRET_DELETE => ok(secrets::delete(daemon, &params(p)?)?),
+        method::GITHUB_CONNECT => ok(github::connect(daemon, params(p)?).await?),
+        method::GITHUB_DISCONNECT => ok(github::disconnect(daemon, &params(p)?)?),
 
         method::MCP_SERVERS => ok(mcp::servers(daemon, params(p)?).await?),
         method::MCP_TOOLS => ok(mcp::tools(daemon, params(p)?).await?),

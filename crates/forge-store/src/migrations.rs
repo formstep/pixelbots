@@ -429,8 +429,9 @@ const MIGRATIONS: &[&str] = &[
         WHERE kind = 'permission' AND json_type(payload, '$.content') IS NOT NULL;
     ",
     // 28: M4 — automations (spec §9.1): whether each is on here, how far
-    // its schedule was looked at, what started it, and the commits the
-    // watched refs had when they were looked at last.
+    // its schedule was looked at, what started it, the commits the watched
+    // refs had when they were looked at last, and what was seen of each
+    // pull request.
     r"
     CREATE TABLE automation_state (
         automation    TEXT PRIMARY KEY,  -- its file's name
@@ -456,6 +457,19 @@ const MIGRATIONS: &[&str] = &[
         ref      TEXT NOT NULL,
         sha      TEXT NOT NULL,
         PRIMARY KEY (project, ref)
+    );
+    CREATE TABLE watched_repos (
+        repo    TEXT PRIMARY KEY,  -- owner/name
+        etag    TEXT,
+        newest  TEXT
+    );
+    CREATE TABLE watched_pulls (
+        repo    TEXT NOT NULL,
+        number  INTEGER NOT NULL,
+        head    TEXT NOT NULL,
+        state   TEXT NOT NULL,     -- open | closed | merged
+        review  INTEGER,
+        PRIMARY KEY (repo, number)
     );
     ALTER TABLE runs ADD COLUMN automation TEXT;
     ALTER TABLE runs ADD COLUMN at_commit TEXT;

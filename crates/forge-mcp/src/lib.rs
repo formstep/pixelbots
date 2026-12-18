@@ -12,6 +12,7 @@ mod child;
 mod connection;
 pub mod fake;
 mod here;
+pub mod http;
 mod requests;
 mod signed;
 mod stderr;

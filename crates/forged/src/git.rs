@@ -189,6 +189,36 @@ pub async fn fetch_config(
         .collect())
 }
 
+/// Where the `origin` remote of the repository `cwd` is in fetches from;
+/// `None` if it has none. `env` must come from [`safe_env`].
+pub async fn origin(cwd: &Path, env: &[(String, String)]) -> Option<String> {
+    git(cwd, env, &["remote", "get-url", "origin"]).await.ok()
+}
+
+/// Whether the repository `cwd` is in has commit `sha`. `env` must come
+/// from [`safe_env`].
+pub async fn has_commit(cwd: &Path, env: &[(String, String)], sha: &str) -> bool {
+    let object = format!("{sha}^{{commit}}");
+    git(cwd, env, &["cat-file", "-e", &object]).await.is_ok()
+}
+
+/// Fetch pull request `number`'s commits from `origin`, where GitHub keeps
+/// them at `refs/pull/<number>/head`, writing no ref. `env` must come from
+/// [`safe_env`].
+pub async fn fetch_pull(cwd: &Path, env: &[(String, String)], number: u64) -> Result<(), String> {
+    let from = format!("refs/pull/{number}/head");
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--no-recurse-submodules",
+        "origin",
+        &from,
+    ];
+    git(cwd, env, &args).await.map(drop)
+}
+
 /// The top folder of the repository `cwd` is in, as git finds it; `None`
 /// if it isn't in one. `env` must come from [`safe_env`].
 pub async fn top(cwd: &Path, env: &[(String, String)]) -> Option<PathBuf> {

@@ -7,10 +7,12 @@ use crate::git::branches::Moved;
 use crate::host::post_notice;
 use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
+use crate::github::PullRequest;
 use forge_core::Slug;
+use forge_core::github::Repo;
 use forge_core::authz::Authorization;
 use forge_core::automation::{
-    self, Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, Switch,
+    self, Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, PullEvent, Switch,
 };
 use forge_core::chat::bot_chat;
 use forge_core::redact::Redactor;
@@ -140,6 +142,31 @@ impl Cause {
             told: format!("it was due at {}", at.strftime("%Y-%m-%d %H:%M")),
             given: None,
             sources: Vec::new(),
+            by: None,
+        }
+    }
+
+    /// Pull request `pull` of `repo`, as GitHub says it is: its title and
+    /// who opened it are anyone's words, so the run reads them fenced, and
+    /// is tainted by them.
+    pub(super) fn pull(project: &Slug, repo: &Repo, pull: &PullRequest, on: PullEvent) -> Self {
+        let did = match on {
+            PullEvent::Opened => "was opened",
+            PullEvent::Updated => "has new commits",
+            PullEvent::Reviewed => "was reviewed",
+            PullEvent::Merged => "was merged",
+            PullEvent::Closed => "was closed",
+        };
+        let number = pull.number;
+        Self {
+            project: Some(project.clone()),
+            commit: Some(pull.head.sha.clone()),
+            told: format!(
+                "pull request #{number} of {repo} on GitHub {did}; its newest commit is {}",
+                pull.head.sha
+            ),
+            given: Some(context::pull_given(&pull.user.login, &pull.title)),
+            sources: vec![format!("pull request #{number} of {repo}, written on GitHub")],
             by: None,
         }
     }

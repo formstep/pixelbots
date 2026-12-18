@@ -180,6 +180,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         ),
         (method::MCP_CONNECT_WAIT, json!({ "server": "docs" })),
         (method::MCP_DISCONNECT, json!({ "server": "docs" })),
+        // Your GitHub token, and the repositories it reads.
+        (
+            method::GITHUB_CONNECT,
+            json!({ "repo": "acme/shop", "token": "ghp_theirs_0123456789" }),
+        ),
+        (method::GITHUB_DISCONNECT, Value::Null),
         // What starts bots without you.
         (method::AUTOMATION_LIST, Value::Null),
         (method::AUTOMATION_GET, json!({ "name": "review" })),

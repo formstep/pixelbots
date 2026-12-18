@@ -13,6 +13,7 @@ mod context;
 mod daemon;
 mod files;
 mod git;
+pub mod github;
 mod host;
 mod inside;
 mod local;

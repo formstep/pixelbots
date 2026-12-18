@@ -6,6 +6,7 @@ pub mod automations;
 pub mod cards;
 pub mod chat;
 pub mod git;
+pub mod github;
 pub mod mcp;
 pub mod memory;
 pub mod projects;

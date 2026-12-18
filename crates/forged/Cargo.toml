@@ -15,7 +15,8 @@ forge-llm.workspace = true
 forge-mcp.workspace = true
 forge-proto.workspace = true
 forge-store.workspace = true
-jiff.workspace = true
+jiff = { workspace = true, features = ["serde"] }
+reqwest.workspace = true
 nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
 serde.workspace = true
 serde_json.workspace = true

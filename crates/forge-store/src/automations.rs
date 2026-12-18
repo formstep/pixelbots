@@ -275,6 +275,7 @@ pub fn refs_looked_at(
 /// happened before it starts an automation: this Mac doesn't run them now.
 pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_refs", [])?;
+    crate::pulls::forget(tx)?;
     tx.conn()
         .execute("UPDATE automation_state SET looked_until = NULL", [])?;
     Ok(())

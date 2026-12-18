@@ -15,11 +15,11 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Long enough for many looks.
-const MANY_LOOKS: Duration = Duration::from_millis(600);
+pub const MANY_LOOKS: Duration = Duration::from_millis(600);
 
 /// A setup that names `host` the factory's automation host and adds the
 /// automations in `files`, each a name and its file after `[automation]`.
-fn with<'a>(host: &'a str, files: &'a [(&'a str, &'a str)]) -> impl FnOnce(&Path) + 'a {
+pub fn with<'a>(host: &'a str, files: &'a [(&'a str, &'a str)]) -> impl FnOnce(&Path) + 'a {
     move |factory| {
         name_host(factory, host);
         for (name, rest) in files {
@@ -46,14 +46,14 @@ instruction = "Review the new commit."
 "#;
 
 /// A project with one commit.
-fn project() -> tempfile::TempDir {
+pub fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temp project");
     git(dir.path(), &["init", "-q", "-b", "main"]);
     commit(dir.path(), "src/lib.rs", "fn one() {}\n");
     dir
 }
 
-fn commit(dir: &Path, file: &str, text: &str) -> String {
+pub fn commit(dir: &Path, file: &str, text: &str) -> String {
     forge_testkit::write(dir, file, text);
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", &format!("change {file}")]);
@@ -79,7 +79,7 @@ async fn seen(d: &Daemon) {
     .expect("it looks");
 }
 
-async fn runs(client: &Client) -> Vec<RunSummary> {
+pub async fn runs(client: &Client) -> Vec<RunSummary> {
     let params = RunListParams {
         factory: None,
         limit: 50,
@@ -88,7 +88,7 @@ async fn runs(client: &Client) -> Vec<RunSummary> {
 }
 
 /// The run the next automation to fire starts, once it has ended.
-async fn started(
+pub async fn started(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     automation: &str,

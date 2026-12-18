@@ -124,6 +124,12 @@ pub mod method {
     /// Yours alone, like making one.
     pub const CHANNEL_UPDATE: &str = "channel.update";
 
+    /// Connect a project to its repository on GitHub with your token, kept
+    /// on this Mac, and forget it again. Yours alone; a bot's session can't
+    /// call them.
+    pub const GITHUB_CONNECT: &str = "github.connect";
+    pub const GITHUB_DISCONNECT: &str = "github.disconnect";
+
     /// Your handle on this Mac (spec §6.2): read it, or set it. Yours
     /// alone; a bot's session can't call them.
     pub const ME_GET: &str = "me.get";

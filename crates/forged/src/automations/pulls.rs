@@ -1,0 +1,220 @@
+//! Pull requests and their reviews (spec §9.1). forged looks at the GitHub
+//! repository of each project an automation watches for them, about once a
+//! minute, and compares each pull request GitHub says changed with what it
+//! wrote down when it last looked: what happened in between is what starts
+//! automations. The first look only writes down what is. A repository that
+//! can't be looked at now is looked at again next time, all of it: nothing
+//! of that look is written down.
+
+use super::fire::Cause;
+use crate::daemon::Daemon;
+use crate::github::{Github, PullRequest, Seen as Since, token};
+use crate::host::{FactoryHost, Loaded};
+use crate::local::Project;
+use forge_core::Slug;
+use forge_core::automation::{Event, PullEvent, Trigger, What};
+use forge_core::github::{PullState, Repo, Watched, happened};
+use forge_store::pulls::{self, Cursor};
+use forge_store::{StoreError, Tx};
+
+/// The most pull requests whose reviews one look reads; those changed
+/// later are looked at again next time.
+const MOST_REVIEWED: usize = 20;
+
+/// A repository as it was looked at, before what it says is written down.
+#[derive(Debug)]
+pub(super) struct Pulls {
+    project: Slug,
+    repo: Repo,
+    cursor: Cursor,
+    /// Those GitHub says changed, oldest first, each as it is now.
+    changed: Vec<(PullRequest, Watched)>,
+    /// Whether there's anything to write down.
+    news: bool,
+}
+
+/// The repositories an automation watches for pull requests, each as it
+/// is now.
+pub(super) async fn see(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    loaded: &Loaded,
+) -> Result<Vec<Pulls>, StoreError> {
+    let Some(api) = daemon.cfg.github.api.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let watched = |project: &Project, reviews: bool| {
+        loaded.factory.automations.values().any(|a| {
+            let Trigger::PullRequest { on } = &a.trigger else {
+                return false;
+            };
+            (!reviews || on.contains(&PullEvent::Reviewed))
+                && a.project.as_ref().is_none_or(|p| *p == project.id)
+        })
+    };
+    let mut all = Vec::new();
+    for project in host.local.projects() {
+        if !watched(&project, false) {
+            continue;
+        }
+        let Some(repo) = host.local.github(&project.id) else {
+            continue;
+        };
+        let token = match token::read(&daemon.cfg.secrets, host.id.as_str(), api) {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                tracing::warn!(project = %project.id, "GitHub isn't connected on this Mac");
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "the GitHub token can't be read");
+                continue;
+            }
+        };
+        let reviews = watched(&project, true);
+        match look_at(daemon, host, api, token, &project, repo, reviews).await {
+            Ok(pulls) => all.push(pulls),
+            Err(e) => {
+                tracing::warn!(project = %project.id, error = %e, "its pull requests can't be looked at");
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// `repo` as it is now: those of its pull requests that changed since the
+/// last look, with their reviews if `reviews`, and their commits fetched.
+async fn look_at(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    api: &str,
+    token: String,
+    project: &Project,
+    repo: Repo,
+    reviews: bool,
+) -> Result<Pulls, String> {
+    let name = repo.to_string();
+    let before = host
+        .store
+        .read(move |c| pulls::cursor(c, &name))
+        .await
+        .map_err(|e| e.to_string())?;
+    let since = Since {
+        etag: before.as_ref().and_then(|c| c.etag.clone()),
+        newest: before
+            .as_ref()
+            .and_then(|c| c.newest.as_deref())
+            .and_then(|n| n.parse().ok()),
+    };
+    let github = Github::new(api, token).map_err(|e| e.to_string())?;
+    let looked = github.look(&repo, &since).await.map_err(|e| e.to_string())?;
+    let mut cursor = Cursor {
+        etag: looked.seen.etag,
+        newest: looked.seen.newest.map(|t| t.to_string()),
+    };
+    let mut changed = Vec::new();
+    let mut read = 0;
+    for pull in looked.changed.into_iter().rev() {
+        if crate::github::answer::check_sha(&pull.head.sha).is_err() {
+            continue;
+        }
+        let (name, number) = (repo.to_string(), pull.number);
+        let was = host
+            .store
+            .read(move |c| pulls::watched(c, &name, number))
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut review = was.and_then(|w| w.review);
+        // On the first look what's there is only written down.
+        if reviews && before.is_some() {
+            if read == MOST_REVIEWED {
+                // Looked at again from the last one read, which is seen
+                // again as it was.
+                let (last, _): &(PullRequest, Watched) = changed.last().ok_or("no pull request")?;
+                cursor = Cursor {
+                    etag: None,
+                    newest: Some((last.updated_at - jiff::SignedDuration::from_secs(1)).to_string()),
+                };
+                break;
+            }
+            read += 1;
+            let given = github.reviews(&repo, number).await.map_err(|e| e.to_string())?;
+            let newest = given
+                .iter()
+                .filter(|r| r.state != "PENDING")
+                .map(|r| r.id)
+                .max();
+            review = Some(newest.unwrap_or(0).max(review.unwrap_or(0)));
+        }
+        let state = if pull.merged_at.is_some() {
+            PullState::Merged
+        } else if pull.state == "closed" {
+            PullState::Closed
+        } else {
+            PullState::Open
+        };
+        let head = pull.head.sha.clone();
+        changed.push((pull, Watched { head, state, review }));
+    }
+    if before.is_some() {
+        fetch_heads(daemon, project, &changed).await;
+    }
+    let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
+    Ok(Pulls {
+        project: project.id.clone(),
+        repo,
+        cursor,
+        changed,
+        news,
+    })
+}
+
+/// Fetch the commits of the open pull requests that aren't in the project
+/// yet, for the runs they start to work on. One that can't be fetched is
+/// said, and its run fails where it can't find it.
+async fn fetch_heads(daemon: &Daemon, project: &Project, changed: &[(PullRequest, Watched)]) {
+    let env = crate::worktrees::git_env(daemon, &project.path).await;
+    for (pull, now) in changed {
+        if now.state != PullState::Open || crate::git::has_commit(&project.path, &env, &now.head).await {
+            continue;
+        }
+        if let Err(e) = crate::git::fetch_pull(&project.path, &env, pull.number).await {
+            tracing::warn!(project = %project.id, pull = pull.number, error = %e, "its commits can't be fetched");
+        }
+    }
+}
+
+impl Pulls {
+    pub(super) fn is_news(&self) -> bool {
+        self.news
+    }
+
+    /// Write down what was seen; what happened since the last look, unless
+    /// this is the first.
+    pub(super) fn take(&self, tx: &mut Tx<'_>) -> Result<Vec<(Event, Cause)>, StoreError> {
+        let repo = self.repo.to_string();
+        let first = pulls::cursor(tx.conn(), &repo)?.is_none();
+        let mut causes = Vec::new();
+        let mut now = Vec::new();
+        for (pull, seen) in &self.changed {
+            let before = pulls::watched(tx.conn(), &repo, pull.number)?;
+            if !first {
+                for on in happened(before.as_ref(), seen) {
+                    let event = Event {
+                        project: Some(self.project.clone()),
+                        by: None,
+                        what: What::PullRequest {
+                            number: pull.number,
+                            head: seen.head.clone(),
+                            on,
+                        },
+                    };
+                    causes.push((event, Cause::pull(&self.project, &self.repo, pull, on)));
+                }
+            }
+            now.push((pull.number, seen.clone()));
+        }
+        pulls::looked(tx, &repo, &self.cursor, &now)?;
+        Ok(causes)
+    }
+}
