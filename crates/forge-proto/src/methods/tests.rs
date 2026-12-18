@@ -1,6 +1,7 @@
 //! What the method params and results take and refuse on the wire.
 
 use super::*;
+use crate::*;
 use serde_json::json;
 
 #[test]

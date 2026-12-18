@@ -3,10 +3,12 @@
 //! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
 //! on this crate only, never on the daemon's internals.
 
+mod approvals;
 mod automations;
 mod board;
 mod events;
 mod files;
+mod git;
 mod github;
 mod mcp;
 mod memory;
@@ -18,6 +20,11 @@ mod status;
 mod tools;
 mod wire;
 
+pub use approvals::{
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
+    AskedWrite, BudgetAsk, DiffKind, DiffLine, GivenTo, Keep, MentionAsk, PermissionAsk,
+    ProposalAsk, ProposalEditParams, ProposalText, RunStartAsk, SkillChangeAsk, TrustAsk,
+};
 pub use automations::{
     AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
     AutomationsPaused,
@@ -31,6 +38,7 @@ pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
 };
+pub use git::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo};
 pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 pub use mcp::{
     McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
@@ -41,20 +49,13 @@ pub use memory::{
     MemoryUpdateParams,
 };
 pub use methods::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
-    Issue, Keep, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult,
-    PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, ProposalAsk,
-    RestartParams, RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, TrustAsk,
-    ValidateResult,
+    BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
+    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
+    PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams,
+    RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams,
+    StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
 };
-pub use methods::{
-    AskedWrite, ChannelChange, ChannelCreateParams, ChannelUpdateParams, DiffKind, DiffLine,
-    GivenTo, MeInfo, MeSetParams, MentionAsk, ProposalEditParams, ProposalText, RunStartAsk,
-    SkillChangeAsk,
-};
+pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
