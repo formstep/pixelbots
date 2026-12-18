@@ -482,6 +482,13 @@ files = { write = "always" }
         notice.body,
         "review-on-commit waits for your answer. Open Forge to see what it is."
     );
+    // Kept on this Mac, it would widen your runs alone.
+    let refused = harness::resolve(&client, asked, GrantScope::Mac, None).await;
+    let why = refused.expect_err("not on this Mac");
+    assert!(
+        why.message.contains("an automation started this run"),
+        "{why:?}"
+    );
     harness::resolve(&client, asked, GrantScope::Once, None)
         .await
         .expect("answered");

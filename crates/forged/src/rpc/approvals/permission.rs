@@ -130,6 +130,15 @@ async fn store(
                     asks::TAINTED
                 )));
             }
+            // What you let your runs do on this Mac isn't an automated
+            // run's (spec §9.1): kept, it would widen yours alone.
+            if waiting.automation.is_some() && resolution.answer == GrantScope::Mac {
+                return Err(StoreError::Conflict(
+                    "an automation started this run, and what you allow on this Mac isn't \
+                     its: allow it once, for this run, or propose it to the team"
+                        .into(),
+                ));
+            }
             let answered = approvals::answer(tx, id, &resolution, "you")?;
             for g in &run_grants {
                 run_grants::add(tx, &run_id, &subject, g)?;
