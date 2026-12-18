@@ -63,6 +63,12 @@ Next, in order:
    both sides, so that file conflicts.
 3. The rest of M4 in PROGRESS.md.
 
+**Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
+`.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
+the first two dogfooding gaps. It's for Onur to accept and merge: it changes what bots may do.
+Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, and how it merges
+with M4.
+
 **Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
 program's name (§16.2); and the earlier ones listed there.
 
