@@ -40,10 +40,10 @@ Four re-reads each found a way past the scan. Two stay open:
   would look) that git's own record names as that one goes, not by `git worktree prune`.
   Both are reached a folder at a time from `/`, none a link (`platform/beneath.rs`), by
   the real path forged finds for its data folder as it starts, never found again through
-  links a bot may have put above it; a tree deeper than 64 folders is moved up before it's
-  removed, so no tree runs forged out of open files or stack; one removal runs at a time,
-  and one a process keeps adding to is given up (after 8 passes that move nothing up, or a
-  minute), leaving the worktree. No git setting stops git going into a nested repository's config, above a broken
+  links a bot may have put above it. A tree deeper than 16 folders is moved up before it's
+  removed, and a folder is listed 1024 names at a time, so no tree runs forged out of open
+  files, stack or memory; three removals go on at once at most, and each stops after a
+  minute, leaving what's left (a process adding to it) for the sweep. No git setting stops git going into a nested repository's config, above a broken
   `.git/HEAD`, or through links moved into `.git`: the wall does, whatever git reads.
 - **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
   the repository, the snapshot before a git write, the settings it reads to disarm) runs at
