@@ -29,8 +29,18 @@ the token lives, how often forged looks, or how it merges.
   told, if that came after the first look; a push or review before then isn't. One look
   reads the reviews of at most 20 pull requests and leaves the rest to the next, which
   goes on from the last it read.
-- **A pull request's commit is fetched from `origin`** (`refs/pull/<n>/head`) for the run it
-  starts, by forged's git with its safety settings: no credential helper, no file remotes.
+- **A pull request's commit is fetched from GitHub with your token** (`refs/pull/<n>/head`)
+  for the run it starts (Onur's decision, 2026-12-18), so a private repository works over
+  https. forged's git fetches from the address forged makes from the API address and the
+  connected repository, not from `origin`, which a bot could write: `github.com` for
+  `api.github.com`, a GitHub Enterprise's host for its `/api/v3`. The token is written to
+  git's file 3 alone, through a shell that moves its stdin there: it's in no variable or
+  argument a process list shows. The only credential helper git has is forged's, which holds
+  no secret and hands on what's on file 3 only when git asks for that protocol, host and
+  repository; git follows no redirect. A project whose own `.git/config` sets another
+  address for an address (`url.*.insteadOf`), any `http.*` setting, a remote's proxy or
+  helper, an include or a credential setting isn't given the token, and its fetch fails.
+  Your own global settings, a proxy say, are kept.
 - **A merge is a squash merge pinned to the commit that was checked;** if the branch moved,
   GitHub refuses it and forged says so.
 - **A pull request's title and who opened it are untrusted:** fenced as such for the bot,
@@ -40,11 +50,9 @@ the token lives, how often forged looks, or how it merges.
 
 - A token in the secrets store is readable by anyone who can read your Keychain, as other
   secrets are (ADR 8).
-- A private repository whose `origin` is https can't have its pull requests' commits
-  fetched: forged's git doesn't use your credential helper, so a run started by one fails
-  where it can't find its commit. An ssh `origin` should work with your ssh agent, but
-  isn't tested. Using the
-  GitHub token for the fetch would need a way to hand it to git that a bot can't read; it
-  waits for a decision (PROGRESS "Needs you").
+- A renamed repository's address redirects, which forged's git doesn't follow: its pull
+  requests' commits aren't fetched until the project is connected to the new name.
+- What git and the programs it starts are given on file 3 they can read, as they can read
+  your git credentials; a bot's commands are never given it.
 - Squash is the only merge method; a repository that allows only merge commits or rebases
   refuses forged's merge until one is chosen per project.

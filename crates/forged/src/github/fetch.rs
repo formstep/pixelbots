@@ -32,9 +32,10 @@ pub struct Place {
     path: String,
 }
 
-/// Where git reaches `repo` on the GitHub whose API is at `api`: on
-/// `github.com` for `api.github.com`, on a GitHub Enterprise's own host for
-/// its `/api/v3`, and on the API's own address on this Mac (a GitHub
+/// Where git reaches `repo` on the GitHub whose API is at `api`.
+///
+/// On `github.com` for `api.github.com`, on a GitHub Enterprise's own host
+/// for its `/api/v3`, and on the API's own address on this Mac (a GitHub
 /// stand-in). `None` for any other API, or one a token wouldn't be private
 /// on the way to.
 pub fn place(api: &str, repo: &Repo) -> Option<Place> {
@@ -268,8 +269,8 @@ mod tests {
 
     #[test]
     fn a_token_git_would_read_otherwise_isnt_given() {
-        assert!(credentials("ghp_a\nusername=x").is_err());
-        assert!(credentials("ghp_a\0").is_err());
+        credentials("ghp_a\nusername=x").expect_err("a line end");
+        credentials("ghp_a\0").expect_err("a nul");
         assert_eq!(
             credentials("ghp_a").as_deref(),
             Ok("username=x-access-token\npassword=ghp_a\n")

@@ -1,7 +1,9 @@
-//! Your GitHub token for a factory (spec §16.2), kept in the secrets store as
-//! `<factory>/github-token`. A secret a bot is granted is named in capitals,
-//! digits and `_`, so none is this one, even where the store doesn't tell
-//! case apart: on APFS, the files store's `acme/GITHUB` is `acme/github`.
+//! Your GitHub token for a factory (spec §16.2).
+//!
+//! It's kept in the secrets store as `<factory>/github-token`. A secret a
+//! bot is granted is named in capitals, digits and `_`, so none is this one,
+//! even where the store doesn't tell case apart: on APFS, the files store's
+//! `acme/GITHUB` is `acme/github`.
 //!
 //! It's kept bound to the address it was given for, and goes to no other.
 

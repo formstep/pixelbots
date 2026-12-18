@@ -197,7 +197,7 @@ async fn look_at(
     match &place {
         Some(place) => fetch_heads(daemon, project, place, &token, &starting).await,
         None => {
-            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched")
+            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched");
         }
     }
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);

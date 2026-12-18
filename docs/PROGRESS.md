@@ -1088,11 +1088,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that speaks only 2026-07-28 can't be connected until the SDK changes.
 - **GitHub, as forged reaches it** (spec §9.1, ADR 10; accept or say otherwise): one token a
   factory, kept on this Mac and bound to GitHub's address; a look about once a minute; squash
-  merges pinned to the checked commit. One thing waits for you: a pull request's commits are
-  fetched from `origin` by forged's git, which runs without your credential helper, so a
-  private repository with an https `origin` can't be fetched (ssh should work, untested).
-  Say whether forged may use the GitHub token for that fetch, handed to git where no bot can
-  read it.
+  merges pinned to the checked commit. A pull request's commits are fetched from GitHub with
+  the token (your answer, 2026-12-18): on git's file 3 alone, through forged's own credential
+  helper, for GitHub's address only, and not for a project whose own git config could send it
+  elsewhere.
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
