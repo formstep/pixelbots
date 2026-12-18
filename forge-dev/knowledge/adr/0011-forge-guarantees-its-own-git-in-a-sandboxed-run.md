@@ -30,7 +30,11 @@ Four re-reads each found a way past the scan. Two stay open:
   `.git` is or names, as Forge reads them, not as git finds them; start only git (the `git`
   on `PATH`, its real path, and its exec path), so no filter, driver, alias or pager a
   config names starts; reach no network; and read nothing of Forge's data but the run's
-  folder. No git setting stops git going into a nested repository's config, above a broken
+  folder. In the repository it may write only what git writes as it works, as a bot's git
+  may (`GITS_OWN`), and its own snapshot index: not hooks or config, even through a link a
+  bot moved in. A worktree Forge made is removed by Forge, folder by folder without following
+  a link, not by `git worktree remove`, which a process a run left running can lead to
+  delete files outside. No git setting stops git going into a nested repository's config, above a broken
   `.git/HEAD`, or through links moved into `.git`: the wall does, whatever git reads.
 - **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
   the repository, the snapshot before a git write, the settings it reads to disarm) runs at
@@ -53,9 +57,15 @@ enclosing repository; and out through links moved into `.git/refs`, `.git/logs` 
 
 ## Open
 
-- forged's fetches at a project's own path (`see_branches`, the pull-request fetch with the
-  token) aren't walled: the token's fetch needs a shell, a helper and the network. Where a
-  sandboxed bot works in your own checkout (`sandbox = "always"`), that's its folder.
+- forged's git at a project's own path isn't walled: `see_branches` and the pull-request
+  fetch with the token (which needs a shell, a helper and the network), `has_commit`,
+  `origin`, the trust checks (`committed`, `common_dir`), `last_commits`, and `worktree add`
+  and `worktree prune`. In a worktree run the bot can't write the project; where a sandboxed
+  bot works in your own checkout (`sandbox = "always"`), the project is its folder. Most of
+  these only read; the fetch writes objects. Walling every git of Forge's by default, with
+  callers that write naming what, would close this list for good.
+- What git a walled call may start is read once per `git` (`git --exec-path`): after
+  `brew upgrade git`, walled git fails until forged restarts (it fails closed).
 - In a folder of yours inside a larger repository, Forge's git can't save a snapshot
   walled (the repository is above the folder), so a sandboxed bot's git writes there are
   refused.

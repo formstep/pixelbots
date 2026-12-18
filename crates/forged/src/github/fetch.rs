@@ -240,11 +240,18 @@ mod tests {
         }
     }
 
+    /// A folder for a fake `git` outside the temporary folders, whose
+    /// programs forged doesn't start (`git::absolute_path`).
+    fn outside_temp() -> tempfile::TempDir {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        tempfile::tempdir_in(target).expect("a folder")
+    }
+
     /// The token reaches git on file 3 alone: in no variable, argument or
     /// stdin of it.
     #[tokio::test]
     async fn the_token_is_on_gits_file_3_alone() {
-        let dir = tempfile::tempdir().expect("a folder");
+        let dir = outside_temp();
         let saw = dir.path().display().to_string();
         let records = "#!/bin/sh\nenv > \"$SAW/env\"; printf '%s\\n' \"$@\" > \"$SAW/args\"\n\
                        cat <&3 > \"$SAW/fd3\"; cat > \"$SAW/stdin\"\n";
@@ -275,7 +282,7 @@ mod tests {
     /// The token isn't in what a failed fetch says, though git said it.
     #[tokio::test]
     async fn a_failed_fetch_doesnt_tell_the_token() {
-        let dir = tempfile::tempdir().expect("a folder");
+        let dir = outside_temp();
         let saw = dir.path().display().to_string();
         forge_testkit::write(
             dir.path(),

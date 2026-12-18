@@ -814,9 +814,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with `uchg` keeps the flag, which stops the folder (only the bot's own).
 - **Decided 2026-12-18 (ADR 11, option a):** Forge guarantees its own git in a sandboxed run,
   by running it walled (`platform/sandbox/walled.rs`); the plant scan is best-effort for
-  yours. Open: forged's fetches at a project's own path aren't walled; `/git restore`'s wall
-  has no test that fails without it (the scenarios show only that restore works in it); a
-  `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry. Hardening left for later, each closing one of the
+  yours. Open (ADR 11 lists them): forged's git at a project's own path isn't walled; a
+  `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry;
+  after `brew upgrade git` walled git fails until forged restarts. Hardening left for later, each closing one of the
   two ways past the scan: bots' commands as a macOS user of their own, so forged stops every
   process of a run before it scans and when the run ends (closes a process left running);
   refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a folder that

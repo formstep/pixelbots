@@ -173,15 +173,17 @@ async fn a_review_reads_a_copy_of_the_commit_that_goes_with_it() {
 
     let worktrees = d.home.path().join("factories/test-factory/worktrees");
     let left = || std::fs::read_dir(&worktrees).expect("their folder").count();
+    // The folder goes first, then what git keeps of it.
+    let listed = || git(dir.path(), &["worktree", "list"]).lines().count();
+    let quarantine = d.home.path().join("quarantine");
+    let kept = || std::fs::read_dir(&quarantine).map_or(0, Iterator::count);
     tokio::time::timeout(harness::WAIT, async {
-        while left() > 0 {
+        while left() > 0 || listed() > 1 || kept() > 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .expect("it's removed with its run");
-    let listed = git(dir.path(), &["worktree", "list"]);
-    assert_eq!(listed.lines().count(), 1, "{listed}");
     // What git would obey in it was listed as it was made, and the list
     // goes with it.
     let quarantine = d.home.path().join("quarantine");
