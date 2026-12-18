@@ -864,6 +864,59 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   running); refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a
   folder that already holds one); moving out new links that lead outside the folder, dangling
   ones too (closes a link to a repository made in a temporary folder).
+- **The M4 review (2026-12-19)**, four reviewers on `git diff main...draft/m4-3` at `8282f9b`.
+  Fixed, each with a test toggled: a sandboxed command could rename a folder above Forge's
+  data, a linked project or its own (`da23802`); refusals without a test, of launchd jobs, the
+  wall's network, a pipe named `HEAD` and each kind of setting `STEERS` keeps the token from
+  (`88c4329`); a commit's `Forge-Run` trailer, anyone's to write, decided the own-bot skip,
+  `skip_if_author` and a run's parent (`aab55a1`, which reverts `8282f9b`); a card a run made
+  started its automation as a new root, past the depth cap (`e359550`); reviews missed of the
+  same commit, of a pull request known before, or given out of GitHub's numbering, and a change
+  in the same second as a look (`82f8ac7`, migration 29); a default branch with a C1 control
+  printed raw (`049338d`); a fast-forwarded branch never counted as moved (`aab55a1`); a switch
+  on a Mac that isn't the host set its catch-up point (`497527e`); an automated run's ask kept
+  on this Mac (`5ea23c3`); a worktree left unwritable never removed, and one half made reused
+  (`844e85b`); the notifier a batch a look behind (`9b7c035`); the automations tab: a late
+  answer for another, "may" wrong for one in a project, "recent" off screen at 80x24, times cut,
+  refusals said only in the chat (`31a0738`, `c161787`, `8d6fe5e`); `FiredRun` (`847b90a`).
+  Not fixed:
+  - *Who made a commit:* nothing in Forge records which run made a commit or a push, so commit
+    and pull-request events have no author: the own-bot skip and `skip_if_author` don't hold
+    for them (`skip_if_author` for pull requests is partial), and a chain of them is bounded
+    only because an automated run may not commit or push. A bot pushing through an MCP tool
+    is outside that bound. Forge writing `Forge-Run`/`Forge-Bot` itself, or keeping what each
+    run's commands made, is M5's, where workflows commit and push.
+  - *The ask still offers "always on this Mac"* to an automated run (it's refused when given):
+    a `Keep` that leaves one answer out is a protocol change.
+  - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
+    (count what runs under way may still use); a `run_finished` automation on its own bot can
+    never fire but loads; a look that ends during a drain may start runs; two daemons on one Mac
+    (a dev `FORGE_HOME` and yours) or two Macs of the same name both count as the host;
+    `MAX_DEPTH` is defined twice (an automated run at depth 3 can't ask a question, unsaid).
+    Code: `Look` is both a look's findings and the context for starting runs; event keys are
+    strings parsed back for display, event kinds and fields read by string; the engine and the
+    notifier each consume the log their own way.
+  - *GitHub:* an answer over 8 MiB (pages of 100 pull requests with long bodies) fails every
+    look of that repository for good; its looks run inside the automations' tick, and a rate
+    limit's wait (`GithubError::Limited`) isn't kept to; a refused fetch (`http.postBuffer` in
+    the project's config counts, as any `http.*`) still starts a run that fails, and five trip
+    the breaker (holding the event needs a new outcome); two projects tied to one repository
+    share its cursor, so the second sees no event; a reopen at the same commit has the opening's
+    key; disconnecting keeps the cursor. Code: GitHub's HTTP client comes from `forge_mcp`;
+    `events()` belongs beside `happened` in forge-core; states are strings; three shapes of one
+    cursor; `GithubConfig::default()` can't look; `checks` reads only the first page (open,
+    checks, merge are M5's, used only by tests now).
+  - *Sandbox:* the drain after a line's last command may SIGKILL a process group whose id was
+    reused (keep each leader unreaped until the drain ends); the scan runs twice per command;
+    `Plants::before`/`Sandbox.made` take a mode boolean where `Workspace` has a kind;
+    `walled::programs` runs `git --exec-path` unwalled on the async runtime once, and checks
+    PATH folders, not git's real path; `Sandbox::plants()` makes a list silently when
+    `keeping` wasn't called; `planted::quarantine` repeats `beneath`.
+  - *TUI:* the switch state and a fired run's status are words in colour, no glyph; `/automate`'s
+    usage doesn't name `resume-all`, and its completion reloads only with the tab open;
+    `forge::automations::{near, day}` repeat `view/text.rs`; the switch notes are written twice
+    (`cmd/automations.rs`, `tui/calls.rs`); `keys/runs.rs` steps back by `step(2)`, true of
+    three tabs only; `MIN_PROTOCOL_VERSION` went to 15 for additions alone.
 - The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
   included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the

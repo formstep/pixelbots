@@ -443,7 +443,7 @@ const MIGRATIONS: &[&str] = &[
         id          INTEGER PRIMARY KEY,
         automation  TEXT NOT NULL,
         event_key   TEXT NOT NULL,
-        outcome     TEXT NOT NULL,     -- started | over_budget | too_deep | no_project
+        outcome     TEXT NOT NULL,     -- started | over_budget | factory_over_budget | too_deep | no_project
         run_id      TEXT REFERENCES runs(id),
         fired_at    INTEGER NOT NULL,
         UNIQUE (automation, event_key)
