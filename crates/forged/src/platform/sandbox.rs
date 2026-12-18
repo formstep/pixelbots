@@ -62,9 +62,9 @@ const POLICY: &str = r#"(version 1)
 /// ([`ELSEWHERE`]).
 const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs(\.new)?|shallow|info/refs|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|AUTOSTASH)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
 
-/// What in `.git/objects` names another object store, whose repository git
+/// What in `.git/objects` names another object store, in any case, whose repository git
 /// would read.
-const ELSEWHERE: &str = r"/objects/info/(http-)?alternates(\.lock)?$";
+const ELSEWHERE: &str = r"/[oO][bB][jJ][eE][cC][tT][sS]/[iI][nN][fF][oO]/([hH][tT][tT][pP]-)?[aA][lL][tT][eE][rR][nN][aA][tT][eE][sS](\.[lL][oO][cC][kK])?$";
 
 /// A folder named `.git`, in any case, as a repository's own is: one put
 /// anywhere in a run's folder would be a repository your `git status` there

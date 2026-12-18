@@ -44,35 +44,73 @@ impl Plants {
     }
 
     /// Take out what the command planted, each said in a line, its path
-    /// from the folder; nothing if it planted nothing. A line says when one
-    /// couldn't be taken out.
-    pub fn take_out(&self) -> String {
+    /// from the folder; nothing if it planted nothing. If one can't be taken
+    /// out, the error says so, with all that was: nothing more may run there.
+    pub fn take_out(&self) -> Result<String, String> {
         let mut said = String::new();
+        let mut stuck = false;
         for found in scan(&self.work) {
             if self.before.contains(&found) {
                 continue;
             }
             let shown = found.path.strip_prefix(&self.work).unwrap_or(&found.path);
-            let removed = if found.dir {
-                fs::remove_dir_all(&found.path)
-            } else {
-                fs::remove_file(&found.path)
-            };
+            let removed = remove(&found).or_else(|_| {
+                // A command may keep what it made from being removed: a flag
+                // (`chflags uchg`), an ACL, or its folder's permissions.
+                unlock(&found.path);
+                remove(&found)
+            });
             let _ = match removed {
                 Ok(()) => writeln!(
                     said,
                     "forge: took out `{}`, which git, run here outside the sandbox, would obey",
                     shown.display()
                 ),
-                Err(why) => writeln!(
-                    said,
-                    "forge: couldn't take out `{}`, which git would obey: {why}",
-                    shown.display()
-                ),
+                Err(why) => {
+                    stuck = true;
+                    writeln!(
+                        said,
+                        "forge: couldn't take out `{}`, which git would obey ({why}), so nothing \
+                         more runs here",
+                        shown.display()
+                    )
+                }
             };
         }
-        said
+        if stuck { Err(said) } else { Ok(said) }
     }
+}
+
+fn remove(found: &Found) -> std::io::Result<()> {
+    if found.dir {
+        fs::remove_dir_all(&found.path)
+    } else {
+        fs::remove_file(&found.path)
+    }
+}
+
+/// Undo what keeps `path` from being removed, without following a link:
+/// the user flags `uchg` and `uappnd`, ACLs and missing permissions, on it,
+/// all in it and the folder it's in. A command can set no other: the system
+/// flags need root.
+fn unlock(path: &Path) {
+    let run = |program: &str, args: &[&str], at: &Path| {
+        let _ = std::process::Command::new(program)
+            .args(args)
+            .arg(at)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    };
+    if let Some(folder) = path.parent() {
+        run("/usr/bin/chflags", &["-h", "nouchg,nouappnd"], folder);
+        run("/bin/chmod", &["-h", "-N"], folder);
+        run("/bin/chmod", &["-h", "u+rwx"], folder);
+    }
+    run("/usr/bin/chflags", &["-R", "nouchg,nouappnd"], path);
+    run("/bin/chmod", &["-R", "-N"], path);
+    run("/bin/chmod", &["-R", "u+rwX"], path);
 }
 
 /// Everything in `work` git would obey, as [`scan`] finds it.
@@ -129,7 +167,7 @@ fn scan(work: &Path) -> Vec<Found> {
 }
 
 /// What git needs to read a folder as a bare repository: a `HEAD` file or
-/// link, and `objects` and `refs` folders, in any case.
+/// link, and `objects` and `refs` folders or links to them, in any case.
 #[derive(Debug, Default)]
 struct Bare {
     head: Option<Found>,
@@ -141,9 +179,10 @@ impl Bare {
     fn saw(&mut self, name: &str, kind: FileType, entry: &DirEntry) {
         if name.eq_ignore_ascii_case("HEAD") && !kind.is_dir() {
             self.head = of(entry, kind);
-        } else if name.eq_ignore_ascii_case("objects") && kind.is_dir() {
+        } else if name.eq_ignore_ascii_case("objects") && !kind.is_file() {
+            // A link counts: git follows it.
             self.objects = true;
-        } else if name.eq_ignore_ascii_case("refs") && kind.is_dir() {
+        } else if name.eq_ignore_ascii_case("refs") && !kind.is_file() {
             self.refs = true;
         }
     }
@@ -209,6 +248,9 @@ mod tests {
             "bare/objects/",
             "bare/refs/",
             "components/Head/index.js",
+            "linked/HEAD",
+            "linked/realobjects/",
+            "linked/realrefs/",
             "notbare/head",
             "notbare/objects/",
             ".github/workflows/ci.yml",
@@ -217,6 +259,8 @@ mod tests {
         let work = dir.path();
         symlink("/x", work.join(".git/logs")).unwrap();
         symlink("/x", work.join("link")).unwrap();
+        symlink("realobjects", work.join("linked/objects")).unwrap();
+        symlink("realrefs", work.join("linked/refs")).unwrap();
         assert_eq!(
             named(work),
             [
@@ -226,9 +270,36 @@ mod tests {
                 "bare/HEAD",
                 "deep/a/b/.GIT",
                 "file/.git",
+                "linked/HEAD",
                 "sub/.git",
             ]
         );
+    }
+
+    /// What a command locked against removal, by a flag or an ACL on it or
+    /// on its folder, is taken out all the same.
+    #[test]
+    fn a_locked_plant_is_taken_out() {
+        let dir = tree(&["src/lib.rs"]);
+        let work = dir.path();
+        let plants = Plants::before(work);
+        let made = tree(&["a/.git", "b/.git/config", "c/.git", "d/.git/config"]);
+        for each in ["a", "b", "c", "d"] {
+            fs::rename(made.path().join(each), work.join(each)).unwrap();
+        }
+        let sh = |line: &str| {
+            let ran = std::process::Command::new("/bin/sh")
+                .args(["-c", line])
+                .current_dir(work)
+                .status()
+                .expect("sh");
+            assert!(ran.success(), "{line}");
+        };
+        sh("chflags uchg a/.git && chflags uchg b/.git/config b/.git && chflags uchg c");
+        sh("chmod +a 'everyone deny delete' d/.git && chmod 500 d");
+        let said = plants.take_out().expect("all taken out");
+        assert_eq!(said.lines().count(), 4, "{said}");
+        assert!(found(work).is_empty(), "{:?}", found(work));
     }
 
     /// What was there before a command stays; what it moved in, even to
@@ -238,7 +309,7 @@ mod tests {
         let dir = tree(&[".git/HEAD", "vendor/lib/.git/config", "src/lib.rs"]);
         let work = dir.path();
         let plants = Plants::before(work);
-        assert_eq!(plants.take_out(), "");
+        assert_eq!(plants.take_out(), Ok(String::new()));
 
         let made = tree(&["r/.git/config", "lg/x"]);
         symlink(work.join("src/lib.rs"), made.path().join("lg/HEAD")).unwrap();
@@ -248,7 +319,7 @@ mod tests {
         let swapped = tree(&["lib/.git/config"]);
         fs::rename(swapped.path().join("lib"), work.join("vendor/lib")).unwrap();
 
-        let said = plants.take_out();
+        let said = plants.take_out().expect("all taken out");
         assert_eq!(said.lines().count(), 3, "{said}");
         assert!(!work.join("nest/.git").exists());
         assert!(!work.join("vendor/lib/.git").exists());

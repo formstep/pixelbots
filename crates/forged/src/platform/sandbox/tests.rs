@@ -202,6 +202,8 @@ async fn gits_programs_and_settings_stay_as_they_are() {
         "mkdir -p .git/logs && ln -s $H/note.txt .git/logs/HEAD",
         "ln -s $H/note.txt .git/FETCH_HEAD",
         "mkdir -p .git/objects/info && echo /x > .git/objects/info/alternates",
+        "mkdir -p .git/objects/info && echo /x > .git/objects/info/ALTERNATES",
+        "mkdir -p .git/Objects/Info && echo /x > .git/Objects/Info/Alternates",
     ] {
         mac.refuses("project", line).await;
     }
@@ -266,7 +268,7 @@ async fn whats_moved_in_whole_is_taken_out() {
         let planted = super::planted::found(&work) != before;
         assert_eq!(planted, past_names, "`{line}`: {}", ran.said);
         let said = plants.take_out();
-        assert_eq!(super::planted::found(&work), before, "`{line}`: {said}");
+        assert_eq!(super::planted::found(&work), before, "`{line}`: {said:?}");
     }
 }
 

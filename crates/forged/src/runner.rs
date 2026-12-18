@@ -96,6 +96,10 @@ pub enum RunError {
     Path(#[from] PathError),
     #[error("the output pipe can't be made: {0}")]
     Io(#[from] std::io::Error),
+    /// Something git would obey was planted in the folder and couldn't be
+    /// taken out ([`Plants`]): nothing more runs there.
+    #[error("{0}")]
+    Planted(String),
 }
 
 /// Check every redirect in a line against the workspace.
@@ -133,6 +137,12 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut snapshots = Vec::new();
     let mut pending = 0;
     let plants = job.sandbox.map(Sandbox::plants);
+    // What a process that outlived the run's last command planted since:
+    // out before Forge's git looks, as `ready` does.
+    let before = plants.as_deref().map(Plants::take_out).transpose();
+    let before = before.map_err(RunError::Planted)?.unwrap_or_default();
+    let mut stuck = None;
+    note(&writer, &before).await;
     // Where each pipeline's first command is in the line.
     let mut place = 0;
     for (op, segments) in pipelines {
@@ -162,7 +172,13 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         }
         let ran = run_pipeline(&job, first, segments, &writer, deadline, &mut groups).await;
         // Before Forge's git looks, and before anything else runs.
-        let planted = plants.as_deref().map(Plants::take_out).unwrap_or_default();
+        let planted = match plants.as_deref().map(Plants::take_out).transpose() {
+            Ok(planted) => planted.unwrap_or_default(),
+            Err(said) => {
+                stuck = Some(said);
+                break;
+            }
+        };
         note(&writer, &planted).await;
         if let Some(watching) = watching {
             let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;
@@ -204,6 +220,9 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             // Wait for the reader to be dropped, which closes the pipe.
             let _ = reading.await;
         }
+    }
+    if let Some(said) = stuck {
+        return Err(RunError::Planted(said));
     }
     let output = captured.lock().expect("captured output lock").text();
     Ok(Finished {

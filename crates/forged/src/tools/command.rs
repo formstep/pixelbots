@@ -298,6 +298,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     let finished = match finished {
         Ok(f) => f,
         Err(RunError::Path(e)) => return Outcome::refused(format!("{e}; nothing was run.")),
+        Err(RunError::Planted(said)) => return Outcome::refused(said.trim_end().to_string()),
         Err(RunError::Io(e)) => {
             return Outcome::refused(format!("The command can't be started: {e}."));
         }
