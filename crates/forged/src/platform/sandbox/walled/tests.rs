@@ -77,25 +77,30 @@ async fn go(f: &Fixture, line: &str) -> Finished {
 }
 
 /// A nested repository whose own config names a filter: `add -A`, as
-/// Forge's snapshot of the files runs it, goes into it and would start it.
+/// Forge's snapshot of the files runs it, goes into it and would start it,
+/// to write outside or in the repository's own `.git`, its hooks or config,
+/// which Forge's git may write.
 #[tokio::test]
 async fn a_nested_repositorys_filter_isnt_started() {
     let f = fixture(false);
     let marker = f.outside.join("PWNED");
+    let hooked = f.root.join(".git/hooks/post-checkout");
     sh(
         &f.root,
         &format!(
             "git init -q sub && cd sub && echo a > s && git add s \
              && git -c user.name=t -c user.email=t@t commit -q -m s \
-             && git config filter.evil.clean \"sh -c 'echo x > {}; cat'\" \
+             && git config filter.evil.clean \"sh -c 'echo x > {}; echo x > {}; cat'\" \
              && echo '* filter=evil' > .git/info/attributes && echo b > s && cd .. \
              && git update-index --add --cacheinfo 160000,$(git -C sub rev-parse HEAD),sub \
              && git -c user.name=t -c user.email=t@t commit -q -m sub && touch -t 203001010000 sub/s",
-            marker.display()
+            marker.display(),
+            hooked.display()
         ),
     );
     let done = go(&f, "git reset --hard").await;
     assert!(!marker.exists(), "the filter ran: {}", done.output);
+    assert!(!hooked.exists(), "the filter ran: {}", done.output);
 }
 
 /// Links moved into `.git` inside a whole folder: Forge's git writes no
