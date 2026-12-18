@@ -298,14 +298,16 @@ impl Sandbox {
 }
 
 /// The folders above the run's own, Forge's data and your projects that are
-/// inside a folder its commands may write, the run's own or a temporary one.
+/// a folder its commands may write, the run's own or a temporary one, or
+/// inside one: moved, to another such folder too, something else would
+/// take their place.
 fn above<'a>(folders: &Folders<'a>, temp: &'a [PathBuf]) -> Vec<&'a Path> {
     let writable: Vec<&Path> = temp
         .iter()
         .map(PathBuf::as_path)
         .chain([folders.work])
         .collect();
-    let inside = |at: &Path| writable.iter().any(|w| at != *w && at.starts_with(w));
+    let inside = |at: &Path| writable.iter().any(|w| at.starts_with(w));
     let kept = folders.yours.iter().map(PathBuf::as_path);
     let mut above: Vec<&Path> = kept
         .chain([folders.forge, folders.work])

@@ -417,6 +417,7 @@ impl Deep {
             "work/data/app/forge",
             "work/lib/linked/project",
             "temp/x/y/run",
+            "temp2",
         ] {
             fs::create_dir_all(home.join(folder)).expect("a folder");
         }
@@ -433,7 +434,10 @@ impl Deep {
             forge: &self.home.join("work/data/app/forge"),
             made: false,
         };
-        let sandbox = Sandbox::with_temp(&folders, &[self.home.join("temp")]);
+        // Two, as `$TMPDIR` and `/private/tmp` are: what's in one may go
+        // to the other.
+        let temp = [self.home.join("temp"), self.home.join("temp2")];
+        let sandbox = Sandbox::with_temp(&folders, &temp);
         let out = sandbox
             .command("/bin/sh")
             .args(["-c", line])
@@ -464,6 +468,9 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         // Or another folder with a `.git` of any making the run's own.
         ("temp/x/y/run", "mv $H/temp/x $H/temp/x2"),
         ("temp/x/y/run", "mv $H/temp/x/y $H/temp/x/y2"),
+        // Nor the folder it may write that holds them, to another.
+        ("temp/x/y/run", "mv $H/temp $H/temp2/away"),
+        ("work", "mv $H/work $H/temp2/away"),
     ] {
         let ran = deep.run(work, line).await;
         assert!(!ran.ok, "in {work}, `{line}` ran: {}", ran.said);
@@ -478,6 +485,10 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         (
             "temp/x/y/run",
             "mkdir $H/temp/x/z && mv $H/temp/x/z $H/temp/x/w",
+        ),
+        (
+            "temp/x/y/run",
+            "mkdir $H/temp/z && mv $H/temp/z $H/temp2/z && mkdir -p $H/temp/x/y/run/a/b",
         ),
     ] {
         let ran = deep.run(work, line).await;
