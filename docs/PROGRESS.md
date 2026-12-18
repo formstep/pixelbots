@@ -816,7 +816,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   by running it walled (`platform/sandbox/walled.rs`); the plant scan is best-effort for
   yours. Open (ADR 11 lists them): forged's git at a project's own path isn't walled; a
   `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry;
-  after `brew upgrade git` walled git fails until forged restarts. Hardening left for later, each closing one of the
+  after `brew upgrade git` walled git fails until forged restarts. The wall's re-reads were
+  clean at `833c09f` (worktree removal at `3eeff73` re-read since). Known limits, each
+  failing closed: a tracked file named `head` (any case) stops a restore partway, as it
+  stops a sandboxed bot; a repository in the `reftable` format gets no snapshot or restore;
+  a worktree whose folder something else deleted leaves its record in `.git/worktrees`;
+  the wall's tests with a fake `git` live under `target/` and fail in a checkout under a
+  temporary folder. Not tested: a project outside the temporary folders (the reviewer's
+  sandbox couldn't make one). Hardening left for later, each closing one of the
   two ways past the scan: bots' commands as a macOS user of their own, so forged stops every
   process of a run before it scans and when the run ends (closes a process left running);
   refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a folder that
