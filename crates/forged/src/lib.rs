@@ -66,18 +66,11 @@ pub async fn run(cfg: DaemonConfig) -> anyhow::Result<()> {
 /// Run the daemon until `stop` completes or a client asks it to restart.
 /// Tests use this to run a daemon inside the test process.
 pub async fn serve_until(
-    mut cfg: DaemonConfig,
+    cfg: DaemonConfig,
     stop: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
     platform::lock::create_private_dir(&cfg.data_dir)
         .with_context(|| format!("can't create {}", cfg.data_dir.display()))?;
-    // Its real path, found before any bot runs: what Forge removes in it
-    // later is reached by this, a folder at a time, none of them a link
-    // (`platform::beneath`), whatever a bot does to the folders above.
-    cfg.data_dir = cfg
-        .data_dir
-        .canonicalize()
-        .with_context(|| format!("can't find {}", cfg.data_dir.display()))?;
     let _lock = platform::lock::DaemonLock::acquire(&cfg.data_dir.join("forged.lock"))?;
 
     let daemon = Daemon::start(cfg).await?;

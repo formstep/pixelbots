@@ -822,7 +822,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (its should-fixes are in since). The code-quality review's must-fixes are open: the git
   rules built twice (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in
   the env (a caller that forgets it runs unwalled), four checks of what git reads as a
-  repository, and the plant scan on the async runtime. Known limits, each
+  repository (they differ only in characters APFS doesn't ignore: `.g\u200cit` is no
+  `.git` to it or to git), and the plant scan on the async runtime. Known limits, each
   failing closed: a tracked file named `head` (any case) stops a restore partway, as it
   stops a sandboxed bot; a repository in the `reftable` format gets no snapshot or restore;
   a worktree whose folder something else deleted, or whose project is itself a linked

@@ -185,6 +185,19 @@ mod tests {
         );
     }
 
+    /// A path with a link above what it names removes nothing.
+    #[test]
+    fn nothing_is_removed_through_a_link_above() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "victim/run/kept", "x");
+        std::os::unix::fs::symlink(base.join("victim"), base.join("a")).unwrap();
+        assert_eq!(remove_at(&base.join("a/run")), Err(Errno::ENOTDIR));
+        assert!(base.join("victim/run/kept").exists());
+        remove_at(&base.join("victim/run")).expect("removed");
+        assert!(!base.join("victim/run").exists());
+    }
+
     /// A folder something keeps adding to isn't emptied forever: Forge
     /// gives up after a few passes.
     #[test]

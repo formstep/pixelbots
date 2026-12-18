@@ -111,7 +111,13 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    pub async fn start(cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
+    pub async fn start(mut cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
+        // Its real path, found before any bot runs: what Forge removes in
+        // it later is reached by this, a folder at a time, none of them a
+        // link (`platform::beneath`), whatever a bot does to the folders
+        // above.
+        std::fs::create_dir_all(&cfg.data_dir)?;
+        cfg.data_dir = cfg.data_dir.canonicalize()?;
         let clock = Arc::clone(&cfg.here.clock);
         // Browsers' profiles a forged that stopped without closing them
         // left behind: no browser outlives the forged that started it.
