@@ -37,10 +37,12 @@ the token lives, how often forged looks, or how it merges.
   git's file 3 alone, through a shell that moves its stdin there: it's in no variable or
   argument a process list shows. The only credential helper git has is forged's, which holds
   no secret and hands on what's on file 3 only when git asks for that protocol, host and
-  repository; git follows no redirect. A project whose own `.git/config` sets another
-  address for an address (`url.*.insteadOf`), any `http.*` setting, a remote's proxy or
-  helper, an include or a credential setting isn't given the token, and its fetch fails.
-  Your own global settings, a proxy say, are kept.
+  repository; git follows no redirect, and starts no `gc`, maintenance or alternates
+  program while it has the token. forged's git is found on `PATH` in folders named from `/`
+  only. A project whose own config (`.git/config`, a worktree's, or a file either includes)
+  sets another address for an address (`url.*.insteadOf`, `remote.<url>.url`), any `http.*`
+  setting, a remote's proxy or helper, an include or a credential setting isn't given the
+  token, and its fetch fails. Your own global settings, a proxy say, are kept.
 - **A merge is a squash merge pinned to the commit that was checked;** if the branch moved,
   GitHub refuses it and forged says so.
 - **A pull request's title and who opened it are untrusted:** fenced as such for the bot,

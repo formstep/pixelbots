@@ -800,6 +800,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`BISECT_*` files), sparse checkout (`info/sparse-checkout`), submodules (`modules/`) and
   `git worktree add` (`worktrees/`). Add each only once it's known to name no setting, hook
   or other repository.
+- From the M4 re-read (2026-12-18), not fixed yet: a planted rebase or sequencer state
+  (`.git/rebase-merge/git-rebase-todo`) runs its `exec` lines when you `git rebase --continue`;
+  your own config pointing into a project (`core.hooksPath=.husky/_`, an include) lets a
+  sandboxed bot edit it; a file named `HEAD` anywhere in a run's folder is refused (fails
+  closed); the token fetch's `gc.auto`/`maintenance.auto`/alternates settings and the
+  per-address `followRedirects` have no test; a dev home that connected GitHub on a draft
+  before f83ed61 may still hold `<factory>/github`.
 
 ## Needs you
 
