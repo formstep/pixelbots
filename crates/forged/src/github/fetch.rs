@@ -86,7 +86,7 @@ pub async fn pulls(
     if numbers.is_empty() {
         return Ok(());
     }
-    let steering = git::local_settings(cwd, env, STEERS).await?;
+    let steering = git::repo_settings(cwd, env, STEERS).await?;
     if let Some(key) = steering.first() {
         return Err(format!(
             "the project's own git config sets `{key}`, which could send your GitHub token \
@@ -265,6 +265,56 @@ mod tests {
         assert_eq!(settings[0], ("credential.helper".into(), String::new()));
         assert_eq!(settings[1], ("credential.helper".into(), helper(&place)));
         assert!(settings.contains(&("http.followRedirects".into(), "false".into())));
+    }
+
+    /// What could steer the fetch is found wherever the repository sets
+    /// it: its config, a worktree's own, or a file either includes. Your own
+    /// global settings, a proxy say, are yours and kept.
+    #[tokio::test]
+    async fn the_repositorys_own_steering_is_found_wherever_it_is() {
+        let home = tempfile::tempdir().expect("a home");
+        forge_testkit::write(
+            home.path(),
+            ".gitconfig",
+            "[http]\n\tproxy = http://yours\n",
+        );
+        let repo = home.path().join("repo");
+        std::fs::create_dir(&repo).expect("a folder");
+        let env = vec![
+            ("HOME".to_string(), home.path().display().to_string()),
+            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ];
+        let git = |args: &[&str]| {
+            let ran = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("HOME", home.path())
+                .status()
+                .expect("git");
+            assert!(ran.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        let env = git::safe_env(&repo, &env, forge_core::permissions::Hooks::Off).await;
+        let found = || git::repo_settings(&repo, &env, STEERS);
+        assert_eq!(found().await, Ok(vec![]), "yours aren't the repository's");
+
+        git(&["config", "extensions.worktreeConfig", "true"]);
+        git(&["config", "--worktree", "http.sslVerify", "false"]);
+        assert_eq!(found().await, Ok(vec!["http.sslverify".to_string()]));
+        git(&["config", "--worktree", "--unset", "http.sslVerify"]);
+
+        forge_testkit::write(
+            &repo,
+            "steer",
+            "[url \"http://elsewhere/\"]\n\tinsteadOf = x\n",
+        );
+        git(&["config", "include.path", "../steer"]);
+        let names = found().await.expect("listed");
+        assert!(
+            names.contains(&"url.http://elsewhere/.insteadof".to_string()),
+            "{names:?}"
+        );
+        assert!(names.contains(&"include.path".to_string()), "{names:?}");
     }
 
     #[test]

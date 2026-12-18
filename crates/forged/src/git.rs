@@ -235,17 +235,18 @@ pub async fn fetch_pulls(
     Ok(())
 }
 
-/// The names of the settings the repository `cwd` is in sets in its own
-/// config, `.git/config`, that `pattern` matches. `env` must come from
-/// [`safe_env`].
-pub async fn local_settings(
+/// The names of the settings that `pattern` matches and the repository
+/// `cwd` is in sets itself: in `.git/config`, a worktree's
+/// `config.worktree`, or a file either includes. Yours, global or the
+/// system's, aren't. `env` must come from [`safe_env`].
+pub async fn repo_settings(
     cwd: &Path,
     env: &[(String, String)],
     pattern: &str,
 ) -> Result<Vec<String>, String> {
     let args = [
         "config",
-        "--local",
+        "--show-scope",
         "--null",
         "--name-only",
         "--get-regexp",
@@ -263,10 +264,12 @@ pub async fn local_settings(
     }
     let listed = finished(&args, out)?;
     let listed = String::from_utf8_lossy(&listed);
-    Ok(listed
-        .split('\0')
-        .filter(|k| !k.is_empty())
-        .map(String::from)
+    // `<scope>\0<name>\0`, for each.
+    let fields: Vec<&str> = listed.split('\0').collect();
+    Ok(fields
+        .chunks_exact(2)
+        .filter(|pair| matches!(pair[0], "local" | "worktree"))
+        .map(|pair| pair[1].to_string())
         .collect())
 }
 
