@@ -94,6 +94,43 @@ async fn a_server_that_answers_with_a_protocol_forge_doesnt_speak_is_refused() {
     }
 }
 
+/// A session the server says has ended isn't begun again by the SDK on its
+/// own, where the server could agree on a protocol Forge doesn't speak past
+/// the check above: Forge starts again itself.
+#[tokio::test]
+async fn an_ended_session_is_begun_again_only_by_forge() {
+    let begun = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&begun);
+    let server = Server::start(move |_, mut got| {
+        let begun = Arc::clone(&counted);
+        Box::pin(async move {
+            let mut message: Value = serde_json::from_str(&got.body).unwrap_or_default();
+            if message["method"] == "initialize" && begun.fetch_add(1, Ordering::SeqCst) > 0 {
+                message["params"]["protocolVersion"] = json!("2026-07-28");
+                got.body = message.to_string();
+            }
+            if message["method"] == "tools/list" {
+                if begun.load(Ordering::SeqCst) == 1 {
+                    return answer("404 Not Found", "", "");
+                }
+                return page(&message["id"], "Pushes.", &json!({}));
+            }
+            works(&got)
+        })
+    })
+    .await;
+    let supervisor = supervisor(LIMIT);
+    let listed = list(&supervisor, &server.transport(RemoteAuth::None)).await;
+    listed.expect_err("the session ended");
+    let got = server.got();
+    let lists = got
+        .iter()
+        .filter(|got| got.body.contains("tools/list"))
+        .count();
+    assert_eq!(lists, 1, "{got:?}");
+    supervisor.stop_all().await;
+}
+
 #[tokio::test]
 async fn a_listing_that_fails_isnt_the_one_before() {
     let server = lists(|n, id| match n {

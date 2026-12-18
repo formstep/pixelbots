@@ -316,7 +316,11 @@ async fn open_remote(
     refreshes: &TaskTracker,
     requests: &Requests,
 ) -> Result<(Service, Option<Signed>), McpError> {
-    let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str());
+    // When the server ends the session, the SDK would begin another on its
+    // own, past `speak`: a server could agree there on a protocol Forge
+    // doesn't speak. The call fails instead, and Forge starts again.
+    let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str())
+        .reinit_on_expired_session(false);
     let http = http_client(&remote.url)?;
     Ok(match &remote.auth {
         RemoteAuth::None => (serve(client, http, config, requests).await?, None),
