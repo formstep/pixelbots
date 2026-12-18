@@ -75,7 +75,7 @@ fn removed(dir: &Path, at: &Path) -> Result<(), String> {
 /// one of yours was. Not one if two do.
 fn kept_of(records: &Path, git: &Path) -> Option<(OwnedFd, OsString)> {
     let folder = beneath::folder(records).ok()?;
-    let names = beneath::names(folder.as_fd()).ok()?;
+    let names = beneath::names(folder.as_fd(), 4096).ok()?;
     let mut matching = names.into_iter().filter(|(name, _)| {
         let Ok(record) = beneath::inner(folder.as_fd(), name) else {
             return false;

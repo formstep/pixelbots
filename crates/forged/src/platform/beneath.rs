@@ -12,6 +12,8 @@ use std::io::Read as _;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 const FOLDER: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_DIRECTORY)
@@ -51,8 +53,9 @@ pub fn read(parent: BorrowedFd<'_>, name: &OsStr) -> Result<Vec<u8>, Errno> {
     Ok(text)
 }
 
-/// The names in the folder `at`, but `.` and `..`, each with its kind.
-pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno> {
+/// The names in the folder `at`, but `.` and `..`, each with its kind:
+/// the first `most` it lists.
+pub fn names(at: BorrowedFd<'_>, most: usize) -> Result<Vec<(OsString, Option<Type>)>, Errno> {
     let mut dir = Dir::from_fd(at.try_clone_to_owned().map_err(|_dup| Errno::EMFILE)?)?;
     let mut names = Vec::new();
     for entry in dir.iter() {
@@ -60,6 +63,9 @@ pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno>
         let name = OsStr::from_bytes(entry.file_name().to_bytes());
         if name != "." && name != ".." {
             names.push((name.to_owned(), entry.file_type()));
+            if names.len() == most {
+                break;
+            }
         }
     }
     Ok(names)
@@ -68,19 +74,43 @@ pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno>
 /// How many folders deep [`remove`] holds open at once; a folder deeper
 /// is moved up to the top one first, so no tree a bot makes runs Forge out
 /// of files it may open, or of stack.
-const DEEPEST: usize = 64;
+const DEEPEST: usize = 16;
 
-/// How many times [`remove`] empties the top folder, moving nothing up,
-/// before it gives up: a process a run left running may keep adding to it.
-const PASSES: usize = 8;
+/// How many names [`remove`] lists of a folder at once: a process a run
+/// left running may keep adding to it.
+const CHUNK: usize = 1024;
 
-/// How long [`remove`] goes on at most, a process adding deep folders
-/// as fast as it moves them up.
-const LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long [`remove`] goes on at most: what's left stays, for the next
+/// try to go on with.
+pub const LONGEST: Duration = Duration::from_secs(60);
 
-/// One removal at a time, so those of runs ending together hold no more
-/// than [`DEEPEST`] folders open between them.
-static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// How many removals go on at once, each holding at most [`DEEPEST`]
+/// folders open.
+const AT_ONCE: usize = 3;
+static GOING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// One of the [`AT_ONCE`] removals, while it lasts.
+struct Going;
+
+impl Going {
+    fn start() -> Self {
+        let (count, freed) = &GOING;
+        let mut going = count.lock().unwrap_or_else(PoisonError::into_inner);
+        while *going >= AT_ONCE {
+            going = freed.wait(going).unwrap_or_else(PoisonError::into_inner);
+        }
+        *going += 1;
+        Self
+    }
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        let (count, freed) = &GOING;
+        *count.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        freed.notify_one();
+    }
+}
 
 /// Remove what's at `path`, an absolute one with no `.` or `..`, reached
 /// as [`folder`] reaches it.
@@ -93,66 +123,86 @@ pub fn remove_at(path: &Path) -> Result<(), Errno> {
 
 /// Remove `name` in `parent`, and what's in it if it's a folder, each
 /// folder opened from the one above it; a link is removed, not followed.
+/// It stops with `ETIMEDOUT` after [`LONGEST`].
 pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
+    removed_by(parent, name, Instant::now() + LONGEST)
+}
+
+fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, until: Instant) -> Result<(), Errno> {
     match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
         // A folder: macOS says `EPERM`.
         Err(Errno::EPERM | Errno::EISDIR) => {}
         done => return done,
     }
-    let _one = ONE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _going = Going::start();
     let top = inner(parent, name)?;
-    let started = std::time::Instant::now();
-    let (mut moved, mut idle) = (0, 0);
-    // A pass that moved a deep folder up made way; one that didn't, and
-    // left something, may be racing a process that adds.
-    while idle < PASSES && started.elapsed() < LONGEST {
-        let names = names(top.as_fd())?;
+    let mut moved = 0;
+    loop {
+        if Instant::now() >= until {
+            return Err(Errno::ETIMEDOUT);
+        }
+        let names = names(top.as_fd(), CHUNK)?;
         if names.is_empty() {
             return unlinkat(parent, name, UnlinkatFlags::RemoveDir);
         }
-        let before = moved;
+        let way = Way {
+            top: top.as_fd(),
+            until,
+        };
         for (inside, _) in names {
-            emptied(top.as_fd(), top.as_fd(), &inside, 1, &mut moved)?;
-        }
-        if moved == before {
-            idle += 1;
+            way.emptied(top.as_fd(), &inside, 1, &mut moved)?;
         }
     }
-    Err(Errno::ENOTEMPTY)
 }
 
-/// Remove `name` in `parent`, `depth` folders below `top`; a folder at
-/// [`DEEPEST`] is moved into `top`, to be removed from there.
-fn emptied(
-    top: BorrowedFd<'_>,
-    parent: BorrowedFd<'_>,
-    name: &OsStr,
-    depth: usize,
-    moved: &mut u64,
-) -> Result<(), Errno> {
-    match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
-        Err(Errno::EPERM | Errno::EISDIR) => {}
-        done => return done,
-    }
-    if depth >= DEEPEST {
-        // A name nothing has; a bot may have taken some.
-        for _ in 0..PASSES {
-            *moved += 1;
-            let up = OsString::from(format!(".forge-deep-{moved}"));
-            match renameat(parent, name, top, up.as_os_str()) {
-                Err(Errno::EEXIST | Errno::ENOTEMPTY) => {}
-                done => return done,
+/// The folder a removal started at, and when it stops.
+struct Way<'t> {
+    top: BorrowedFd<'t>,
+    until: Instant,
+}
+
+impl Way<'_> {
+    /// Remove `name` in `parent`, `depth` folders below the top one; a
+    /// folder at [`DEEPEST`] is moved into the top one, to be removed from
+    /// there.
+    fn emptied(
+        &self,
+        parent: BorrowedFd<'_>,
+        name: &OsStr,
+        depth: usize,
+        moved: &mut u64,
+    ) -> Result<(), Errno> {
+        if Instant::now() >= self.until {
+            return Err(Errno::ETIMEDOUT);
+        }
+        match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
+            Err(Errno::EPERM | Errno::EISDIR) => {}
+            done => return done,
+        }
+        if depth >= DEEPEST {
+            // A name nothing has; a bot may have taken some.
+            for _ in 0..8 {
+                *moved += 1;
+                let up = OsString::from(format!(".forge-deep-{moved}"));
+                match renameat(parent, name, self.top, up.as_os_str()) {
+                    Err(Errno::EEXIST | Errno::ENOTEMPTY) => {}
+                    done => return done,
+                }
+            }
+            return Err(Errno::EEXIST);
+        }
+        let folder = inner(parent, name)?;
+        loop {
+            let names = names(folder.as_fd(), CHUNK)?;
+            if names.is_empty() {
+                break;
+            }
+            for (inside, _) in names {
+                self.emptied(folder.as_fd(), &inside, depth + 1, moved)?;
             }
         }
-        return Err(Errno::EEXIST);
+        unlinkat(parent, name, UnlinkatFlags::RemoveDir)
     }
-    let folder = inner(parent, name)?;
-    for (inside, _) in names(folder.as_fd())? {
-        emptied(top, folder.as_fd(), &inside, depth + 1, moved)?;
-    }
-    unlinkat(parent, name, UnlinkatFlags::RemoveDir)
 }
 
 #[cfg(test)]
@@ -199,7 +249,7 @@ mod tests {
     }
 
     /// A folder something keeps adding to isn't emptied forever: Forge
-    /// gives up after a few passes.
+    /// stops when its time is up.
     #[test]
     fn a_folder_kept_full_is_given_up() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -224,9 +274,10 @@ mod tests {
         let at = base.clone();
         std::thread::spawn(move || {
             let top = folder(&at).expect("opened");
-            let _ = told.send(remove(top.as_fd(), OsStr::new("gone")));
+            let until = Instant::now() + Duration::from_secs(1);
+            let _ = told.send(removed_by(top.as_fd(), OsStr::new("gone"), until));
         });
-        let ended = heard.recv_timeout(std::time::Duration::from_secs(10));
+        let ended = heard.recv_timeout(Duration::from_secs(5));
         stop.store(true, Ordering::Relaxed);
         for writer in writers {
             writer.join().expect("stopped");
@@ -242,7 +293,7 @@ mod tests {
         // Each folder made in the one above, a path too long to name.
         let mut at = folder(&base).expect("opened");
         let mut name = OsStr::new("gone");
-        for _ in 0..(DEEPEST * PASSES * 2 + 3) {
+        for _ in 0..(DEEPEST * 64 + 3) {
             nix::sys::stat::mkdirat(at.as_fd(), name, Mode::S_IRWXU).expect("made");
             at = inner(at.as_fd(), name).expect("opened");
             name = OsStr::new("d");
