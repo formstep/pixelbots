@@ -27,6 +27,15 @@ pub struct AutomationsTab {
     selected: Option<String>,
     /// What last happened to an automation, by its name.
     happened: Option<(String, Vec<AutomationFire>)>,
+    /// What forged last said to what you asked here.
+    said: Option<Said>,
+}
+
+/// What forged said to what you asked on the tab, shown on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    Did(String),
+    Failed(String),
 }
 
 /// What forged said for the tab.
@@ -37,6 +46,8 @@ pub enum AutomationsMsg {
     Happened(String, Vec<AutomationFire>),
     /// It did what you asked, as this note says.
     Did(String),
+    /// It didn't, as this says.
+    Failed(String),
 }
 
 /// A call to forged for the tab.
@@ -81,6 +92,11 @@ impl AutomationsTab {
         let (of, fires) = self.happened.as_ref()?;
         let current = self.current()?;
         (*of == current.name).then_some(fires.as_slice())
+    }
+
+    /// What forged last said to what you asked here.
+    pub fn said(&self) -> Option<&Said> {
+        self.said.as_ref()
     }
 
     /// How many are switched on here.
@@ -133,7 +149,14 @@ impl App {
                     self.automations.happened = Some((of, fires));
                 }
             }
-            AutomationsMsg::Did(note) => self.note(&note),
+            AutomationsMsg::Did(note) => {
+                self.note(&note);
+                self.automations.said = Some(Said::Did(note));
+            }
+            AutomationsMsg::Failed(why) => {
+                self.note(&why);
+                self.automations.said = Some(Said::Failed(why));
+            }
         }
         Vec::new()
     }

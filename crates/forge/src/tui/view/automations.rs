@@ -7,7 +7,7 @@ use super::rows::Row;
 use super::runs::MARGIN;
 use super::text::{cell, tail_cut, wrap};
 use crate::tui::app::App;
-use crate::tui::automations::KINDS;
+use crate::tui::automations::{KINDS, Said};
 use forge::automations::{came_of, near, none_start, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -27,17 +27,26 @@ const LABEL: usize = 9;
 pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     let tab = &app.automations;
     let inner = usize::from(width.saturating_sub(MARGIN * 2));
-    let Some(list) = &tab.list else {
-        return (
-            vec![Row::text(MARGIN, "Loading the automations…", t.muted)],
-            0,
-        );
-    };
     let said = |text: &str, style: Style| {
         let lines = wrap(text, inner);
         lines.into_iter().map(move |l| Row::text(MARGIN, l, style))
     };
     let mut rows: Vec<Row> = Vec::new();
+    // What forged said to what you asked here.
+    match tab.said() {
+        Some(Said::Did(note)) => rows.extend(said(&clean(note), t.muted)),
+        Some(Said::Failed(why)) => rows.extend(said(&clean(why), t.bad)),
+        None => {}
+    }
+    let Some(list) = &tab.list else {
+        if rows.is_empty() {
+            rows.push(Row::text(MARGIN, "Loading the automations…", t.muted));
+        }
+        return (rows, 0);
+    };
+    if !rows.is_empty() {
+        rows.push(Row::blank());
+    }
     if let Some(why) = none_start(list) {
         rows.extend(said(
             &format!("None starts anything here: {}.", clean(&why)),
@@ -358,6 +367,31 @@ mod tests {
             forge::automations::near(now + 26 * 3_600_000, now)
         );
         assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
+    }
+
+    /// What forged says to what you asked is on the tab, where you asked:
+    /// a refusal, or why the list can't be read.
+    #[test]
+    fn what_forged_says_is_on_the_tab() {
+        let mut app = app();
+        app.screen = Screen::Runs;
+        app.focus = Focus::Within;
+        app.runs_tab = RunsTab::Automations;
+        let failed = "forge: this factory can't be used: forge.toml is broken";
+        app.update(Msg::Automations(AutomationsMsg::Failed(failed.into())));
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("forge.toml is broken"), "{text}");
+        assert!(!text.contains("Loading"), "{text}");
+
+        let mut app = on_automations(listed(None));
+        let refused = "forge: this Mac isn't the factory's automation host";
+        app.update(Msg::Automations(AutomationsMsg::Failed(refused.into())));
+        let text = screen(&app, 80, 24);
+        assert!(
+            text.contains("isn't the factory's automation host"),
+            "{text}"
+        );
+        assert!(text.contains("review"), "{text}");
     }
 
     /// One of a project works in a copy of the commit, which it may not

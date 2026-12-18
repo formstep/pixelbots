@@ -58,6 +58,7 @@ fn unsent(request: &Request) -> Msg {
             reply: Err(why),
         },
         Request::Board(call) => Msg::Board(board_refused(call, why)),
+        Request::Automations(_) => Msg::Automations(AutomationsMsg::Failed(why)),
         _ => Msg::Note(why),
     }
 }
@@ -268,7 +269,12 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
-        Request::Automations(call) => Msg::Automations(automations(client, factory, call).await?),
+        // Said on the tab, where you asked.
+        Request::Automations(call) => Msg::Automations(
+            automations(client, factory, call)
+                .await
+                .unwrap_or_else(|e| AutomationsMsg::Failed(format!("forge: {e}"))),
+        ),
     }))
 }
 

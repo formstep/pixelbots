@@ -105,9 +105,12 @@ impl Panes {
             (list, detail)
         };
         let (rows, selected) = list(list_area.width);
-        // The line selected and the one under it stay in view.
+        // The line selected and the one under it stay in view; no row
+        // goes above while there's room below.
         let height = usize::from(list_area.height);
-        let start = (selected + 2).saturating_sub(height).min(rows.len());
+        let start = (selected + 2)
+            .saturating_sub(height)
+            .min(rows.len().saturating_sub(height));
         paint(frame, list_area, &rows[start..]);
         let detail_area = inside(detail_area);
         paint(frame, detail_area, &detail(detail_area));
