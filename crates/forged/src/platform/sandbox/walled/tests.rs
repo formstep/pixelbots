@@ -7,6 +7,7 @@ use forge_core::command::parse;
 use forge_core::permissions::Hooks;
 use forge_core::redact::Redactor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -50,6 +51,9 @@ fn sh(at: &Path, line: &str) {
     assert!(ran.success(), "{line}");
 }
 
+/// Each call's snapshots are named apart.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
 /// `line` run in the sandbox at the root, with Forge's git walled as the
 /// command tool walls it.
 async fn go(f: &Fixture, line: &str) -> Finished {
@@ -68,7 +72,7 @@ async fn go(f: &Fixture, line: &str) -> Finished {
         sandbox: Some(&sandbox),
         timeout: Duration::from_secs(10),
         stop: CancellationToken::new(),
-        snapshot_prefix: "t".into(),
+        snapshot_prefix: format!("t{}", CALLS.fetch_add(1, Ordering::Relaxed)),
         secrets: &Redactor::default(),
         granted: Vec::new(),
     })

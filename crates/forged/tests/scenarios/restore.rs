@@ -142,7 +142,10 @@ async fn a_restore_writes_nothing_of_gits_through_a_link_in_git() {
     for (link, written) in [
         ("../../../../hooks/pre-commit", ".git/hooks/pre-commit"),
         ("../../../../config", ".git/config"),
-        ("../../../../objects/info/alternates", ".git/objects/info/alternates"),
+        (
+            "../../../../objects/info/alternates",
+            ".git/objects/info/alternates",
+        ),
         ("../../../../../sub/HEAD", "sub/HEAD"),
     ] {
         restore_through(link, written).await;
