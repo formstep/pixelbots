@@ -60,27 +60,22 @@ fn parted(piece: &str) -> Vec<&str> {
 /// what follows it lines up.
 pub fn fitted(text: &str, columns: usize) -> String {
     let mut out = String::new();
-    let mut taken = 0;
-    if wide(text) > columns {
+    if wide(text) <= columns {
+        out.push_str(text);
+    } else if columns > 0 {
+        let mut taken = 0;
         for (piece, width) in drawn(text) {
-            if taken + width + 1 > columns {
+            if taken + width >= columns {
                 break;
             }
             out.push_str(piece);
             taken += width;
         }
-        let words = out.trim_end().len();
-        taken -= out.len() - words;
-        out.truncate(words);
-        if columns > 0 {
-            out.push('…');
-            taken += 1;
-        }
-    } else {
-        out.push_str(text);
-        taken = wide(text);
+        out.truncate(out.trim_end().len());
+        out.push('…');
     }
-    out.push_str(&" ".repeat(columns.saturating_sub(taken)));
+    let fill = columns.saturating_sub(wide(&out));
+    out.push_str(&" ".repeat(fill));
     out
 }
 
@@ -144,7 +139,18 @@ mod tests {
         assert_eq!(fitted("日本語", 4), "日… ");
         assert_eq!(fitted("日本", 6), "日本  ");
         assert_eq!(fitted("abc", 0), "");
-        for (text, columns) in [("日本語です", 5), ("a⚠️b⚠️c", 4), ("", 3)] {
+        // Spaces before the `…` go, however wide they are.
+        assert_eq!(fitted("ab\u{a0}cdef", 4), "ab… ");
+        assert_eq!(fitted("あ\u{3000}いうえお", 5), "あ…  ");
+        let texts = [
+            ("日本語です", 5),
+            ("a⚠️b⚠️c", 4),
+            ("", 3),
+            ("ab\u{a0}cdef", 4),
+            ("あ\u{3000}いうえお", 5),
+            ("a\u{200b}\u{200b}bcdef", 3),
+        ];
+        for (text, columns) in texts {
             assert_eq!(wide(&fitted(text, columns)), columns, "{text}");
         }
     }
