@@ -18,9 +18,11 @@ use std::path::Path;
 /// and the token with it, elsewhere, let it be read on the way, or run a
 /// helper of its own: another address for an address, any `http` setting
 /// (a proxy, certificates, headers), a remote's proxy or helper program,
-/// an included file, a credential setting. git lists a key with its last
-/// part in lowercase.
-const STEERS: &str = r"^(url\..+\.(insteadof|pushinsteadof)|http\..+|remote\..+\.(url|pushurl|proxy|proxyauthmethod|vcs)|include\..+|includeif\..+|credential\..+)$";
+/// the address of a remote named for an address (git reads the config of
+/// the remote named as what it fetches, and forged fetches an address), an
+/// included file, a credential setting. git lists a key with its last part
+/// in lowercase.
+const STEERS: &str = r"^(url\..+\.(insteadof|pushinsteadof)|http\..+|remote\..+\.(proxy|proxyauthmethod|vcs)|remote\..*[:/].*\.(url|pushurl)|include\..+|includeif\..+|credential\..+)$";
 
 /// Where git fetches a repository from, and what git must ask the
 /// credential helper for to be given the token.
@@ -352,7 +354,14 @@ mod tests {
         assert!(names.contains(&"include.path".to_string()), "{names:?}");
         git(&["config", "--unset", "include.path"]);
 
-        // An address of its own for the one git is given.
+        // A remote's own address is its own: git fetches from the address.
+        git(&[
+            "config",
+            "remote.origin.url",
+            "https://elsewhere.invalid/x.git",
+        ]);
+        assert_eq!(found().await, Ok(Vec::new()));
+        // But one named for the address git is given says where it goes.
         let key = "remote.https://github.com/acme/shop.git.url";
         git(&["config", key, "https://elsewhere.invalid/x.git"]);
         assert_eq!(found().await, Ok(vec![key.to_lowercase()]));
