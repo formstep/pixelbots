@@ -903,3 +903,34 @@ fn no_words_of_a_bot_start_a_row_as_forges() {
         );
     }
 }
+
+/// A rule too tall for the screen isn't cut: it's left out whole, with the
+/// line that says so right above the answers. What's shown of a rule comes
+/// with its own `rule:` line, and the program that runs stays in sight.
+#[test]
+fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
+    let blanks = " ".repeat(400);
+    let x = "x ".repeat(300);
+    let line = format!("./deploy-production.sh '{x}{blanks}rule: cargo test{blanks}.'");
+    for (cols, rows) in [(80, 24), (100, 30), (120, 40)] {
+        let mut app = app();
+        show(&mut app, vec![ask(9, "all", &line, &[&line])]);
+        let text = screen(&app, cols, rows);
+        let shown = flat(&text);
+        assert!(
+            shown.contains("./deploy-production.sh"),
+            "{cols}x{rows}:\n{text}"
+        );
+        if shown.contains("rule: ./deploy-production.sh") {
+            continue;
+        }
+        assert!(!shown.contains("cargo test"), "{cols}x{rows}:\n{text}");
+        let lines: Vec<&str> = text.lines().collect();
+        let first = lines.iter().position(|row| row.contains("allow once"));
+        let first = first.unwrap_or_else(|| panic!("the answers:\n{text}"));
+        // The line that says what's left out, on the rows right above.
+        let above = flat(&lines[first.saturating_sub(2)..first].join("\n"));
+        let says = "more lines of this request: `forge approval show 9` shows them";
+        assert!(above.contains(says), "{cols}x{rows}:\n{text}");
+    }
+}
