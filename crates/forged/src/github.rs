@@ -118,6 +118,9 @@ pub struct User {
 pub struct Review {
     pub id: u64,
     pub state: String,
+    /// When it was given; one begun and not given yet has none.
+    #[serde(default)]
+    pub submitted_at: Option<Timestamp>,
     #[serde(default)]
     pub commit_id: Option<String>,
     #[serde(default)]

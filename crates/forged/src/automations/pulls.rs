@@ -17,7 +17,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::local::Project;
 use forge_core::Slug;
 use forge_core::automation::{Event, PullEvent, Trigger, What};
-use forge_core::github::{PullState, Repo, Watched, happened};
+use forge_core::github::{self as core, PullState, Repo, Watched, happened};
 use forge_store::pulls::{self, Cursor};
 use forge_store::{StoreError, Tx};
 use jiff::Timestamp;
@@ -25,7 +25,7 @@ use jiff::Timestamp;
 /// Whether a look reads the reviews of what changed: only if an automation
 /// starts on one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reviews {
+enum ReadsReviews {
     Read,
     Skipped,
 }
@@ -79,12 +79,12 @@ pub(super) async fn see(
                 continue;
             }
         };
-        let reviews = if starts_on(&project, &|on| on.contains(&PullEvent::Reviewed)) {
-            Reviews::Read
+        let reads = if starts_on(&project, &|on| on.contains(&PullEvent::Reviewed)) {
+            ReadsReviews::Read
         } else {
-            Reviews::Skipped
+            ReadsReviews::Skipped
         };
-        match look_at(daemon, host, api, token, &project, repo, reviews).await {
+        match look_at(daemon, host, api, token, &project, repo, reads).await {
             Ok(pulls) => all.push(pulls),
             Err(e) => {
                 tracing::warn!(project = %project.id, error = %e, "its pull requests can't be looked at");
@@ -104,7 +104,7 @@ async fn look_at(
     token: String,
     project: &Project,
     repo: Repo,
-    reviews: Reviews,
+    reads: ReadsReviews,
 ) -> Result<Pulls, String> {
     let name = repo.to_string();
     let before = host
@@ -146,13 +146,12 @@ async fn look_at(
             .map_err(|e| e.to_string())?;
         let updated = pull.updated_at.to_string();
         // Listed again, as the last look left it: one changed in the same
-        // second as the newest it saw is.
-        if was.as_ref().and_then(|w| w.updated.as_deref()) == Some(updated.as_str()) {
-            continue;
-        }
-        let mut review = was.as_ref().and_then(|w| w.review);
+        // second as the newest it saw is. Its reviews are as they were
+        // read, but what else changed in that second is new.
+        let again = was.as_ref().and_then(|w| w.updated.as_deref()) == Some(updated.as_str());
+        let mut reviews = was.as_ref().map_or(core::Reviews::Unread, |w| w.reviews);
         // On the first look what's there is only written down.
-        if reviews == Reviews::Read && before.is_some() {
+        if reads == ReadsReviews::Read && before.is_some() && !again {
             if read == daemon.cfg.github.reviews_a_look {
                 // Looked at again from the last one read, which is seen
                 // again as it was.
@@ -166,12 +165,7 @@ async fn look_at(
                 .reviews(&repo, number)
                 .await
                 .map_err(|e| e.to_string())?;
-            let newest = given
-                .iter()
-                .filter(|r| r.state != "PENDING")
-                .map(|r| r.id)
-                .max();
-            review = Some(newest.unwrap_or(0).max(review.unwrap_or(0)));
+            reviews = last_given(&given, reviews);
         }
         let state = if pull.merged_at.is_some() {
             PullState::Merged
@@ -184,7 +178,7 @@ async fn look_at(
         let now = Watched {
             head,
             state,
-            review,
+            reviews,
             updated: Some(updated),
         };
         if before.is_some()
@@ -232,10 +226,24 @@ fn events(
         } else {
             now.state
         },
-        review: None,
+        reviews: core::Reviews::Unread,
         ..now.clone()
     };
     happened(Some(&was), now)
+}
+
+/// The review given last of `given`, or of what was read before.
+fn last_given(given: &[crate::github::Review], before: core::Reviews) -> core::Reviews {
+    let newest = given
+        .iter()
+        .filter_map(|r| r.submitted_at.map(|at| (at, r.id)))
+        .max();
+    match (newest, before) {
+        (Some((at, _)), core::Reviews::Last { at: was, .. }) if at <= was => before,
+        (Some((at, id)), _) => core::Reviews::Last { id, at },
+        (None, core::Reviews::Last { .. }) => before,
+        (None, _) => core::Reviews::None,
+    }
 }
 
 /// Fetch the commits of the pull requests that start something, if they
@@ -288,6 +296,12 @@ impl Pulls {
                             number: pull.number,
                             head: seen.head.clone(),
                             on,
+                            review: match seen.reviews {
+                                core::Reviews::Last { id, .. } if on == PullEvent::Reviewed => {
+                                    Some(id)
+                                }
+                                _ => None,
+                            },
                         },
                     };
                     causes.push((event, Cause::pull(&self.project, &self.repo, pull, on)));

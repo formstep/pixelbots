@@ -28,7 +28,10 @@ the token lives, how often forged looks, or how it merges.
   didn't read (it reads the newest 1000): when it's first seen, only its merge or close is
   told, if that came after the first look; a push or review before then isn't. One look
   reads the reviews of at most 20 pull requests and leaves the rest to the next, which
-  goes on from the last it read.
+  goes on from the last it read. A review is new if it was given (GitHub's
+  `submitted_at`, not its number, which a review gets when it's begun) after the last one
+  read, or, if none was read, after the pull request was last seen to change; each review
+  is its own event, even of the same commit.
 - **A pull request's commit is fetched from GitHub with your token** (`refs/pull/<n>/head`)
   for the run it starts (Onur's decision, 2026-12-18), so a private repository works over
   https. forged's git fetches from the address forged makes from the API address and the

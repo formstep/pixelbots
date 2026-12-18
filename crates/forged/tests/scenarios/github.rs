@@ -285,6 +285,49 @@ instruction = "Answer the review."
     }
 }
 
+/// Each review given starts one: the first of a pull request forged knew
+/// before its reviews were read, another of the same commit, and one begun
+/// before another and given after it, which GitHub numbered first.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_review_given_starts_one() {
+    const ON_REVIEW: &str = r#"[trigger]
+on = "pull_request"
+events = ["reviewed"]
+
+[action]
+bot = "developer"
+instruction = "Answer the review."
+"#;
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    let at = git(dir.path(), &["rev-parse", "HEAD"]);
+    // There before forged looked, so its reviews weren't read then.
+    let number = fake.add_pull("b", &at, "dana", "One");
+    let turns = ["One.", "Two.", "Three.", "Four."].map(FakeTurn::text);
+    let mut d = Daemon::start_with(turns, with(MAC, &[("answer", ON_REVIEW)])).await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let _: GithubConnected = client
+        .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+        .await
+        .expect("connected");
+    seen(&d).await;
+
+    fake.review(number, "lee", "APPROVED");
+    started(&client, &mut notes, "answer").await;
+    fake.review(number, "kim", "CHANGES_REQUESTED");
+    started(&client, &mut notes, "answer").await;
+    let begun = fake.begin_review(number, "dana");
+    fake.review(number, "sam", "COMMENTED");
+    started(&client, &mut notes, "answer").await;
+    fake.give_review(number, begun, "APPROVED");
+    started(&client, &mut notes, "answer").await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(runs(&client).await.len(), 4, "once each");
+}
+
 /// How a project's repository is set before a merged pull request's
 /// commit is fetched for its run.
 enum Setting {

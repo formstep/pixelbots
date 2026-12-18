@@ -174,13 +174,32 @@ impl FakeGithub {
     /// A review of pull request `number`: `APPROVED`, `CHANGES_REQUESTED`
     /// or `COMMENTED`.
     pub fn review(&self, number: u64, by: &str, state: &str) {
+        let id = self.begin_review(number, by);
+        self.give_review(number, id, state);
+    }
+
+    /// A review of pull request `number` begun by `by`, not given yet: GitHub
+    /// numbers it now, and lists it as `PENDING`. Its number.
+    pub fn begin_review(&self, number: u64, by: &str) -> u64 {
         self.with(|s| {
-            let now = s.tick();
             let id = s.reviews.values().map(Vec::len).sum::<usize>() as u64 + 1;
             let sha = s.pull_mut(number).map(|p| p["head"]["sha"].clone());
             s.reviews.entry(number).or_default().push(json!({
-                "id": id, "state": state, "commit_id": sha, "user": { "login": by },
+                "id": id, "state": "PENDING", "commit_id": sha, "user": { "login": by },
             }));
+            id
+        })
+    }
+
+    /// Review `id` of pull request `number`, begun before, given now.
+    pub fn give_review(&self, number: u64, id: u64, state: &str) {
+        self.with(|s| {
+            let now = s.tick();
+            let reviews = s.reviews.entry(number).or_default();
+            if let Some(review) = reviews.iter_mut().find(|r| r["id"] == id) {
+                review["state"] = json!(state);
+                review["submitted_at"] = json!(now);
+            }
             if let Some(pull) = s.pull_mut(number) {
                 pull["updated_at"] = json!(now);
             }
@@ -197,6 +216,7 @@ impl FakeGithub {
                 let sha = s.pull_mut(number).map(|p| p["head"]["sha"].clone());
                 s.reviews.entry(number).or_default().push(json!({
                     "id": id, "state": state, "commit_id": sha, "user": { "login": by },
+                    "submitted_at": now,
                 }));
                 if let Some(pull) = s.pull_mut(number) {
                     pull["updated_at"] = json!(now);

@@ -5,7 +5,7 @@
 //! what is.
 
 use crate::{Result, Tx, unknown};
-use forge_core::github::{PullState, Watched};
+use forge_core::github::{PullState, Reviews, Watched};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Where a repository's last look left off: GitHub's tag for its first
@@ -41,7 +41,7 @@ pub fn watched(conn: &Connection, repo: &str, number: u64) -> Result<Option<Watc
     let number = i64::try_from(number).map_err(|_too_big| unknown("pull request", "a number"))?;
     let row = conn
         .query_row(
-            "SELECT head, state, review, updated FROM watched_pulls
+            "SELECT head, state, review, reviewed, updated FROM watched_pulls
              WHERE repo = ?1 AND number = ?2",
             params![repo, number],
             |r| {
@@ -50,19 +50,34 @@ pub fn watched(conn: &Connection, repo: &str, number: u64) -> Result<Option<Watc
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<i64>>(2)?,
                     r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(head, state, review, updated)| {
+    row.map(|(head, state, review, reviewed, updated)| {
         Ok(Watched {
             head,
             state: PullState::parse(&state).ok_or_else(|| unknown("pull state", &state))?,
-            review: review.and_then(|r| u64::try_from(r).ok()),
+            reviews: reviews(review, reviewed.as_deref()),
             updated,
         })
     })
     .transpose()
+}
+
+/// Its reviews, as kept: the last one's number and when it was given; `0`
+/// if none was, nothing if they weren't read. One kept with no time was
+/// read before the time was kept, and is as if it wasn't.
+fn reviews(review: Option<i64>, reviewed: Option<&str>) -> Reviews {
+    match (review, reviewed.and_then(|at| at.parse().ok())) {
+        (Some(0), _) => Reviews::None,
+        (Some(id), Some(at)) => match u64::try_from(id) {
+            Ok(id) => Reviews::Last { id, at },
+            Err(_negative) => Reviews::Unread,
+        },
+        _ => Reviews::Unread,
+    }
 }
 
 /// `repo` was looked at up to `cursor`, and these pull requests are as
@@ -79,20 +94,26 @@ pub fn looked(
         params![repo, cursor.etag, cursor.newest, cursor.since],
     )?;
     let mut st = tx.conn().prepare_cached(
-        "INSERT INTO watched_pulls (repo, number, head, state, review, updated)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (repo, number) DO UPDATE SET head = ?3, state = ?4, review = ?5, updated = ?6",
+        "INSERT INTO watched_pulls (repo, number, head, state, review, reviewed, updated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (repo, number) DO UPDATE
+         SET head = ?3, state = ?4, review = ?5, reviewed = ?6, updated = ?7",
     )?;
     for (number, pull) in pulls {
         let number =
             i64::try_from(*number).map_err(|_too_big| unknown("pull request", "a number"))?;
-        let review = pull.review.and_then(|r| i64::try_from(r).ok());
+        let (review, reviewed) = match pull.reviews {
+            Reviews::Unread => (None, None),
+            Reviews::None => (Some(0), None),
+            Reviews::Last { id, at } => (i64::try_from(id).ok(), Some(at.to_string())),
+        };
         st.execute(params![
             repo,
             number,
             pull.head,
             pull.state.as_str(),
             review,
+            reviewed,
             pull.updated
         ])?;
     }
@@ -119,7 +140,7 @@ mod tests {
         let open = Watched {
             head: "a".repeat(40),
             state: PullState::Open,
-            review: None,
+            reviews: Reviews::Unread,
             updated: Some("2026-12-18T00:00:00Z".into()),
         };
         let at = Cursor {
@@ -138,7 +159,10 @@ mod tests {
 
         let merged = Watched {
             state: PullState::Merged,
-            review: Some(3),
+            reviews: Reviews::Last {
+                id: 3,
+                at: "2026-12-18T00:00:01Z".parse().expect("a time"),
+            },
             ..open
         };
         let pulls = vec![(7, merged.clone())];

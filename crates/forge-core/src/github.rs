@@ -92,26 +92,53 @@ str_enum!(
     }
 );
 
+/// The reviews of a pull request, as forged last read them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reviews {
+    /// They weren't read.
+    Unread,
+    /// None was given.
+    None,
+    /// The one given last: GitHub's number for it, and when it was given.
+    /// GitHub numbers a review when it's begun, not when it's given, so
+    /// the time says which is newer.
+    Last { id: u64, at: jiff::Timestamp },
+}
+
 /// What forged saw of a pull request when it last looked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Watched {
     /// The commit its branch was at.
     pub head: String,
     pub state: PullState,
-    /// The newest review given, by GitHub's number for it: `Some(0)` if
-    /// none was, `None` if its reviews weren't read.
-    pub review: Option<u64>,
+    pub reviews: Reviews,
     /// When GitHub last changed it, as GitHub writes the time: one listed
     /// again with the same is as it was.
     pub updated: Option<String>,
 }
 
+impl Watched {
+    /// After when a review given is new: any is, of one never seen or none
+    /// of whose reviews was given; then one given after the last read, or
+    /// after it last changed if they weren't read.
+    fn reviews_new_after(before: Option<&Self>) -> Option<jiff::Timestamp> {
+        let Some(before) = before else {
+            return Some(jiff::Timestamp::MIN);
+        };
+        match before.reviews {
+            Reviews::None => Some(jiff::Timestamp::MIN),
+            Reviews::Last { at, .. } => Some(at),
+            Reviews::Unread => before.updated.as_deref().and_then(|u| u.parse().ok()),
+        }
+    }
+}
+
 /// What happened to a pull request between two looks.
 ///
 /// From what was seen `before` (`None` if it never was) and what is seen
-/// `now`. One reopened is opened again. A review is new only against
-/// reviews read before: the first time they're read of one seen before,
-/// what's there is old.
+/// `now`. One reopened is opened again. A review is new if it was given
+/// after the newest read before, or, if none was, after the pull request
+/// was last seen to change.
 pub fn happened(before: Option<&Watched>, now: &Watched) -> Vec<PullEvent> {
     let mut events = Vec::new();
     let was = before.map(|b| b.state);
@@ -122,8 +149,9 @@ pub fn happened(before: Option<&Watched>, now: &Watched) -> Vec<PullEvent> {
     if before.is_some_and(|b| b.head != now.head) {
         events.push(PullEvent::Updated);
     }
-    let read = before.map_or(Some(0), |b| b.review);
-    if read.is_some() && now.review > read {
+    if let Reviews::Last { at, .. } = now.reviews
+        && Watched::reviews_new_after(before).is_some_and(|after| at > after)
+    {
         events.push(PullEvent::Reviewed);
     }
     if was != Some(now.state) {
@@ -168,62 +196,67 @@ mod tests {
     #[test]
     fn each_change_between_two_looks_is_an_event() {
         use PullEvent::{Closed, Merged, Opened, Reviewed, Updated};
-        let pull = |head: &str, state, review| Watched {
+        let at = |second: i64| jiff::Timestamp::from_second(second).expect("a time");
+        let pull = |head: &str, state, reviews| Watched {
             head: head.into(),
             state,
-            review,
+            reviews,
             updated: None,
         };
-        let open = pull("a", PullState::Open, Some(0));
-        let unread = pull("a", PullState::Open, None);
+        let last = |id, second| Reviews::Last { id, at: at(second) };
+        // Seen to change last at `second`, its reviews unread.
+        let changed_at = |second: i64| Watched {
+            updated: Some(at(second).to_string()),
+            ..pull("a", PullState::Open, Reviews::Unread)
+        };
+        let open = pull("a", PullState::Open, Reviews::None);
+        let unread = pull("a", PullState::Open, Reviews::Unread);
+        let reviewed = |id, second| pull("a", PullState::Open, last(id, second));
         let cases = [
             (None, open.clone(), vec![Opened]),
             (None, unread.clone(), vec![Opened]),
             (
                 None,
-                pull("a", PullState::Merged, Some(1)),
+                pull("a", PullState::Merged, last(1, 10)),
                 vec![Opened, Reviewed, Merged],
             ),
             (Some(open.clone()), open.clone(), vec![]),
             (
                 Some(open.clone()),
-                pull("b", PullState::Open, Some(0)),
+                pull("b", PullState::Open, Reviews::None),
                 vec![Updated],
             ),
-            (
-                Some(open.clone()),
-                pull("a", PullState::Open, Some(4)),
-                vec![Reviewed],
-            ),
-            (
-                Some(unread.clone()),
-                pull("a", PullState::Open, Some(4)),
-                vec![],
-            ),
+            (Some(open.clone()), reviewed(4, 10), vec![Reviewed]),
             (Some(open.clone()), unread.clone(), vec![]),
-            (
-                Some(pull("a", PullState::Open, Some(4))),
-                pull("a", PullState::Open, Some(4)),
-                vec![],
-            ),
+            (Some(reviewed(4, 10)), reviewed(4, 10), vec![]),
+            // Another, of the same commit.
+            (Some(reviewed(4, 10)), reviewed(5, 20), vec![Reviewed]),
+            // Begun before another given, given after it.
+            (Some(reviewed(101, 10)), reviewed(100, 20), vec![Reviewed]),
+            // Read for the first time: one given since it last changed, as
+            // seen, is new; one given before isn't, nor one when it can't
+            // be told.
+            (Some(changed_at(5)), reviewed(4, 10), vec![Reviewed]),
+            (Some(changed_at(20)), reviewed(4, 10), vec![]),
+            (Some(unread.clone()), reviewed(4, 10), vec![]),
             (
                 Some(open.clone()),
-                pull("b", PullState::Merged, Some(0)),
+                pull("b", PullState::Merged, Reviews::None),
                 vec![Updated, Merged],
             ),
             (
                 Some(open.clone()),
-                pull("a", PullState::Closed, Some(0)),
+                pull("a", PullState::Closed, Reviews::None),
                 vec![Closed],
             ),
             (
-                Some(pull("a", PullState::Closed, Some(0))),
+                Some(pull("a", PullState::Closed, Reviews::None)),
                 open.clone(),
                 vec![Opened],
             ),
             (
-                Some(pull("a", PullState::Closed, Some(0))),
-                pull("a", PullState::Closed, Some(0)),
+                Some(pull("a", PullState::Closed, Reviews::None)),
+                pull("a", PullState::Closed, Reviews::None),
                 vec![],
             ),
         ];

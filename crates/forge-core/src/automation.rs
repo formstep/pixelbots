@@ -213,6 +213,9 @@ pub enum What {
         number: u64,
         head: String,
         on: PullEvent,
+        /// GitHub's number for the review, if it was one: one of the same
+        /// commit as another is another event.
+        review: Option<u64>,
     },
     Error {
         issue: String,
@@ -368,9 +371,18 @@ impl What {
             (Self::PullRequest { number, .. }, OncePer::Subject) => {
                 format!("pull:{project}:{number}")
             }
-            (Self::PullRequest { number, head, on }, OncePer::Event) => {
-                format!("pull:{project}:{number}:{on}:{head}")
-            }
+            (
+                Self::PullRequest {
+                    number,
+                    head,
+                    on,
+                    review,
+                },
+                OncePer::Event,
+            ) => match review {
+                Some(review) => format!("pull:{project}:{number}:{on}:{head}:{review}"),
+                None => format!("pull:{project}:{number}:{on}:{head}"),
+            },
             (Self::Error { issue, .. }, _) => format!("error:{project}:{issue}"),
             (Self::Card { number, .. }, OncePer::Subject) => format!("card:{number}"),
             (Self::Card { number, change, .. }, OncePer::Event) => {
@@ -513,21 +525,31 @@ mod tests {
         let mut pulls = automation(Trigger::PullRequest {
             on: vec![PullEvent::Opened, PullEvent::Updated],
         });
-        let pushed = |head: &str, on| Event {
+        let happened = |head: &str, on, review| Event {
             project: Some(slug("app")),
             by: None,
             what: What::PullRequest {
                 number: 12,
                 head: head.into(),
                 on,
+                review,
             },
         };
+        let pushed = |head: &str, on| happened(head, on, None);
         let (first, again) = (
             pushed("abc", PullEvent::Updated),
             pushed("def", PullEvent::Updated),
         );
         assert_ne!(pulls.key(&first), pulls.key(&again));
         assert_eq!(pulls.key(&pushed("def", PullEvent::Merged)), None);
+        // Two reviews of one commit are two events.
+        let mut reviewed = automation(Trigger::PullRequest {
+            on: vec![PullEvent::Reviewed],
+        });
+        let review = |id| happened("def", PullEvent::Reviewed, Some(id));
+        assert_ne!(reviewed.key(&review(4)), reviewed.key(&review(5)));
+        reviewed.guards.once_per = OncePer::Subject;
+        assert_eq!(reviewed.key(&review(4)), reviewed.key(&review(5)));
         pulls.guards.once_per = OncePer::Subject;
         assert_eq!(pulls.key(&first).as_deref(), Some("pull:app:12"));
         assert_eq!(pulls.key(&first), pulls.key(&again));

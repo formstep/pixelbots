@@ -479,10 +479,16 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX runs_by_automation ON runs(automation, created_at)
         WHERE automation IS NOT NULL;
     ",
+    // 29: M4 — when the last review of each pull request was given: GitHub
+    // numbers a review when it's begun, so the number doesn't say which of
+    // two is newer.
+    r"
+    ALTER TABLE watched_pulls ADD COLUMN reviewed TEXT;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 28;
+pub const SCHEMA_VERSION: u32 = 29;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
