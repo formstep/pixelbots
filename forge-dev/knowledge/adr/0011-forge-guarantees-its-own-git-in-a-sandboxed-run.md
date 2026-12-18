@@ -1,7 +1,8 @@
 # 11. Forge guarantees its own git in a sandboxed run; yours there is best-effort
 
 Date: 2026-12-18 · Status: accepted (Onur, 2026-12-18: "Do recommended", read as option a);
-not yet true: see "Not yet" below
+holds for Forge's git around a sandboxed bot's commands and for `/git restore`, by a wall;
+not for the project-level fetches (see "Open")
 
 ## Context
 
@@ -23,6 +24,14 @@ Four re-reads each found a way past the scan. Two stay open:
 
 ## Decision
 
+- **Forge's own git runs walled** wherever a sandboxed bot may have written: around its
+  commands, and for every `/git restore`. A Seatbelt profile of its own
+  (`platform/sandbox/walled.rs`) lets it write only the run's folder and the repository its
+  `.git` is or names, as Forge reads them, not as git finds them; start only git (the `git`
+  on `PATH`, its real path, and its exec path), so no filter, driver, alias or pager a
+  config names starts; reach no network; and read nothing of Forge's data but the run's
+  folder. No git setting stops git going into a nested repository's config, above a broken
+  `.git/HEAD`, or through links moved into `.git`: the wall does, whatever git reads.
 - **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
   the repository, the snapshot before a git write, the settings it reads to disarm) runs at
   the run's root, never in the folder the bot chose, and runs no hook, whatever the bot's
@@ -34,15 +43,22 @@ Four re-reads each found a way past the scan. Two stay open:
   Git you run yourself in a run's folder (or your editor's, or your prompt's) may still obey
   a plant; the spec says so.
 
-## Not yet
+## Why a wall
 
-A re-read of the guarantee (2026-12-18) found three ways forged's own git still leaves the
-run's folder, each by git itself: down into a nested repository, whose config's filter
-`add -A` and `status` run; up past a `.git/HEAD` a bot broke, to an enclosing repository;
-and out through links moved into `.git/refs`, `.git/logs` or `.git/objects` inside a whole
-folder. No git setting stops the first for `add -A`. The fix under way runs forged's own git
-for a sandboxed run under a Seatbelt profile of its own, which may write only the run's
-folder and its repository and start only git.
+A re-read of the guarantee (2026-12-18) found three ways forged's git, run at the root,
+still left the run's folder, each by git itself: down into a nested repository, whose
+config's filter `add -A` and `status` run; up past a `.git/HEAD` a bot broke, to an
+enclosing repository; and out through links moved into `.git/refs`, `.git/logs` or
+`.git/objects` inside a whole folder. No git setting stops the first for `add -A`.
+
+## Open
+
+- forged's fetches at a project's own path (`see_branches`, the pull-request fetch with the
+  token) aren't walled: the token's fetch needs a shell, a helper and the network. Where a
+  sandboxed bot works in your own checkout (`sandbox = "always"`), that's its folder.
+- In a folder of yours inside a larger repository, Forge's git can't save a snapshot
+  walled (the repository is above the folder), so a sandboxed bot's git writes there are
+  refused.
 
 ## Options not taken now
 
