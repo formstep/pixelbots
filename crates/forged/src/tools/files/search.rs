@@ -360,7 +360,7 @@ impl<'a> Found<'a> {
 
     /// Search one file, opened as `read_file` opens it.
     fn file(&mut self, ws: &Workspace, file: &File, real: &Path) -> Result<(), Skip> {
-        if self.stops() {
+        if self.full() {
             return Ok(());
         }
         if file.metadata().is_ok_and(|m| m.len() > MAX_FILE) {
@@ -391,17 +391,22 @@ impl<'a> Found<'a> {
         Ok(())
     }
 
-    /// Whether the search stops before it reads more: it found enough, or
-    /// went as far as its [`Limits`] let it in files, bytes or time.
+    /// Whether the search stops here: it found enough, or went as far as
+    /// its [`Limits`] let it in files, bytes or time.
     fn stops(&mut self) -> bool {
+        self.full() || self.late()
+    }
+
+    /// Whether it found enough, or read as much as its [`Limits`] let it.
+    fn full(&mut self) -> bool {
         if self.read.files >= self.limits.files || self.read.bytes >= self.limits.bytes {
             self.stop.get_or_insert(Stop::Limit);
         }
-        self.late()
+        self.stop.is_some()
     }
 
-    /// Whether the search stops here, its time up: asked between lines
-    /// too, as one file's can take long.
+    /// Whether its time is up: asked between lines too, as one file's can
+    /// take long.
     fn late(&mut self) -> bool {
         if self.started.elapsed() >= self.limits.time {
             self.stop.get_or_insert(Stop::Limit);
@@ -726,6 +731,21 @@ mod tests {
             },
         );
         assert_eq!((lines, stop), (0, Some(Stop::Limit)));
+        // Between one file's lines too.
+        let none = Redactor::default();
+        let mut found = Found::new(
+            &hit,
+            &none,
+            Limits {
+                time: Duration::ZERO,
+                ..LIMITS
+            },
+        );
+        found.open(&f.ws, "many/0.txt");
+        assert_eq!(
+            (found.lines.len(), found.files, found.stop),
+            (0, 1, Some(Stop::Limit))
+        );
     }
 
     /// A `.gitignore` is read like any file the search reads, and counts
@@ -795,7 +815,13 @@ mod tests {
     #[test]
     fn a_pattern_must_be_one_forge_can_use() {
         let f = fixture();
-        for pattern in ["", "(unclosed", r"\w{1000}{1000}"] {
+        // The last compiles to over 256 KB, and took 12 s on a 1 MB line.
+        for pattern in [
+            "",
+            "(unclosed",
+            r"\w{1000}{1000}",
+            "(?:[ab]{0,30}a[ab]{15}){1,100}[^ab]",
+        ] {
             let refused = found(&f, &args(pattern, "."), &Redactor::default());
             assert!(!refused.ok, "{pattern}: {}", refused.text);
             // Refused before it's asked about.

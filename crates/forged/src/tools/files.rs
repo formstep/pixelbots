@@ -563,6 +563,12 @@ pub(crate) mod tests {
     #[test]
     fn an_existing_file_must_be_read_first() {
         let mut f = fixture();
+        // Refused before it's asked about, too.
+        assert_eq!(
+            check_write(&f.ws, &f.memory, "src/lib.rs"),
+            Err("`src/lib.rs` exists and you haven't read it; read it first.".into())
+        );
+        assert_eq!(check_write(&f.ws, &f.memory, "src/new.rs"), Ok(()));
         let out = f.write("src/lib.rs", "clobbered");
         assert!(!out.ok);
         assert_eq!(

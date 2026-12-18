@@ -371,6 +371,53 @@ async fn an_ok_writes_only_what_its_ask_showed() {
     );
 }
 
+/// An OK'd write of a long change goes ahead: what the ask stored, the
+/// diff cut short, is what it would change still.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_writes_a_long_change_its_ask_showed() {
+    let lines = |name: &str| -> String {
+        (0..400)
+            .map(|n| format!("let {name}{n} = {n};\n"))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    let (old, new) = (lines("a"), lines("b"));
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/long.rs" })),
+            FakeTurn::call(
+                "",
+                "write_file",
+                &json!({ "path": "src/long.rs", "content": new }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    forge_testkit::write(dir.path(), "src/long.rs", &old);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer rename them").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let AskTarget::File { write, .. } = &permission(&asked).target else {
+        panic!("a file ask: {asked:?}");
+    };
+    assert!(write.as_ref().is_some_and(|w| w.more > 0), "{write:?}");
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/long.rs")).unwrap(),
+        new
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn refused_calls_are_answered_and_the_run_goes_on() {
     let d = Daemon::start_with(
