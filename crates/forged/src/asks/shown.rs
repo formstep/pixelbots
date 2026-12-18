@@ -32,10 +32,10 @@ pub fn line(text: &str, secrets: &Redactor) -> String {
 pub fn asking(text: &str, asking: &[String], secrets: &Redactor) -> Vec<String> {
     let mut segments = parse(text).map(|line| line.segments).unwrap_or_default();
     let shown = |one: &String| {
-        let command = segments.iter().position(|seg| seg.argv.join(" ") == *one);
+        let command = segments.iter().position(|seg| seg.words.join(" ") == *one);
         match (command, one.split_once(' ')) {
             // Each once: two commands' words may read the same joined.
-            (Some(at), _) => shown_words(&segments.remove(at).argv, secrets),
+            (Some(at), _) => shown_words(&segments.remove(at).words, secrets),
             (None, Some((arrow @ ("<" | ">"), file))) => {
                 format!("{arrow} {}", secrets.name(file))
             }
@@ -69,8 +69,8 @@ pub fn rule_holds_secret(rule: &str, secrets: &Redactor) -> bool {
     };
     line.segments.iter().any(|seg| {
         // The last word may stand for any more of them: it's none itself.
-        let open = seg.argv.last().is_some_and(|word| is_ellipsis(word));
-        let words = &seg.argv[..seg.argv.len() - usize::from(open)];
+        let open = seg.words.last().is_some_and(|word| is_ellipsis(word));
+        let words = &seg.words[..seg.words.len() - usize::from(open)];
         hidden_in(words, secrets).next().is_some()
     })
 }
@@ -80,7 +80,7 @@ pub fn rule_holds_secret(rule: &str, secrets: &Redactor) -> bool {
 pub fn rule_tells_secret(rule: &str, argv: &[String], secrets: &Redactor) -> bool {
     let hidden: Vec<&String> = hidden_in(argv, secrets).collect();
     let tells = |line: CommandLine| {
-        let mut words = line.segments.iter().flat_map(|seg| &seg.argv);
+        let mut words = line.segments.iter().flat_map(|seg| &seg.words);
         words.any(|word| hidden.contains(&word))
     };
     parse(rule).map_or_else(|_unreadable| secrets.holds_secret(rule), tells)
@@ -196,7 +196,7 @@ mod tests {
         }
         // A part of a secret is one where the command has the rest.
         let tells = |rule: &str, command: &str| {
-            let argv = parse(command).expect("a command").segments.remove(0).argv;
+            let argv = parse(command).expect("a command").segments.remove(0).words;
             rule_tells_secret(rule, &argv, &secrets)
         };
         assert!(tells(

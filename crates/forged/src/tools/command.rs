@@ -13,7 +13,7 @@ use super::{CommandArgs, Outcome};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::browser::BrowserCommand;
-use forge_core::command::{CommandLine, RedirectKind, parse, sets_variable};
+use forge_core::command::{CommandLine, RedirectKind, hides_program, parse, sets_variable};
 use forge_core::permissions::{
     CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,
 };
@@ -46,7 +46,7 @@ pub fn prepare(
 ) -> Result<(Prepared, Option<BrowserCommand>), String> {
     let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
     // Run, the word would be a program's name: one in a folder `NAME=…`.
-    let mut programs = line.segments.iter().filter_map(|seg| seg.argv.first());
+    let mut programs = line.segments.iter().filter_map(|seg| seg.command().first());
     if programs.any(|word| sets_variable(word)) {
         return Err(
             "The command can't be run: no shell reads it, so nothing sets a variable before a \
@@ -73,6 +73,43 @@ pub fn prepare(
         shown,
     };
     Ok((prepared, browser))
+}
+
+/// Refuse a line that couldn't be shown as it runs: one whose program's
+/// name would tell a part of a secret that starts before it (see
+/// [`hides_program`]). Its program is always shown, so it isn't run.
+pub fn check_shown(line: &CommandLine, secrets: &Redactor) -> Result<(), String> {
+    if line
+        .segments
+        .iter()
+        .any(|seg| hides_program(&seg.words, secrets))
+    {
+        return Err(
+            "The command can't be run: a secret goes on into the name of the program `env` \
+             starts, which is always shown. Quote the variable's value. Nothing was run."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Refuse a line that sets a variable a command of it is given as a
+/// secret: Forge gives the secret, and the bot's value would be lost.
+pub fn check_variables(line: &CommandLine, given: &Given) -> Result<(), String> {
+    let each = line.segments.iter().zip(given.by_segment());
+    for (seg, names) in each {
+        let set = seg.variables().map(|(name, _)| name);
+        if let Some(name) = set
+            .into_iter()
+            .find(|name| names.iter().any(|n| n.as_str() == *name))
+        {
+            return Err(format!(
+                "The command can't be run: it sets `{name}`, a secret Forge gives it. Nothing \
+                 was run."
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A `>` or `>>` changes a file like `write_file` does, so the same
@@ -125,7 +162,7 @@ pub fn check(line: &CommandLine, rules: &RuleSet) -> (Check, CommandDecision) {
                 .segments
                 .iter()
                 .filter(|s| s.verdict == Verdict::Ask)
-                .map(|s| s.argv.join(" "))
+                .map(|s| s.words.join(" "))
                 .chain(
                     decision
                         .redirects
@@ -146,10 +183,10 @@ pub fn sends_outside(line: &CommandLine) -> Vec<String> {
     line.segments
         .iter()
         .filter(|s| {
-            forge_core::git::is_git(&s.argv)
-                && forge_core::git::classify(&s.argv).is_ok_and(|c| c.reaches_out)
+            forge_core::git::is_git(s.command())
+                && forge_core::git::classify(s.command()).is_ok_and(|c| c.reaches_out)
         })
-        .map(|s| s.argv.join(" "))
+        .map(|s| s.words.join(" "))
         .collect()
 }
 
@@ -211,7 +248,7 @@ pub fn refusal(decision: &CommandDecision) -> String {
             Some(why) => why.clone(),
             None => format!(
                 "`{}` is never allowed for this bot (rule `{}` in {})",
-                seg.argv.join(" "),
+                seg.words.join(" "),
                 seg.rule.as_deref().unwrap_or("never"),
                 seg.source.map_or("its rules", RuleSource::place)
             ),

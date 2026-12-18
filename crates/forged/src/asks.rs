@@ -66,7 +66,7 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
     }
     let mut kept = Vec::new();
     for (i, seg) in line.segments.iter().enumerate() {
-        let words = seg.argv.join(" ");
+        let words = seg.words.join(" ");
         if !asking.contains(&words) {
             continue;
         }
@@ -74,17 +74,24 @@ pub fn keepable(what: Asking<'_>, rules: &RuleSet, secrets: &Redactor) -> Keep {
             1 => "this command".to_string(),
             _ => format!("command {} of the line", i + 1),
         };
-        if rules.capped_command(&seg.argv) {
+        if seg.sets_variables() {
+            return Keep::OnlyOnce(format!(
+                "{which} sets a variable, which can change what any program does, so it's asked \
+                 about each time"
+            ));
+        }
+        let command = seg.command();
+        if rules.capped_command(command) {
             return Keep::OnlyOnce(format!("a factory policy asks each time for {which}"));
         }
-        if has_unknown_git_option(&seg.argv) {
+        if has_unknown_git_option(command) {
             return Keep::OnlyOnce(format!(
                 "{which} has a git option Forge doesn't know; it can't be kept as a rule"
             ));
         }
-        match suggest_rule(&seg.argv) {
+        match suggest_rule(command) {
             // A rule is kept and shown: never with a secret in it.
-            Some(rule) if shown::rule_tells_secret(&rule, &seg.argv, secrets) => {
+            Some(rule) if shown::rule_tells_secret(&rule, command, secrets) => {
                 return Keep::OnlyOnce(format!(
                     "{which} holds what looks like a secret; it can't be kept as a rule"
                 ));
@@ -203,7 +210,7 @@ mod tests {
     #[test]
     fn a_git_option_forge_doesnt_know_is_never_kept() {
         let line = forge_core::command::parse("git commit --frobnicate").unwrap();
-        let asking = vec![line.segments[0].argv.join(" ")];
+        let asking = vec![line.segments[0].words.join(" ")];
         let command = Asking::Command {
             line: &line,
             asking: &asking,
@@ -222,7 +229,7 @@ mod tests {
     fn a_rule_with_a_secret_in_it_is_never_kept() {
         let line = forge_core::command::parse("curl -H ghp_abcdefghijklmnopqrstuvwxyz0123456789 x")
             .unwrap();
-        let asking = vec![line.segments[0].argv.join(" ")];
+        let asking = vec![line.segments[0].words.join(" ")];
         let command = Asking::Command {
             line: &line,
             asking: &asking,
@@ -264,7 +271,7 @@ mod tests {
         // What the first command of the line was named for.
         let kept = |cmd: &str, named: &[&str]| {
             let line = forge_core::command::parse(cmd).unwrap();
-            let asking: Vec<String> = line.segments.iter().map(|s| s.argv.join(" ")).collect();
+            let asking: Vec<String> = line.segments.iter().map(|s| s.words.join(" ")).collect();
             let named = named.iter().map(|n| SecretName::new(*n).unwrap());
             let told = Told::new(&line, &[named.collect()]);
             let command = Asking::Command {
@@ -375,7 +382,7 @@ mod tests {
             format!("ls && npm test '{says}'"),
         ] {
             let line = forge_core::command::parse(&line).unwrap();
-            let asking: Vec<String> = line.segments.iter().map(|s| s.argv.join(" ")).collect();
+            let asking: Vec<String> = line.segments.iter().map(|s| s.words.join(" ")).collect();
             let command = Asking::Command {
                 line: &line,
                 asking: &asking,

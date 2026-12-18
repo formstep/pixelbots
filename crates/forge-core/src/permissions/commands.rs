@@ -1,18 +1,20 @@
 //! Deciding a command line (spec §8.2, §8.6): each command in it by the
 //! command rules (and a git command by its git action too, after the forms
 //! Forge refuses), each redirect by the file rules; the line is denied if
-//! any part is, asked about if any needs asking. How rules combine is
-//! `permissions.rs`'s.
+//! any part is, asked about if any needs asking. A command `env` starts is
+//! decided as itself, and asked about at least, as its variables can change
+//! what it does. How rules combine is `permissions.rs`'s.
 
 use super::{Mode, RuleSet, RuleSource, Verdict, combine};
-use crate::command::{CommandLine, RedirectKind};
+use crate::command::{CommandLine, RedirectKind, Segment};
 use crate::git;
 use crate::run::FileOp;
 
 /// The decision for one command inside a command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentDecision {
-    pub argv: Vec<String>,
+    /// The command's words as written (see [`Segment::words`]).
+    pub words: Vec<String>,
     pub verdict: Verdict,
     /// The rule that decided it, if any.
     pub rule: Option<String>,
@@ -24,9 +26,9 @@ pub struct SegmentDecision {
 
 impl SegmentDecision {
     /// A command that never runs, whatever the rules, and why.
-    fn refused(argv: Vec<String>, why: String) -> Self {
+    fn refused(words: Vec<String>, why: String) -> Self {
         Self {
-            argv,
+            words,
             verdict: Verdict::Deny,
             rule: None,
             source: None,
@@ -95,53 +97,56 @@ impl RuleSet {
     /// (spec §8.6), then decided by its command rules and the bot's rule
     /// for its git action together: allows add up and a `never` wins, as
     /// everywhere. A git option Forge doesn't know is asked about unless a
-    /// command rule allows it.
+    /// command rule allows it. A command that sets variables is decided as
+    /// the command `env` starts, and no rule allows it: a variable can change
+    /// what any program does.
     pub fn decide_command(&self, line: &CommandLine) -> CommandDecision {
-        let segments = line
-            .segments
+        let segments = line.segments.iter().map(|seg| self.decide_segment(seg));
+        overall(segments.collect(), self.decide_redirects(line))
+    }
+
+    fn decide_segment(&self, seg: &Segment) -> SegmentDecision {
+        let (words, command) = (seg.words.clone(), seg.command());
+        if let Some(program) = command.first().filter(|p| !p.is_ascii()) {
+            let why = format!(
+                "`{program}` is refused: Forge never runs a program whose name isn't ASCII, \
+                 since a Mac's disk takes some other letters for ASCII ones (`ß` for `ss`)"
+            );
+            return SegmentDecision::refused(words, why);
+        }
+        let mut modes: Vec<(Mode, RuleSource, String)> = self
+            .commands
             .iter()
-            .map(|seg| {
-                let argv = seg.argv.clone();
-                if let Some(program) = argv.first().filter(|p| !p.is_ascii()) {
-                    let why = format!(
-                        "`{program}` is refused: Forge never runs a program whose name isn't \
-                         ASCII, since a Mac's disk takes some other letters for ASCII ones \
-                         (`ß` for `ss`)"
-                    );
-                    return SegmentDecision::refused(argv, why);
-                }
-                let mut modes: Vec<(Mode, RuleSource, String)> = self
-                    .commands
-                    .iter()
-                    .filter(|r| r.matches(&seg.argv))
-                    .map(|r| (r.mode, r.source, r.text.clone()))
-                    .collect();
-                if git::is_git(&seg.argv) {
-                    match git::classify(&seg.argv) {
-                        Err(why) => return SegmentDecision::refused(argv, why.to_string()),
-                        // With an option Forge doesn't know, the bot's git
-                        // rule can't allow it: only a command rule can.
-                        Ok(cmd) => modes.extend(
-                            self.git
-                                .iter()
-                                .filter(|r| r.action == cmd.action)
-                                .filter(|r| cmd.unknown.is_none() || r.mode != Mode::Always)
-                                .map(|r| (r.mode, r.source, format!("git.{}", r.action))),
-                        ),
-                    }
-                }
-                let pairs: Vec<(Mode, RuleSource)> = modes.iter().map(|m| (m.0, m.1)).collect();
-                let (verdict, by) = combine(&pairs);
-                SegmentDecision {
-                    argv,
-                    verdict,
-                    rule: by.map(|i| modes[i].2.clone()),
-                    source: by.map(|i| modes[i].1),
-                    refused: None,
-                }
-            })
+            .filter(|r| r.matches(command))
+            .map(|r| (r.mode, r.source, r.text.clone()))
             .collect();
-        overall(segments, self.decide_redirects(line))
+        if git::is_git(command) {
+            match git::classify(command) {
+                Err(why) => return SegmentDecision::refused(words, why.to_string()),
+                // With an option Forge doesn't know, the bot's git rule
+                // can't allow it: only a command rule can.
+                Ok(cmd) => modes.extend(
+                    self.git
+                        .iter()
+                        .filter(|r| r.action == cmd.action)
+                        .filter(|r| cmd.unknown.is_none() || r.mode != Mode::Always)
+                        .map(|r| (r.mode, r.source, format!("git.{}", r.action))),
+                ),
+            }
+        }
+        let pairs: Vec<(Mode, RuleSource)> = modes.iter().map(|m| (m.0, m.1)).collect();
+        let (verdict, by) = combine(&pairs);
+        let (verdict, by) = match verdict {
+            Verdict::Allow if seg.sets_variables() => (Verdict::Ask, None),
+            _ => (verdict, by),
+        };
+        SegmentDecision {
+            words,
+            verdict,
+            rule: by.map(|i| modes[i].2.clone()),
+            source: by.map(|i| modes[i].1),
+            refused: None,
+        }
     }
 
     /// The line's redirects, each decided by the file rules: `<` reads,
@@ -342,5 +347,67 @@ mod tests {
         assert_eq!(d.redirects[0].shown(), "< in.txt");
         assert_eq!(d.redirects[1].verdict, Verdict::Allow);
         assert_eq!(decide(&ask, "echo x").verdict, Verdict::Allow);
+    }
+
+    /// A command `env` starts with a variable set is decided as itself and
+    /// asked about at least: never looser than the command alone, refused
+    /// and capped as it is, with no rule to keep.
+    #[test]
+    fn a_command_env_starts_is_held_as_itself() {
+        let mut rules = git_rules(Mode::Always, Mode::Always, Mode::Never);
+        rules.commands = vec![
+            rule("rm …", Mode::Never),
+            rule("cargo test", Mode::Always),
+            rule("cat .env", Mode::Never),
+            sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
+        ];
+        let strict = |v: Verdict| match v {
+            Verdict::Allow => 0,
+            Verdict::Ask => 1,
+            Verdict::Deny => 2,
+        };
+        for cmd in [
+            "rm -rf x",
+            "RM -rf x",
+            "/bin/rm -rf x",
+            "cargo test",
+            "cat .env",
+            "curl https://x",
+            "sh x.sh",
+            "ßh x",
+        ] {
+            let (alone, set) = (
+                parse(cmd).unwrap(),
+                parse(&format!("env A=1 {cmd}")).unwrap(),
+            );
+            let (d, e) = (rules.decide_command(&alone), rules.decide_command(&set));
+            let (command, words) = (&set.segments[0].command(), &set.segments[0].words);
+            assert_eq!(*command, alone.segments[0].words.as_slice(), "{cmd}");
+            assert!(
+                strict(e.verdict) >= strict(d.verdict).max(1),
+                "{cmd}: {e:?}"
+            );
+            assert_eq!(
+                e.verdict == Verdict::Deny,
+                d.verdict == Verdict::Deny,
+                "{cmd}"
+            );
+            let refused = |d: &CommandDecision| d.segments[0].refused.is_some();
+            assert_eq!(refused(&e), refused(&d), "{cmd}");
+            assert_eq!(
+                rules.capped_command(command),
+                rules.capped_command(&alone.segments[0].words)
+            );
+            assert_eq!(e.segments[0].words, *words, "shown as written: {cmd}");
+            let rule = crate::permissions::suggest_rule(words);
+            assert_eq!(rule, None, "no rule says a variable: {cmd}");
+        }
+        // The bot's `never` holds for what `env` starts, by any path or case.
+        let decided = |cmd: &str| rules.decide_command(&parse(cmd).unwrap());
+        for cmd in ["env A=1 rm -rf x", "env A=1 /bin/RM x", "env A=1 cat .env"] {
+            assert_eq!(decided(cmd).verdict, Verdict::Deny, "{cmd}");
+        }
+        assert_eq!(decided("env A=1 cargo test").verdict, Verdict::Ask);
+        assert_eq!(decided("env A=1 cargo test").segments[0].rule, None);
     }
 }

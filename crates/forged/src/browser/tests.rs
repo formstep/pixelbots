@@ -215,7 +215,7 @@ impl Runs {
     async fn within(&self, run: &str, words: &str, tainted: bool, limit: Duration) -> Done {
         let line = forge_core::command::parse(&format!("forge browser {words}")).unwrap();
         let command =
-            BrowserCommand::parse(browser_words(&line.segments[0].argv).unwrap()).unwrap();
+            BrowserCommand::parse(browser_words(&line.segments[0].words).unwrap()).unwrap();
         let profile = self.folder(run);
         let order = Order {
             run_id: run,
