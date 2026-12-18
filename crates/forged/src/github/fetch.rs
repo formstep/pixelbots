@@ -94,7 +94,9 @@ pub async fn pulls(
         ));
     }
     let env = git::with_settings(env, &settings(place));
-    git::fetch_pulls(cwd, &env, &place.url, numbers, &credentials(token)?).await
+    let fetched = git::fetch_pulls(cwd, &env, &place.url, numbers, &credentials(token)?).await;
+    // What git says is logged and may be shown: never with the token in it.
+    fetched.map_err(|said| said.replace(token, "[redacted]"))
 }
 
 /// What the credential helper gives git: the token, as GitHub takes it.
@@ -254,6 +256,27 @@ mod tests {
             read("args")
         );
         assert!(read("env").contains("credential.helper"), "{}", read("env"));
+    }
+
+    /// The token isn't in what a failed fetch says, though git said it.
+    #[tokio::test]
+    async fn a_failed_fetch_doesnt_tell_the_token() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let saw = dir.path().display().to_string();
+        forge_testkit::write(
+            dir.path(),
+            "git",
+            "#!/bin/sh\n[ \"$1\" = config ] && exit 1\ncat <&3 >&2; exit 128\n",
+        );
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(dir.path().join("git"), runs).expect("it may run");
+        let env = vec![("PATH".to_string(), format!("{saw}:/usr/bin:/bin"))];
+        let place = place("https://api.github.com", &repo()).expect("a place");
+        let said = pulls(dir.path(), &env, &place, "ghp_told_0123456789", &[7])
+            .await
+            .expect_err("it failed");
+        assert!(!said.contains("ghp_told"), "{said}");
+        assert!(said.contains("[redacted]"), "{said}");
     }
 
     /// Any credential helper a config names is dropped first: forged's is
