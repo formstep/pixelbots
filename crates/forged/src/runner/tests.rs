@@ -369,11 +369,7 @@ async fn a_repository_moved_in_whole_is_taken_out() {
     })
     .await
     .unwrap();
-    assert!(
-        done.output.contains("took out `nest/.git`"),
-        "{}",
-        done.output
-    );
+    assert!(done.output.contains("moved `nest/.git`"), "{}", done.output);
     assert!(!done.output.contains("after"), "{}", done.output);
     assert_eq!(done.ending, Ending::Exited(1));
     assert!(f.root.join("nest").exists() && !f.root.join("nest/.git").exists());
@@ -406,7 +402,7 @@ async fn whats_planted_between_commands_is_taken_out_by_the_next() {
     .await
     .unwrap();
     assert!(
-        done.output.contains("took out `later/.git`"),
+        done.output.contains("moved `later/.git`"),
         "{}",
         done.output
     );

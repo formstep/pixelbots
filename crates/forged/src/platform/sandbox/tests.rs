@@ -197,7 +197,8 @@ async fn gits_programs_and_settings_stay_as_they_are() {
         mac.refuses("forge/worktrees/run-2", line).await;
     }
     // A link in `.git` your git would write through, and another store of
-    // objects.
+    // objects. (Seatbelt matched these names in any case on this Mac even
+    // without the rules' own, so the other cases don't test those.)
     for line in [
         "mkdir -p .git/logs && ln -s $H/note.txt .git/logs/HEAD",
         "ln -s $H/note.txt .git/FETCH_HEAD",
@@ -220,6 +221,28 @@ async fn gits_programs_and_settings_stay_as_they_are() {
         .await;
     let note = fs::read_to_string(mac.home.join("note.txt")).expect("the note");
     assert_eq!(note, "as it was\n");
+}
+
+/// No command sets a flag or an ACL, in its folder or the temporary one:
+/// either could keep forged from reading or moving what it planted.
+#[tokio::test]
+async fn no_flag_or_acl_is_set() {
+    let mac = Mac::new();
+    for line in [
+        "touch f && chflags uchg f",
+        "mkdir -p d && chflags uappnd d",
+        "mkdir -p d && chmod +a 'everyone deny list' d",
+        "mkdir -p $TMPDIR/d && chmod +a 'everyone deny delete' $TMPDIR/d",
+        "touch $TMPDIR/f && chflags uchg $TMPDIR/f",
+    ] {
+        mac.refuses("project", line).await;
+    }
+    // A file's own mode it may set: that forged can undo.
+    mac.allows(
+        "project",
+        "touch x && chmod 755 x && chmod 000 x && chmod 644 x",
+    )
+    .await;
 }
 
 /// What the sandbox's names can't see, a folder moved in whole, made in the
@@ -263,7 +286,8 @@ async fn whats_moved_in_whole_is_taken_out() {
         let mac = Mac::new();
         let work = mac.home.join("project");
         let before = super::planted::found(&work);
-        let plants = super::Plants::before(&work);
+        let quarantine = mac.home.join("forge/quarantine");
+        let plants = super::Plants::before(&work, &quarantine);
         let ran = mac.run("project", line).await;
         let planted = super::planted::found(&work) != before;
         assert_eq!(planted, past_names, "`{line}`: {}", ran.said);

@@ -280,6 +280,14 @@ pub struct Context<'a> {
 /// Run a prepared line the rules allowed, and say how it went.
 pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     let cx_secrets = cx.secrets;
+    // What was planted since the last command goes before forged's git
+    // reads the folder's config, as `safe_env` does.
+    let plants = cx.sandbox.as_ref().map(Sandbox::plants);
+    let moved = match runner::take_out(plants.as_ref()).await {
+        Some(Err(told)) => return Outcome::refused(told),
+        Some(Ok(said)) => said,
+        None => String::new(),
+    };
     // Git's settings are forced for every command: any of them may run git.
     let env = crate::git::safe_env(&prepared.cwd, &cx.env, cx.hooks).await;
     let finished = runner::run(Job {
@@ -304,7 +312,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         }
     };
     let mut text = format!(
-        "$ {}\n{}",
+        "{moved}$ {}\n{}",
         prepared.line.shown(&cx_secrets),
         super::files::shorten(&cx_secrets.redact(&finished.output))
     );

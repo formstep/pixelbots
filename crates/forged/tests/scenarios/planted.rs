@@ -32,6 +32,6 @@ async fn whats_planted_after_a_command_is_taken_out_by_the_next() {
     run_to_end(&client, &mut notes, "@developer plant", "completed").await;
     let results = last_results(&d);
     let said = results.last().expect("a result");
-    assert!(said.contains("took out `later/.git`"), "{results:?}");
+    assert!(said.contains("moved `later/.git`"), "{results:?}");
     assert!(!root.join("later/.git").exists());
 }

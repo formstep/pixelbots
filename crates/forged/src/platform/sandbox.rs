@@ -124,6 +124,8 @@ pub struct Sandbox {
     /// What was in it when the run's first command started, if the run
     /// keeps that ([`Sandbox::keeping`]).
     plants: Option<Arc<Plants>>,
+    /// Where what's planted goes, in Forge's data.
+    quarantine: PathBuf,
 }
 
 impl Sandbox {
@@ -158,6 +160,7 @@ impl Sandbox {
             temp: temp[0].clone(),
             work: folders.work.to_path_buf(),
             plants: None,
+            quarantine: folders.forge.join("quarantine"),
         };
         for (at, access) in &places {
             let param = made.param(at);
@@ -165,6 +168,10 @@ impl Sandbox {
         }
         made.keep_git(folders.work);
         made.reach(folders.work);
+        // No flag or ACL, which would keep forged from reading or moving
+        // what a command planted ([`planted`]); a file's mode it can undo.
+        made.policy
+            .push_str("(deny file-write-flags file-write-acl)\n");
         made
     }
 
@@ -192,7 +199,7 @@ impl Sandbox {
     pub fn plants(&self) -> Arc<Plants> {
         self.plants
             .clone()
-            .unwrap_or_else(|| Arc::new(Plants::before(&self.work)))
+            .unwrap_or_else(|| Arc::new(Plants::before(&self.work, &self.quarantine)))
     }
 
     /// The temporary folder its commands can write to, for their `TMPDIR`.

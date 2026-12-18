@@ -139,7 +139,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let plants = job.sandbox.map(Sandbox::plants);
     // What a process that outlived the run's last command planted since:
     // out before Forge's git looks, as `ready` does.
-    let before = plants.as_deref().map(Plants::take_out).transpose();
+    let before = take_out(plants.as_ref()).await.transpose();
     let before = before.map_err(RunError::Planted)?.unwrap_or_default();
     let mut stuck = None;
     note(&writer, &before).await;
@@ -172,7 +172,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         }
         let ran = run_pipeline(&job, first, segments, &writer, deadline, &mut groups).await;
         // Before Forge's git looks, and before anything else runs.
-        let planted = match plants.as_deref().map(Plants::take_out).transpose() {
+        let planted = match take_out(plants.as_ref()).await.transpose() {
             Ok(planted) => planted.unwrap_or_default(),
             Err(said) => {
                 stuck = Some(said);
@@ -230,6 +230,14 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         output,
         snapshots,
     })
+}
+
+/// What was planted, moved out ([`Plants::take_out`]), off the runtime's
+/// threads: a command decides how much there is to read.
+pub async fn take_out(plants: Option<&Arc<Plants>>) -> Option<Result<String, String>> {
+    let plants = Arc::clone(plants?);
+    let taken = tokio::task::spawn_blocking(move || plants.take_out()).await;
+    Some(taken.unwrap_or_else(|_| Err("forge: the folder's check failed".into())))
 }
 
 /// Get a pipeline ready to run: the files its git commands open checked
