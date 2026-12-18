@@ -266,7 +266,7 @@ mod tests {
         forge_testkit::write(
             dir.path(),
             "git",
-            "#!/bin/sh\n[ \"$1\" = config ] && exit 1\ncat <&3 >&2; exit 128\n",
+            "#!/bin/sh\n[ \"$1\" = config ] && exit 1\nprintf 'fatal: %s\\n' \"$(tr '\\n' ' ' <&3)\" >&2; exit 128\n",
         );
         let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         std::fs::set_permissions(dir.path().join("git"), runs).expect("it may run");
