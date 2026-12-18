@@ -80,7 +80,7 @@ const FORCED: &[(&str, &str)] = &[
 /// pruning, and how soon `gc` and `maintenance` expire reflog entries, for
 /// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`). git
 /// lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable))$";
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -98,6 +98,11 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         config.push(("core.hooksPath".into(), "/dev/null".into()));
     }
     for key in armed(cwd, &out).await {
+        // A hook a config names (`hook.<name>.command`) is a hook: it runs
+        // only where hooks do.
+        if key.starts_with("hook.") && hooks != Hooks::Off {
+            continue;
+        }
         config.extend(disarm(&key));
     }
     out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
@@ -143,6 +148,9 @@ fn disarm(key: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
     };
+    if driver.starts_with("hook.") {
+        return vec![(format!("{driver}.enabled"), "false".into())];
+    }
     match setting {
         "clean" | "smudge" | "process" => vec![
             (key.to_string(), String::new()),
@@ -527,8 +535,23 @@ fn command(cwd: &Path, env: &[(String, String)], args: &[&str], fed: Fed) -> Com
         .current_dir(cwd)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
+        .env("PATH", absolute_path(env))
         .kill_on_drop(true);
     cmd
+}
+
+/// The folders of `env`'s `PATH` named from `/`: one named from where git
+/// runs, a project's `node_modules/.bin` or an empty entry, is a folder a
+/// bot can write, and the `git` there would be forged's, its token too.
+fn absolute_path(env: &[(String, String)]) -> String {
+    let path = env.iter().rev().find(|(k, _)| k == "PATH");
+    let folders = path.map_or("", |(_, v)| v.as_str()).split(':');
+    let absolute: Vec<&str> = folders.filter(|f| f.starts_with('/')).collect();
+    if absolute.is_empty() {
+        "/usr/bin:/bin".into()
+    } else {
+        absolute.join(":")
+    }
 }
 
 /// What a finished git command wrote to stdout, or why it failed.
@@ -606,6 +629,46 @@ mod tests {
             .await
             .expect_err("not a repo");
         assert!(!dir.path().join("PLANTED").exists());
+    }
+
+    /// A hook a config names runs no more than one in `.git/hooks` does
+    /// where hooks are off; it does where they're on.
+    #[tokio::test]
+    async fn a_config_hook_is_a_hook() {
+        let repo = tempfile::tempdir().unwrap();
+        run_git(repo.path(), &["init", "-q"]);
+        run_git(repo.path(), &["config", "hook.planted.event", "pre-commit"]);
+        run_git(
+            repo.path(),
+            &["config", "hook.planted.command", "touch PLANTED"],
+        );
+        let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let off = safe_env(repo.path(), &env, Hooks::Off).await;
+        assert_eq!(value(&off, "hook.planted.enabled"), Some("false"));
+        let commit = ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q"];
+        git(
+            repo.path(),
+            &off,
+            &[&commit[..], &["--allow-empty", "-m", "x"]].concat(),
+        )
+        .await
+        .expect("committed");
+        assert!(!repo.path().join("PLANTED").exists(), "the hook ran");
+        let on = safe_env(repo.path(), &env, Hooks::Run).await;
+        assert_eq!(value(&on, "hook.planted.enabled"), None);
+    }
+
+    /// forged's git is found in folders named from `/` alone: one named
+    /// from the project, or an empty entry, is a bot's to write.
+    #[test]
+    fn forgeds_git_is_found_only_from_the_top() {
+        let env = |path: &str| vec![("PATH".to_string(), path.to_string())];
+        assert_eq!(
+            absolute_path(&env("node_modules/.bin::/opt/bin:./bin:/usr/bin")),
+            "/opt/bin:/usr/bin"
+        );
+        assert_eq!(absolute_path(&env("bin")), "/usr/bin:/bin");
+        assert_eq!(absolute_path(&[]), "/usr/bin:/bin");
     }
 
     #[tokio::test]
@@ -846,6 +909,10 @@ mod tests {
         assert_eq!(
             disarm("diff.x.command"),
             [("diff.x.command".to_string(), String::new())]
+        );
+        assert_eq!(
+            disarm("hook.lint.command"),
+            [("hook.lint.enabled".to_string(), "false".to_string())]
         );
     }
 }

@@ -178,6 +178,39 @@ async fn gits_programs_and_settings_stay_as_they_are() {
     }
     mac.refuses(WORKTREE, "echo gitdir: /x > .git").await;
     mac.refuses(WORKTREE, "rm .git").await;
+
+    // Another repository, or a folder that looks like one, whose config
+    // your `git status` would read; in any case, and where there's none.
+    for line in [
+        "mkdir -p sub/.git",
+        "mkdir -p sub && echo gitdir: /x > sub/.git",
+        "mkdir -p sub/.GIT",
+        "git init -q nest",
+        "echo x > HEAD",
+        "mkdir -p bare && echo x > bare/head",
+        "echo x > .GIT/hooks/pre-commit",
+        "echo x > .Git/config",
+    ] {
+        mac.refuses("project", line).await;
+    }
+    for line in ["git init -q", "mkdir .git", "echo x > HEAD"] {
+        mac.refuses("forge/worktrees/run-2", line).await;
+    }
+    // A link in `.git` your git would write through, and another store of
+    // objects.
+    for line in [
+        "mkdir -p .git/logs && ln -s $H/note.txt .git/logs/HEAD",
+        "ln -s $H/note.txt .git/FETCH_HEAD",
+        "mkdir -p .git/objects/info && echo /x > .git/objects/info/alternates",
+    ] {
+        mac.refuses("project", line).await;
+    }
+    // A file outside, linked into the folder, is written to nowhere.
+    let _ = mac
+        .run("project", "ln $H/note.txt hard; echo x >> hard")
+        .await;
+    let note = fs::read_to_string(mac.home.join("note.txt")).expect("the note");
+    assert_eq!(note, "as it was\n");
 }
 
 /// What git writes in `.git` as it works it may write: a commit, a branch,
@@ -200,7 +233,9 @@ async fn git_works_in_its_repository() {
          echo two >> src/lib.rs && {me} stash -q && {me} stash pop -q && \
          {me} commit -qam two && git checkout -q b && echo three > c.txt && \
          git add c.txt && {me} commit -qm three && {me} rebase -q main && \
-         git checkout -q main && {me} merge -q --no-edit b && git gc -q --auto"
+         git checkout -q main && {me} merge -q --no-edit b && git gc -q --auto && \
+         git pack-refs --all && git tag -d t >/dev/null && git branch -q -D b && \
+         {me} gc -q"
     );
     mac.allows("project", &work).await;
     mac.refuses("project", "echo /x > .git/commondir").await;

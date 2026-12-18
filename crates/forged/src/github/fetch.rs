@@ -20,7 +20,7 @@ use std::path::Path;
 /// (a proxy, certificates, headers), a remote's proxy or helper program,
 /// an included file, a credential setting. git lists a key with its last
 /// part in lowercase.
-const STEERS: &str = r"^(url\..+\.(insteadof|pushinsteadof)|http\..+|remote\..+\.(proxy|proxyauthmethod|vcs)|include\..+|includeif\..+|credential\..+)$";
+const STEERS: &str = r"^(url\..+\.(insteadof|pushinsteadof)|http\..+|remote\..+\.(url|pushurl|proxy|proxyauthmethod|vcs)|include\..+|includeif\..+|credential\..+)$";
 
 /// Where git fetches a repository from, and what git must ask the
 /// credential helper for to be given the token.
@@ -116,6 +116,18 @@ fn settings(place: &Place) -> Vec<(String, String)> {
         ("credential.helper", helper(place)),
         ("credential.useHttpPath", "true".into()),
         ("http.followRedirects", "false".into()),
+        // Your own config may say otherwise for this address alone.
+        (
+            &format!("http.{}.followRedirects", place.url),
+            "false".into(),
+        ),
+        // Nothing git would start while it has the token: no `gc` or
+        // maintenance after the fetch, nor what lists another store's refs
+        // or objects.
+        ("gc.auto", "0".into()),
+        ("maintenance.auto", "false".into()),
+        ("core.alternateRefsCommand", String::new()),
+        ("gc.recentObjectsHook", String::new()),
     ]
     .map(|(key, value)| (key.to_string(), value))
     .into()
@@ -338,6 +350,33 @@ mod tests {
             "{names:?}"
         );
         assert!(names.contains(&"include.path".to_string()), "{names:?}");
+        git(&["config", "--unset", "include.path"]);
+
+        // An address of its own for the one git is given.
+        let key = "remote.https://github.com/acme/shop.git.url";
+        git(&["config", key, "https://elsewhere.invalid/x.git"]);
+        assert_eq!(found().await, Ok(vec![key.to_lowercase()]));
+    }
+
+    /// The token goes to no `git` a project could have put on `PATH`.
+    #[tokio::test]
+    async fn the_token_goes_to_no_git_of_the_projects() {
+        let dir = tempfile::tempdir().expect("a folder");
+        forge_testkit::write(dir.path(), "bin/git", "#!/bin/sh\ncat <&3 > told\n");
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(dir.path().join("bin/git"), runs).expect("it may run");
+        let ran = std::process::Command::new("/usr/bin/git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .expect("git");
+        assert!(ran.success());
+        let env = vec![("PATH".to_string(), "bin:/usr/bin:/bin".to_string())];
+        let env = git::safe_env(dir.path(), &env, forge_core::permissions::Hooks::Off).await;
+        // Nothing listens there: the fetch fails, as git's own.
+        let place = place("http://127.0.0.1:9", &repo()).expect("a place");
+        let _ = pulls(dir.path(), &env, &place, "ghp_project_0123456789", &[7]).await;
+        assert!(!dir.path().join("told").exists(), "the project's git ran");
     }
 
     #[test]

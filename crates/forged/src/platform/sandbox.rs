@@ -53,12 +53,26 @@ const POLICY: &str = r#"(version 1)
 
 /// What git writes in `.git` as it works: objects, refs and their logs,
 /// the index, `HEAD` and the other `*_HEAD`s, packed refs, what a merge,
-/// rebase, cherry-pick or bisect keeps while it goes on, the messages it
-/// edits, the index a stash or a commit of named files makes for a while,
-/// and the lock file of each, which git renames over it. None of them,
-/// spelled in any case, is a setting, a hook or the place of another
-/// repository.
-const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs|shallow|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|EXPECTED|ANCESTOR)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
+/// rebase or cherry-pick keeps while it goes on, the messages it edits, the
+/// index a stash or a commit of named files makes for a while, the list of
+/// refs a dumb server reads, and the lock file of each, which git renames
+/// over it. None of them, spelled in any case, is a setting, a hook or the
+/// place of another repository; but for an object store's own
+/// ([`ELSEWHERE`]).
+const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs(\.new)?|shallow|info/refs|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|AUTOSTASH)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
+
+/// What in `.git/objects` names another object store, whose repository git
+/// would read.
+const ELSEWHERE: &str = r"/objects/info/(http-)?alternates(\.lock)?$";
+
+/// A folder named `.git`, in any case, as a repository's own is: one put
+/// anywhere in a run's folder would be a repository your `git status` there
+/// reads the config of, as it does a submodule's.
+const A_GIT: &str = r"/\.[gG][iI][tT](/|$)";
+
+/// A file named `HEAD`, in any case, which makes the folder it's in look
+/// like a bare repository to git, its config and hooks git's own.
+const A_HEAD: &str = r"/[hH][eE][aA][dD]$";
 
 /// What a command may do in a folder, and in all that's in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +151,7 @@ impl Sandbox {
             let param = made.param(at);
             made.policy.push_str(&access.rule(&param));
         }
-        made.keep_git(&folders.work.join(".git"));
+        made.keep_git(folders.work);
         made.reach(folders.work);
         made
     }
@@ -162,17 +176,34 @@ impl Sandbox {
     /// or `core.fsmonitor` names, in `.git` or in a folder a file of it
     /// names (`commondir`, `gitdir`). So in `.git` only what git writes
     /// itself as it works may be written ([`GITS_OWN`]), and nothing else:
-    /// not its settings, hooks, `info/`, `worktrees/` or `modules/`. In a
-    /// worktree `.git` is a file, which says where its repository is.
-    fn keep_git(&mut self, git: &Path) {
-        if git.symlink_metadata().is_err() {
-            return;
-        }
-        let param = self.param(git);
+    /// not its settings, hooks, `info/`, `worktrees/` or `modules/`, nor a
+    /// link, which would have your git write where it leads. In a worktree
+    /// `.git` is a file, which says where its repository is.
+    ///
+    /// Nor is any other repository made in the folder, or a folder made to
+    /// look like one ([`A_GIT`], [`A_HEAD`]).
+    fn keep_git(&mut self, work: &Path) {
+        let work_param = self.param(work);
+        let git = work.join(".git");
+        let own = if git.symlink_metadata().is_ok() {
+            let param = self.param(&git);
+            let rule = format!(
+                "(deny file-write* (literal (param \"{param}\"))\n  \
+                 (require-all (subpath (param \"{param}\"))\n    \
+                 (require-not (regex #\"{GITS_OWN}\")))\n  \
+                 (require-all (subpath (param \"{param}\")) (regex #\"{ELSEWHERE}\")))\n\
+                 (deny file-write-create\n  \
+                 (require-all (subpath (param \"{param}\")) (vnode-type SYMLINK)))\n"
+            );
+            self.policy.push_str(&rule);
+            format!("\n    (require-not (subpath (param \"{param}\")))")
+        } else {
+            String::new()
+        };
         let rule = format!(
-            "(deny file-write* (literal (param \"{param}\"))\n  \
-             (require-all (subpath (param \"{param}\"))\n    \
-             (require-not (regex #\"{GITS_OWN}\"))))\n"
+            "(deny file-write*\n  \
+             (require-all (subpath (param \"{work_param}\")) (regex #\"{A_GIT}\"){own})\n  \
+             (require-all (subpath (param \"{work_param}\")) (regex #\"{A_HEAD}\"){own}))\n"
         );
         self.policy.push_str(&rule);
     }
