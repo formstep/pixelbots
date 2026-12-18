@@ -70,9 +70,13 @@ pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno>
 /// of files it may open, or of stack.
 const DEEPEST: usize = 64;
 
-/// How many times [`remove`] empties the top folder before it gives up: a
-/// process a run left running may keep adding to it.
+/// How many times [`remove`] empties the top folder, moving nothing up,
+/// before it gives up: a process a run left running may keep adding to it.
 const PASSES: usize = 8;
+
+/// How long [`remove`] goes on at most, a process adding deep folders
+/// as fast as it moves them up.
+const LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// One removal at a time, so those of runs ending together hold no more
 /// than [`DEEPEST`] folders open between them.
@@ -99,14 +103,21 @@ pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let top = inner(parent, name)?;
-    let mut moved = 0;
-    for _ in 0..PASSES {
+    let started = std::time::Instant::now();
+    let (mut moved, mut idle) = (0, 0);
+    // A pass that moved a deep folder up made way; one that didn't, and
+    // left something, may be racing a process that adds.
+    while idle < PASSES && started.elapsed() < LONGEST {
         let names = names(top.as_fd())?;
         if names.is_empty() {
             return unlinkat(parent, name, UnlinkatFlags::RemoveDir);
         }
+        let before = moved;
         for (inside, _) in names {
             emptied(top.as_fd(), top.as_fd(), &inside, 1, &mut moved)?;
+        }
+        if moved == before {
+            idle += 1;
         }
     }
     Err(Errno::ENOTEMPTY)
@@ -215,16 +226,14 @@ mod tests {
     fn a_deep_tree_is_removed() {
         let dir = tempfile::tempdir().expect("a folder");
         let base = dir.path().canonicalize().expect("its real path");
-        let deep = format!(
-            "mkdir gone && cd gone && for i in $(seq 1 {}); do mkdir d && cd d || exit 1; done; touch f",
-            DEEPEST * 4 + 3
-        );
-        let made = std::process::Command::new("/bin/sh")
-            .args(["-c", &deep])
-            .current_dir(&base)
-            .status()
-            .expect("made");
-        assert!(made.success());
+        // Each folder made in the one above, a path too long to name.
+        let mut at = folder(&base).expect("opened");
+        let mut name = OsStr::new("gone");
+        for _ in 0..(DEEPEST * PASSES * 2 + 3) {
+            nix::sys::stat::mkdirat(at.as_fd(), name, Mode::S_IRWXU).expect("made");
+            at = inner(at.as_fd(), name).expect("opened");
+            name = OsStr::new("d");
+        }
         let top = folder(&base).expect("opened");
         remove(top.as_fd(), OsStr::new("gone")).expect("removed");
         assert!(!base.join("gone").exists());
