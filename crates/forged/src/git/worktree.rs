@@ -56,7 +56,10 @@ fn kept_of(worktrees: &Path, at: &Path) -> Option<std::path::PathBuf> {
         .flatten()
         .find_map(|entry| {
             let named = std::fs::read_to_string(entry.path().join("gitdir")).ok()?;
-            (Path::new(named.trim_end_matches('\n')) == git).then(|| entry.path())
+            // Relative to that folder, with `worktree.useRelativePaths`.
+            let named = entry.path().join(named.trim_end_matches('\n'));
+            let named = named.parent()?.canonicalize().ok()?.join(".git");
+            (named == git).then(|| entry.path())
         })
 }
 
@@ -94,6 +97,20 @@ mod tests {
         remove(&dir, &env, &at).await.expect("removed");
         assert!(yours.exists(), "yours is still known");
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
+        // As git records it with relative paths.
+        let relative = ["config", "worktree.useRelativePaths", "true"];
+        let set = std::process::Command::new("git")
+            .args(relative)
+            .current_dir(&dir)
+            .status();
+        assert!(set.unwrap().success());
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
+        remove(&dir, &env, &at).await.expect("removed");
+        assert!(
+            !dir.join(".git/worktrees/wt").exists(),
+            "forgotten: {record}"
+        );
     }
 
     /// A process a run left running swaps the worktree's folders for links
