@@ -12,7 +12,9 @@
 //! line with a secret is refused. Telling it apart from a line that holds
 //! the mark itself says only that the line has a secret, never what.
 
-use super::{FileMemory, Held, Outcome, PathError, Put, Workspace, asked_change, current};
+use super::{
+    FileMemory, Held, MAX_READ, Outcome, PathError, Put, Workspace, asked_change, current,
+};
 use crate::tools::EditArgs;
 use forge_core::approval::AskedWrite;
 use forge_core::redact::{MARK, Redactor};
@@ -143,6 +145,16 @@ fn apply(old: &[u8], args: &EditArgs, secrets: &Redactor, shown: &str) -> Result
             "`old_string` is in `{shown}` {} times. Give more of the text around the place \
              you mean, so it's there once, or set replace_all to change every one.",
             at.len()
+        ));
+    }
+    // Measured before it's made: a small edit in many places can make a
+    // file too large to hold.
+    let size = (text.len().saturating_sub(at.len() * find.len()) as u64)
+        .saturating_add((at.len() as u64).saturating_mul(args.new_string.len() as u64));
+    if size > MAX_READ {
+        return Err(format!(
+            "The edit would make `{shown}` {size} bytes; edit_file makes no file over \
+             {MAX_READ} bytes, as it couldn't be read again."
         ));
     }
     let starts = in_file(text, &seen, &at, find.len()).ok_or_else(|| {
@@ -291,6 +303,22 @@ mod tests {
     /// found, so neither "found" nor "refused" tells what a secret holds,
     /// and a line holding one isn't changed, even where the bot's text is
     /// beside the secret or is the mark.
+    /// A short text in many places can't make a file too large to hold:
+    /// it's measured before it's made.
+    #[test]
+    fn an_edit_makes_no_file_too_large_to_read() {
+        let none = Redactor::default();
+        let text = "a".repeat(100_000);
+        let long = "b".repeat(100);
+        let refused = edit(&text, "a", &long, true, &none).unwrap_err();
+        assert!(
+            refused.starts_with("The edit would make `a.rs` 10000000 bytes"),
+            "{refused}"
+        );
+        let made = edit(&text[..1000], "a", &long, true, &none).unwrap();
+        assert_eq!(made.text.len(), 100_000);
+    }
+
     #[test]
     fn a_secret_is_neither_found_nor_changed() {
         let secrets = Redactor::new(["hunter2secret".to_string()]);

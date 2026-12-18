@@ -80,6 +80,9 @@ pub(super) struct Go {
     pub(super) decision: permission_decisions::Decision,
     /// Whether git hooks may run for it.
     pub(super) hooks: Hooks,
+    /// What was hidden from the bot as the call was checked. A file call
+    /// runs with the same, so an edit changes the place its check found.
+    pub(super) secrets: Redactor,
 }
 
 /// A call checked where it would act and decided by the rules.
@@ -199,6 +202,7 @@ impl Agent {
                 edited,
                 decision,
                 hooks: rules.hooks(),
+                secrets: secrets.clone(),
             }))))
         };
         // A `never` refuses even after an answer, and your denial of this

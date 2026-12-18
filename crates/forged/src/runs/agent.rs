@@ -315,8 +315,7 @@ impl Agent {
                 tools::command::run(&prepared, cx).await
             }
             (Ready::File(call), Some(ws)) => {
-                let memory = self.memory.clone();
-                let secrets = self.secrets().await;
+                let (memory, secrets) = (self.memory.clone(), go.secrets);
                 match tokio::task::spawn_blocking(move || {
                     tools::run_file_tool(&call, &ws, &memory, &secrets)
                 })

@@ -7,8 +7,8 @@ use crate::harness::{
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, AskTarget, FileOp, GrantScope, RunParams, RunSummary, StepKind, StepStatus,
-    method,
+    ApprovalKind, ApprovalNotice, AskTarget, AskedWrite, DiffKind, FileOp, GrantScope, RunParams,
+    RunSummary, StepKind, StepStatus, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -166,10 +166,10 @@ async fn a_bot_finds_code_and_edits_it_in_place() {
         };
         assert_eq!((*op, path.as_str()), (FileOp::Write, "src/lib.rs"));
         let write = write.as_ref().expect("the lines it changes");
-        let shown = format!("{:?}", write.diff);
-        assert!(
-            !write.new && shown.contains(old) && shown.contains(new),
-            "{shown}"
+        assert!(!write.new);
+        assert_eq!(
+            changed(write),
+            [(DiffKind::Removed, old), (DiffKind::Added, new)]
         );
         resolve(&client, asked.id, GrantScope::Once, None)
             .await
@@ -209,11 +209,17 @@ async fn a_bot_finds_code_and_edits_it_in_place() {
 }
 
 /// A search that needs your OK asks to read its folder: what the OK
-/// covers, which is more than the lines the bot is then shown.
+/// covers, which is more than the lines the bot is then shown. One that
+/// can't run isn't asked about.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_search_asks_to_read_its_folder() {
     let d = Daemon::start_with(
         [
+            FakeTurn::call(
+                "",
+                "search_files",
+                &json!({ "pattern": "fn (", "path": "." }),
+            ),
             FakeTurn::call(
                 "",
                 "search_files",
@@ -239,10 +245,10 @@ async fn a_search_asks_to_read_its_folder() {
             write: None
         }
     );
-    let notices = format!("{:?}", approval_notices(&client, "all").await);
+    let notices = approval_notices(&client, "all").await;
     assert!(
-        notices.contains("developer asks to read `src`"),
-        "{notices}"
+        matches!(&*notices, [ApprovalNotice::Asks { what, .. }] if what == "developer asks to read `src`"),
+        "{notices:?}"
     );
     resolve(&client, asked.id, GrantScope::Once, None)
         .await
@@ -251,7 +257,22 @@ async fn a_search_asks_to_read_its_folder() {
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
     let requests = d.fake.requests();
     let results = tool_results(&requests[requests.len() - 1].messages);
-    assert_eq!(results, ["src/lib.rs:1: fn broken() {}"]);
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert!(
+        results[0].starts_with("`pattern` isn't a regular expression Forge can use"),
+        "{results:?}"
+    );
+    assert_eq!(results[1], "src/lib.rs:1: fn broken() {}");
+}
+
+/// The lines an ask to write shows going and coming.
+fn changed(write: &AskedWrite) -> Vec<(DiffKind, &str)> {
+    write
+        .diff
+        .iter()
+        .filter(|l| l.kind != DiffKind::Kept)
+        .map(|l| (l.kind, l.text.as_str()))
+        .collect()
 }
 
 /// An OK covers the edit its ask showed. Where the text is found depends
@@ -284,8 +305,13 @@ async fn an_ok_edits_only_the_place_its_ask_showed() {
     let AskTarget::File { write, .. } = &permission(&asked).target else {
         panic!("a file ask: {asked:?}");
     };
-    let shown = format!("{:?}", write.as_ref().expect("the lines it changes").diff);
-    assert!(shown.contains("let a = 2; // one"), "{shown}");
+    assert_eq!(
+        changed(write.as_ref().expect("the lines it changes")),
+        [
+            (DiffKind::Removed, "let a = 1; // one"),
+            (DiffKind::Added, "let a = 2; // one")
+        ]
+    );
     // Now the first line is hidden and the second shown.
     forge_testkit::write(dir.path(), ".env", "T=\"let a = 1; // one\"\n");
     resolve(&client, asked.id, GrantScope::Once, None)

@@ -13,7 +13,6 @@ pub mod mcp;
 pub mod memory;
 pub mod notes;
 pub mod questions;
-mod search;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
@@ -179,7 +178,7 @@ impl Tool {
                     "additionalProperties": false
                 }),
             ),
-            Self::SearchFiles => search::spec(),
+            Self::SearchFiles => files::search::spec(),
             Self::EditFile => files::edit::spec(),
             Self::WriteFile => (
                 "Create a file or replace its whole content. An existing file must be read \
@@ -622,7 +621,7 @@ pub fn check_file_call(
     match call {
         FileCall::Read(a) => files::check_read(ws, &a.path),
         FileCall::List(a) => files::check_read(ws, &a.path),
-        FileCall::Search(a) => files::check_read(ws, &a.path),
+        FileCall::Search(a) => files::search::check(ws, a),
         FileCall::Write(a) => files::check_write(ws, memory, &a.path),
         FileCall::Edit(a) => files::edit::check(ws, memory, a, secrets),
         FileCall::Delete(a) => files::check_delete(ws, memory, &a.path),
@@ -638,9 +637,9 @@ pub fn run_file_tool(
     secrets: &Redactor,
 ) -> Outcome {
     match call {
-        FileCall::Read(a) => files::read(ws, a, secrets),
+        FileCall::Read(a) => files::read::run(ws, a, secrets),
         FileCall::List(a) => files::list(ws, a),
-        FileCall::Search(a) => search::search(ws, a, secrets),
+        FileCall::Search(a) => files::search::run(ws, a, secrets),
         FileCall::Write(a) => files::write(ws, memory, a),
         FileCall::Edit(a) => files::edit::run(ws, memory, a, secrets),
         FileCall::Delete(a) => files::delete(ws, memory, &a.path),
