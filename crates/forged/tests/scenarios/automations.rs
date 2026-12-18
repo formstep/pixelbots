@@ -550,6 +550,40 @@ async fn asks_you_werent_told_of_are_told_of_once_forged_is_back() {
     assert_eq!(noticed(&mut d).await.title, "developer is asking you");
 }
 
+/// However long the log forged reads when it's back, an ask in it is told
+/// of at once, not some looks later.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_after_a_long_log_is_told_of_at_once() {
+    let turns = [command("echo mine"), FakeTurn::text("Reviewed.")];
+    let mut d = Daemon::start_with(turns, with(MAC, &[("review", REVIEW)])).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+    harness::next_ask(&mut notes).await;
+    drop(client);
+    tokio::time::sleep(MANY_LOOKS).await;
+    d.stop().await;
+    while d.noticed.try_recv().is_ok() {}
+    // A hundred thousand events, and the ask after them.
+    let long = |tx: &mut forge_store::Tx<'_>| {
+        tx.conn().execute_batch(
+            "INSERT INTO events (ts, kind, subject, data)
+               WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+               SELECT 0, 'test.filler', 'test', '{}' FROM n;
+             UPDATE events SET seq = (SELECT MAX(seq) + 1 FROM events)
+               WHERE kind = 'approval.requested';",
+        )?;
+        forge_store::events::set_offset(tx, "notifier", 1)
+    };
+    d.store().write(0, long).await.expect("written");
+    d.restart().await;
+    let told = tokio::time::timeout(Duration::from_secs(2), d.noticed.recv()).await;
+    let told = told.expect("told at its first looks").expect("a notice");
+    assert_eq!(told.title, "developer is asking you");
+}
+
 /// Start forged again as if it had been stopped before it told of any ask.
 async fn stopped_before_it_told(d: &mut Daemon) {
     tokio::time::sleep(MANY_LOOKS).await;
@@ -672,6 +706,47 @@ async fn a_review_forged_was_killed_in_goes_on_by_itself_once() {
     let client = d.client().await;
     let all = runs(&client).await;
     assert_eq!((all.len(), all[0].status.as_str()), (1, "interrupted"));
+}
+
+/// A snapshot Forge didn't finish making, as a forged killed while git
+/// made it leaves it, is made again when its run goes on: what was in it
+/// isn't the commit's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_left_half_made_is_made_again() {
+    let read = FakeTurn::call("Again.", "read_file", &json!({ "path": "src/half.rs" }));
+    let turns = [
+        FakeTurn::text("Fine."),
+        read,
+        FakeTurn::text("Fine, as I said."),
+    ];
+    let mut d = Daemon::start_with(turns, with(MAC, &[("review-on-commit", REVIEW)])).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+    started(&client, &mut notes, "review-on-commit").await;
+    drop((client, notes));
+
+    d.stop().await;
+    let last = cut_off_in_its_last_step(&d).await;
+    let at = |tx: &mut forge_store::Tx<'_>| {
+        let sql = "SELECT workspace_path FROM runs WHERE number = 1";
+        Ok(tx.conn().query_row(sql, [], |r| r.get::<_, String>(0))?)
+    };
+    let at = std::path::PathBuf::from(d.store().write(0, at).await.expect("its folder").0);
+    // Half made: files, and no list of what Forge found in it.
+    forge_testkit::write(&at, "src/half.rs", "fn planted() {}\n");
+    let quarantine = d.home.path().join("quarantine");
+    for kept in std::fs::read_dir(&quarantine).into_iter().flatten() {
+        std::fs::remove_file(kept.expect("one").path()).expect("forgotten");
+    }
+    d.restart().await;
+    let (_client, mut notes) = d.watcher_after(last).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = harness::last_results(&d);
+    let read = results.last().expect("what it read");
+    assert!(!read.contains("planted"), "{read}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

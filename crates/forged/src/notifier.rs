@@ -15,8 +15,11 @@ use std::sync::Arc;
 /// The notifier's place in the event log.
 const CONSUMER: &str = "notifier";
 
-/// The most events read at once; the next look takes the rest.
-const EVENTS: u32 = 1000;
+/// The kind of event an ask is logged as.
+const ASKED: &str = "approval.requested";
+
+/// The most asks read at once.
+const ASKS: u32 = 1000;
 
 /// Look in every factory for asks to tell of, until forged stops.
 pub async fn keep_telling(daemon: Arc<Daemon>) {
@@ -42,26 +45,14 @@ struct Waits {
 /// Tell of the asks made in `host`'s factory since the last look.
 async fn look(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
     let last = *host.seq.borrow();
-    let (seen, waits) = host
+    let waits = host
         .store
         .read(move |c| {
-            // All of it at once: a long log, read a batch a look, would
-            // tell of a new ask only minutes after.
-            let (mut from, mut seen, mut waits) = (events::offset(c, CONSUMER)?, None, Vec::new());
-            while from < last {
-                let logged = events::after(c, from, EVENTS)?;
-                let Some(end) = logged.last().map(|e| e.seq) else {
-                    break;
-                };
-                for event in &logged {
-                    waits.extend(open_ask(c, event)?);
-                }
-                (from, seen) = (end, Some(end));
-            }
-            Ok((seen, waits))
+            let from = events::offset(c, CONSUMER)?;
+            (from < last).then(|| asks(c, from, last)).transpose()
         })
         .await?;
-    let Some(seen) = seen else {
+    let Some(waits) = waits else {
         return Ok(());
     };
     if let Some(notice) = notice(&host.id, &waits)
@@ -70,9 +61,33 @@ async fn look(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
         tracing::warn!(factory = %host.id, error = %e, "a notification wasn't shown");
     }
     host.write(daemon.now_ms(), move |tx| {
-        events::set_offset(tx, CONSUMER, seen)
+        events::set_offset(tx, CONSUMER, last)
     })
     .await
+}
+
+/// The asks logged after `from`, up to `last`, that wait for you: all of
+/// them, however long the log, as only asks are read (by their kind's
+/// index), not every event.
+fn asks(c: &forge_store::Connection, from: i64, last: i64) -> Result<Vec<Waits>, StoreError> {
+    let (mut after, mut waits) = (from, Vec::new());
+    loop {
+        let find = events::Find {
+            after: Some(after),
+            before: Some(last.saturating_add(1)),
+            kind: Some(ASKED),
+            limit: ASKS,
+            ..events::Find::default()
+        };
+        let logged = events::find(c, &find)?;
+        for event in &logged {
+            waits.extend(open_ask(c, event)?);
+        }
+        match logged.last() {
+            Some(end) if logged.len() == ASKS as usize => after = end.seq,
+            _ => return Ok(waits),
+        }
+    }
 }
 
 /// The ask `event` logged, if it waits for you still and the run that asks
@@ -81,7 +96,7 @@ fn open_ask(
     conn: &forge_store::Connection,
     event: &events::Event,
 ) -> Result<Option<Waits>, StoreError> {
-    if event.kind != "approval.requested" {
+    if event.kind != ASKED {
         return Ok(None);
     }
     let Some(id) = event.data["id"].as_i64() else {
