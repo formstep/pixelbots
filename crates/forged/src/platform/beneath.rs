@@ -211,6 +211,9 @@ impl Way<'_> {
             done => return done,
         }
         if depth >= DEEPEST {
+            // Moved to another folder, a folder's `..` changes: macOS
+            // wants it writable.
+            drop(to_empty(parent, name)?);
             // A name nothing has; a bot may have taken some.
             for _ in 0..8 {
                 *moved += 1;
@@ -277,6 +280,10 @@ mod tests {
         forge_testkit::write(&base, "outside/kept.txt", "x");
         forge_testkit::write(&base, "gone/shut/a.txt", "x");
         forge_testkit::write(&base, "gone/fixed/deep/b.txt", "x");
+        // Moved up from so deep, as it can't be removed from there.
+        let deep: Vec<String> = (1..=16).map(|n| format!("d{n}")).collect();
+        let deep = format!("gone/{}", deep.join("/"));
+        forge_testkit::write(&base, &format!("{deep}/c.txt"), "x");
         std::os::unix::fs::symlink(base.join("outside"), base.join("gone/link")).unwrap();
         let mode = |at: &str, mode| {
             let set = std::fs::Permissions::from_mode(mode);
@@ -285,6 +292,7 @@ mod tests {
         mode("outside", 0o555);
         mode("gone/shut", 0o000);
         mode("gone/fixed/deep", 0o555);
+        mode(&deep, 0o555);
         mode("gone/fixed", 0o555);
         mode("gone", 0o500);
         remove_at(&base.join("gone")).expect("removed");
