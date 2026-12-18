@@ -1072,6 +1072,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   or Forge's data), but whatever a bot reads, `.env` included, goes to the model. Suggestion:
   yes for reads, with the ask's notice saying that `mac` stops it asking again. It changes
   what bots may do by default, so it waits for you.
+- **What a bot's command may set, and what holds it back** (spec §8.2, §8.4; M3's last
+  re-reads; accept or say otherwise): `NAME=value command` is refused, since no shell reads it
+  and Forge would take the word for a program in a folder `NAME=…`. A bot writes `env NAME=value
+  command`, which Forge reads itself: the command is decided as if `env` weren't there, is asked
+  about each time, and is never kept as a rule. `env` can't set `PATH`, `CI`, a `GIT_` variable
+  or a secret the command is given, nor set any for git or `forge`; its options, a path to it
+  and a second `env` are refused. A command whose program's name would tell a part of a secret
+  that starts before it isn't run. A `never` holds back the program a command runs, or the one
+  `env` starts; another program that starts one (`nice rm …`, `xargs rm`, `sh -c 'rm …'`) is
+  asked about, and the ask shows it, but no rule reads what it starts.
+- **MCP up to 2025-11-25** (spec §11, ADR 9; accept or say otherwise): Forge asks a server
+  for 2025-11-25 and refuses one that answers with 2026-07-28, because at that version the SDK
+  (rmcp 3.15) keeps every tool a server ever listed for as long as it's connected. A server
+  that speaks only 2026-07-28 can't be connected until the SDK changes.
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
