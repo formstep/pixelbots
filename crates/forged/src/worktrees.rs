@@ -121,7 +121,7 @@ pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError
         if let Ok(Err(e)) = removed
             && e != nix::errno::Errno::ENOENT
         {
-            tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
+            tracing::warn!(worktree = %at.display(), error = %beneath::why(e), "a worktree wasn't removed");
         }
         forget(&at, kept);
     }

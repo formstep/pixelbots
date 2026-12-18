@@ -80,8 +80,10 @@ const DEEPEST: usize = 16;
 /// left running may keep adding to it.
 const CHUNK: usize = 1024;
 
-/// How long [`remove`] goes on at most: what's left stays, for the next
-/// try to go on with.
+/// How long [`remove`] goes on at most, from when it starts, not waiting
+/// its turn: what's left stays, for the next try to go on with. It's
+/// checked before each name, so one slow to remove (a file in very many
+/// pieces) can take it past this.
 pub const LONGEST: Duration = Duration::from_secs(60);
 
 /// How many removals go on at once, each holding at most [`DEEPEST`]
@@ -112,6 +114,14 @@ impl Drop for Going {
     }
 }
 
+/// Why a removal failed, in words: `ETIMEDOUT`'s own are of networks.
+pub fn why(e: Errno) -> String {
+    match e {
+        Errno::ETIMEDOUT => "its time was up, something may still be adding to it".into(),
+        other => other.to_string(),
+    }
+}
+
 /// Remove what's at `path`, an absolute one with no `.` or `..`, reached
 /// as [`folder`] reaches it.
 pub fn remove_at(path: &Path) -> Result<(), Errno> {
@@ -125,16 +135,18 @@ pub fn remove_at(path: &Path) -> Result<(), Errno> {
 /// folder opened from the one above it; a link is removed, not followed.
 /// It stops with `ETIMEDOUT` after [`LONGEST`].
 pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
-    removed_by(parent, name, Instant::now() + LONGEST)
+    removed_by(parent, name, LONGEST)
 }
 
-fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, until: Instant) -> Result<(), Errno> {
+fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, longest: Duration) -> Result<(), Errno> {
     match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
         // A folder: macOS says `EPERM`.
         Err(Errno::EPERM | Errno::EISDIR) => {}
         done => return done,
     }
+    // Its time starts once it goes: not while others, stuck, hold the way.
     let _going = Going::start();
+    let until = Instant::now() + longest;
     let top = inner(parent, name)?;
     let mut moved = 0;
     loop {
@@ -274,8 +286,8 @@ mod tests {
         let at = base.clone();
         std::thread::spawn(move || {
             let top = folder(&at).expect("opened");
-            let until = Instant::now() + Duration::from_secs(1);
-            let _ = told.send(removed_by(top.as_fd(), OsStr::new("gone"), until));
+            let longest = Duration::from_secs(1);
+            let _ = told.send(removed_by(top.as_fd(), OsStr::new("gone"), longest));
         });
         let ended = heard.recv_timeout(Duration::from_secs(5));
         stop.store(true, Ordering::Relaxed);
@@ -283,6 +295,35 @@ mod tests {
             writer.join().expect("stopped");
         }
         let _done_or_given_up = ended.expect("it gave up in time");
+    }
+
+    /// A removal's time starts when it goes, not while it waits its turn
+    /// behind others.
+    #[test]
+    fn waiting_its_turn_takes_none_of_its_time() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "gone/a", "x");
+        let (held, holding) = std::sync::mpsc::channel::<()>();
+        let holders: Vec<_> = (0..AT_ONCE)
+            .map(|_| {
+                let held = held.clone();
+                std::thread::spawn(move || {
+                    let _going = Going::start();
+                    held.send(()).expect("told");
+                    std::thread::sleep(Duration::from_millis(1500));
+                })
+            })
+            .collect();
+        for _ in 0..AT_ONCE {
+            holding.recv().expect("held");
+        }
+        let top = folder(&base).expect("opened");
+        let removed = removed_by(top.as_fd(), OsStr::new("gone"), Duration::from_secs(1));
+        for holder in holders {
+            holder.join().expect("done");
+        }
+        assert_eq!(removed, Ok(()));
     }
 
     /// A tree deeper than Forge opens at once is removed all the same.

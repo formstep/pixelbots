@@ -45,7 +45,7 @@ pub async fn remove(dir: &Path, at: &Path) -> Result<(), String> {
 }
 
 fn removed(dir: &Path, at: &Path) -> Result<(), String> {
-    let failed = |e: Errno| format!("`{}` wasn't removed: {e}", at.display());
+    let failed = |e: Errno| format!("`{}` wasn't removed: {}", at.display(), beneath::why(e));
     // `at` as Forge named it, in its data folder's real path: not found
     // again through links, which a bot may put in the folders above it.
     let (Some(above), Some(name)) = (at.parent(), at.file_name()) else {
