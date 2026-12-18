@@ -70,7 +70,7 @@ impl Cause {
         }
     }
 
-    pub(super) fn commit(project: &Slug, moved: &Moved, by: Option<Run>) -> Self {
+    pub(super) fn commit(project: &Slug, moved: &Moved) -> Self {
         // Whoever names a branch can write in its name.
         let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
         let branch = if moved.branch.chars().all(plain) {
@@ -87,7 +87,7 @@ impl Cause {
             ),
             given: None,
             sources: Vec::new(),
-            by: by.map(Box::new),
+            by: None,
         }
     }
 

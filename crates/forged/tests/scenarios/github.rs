@@ -154,14 +154,14 @@ async fn a_pull_request_starts_a_review_once_for_each_change_even_after_a_restar
     assert_eq!(runs(&client).await.len(), 3);
 }
 
-/// A pull request opened or pushed to at a commit its own bot's run made
-/// starts nothing for that bot (spec §9.1, "skip events caused by its own
-/// bot"); someone else's push to it still does.
+/// Who pushed to a pull request isn't known: a commit's `Forge-Run`
+/// trailer is anyone's to write, so a push naming the bot's own run still
+/// starts it (spec §16.1), and no one can silence an automation with it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_push_its_own_bot_made_starts_nothing() {
+async fn a_push_naming_the_bots_run_still_starts_it() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
     let dir = project();
-    let turns = ["One.", "Two.", "Three."].map(FakeTurn::text);
+    let turns = ["One.", "Two."].map(FakeTurn::text);
     let mut d = Daemon::start_with(turns, with(MAC, &[("review-pr", REVIEW_PR)])).await;
     d.github = Some(fake.api.clone());
     d.restart().await;
@@ -178,23 +178,14 @@ async fn a_push_its_own_bot_made_starts_nothing() {
     let number = fake.add_pull("fix", &first, "lee", "Fix it");
     let run = started(&client, &mut notes, "review-pr").await;
 
-    // The bot's own push, as its run's commit says.
     forge_testkit::write(dir.path(), "src/fix.rs", "fn fixed() {}\n");
     git(dir.path(), &["add", "-A"]);
     let trailer = format!("Fix it\n\nForge-Run: #{}", run.number);
     git(dir.path(), &["commit", "-q", "-m", &trailer]);
-    let own = git(dir.path(), &["rev-parse", "HEAD"]);
-    fake.push(number, &own);
-    tokio::time::sleep(MANY_LOOKS).await;
-    assert_eq!(runs(&client).await.len(), 1);
-
-    // A review of it is someone's on GitHub, as is their own push.
-    fake.review(number, "dana", "APPROVED");
+    let named = git(dir.path(), &["rev-parse", "HEAD"]);
+    fake.push(number, &named);
     started(&client, &mut notes, "review-pr").await;
-    let theirs = commit(dir.path(), "src/fix.rs", "fn fixed_again() {}\n");
-    fake.push(number, &theirs);
-    started(&client, &mut notes, "review-pr").await;
-    assert_eq!(runs(&client).await.len(), 3);
+    assert_eq!(runs(&client).await.len(), 2);
 }
 
 /// One that forged's first look didn't read, since many more changed after

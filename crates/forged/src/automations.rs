@@ -288,7 +288,7 @@ impl Look {
         let mut causes = self.logged(tx)?;
         for seen in &self.seen {
             for moved in &seen.moved {
-                causes.push(commit(tx, &seen.project, moved)?);
+                causes.push(commit(&seen.project, moved));
             }
             if seen.changed {
                 automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
@@ -368,28 +368,17 @@ impl Look {
     }
 }
 
-/// A branch's new commit, by the bot whose run made it, if one did.
-fn commit(
-    tx: &Tx<'_>,
-    project: &Slug,
-    moved: &branches::Moved,
-) -> Result<(Event, Cause), StoreError> {
-    let run = match moved.run {
-        Some(number) => forge_store::runs::by_number(tx.conn(), number)?,
-        None => None,
-    };
+/// A branch's new commit. Whose it is isn't known ([`branches::Moved`]).
+fn commit(project: &Slug, moved: &branches::Moved) -> (Event, Cause) {
     let event = Event {
         project: Some(project.clone()),
-        by: run
-            .as_ref()
-            .and_then(|r| Slug::new(&r.bot).ok())
-            .map(Who::Bot),
+        by: None,
         what: What::Commit {
             branch: moved.branch.clone(),
             sha: moved.sha.clone(),
         },
     };
-    Ok((event, Cause::commit(project, moved, run)))
+    (event, Cause::commit(project, moved))
 }
 
 /// What a logged event did to a card, if an automation can ask for it.

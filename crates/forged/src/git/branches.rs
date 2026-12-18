@@ -8,14 +8,15 @@ use std::path::Path;
 /// The commit each branch is at, by the branch's name.
 pub type Branches = BTreeMap<String, String>;
 
-/// A branch that has commits no branch had when they were last looked at.
+/// A branch that has commits it didn't have when it was last looked at.
+///
+/// Who made them isn't known: a commit's message, its `Forge-Run` trailer
+/// too, is anyone's to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
     pub branch: String,
     /// The branch's newest commit.
     pub sha: String,
-    /// The run that made it, as its `Forge-Run` trailer says.
-    pub run: Option<i64>,
 }
 
 /// The local branches of the repository `dir` is in. `env` must come from
@@ -30,9 +31,10 @@ pub async fn branches(dir: &Path, env: &[(String, String)]) -> Result<Branches, 
         .collect())
 }
 
-/// The branches that moved to a new commit, or came with one, between
-/// `before` and `now`. A branch made where another was, or moved back to an
-/// old commit, has none.
+/// The branches that moved to a commit they didn't have, or came with one
+/// no branch had, between `before` and `now`: one moved on to where another
+/// is has moved too. A branch made where another was, or moved back to an
+/// old commit, hasn't.
 pub async fn moved(
     dir: &Path,
     env: &[(String, String)],
@@ -41,27 +43,30 @@ pub async fn moved(
 ) -> Result<Vec<Moved>, String> {
     let mut moved = Vec::new();
     for (branch, sha) in now {
-        if before.get(branch) == Some(sha) || !has_new(dir, env, sha, before).await? {
-            continue;
+        let had: Vec<&String> = match before.get(branch) {
+            Some(had) if had == sha => continue,
+            Some(had) => vec![had],
+            None => before.values().collect(),
+        };
+        if has_new(dir, env, sha, &had).await? {
+            moved.push(Moved {
+                branch: branch.clone(),
+                sha: sha.clone(),
+            });
         }
-        moved.push(Moved {
-            branch: branch.clone(),
-            sha: sha.clone(),
-            run: made_by(dir, env, sha).await?,
-        });
     }
     Ok(moved)
 }
 
-/// Whether `sha` or a commit behind it isn't reachable from `before`.
+/// Whether `sha` or a commit behind it isn't reachable from `had`.
 async fn has_new(
     dir: &Path,
     env: &[(String, String)],
     sha: &str,
-    before: &Branches,
+    had: &[&String],
 ) -> Result<bool, String> {
     let mut revisions = format!("{sha}\n");
-    for old in before.values() {
+    for old in had {
         revisions.push('^');
         revisions.push_str(old);
         revisions.push('\n');
@@ -70,18 +75,6 @@ async fn has_new(
     let args = ["rev-list", "--max-count=1", "--ignore-missing", "--stdin"];
     let new = git_input(dir, env, &args, &revisions).await?;
     Ok(!new.is_empty())
-}
-
-/// The run that made `sha`, as its `Forge-Run` trailer says.
-pub async fn made_by(
-    dir: &Path,
-    env: &[(String, String)],
-    sha: &str,
-) -> Result<Option<i64>, String> {
-    let format = "--format=%(trailers:key=Forge-Run,valueonly,separator=%x2C)";
-    let runs = git(dir, env, &["log", "--max-count=1", format, sha, "--"]).await?;
-    let first = runs.split(',').next().unwrap_or_default().trim();
-    Ok(first.trim_start_matches('#').parse().ok())
 }
 
 #[cfg(test)]
@@ -128,11 +121,11 @@ mod tests {
             branches(self.dir.path(), &self.env).await.expect("listed")
         }
 
-        async fn moved_since(&self, before: &Branches) -> Vec<(String, String, Option<i64>)> {
+        async fn moved_since(&self, before: &Branches) -> Vec<(String, String)> {
             let now = self.branches().await;
             let moved = moved(self.dir.path(), &self.env, before, &now).await;
             let moved = moved.expect("compared").into_iter();
-            moved.map(|m| (m.branch, m.sha, m.run)).collect()
+            moved.map(|m| (m.branch, m.sha)).collect()
         }
     }
 
@@ -144,7 +137,7 @@ mod tests {
         let first = repo.commit("one").await;
         assert_eq!(
             repo.moved_since(&none).await,
-            [("main".into(), first.clone(), None)]
+            [("main".into(), first.clone())]
         );
 
         let seen = repo.branches().await;
@@ -154,9 +147,17 @@ mod tests {
 
         repo.git(&["switch", "-q", "from-main"]).await;
         repo.commit("two").await;
-        let last = repo.commit("three\n\nForge-Run: #31").await;
-        let expected = [("from-main".to_string(), last.clone(), Some(31))];
+        let last = repo.commit("three").await;
+        let expected = [("from-main".to_string(), last.clone())];
         assert_eq!(repo.moved_since(&seen).await, expected, "its newest only");
+
+        // Moved on to where another is: it has commits it didn't have.
+        let seen = repo.branches().await;
+        repo.git(&["switch", "-q", "main"]).await;
+        repo.git(&["merge", "-q", "--ff-only", "from-main"]).await;
+        let expected = [("main".to_string(), last.clone())];
+        assert_eq!(repo.moved_since(&seen).await, expected, "fast-forwarded");
+        repo.git(&["switch", "-q", "from-main"]).await;
 
         let seen = repo.branches().await;
         repo.git(&["reset", "-q", "--hard", &first]).await;
@@ -169,9 +170,6 @@ mod tests {
         let repo = Repo::new().await;
         let gone = Branches::from([("main".into(), "1".repeat(40))]);
         let first = repo.commit("one").await;
-        assert_eq!(
-            repo.moved_since(&gone).await,
-            [("main".into(), first, None)]
-        );
+        assert_eq!(repo.moved_since(&gone).await, [("main".into(), first)]);
     }
 }
