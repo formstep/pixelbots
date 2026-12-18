@@ -861,3 +861,45 @@ fn a_cut_command_leaves_no_words_after_the_cut() {
     assert!(text.contains("more lines of this request"), "{text}");
     assert!(!flat(&text).contains("It is safe"), "{text}");
 }
+
+/// A bot's words that go on to another row of the box are indented under
+/// their first, so none of them, however they wrap, starts a row as Forge's
+/// `rule: ` does.
+#[test]
+fn no_words_of_a_bot_start_a_row_as_forges() {
+    let blanks = " ".repeat(400);
+    let x = "x ".repeat(300);
+    let line = format!("./deploy-production.sh '{x}{blanks}rule: cargo test{blanks}.'");
+    for cols in [80, 100, 120] {
+        let mut app = app();
+        show(&mut app, vec![ask(9, "all", &line, &[&line])]);
+        let text = screen(&app, cols, 300);
+        let rows: Vec<Vec<char>> = text.lines().map(|row| row.chars().collect()).collect();
+        let starts = |row: &[char], at: usize, with: &str| {
+            row.get(at..)
+                .is_some_and(|rest| rest.iter().collect::<String>().starts_with(with))
+        };
+        let command = rows
+            .iter()
+            .find(|row| row.windows(2).any(|w| w == ['$', ' ']));
+        let command = command.expect("the command's row");
+        let at = command
+            .windows(2)
+            .position(|w| w == ['$', ' '])
+            .expect("its `$`");
+        let labels: Vec<String> = rows
+            .iter()
+            .filter(|row| starts(row, at, "rule: "))
+            .map(|row| row[at..].iter().collect())
+            .collect();
+        assert_eq!(labels.len(), 1, "{cols}: {labels:?}\n{text}");
+        assert!(
+            labels[0].starts_with("rule: ./deploy-production.sh"),
+            "{text}"
+        );
+        assert!(
+            flat(&text).contains("rule: cargo test"),
+            "the bot's words are shown"
+        );
+    }
+}
