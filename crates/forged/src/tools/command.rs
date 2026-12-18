@@ -523,6 +523,90 @@ mod tests {
         run(&prepared, cx).await
     }
 
+    /// What a process left running planted where the next command runs is
+    /// moved out before forged's git reads the settings there, as it does
+    /// for every command; and once something can't be, nothing runs.
+    #[tokio::test]
+    async fn whats_planted_goes_before_forgeds_git_reads_the_folder() {
+        use crate::platform::sandbox::Folders;
+        let sh = |line: &str, at: &std::path::Path| {
+            let ran = std::process::Command::new("/bin/sh")
+                .args(["-c", line])
+                .current_dir(at)
+                .status()
+                .expect("sh");
+            assert!(ran.success(), "{line}");
+        };
+        let (dir, ws) = fixture();
+        let home = dir.path().canonicalize().unwrap();
+        let root = home.join("p");
+        sh("git init -q", &root);
+        let forge = home.join("forge-data");
+        let Ok(sandbox) = Sandbox::new(&Folders {
+            work: &root,
+            yours: &[],
+            forge: &forge,
+        }) else {
+            return;
+        };
+        let plants = sandbox.plants();
+        let sandbox = sandbox.keeping(plants);
+        let made = tempfile::tempdir().unwrap();
+        sh(
+            "git init -q r && git -C r config filter.planted.clean cat",
+            made.path(),
+        );
+        std::fs::rename(root.join("sub"), made.path().join("old")).unwrap();
+        std::fs::rename(made.path().join("r"), root.join("sub")).unwrap();
+
+        let args = CommandArgs {
+            command: "printenv | grep -c planted || true".into(),
+            reason: None,
+            cwd: Some("sub".into()),
+        };
+        let (prepared, _) = prepare(&args, &ws).expect("prepared");
+        let cx = || Context {
+            workspace: &ws,
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            sandbox: Some(sandbox.clone()),
+            timeout: Duration::from_secs(20),
+            stop: CancellationToken::new(),
+            hooks: Hooks::Off,
+            snapshot_prefix: "t".into(),
+            secrets: Redactor::default(),
+            granted: Vec::new(),
+        };
+        let out = run(&prepared, cx()).await;
+        assert!(
+            out.text.starts_with("forge: moved `sub/.git`"),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.text.contains("\n0\n"),
+            "the run's own settings: {}",
+            out.text
+        );
+
+        let made = tempfile::tempdir().unwrap();
+        sh("mkdir -p n/.git", made.path());
+        std::fs::rename(made.path().join("n"), root.join("n")).unwrap();
+        sh("chmod 0 n", &root);
+        let out = run(&prepared, cx()).await;
+        sh("chmod 755 n", &root);
+        assert!(!out.ok);
+        assert!(
+            out.text.starts_with("forge: couldn't read `n`"),
+            "{}",
+            out.text
+        );
+        assert!(
+            !out.text.contains("$ printenv"),
+            "nothing ran: {}",
+            out.text
+        );
+    }
+
     #[tokio::test]
     async fn every_command_in_a_line_must_be_allowed() {
         let (_dir, ws) = fixture();
