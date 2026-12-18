@@ -616,10 +616,6 @@ fn open_output(ws: &Workspace, target: &str, kind: RedirectKind) -> Result<File,
     Ok(file)
 }
 
-/// Write a line of Forge's own into the output, in order with what the
-/// commands wrote. The pipe may be full: the write waits for room on a
-/// blocking thread, so the task reading the pipe keeps running. If the
-/// pipe is closed under it, the write fails and the line is lost.
 /// The line stops: something was planted that couldn't be taken out, and
 /// git may not run there now ([`Plants`]). What was saved before a git
 /// write stays, as it was.
@@ -636,6 +632,10 @@ async fn stuck(
     kept.map(|(snapshot, _)| snapshot)
 }
 
+/// Write a line of Forge's own into the output, in order with what the
+/// commands wrote. The pipe may be full: the write waits for room on a
+/// blocking thread, so the task reading the pipe keeps running. If the
+/// pipe is closed under it, the write fails and the line is lost.
 async fn note(capture: &PipeWriter, text: &str) {
     use std::io::Write;
     let Ok(mut w) = capture.try_clone() else {

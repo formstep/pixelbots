@@ -807,6 +807,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   told it runs in the sandbox; a stale `packed-refs.new` a bot leaves makes your `git pack-refs`
   fail; the sandbox test of a hard link doesn't say which step was refused; a dev home that
   connected GitHub on a draft before f83ed61 may still hold `<factory>/github`.
+- From the fourth M4 re-read (2026-12-18), not fixed: the before list is a text file split on
+  newlines (a name with one can add a line); `Plants::before` scans on the async runtime; the
+  quarantine folder is made with default permissions, not `create_private_dir`; `/git restore`
+  (rpc/git.rs) runs git in the run's folder with no check first; a copy (`cp -c`) of a file
+  with `uchg` keeps the flag, which stops the folder (only the bot's own).
 - The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
   included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
@@ -815,6 +820,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **The plant scan can't make your git safe in a run's folder** (spec §8.6; decide, it holds
+  M4). Four re-reads have each found a way past it; the fourth: a folder that already holds a
+  `HEAD` (a committed `web/head`, a fixture `x.git/`) can be moved out, given a `config`, and
+  moved back with its inode, or written into in place, and the scan, which trusts what it found
+  by place and inode, passes it; and a process a command left running can swap folders while the
+  scan reads (5 scans passed before one caught it) or plant after the run's last command. Forge's
+  own git is guarded apart from the scan (it runs no hook; what a plant's config sets is
+  disarmed or forced). Options: *(a)* guarantee only Forge's own git, call the scan best-effort
+  for yours and say so in the spec (now); *(b)* run bots' commands as a macOS user of their own,
+  so forged can kill every process of a run before it scans and when the run ends; *(c)* refuse
+  sandboxed runs where the folder already holds a `HEAD` outside `.git`. *(b)* closes the
+  leftover process; *(c)* the existing `HEAD`; neither alone closes both. Also open: forged's
+  git finds the repository from the bot's working folder, not from the run's root.
 - **What a sandboxed bot plants lives until the next scan** (spec §8.6; say which): the sandbox
   checks names as they're made, and a folder moved in whole carries any names, so forged reads
   the folder after each command and moves out a repository, a link in `.git` or an alternates
