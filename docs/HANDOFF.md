@@ -65,9 +65,11 @@ Next, in order:
 
 **Also waiting, apart from M4:** `feat/bot-search-edit` (worktree `.claude/worktrees/bot-tools`,
 off `main`) gives bots `search_files` and `edit_file` (ADR 12), the first two of the dogfooding
-gaps in PROGRESS.md's follow-ups. Both it and M4 change `Cargo.toml`, `Cargo.lock`,
-`crates/forged/Cargo.toml` and `tools/questions.rs` (a line each), and both add ADRs (M4 has 10
-and 11, this 12).
+gaps in PROGRESS.md's follow-ups. A trial merge with `draft/m4-3` (2026-12-18) conflicts only
+in `Cargo.lock` and `crates/forged/Cargo.toml`, where each adds a dependency, beside what M4
+already conflicts in with `main` (`runner.rs`, `runner/tests.rs`, PROGRESS.md); `runs/agent.rs`,
+`tools/command.rs`, `tools/questions.rs` and `workspace.rs` merge cleanly. Both add ADRs (M4
+has 10 and 11, this 12).
 
 **Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
 program's name (§16.2); and the earlier ones listed there.

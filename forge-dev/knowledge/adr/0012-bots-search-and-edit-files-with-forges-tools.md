@@ -30,18 +30,28 @@ Two tools of Forge's own:
   - The pattern is matched against the text as `read_file` shows it, with secrets already
     removed, so a pattern can't tell what a secret holds.
   - A search doesn't count as reading a file for the stale-write check.
-  - It is bounded: 100 lines shown, each cut at 240 characters after redaction; files over
-    1 MB or not UTF-8 are skipped; it stops after reading 20,000 files or 256 MB, or after
-    looking at 100,000 entries, skipped ones too, and a folder's listing past that isn't held.
+  - It is bounded, so no project or pattern holds `forged`'s thread long or fills its
+    memory (a stopped run can't stop a file tool's thread):
+    - 100 lines shown, each cut at 240 characters after redaction;
+    - files over 1 MB or not UTF-8 are skipped;
+    - it stops after reading 20,000 files or 256 MB, after looking at 100,000 entries
+      (skipped ones too, and a folder's listing past that isn't held), or after 15 seconds,
+      asked between lines.
   - Asked about, it asks to read its folder, as `read_file` would: that's what the OK covers.
-    The pattern isn't shown; the lines the bot gets are fewer than the OK allows.
+    The pattern isn't shown; the lines the bot gets are fewer than the OK allows. A pattern
+    or name Forge can't use is refused before anything is asked.
   - What a `.gitignore` names without wildcards (`target/`, `/dist`, `node_modules`) is
     skipped and listed, so build output doesn't fill the search; the bot searches one by
     giving it as the path. The `.gitignore`s above the folder searched count too. Lines with
     wildcards aren't read. Forge doesn't run git to find ignored files: a project's git
-    config could start a program.
-  - Patterns use the `regex` crate, which matches in linear time, so no pattern can make a
-    search run long. It's a new dependency of `forged`.
+    config could start a program. A `.gitignore` is read like any file the search reads and
+    counts against its limits; no more than 1,000 names are in force at once, and what one
+    past that names is searched, not skipped.
+  - Patterns use the `regex` crate, which never backtracks. Its work still grows with the
+    pattern's size as well as the text's: a 1 MB pattern took 12 seconds on a 1 MB line, so
+    patterns are held to 256 KB compiled (the worst found there took 15 ms per 100 KB) and the
+    time limit bounds the rest. It's a new dependency of `forged`.
+  - `name` takes `*` and `?` only, matched against whole file names.
 - **`edit_file`**: exact text replaced, the arguments named as in Claude Code's Edit
   (`old_string`, `new_string`, `replace_all`).
   - It's a write: it needs `write` permission, asks as a write does (showing the lines that
@@ -49,7 +59,9 @@ Two tools of Forge's own:
     saw, so a second edit needs no read between.
   - The text must be in the file once, or every place with `replace_all`. An edit that can't
     be made is refused before anything is asked.
-  - It changes a file that's there and never makes one, nor its folders.
+  - It changes a file that's there and never makes one, nor its folders. It makes no file
+    over 8 MB, which `read_file` couldn't read again, measured before it's made: a short text
+    in many places can't fill `forged`'s memory.
   - **Secrets:** the text is looked for in the file as the bot sees it, never as it is, so
     whether it's found says nothing a read doesn't. Redaction keeps every line end, so a
     line that redaction left alone is the same line in the file, and the edit is made there.
@@ -58,7 +70,12 @@ Two tools of Forge's own:
     telling the two apart says only that a line has a secret, never what.
   - An OK covers the edit its ask showed. Which places the text is found in depends on
     what's hidden, so if a `.env` changed while the ask waited and the edit would now change
-    the file otherwise, it isn't made, and the bot is told to ask again.
+    the file otherwise, it isn't made, and the bot is told to ask again. The edit then runs
+    with the secrets that check used, not ones read again.
+- **An OK to write covers what its ask showed** (this changes `write_file` too): if the file
+  would change otherwise than the person was shown, it isn't written and the bot asks again.
+  Before, only a file made where the ask showed a new one was refused; now a file that went
+  while the ask waited isn't made again in its place either.
 
 ## Consequences
 
@@ -68,3 +85,13 @@ Two tools of Forge's own:
 - `.gitignore` is read in part. A file ignored by a wildcard pattern (`*.log`) is searched;
   one re-included with `!` is still skipped if a plain line named it.
 - The spec's §8.1 is unchanged: these are tools for the read and write actions it lists.
+- Known, not fixed here:
+  - A folder swapped for a link while a search walks it is listed: no file in it is read,
+    but how many it holds, and whether a name is there, can show. It takes a program running
+    beside the search, and commands already run unsandboxed.
+  - Only the project's top `.env` files feed redaction (as for `read_file`), so a search for
+    `=` in `.env*` files shows the values of nested ones in one call.
+  - Redaction's work grows with the number of secret values times the text, and a bot can
+    write a `.env` with many: a search reads up to 256 MB, where `read_file` reads 8 MB. The
+    time limit bounds a search, not one file's redaction. Both are for the redaction fix in
+    PROGRESS, as is a `.env` value that uncovers a kept secret.

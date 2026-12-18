@@ -735,12 +735,17 @@ mod tests {
         let f = fixture();
         write(&f.root, "fenced/.gitignore", "build\n");
         write(&f.root, "fenced/a.txt", "hit\n");
-        let hit = Query::new(&args("hit", ".")).unwrap();
+        // Not searched itself: it's read for its rules only.
+        let hit = Query::new(&SearchArgs {
+            name: Some("*.txt".into()),
+            ..args("hit", ".")
+        })
+        .unwrap();
         for limits in [Limits { files: 1, ..LIMITS }, Limits { bytes: 6, ..LIMITS }] {
             let (lines, stop, ..) = walked(&f, &hit, "fenced", limits);
             assert_eq!((lines, stop), (0, Some(Stop::Limit)), "{limits:?}");
         }
-        let (lines, stop, ..) = walked(&f, &hit, "fenced", Limits { files: 3, ..LIMITS });
+        let (lines, stop, ..) = walked(&f, &hit, "fenced", Limits { files: 2, ..LIMITS });
         assert_eq!((lines, stop), (1, None));
     }
 

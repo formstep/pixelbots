@@ -507,6 +507,9 @@ mod tests {
                     .contains("doesn't exist")
             );
             assert!(!f.root.join("src/new").exists());
+            let beside = call(&mut f, "src/new.rs", "a", "b");
+            assert!(beside.text.contains("doesn't exist"), "{}", beside.text);
+            assert!(!f.root.join("src/new.rs").exists());
             let folder = call(&mut f, "src", "a", "b");
             assert!(!folder.ok, "{}", folder.text);
         }
@@ -540,12 +543,7 @@ mod tests {
             let f = fixture();
             std::fs::write(f.root.join("app.env"), "KEY=hunter2secret\nPORT=1\n").unwrap();
             let secrets = Redactor::new(["hunter2secret".to_string()]);
-            let args = EditArgs {
-                path: "app.env".into(),
-                old_string: "PORT=1".into(),
-                new_string: "PORT=2".into(),
-                replace_all: false,
-            };
+            let args = edit_args("app.env", "PORT=1", "PORT=2");
             let asked = asked(&f.ws, &args, &secrets).expect("an ask");
             assert!(!asked.new);
             assert_eq!(asked.text, "KEY=[redacted]\nPORT=2\n");

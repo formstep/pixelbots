@@ -526,8 +526,16 @@ mod tests {
             refused(&outside.join("secret.txt").to_string_lossy()),
             PathError::Outside(_)
         ));
+        // Given plainly, even where it would lead inside.
+        assert!(matches!(refused(""), PathError::Invalid(_)));
+        assert!(matches!(
+            refused("src/../src/lib.rs"),
+            PathError::Invalid(_)
+        ));
         assert!(matches!(refused("src"), PathError::Io(..)));
+        assert!(matches!(refused("src/new.rs"), PathError::Io(..)));
         assert!(matches!(refused("src/new/x.rs"), PathError::Io(..)));
+        assert!(!f.root.join("src/new.rs").exists(), "nothing is made");
         assert!(!f.root.join("src/new").exists(), "nothing is made");
         assert_eq!(
             f.ws.open_existing("src/lib.rs").unwrap().1,
