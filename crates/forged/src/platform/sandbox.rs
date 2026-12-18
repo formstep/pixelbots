@@ -298,6 +298,18 @@ fn own_temp() -> Option<PathBuf> {
     made.iter().any(|at| real.starts_with(at)).then_some(real)
 }
 
+/// The temporary folders a sandboxed command may write, as the sandbox
+/// names them, and the names they go by: a program there may be a bot's.
+pub fn writable_temp() -> Vec<PathBuf> {
+    let mut temp: Vec<PathBuf> = ["/private/tmp", "/private/var/tmp", "/tmp", "/var/tmp"]
+        .map(PathBuf::from)
+        .into();
+    temp.extend(own_temp());
+    temp.extend(std::env::temp_dir().canonicalize().ok());
+    temp.push(std::env::temp_dir());
+    temp
+}
+
 pub mod planted;
 pub mod walled;
 pub use planted::Plants;

@@ -495,6 +495,9 @@ async fn git_fed(
     fed: Fed,
 ) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
+    if matches!(fed, Fed::Fd3) && env.iter().any(|(k, _)| k == walled::MARK) {
+        return Err("a walled git is given nothing on file 3".into());
+    }
     let mut cmd = command(cwd, env, args, fed);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -579,7 +582,18 @@ fn on_path(path: &str) -> Option<PathBuf> {
 fn absolute_path(env: &[(String, String)]) -> String {
     let path = env.iter().rev().find(|(k, _)| k == "PATH");
     let folders = path.map_or("", |(_, v)| v.as_str()).split(':');
-    let absolute: Vec<&str> = folders.filter(|f| f.starts_with('/')).collect();
+    // Nor a temporary folder, where a sandboxed bot may have put a `git`.
+    let temp = crate::platform::sandbox::writable_temp();
+    let reachable = |f: &str| {
+        let real = Path::new(f)
+            .canonicalize()
+            .unwrap_or_else(|_| PathBuf::from(f));
+        temp.iter()
+            .any(|t| Path::new(f).starts_with(t) || real.starts_with(t))
+    };
+    let absolute: Vec<&str> = folders
+        .filter(|f| f.starts_with('/') && !reachable(f))
+        .collect();
     if absolute.is_empty() {
         "/usr/bin:/bin".into()
     } else {
@@ -702,6 +716,19 @@ mod tests {
         );
         assert_eq!(absolute_path(&env("bin")), "/usr/bin:/bin");
         assert_eq!(absolute_path(&[]), "/usr/bin:/bin");
+        // Nor from a temporary folder, which a sandboxed bot may write.
+        let temp = std::env::temp_dir();
+        let temp = temp.to_str().unwrap().trim_end_matches('/');
+        let path = format!("/tmp/x:/private/var/tmp/y:{temp}/z:/usr/bin");
+        assert_eq!(absolute_path(&env(&path)), "/usr/bin");
+    }
+
+    /// A walled git is given no token: it'd go to its stdin.
+    #[tokio::test]
+    async fn a_walled_git_is_given_nothing_on_file_3() {
+        let env = vec![walled::mark(Path::new("/"), Path::new("/nowhere"))];
+        let fed = git_fed(Path::new("/"), &env, &["version"], "secret", Fed::Fd3).await;
+        fed.expect_err("refused");
     }
 
     #[tokio::test]
