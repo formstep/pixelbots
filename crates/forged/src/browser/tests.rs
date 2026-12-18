@@ -780,6 +780,30 @@ async fn a_browser_that_ends_in_a_command_still_tells_what_it_reached() {
     assert_eq!(done.outside, outside_test());
 }
 
+/// A browser that ended between commands says so at the next one at once,
+/// rather than as its time runs out, and the one after starts another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_browser_that_ended_between_commands_says_so_at_once() {
+    let site = Site::start().await;
+    let runs = Runs::new();
+    runs.ok("r1", &format!("goto {}", site.at("/two")), false)
+        .await;
+    let kill = tokio::process::Command::new("pkill")
+        .args(["-9", "-f"])
+        .arg(runs.folder("r1"))
+        .status();
+    assert!(kill.await.unwrap().success(), "Chrome was killed");
+    // Gone before the next command, not during it.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let limit = Duration::from_secs(20);
+    let started = std::time::Instant::now();
+    let done = runs.within("r1", "snapshot", false, limit).await;
+    assert!(started.elapsed() < limit / 2, "{:?}", started.elapsed());
+    assert!(done.text.contains("to start again"), "{}", done.text);
+    runs.ok("r1", &format!("goto {}", site.at("/two")), false)
+        .await;
+}
+
 /// Chrome is driven over a pipe: when forged's end closes, however forged
 /// ended, Chrome ends too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

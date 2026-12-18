@@ -194,7 +194,7 @@ struct Seen {
     dropped: usize,
     /// Forge's isolated world in the page now, where the refs are.
     world: Option<i64>,
-    /// Why the page is gone, if it is.
+    /// Why the page is gone, if Chrome said so: it crashed or closed.
     gone: Option<String>,
 }
 
@@ -339,9 +339,12 @@ impl Browser {
         Ok(())
     }
 
-    /// Why the page is gone, if it is: Chrome closed or the page crashed.
+    /// Why the page is gone, if it is: the page crashed or closed, or
+    /// Chrome did. That Chrome closed is known as a call fails for it, not
+    /// only once its last events have been taken in.
     fn gone(&self) -> Option<String> {
-        seen(&self.seen).gone.clone()
+        let page = seen(&self.seen).gone.clone();
+        page.or_else(|| self.cdp.closed().then(|| "The browser closed.".into()))
     }
 
     async fn run(&mut self, order: &Order<'_>) -> Done {
@@ -469,7 +472,6 @@ async fn listen(
             _ => {}
         }
     }
-    seen(&shared).gone = Some("The browser closed.".into());
 }
 
 fn log(shared: &Shared, line: String) {
