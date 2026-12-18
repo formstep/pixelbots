@@ -41,23 +41,23 @@ is under "Follow-ups" in PROGRESS.md.
 - The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
   What a command moves in whole, past the names, forged moves to a quarantine folder after it,
   before its own git or the next command runs, and what it can't read or move stops the folder
-  (`platform/sandbox/planted.rs`, spec §8.6). Forged's own git runs no hook. The scan is a
-  check, not a wall: four re-reads each found a way past it, and the last two ways are open.
+  (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
+  choice): around a sandboxed bot's commands it runs at the run's root and runs no hook, and a
+  sandboxed bot runs git only in the run's own repository. For git you run in a run's folder
+  the scan is best-effort; two ways past it are known and left for later.
 
 Next, in order:
 
-1. Onur decides how far the plant scan goes (PROGRESS.md "Needs you", "The plant scan can't
-   make your git safe in a run's folder"). Don't patch the scan again before that: each patch
-   so far met a new way past it. Then a fresh re-read of the whole branch against `main`
-   before it's merged (`git merge --squash`, never auto-merged: it changes the sandbox and the
-   git safety net).
+1. Fix what the re-read of the guarantee (forged's own git in a run's folder) finds, then a
+   fresh re-read of the whole branch against `main` before it's merged (`git merge --squash`,
+   never auto-merged: it changes the sandbox and the git safety net). Don't patch the scan
+   for your git again: ADR 11 says why.
 2. Merge `main` into `draft/m4-3` first: `main` has M3's squash and the build settings
    (`debug = false`, see `Cargo.toml`), and `runner.rs`'s tests moved to `runner/tests.rs` on
    both sides, so that file conflicts.
 3. The rest of M4 in PROGRESS.md.
 
-**Waiting for Onur** (PROGRESS.md "Needs you"): how far the plant scan goes, how long a planted
-repository may live before the scan moves it out, and a planted rebase's `exec` lines (M4); a kept secret that is a
+**Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
 program's name (§16.2); and the earlier ones listed there.
 
 ## 3. How to work here
