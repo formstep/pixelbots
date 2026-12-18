@@ -79,7 +79,7 @@ fn only_what_was_planted_is_moved_out() {
     let dir = tree(&[".git/HEAD", "vendor/lib/.git/config", "src/lib.rs"]);
     let quarantine = tempfile::tempdir().expect("a folder");
     let work = dir.path();
-    let plants = Plants::before(work, quarantine.path());
+    let plants = Plants::before(work, quarantine.path(), false);
     assert_eq!(plants.take_out(), Ok(String::new()));
 
     let made = tree(&["r/.git/config", "lg/x"]);
@@ -102,13 +102,15 @@ fn only_what_was_planted_is_moved_out() {
 }
 
 /// A folder forged can't read could hide anything: nothing more runs
-/// there, and a later run's list says so too, until you've looked.
+/// there, and in a worktree Forge made a later run's list says so too,
+/// until you've looked; once the worktree is made again, it's new.
 #[test]
 fn what_cant_be_read_stops_all() {
     let dir = tree(&["src/lib.rs"]);
     let quarantine = tempfile::tempdir().expect("a folder");
     let work = dir.path();
-    let plants = Plants::before(work, quarantine.path());
+    Plants::made(work, quarantine.path());
+    let plants = Plants::before(work, quarantine.path(), true);
     let made = tree(&["n/.git/config"]);
     fs::rename(made.path().join("n"), work.join("n")).unwrap();
     mode(&work.join("n"), 0o111);
@@ -117,23 +119,43 @@ fn what_cant_be_read_stops_all() {
     assert!(told.contains("couldn't read `n`"), "{told}");
     mode(&work.join("n"), 0o755);
     assert!(plants.take_out().is_err(), "it stays stopped");
-    let later = Plants::before(work, quarantine.path());
+    let later = Plants::before(work, quarantine.path(), true);
     assert_eq!(later.take_out(), Err(told));
+    Plants::forget(work, quarantine.path());
+    fs::rename(work.join("n"), quarantine.path().join("n")).unwrap();
+    Plants::made(work, quarantine.path());
+    let again = Plants::before(work, quarantine.path(), true);
+    assert_eq!(again.take_out(), Ok(String::new()));
 }
 
-/// A list kept by an earlier run is the one a later run checks against:
-/// what a process left running planted between them is new.
+/// In a worktree Forge made, the list it took as it made it is the one
+/// every run checks against: what a process left running planted between
+/// runs is new. A folder of yours is read anew each time: what you add
+/// to it between runs, a submodule, is yours.
 #[test]
-fn whats_planted_between_runs_is_new() {
+fn whats_planted_between_runs_is_new_in_a_worktree_forge_made() {
     let dir = tree(&["src/lib.rs"]);
     let quarantine = tempfile::tempdir().expect("a folder");
     let work = dir.path();
-    drop(Plants::before(work, quarantine.path()));
-    let made = tree(&["n/.git/config"]);
+    Plants::made(work, quarantine.path());
+    let made = tree(&["n/.git/config", "m/.git/config"]);
     fs::rename(made.path().join("n"), work.join("n")).unwrap();
-    let later = Plants::before(work, quarantine.path());
+    let later = Plants::before(work, quarantine.path(), true);
     let said = later.take_out().expect("moved out");
     assert!(said.contains("moved `n/.git`"), "{said}");
+
+    let yours = tree(&["src/lib.rs"]);
+    drop(Plants::before(yours.path(), quarantine.path(), false));
+    fs::rename(made.path().join("m"), yours.path().join("m")).unwrap();
+    let later = Plants::before(yours.path(), quarantine.path(), false);
+    assert_eq!(later.take_out(), Ok(String::new()));
+    assert!(yours.path().join("m/.git").exists());
+    assert!(
+        !quarantine
+            .path()
+            .join(format!("{}.before", key(yours.path())))
+            .exists()
+    );
 }
 
 /// A folder on the way swapped for a link isn't followed, nor is anything
@@ -144,7 +166,7 @@ fn nothing_outside_is_moved_through_a_link() {
     let outside = tree(&["x/.git/config"]);
     let quarantine = tempfile::tempdir().expect("a folder");
     let work = dir.path();
-    let plants = Plants::before(work, quarantine.path());
+    let plants = Plants::before(work, quarantine.path(), false);
     let planted = fs::symlink_metadata(work.join("sub/x/.git")).unwrap();
     let theirs = fs::symlink_metadata(outside.path().join("x/.git")).unwrap();
     fs::rename(work.join("sub"), work.join("was")).unwrap();

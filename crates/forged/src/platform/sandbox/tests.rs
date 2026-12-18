@@ -59,6 +59,7 @@ impl Mac {
             work: &work,
             yours: &yours,
             forge: &self.home.join("forge"),
+            made: work.starts_with(self.home.join("forge/worktrees")),
         };
         let sandbox = Sandbox::with_temp(&folders, &[self.home.join("temp")]);
         let out = sandbox
@@ -237,6 +238,13 @@ async fn no_flag_or_acl_is_set() {
     ] {
         mac.refuses("project", line).await;
     }
+    // Nor move or change its folder itself, or the run's.
+    for work in ["project", WORKTREE] {
+        mac.refuses(work, "mv \"$PWD\" \"$TMPDIR/away\"").await;
+        mac.refuses(work, "chmod 700 \"$PWD\"").await;
+        mac.allows(work, "mkdir -p d && echo x > d/f && mv d e && rm -r e")
+            .await;
+    }
     // A file's own mode it may set: that forged can undo.
     mac.allows(
         "project",
@@ -287,7 +295,7 @@ async fn whats_moved_in_whole_is_taken_out() {
         let work = mac.home.join("project");
         let before = super::planted::found(&work);
         let quarantine = mac.home.join("forge/quarantine");
-        let plants = super::Plants::before(&work, &quarantine);
+        let plants = super::Plants::before(&work, &quarantine, false);
         let ran = mac.run("project", line).await;
         let planted = super::planted::found(&work) != before;
         assert_eq!(planted, past_names, "`{line}`: {}", ran.said);

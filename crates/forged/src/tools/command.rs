@@ -290,11 +290,17 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     };
     // Git's settings are forced for every command: any of them may run git.
     let env = crate::git::safe_env(&prepared.cwd, &cx.env, cx.hooks).await;
+    let git_env = if cx.hooks == Hooks::Off {
+        env.clone()
+    } else {
+        crate::git::safe_env(&prepared.cwd, &cx.env, Hooks::Off).await
+    };
     let finished = runner::run(Job {
         line: &prepared.line,
         workspace: cx.workspace,
         cwd: prepared.cwd.clone(),
         env,
+        git_env,
         sandbox: cx.sandbox.as_ref(),
         timeout: cx.timeout,
         stop: cx.stop,
@@ -546,6 +552,7 @@ mod tests {
             work: &root,
             yours: &[],
             forge: &forge,
+            made: false,
         }) else {
             return;
         };
@@ -605,6 +612,59 @@ mod tests {
             "nothing ran: {}",
             out.text
         );
+    }
+
+    /// A bot allowed hooks runs them with its own git; Forge's git, saving
+    /// a snapshot around it, runs none.
+    #[tokio::test]
+    async fn forgeds_own_git_runs_no_hook() {
+        let (_dir, ws) = fixture();
+        let root = ws.root().to_path_buf();
+        let sh = |line: &str| {
+            let ran = std::process::Command::new("/bin/sh")
+                .args(["-c", line])
+                .current_dir(&root)
+                .status()
+                .expect("sh");
+            assert!(ran.success(), "{line}");
+        };
+        sh(
+            "git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x \
+            && git branch side",
+        );
+        let hook = root.join(".git/hooks/reference-transaction");
+        std::fs::write(
+            &hook,
+            format!(
+                "#!/bin/sh\nwhile read o n r; do echo \"$r\" >> {}; done\n",
+                root.join("hooked").display()
+            ),
+        )
+        .unwrap();
+        sh("chmod +x .git/hooks/reference-transaction");
+        let args = CommandArgs {
+            command: "git branch -D side".into(),
+            reason: None,
+            cwd: None,
+        };
+        let (prepared, _) = prepare(&args, &ws).expect("prepared");
+        let cx = Context {
+            workspace: &ws,
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            sandbox: None,
+            timeout: Duration::from_secs(20),
+            stop: CancellationToken::new(),
+            hooks: Hooks::Run,
+            snapshot_prefix: "t".into(),
+            secrets: Redactor::default(),
+            granted: Vec::new(),
+        };
+        let out = run(&prepared, cx).await;
+        assert!(out.ok, "{}", out.text);
+        assert_eq!(out.snapshots.len(), 1, "{}", out.text);
+        let hooked = std::fs::read_to_string(root.join("hooked")).unwrap();
+        assert!(hooked.contains("refs/heads/side"), "the bot's: {hooked}");
+        assert!(!hooked.contains("refs/forge/"), "Forge's: {hooked}");
     }
 
     #[tokio::test]

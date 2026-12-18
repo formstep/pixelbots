@@ -52,6 +52,10 @@ pub struct Job<'a> {
     pub cwd: PathBuf,
     /// The whole environment the commands get; `CI=1` is added.
     pub env: Vec<(String, String)>,
+    /// The environment Forge's own git runs in, around the commands: its
+    /// settings forced as for them, and never a hook, whatever the bot's
+    /// `hooks` says (spec §8.6).
+    pub git_env: Vec<(String, String)>,
     /// What the commands run in, if this run's do (spec §8.6).
     pub sandbox: Option<&'a Sandbox>,
     pub timeout: Duration,
@@ -182,7 +186,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         };
         note(&writer, &planted).await;
         if let Some(watching) = watching {
-            let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;
+            let (snapshot, notes) = watching.after(&job.git_env, ran.is_err()).await;
             for line in notes {
                 note(&writer, &line).await;
             }
@@ -249,7 +253,7 @@ async fn ready(
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
     let top = if segments.iter().any(|seg| is_git(seg.command())) {
-        git::top(&job.cwd, &job.env).await
+        git::top(&job.cwd, &job.git_env).await
     } else {
         None
     };
@@ -276,7 +280,7 @@ async fn ready(
     }
     *pending += 1;
     let name = format!("{}-{pending}", job.snapshot_prefix);
-    git::Pending::before(&job.cwd, &job.env, &plan, &name)
+    git::Pending::before(&job.cwd, &job.git_env, &plan, &name)
         .await
         .map_err(|e| format!("no snapshot could be saved before `{}` ({e})", plan.shown()))
 }
@@ -289,7 +293,7 @@ async fn loses(
 ) -> Result<Option<(Destructive, Vec<RefAtRisk>)>, String> {
     let (mut kind, mut refs) = (command.destructive, command.at_risk);
     if let Some(fetch) = command.fetch {
-        let config = git::fetch_config(&job.cwd, &job.env)
+        let config = git::fetch_config(&job.cwd, &job.git_env)
             .await
             .map_err(|e| format!("your git config can't be read ({e})"))?;
         let moved = fetch.configured(&config).map_err(|why| why.to_string())?;

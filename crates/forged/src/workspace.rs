@@ -28,6 +28,11 @@ pub enum PathError {
     Outside(String),
     #[error("`{0}` is inside .git; bots never touch git's own files")]
     Git(String),
+    #[error(
+        "`{0}` would make its folder a repository git, run there, reads the settings of; \
+         bots write no file named HEAD"
+    )]
+    Head(String),
     #[error("`{0}` is in the factory repository; change factory files with a proposal")]
     Factory(String),
     #[error("`{0}` is in Forge's own data folder; bots never touch it")]
@@ -136,6 +141,7 @@ impl Workspace {
             work: &self.root,
             yours: &yours,
             forge: &self.forge_data,
+            made: self.kind == Kind::Worktree,
         })
     }
 
@@ -154,6 +160,11 @@ impl Workspace {
     /// real path is refused.
     pub fn open_write(&self, given: &str) -> Result<Opened, PathError> {
         let path = self.join(given)?;
+        // A folder with a `HEAD` is a repository to git, as the sandbox
+        // knows (`platform::sandbox`): this tool writes outside it.
+        if path.file_name().is_some_and(is_head) {
+            return Err(PathError::Head(given.into()));
+        }
         let parent = path
             .parent()
             .ok_or_else(|| PathError::Invalid(given.into()))?;
@@ -296,6 +307,16 @@ fn is_git(name: &std::ffi::OsStr) -> bool {
     name.eq_ignore_ascii_case(".git")
 }
 
+/// `HEAD` in any case, ignoring what [`is_git`] ignores.
+fn is_head(name: &std::ffi::OsStr) -> bool {
+    let name: String = name
+        .to_string_lossy()
+        .chars()
+        .filter(|c| !is_ignorable(*c))
+        .collect();
+    name.eq_ignore_ascii_case("HEAD")
+}
+
 /// Zero-width and direction marks: invisible, and dropped by some file systems.
 fn is_ignorable(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
@@ -420,6 +441,25 @@ mod tests {
             f.ws.open_write("out.pipe"),
             Err(PathError::NotPlain(_))
         ));
+    }
+
+    /// A file named `HEAD` beside a `config`, `objects` and `refs` is a
+    /// repository git obeys: no file of that name is written, in any case.
+    #[test]
+    fn refuses_to_write_a_head() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("web")).unwrap();
+        std::fs::write(f.root.join("web/head"), "x").unwrap();
+        for rel in ["x/HEAD", "x/head", "Head", "web/head", "x/HE\u{200B}AD"] {
+            assert!(
+                matches!(f.ws.open_write(rel), Err(PathError::Head(_))),
+                "{rel}"
+            );
+        }
+        assert!(!f.root.join("x").exists());
+        f.ws.open_read("web/head").expect("read, it may be");
+        f.ws.open_write("x/HEADER.md").expect("not a HEAD");
+        f.ws.open_write("src/Head/index.js").expect("a folder named Head");
     }
 
     #[test]

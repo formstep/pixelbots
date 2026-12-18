@@ -13,6 +13,7 @@
 //! and a command can't take it off.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
@@ -109,6 +110,9 @@ pub struct Folders<'a> {
     pub yours: &'a [PathBuf],
     /// Forge's data folder.
     pub forge: &'a Path,
+    /// Whether Forge made `work`, a run's worktree: what was in it is then
+    /// kept between runs ([`Plants`]).
+    pub made: bool,
 }
 
 /// A policy, ready to start commands under.
@@ -126,6 +130,7 @@ pub struct Sandbox {
     plants: Option<Arc<Plants>>,
     /// Where what's planted goes, in Forge's data.
     quarantine: PathBuf,
+    made: bool,
 }
 
 impl Sandbox {
@@ -160,7 +165,8 @@ impl Sandbox {
             temp: temp[0].clone(),
             work: folders.work.to_path_buf(),
             plants: None,
-            quarantine: folders.forge.join("quarantine"),
+            quarantine: planted::folder(folders.forge),
+            made: folders.made,
         };
         for (at, access) in &places {
             let param = made.param(at);
@@ -172,6 +178,13 @@ impl Sandbox {
         // what a command planted ([`planted`]); a file's mode it can undo.
         made.policy
             .push_str("(deny file-write-flags file-write-acl)\n");
+        // Nor the run's folder itself: moved away and back, it could come
+        // back with a `.git` of any making.
+        let work = made.param(folders.work);
+        let _ = writeln!(
+            made.policy,
+            "(deny file-write* (literal (param \"{work}\")))"
+        );
         made
     }
 
@@ -199,7 +212,7 @@ impl Sandbox {
     pub fn plants(&self) -> Arc<Plants> {
         self.plants
             .clone()
-            .unwrap_or_else(|| Arc::new(Plants::before(&self.work, &self.quarantine)))
+            .unwrap_or_else(|| Arc::new(Plants::before(&self.work, &self.quarantine, self.made)))
     }
 
     /// The temporary folder its commands can write to, for their `TMPDIR`.
@@ -276,7 +289,7 @@ fn own_temp() -> Option<PathBuf> {
     made.iter().any(|at| real.starts_with(at)).then_some(real)
 }
 
-mod planted;
+pub mod planted;
 pub use planted::Plants;
 
 #[cfg(all(test, target_os = "macos"))]

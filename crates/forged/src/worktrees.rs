@@ -11,6 +11,7 @@ use crate::git;
 use crate::host::FactoryHost;
 use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
+use crate::platform::sandbox::{Plants, planted};
 use forge_core::permissions::Hooks;
 use forge_store::{StoreError, runs};
 use std::path::{Path, PathBuf};
@@ -51,7 +52,30 @@ pub async fn snapshot(
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
-    git::worktree::add(project, &env, at, commit.unwrap_or("HEAD")).await
+    git::worktree::add(project, &env, at, commit.unwrap_or("HEAD")).await?;
+    // What's in it now is the project's: what a bot's command adds that
+    // git would obey is new, in this run and any later one here.
+    if let Some((at, quarantine)) = plants_of(daemon, at) {
+        let _ = tokio::task::spawn_blocking(move || Plants::made(&at, &quarantine)).await;
+    }
+    Ok(())
+}
+
+/// The real path of the worktree `at` and Forge's quarantine folder, as
+/// the sandbox names them ([`Plants`]).
+fn plants_of(daemon: &Daemon, at: &Path) -> Option<(PathBuf, PathBuf)> {
+    let data = daemon.cfg.data_dir.canonicalize().ok()?;
+    Some((at.canonicalize().ok()?, planted::folder(&data)))
+}
+
+/// The worktree `at`, whose real path and quarantine folder are `kept`, is
+/// gone: what Forge kept of it goes too.
+fn forget(at: &Path, kept: Option<(PathBuf, PathBuf)>) {
+    if let Some((real, quarantine)) = kept
+        && !at.exists()
+    {
+        Plants::forget(&real, &quarantine);
+    }
 }
 
 /// Remove a run's worktree, if it has one: its run has ended.
@@ -59,10 +83,12 @@ pub async fn remove(daemon: &Daemon, project: &Path, at: &Path) {
     if !at.exists() {
         return;
     }
+    let kept = plants_of(daemon, at);
     let env = git_env(daemon, project).await;
     if let Err(e) = git::worktree::remove(project, &env, at).await {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
+    forget(at, kept);
 }
 
 /// Remove the worktrees of `host`'s runs that have been nobody's for
@@ -87,11 +113,13 @@ pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError
             remove(daemon, &project.path, &at).await;
         }
         // What's no project's worktree any more is only a folder.
+        let kept = plants_of(daemon, &at);
         if at.exists()
             && let Err(e) = tokio::fs::remove_dir_all(&at).await
         {
             tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
         }
+        forget(&at, kept);
     }
     Ok(())
 }

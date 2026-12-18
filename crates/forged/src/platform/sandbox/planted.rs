@@ -38,6 +38,10 @@ use std::sync::Mutex;
 #[derive(Debug)]
 pub struct Plants {
     work: PathBuf,
+    /// Whether what was first found, and a stop, are kept in Forge's data
+    /// for later runs: only in a worktree Forge made, whose first list it
+    /// took as it made it.
+    kept: bool,
     /// Forge's quarantine folder, where plants go.
     quarantine: PathBuf,
     before: HashSet<Found>,
@@ -53,35 +57,73 @@ struct Found {
 }
 
 impl Plants {
-    /// The folder `work` as it was before the run's commands: as Forge
-    /// first read it, kept in `quarantine`, so what a process left running
-    /// planted between runs is still new; or, the first time, as it is.
-    pub fn before(work: &Path, quarantine: &Path) -> Self {
-        let mut plants = Self {
-            work: work.to_path_buf(),
-            quarantine: quarantine.to_path_buf(),
-            before: HashSet::new(),
-            stuck: Mutex::new(None),
-        };
+    /// The folder `work` as it was before the run's commands. In a worktree
+    /// Forge made (`kept`), as Forge read it when it made it ([`Self::made`]),
+    /// so what a process left running planted between runs is still new, and
+    /// a stop holds for later runs; in a folder of yours, as it is now: one
+    /// of yours changes between runs as you work.
+    pub fn before(work: &Path, quarantine: &Path, kept: bool) -> Self {
+        if !kept {
+            let mut plants = Self::new(work, quarantine, false);
+            match scan(work) {
+                Ok(found) => plants.before = found.into_iter().collect(),
+                Err(why) => {
+                    plants.stop(&why);
+                }
+            }
+            return plants;
+        }
+        let mut plants = Self::new(work, quarantine, true);
         let stuck = fs::read_to_string(plants.stuck_file()).ok();
         let listed = fs::read_to_string(plants.list_file()).ok();
         match (stuck, listed) {
             (Some(told), _) => *plants.stuck.lock().expect("stuck lock") = Some(told),
             (None, Some(listed)) => plants.before = parse_list(work, &listed),
-            (None, None) => match scan(work) {
-                Ok(found) => {
-                    plants.before = found.into_iter().collect();
-                    let _ = fs::create_dir_all(&plants.quarantine);
-                    if fs::write(plants.list_file(), list(work, &plants.before)).is_err() {
-                        let _ = plants.stop("forge: couldn't keep what was in the folder");
-                    }
-                }
-                Err(why) => {
-                    plants.stop(&why);
-                }
-            },
+            // Made before Forge kept lists: as it is now.
+            (None, None) => plants.keep(),
         }
         plants
+    }
+
+    /// Forge has just made the worktree `work`: what's in it now was there
+    /// before, for this run and later ones.
+    pub fn made(work: &Path, quarantine: &Path) {
+        let mut plants = Self::new(work, quarantine, true);
+        let _ = fs::remove_file(plants.stuck_file());
+        plants.keep();
+    }
+
+    /// The worktree `work` is gone: nothing of it is kept.
+    pub fn forget(work: &Path, quarantine: &Path) {
+        let plants = Self::new(work, quarantine, true);
+        let _ = fs::remove_file(plants.stuck_file());
+        let _ = fs::remove_file(plants.list_file());
+    }
+
+    fn new(work: &Path, quarantine: &Path, kept: bool) -> Self {
+        Self {
+            work: work.to_path_buf(),
+            kept,
+            quarantine: quarantine.to_path_buf(),
+            before: HashSet::new(),
+            stuck: Mutex::new(None),
+        }
+    }
+
+    /// Read the folder as it is, and keep that as what was there before.
+    fn keep(&mut self) {
+        match scan(&self.work) {
+            Ok(found) => {
+                self.before = found.into_iter().collect();
+                let _ = fs::create_dir_all(&self.quarantine);
+                if fs::write(self.list_file(), list(&self.work, &self.before)).is_err() {
+                    self.stop("forge: couldn't keep what was in the folder");
+                }
+            }
+            Err(why) => {
+                self.stop(&why);
+            }
+        }
     }
 
     /// Move out what was planted, each said in a line, its path from the
@@ -120,18 +162,28 @@ impl Plants {
         self.stuck.lock().expect("stuck lock").clone()
     }
 
-    /// Nothing more runs here, in this run or a later one, until you've
-    /// looked and deleted the file that says so. What's told, `why` first.
+    /// Nothing more runs here, in this run or, in a worktree Forge made, a
+    /// later one, until you've looked and deleted the file that says so.
+    /// What's told, `why` first.
     fn stop(&self, why: &str) -> String {
-        let file = self.stuck_file();
-        let told = format!(
-            "{why}. Forge runs no more of its bots' sandboxed commands in {} until you've looked \
-             there and deleted {}",
-            self.work.display(),
-            file.display()
-        );
-        let _ = fs::create_dir_all(&self.quarantine);
-        let _ = fs::write(&file, &told);
+        let told = if self.kept {
+            let file = self.stuck_file();
+            let told = format!(
+                "{why}. Forge runs no more of its bots' sandboxed commands in {} until you've \
+                 looked there and deleted {}",
+                self.work.display(),
+                file.display()
+            );
+            let _ = fs::create_dir_all(&self.quarantine);
+            let _ = fs::write(&file, &told);
+            told
+        } else {
+            format!(
+                "{why}. Forge runs no more of this run's sandboxed commands in {} until you've \
+                 looked there",
+                self.work.display()
+            )
+        };
         *self.stuck.lock().expect("stuck lock") = Some(told.clone());
         told
     }
@@ -180,6 +232,12 @@ impl Plants {
             OsStr::from_bytes(&moved),
         )
     }
+}
+
+/// Where plants go, and the lists of worktrees Forge made, in Forge's
+/// data folder `forge`.
+pub fn folder(forge: &Path) -> PathBuf {
+    forge.join("quarantine")
 }
 
 /// A file name for `work`'s files in the quarantine folder.
