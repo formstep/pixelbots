@@ -66,6 +66,11 @@ enclosing repository; and out through links moved into `.git/refs`, `.git/logs` 
   project; where a sandboxed bot works in your own checkout (`sandbox = "always"`), the
   project is its folder. Most of these only read; the fetch writes objects, `worktree add`
   a worktree.
+- Unwalled, forged's git is the first on your login PATH outside the temporary folders
+  (`git::absolute_path`): where a sandboxed bot works in your own checkout and your PATH
+  names a folder inside it, the `git` there is the bot's, and the token's fetch would go to
+  it. Walled git skips the folders it may write; the unwalled calls should skip every
+  project's folder too.
 - Around an unsandboxed bot's command (an interactive run, `sandbox = "never"`), forged's
   git isn't walled, in a folder an earlier sandboxed run may have written; the plant scan
   doesn't run there either. Walling every git of Forge's by default, with
