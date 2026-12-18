@@ -807,17 +807,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   told it runs in the sandbox; a stale `packed-refs.new` a bot leaves makes your `git pack-refs`
   fail; the sandbox test of a hard link doesn't say which step was refused; a dev home that
   connected GitHub on a draft before f83ed61 may still hold `<factory>/github`.
-- A plant forged can't take out stops the command and every later one in that drive
-  (`RunError::Planted`), but has no test: after forged clears its flags, ACLs and permissions,
-  only a system flag (root's) could keep it, which no bot's command can set. A later drive's list
-  would count such a plant as there before.
+- The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
+  included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
+  in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
+  file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
+  on this Mac even without the rules' own case classes, so the tests don't show those are needed.
 
 ## Needs you
 
 - **What a sandboxed bot plants lives until the next scan** (spec §8.6; say which): the sandbox
   checks names as they're made, and a folder moved in whole carries any names, so forged reads
-  the folder after each command and takes out a repository, a link in `.git` or an alternates
-  list that's new since the run's first command. Until then it's there: during the command, and
+  the folder after each command and moves out a repository, a link in `.git` or an alternates
+  list that's new since Forge first read the folder (what can't be read stops the folder). Until then it's there: during the command, and
   after the run's last one if a process escaped its command (`setsid`) and plants later. A `git
   status` meanwhile (an editor's, a prompt's) runs the planted repository's `core.fsmonitor`.
   Options: *(a, recommended for now)* accept it, said in the spec; *(b)* run bots' commands as a

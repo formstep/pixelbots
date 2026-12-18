@@ -174,13 +174,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         let planted = match take_out(plants.as_ref()).await.transpose() {
             Ok(planted) => planted.unwrap_or_default(),
             Err(said) => {
-                // Git may not run there now: what was saved before stays.
-                if let Some(watching) = watching {
-                    let (snapshot, line) = watching.whole();
-                    note(&writer, &line).await;
-                    snapshots.push(snapshot);
-                }
-                note(&writer, &format!("{}\n", said.trim_end())).await;
+                snapshots.extend(stuck(&writer, watching, &said).await);
                 status = 1;
                 ending = ran.err();
                 break;
@@ -622,6 +616,22 @@ fn open_output(ws: &Workspace, target: &str, kind: RedirectKind) -> Result<File,
 /// commands wrote. The pipe may be full: the write waits for room on a
 /// blocking thread, so the task reading the pipe keeps running. If the
 /// pipe is closed under it, the write fails and the line is lost.
+/// The line stops: something was planted that couldn't be taken out, and
+/// git may not run there now ([`Plants`]). What was saved before a git
+/// write stays, as it was.
+async fn stuck(
+    writer: &PipeWriter,
+    watching: Option<git::Pending>,
+    said: &str,
+) -> Option<Snapshot> {
+    let kept = watching.map(git::Pending::whole);
+    if let Some((_, line)) = &kept {
+        note(writer, line).await;
+    }
+    note(writer, &format!("{}\n", said.trim_end())).await;
+    kept.map(|(snapshot, _)| snapshot)
+}
+
 async fn note(capture: &PipeWriter, text: &str) {
     use std::io::Write;
     let Ok(mut w) = capture.try_clone() else {
