@@ -205,12 +205,69 @@ async fn gits_programs_and_settings_stay_as_they_are() {
     ] {
         mac.refuses("project", line).await;
     }
+    // A folder named `Head`, as a React component's is, is no repository.
+    mac.allows("project", "mkdir -p src/Head && echo x > src/Head/index.js")
+        .await;
+    // Nor a `.git` in its own, where git writes none.
+    mac.refuses("project", "mkdir -p .git/refs/heads/x/.git")
+        .await;
+
     // A file outside, linked into the folder, is written to nowhere.
     let _ = mac
         .run("project", "ln $H/note.txt hard; echo x >> hard")
         .await;
     let note = fs::read_to_string(mac.home.join("note.txt")).expect("the note");
     assert_eq!(note, "as it was\n");
+}
+
+/// What the sandbox's names can't see, a folder moved in whole, made in the
+/// temporary folder or in `.git`'s own, or a copy, is taken out after the
+/// command ([`super::planted`]): the folder ends as it began.
+#[tokio::test]
+async fn whats_moved_in_whole_is_taken_out() {
+    // Each line, and whether it gets past the sandbox's names: what does
+    // is left for the scan.
+    for (line, past_names) in [
+        ("git init -q $H/temp/r && mv $H/temp/r sub", true),
+        (
+            "git init -q $H/temp/r && mkdir sub && mv $H/temp/r/.git sub/.git",
+            false,
+        ),
+        ("git init -q $H/temp/r && cp -cR $H/temp/r sub", false),
+        (
+            "mkdir -p $H/temp/lg && ln -s $H/note.txt $H/temp/lg/HEAD && mv $H/temp/lg .git/logs",
+            true,
+        ),
+        (
+            "mkdir -p .git/objects/t && echo /x > .git/objects/t/alternates && \
+             mv .git/objects/t .git/objects/info",
+            true,
+        ),
+        (
+            "mkdir -p .git/objects/t/.git && mv .git/objects/t nest",
+            false,
+        ),
+        (
+            "mkdir -p $H/temp/b/objects $H/temp/b/refs && echo x > $H/temp/b/HEAD && \
+             mv $H/temp/b bare",
+            true,
+        ),
+        (
+            "mkdir -p $H/temp/b/objects $H/temp/b/refs $H/temp/b/x && \
+             echo x > $H/temp/b/x/HEAD && mv $H/temp/b/x/HEAD $H/temp/b/ && mv $H/temp/b bare",
+            true,
+        ),
+    ] {
+        let mac = Mac::new();
+        let work = mac.home.join("project");
+        let before = super::planted::found(&work);
+        let plants = super::Plants::before(&work);
+        let ran = mac.run("project", line).await;
+        let planted = super::planted::found(&work) != before;
+        assert_eq!(planted, past_names, "`{line}`: {}", ran.said);
+        let said = plants.take_out();
+        assert_eq!(super::planted::found(&work), before, "`{line}`: {said}");
+    }
 }
 
 /// What git writes in `.git` as it works it may write: a commit, a branch,

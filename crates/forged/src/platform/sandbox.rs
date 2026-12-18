@@ -74,6 +74,10 @@ const A_GIT: &str = r"/\.[gG][iI][tT](/|$)";
 /// like a bare repository to git, its config and hooks git's own.
 const A_HEAD: &str = r"/[hH][eE][aA][dD]$";
 
+/// A `.git` in the folder's own `.git`, in any case: git writes none, and
+/// one there could be moved out whole ([`planted`]).
+const A_GIT_IN_ITS_OWN: &str = r"/\.git/.*/\.[gG][iI][tT](/|$)";
+
 /// What a command may do in a folder, and in all that's in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Access {
@@ -114,6 +118,8 @@ pub struct Sandbox {
     /// of it.
     params: Vec<OsString>,
     temp: PathBuf,
+    /// The folder the run works in.
+    work: PathBuf,
 }
 
 impl Sandbox {
@@ -146,6 +152,7 @@ impl Sandbox {
             policy: POLICY.to_string(),
             params: Vec::new(),
             temp: temp[0].clone(),
+            work: folders.work.to_path_buf(),
         };
         for (at, access) in &places {
             let param = made.param(at);
@@ -164,6 +171,11 @@ impl Sandbox {
         }
         cmd.arg("-p").arg(&self.policy).arg("--").arg(program);
         cmd
+    }
+
+    /// The folder its commands work in.
+    pub fn work(&self) -> &Path {
+        &self.work
     }
 
     /// The temporary folder its commands can write to, for their `TMPDIR`.
@@ -191,7 +203,8 @@ impl Sandbox {
                 "(deny file-write* (literal (param \"{param}\"))\n  \
                  (require-all (subpath (param \"{param}\"))\n    \
                  (require-not (regex #\"{GITS_OWN}\")))\n  \
-                 (require-all (subpath (param \"{param}\")) (regex #\"{ELSEWHERE}\")))\n\
+                 (require-all (subpath (param \"{param}\")) (regex #\"{ELSEWHERE}\"))\n  \
+                 (require-all (subpath (param \"{param}\")) (regex #\"{A_GIT_IN_ITS_OWN}\")))\n\
                  (deny file-write-create\n  \
                  (require-all (subpath (param \"{param}\")) (vnode-type SYMLINK)))\n"
             );
@@ -203,7 +216,8 @@ impl Sandbox {
         let rule = format!(
             "(deny file-write*\n  \
              (require-all (subpath (param \"{work_param}\")) (regex #\"{A_GIT}\"){own})\n  \
-             (require-all (subpath (param \"{work_param}\")) (regex #\"{A_HEAD}\"){own}))\n"
+             (require-all (subpath (param \"{work_param}\")) (regex #\"{A_HEAD}\"){own}\n    \
+             (require-any (vnode-type REGULAR-FILE) (vnode-type SYMLINK))))\n"
         );
         self.policy.push_str(&rule);
     }
@@ -237,6 +251,9 @@ fn own_temp() -> Option<PathBuf> {
     let made = ["/private/var/folders", "/private/tmp"];
     made.iter().any(|at| real.starts_with(at)).then_some(real)
 }
+
+mod planted;
+pub use planted::Plants;
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
