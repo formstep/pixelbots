@@ -147,3 +147,41 @@ async fn git_does_its_work_in_the_wall() {
     assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
 }
+
+/// Walled, git reads nothing of Forge's data but the run's own folder in
+/// it, and writes nothing outside the folder and its repository.
+#[test]
+fn forges_data_is_unread_and_only_the_repository_written() {
+    let f = fixture(false);
+    let forge = f.root.parent().unwrap().join("forge-data");
+    std::fs::write(forge.join("secret"), "kept\n").unwrap();
+    std::fs::write(f.outside.join("theirs"), "x\n").unwrap();
+    let (_, marked) = super::mark(&f.root, &forge);
+    let git = |args: &[&str]| {
+        std::process::Command::new(crate::platform::sandbox::SANDBOX_EXEC)
+            .args(super::args(&marked, Path::new("/usr/bin/git")))
+            .args(args)
+            .current_dir(&f.root)
+            .output()
+            .unwrap()
+    };
+    let read = |at: &Path| git(&["hash-object", at.to_str().unwrap()]);
+    assert!(!read(&forge.join("secret")).status.success());
+    assert!(
+        read(&f.outside.join("theirs")).status.success(),
+        "yours, it reads"
+    );
+    let written = git(&[
+        "hash-object",
+        "-w",
+        f.outside.join("theirs").to_str().unwrap(),
+    ]);
+    assert!(written.status.success(), "into the repository");
+    let out = f.outside.join("new");
+    assert!(
+        !git(&["config", "--file", out.to_str().unwrap(), "a.b", "c"])
+            .status
+            .success()
+    );
+    assert!(!out.exists());
+}
