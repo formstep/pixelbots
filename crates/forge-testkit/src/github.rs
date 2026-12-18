@@ -32,8 +32,21 @@ pub struct Got {
     /// The path and its query.
     pub target: String,
     pub token: Option<String>,
+    /// The `Authorization` header as it came.
+    pub authorization: Option<String>,
     pub if_none_match: Option<String>,
     pub body: String,
+}
+
+/// How git says it has `token` for GitHub: as a password, in Basic
+/// authorization.
+fn basic(token: &str) -> String {
+    use base64::Engine;
+    let pair = format!("x-access-token:{token}");
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(pair)
+    )
 }
 
 /// An answer the fake gives instead of its own, once.
@@ -60,8 +73,13 @@ struct State {
     canned: Vec<Canned>,
     got: Vec<Got>,
     clock: i64,
-    /// The bare repository whose files it serves under `/git/`.
+    /// The bare repository whose files it serves at `/<owner>/<name>.git/`
+    /// to who gives the token, as GitHub does.
     git: Option<PathBuf>,
+    /// Where it sends git instead, if anywhere.
+    git_moved: Option<String>,
+    /// What each request for git's files said who it was from.
+    git_got: Vec<Option<String>>,
 }
 
 /// GitHub for repository `owner/name`, with one token.
@@ -222,7 +240,18 @@ impl FakeGithub {
     /// change. Its address.
     pub fn serve_git(&self, bare: &Path) -> String {
         self.with(|s| s.git = Some(bare.to_path_buf()));
-        format!("{}/git", self.api)
+        self.with(|s| format!("{}/{}.git", self.api, s.repo))
+    }
+
+    /// Send git to `to` instead, with what it asked for after it.
+    pub fn move_git(&self, to: &str) {
+        self.with(|s| s.git_moved = Some(to.to_string()));
+    }
+
+    /// What each request for git's files said who it was from: its
+    /// `Authorization`, if it had one.
+    pub fn git_asked(&self) -> Vec<Option<String>> {
+        self.with(|s| s.git_got.clone())
     }
 
     async fn serve(&self, stream: TcpStream) {
@@ -234,10 +263,24 @@ impl FakeGithub {
             .target
             .split_once('?')
             .map_or(got.target.as_str(), |(p, _)| p);
-        if let Some(file) = path.strip_prefix("/git/") {
-            let bare = self.with(|s| s.git.clone());
-            let file = bare.and_then(|bare| inside(&bare, file));
-            let _ = stream.get_mut().write_all(&served(file).await).await;
+        let at = self.with(|s| format!("/{}.git/", s.repo));
+        if let Some(file) = path.strip_prefix(at.as_str()) {
+            let (bare, moved, token) = self.with(|s| {
+                s.git_got.push(got.authorization.clone());
+                (s.git.clone(), s.git_moved.clone(), s.token.clone())
+            });
+            let answer = if let Some(to) = moved {
+                let to = format!("{to}/{}", &got.target[at.len()..]);
+                format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .into_bytes()
+            } else if got.authorization.as_deref() == Some(basic(&token).as_str()) {
+                served(bare.and_then(|bare| inside(&bare, file))).await
+            } else {
+                b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"GitHub\"\r\n\
+                  Content-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_vec()
+            };
+            let _ = stream.get_mut().write_all(&answer).await;
             return;
         }
         let answer = self.with(|s| {
@@ -502,6 +545,7 @@ async fn read(stream: &mut BufReader<TcpStream>) -> Option<Got> {
     let method = words.next()?.to_string();
     let target = words.next()?.to_string();
     let (mut token, mut if_none_match, mut length, mut read) = (None, None, 0, first.len());
+    let mut authorization = None;
     loop {
         let mut line = String::new();
         let n = stream.read_line(&mut line).await.ok()?;
@@ -511,7 +555,10 @@ async fn read(stream: &mut BufReader<TcpStream>) -> Option<Got> {
         }
         let (name, value) = line.trim_end().split_once(": ").unwrap_or_default();
         match name.to_ascii_lowercase().as_str() {
-            "authorization" => token = value.strip_prefix("Bearer ").map(str::to_string),
+            "authorization" => {
+                token = value.strip_prefix("Bearer ").map(str::to_string);
+                authorization = Some(value.to_string());
+            }
             "if-none-match" => if_none_match = Some(value.to_string()),
             "content-length" => length = value.parse().unwrap_or(0),
             _ => {}
@@ -523,6 +570,7 @@ async fn read(stream: &mut BufReader<TcpStream>) -> Option<Got> {
         method,
         target,
         token,
+        authorization,
         if_none_match,
         body: String::from_utf8_lossy(&body).into_owned(),
     })

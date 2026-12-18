@@ -12,7 +12,7 @@
 
 use super::fire::Cause;
 use crate::daemon::Daemon;
-use crate::github::{Github, PullRequest, Seen as Since, token};
+use crate::github::{Github, PullRequest, Seen as Since, fetch, token};
 use crate::host::{FactoryHost, Loaded};
 use crate::local::Project;
 use forge_core::Slug;
@@ -119,7 +119,8 @@ async fn look_at(
             .and_then(|c| c.newest.as_deref())
             .and_then(|n| n.parse().ok()),
     };
-    let github = Github::new(api, token).map_err(|e| e.to_string())?;
+    let place = fetch::place(api, &repo);
+    let github = Github::new(api, token.clone()).map_err(|e| e.to_string())?;
     let looked = github
         .look(&repo, &since)
         .await
@@ -193,7 +194,12 @@ async fn look_at(
         }
         changed.push((pull, now));
     }
-    fetch_heads(daemon, project, &starting).await;
+    match &place {
+        Some(place) => fetch_heads(daemon, project, place, &token, &starting).await,
+        None => {
+            tracing::warn!(project = %project.id, "GitHub's git address isn't known, so no pull request's commit is fetched")
+        }
+    }
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
         project: project.id.clone(),
@@ -233,9 +239,16 @@ fn events(
 }
 
 /// Fetch the commits of the pull requests that start something, if they
-/// aren't in the project yet, for their runs to work on. One that can't be
-/// fetched is said, and its run fails where it can't find it.
-async fn fetch_heads(daemon: &Daemon, project: &Project, starting: &[(u64, String)]) {
+/// aren't in the project yet, from GitHub at `place` with `token`, for their
+/// runs to work on. One that can't be fetched is said, and its run fails
+/// where it can't find it.
+async fn fetch_heads(
+    daemon: &Daemon,
+    project: &Project,
+    place: &fetch::Place,
+    token: &str,
+    starting: &[(u64, String)],
+) {
     if starting.is_empty() {
         return;
     }
@@ -246,7 +259,7 @@ async fn fetch_heads(daemon: &Daemon, project: &Project, starting: &[(u64, Strin
             missing.push(*number);
         }
     }
-    if let Err(e) = crate::git::fetch_pulls(&project.path, &env, &missing).await {
+    if let Err(e) = fetch::pulls(&project.path, &env, place, token, &missing).await {
         tracing::warn!(project = %project.id, error = %e, "pull requests' commits can't be fetched");
     }
 }

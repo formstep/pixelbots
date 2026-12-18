@@ -8,6 +8,7 @@
 //! redirect stays at that address.
 
 pub(crate) mod answer;
+pub mod fetch;
 #[cfg(test)]
 mod tests;
 pub mod token;

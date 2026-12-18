@@ -251,14 +251,32 @@ instruction = "Answer the review."
     }
 }
 
-/// A pull request's commit that isn't in the project is fetched from its
-/// `origin` for the run it starts: here one there before forged first
-/// looked, once it's merged.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_merged_pull_requests_commit_is_fetched_for_its_run() {
+/// How a project's repository is set before a merged pull request's
+/// commit is fetched for its run.
+enum Setting {
+    AsCloned,
+    /// The project's own config gives GitHub's address another.
+    InsteadOf,
+    /// GitHub sends git to another address that serves the repository.
+    Moved,
+}
+
+/// A merged pull request, there before forged first looked, whose commit
+/// isn't in the project: what the run it starts did, the commit, the
+/// project, GitHub and the other address git may be sent to.
+async fn merged_pull(
+    setting: Setting,
+) -> (
+    forge_proto::RunSummary,
+    String,
+    tempfile::TempDir,
+    FakeGithub,
+    FakeGithub,
+) {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let elsewhere = FakeGithub::start("acme/shop", TOKEN).await;
     // GitHub keeps a pull request's commits at `refs/pull/<n>/head`; the
-    // fake serves them over http, since forged's git fetches no file.
+    // fake serves them over http to who gives the token.
     let place = tempfile::tempdir().expect("a place");
     let bare = place.path().join("shop.git");
     let at = bare.display().to_string();
@@ -270,8 +288,17 @@ async fn a_merged_pull_requests_commit_is_fetched_for_its_run() {
     let head = commit(&theirs, "src/theirs.rs", "fn theirs() {}\n");
     git(&theirs, &["push", "-q", "origin", "HEAD:refs/pull/1/head"]);
     git(&bare, &["update-server-info"]);
-    let origin = format!("{}/shop.git", fake.serve_git(place.path()));
-    git(dir.path(), &["remote", "add", "origin", &origin]);
+    let served = fake.serve_git(&bare);
+    let other = elsewhere.serve_git(&bare);
+    git(dir.path(), &["remote", "add", "origin", &served]);
+    match setting {
+        Setting::AsCloned => {}
+        Setting::InsteadOf => {
+            let key = format!("url.{other}.insteadOf");
+            git(dir.path(), &["config", &key, &served]);
+        }
+        Setting::Moved => fake.move_git(&other),
+    }
     let number = fake.add_pull("theirs", &head, "lee", "Theirs");
     assert_eq!(number, 1);
 
@@ -288,11 +315,64 @@ async fn a_merged_pull_requests_commit_is_fetched_for_its_run() {
     seen(&d).await;
     fake.merge_by_hand(number);
     let run = started(&client, &mut notes, "note").await;
+    if run.status.as_str() == "completed" {
+        let asked = harness::chat_seen(&d);
+        assert!(
+            asked.contains(&format!("#{number} of acme/shop on GitHub was merged")),
+            "{asked}"
+        );
+        assert!(asked.contains(&head), "{asked}");
+    }
+    (run, head, dir, fake, elsewhere)
+}
+
+/// Whether the project at `dir` has commit `head`.
+fn has(dir: &std::path::Path, head: &str) -> bool {
+    std::process::Command::new("git")
+        .args(["cat-file", "-e", &format!("{head}^{{commit}}")])
+        .current_dir(dir)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// A pull request's commit that isn't in the project is fetched from
+/// GitHub with your token for the run it starts: here one there before
+/// forged first looked, once it's merged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merged_pull_requests_commit_is_fetched_for_its_run() {
+    let (run, head, dir, fake, _) = merged_pull(Setting::AsCloned).await;
     assert_eq!(run.status.as_str(), "completed", "{run:?}");
-    let asked = harness::chat_seen(&d);
+    assert!(has(dir.path(), &head), "not fetched");
+    let asked = fake.git_asked();
     assert!(
-        asked.contains(&format!("#{number} of acme/shop on GitHub was merged")),
-        "{asked}"
+        asked.iter().any(Option::is_some),
+        "the token wasn't given: {asked:?}"
     );
-    assert!(asked.contains(&head), "{asked}");
+}
+
+/// A project whose own git config could send the fetch elsewhere isn't
+/// given the token: nothing is asked of GitHub's git, or of the other
+/// address.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_could_send_the_token_elsewhere_isnt_given_it() {
+    let (run, head, dir, fake, elsewhere) = merged_pull(Setting::InsteadOf).await;
+    assert_ne!(run.status.as_str(), "completed", "{run:?}");
+    assert!(!has(dir.path(), &head), "fetched");
+    assert_eq!(fake.git_asked(), Vec::<Option<String>>::new());
+    assert_eq!(elsewhere.git_asked(), Vec::<Option<String>>::new());
+}
+
+/// GitHub sending git elsewhere isn't followed: the other address is never
+/// asked, with the token or without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_takes_git_and_the_token_nowhere() {
+    let (run, head, dir, fake, elsewhere) = merged_pull(Setting::Moved).await;
+    assert_ne!(run.status.as_str(), "completed", "{run:?}");
+    assert!(!has(dir.path(), &head), "fetched");
+    assert!(
+        fake.git_asked().iter().all(Option::is_none),
+        "{:?}",
+        fake.git_asked()
+    );
+    assert_eq!(elsewhere.git_asked(), Vec::<Option<String>>::new());
 }

@@ -205,13 +205,19 @@ pub async fn has_commit(cwd: &Path, env: &[(String, String)], sha: &str) -> bool
 /// The most pull requests one fetch asks `origin` for.
 const PULLS_A_FETCH: usize = 50;
 
-/// Fetch the commits of pull requests `numbers` from `origin`, where GitHub
-/// keeps them at `refs/pull/<number>/head`, writing no ref: a few fetches
-/// for many. `env` must come from [`safe_env`].
+/// Fetch the commits of pull requests `numbers` from the repository at
+/// `url`, where GitHub keeps them at `refs/pull/<number>/head`, writing no
+/// ref: a few fetches for many. `credentials` are written to git on its
+/// file 3 alone, for the credential helper `env` names to read (see
+/// [`crate::github::fetch`]); no other program forged starts is given them,
+/// and they're in no variable or argument a process list shows. `env` must
+/// come from [`safe_env`].
 pub async fn fetch_pulls(
     cwd: &Path,
     env: &[(String, String)],
+    url: &str,
     numbers: &[u64],
+    credentials: &str,
 ) -> Result<(), String> {
     for some in numbers.chunks(PULLS_A_FETCH) {
         let from: Vec<String> = some.iter().map(|n| format!("refs/pull/{n}/head")).collect();
@@ -221,12 +227,74 @@ pub async fn fetch_pulls(
             "--no-tags",
             "--no-write-fetch-head",
             "--no-recurse-submodules",
-            "origin",
+            url,
         ];
         args.extend(from.iter().map(String::as_str));
-        git(cwd, env, &args).await?;
+        git_fed(cwd, env, &args, credentials, Fed::Fd3).await?;
     }
     Ok(())
+}
+
+/// The names of the settings the repository `cwd` is in sets in its own
+/// config, `.git/config`, that `pattern` matches. `env` must come from
+/// [`safe_env`].
+pub async fn local_settings(
+    cwd: &Path,
+    env: &[(String, String)],
+    pattern: &str,
+) -> Result<Vec<String>, String> {
+    let args = [
+        "config",
+        "--local",
+        "--null",
+        "--name-only",
+        "--get-regexp",
+        pattern,
+    ];
+    let mut cmd = command(cwd, env, &args, Fed::Stdin);
+    cmd.stdin(Stdio::null());
+    let out = timeout(GIT_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
+        .map_err(|e| format!("git can't be started: {e}"))?;
+    // Nothing matched: git says so by its status, 1, and writes nothing.
+    if out.status.code() == Some(1) && out.stdout.is_empty() {
+        return Ok(Vec::new());
+    }
+    let listed = finished(&args, out)?;
+    let listed = String::from_utf8_lossy(&listed);
+    Ok(listed
+        .split('\0')
+        .filter(|k| !k.is_empty())
+        .map(String::from)
+        .collect())
+}
+
+/// `env`, from [`safe_env`], with `settings` forced too, after its own.
+pub fn with_settings(
+    env: &[(String, String)],
+    settings: &[(String, String)],
+) -> Vec<(String, String)> {
+    let count = |(name, value): &(String, String)| {
+        (name == "GIT_CONFIG_COUNT")
+            .then(|| value.parse::<usize>().ok())
+            .flatten()
+    };
+    let had = env.iter().find_map(count).unwrap_or(0);
+    let mut out: Vec<(String, String)> = env
+        .iter()
+        .filter(|(name, _)| name != "GIT_CONFIG_COUNT")
+        .cloned()
+        .collect();
+    for (i, (key, value)) in settings.iter().enumerate() {
+        out.push((format!("GIT_CONFIG_KEY_{}", had + i), key.clone()));
+        out.push((format!("GIT_CONFIG_VALUE_{}", had + i), value.clone()));
+    }
+    out.push((
+        "GIT_CONFIG_COUNT".into(),
+        (had + settings.len()).to_string(),
+    ));
+    out
 }
 
 /// The top folder of the repository `cwd` is in, as git finds it; `None`
@@ -362,7 +430,7 @@ async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Stri
 
 /// Run one of Forge's own git commands; its stdout as is, or why it failed.
 async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut cmd = command(cwd, env, args);
+    let mut cmd = command(cwd, env, args, Fed::Stdin);
     cmd.stdin(Stdio::null());
     let out = timeout(GIT_TIMEOUT, cmd.output())
         .await
@@ -379,8 +447,34 @@ async fn git_input(
     args: &[&str],
     input: &str,
 ) -> Result<String, String> {
+    git_fed(cwd, env, args, input, Fed::Stdin).await
+}
+
+/// Where a git command is given what Forge writes to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fed {
+    /// Its stdin.
+    Stdin,
+    /// Its file 3, which git and what it starts inherit, for a credential
+    /// helper to read; its stdin is empty.
+    Fd3,
+}
+
+/// How `/bin/sh` starts git with what's written to it on file 3: the
+/// shell's stdin is moved there, and git's is empty.
+const ON_FD3: &str = r#"exec 3<&0 </dev/null; exec git "$@""#;
+
+/// Run one of Forge's own git commands with `input` given to it as `fed`
+/// says; its stdout, or why it failed.
+async fn git_fed(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    input: &str,
+    fed: Fed,
+) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
-    let mut cmd = command(cwd, env, args);
+    let mut cmd = command(cwd, env, args, fed);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -417,8 +511,15 @@ fn lines<'a>(items: impl IntoIterator<Item = &'a str>, suffix: &str) -> String {
     text
 }
 
-fn command(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Command {
-    let mut cmd = Command::new("git");
+fn command(cwd: &Path, env: &[(String, String)], args: &[&str], fed: Fed) -> Command {
+    let mut cmd = match fed {
+        Fed::Stdin => Command::new("git"),
+        Fed::Fd3 => {
+            let mut sh = Command::new("/bin/sh");
+            sh.args(["-c", ON_FD3, "git"]);
+            sh
+        }
+    };
     cmd.args(args)
         .current_dir(cwd)
         .env_clear()
