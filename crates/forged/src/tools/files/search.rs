@@ -536,6 +536,9 @@ mod tests {
         assert!(matches("*.rs", "lib.rs") && matches("l?b.*", "lib.rs") && matches("*", ""));
         assert!(!matches("*.rs", "lib.ts") && !matches("?", "") && !matches("a*b", "acbx"));
         assert!(matches("a*b*c", "aXbYbZc") && !matches("a*b*c", "aXbYbZ"));
+        // A name too large to use is refused.
+        let huge = glob(&"?".repeat(10_000)).unwrap_err();
+        assert!(huge.starts_with("`name` isn't one Forge can use"), "{huge}");
         // Only `*` and `?` are wildcards.
         assert!(matches("a.b(1)+", "a.b(1)+") && !matches("a.b", "axb") && !matches("x", "xx"));
     }

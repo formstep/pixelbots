@@ -3,19 +3,24 @@
 //! for this: a project's git config could start a program.
 //!
 //! A `.gitignore` is read like any file the search reads, and counts
-//! against its limits. No more than [`MAX_RULES`] names are in force at
+//! against its limits. One over [`MAX_GITIGNORE`] isn't read, and no more
+//! than [`MAX_RULES`] names, [`MAX_RULE_BYTES`] in all, are in force at
 //! once, each looked up, not tried in turn, so no `.gitignore` makes a
-//! search slow: one past the limit is searched, not skipped.
+//! search slow or large: what one past the limits names is searched, not
+//! skipped.
 
-use super::{MAX_FILE, Reads};
+use super::Reads;
 use crate::tools::files::read_all;
 use crate::workspace::Workspace;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// The most names in force in one folder.
+/// The largest `.gitignore` read.
+const MAX_GITIGNORE: u64 = 64 * 1024;
+/// The most names in force in one folder, and their bytes in all.
 const MAX_RULES: usize = 1000;
+const MAX_RULE_BYTES: usize = 64 * 1024;
 
 /// The rules in force in a folder: those of the `.gitignore`s from the
 /// project's top down to it. Folders below share them.
@@ -29,6 +34,8 @@ struct Named {
     anywhere: HashMap<String, bool>,
     /// Paths from their `.gitignore`'s folder.
     at: HashMap<PathBuf, bool>,
+    /// The bytes of the names and paths.
+    bytes: usize,
 }
 
 impl Rules {
@@ -51,14 +58,14 @@ impl Rules {
     /// those of its own `.gitignore`, read through the workspace's checks
     /// like any file.
     pub(super) fn within(&self, ws: &Workspace, dir: &Path, read: &mut Reads) -> Self {
-        if self.len() >= MAX_RULES {
+        if self.full() {
             return self.clone();
         }
         let own = dir.join(".gitignore");
         let Ok(meta) = own.symlink_metadata() else {
             return self.clone();
         };
-        if !meta.is_file() || meta.len() > MAX_FILE {
+        if !meta.is_file() || meta.len() > MAX_GITIGNORE {
             return self.clone();
         }
         let shown = ws.relative(&own);
@@ -74,7 +81,7 @@ impl Rules {
     }
 
     /// These and the rules `text`, a `.gitignore` in `base`, gives, up to
-    /// [`MAX_RULES`] in all.
+    /// [`MAX_RULES`] and [`MAX_RULE_BYTES`] in all.
     fn with(&self, base: &Path, text: &str) -> Self {
         let mut rules = text.lines().filter_map(|l| Rule::read(base, l)).peekable();
         if rules.peek().is_none() {
@@ -82,33 +89,50 @@ impl Rules {
         }
         let mut named = Named::clone(&self.0);
         for rule in rules {
-            if named.anywhere.len() + named.at.len() >= MAX_RULES {
+            let size = match &rule.kind {
+                Kind::Anywhere(name) => name.len(),
+                Kind::At(at) => at.as_os_str().len(),
+            };
+            if named.len() >= MAX_RULES || named.bytes + size > MAX_RULE_BYTES {
                 break;
             }
             // Named twice, once for files too: it covers both.
             let merge = |f: &mut bool| *f &= rule.folders_only;
-            match rule.kind {
+            let fresh = match rule.kind {
                 Kind::Anywhere(name) => {
+                    let fresh = !named.anywhere.contains_key(&name);
                     named
                         .anywhere
                         .entry(name)
                         .and_modify(merge)
                         .or_insert(rule.folders_only);
+                    fresh
                 }
                 Kind::At(at) => {
+                    let fresh = !named.at.contains_key(&at);
                     named
                         .at
                         .entry(at)
                         .and_modify(merge)
                         .or_insert(rule.folders_only);
+                    fresh
                 }
+            };
+            if fresh {
+                named.bytes += size;
             }
         }
         Self(Rc::new(named))
     }
 
+    /// Whether no more rules are taken.
+    fn full(&self) -> bool {
+        self.0.len() >= MAX_RULES || self.0.bytes >= MAX_RULE_BYTES
+    }
+
+    #[cfg(test)]
     fn len(&self) -> usize {
-        self.0.anywhere.len() + self.0.at.len()
+        self.0.len()
     }
 
     /// Whether one of them names the file or folder at `path`.
@@ -172,9 +196,16 @@ impl Rule {
     }
 }
 
+impl Named {
+    fn len(&self) -> usize {
+        self.anywhere.len() + self.at.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::files::tests::fixture;
 
     #[test]
     fn rules_are_read_from_plain_lines_only() {
@@ -205,9 +236,39 @@ mod tests {
         let names: Vec<String> = (0..=MAX_RULES).map(|n| format!("g{n}")).collect();
         let rules = Rules::default().with(base, &names.join("\n"));
         assert_eq!(rules.len(), MAX_RULES);
+        assert!(rules.full());
         assert!(rules.cover(Path::new("/p/g0"), true));
         assert!(!rules.cover(&base.join(&names[MAX_RULES]), true));
         let more = rules.with(base, "more\n");
         assert!(!more.cover(Path::new("/p/more"), true));
+        // Nor more than their bytes, however few.
+        let long: Vec<String> = (0..70).map(|n| format!("{n:0>1024}")).collect();
+        let rules = Rules::default().with(base, &long.join("\n"));
+        assert_eq!(rules.len(), MAX_RULE_BYTES / 1024);
+        assert!(rules.cover(&base.join(&long[0]), true));
+        assert!(!rules.cover(&base.join(&long[69]), true));
+        assert!(rules.full());
+    }
+
+    /// A `.gitignore` too large isn't read, and what it names is searched.
+    #[test]
+    fn a_gitignore_too_large_isnt_read() {
+        let f = fixture();
+        let large = format!("src\n{}", "#\n".repeat(40_000));
+        std::fs::write(f.root.join(".gitignore"), large).unwrap();
+        let mut read = Reads::default();
+        assert!(
+            Rules::default()
+                .within(&f.ws, &f.root, &mut read)
+                .is_empty()
+        );
+        assert_eq!(read.files, 0);
+        std::fs::write(f.root.join(".gitignore"), "src\n").unwrap();
+        assert!(
+            !Rules::default()
+                .within(&f.ws, &f.root, &mut read)
+                .is_empty()
+        );
+        assert_eq!((read.files, read.bytes), (1, 4));
     }
 }

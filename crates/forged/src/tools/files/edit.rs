@@ -44,7 +44,7 @@ pub fn spec() -> (&'static str, serde_json::Value) {
 
 /// Make the edit.
 pub fn run(ws: &Workspace, memory: &FileMemory, args: &EditArgs, secrets: &Redactor) -> Outcome {
-    match edit(ws, memory, args, secrets) {
+    match change(ws, memory, args, secrets) {
         Ok((put, made)) => Outcome::done(
             format!("Edited `{}` {}.", put.shown, made.at()),
             Some(put.change),
@@ -53,7 +53,7 @@ pub fn run(ws: &Workspace, memory: &FileMemory, args: &EditArgs, secrets: &Redac
     }
 }
 
-fn edit(
+fn change(
     ws: &Workspace,
     memory: &FileMemory,
     args: &EditArgs,
@@ -147,14 +147,15 @@ fn apply(old: &[u8], args: &EditArgs, secrets: &Redactor, shown: &str) -> Result
             at.len()
         ));
     }
-    // Measured before it's made: a small edit in many places can make a
-    // file too large to hold.
-    let size = (text.len().saturating_sub(at.len() * find.len()) as u64)
+    // Measured before it's made, as the bot sees it, so its size tells no
+    // secret's length: a small edit in many places can make a file too
+    // large to hold. What's written is then at most `MAX_READ` larger.
+    let size = (seen.len().saturating_sub(at.len() * find.len()) as u64)
         .saturating_add((at.len() as u64).saturating_mul(args.new_string.len() as u64));
     if size > MAX_READ {
         return Err(format!(
-            "The edit would make `{shown}` {size} bytes; edit_file makes no file over \
-             {MAX_READ} bytes, as it couldn't be read again."
+            "The edit would make `{shown}` {size} bytes as you see it; edit_file makes no \
+             file over {MAX_READ} bytes, as it couldn't be read again."
         ));
     }
     let starts = in_file(text, &seen, &at, find.len()).ok_or_else(|| {
@@ -191,12 +192,17 @@ fn in_file(text: &str, seen: &str, at: &[usize], len: usize) -> Option<Vec<usize
     let line = |starts: &[usize], t: &str, i: usize| -> std::ops::Range<usize> {
         starts[i]..starts.get(i + 1).copied().unwrap_or(t.len())
     };
+    // Each line compared once, however many places are on it.
+    let same: Vec<bool> = (0..lines.len())
+        .map(|i| text[line(&lines, text, i)] == seen[line(&seen_lines, seen, i)])
+        .collect();
     let of = |byte: usize| seen_lines.partition_point(|&s| s <= byte) - 1;
     at.iter()
         .map(|&found| {
             let (first, last) = (of(found), of(found + len - 1));
-            (first..=last)
-                .all(|i| text[line(&lines, text, i)] == seen[line(&seen_lines, seen, i)])
+            same[first..=last]
+                .iter()
+                .all(|&same| same)
                 .then(|| lines[first] + (found - seen_lines[first]))
         })
         .collect()
@@ -299,12 +305,9 @@ mod tests {
         );
     }
 
-    /// The text is looked for as the bot sees it: a part of a secret isn't
-    /// found, so neither "found" nor "refused" tells what a secret holds,
-    /// and a line holding one isn't changed, even where the bot's text is
-    /// beside the secret or is the mark.
     /// A short text in many places can't make a file too large to hold:
-    /// it's measured before it's made.
+    /// it's measured before it's made, as the bot sees it, so no secret's
+    /// length shows.
     #[test]
     fn an_edit_makes_no_file_too_large_to_read() {
         let none = Redactor::default();
@@ -312,12 +315,32 @@ mod tests {
         let long = "b".repeat(100);
         let refused = edit(&text, "a", &long, true, &none).unwrap_err();
         assert!(
-            refused.starts_with("The edit would make `a.rs` 10000000 bytes"),
+            refused.starts_with("The edit would make `a.rs` 10000000 bytes as you see it"),
             "{refused}"
         );
         let made = edit(&text[..1000], "a", &long, true, &none).unwrap();
         assert_eq!(made.text.len(), 100_000);
+        // `[redacted]\n` and the rest, not the secret's 5,000 bytes.
+        let secret = "s".repeat(5000);
+        let hidden = format!("{secret}\n{}", "x".repeat(100_000));
+        let refused = edit(&hidden, "x", &long, true, &Redactor::new([secret])).unwrap_err();
+        assert!(refused.contains(" 10000011 bytes "), "{refused}");
     }
+
+    /// However many places are on one long line, it's compared once.
+    #[test]
+    fn many_places_on_one_line_are_found_at_once() {
+        let text = "a".repeat(1_000_000);
+        let began = std::time::Instant::now();
+        let made = edit(&text, "a", "b", true, &Redactor::default()).unwrap();
+        assert_eq!((made.places, made.text.len()), (1_000_000, 1_000_000));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// The text is looked for as the bot sees it: a part of a secret isn't
+    /// found, so neither "found" nor "refused" tells what a secret holds,
+    /// and a line holding one isn't changed, even where the bot's text is
+    /// beside the secret or is the mark.
 
     #[test]
     fn a_secret_is_neither_found_nor_changed() {

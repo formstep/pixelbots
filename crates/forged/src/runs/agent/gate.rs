@@ -67,6 +67,8 @@ struct Asked<'a> {
     decided: &'a Decided,
     asking: &'a [String],
     rules: &'a RuleSet,
+    /// What's hidden from the bot, as the call was checked.
+    secrets: &'a Redactor,
 }
 
 /// A call allowed to run.
@@ -235,6 +237,7 @@ impl Agent {
                     decided: &decided,
                     asking,
                     rules: &rules,
+                    secrets: &secrets,
                 };
                 self.ask(asked, decision).await?;
                 Ok(Gate::Wait)
@@ -360,10 +363,10 @@ impl Agent {
             decided,
             asking,
             rules,
+            secrets,
         } = asked;
-        let secrets = self.secrets().await;
-        let write = self.asked_write(decided, &secrets).await;
-        let (target, keep) = self.asked(decided, write, asking, rules, &secrets)?;
+        let write = self.asked_write(decided, secrets).await;
+        let (target, keep) = self.asked(decided, write, asking, rules, secrets)?;
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
@@ -384,6 +387,7 @@ impl Agent {
         );
         let subject = format!("run:{}", self.run.number);
         let notice_id = self.daemon.ids.new_uuid().to_string();
+        let secrets = secrets.clone();
         let approval = self
             .host
             .write(self.daemon.now_ms(), move |tx| {

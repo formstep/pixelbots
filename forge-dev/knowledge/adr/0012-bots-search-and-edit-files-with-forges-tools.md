@@ -36,7 +36,8 @@ Two tools of Forge's own:
     - files over 1 MB or not UTF-8 are skipped;
     - it stops after reading 20,000 files or 256 MB, after looking at 100,000 entries
       (skipped ones too, and a folder's listing past that isn't held), or after 15 seconds,
-      asked between lines.
+      asked between lines: one line, at most 1 MB, can run past it (the worst found took
+      18 s more).
   - Asked about, it asks to read its folder, as `read_file` would: that's what the OK covers.
     The pattern isn't shown; the lines the bot gets are fewer than the OK allows. A pattern
     or name Forge can't use is refused before anything is asked.
@@ -45,8 +46,8 @@ Two tools of Forge's own:
     giving it as the path. The `.gitignore`s above the folder searched count too. Lines with
     wildcards aren't read. Forge doesn't run git to find ignored files: a project's git
     config could start a program. A `.gitignore` is read like any file the search reads and
-    counts against its limits; no more than 1,000 names are in force at once, and what one
-    past that names is searched, not skipped.
+    counts against its limits; one over 64 KB isn't read, and no more than 1,000 names, 64 KB
+    in all, are in force at once. What one past those names is searched, not skipped.
   - Patterns use the `regex` crate, which never backtracks. Its work still grows with the
     pattern's size as well as the text's: a 1 MB pattern took 12 seconds on a 1 MB line, so
     patterns are held to 256 KB compiled (the worst found there took 15 ms per 100 KB) and the
@@ -60,8 +61,10 @@ Two tools of Forge's own:
   - The text must be in the file once, or every place with `replace_all`. An edit that can't
     be made is refused before anything is asked.
   - It changes a file that's there and never makes one, nor its folders. It makes no file
-    over 8 MB, which `read_file` couldn't read again, measured before it's made: a short text
-    in many places can't fill `forged`'s memory.
+    over 8 MB as the bot sees it, which `read_file` couldn't read again, measured before it's
+    made: a short text in many places can't fill `forged`'s memory, and the size tells no
+    secret's length. Each line is compared with its redacted form once, however many places
+    are on it.
   - **Secrets:** the text is looked for in the file as the bot sees it, never as it is, so
     whether it's found says nothing a read doesn't. Redaction keeps every line end, so a
     line that redaction left alone is the same line in the file, and the edit is made there.
@@ -70,12 +73,15 @@ Two tools of Forge's own:
     telling the two apart says only that a line has a secret, never what.
   - An OK covers the edit its ask showed. Which places the text is found in depends on
     what's hidden, so if a `.env` changed while the ask waited and the edit would now change
-    the file otherwise, it isn't made, and the bot is told to ask again. The edit then runs
-    with the secrets that check used, not ones read again.
+    the file otherwise, it isn't made, and the bot is told to ask again. The check, the ask
+    and the edit use the secrets read once for the call.
 - **An OK to write covers what its ask showed** (this changes `write_file` too): if the file
-  would change otherwise than the person was shown, it isn't written and the bot asks again.
-  Before, only a file made where the ask showed a new one was refused; now a file that went
-  while the ask waited isn't made again in its place either.
+  would hold otherwise than the person was shown, or a file is or isn't there that the ask
+  said wasn't or was, it isn't written and the bot asks again. Before, only a file made where
+  the ask showed a new one was refused; now a file that went while the ask waited isn't made
+  again in its place either. The lines shown changing aren't compared: a diff stops looking
+  for the shortest after 500 ms and may then come out otherwise. That the file is as the bot
+  last saw it is checked as it's written.
 
 ## Consequences
 

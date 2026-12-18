@@ -376,12 +376,16 @@ pub fn asked_write(
     ))
 }
 
-/// Why a write or an edit you OK'd doesn't go ahead, if it would change
-/// `path` otherwise than its ask `shown`: a file is there that wasn't, or
+/// Why a write or an edit you OK'd doesn't go ahead, if what it would make
+/// of `path` isn't what its ask `shown`: a file is there that wasn't, or
 /// what's hidden in it moved what an edit finds. The bot is told to make
-/// the call again, which asks about what it would do now.
+/// the call again, which asks about what it would do now. The lines shown
+/// changing aren't compared, as a diff past its time can come out
+/// otherwise; that the file is as the bot last saw it is checked as it's
+/// written.
 pub fn drift(path: &str, shown: Option<&AskedWrite>, now: Option<&AskedWrite>) -> Option<String> {
-    if shown == now {
+    let made = |w: &AskedWrite| (w.new, w.text.clone());
+    if shown.map(made) == now.map(made) {
         return None;
     }
     let appeared = shown.is_some_and(|s| s.new) && now.is_some_and(|n| !n.new);
@@ -717,9 +721,17 @@ pub(crate) mod tests {
         let none = Redactor::default();
         let new = asked_change(None, "a\n", &none);
         let over = asked_change(Some(b"b\n"), "a\n", &none);
-        let other = asked_change(Some(b"c\n"), "a\n", &none);
+        let other = asked_change(Some(b"b\n"), "c\n", &none);
         assert_eq!(drift("x", Some(&new), Some(&new)), None);
         assert_eq!(drift("x", None, None), None);
+        // The lines shown changing aren't compared: past its time a diff can
+        // come out otherwise. The file the bot saw is checked as it's
+        // written.
+        let elsewise = AskedWrite {
+            change: asked_change(Some(b"z\n"), "a\n", &none).change,
+            ..over.clone()
+        };
+        assert_eq!(drift("x", Some(&over), Some(&elsewise)), None);
         let appeared = drift("x", Some(&new), Some(&over)).expect("refused");
         assert!(appeared.starts_with("Nothing was done: there's a file at `x` now"));
         for (shown, now) in [
