@@ -210,7 +210,9 @@ impl Tool {
                  `&&`, `||`, `;` and redirects (`<`, `>`, `>>`, `2>`, `2>&1`) work; variables, \
                  globs, `~` and subshells don't. Every command in the line must be allowed for \
                  you. stdin is closed and CI=1 is set. You see the start and end of the output \
-                 and the exit code.",
+                 and the exit code. For files use read_file, list_files, search_files, \
+                 edit_file and write_file, not `cat`, `ls`, `grep` or `sed`: your file \
+                 permissions decide them, while a command needs a rule of its own.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -659,6 +661,14 @@ mod tests {
             assert_eq!(spec.parameters["type"], "object");
         }
         assert_eq!(Tool::from_name("Read_File"), None);
+        // A bot that runs `cat` or `grep` is asked each time: the command
+        // tool names every tool that reads or writes files instead.
+        let command = Tool::RunCommand.spec().description;
+        for tool in Tool::ALL {
+            if let Access::Files(FileOp::Read | FileOp::Write) = tool.access() {
+                assert!(command.contains(tool.name()), "{}", tool.name());
+            }
+        }
         assert!(Tool::WriteFile.side_effect() && !Tool::ListFiles.side_effect());
         assert!(Tool::RunCommand.side_effect());
         assert_eq!(Tool::RunCommand.access(), Access::Command);
