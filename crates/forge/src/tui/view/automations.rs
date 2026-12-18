@@ -84,16 +84,30 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
         AutomationSwitch::Tripped => t.bad,
     };
     let state = format!("{}  ", switch(a));
-    let room = width.saturating_sub(NAME + BOT + wide(&state));
-    Row::new(
-        MARGIN,
-        vec![
-            Span::styled(cell(&a.name, NAME), t.strong),
-            Span::styled(cell(&a.bot, BOT), t.muted),
-            Span::styled(state, style),
-            Span::styled(tail_cut(&times(a, now_ms), room), t.muted),
-        ],
-    )
+    let room = |bot: bool| width.saturating_sub(NAME + if bot { BOT } else { 0 } + wide(&state));
+    // The times before the bot, which the detail names; when it's next
+    // before when it was last, which the detail tells.
+    let all = times(a, now_ms);
+    let bot = wide(&all) <= room(true);
+    let times = if bot || wide(&all) <= room(false) {
+        all
+    } else {
+        let next = a.next_ms.map(|next| format!("next {}", near(next, now_ms)));
+        let last = || {
+            a.last
+                .as_ref()
+                .map(|l| format!("last {}", near(l.fired_at_ms, now_ms)))
+        };
+        next.or_else(last).unwrap_or_default()
+    };
+    let room = room(bot);
+    let mut spans = vec![Span::styled(cell(&a.name, NAME), t.strong)];
+    if bot {
+        spans.push(Span::styled(cell(&a.bot, BOT), t.muted));
+    }
+    spans.push(Span::styled(state, style));
+    spans.push(Span::styled(tail_cut(&times, room), t.muted));
+    Row::new(MARGIN, spans)
 }
 
 /// The selected automation: when it starts its bot and to do what, what
@@ -145,8 +159,28 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     for (i, guard) in a.guards.iter().enumerate() {
         say(if i == 0 { "guards" } else { "" }, guard);
     }
-    rows.push(Row::blank());
-    rows.push(Row::text(0, "recent", t.muted));
+    let recent = recent_rows(app, t, width);
+    fitted(rows, recent, usize::from(area.height), t)
+}
+
+/// `top` and then `recent` in `height` rows: what last happened gets up to
+/// half of them, and `top` is cut short with `…` if it doesn't fit.
+fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
+    let recent_room = recent
+        .len()
+        .min(height.saturating_sub(top.len().min(height / 2)));
+    let top_room = height.saturating_sub(recent_room);
+    if top.len() > top_room {
+        top.truncate(top_room.saturating_sub(1));
+        top.push(Row::text(0, "…", t.muted));
+    }
+    top.extend(recent.into_iter().take(recent_room));
+    top
+}
+
+/// What last happened to the selected automation, newest first.
+fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+    let mut rows = vec![Row::blank(), Row::text(0, "recent", t.muted)];
     let now = jiff::Timestamp::now().as_millisecond();
     match app.automations.happened() {
         None => rows.push(Row::text(0, "loading…", t.muted)),
@@ -282,6 +316,48 @@ mod tests {
         )));
         let shown = app.automations.happened().expect("the selected one's");
         assert_eq!(shown[0].event, "commit c41e7a2");
+    }
+
+    /// At 80×24 what last happened is on screen, with seven automations
+    /// listed; in the wide layout an automation's times are whole.
+    #[test]
+    fn what_last_happened_and_the_times_fit() {
+        let now = jiff::Timestamp::now().as_millisecond();
+        let fire = AutomationFire {
+            event: "commit c41e7a2".into(),
+            outcome: FireOutcome::Started,
+            run: Some(17),
+            run_status: Some(RunStatus::Completed),
+            fired_at_ms: now - 3_600_000,
+        };
+        let mut list = listed(None);
+        for n in 0..5 {
+            let name = format!("nightly-{n}");
+            list.automations
+                .push(automation(&name, TriggerKind::Schedule, "0 2 * * *"));
+        }
+        for a in &mut list.automations {
+            a.last = Some(fire.clone());
+            a.next_ms = Some(now + 26 * 3_600_000);
+            a.guards.push("at most 200000 tokens a day".into());
+        }
+        let mut app = on_automations(list);
+        app.update(Msg::Automations(AutomationsMsg::Happened(
+            "review".into(),
+            vec![fire.clone()],
+        )));
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("recent"), "{text}");
+        assert!(
+            text.contains("commit c41e7a2 · run #17 completed"),
+            "{text}"
+        );
+        let text = screen(&app, 120, 30);
+        let next = format!(
+            "next {}",
+            forge::automations::near(now + 26 * 3_600_000, now)
+        );
+        assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
     }
 
     /// One of a project works in a copy of the commit, which it may not
