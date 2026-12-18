@@ -420,6 +420,37 @@ mod tests {
         let key = "remote.https://github.com/acme/shop.git.url";
         git(&["config", key, "https://elsewhere.invalid/x.git"]);
         assert_eq!(found().await, Ok(vec![key.to_lowercase()]));
+        git(&["config", "--unset", key]);
+
+        // Each other kind, as git lists it.
+        for (key, listed) in [
+            ("url.http://e/.pushInsteadOf", "url.http://e/.pushinsteadof"),
+            ("http.proxy", "http.proxy"),
+            (
+                "http.https://github.com/.extraHeader",
+                "http.https://github.com/.extraheader",
+            ),
+            ("remote.origin.proxy", "remote.origin.proxy"),
+            (
+                "remote.origin.proxyAuthMethod",
+                "remote.origin.proxyauthmethod",
+            ),
+            ("remote.origin.vcs", "remote.origin.vcs"),
+            (
+                "remote.https://github.com/acme/shop.git.pushurl",
+                "remote.https://github.com/acme/shop.git.pushurl",
+            ),
+            ("includeIf.gitdir:/x/.path", "includeif.gitdir:/x/.path"),
+            ("credential.helper", "credential.helper"),
+            (
+                "credential.https://github.com.username",
+                "credential.https://github.com.username",
+            ),
+        ] {
+            git(&["config", key, "x"]);
+            assert_eq!(found().await, Ok(vec![listed.to_string()]), "{key}");
+            git(&["config", "--unset", key]);
+        }
     }
 
     /// The token goes to no `git` a project could have put on `PATH`.

@@ -484,3 +484,47 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         assert!(ran.ok, "in {work}, `{line}`: {}", ran.said);
     }
 }
+
+#[tokio::test]
+async fn it_starts_no_job_of_launchd() {
+    let mac = Mac::new();
+    let label = format!("local.forge.sandbox-test.{}", std::process::id());
+    let started = mac.home.join("temp/started");
+    let job = mac.home.join("temp/job.plist");
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>{label}.b</string>
+<key>ProgramArguments</key><array><string>/usr/bin/touch</string><string>{}</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+"#,
+        started.display()
+    );
+    fs::write(&job, plist).expect("a job");
+    let uid = nix::unistd::getuid();
+    let submit = format!(
+        "launchctl submit -l {label}.s -- /usr/bin/touch {}",
+        started.display()
+    );
+    let bootstrap = format!("launchctl bootstrap gui/{uid} {}", job.display());
+    let ran = [
+        mac.run(WORKTREE, &submit).await,
+        mac.run(WORKTREE, &bootstrap).await,
+    ];
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Whatever happened, no job of the test's stays.
+    let _ = Command::new("launchctl")
+        .args(["remove", &format!("{label}.s")])
+        .status()
+        .await;
+    let _ = Command::new("launchctl")
+        .args(["bootout", &format!("gui/{uid}/{label}.b")])
+        .status()
+        .await;
+    for (line, ran) in [submit, bootstrap].iter().zip(ran) {
+        assert!(!ran.ok, "`{line}` ran: {}", ran.said);
+    }
+    assert!(!started.exists(), "a job started");
+}

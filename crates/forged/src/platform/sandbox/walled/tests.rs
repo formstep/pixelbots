@@ -190,6 +190,40 @@ fn forges_data_is_unread_and_only_the_repository_written() {
     assert!(!out.exists());
 }
 
+/// Walled, git reaches no server, even one on this Mac, as a remote, a
+/// promisor's or a submodule's set where a bot can write would have it.
+#[test]
+fn git_reaches_no_network() {
+    let f = fixture(false);
+    let forge = f.root.parent().unwrap().join("forge-data");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/x.git", listener.local_addr().unwrap());
+    // Whether `git` reaches the server in 3 seconds; it's stopped then.
+    let reaches = |git: &mut std::process::Command| {
+        let mut started = git
+            .args(["ls-remote", &url])
+            .current_dir(&f.root)
+            .spawn()
+            .unwrap();
+        let reached = (0..30).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            listener.accept().is_ok()
+        });
+        let _ = started.kill();
+        let _ = started.wait();
+        reached
+    };
+    let (_, marked) = super::mark(&f.root, &forge);
+    let mut walled = std::process::Command::new(crate::platform::sandbox::SANDBOX_EXEC);
+    walled.args(super::args(&marked, Path::new("/usr/bin/git")));
+    assert!(!reaches(&mut walled), "walled, git reached the server");
+    assert!(
+        reaches(&mut std::process::Command::new("/usr/bin/git")),
+        "the server was there to reach"
+    );
+}
+
 /// In a worktree Forge made, whose `.git` names a folder in your
 /// repository, the wall lets git save a snapshot there too.
 #[tokio::test]

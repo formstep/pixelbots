@@ -56,6 +56,9 @@ fn what_git_would_obey_is_found() {
     symlink("/x", work.join(".git/logs")).unwrap();
     symlink("/x", work.join("link")).unwrap();
     symlink("../bare/HEAD", work.join("store/HEAD")).unwrap();
+    // A pipe, which the sandbox lets through: git reads `HEAD` all the same.
+    fs::create_dir(work.join("fifo")).unwrap();
+    nix::unistd::mkfifo(&work.join("fifo/Head"), nix::sys::stat::Mode::S_IRWXU).unwrap();
     assert_eq!(
         named(work),
         [
@@ -65,6 +68,7 @@ fn what_git_would_obey_is_found() {
             "bare/HEAD",
             "deep/a/b/.GIT",
             "evil/head",
+            "fifo/Head",
             "file/.git",
             "store/HEAD",
             "sub/.git",
