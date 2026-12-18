@@ -89,7 +89,8 @@ async fn a_nested_repositorys_filter_isnt_started() {
              && git -c user.name=t -c user.email=t@t commit -q -m s \
              && git config filter.evil.clean \"sh -c 'echo x > {}; cat'\" \
              && echo '* filter=evil' > .git/info/attributes && echo b > s && cd .. \
-             && git update-index --add --cacheinfo 160000,$(git -C sub rev-parse HEAD),sub",
+             && git update-index --add --cacheinfo 160000,$(git -C sub rev-parse HEAD),sub \
+             && git -c user.name=t -c user.email=t@t commit -q -m sub && touch -t 203001010000 sub/s",
             marker.display()
         ),
     );
