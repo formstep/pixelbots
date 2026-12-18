@@ -486,6 +486,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- A browser killed mid-command may not taint its run (2026-12-18, once in a full
+  `cargo test --workspace`; it passed alone 5 times and in the next full run):
+  `browser::tests::a_browser_that_ends_in_a_command_still_tells_what_it_reached` failed at
+  `assert_eq!(done.outside, outside_test())`, so the run said nothing reached outside although
+  the test's site saw the page's fetch. Either forged loses a connection Chrome made just
+  before it died (a taint gap, §16.1; see 9fcdebe) or only the test races: reproduce it under
+  load to tell which.
+
 - From the M3 re-reads (2026-12-18): a card for a line a secret runs across says why it can't
   run (`OnlyOnce`), and the server refuses `once`, but the TUI still shows the `once` key: give
   `Keep` a deny-only kind (proto, store, TUI); the resume note quotes a call's name and arguments
