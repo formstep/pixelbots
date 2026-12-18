@@ -2,11 +2,14 @@
 //! results back to the model, and what happens to a call cut off by a crash.
 
 use crate::harness::{
-    Daemon, event, events, file_permissions, post, resolve, resume_note, run_answering, run_detail,
-    run_to_end, tool_results,
+    Daemon, event, events, file_permissions, next_ask_of, permission, post, resolve, resume_note,
+    run_answering, run_detail, run_to_end, tool_results,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
+use forge_proto::{
+    ApprovalKind, AskTarget, FileOp, GrantScope, RunParams, RunSummary, StepKind, StepStatus,
+    method,
+};
 use serde_json::json;
 use std::path::Path;
 
@@ -86,7 +89,9 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
         [
             "read_file",
             "list_files",
+            "search_files",
             "write_file",
+            "edit_file",
             "delete_file",
             "run_command",
             "create_card",
@@ -113,6 +118,93 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
     assert_eq!(
         written.data["path"],
         real.join("src/lib.rs").display().to_string()
+    );
+}
+
+/// A bot finds code with `search_files` and changes a line with
+/// `edit_file`, no command to ask about; each edit asks as a write does,
+/// showing the lines that change, and a second edit needs no read between.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_finds_code_and_edits_it_in_place() {
+    let edit = |old: &str, new: &str| {
+        FakeTurn::call(
+            "",
+            "edit_file",
+            &json!({ "path": "src/lib.rs", "old_string": old, "new_string": new }),
+        )
+    };
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "Where is it?",
+                "search_files",
+                &json!({ "pattern": r"fn \w+\(", "name": "*.rs" }),
+            ),
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            edit("broken", "fixed"),
+            edit("{}", "{ 1 }"),
+            // One that can't be made is refused, not asked about.
+            edit("not in the file", "x"),
+            FakeTurn::text("Fixed it."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    forge_testkit::write(dir.path(), ".git/hooks/x.rs", "fn hidden() {}\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer fix lib.rs").await;
+    for (old, new) in [
+        ("fn broken() {}", "fn fixed() {}"),
+        ("fn fixed() {}", "fn fixed() { 1 }"),
+    ] {
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        let AskTarget::File { op, path, write } = &permission(&asked).target else {
+            panic!("a file ask: {asked:?}");
+        };
+        assert_eq!((*op, path.as_str()), (FileOp::Write, "src/lib.rs"));
+        let write = write.as_ref().expect("the lines it changes");
+        let shown = format!("{:?}", write.diff);
+        assert!(
+            !write.new && shown.contains(old) && shown.contains(new),
+            "{shown}"
+        );
+        resolve(&client, asked.id, GrantScope::Once, None)
+            .await
+            .expect("OK'd");
+    }
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let run = run_detail(&client, number).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        "fn fixed() { 1 }\n"
+    );
+    let summaries: Vec<&str> = run
+        .steps
+        .iter()
+        .filter_map(|s| s.summary.as_deref())
+        .collect();
+    assert!(
+        summaries.contains(&r"search_files fn \w+\( in .")
+            && summaries.contains(&"edit_file src/lib.rs"),
+        "{summaries:?}"
+    );
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert_eq!(
+        results,
+        [
+            "src/lib.rs:1: fn broken() {}",
+            "fn broken() {}\n",
+            "Edited `src/lib.rs` at line 1.",
+            "Edited `src/lib.rs` at line 1.",
+            "`old_string` isn't in `src/lib.rs`. Give it exactly as the file has it, spaces and \
+             line ends too; read the file again if you're not sure.",
+        ]
     );
 }
 

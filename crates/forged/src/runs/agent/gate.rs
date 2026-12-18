@@ -328,8 +328,12 @@ impl Agent {
             }
             (Call::File(file), Some(ws)) => {
                 let file = file.clone();
-                tokio::task::spawn_blocking(move || Ok(decide_file(&file, &ws, &memory, &rules)))
-                    .await
+                // An edit is looked for in the file as the bot sees it.
+                let secrets = self.secrets().await;
+                tokio::task::spawn_blocking(move || {
+                    Ok(decide_file(&file, &ws, &memory, &rules, &secrets))
+                })
+                .await
             }
         };
         Ok(checked.unwrap_or_else(|e| {
@@ -426,15 +430,21 @@ impl Agent {
 
     /// What a write to ask about would change in its file as it is now.
     async fn asked_write(&self, decided: &Decided, secrets: &Redactor) -> Option<AskedWrite> {
-        let (Ready::File(FileCall::Write(w)), Some(ws)) = (&decided.ready, &self.workspace) else {
+        let (Ready::File(file), Some(ws)) = (&decided.ready, &self.workspace) else {
             return None;
         };
-        let (w, ws, secrets) = (w.clone(), ws.clone(), secrets.clone());
+        let (file, ws, secrets) = (file.clone(), ws.clone(), secrets.clone());
         // File work and a diff: off the async threads.
-        tokio::task::spawn_blocking(move || files::asked_write(&ws, &w.path, &w.content, &secrets))
-            .await
-            .ok()
-            .flatten()
+        tokio::task::spawn_blocking(move || match &file {
+            FileCall::Write(w) => files::asked_write(&ws, &w.path, &w.content, &secrets),
+            FileCall::Edit(e) => files::edit::asked(&ws, e, &secrets),
+            FileCall::Read(_) | FileCall::List(_) | FileCall::Search(_) | FileCall::Delete(_) => {
+                None
+            }
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Why a call you allowed doesn't go ahead, if it would act somewhere
@@ -623,7 +633,13 @@ fn runs_now(cmd: &CommandIn<'_>, prepared: &Prepared, check: &Check) -> Result<(
 }
 
 /// Check and decide a file call. Blocking: file system work.
-fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &RuleSet) -> Decided {
+fn decide_file(
+    file: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+    secrets: &Redactor,
+) -> Decided {
     let op = file.op();
     let decision = rules.decide(Action::File(op));
     let (check, stops) = match decision.verdict {
@@ -640,13 +656,15 @@ fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &Rul
             } else {
                 Check::Ask(vec![format!("{op} {}", file.path())])
             },
-            tools::check_file_call(file, ws, memory).err(),
+            tools::check_file_call(file, ws, memory, secrets).err(),
         ),
     };
     // The file itself, where the path leads through a link.
     let target = match file {
-        FileCall::Write(_) | FileCall::Delete(_) => files::acts_on(ws, file.path()),
-        FileCall::Read(_) | FileCall::List(_) => None,
+        FileCall::Write(_) | FileCall::Edit(_) | FileCall::Delete(_) => {
+            files::acts_on(ws, file.path())
+        }
+        FileCall::Read(_) | FileCall::List(_) | FileCall::Search(_) => None,
     };
     Decided {
         check,

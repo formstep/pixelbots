@@ -1,9 +1,12 @@
-//! `read_file`, `list_files`, `write_file` and `delete_file` (spec §7.1).
+//! `read_file`, `list_files`, `write_file`, `edit_file` and `delete_file`
+//! (spec §7.1).
 //!
 //! Interactive runs work in your checkout without a lock, so a write is
 //! refused if the file changed since the bot last saw it: the bot reads it
 //! again and redoes its change. What it saw is the SHA-256 of the whole file
 //! as it read or wrote it, even when only a part was shown.
+
+pub(crate) mod edit;
 
 use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
 use crate::workspace::{PathError, Workspace};
@@ -145,7 +148,7 @@ fn image(shown: &str, bytes: &[u8], mime_type: &str, change: FileChange) -> Outc
     outcome
 }
 
-fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
+pub(super) fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
     let meta = file
         .metadata()
         .map_err(|e| format!("`{shown}` can't be read: {e}"))?;
@@ -269,7 +272,9 @@ pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
 }
 
 pub fn write(ws: &Workspace, memory: &FileMemory, args: &WriteArgs) -> Outcome {
-    match put(ws, memory, &args.path, args.content.as_bytes()) {
+    match put(ws, memory, &args.path, |_, _| {
+        Ok(args.content.as_bytes().to_vec())
+    }) {
         Ok(put) => {
             let lines = args.content.lines().count();
             let verb = if put.created { "Created" } else { "Wrote" };
@@ -291,7 +296,7 @@ pub fn put_screenshot(
     png: &[u8],
     said: &str,
 ) -> Outcome {
-    match put(ws, memory, path, png) {
+    match put(ws, memory, path, |_, _| Ok(png.to_vec())) {
         Ok(put) => {
             let kb = png.len().div_ceil(1024);
             let mut text = format!(
@@ -314,21 +319,39 @@ struct Put {
     change: FileChange,
 }
 
-/// Replace what `path` holds with `bytes`, if the bot saw it as it is now
-/// (or it's new). The error is what the bot is told.
-fn put(ws: &Workspace, memory: &FileMemory, path: &str, bytes: &[u8]) -> Result<Put, String> {
+/// Replace what `path` holds with what `content` makes of it (given what's
+/// there, `None` for a new file, and the path as it's shown), if the bot
+/// saw it as it is now (or it's new). The error is what the bot is told.
+fn put(
+    ws: &Workspace,
+    memory: &FileMemory,
+    path: &str,
+    content: impl FnOnce(Option<&[u8]>, &str) -> Result<Vec<u8>, String>,
+) -> Result<Put, String> {
     let opened = ws.open_write(path).map_err(|e| format!("{e}."))?;
     let shown = ws.relative(&opened.real);
     let mut file = opened.file;
-    let before = if opened.created {
+    let old = if opened.created {
         None
     } else {
-        Some(sha256_hex(&read_all(&file, &shown)?))
+        Some(read_all(&file, &shown)?)
     };
-    unchanged(memory.get(&opened.real), before.as_deref(), &shown)?;
+    let before = old.as_deref().map(sha256_hex);
+    let made = unchanged(memory.get(&opened.real), before.as_deref(), &shown)
+        .and_then(|()| content(old.as_deref(), &shown));
+    let bytes = match made {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            if opened.created {
+                // Made a moment ago, for nothing; leave nothing behind.
+                let _ = std::fs::remove_file(&opened.real);
+            }
+            return Err(why);
+        }
+    };
     file.set_len(0)
         .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(bytes))
+        .and_then(|_| file.write_all(&bytes))
         .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
     Ok(Put {
         shown,
@@ -337,7 +360,7 @@ fn put(ws: &Workspace, memory: &FileMemory, path: &str, bytes: &[u8]) -> Result<
             path: key(&opened.real),
             op: FileOp::Write,
             before,
-            after: Some(sha256_hex(bytes)),
+            after: Some(sha256_hex(&bytes)),
         },
     })
 }
@@ -470,18 +493,20 @@ fn ceil_boundary(text: &str, mut i: usize) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    struct Fixture {
+    /// A project, its workspace and what a run saw of its files; the
+    /// other file tools' tests use it too.
+    pub(crate) struct Fixture {
         _dir: tempfile::TempDir,
-        root: PathBuf,
-        ws: Workspace,
-        memory: FileMemory,
+        pub(crate) root: PathBuf,
+        pub(crate) ws: Workspace,
+        pub(crate) memory: FileMemory,
     }
 
     impl Fixture {
-        fn read(&mut self, path: &str) -> Outcome {
+        pub(crate) fn read(&mut self, path: &str) -> Outcome {
             let out = read(
                 &self.ws,
                 &ReadArgs {
@@ -495,7 +520,7 @@ mod tests {
             out
         }
 
-        fn write(&mut self, path: &str, content: &str) -> Outcome {
+        pub(crate) fn write(&mut self, path: &str, content: &str) -> Outcome {
             let out = write(
                 &self.ws,
                 &self.memory,
@@ -524,20 +549,20 @@ mod tests {
             )
         }
 
-        fn remember(&mut self, out: &Outcome) {
+        pub(crate) fn remember(&mut self, out: &Outcome) {
             if let Some(change) = &out.change {
                 self.memory.remember(change);
             }
         }
 
-        fn on_disk(&self, rel: &str) -> String {
+        pub(crate) fn on_disk(&self, rel: &str) -> String {
             std::fs::read_to_string(self.root.join(rel)).unwrap()
         }
     }
 
     /// A project with a `.git`, the factory inside it at `factory/`, and a
     /// folder next to it.
-    fn fixture() -> Fixture {
+    pub(crate) fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("project");

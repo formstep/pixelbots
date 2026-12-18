@@ -660,8 +660,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
   and verbs for tools besides run, read, write and delete.
 - From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
-  have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
-  rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
+  had no search tool, so every grep asked you (8 times in one run), and no edit tool, so a bot
+  rewrote whole files and twice truncated one: `search_files` and `edit_file` are built on
+  `feat/bot-search-edit` (ADR 12; not merged, see "Needs you"). Budgets count cached input, so a 400k run
   budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
   "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
   `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
@@ -1088,6 +1089,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   project not linked here is listed with its counts and refused by `board.show` ("link it
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
+- **Bots search and edit files** (ADR 12, branch `feat/bot-search-edit`, off `main`; accept
+  or say otherwise, and merge it yourself: it changes what bots may do). `search_files` is a
+  `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
+  pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
+  is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
+  an edit that touches a line holding a secret. It adds the `regex` crate to `forged`. Not yet
+  tried by a bot on real Claude Code.
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps

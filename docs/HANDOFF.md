@@ -63,6 +63,11 @@ Next, in order:
    both sides, so that file conflicts.
 3. The rest of M4 in PROGRESS.md.
 
+**Also waiting, apart from M4:** `feat/bot-search-edit` (worktree `.claude/worktrees/bot-tools`,
+off `main`) gives bots `search_files` and `edit_file` (ADR 12), the first two of the dogfooding
+gaps in PROGRESS.md's follow-ups. It touches `tools.rs`, `tools/files.rs` and
+`runs/agent/gate.rs`; M4 touches none of them, but both add ADRs (M4 has 10 and 11, this 12).
+
 **Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
 program's name (§16.2); and the earlier ones listed there.
 

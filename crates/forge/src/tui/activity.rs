@@ -104,7 +104,9 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
     let verb = match tool {
         "run_command" => "run",
         "read_file" => "read",
+        "search_files" => "search",
         "write_file" => "write",
+        "edit_file" => "edit",
         "delete_file" => "delete",
         "ask_bot" => "asked",
         other => other,

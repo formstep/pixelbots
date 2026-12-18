@@ -142,7 +142,10 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
             .content
             .contains(&format!("<question>\n{TERM}\n</question>"))
     );
-    assert_eq!(offered(&d, 1), ["read_file", "list_files", "ask_bot"]);
+    assert_eq!(
+        offered(&d, 1),
+        ["read_file", "list_files", "search_files", "ask_bot"]
+    );
 
     // developer goes on with the answer, fenced.
     let said = tool_results(&d.fake.requests()[2].messages);
@@ -520,7 +523,7 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
     assert_eq!(three.mode, RunMode::Question);
     assert_eq!(
         offered(&d, 2),
-        ["read_file", "list_files", "ask_bot"],
+        ["read_file", "list_files", "search_files", "ask_bot"],
         "two deep, it may still ask"
     );
     let qa_heard = tool_results(&d.fake.requests()[3].messages);

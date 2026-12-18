@@ -13,6 +13,7 @@ pub mod mcp;
 pub mod memory;
 pub mod notes;
 pub mod questions;
+mod search;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
@@ -37,7 +38,9 @@ use std::borrow::Cow;
 pub enum Tool {
     ReadFile,
     ListFiles,
+    SearchFiles,
     WriteFile,
+    EditFile,
     DeleteFile,
     RunCommand,
     CreateCard,
@@ -68,10 +71,12 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::ReadFile,
         Self::ListFiles,
+        Self::SearchFiles,
         Self::WriteFile,
+        Self::EditFile,
         Self::DeleteFile,
         Self::RunCommand,
         Self::CreateCard,
@@ -87,7 +92,9 @@ impl Tool {
         match self {
             Self::ReadFile => "read_file",
             Self::ListFiles => "list_files",
+            Self::SearchFiles => "search_files",
             Self::WriteFile => "write_file",
+            Self::EditFile => "edit_file",
             Self::DeleteFile => "delete_file",
             Self::RunCommand => "run_command",
             Self::CreateCard => "create_card",
@@ -110,6 +117,7 @@ impl Tool {
         matches!(
             self,
             Self::WriteFile
+                | Self::EditFile
                 | Self::DeleteFile
                 | Self::RunCommand
                 | Self::CreateCard
@@ -123,8 +131,8 @@ impl Tool {
 
     pub fn access(self) -> Access {
         match self {
-            Self::ReadFile | Self::ListFiles => Access::Files(FileOp::Read),
-            Self::WriteFile => Access::Files(FileOp::Write),
+            Self::ReadFile | Self::ListFiles | Self::SearchFiles => Access::Files(FileOp::Read),
+            Self::WriteFile | Self::EditFile => Access::Files(FileOp::Write),
             Self::DeleteFile => Access::Files(FileOp::Delete),
             Self::RunCommand => Access::Command,
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
@@ -170,6 +178,8 @@ impl Tool {
                     "additionalProperties": false
                 }),
             ),
+            Self::SearchFiles => search::spec(),
+            Self::EditFile => files::edit::spec(),
             Self::WriteFile => (
                 "Create a file or replace its whole content. An existing file must be read \
                  first; if it changed since you read it, the write is refused: read it again \
@@ -248,7 +258,9 @@ pub enum OwnCall {
 pub enum FileCall {
     Read(ReadArgs),
     List(ListArgs),
+    Search(SearchArgs),
     Write(WriteArgs),
+    Edit(EditArgs),
     Delete(PathArgs),
 }
 
@@ -257,7 +269,9 @@ impl FileCall {
         match self {
             Self::Read(_) => Tool::ReadFile,
             Self::List(_) => Tool::ListFiles,
+            Self::Search(_) => Tool::SearchFiles,
             Self::Write(_) => Tool::WriteFile,
+            Self::Edit(_) => Tool::EditFile,
             Self::Delete(_) => Tool::DeleteFile,
         }
     }
@@ -265,8 +279,8 @@ impl FileCall {
     /// What it does to files, the permission it needs.
     pub fn op(&self) -> FileOp {
         match self {
-            Self::Read(_) | Self::List(_) => FileOp::Read,
-            Self::Write(_) => FileOp::Write,
+            Self::Read(_) | Self::List(_) | Self::Search(_) => FileOp::Read,
+            Self::Write(_) | Self::Edit(_) => FileOp::Write,
             Self::Delete(_) => FileOp::Delete,
         }
     }
@@ -276,7 +290,9 @@ impl FileCall {
         match self {
             Self::Read(a) => &a.path,
             Self::List(a) => &a.path,
+            Self::Search(a) => &a.path,
             Self::Write(a) => &a.path,
+            Self::Edit(a) => &a.path,
             Self::Delete(a) => &a.path,
         }
     }
@@ -307,9 +323,32 @@ fn here() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SearchArgs {
+    pub pattern: String,
+    #[serde(default = "here")]
+    pub path: String,
+    /// Only files whose name matches this, with `*` and `?`.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub ignore_case: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WriteArgs {
     pub path: String,
     pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditArgs {
+    pub path: String,
+    pub old_string: String,
+    pub new_string: String,
+    #[serde(default)]
+    pub replace_all: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -352,7 +391,13 @@ impl Call {
             Tool::ListFiles => Self::File(FileCall::List(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
+            Tool::SearchFiles => Self::File(FileCall::Search(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
             Tool::WriteFile => Self::File(FileCall::Write(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::EditFile => Self::File(FileCall::Edit(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
             Tool::DeleteFile => Self::File(FileCall::Delete(
@@ -435,6 +480,7 @@ impl Call {
     /// before it's cut, so no part of a secret is left at the cut.
     pub fn summary(&self, secrets: &Redactor) -> String {
         let target = match self {
+            Self::File(FileCall::Search(a)) => Cow::Owned(format!("{} in {}", a.pattern, a.path)),
             Self::File(f) => Cow::Borrowed(f.path()),
             Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
@@ -544,12 +590,20 @@ impl Outcome {
 }
 
 /// Whether a file call could go ahead, changing nothing; the error is what
-/// the model is told. Blocking: file system work.
-pub fn check_file_call(call: &FileCall, ws: &Workspace, memory: &FileMemory) -> Result<(), String> {
+/// the model is told. An edit is made in memory, without `secrets`, to see
+/// that it can be. Blocking: file system work.
+pub fn check_file_call(
+    call: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    secrets: &Redactor,
+) -> Result<(), String> {
     match call {
         FileCall::Read(a) => files::check_read(ws, &a.path),
         FileCall::List(a) => files::check_read(ws, &a.path),
+        FileCall::Search(a) => files::check_read(ws, &a.path),
         FileCall::Write(a) => files::check_write(ws, memory, &a.path),
+        FileCall::Edit(a) => files::edit::check(ws, memory, a, secrets),
         FileCall::Delete(a) => files::check_delete(ws, memory, &a.path),
     }
 }
@@ -565,7 +619,9 @@ pub fn run_file_tool(
     match call {
         FileCall::Read(a) => files::read(ws, a, secrets),
         FileCall::List(a) => files::list(ws, a),
+        FileCall::Search(a) => search::search(ws, a, secrets),
         FileCall::Write(a) => files::write(ws, memory, a),
+        FileCall::Edit(a) => files::edit::run(ws, memory, a, secrets),
         FileCall::Delete(a) => files::delete(ws, memory, &a.path),
     }
 }
