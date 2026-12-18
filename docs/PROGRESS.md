@@ -795,6 +795,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - From secrets (M3): spec §16.2 lets you grant a secret on the Secrets page as well as in
   `bot.toml`; the page only says how to grant one in `bot.toml` so far. Granting there would
   be a change to the bot's `bot.toml` through `factory_edit`, as a team grant is.
+- From the M4 sandbox fix: in `.git` a sandboxed command writes only what git writes as it
+  works (`GITS_OWN` in `platform/sandbox.rs`). What it leaves out fails closed: `git bisect`
+  (`BISECT_*` files), sparse checkout (`info/sparse-checkout`), submodules (`modules/`) and
+  `git worktree add` (`worktrees/`). Add each only once it's known to name no setting, hook
+  or other repository.
 
 ## Needs you
 
