@@ -664,8 +664,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
   budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
   "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
-  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
-  shows an empty field (`developer · · run #1`). The full log is `DOGFOOD-LOG.md` there.
+  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask. (A card
+  line's empty field, `developer · · run #1`, is fixed in 0301892, and a card list that long
+  titles pushed out of line in 7f3ea68.) The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
   (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
   production rule; `scenarios/review7.rs` copies three helpers, is named after a review
