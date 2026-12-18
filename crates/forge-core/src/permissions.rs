@@ -795,7 +795,7 @@ mod tests {
     }
 
     pub(super) fn argv(line: &str) -> Vec<String> {
-        parse(line).unwrap().segments.remove(0).argv
+        parse(line).unwrap().segments.remove(0).words
     }
 
     #[test]

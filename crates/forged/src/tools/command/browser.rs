@@ -17,13 +17,14 @@ const ONLY_BROWSER: &str = "Nothing was run: a bot runs Forge only as `forge bro
 /// its path is added as a `>` target, so the bot's file rules decide it,
 /// and it's checked as any redirect is.
 pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserCommand>, String> {
-    if !line.segments.iter().any(|s| is_forge(&s.argv)) {
+    if !line.segments.iter().any(|s| is_forge(s.command())) {
         return Ok(None);
     }
     let [segment] = line.segments.as_mut_slice() else {
         return Err(ONLY_BROWSER.into());
     };
-    let Some(words) = browser_words(&segment.argv) else {
+    // As written: `env` before it would be a variable it can't have.
+    let Some(words) = browser_words(&segment.words) else {
         return Err(ONLY_BROWSER.into());
     };
     if !segment.redirects.is_empty() {
@@ -51,7 +52,7 @@ pub struct BrowserCall {
 /// `command` is one (spec §11, §16.1).
 pub(super) fn opens_outside(command: &BrowserCommand, line: &CommandLine) -> Option<String> {
     command.opens().filter(|url| !url.is_local())?;
-    line.segments.first().map(|s| s.argv.join(" "))
+    line.segments.first().map(|s| s.words.join(" "))
 }
 
 /// What taints a run whose browser loaded from `outside`: each host,

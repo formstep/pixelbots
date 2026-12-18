@@ -214,7 +214,7 @@ async fn ready(
     segments: &[&Segment],
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
-    let top = if segments.iter().any(|seg| is_git(&seg.argv)) {
+    let top = if segments.iter().any(|seg| is_git(seg.command())) {
         git::top(&job.cwd, &job.env).await
     } else {
         None
@@ -225,16 +225,16 @@ async fn ready(
     check_files(segments, job.workspace, &from)?;
     let mut plan = git::Plan::default();
     for seg in segments {
-        if !is_git(&seg.argv) {
+        if !is_git(seg.command()) {
             continue;
         }
-        let Ok(command) = classify(&seg.argv) else {
+        let Ok(command) = classify(seg.command()) else {
             continue;
         };
         if command.only_reads && command.destructive.is_none() {
             continue;
         }
-        let shown = shown_words(&seg.argv, job.secrets);
+        let shown = shown_words(&seg.words, job.secrets);
         plan.add(shown, loses(job, command).await?);
     }
     if plan.is_empty() {
@@ -282,13 +282,13 @@ async fn loses(
 /// check.
 fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<(), String> {
     for seg in pipeline {
-        if !is_git(&seg.argv) {
+        if !is_git(seg.command()) {
             continue;
         }
-        let Ok(git) = classify(&seg.argv) else {
+        let Ok(git) = classify(seg.command()) else {
             continue;
         };
-        let shown = seg.argv.join(" ");
+        let shown = seg.words.join(" ");
         if !git.files.is_empty() && pipeline.len() > 1 {
             return Err(format!(
                 "`{shown}` opens files itself, so it runs on its own, not in a pipeline"
@@ -480,7 +480,8 @@ fn spawn(
     stdin: Option<PipeReader>,
     last: bool,
 ) -> Result<(Child, Option<PipeReader>), String> {
-    let program = seg.argv.first().ok_or("an empty command")?;
+    // What `env` would start, started here with its variables (spec §8.2).
+    let (program, arguments) = seg.command().split_first().ok_or("an empty command")?;
     let io = |e: std::io::Error| format!("{program}: {e}");
     let mut next = None;
     let mut out = if last {
@@ -516,10 +517,11 @@ fn spawn(
         Some(sandbox) => sandbox.command(program),
         None => Command::new(program),
     };
-    cmd.args(&seg.argv[1..])
+    cmd.args(arguments)
         .current_dir(&job.cwd)
         .env_clear()
         .envs(job.env.iter().map(|(k, v)| (k, v)))
+        .envs(seg.variables())
         .env("CI", "1")
         .envs(job.sandbox.map(|s| ("TMPDIR", s.temp())))
         .envs(

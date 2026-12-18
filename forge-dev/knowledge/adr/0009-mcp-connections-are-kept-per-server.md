@@ -60,7 +60,9 @@ would go wherever an edited entry points.
   event stream but for an answer Forge waits for, and one asked for again at most once a
   second. Forge speaks MCP up to 2025-11-25: at the next version the SDK keeps every tool a
   server ever listed for as long as it's connected, and a server that answers with that one is
-  refused. A server that speaks nothing older needs a fix in the SDK first.
+  refused. When a server ends its session, the SDK would begin another by itself, where the
+  server could answer with any version; it doesn't, and Forge connects again itself. A server
+  that speaks nothing older needs a fix in the SDK first.
 
 ## Consequences
 

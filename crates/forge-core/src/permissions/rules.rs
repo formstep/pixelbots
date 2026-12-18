@@ -67,6 +67,11 @@ pub enum RuleError {
     NotSingle(String),
     #[error("rule `{0}`: `…` may only be the last word")]
     MisplacedEllipsis(String),
+    #[error(
+        "rule `{0}` sets a variable; no rule can, as a variable can change what any program \
+         does, so such a command is asked about each time"
+    )]
+    SetsVariables(String),
     #[error("rule `{rule}`: {reason}")]
     Parse { rule: String, reason: ParseError },
     #[error("`{0}` isn't a bot of this factory, so its rules aren't known")]
@@ -96,7 +101,10 @@ impl CommandRule {
         if !segment.redirects.is_empty() {
             return Err(RuleError::NotSingle(text.to_string()));
         }
-        let mut words = segment.argv.clone();
+        if segment.sets_variables() {
+            return Err(RuleError::SetsVariables(text.to_string()));
+        }
+        let mut words = segment.words.clone();
         let prefix = words.last().is_some_and(|w| is_ellipsis(w));
         if prefix {
             words.pop();
@@ -464,6 +472,29 @@ mod tests {
         ] {
             assert_eq!(narrower(a, b), None, "{a} and {b}");
         }
+    }
+
+    /// No rule allows a command that sets a variable, or starts one through
+    /// `env` in a way Forge doesn't read.
+    #[test]
+    fn no_rule_sets_a_variable() {
+        let parsed = |text: &str| CommandRule::parse(text, Mode::Always, RuleSource::Bot);
+        let sets = parsed("env A=1 cargo test");
+        assert!(matches!(sets, Err(RuleError::SetsVariables(_))), "{sets:?}");
+        for text in [
+            "env …",
+            "env cargo …",
+            "/usr/bin/env …",
+            "env -i …",
+            "env A=1",
+        ] {
+            let refused = parsed(text);
+            assert!(
+                matches!(refused, Err(RuleError::Parse { .. })),
+                "{text}: {refused:?}"
+            );
+        }
+        parsed("env").expect("`env` alone shows the environment");
     }
 
     #[test]

@@ -17,7 +17,7 @@ impl Told {
     pub fn new(line: &CommandLine, given: &[Vec<SecretName>]) -> Self {
         let each = line.segments.iter().enumerate().map(|(i, seg)| {
             let names = given.get(i).cloned().unwrap_or_default();
-            (seg.argv.clone(), names)
+            (seg.words.clone(), names)
         });
         Self(each.collect())
     }

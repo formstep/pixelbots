@@ -161,7 +161,7 @@ impl SecretGrants {
     pub fn for_line(&self, line: &CommandLine) -> Vec<Vec<SecretName>> {
         line.segments
             .iter()
-            .map(|seg| self.for_command(&seg.argv))
+            .map(|seg| self.for_command(seg.command()))
             .collect()
     }
 }

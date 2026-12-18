@@ -160,7 +160,7 @@ mod tests {
     }
 
     const KEY: &str =
-        "[permissions]\nsecrets = [{ name = \"KEY\", commands = [\"env …\", \"npm test\"] }]";
+        "[permissions]\nsecrets = [{ name = \"KEY\", commands = [\"printenv …\", \"npm test\"] }]";
 
     /// QA's `bot.toml`, with `granted`.
     fn qa(factory: &std::path::Path, granted: &str) {
@@ -197,27 +197,27 @@ mod tests {
             given.names().iter().map(ToString::to_string).collect()
         };
         let same = after(|_| {}).await;
-        for line in ["env", "env -u HOME", "npm test"] {
+        for line in ["printenv", "printenv HOME", "npm test"] {
             assert_eq!(given(&same, line), ["KEY"], "{line}");
         }
         let narrowed = "[permissions]\nsecrets = [\
-                        { name = \"KEY\", commands = [\"env\"] }, \
+                        { name = \"KEY\", commands = [\"printenv\"] }, \
                         { name = \"NEW\", commands = [\"npm test\"] }]";
         let narrowed = after(|f| {
             qa(f, narrowed);
         })
         .await;
-        assert_eq!(given(&narrowed, "env"), ["KEY"]);
-        for line in ["env -u HOME", "npm test"] {
+        assert_eq!(given(&narrowed, "printenv"), ["KEY"]);
+        for line in ["printenv HOME", "npm test"] {
             assert!(given(&narrowed, line).is_empty(), "{line}");
         }
         let taken = after(|f| {
             qa(f, "");
         })
         .await;
-        assert!(given(&taken, "env").is_empty());
+        assert!(given(&taken, "printenv").is_empty());
         let left = after(|f| std::fs::remove_dir_all(f.join("bots/qa")).unwrap()).await;
-        assert!(given(&left, "env").is_empty());
+        assert!(given(&left, "printenv").is_empty());
     }
 
     /// While the factory can't be loaded nobody knows what the bot still
@@ -227,7 +227,7 @@ mod tests {
     async fn no_secret_is_given_while_the_factory_cant_be_loaded() {
         let unsure = after(|f| qa(f, "nonsense")).await;
         let told = unsure
-            .sure(&unsure.given(&parse("env").unwrap()))
+            .sure(&unsure.given(&parse("printenv").unwrap()))
             .expect_err("unsure");
         assert!(
             told.contains("Forge can't tell whether this bot may still have it"),

@@ -311,12 +311,14 @@ impl Agent {
                 let factory = &self.loaded.factory;
                 let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
+                let hidden = self.secrets().await;
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
                         ws: &ws,
                         memory: &memory,
                         secrets: &secrets,
+                        hidden: &hidden,
                         store: &store,
                         factory: &id,
                     };
@@ -560,6 +562,8 @@ struct CommandIn<'a> {
     /// The secrets the run's commands are given, kept in `store` under
     /// `factory`'s name.
     secrets: &'a RunSecrets,
+    /// What's hidden of what the run shows.
+    hidden: &'a Redactor,
     store: &'a Store,
     factory: &'a Slug,
 }
@@ -568,7 +572,9 @@ struct CommandIn<'a> {
 /// secret store.
 fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
     let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws)?;
+    tools::command::check_shown(&prepared.line, cmd.hidden)?;
     prepared.given = cmd.secrets.given(&prepared.line);
+    tools::command::check_variables(&prepared.line, &prepared.given)?;
     let (check, decision) = tools::command::check(&prepared.line, rules);
     // A run that has read untrusted content asks before it sends anything
     // outside, or gives a command a secret (spec §16.1, §16.2).

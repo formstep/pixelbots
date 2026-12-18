@@ -27,7 +27,7 @@ impl Given {
     /// What `grants` gives the commands of `line`. A `forge browser` line
     /// is given nothing: forged runs it itself.
     pub fn new(grants: &SecretGrants, line: &CommandLine) -> Self {
-        if line.segments.iter().any(|seg| is_forge(&seg.argv)) {
+        if line.segments.iter().any(|seg| is_forge(seg.command())) {
             return Self::default();
         }
         Self(grants.for_line(line))
@@ -52,13 +52,19 @@ impl Given {
         self.0.clone()
     }
 
-    /// The commands of `line`, each with its secrets.
+    /// The secrets of each command, in their order, one for each command
+    /// of the line it was made for.
+    pub fn by_segment(&self) -> impl Iterator<Item = &[SecretName]> {
+        self.0.iter().map(Vec::as_slice)
+    }
+
+    /// The commands of `line`, each with its secrets: its words as written.
     pub fn each<'a>(
         &'a self,
         line: &'a CommandLine,
     ) -> impl Iterator<Item = (&'a [String], &'a [SecretName])> {
         let commands = line.segments.iter().zip(&self.0);
-        commands.map(|(seg, names)| (seg.argv.as_slice(), names.as_slice()))
+        commands.map(|(seg, names)| (seg.words.as_slice(), names.as_slice()))
     }
 
     /// The commands of `line` that are given a secret, as an ask shows them.
@@ -82,7 +88,7 @@ impl Given {
         for (seg, names) in line.segments.iter().zip(&self.0) {
             let mut vars = Vec::with_capacity(names.len());
             for name in names {
-                let command = seg.argv.join(" ");
+                let command = seg.words.join(" ");
                 match store.get(&account(factory, name)) {
                     Ok(Some(value)) => vars.push((name.to_string(), value)),
                     Ok(None) => {

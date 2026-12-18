@@ -110,14 +110,19 @@ impl<'t> Card<'t> {
     }
 
     /// The exact command or file action, or words that aren't Forge's, in a
-    /// box of their own.
+    /// box of their own, after Forge's `lead`. A row it goes on to is
+    /// indented under the first ([`GOES_ON`]).
     fn inset(&mut self, lead: &str, what: &str) {
         let t = self.t;
-        let inner = self.inner().saturating_sub(2);
+        let inner = self.inner().saturating_sub(2 + GOES_ON.len());
         let what = clean(what).replace(['\n', '\t'], " ");
         let lines = wrap_styled(&[(lead, t.muted), (&what, t.text)], inner);
-        for line in lines {
-            self.inset_row(line.spans);
+        for (i, line) in lines.into_iter().enumerate() {
+            let mut spans = line.spans;
+            if i > 0 {
+                spans.insert(0, Span::raw(GOES_ON));
+            }
+            self.inset_row(spans);
         }
     }
 
@@ -494,6 +499,11 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
 
 /// The longest rules an answer says in its own line.
 const SHORT: usize = 40;
+
+/// Before a row of the box that goes on from the one above: no part of a
+/// bot's words, however they wrap, starts a row as a label of Forge's
+/// (`rule: `, `in `) does.
+const GOES_ON: &str = "  ";
 
 /// The rules an answer would keep, in quotes they can't close. `None` if
 /// they're long: a rule may be a bot's whole command, and where that goes
