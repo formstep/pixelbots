@@ -31,11 +31,15 @@ Two tools of Forge's own:
     removed, so a pattern can't tell what a secret holds.
   - A search doesn't count as reading a file for the stale-write check.
   - It is bounded: 100 lines shown, each cut at 240 characters after redaction; files over
-    1 MB or not UTF-8 are skipped; it stops after 20,000 files or 256 MB.
+    1 MB or not UTF-8 are skipped; it stops after reading 20,000 files or 256 MB, or after
+    looking at 100,000 entries, skipped ones too, and a folder's listing past that isn't held.
+  - Asked about, it asks to read its folder, as `read_file` would: that's what the OK covers.
+    The pattern isn't shown; the lines the bot gets are fewer than the OK allows.
   - What a `.gitignore` names without wildcards (`target/`, `/dist`, `node_modules`) is
     skipped and listed, so build output doesn't fill the search; the bot searches one by
-    giving it as the path. Lines with wildcards aren't read. Forge doesn't run git to find
-    ignored files: a project's git config could start a program.
+    giving it as the path. The `.gitignore`s above the folder searched count too. Lines with
+    wildcards aren't read. Forge doesn't run git to find ignored files: a project's git
+    config could start a program.
   - Patterns use the `regex` crate, which matches in linear time, so no pattern can make a
     search run long. It's a new dependency of `forged`.
 - **`edit_file`**: exact text replaced, the arguments named as in Claude Code's Edit

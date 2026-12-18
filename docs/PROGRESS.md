@@ -659,6 +659,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
   changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
   and verbs for tools besides run, read, write and delete.
+- **A bot's `.env` can uncover a kept secret** (found 2026-12-18; not fixed). `Redactor::redact`
+  replaces values longest first, the bot's `.env` values among them, one after another. A
+  `.env` value made of the text a bot sees before a kept secret plus one guessed letter is
+  longer than the secret, so it's replaced first when the guess is right, and the rest of the
+  secret is left in clear: `Redactor::new(["hunter2secret"]).and_found([ctx + "h"])` turns
+  `ctx + "hunter2secret"` into `[redacted]unter2secret`. About 62 tries a secret, through
+  anything redacted (`read_file`, command output). The fix: find every value's place in the
+  text first and hide the union, so no value can cover another's start.
 - From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
   had no search tool, so every grep asked you (8 times in one run), and no edit tool, so a bot
   rewrote whole files and twice truncated one: `search_files` and `edit_file` are built on
@@ -1095,7 +1103,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
   is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
   an edit that touches a line holding a secret. It adds the `regex` crate to `forged`. Not yet
-  tried by a bot on real Claude Code.
+  tried by a bot on real Claude Code. A search that asks shows the folder it reads
+  ("developer asks to read `src`"), not its pattern: your OK covers reading that folder, more
+  than the lines the bot gets. Say if you want the pattern shown too (a field added to the ask).
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps

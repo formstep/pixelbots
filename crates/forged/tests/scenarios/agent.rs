@@ -2,8 +2,8 @@
 //! results back to the model, and what happens to a call cut off by a crash.
 
 use crate::harness::{
-    Daemon, event, events, file_permissions, next_ask_of, permission, post, resolve, resume_note,
-    run_answering, run_detail, run_to_end, tool_results,
+    Daemon, approval_notices, event, events, file_permissions, next_ask_of, permission, post,
+    resolve, resume_note, run_answering, run_detail, run_to_end, tool_results,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -206,6 +206,52 @@ async fn a_bot_finds_code_and_edits_it_in_place() {
              line ends too; read the file again if you're not sure.",
         ]
     );
+}
+
+/// A search that needs your OK asks to read its folder: what the OK
+/// covers, which is more than the lines the bot is then shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_asks_to_read_its_folder() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "",
+                "search_files",
+                &json!({ "pattern": "fn", "path": "src" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let posted = post(&client, "all", "@developer find functions").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let ask = permission(&asked);
+    assert_eq!(ask.tool, "search_files");
+    assert_eq!(
+        ask.target,
+        AskTarget::File {
+            op: FileOp::Read,
+            path: "src".into(),
+            write: None
+        }
+    );
+    let notices = format!("{:?}", approval_notices(&client, "all").await);
+    assert!(
+        notices.contains("developer asks to read `src`"),
+        "{notices}"
+    );
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert_eq!(results, ["src/lib.rs:1: fn broken() {}"]);
 }
 
 /// An OK covers the edit its ask showed. Where the text is found depends

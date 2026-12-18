@@ -29,9 +29,12 @@ const MAX_MATCHES: usize = 100;
 const MAX_LINE: usize = 240;
 /// Files larger than this aren't searched.
 const MAX_FILE: u64 = 1024 * 1024;
-/// The most files one search reads, and the most bytes.
-const MAX_FILES: usize = 20_000;
-const MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// How far one search goes.
+const LIMITS: Limits = Limits {
+    files: 20_000,
+    bytes: 256 * 1024 * 1024,
+    seen: 100_000,
+};
 /// The largest compiled pattern, in bytes.
 const MAX_PATTERN: usize = 1024 * 1024;
 /// The most skipped names listed by name.
@@ -76,10 +79,11 @@ pub fn search(ws: &Workspace, args: &SearchArgs, secrets: &Redactor) -> Outcome 
         Ok(opened) => opened,
         Err(e) => return Outcome::refused(format!("{e}.")),
     };
-    let mut found = Found::new(&pattern, secrets);
+    let mut found = Found::new(&pattern, secrets, LIMITS);
     if file.metadata().is_ok_and(|m| m.is_dir()) {
         drop(file);
-        found.walk(ws, real, args.name.as_deref());
+        let rules = above(ws, &real);
+        found.walk(ws, real, rules, args.name.as_deref());
     } else {
         found.file(ws, &ws.relative(&real));
     }
@@ -98,39 +102,59 @@ fn compile(args: &SearchArgs) -> Result<Regex, String> {
         .map_err(|e| format!("`pattern` isn't a regular expression Forge can use: {e}"))
 }
 
+/// How far one search goes: no folder, however large or deep, holds
+/// forged's thread for long or fills its memory.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// Files read.
+    files: usize,
+    /// Bytes read.
+    bytes: u64,
+    /// Entries looked at: every file, folder and link a listing gives,
+    /// skipped or not.
+    seen: usize,
+}
+
 /// What a search found and passed over.
 struct Found<'a> {
     pattern: &'a Regex,
     secrets: &'a Redactor,
+    limits: Limits,
     lines: Vec<String>,
     /// More lines matched than are shown.
     more: bool,
     files: usize,
     bytes: u64,
-    /// It stopped at [`MAX_FILES`] or [`MAX_BYTES`].
+    seen: usize,
+    /// It stopped at one of its [`Limits`].
     stopped: bool,
     large: usize,
     not_text: usize,
     unreadable: usize,
     links: usize,
+    /// What a `.gitignore` named: the first few, and how many in all.
     ignored: Vec<String>,
+    ignored_all: usize,
 }
 
 impl<'a> Found<'a> {
-    fn new(pattern: &'a Regex, secrets: &'a Redactor) -> Self {
+    fn new(pattern: &'a Regex, secrets: &'a Redactor, limits: Limits) -> Self {
         Self {
             pattern,
             secrets,
+            limits,
             lines: Vec::new(),
             more: false,
             files: 0,
             bytes: 0,
+            seen: 0,
             stopped: false,
             large: 0,
             not_text: 0,
             unreadable: 0,
             links: 0,
             ignored: Vec::new(),
+            ignored_all: 0,
         }
     }
 
@@ -139,9 +163,9 @@ impl<'a> Found<'a> {
     }
 
     /// Every file below `top`, a folder's files before its folders, each
-    /// in name order.
-    fn walk(&mut self, ws: &Workspace, top: PathBuf, name: Option<&str>) {
-        let mut folders = vec![(top, Rc::new(Vec::new()))];
+    /// in name order, with `rules` from the `.gitignore`s above it.
+    fn walk(&mut self, ws: &Workspace, top: PathBuf, rules: Rc<Vec<Ignore>>, name: Option<&str>) {
+        let mut folders = vec![(top, rules)];
         while let Some((dir, inherited)) = folders.pop() {
             if self.done() {
                 return;
@@ -151,8 +175,17 @@ impl<'a> Found<'a> {
                 self.unreadable += 1;
                 continue;
             };
-            let mut paths: Vec<PathBuf> =
-                listing.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            // A listing past what's left of the limit isn't held at all.
+            let room = self.limits.seen.saturating_sub(self.seen);
+            let mut paths: Vec<PathBuf> = listing
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .take(room.saturating_add(1))
+                .collect();
+            if paths.len() > room {
+                self.stopped = true;
+                return;
+            }
+            self.seen += paths.len();
             paths.sort();
             let mut below = Vec::new();
             for path in paths {
@@ -171,7 +204,10 @@ impl<'a> Found<'a> {
                     continue;
                 }
                 if ignores.iter().any(|rule| rule.covers(&path, meta.is_dir())) {
-                    self.ignored.push(ws.relative(&path));
+                    if self.ignored.len() < MAX_LISTED {
+                        self.ignored.push(ws.relative(&path));
+                    }
+                    self.ignored_all += 1;
                     continue;
                 }
                 if meta.is_dir() {
@@ -186,7 +222,7 @@ impl<'a> Found<'a> {
 
     /// Search one file, opened as `read_file` opens it.
     fn file(&mut self, ws: &Workspace, shown: &str) {
-        if self.files == MAX_FILES || self.bytes >= MAX_BYTES {
+        if self.files >= self.limits.files || self.bytes >= self.limits.bytes {
             self.stopped = true;
             return;
         }
@@ -244,8 +280,9 @@ impl<'a> Found<'a> {
         }
         if self.stopped {
             notes.push(format!(
-                "the search stopped after {} files; search a smaller folder",
-                self.files
+                "the search stopped after {} and {} entries looked at; search a smaller folder",
+                files(self.files),
+                self.seen
             ));
         }
         if self.large > 0 {
@@ -277,8 +314,8 @@ impl<'a> Found<'a> {
                 .take(MAX_LISTED)
                 .map(|p| format!("`{p}`"))
                 .collect();
-            if self.ignored.len() > MAX_LISTED {
-                listed.push(format!("{} more", self.ignored.len() - MAX_LISTED));
+            if self.ignored_all > self.ignored.len() {
+                listed.push(format!("{} more", self.ignored_all - self.ignored.len()));
             }
             notes.push(format!(
                 "skipped as a .gitignore names them: {}; search one by giving it as `path`",
@@ -398,6 +435,21 @@ impl Ignore {
             Named::At(at) => path == at,
         }
     }
+}
+
+/// The rules from the `.gitignore`s above `top`, from the project's top
+/// down, so a search of a folder skips what one of them names in it.
+fn above(ws: &Workspace, top: &Path) -> Rc<Vec<Ignore>> {
+    let mut rules = Rc::new(Vec::new());
+    let Ok(inside) = top.strip_prefix(ws.root()) else {
+        return rules;
+    };
+    let mut dir = ws.root().to_path_buf();
+    for part in inside.components() {
+        rules = with_gitignore(ws, &dir, &rules);
+        dir.push(part);
+    }
+    rules
 }
 
 /// The rules in force in `dir`: those above it and its own `.gitignore`'s,
@@ -615,7 +667,7 @@ mod tests {
         std::fs::write(f.root.join("factory/.gitignore"), "src\n").unwrap();
         let pattern = Regex::new("needle").unwrap();
         let none = Redactor::default();
-        let mut found = Found::new(&pattern, &none);
+        let mut found = Found::new(&pattern, &none, LIMITS);
         found.file(&f.ws, "factory/forge.toml");
         assert_eq!((found.lines.len(), found.unreadable), (0, 1));
         let rules = with_gitignore(&f.ws, &f.root.join("factory"), &Rc::new(Vec::new()));
@@ -644,6 +696,79 @@ mod tests {
         ] {
             assert!(out.text.contains(note), "{note}: {}", out.text);
         }
+    }
+
+    /// A search stops at each of its limits and says so: files read,
+    /// bytes read, and entries looked at, skipped ones too, so a huge
+    /// folder of files that don't match `name` holds it no longer.
+    #[test]
+    fn a_search_stops_at_its_limits() {
+        let f = fixture();
+        for n in 0..6 {
+            put(&f, &format!("many/{n}.txt"), "hit\n");
+        }
+        let pattern = Regex::new("hit").unwrap();
+        let none = Redactor::default();
+        let walk = |limits: Limits, name: Option<&str>| {
+            let mut found = Found::new(&pattern, &none, limits);
+            found.walk(&f.ws, f.root.join("many"), Rc::new(Vec::new()), name);
+            (found.lines.len(), found.stopped, found.seen, found.said())
+        };
+        let (lines, stopped, _, said) = walk(Limits { files: 2, ..LIMITS }, None);
+        assert_eq!((lines, stopped), (2, true));
+        assert!(
+            said.contains("[the search stopped after 2 files and 6 entries"),
+            "{said}"
+        );
+        let (lines, stopped, ..) = walk(Limits { bytes: 9, ..LIMITS }, None);
+        assert_eq!((lines, stopped), (3, true));
+        // Too many entries in one folder: it isn't listed whole.
+        let (lines, stopped, seen, _) = walk(Limits { seen: 5, ..LIMITS }, Some("*.zzz"));
+        assert_eq!((lines, stopped, seen), (0, true, 0));
+        let (lines, stopped, seen, _) = walk(LIMITS, None);
+        assert_eq!((lines, stopped, seen), (6, false, 6));
+    }
+
+    /// What a `.gitignore` names is listed by its first few names, however
+    /// many there are.
+    #[test]
+    fn skipped_names_are_counted_not_kept() {
+        let f = fixture();
+        let names: Vec<String> = (0..9).map(|n| format!("gen{n}")).collect();
+        put(&f, ".gitignore", &names.join("\n"));
+        for name in &names {
+            put(&f, &format!("{name}/a.txt"), "hit\n");
+        }
+        let pattern = Regex::new("hit").unwrap();
+        let none = Redactor::default();
+        let mut found = Found::new(&pattern, &none, LIMITS);
+        found.walk(&f.ws, f.root.clone(), Rc::new(Vec::new()), None);
+        assert_eq!((found.ignored.len(), found.ignored_all), (MAX_LISTED, 9));
+        assert!(found.said().contains("`gen4`, 4 more;"), "{}", found.said());
+    }
+
+    /// Searching a folder, the `.gitignore`s above it count too.
+    #[test]
+    fn a_gitignore_above_the_folder_counts() {
+        let f = fixture();
+        put(&f, ".gitignore", "node_modules\n/web/dist\n");
+        put(&f, "web/node_modules/a.js", "hit\n");
+        put(&f, "web/dist/a.js", "hit\n");
+        put(&f, "web/src/a.js", "hit\n");
+        let out = found(&f, &args("hit", "web"), &Redactor::default());
+        assert!(
+            out.text.starts_with("web/src/a.js:1: hit\n[skipped"),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.text.contains("`web/dist`, `web/node_modules`"),
+            "{}",
+            out.text
+        );
+        // One named itself is searched.
+        let named = found(&f, &args("hit", "web/node_modules"), &Redactor::default());
+        assert_eq!(named.text, "web/node_modules/a.js:1: hit");
     }
 
     #[test]
