@@ -817,10 +817,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   yours. Open (ADR 11 lists them): forged's git at a project's own path isn't walled; a
   `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry;
   after `brew upgrade git` walled git fails until forged restarts. The wall's re-reads were
-  clean at `833c09f` (worktree removal at `3eeff73` re-read since). Known limits, each
+  clean at `833c09f`; worktree removal, rewritten after the re-read of `3eeff73` found it
+  could be led to delete a folder outside, is being re-read. Known limits, each
   failing closed: a tracked file named `head` (any case) stops a restore partway, as it
   stops a sandboxed bot; a repository in the `reftable` format gets no snapshot or restore;
-  a worktree whose folder something else deleted leaves its record in `.git/worktrees`;
+  a worktree whose folder something else deleted, or whose project is itself a linked
+  worktree, leaves its record in `.git/worktrees`;
   the wall's tests with a fake `git` live under `target/` and fail in a checkout under a
   temporary folder. Not tested: a project outside the temporary folders (the reviewer's
   sandbox couldn't make one). Hardening left for later, each closing one of the

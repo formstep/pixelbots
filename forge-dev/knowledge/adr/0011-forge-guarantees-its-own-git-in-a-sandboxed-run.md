@@ -36,7 +36,9 @@ Four re-reads each found a way past the scan. Two stay open:
   store of objects. A worktree Forge made is removed by Forge, folder by folder without
   following a link, not by `git worktree remove`, which a process a run left running can
   lead to delete files outside; and of what your repository keeps of worktrees, only the
-  folder that git's own record names as that one goes, not by `git worktree prune`. No git setting stops git going into a nested repository's config, above a broken
+  folder in the project's own `.git/worktrees` (not where git, led by a broken `HEAD`,
+  would look) that git's own record names as that one goes, not by `git worktree prune`.
+  Both are reached a folder at a time from `/`, none a link (`platform/beneath.rs`). No git setting stops git going into a nested repository's config, above a broken
   `.git/HEAD`, or through links moved into `.git`: the wall does, whatever git reads.
 - **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
   the repository, the snapshot before a git write, the settings it reads to disarm) runs at
