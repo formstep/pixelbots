@@ -52,6 +52,9 @@ Two tools of Forge's own:
     An edit that touches a line holding a secret is refused: the bot can't see what it
     would change. A line holding the mark `[redacted]` as text is edited like any other;
     telling the two apart says only that a line has a secret, never what.
+  - An OK covers the edit its ask showed. Which places the text is found in depends on
+    what's hidden, so if a `.env` changed while the ask waited and the edit would now change
+    the file otherwise, it isn't made, and the bot is told to ask again.
 
 ## Consequences
 

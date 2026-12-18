@@ -208,6 +208,58 @@ async fn a_bot_finds_code_and_edits_it_in_place() {
     );
 }
 
+/// An OK covers the edit its ask showed. Where the text is found depends
+/// on what's hidden: a `.env` changed while the ask waits can hide the
+/// place shown and show another, and the edit then isn't made.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_edits_only_the_place_its_ask_showed() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            FakeTurn::call(
+                "",
+                "edit_file",
+                &json!({ "path": "src/lib.rs", "old_string": "let a = 1;", "new_string": "let a = 2;" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    let lib = "let a = 1; // one\ntoken = let a = 1; // two\n";
+    forge_testkit::write(dir.path(), "src/lib.rs", lib);
+    forge_testkit::write(dir.path(), ".env", "T=\"let a = 1; // two\"\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer bump a").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let AskTarget::File { write, .. } = &permission(&asked).target else {
+        panic!("a file ask: {asked:?}");
+    };
+    let shown = format!("{:?}", write.as_ref().expect("the lines it changes").diff);
+    assert!(shown.contains("let a = 2; // one"), "{shown}");
+    // Now the first line is hidden and the second shown.
+    forge_testkit::write(dir.path(), ".env", "T=\"let a = 1; // one\"\n");
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        lib
+    );
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert!(
+        results[1].starts_with("Nothing was done: the edit would change `src/lib.rs` otherwise"),
+        "{results:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn refused_calls_are_answered_and_the_run_goes_on() {
     let d = Daemon::start_with(

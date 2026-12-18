@@ -464,6 +464,18 @@ impl Agent {
             (AskTarget::File { path, .. }, Ready::File(_)) if *path != decided.target => {
                 (path.clone(), decided.target.clone())
             }
+            // Where an edit's text is found depends on what's hidden in the
+            // file, which a `.env` changed since the ask may have moved.
+            (AskTarget::File { path, write, .. }, Ready::File(FileCall::Edit(_))) => {
+                let now = self.asked_write(decided, secrets).await;
+                return (now != *write).then(|| {
+                    format!(
+                        "Nothing was done: the edit would change `{path}` otherwise than the \
+                         person was shown. Read it, then make the call again to ask them \
+                         about it."
+                    )
+                });
+            }
             (AskTarget::File { path, write, .. }, Ready::File(_)) => {
                 let new = write.as_ref().is_some_and(|w| w.new);
                 let now = if new {
