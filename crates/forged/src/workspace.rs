@@ -459,7 +459,8 @@ mod tests {
         assert!(!f.root.join("x").exists());
         f.ws.open_read("web/head").expect("read, it may be");
         f.ws.open_write("x/HEADER.md").expect("not a HEAD");
-        f.ws.open_write("src/Head/index.js").expect("a folder named Head");
+        f.ws.open_write("src/Head/index.js")
+            .expect("a folder named Head");
     }
 
     #[test]

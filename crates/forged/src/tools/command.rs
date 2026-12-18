@@ -289,11 +289,17 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         None => String::new(),
     };
     // Git's settings are forced for every command: any of them may run git.
-    let env = crate::git::safe_env(&prepared.cwd, &cx.env, cx.hooks).await;
+    // Read where Forge's git reads: for a sandboxed bot, the run's own
+    // repository, never one its command planted where it runs (spec §8.6).
+    let at = match cx.sandbox {
+        Some(_) => cx.workspace.root(),
+        None => prepared.cwd.as_path(),
+    };
+    let env = crate::git::safe_env(at, &cx.env, cx.hooks).await;
     let git_env = if cx.hooks == Hooks::Off {
         env.clone()
     } else {
-        crate::git::safe_env(&prepared.cwd, &cx.env, Hooks::Off).await
+        crate::git::safe_env(at, &cx.env, Hooks::Off).await
     };
     let finished = runner::run(Job {
         line: &prepared.line,

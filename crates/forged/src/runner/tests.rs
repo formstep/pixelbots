@@ -478,3 +478,65 @@ async fn a_stuck_plant_keeps_the_snapshot_saved_before() {
         done.output
     );
 }
+
+/// A sandboxed bot runs git only in the run's own repository: in one inside
+/// its folder, already there or planted (a test's bare repository), git
+/// isn't run, by it or by Forge, whose snapshot would run there.
+#[tokio::test]
+async fn a_sandboxed_bot_runs_git_only_in_the_runs_own_repository() {
+    let f = fixture();
+    let sh = |line: &str| {
+        let ran = std::process::Command::new("/bin/sh")
+            .args(["-c", line])
+            .current_dir(&f.root)
+            .status()
+            .expect("sh");
+        assert!(ran.success(), "{line}");
+    };
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    sh(
+        "git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x \
+        && git branch side && mkdir -p src fx/objects fx/refs \
+        && printf 'ref: refs/heads/main\\n' > fx/HEAD && printf '[core]\\n\\tbare = true\\n' > fx/config",
+    );
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let go = |cwd: &str, line: &str| {
+        let line = parse(line).unwrap();
+        let cwd = f.root.join(cwd);
+        let sandbox = &sandbox;
+        let ws = &f.ws;
+        async move {
+            run(Job {
+                line: &line,
+                workspace: ws,
+                cwd,
+                env: env(),
+                git_env: env(),
+                sandbox: Some(sandbox),
+                timeout: Duration::from_secs(10),
+                stop: CancellationToken::new(),
+                snapshot_prefix: "t".into(),
+                secrets: &Redactor::default(),
+                granted: Vec::new(),
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let done = go("fx", "git branch -D side").await;
+    assert!(
+        done.output
+            .contains("`fx` is a repository inside the run's folder"),
+        "{}",
+        done.output
+    );
+    let done = go("fx/refs", "git log").await;
+    assert!(
+        done.output.contains("`fx` is a repository"),
+        "{}",
+        done.output
+    );
+    let done = go("src", "git branch -D side").await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+}

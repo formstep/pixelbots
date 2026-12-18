@@ -252,8 +252,23 @@ async fn ready(
     segments: &[&Segment],
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
+    // Where Forge's own git runs: for a sandboxed bot, at the run's root,
+    // never where the bot chose to run, which may be a repository it
+    // planted (spec §8.6).
+    let at = job
+        .sandbox
+        .map_or(job.cwd.as_path(), |_| job.workspace.root());
     let top = if segments.iter().any(|seg| is_git(seg.command())) {
-        git::top(&job.cwd, &job.git_env).await
+        if job.sandbox.is_some()
+            && let Some(inner) = inner_repository(&job.cwd, job.workspace.root())
+        {
+            return Err(format!(
+                "`{}` is a repository inside the run's folder, and a sandboxed bot runs git only \
+                 in the run's own",
+                job.workspace.relative(&inner)
+            ));
+        }
+        git::top(at, &job.git_env).await
     } else {
         None
     };
@@ -273,14 +288,14 @@ async fn ready(
             continue;
         }
         let shown = shown_words(&seg.words, job.secrets);
-        plan.add(shown, loses(job, command).await?);
+        plan.add(shown, loses(job, at, command).await?);
     }
     if plan.is_empty() {
         return Ok(None);
     }
     *pending += 1;
     let name = format!("{}-{pending}", job.snapshot_prefix);
-    git::Pending::before(&job.cwd, &job.git_env, &plan, &name)
+    git::Pending::before(at, &job.git_env, &plan, &name)
         .await
         .map_err(|e| format!("no snapshot could be saved before `{}` ({e})", plan.shown()))
 }
@@ -289,11 +304,12 @@ async fn ready(
 /// fetch, as the refspecs in your config make it (`forge_core::git::Fetch`).
 async fn loses(
     job: &Job<'_>,
+    at: &Path,
     command: GitCommand,
 ) -> Result<Option<(Destructive, Vec<RefAtRisk>)>, String> {
     let (mut kind, mut refs) = (command.destructive, command.at_risk);
     if let Some(fetch) = command.fetch {
-        let config = git::fetch_config(&job.cwd, &job.git_env)
+        let config = git::fetch_config(at, &job.git_env)
             .await
             .map_err(|e| format!("your git config can't be read ({e})"))?;
         let moved = fetch.configured(&config).map_err(|why| why.to_string())?;
@@ -303,6 +319,29 @@ async fn loses(
         }
     }
     Ok(kind.map(|kind| (kind, refs)))
+}
+
+/// The folder from `cwd` up to `root`, not `root` itself, that git would
+/// take for a repository's: one holding a `.git`, or a `HEAD` that isn't a
+/// folder, in any case. Read by name, without running git there; one that
+/// can't be read counts.
+fn inner_repository(cwd: &Path, root: &Path) -> Option<PathBuf> {
+    let found = cwd
+        .ancestors()
+        .take_while(|dir| *dir != root && dir.starts_with(root));
+    found.into_iter().find_map(|dir| {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Some(dir.to_path_buf());
+        };
+        let repository = entries.into_iter().any(|entry| {
+            let Ok(entry) = entry else { return true };
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            name.eq_ignore_ascii_case(".git") || (name.eq_ignore_ascii_case("HEAD") && !folder)
+        });
+        repository.then(|| dir.to_path_buf())
+    })
 }
 
 /// The files and folders git commands open themselves (`commit -F msg`,
