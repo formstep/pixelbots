@@ -43,8 +43,9 @@ is under "Follow-ups" in PROGRESS.md.
   before its own git or the next command runs, and what it can't read or move stops the folder
   (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
   choice) by running it walled: a Seatbelt profile of its own lets it write only the run's
-  folder and its repository, start only git and reach no network (`platform/sandbox/walled.rs`).
-  The project-level fetches aren't walled yet. For git you run in a run's folder
+  folder and what git writes as it works in its repository, start only git and reach no
+  network (`platform/sandbox/walled.rs`). Its git at a project's own path (fetches, trust
+  checks, `worktree add`) isn't walled yet; ADR 11 lists each. For git you run in a run's folder
   the scan is best-effort; two ways past it are known and left for later.
 
 Next, in order:
