@@ -373,6 +373,53 @@ mod tests {
 
     const ACTION: &str = "[action]\nbot = \"developer\"\ninstruction = \"Look at it.\"\n";
 
+    /// An automation runs as the versions you trust say: one edited on disk
+    /// since runs as it was, one added isn't there, and one deleted still is.
+    #[test]
+    fn automations_are_only_the_verified_versions() {
+        use crate::config::{Verified, guarded_files, load_factory_with};
+        let dir = forge_testkit::temp_factory();
+        let file = |name: &str, instruction: &str| {
+            format!(
+                "[automation]\nname = \"{name}\"\n[trigger]\non = \"commit\"\n\
+                 [action]\nbot = \"developer\"\ninstruction = \"{instruction}\"\n"
+            )
+        };
+        forge_testkit::write(
+            dir.path(),
+            "automations/kept.toml",
+            &file("kept", "As trusted."),
+        );
+        forge_testkit::write(dir.path(), "automations/gone.toml", &file("gone", "Gone."));
+        let mut verified: Verified = guarded_files(dir.path())
+            .keys()
+            .filter_map(|rel| Some((rel.clone(), std::fs::read(dir.path().join(rel)).ok()?)))
+            .collect();
+        assert!(verified.contains_key("automations/kept.toml"));
+        forge_testkit::write(
+            dir.path(),
+            "automations/kept.toml",
+            &file("kept", "Edited."),
+        );
+        forge_testkit::write(
+            dir.path(),
+            "automations/added.toml",
+            &file("added", "Added."),
+        );
+        std::fs::remove_file(dir.path().join("automations/gone.toml")).expect("deleted");
+        let factory = load_factory_with(dir.path(), &verified).expect("it loads");
+        let names: Vec<&str> = factory.automations.keys().map(Slug::as_str).collect();
+        assert_eq!(names, ["gone", "kept"]);
+        assert_eq!(factory.automations["kept"].instruction, "As trusted.");
+
+        verified.remove("automations/kept.toml");
+        let factory = load_factory_with(dir.path(), &verified).expect("it loads");
+        assert!(
+            !factory.automations.contains_key("kept"),
+            "on disk isn't enough"
+        );
+    }
+
     fn refused(trigger: &str, rest: &str, why: &str) {
         let said = loaded(trigger, rest).expect_err(trigger).join("; ");
         assert!(said.contains(why), "{trigger} {rest}: {said}");
