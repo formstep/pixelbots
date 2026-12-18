@@ -61,7 +61,7 @@ const POLICY: &str = r#"(version 1)
 /// over it. None of them, spelled in any case, is a setting, a hook or the
 /// place of another repository; but for an object store's own
 /// ([`ELSEWHERE`]).
-const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs(\.new)?|shallow|info/refs|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|AUTOSTASH)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
+pub(super) const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs(\.new)?|shallow|info/refs|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|AUTOSTASH)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
 
 /// What in `.git/objects` names another object store, in any case, whose repository git
 /// would read.

@@ -132,3 +132,43 @@ async fn a_restore_checks_first_and_records_what_was_there_first() {
     restore(&client, listed[0].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "yours now\n");
 }
+
+/// A restore runs Forge's git walled (ADR 11): a link left in `.git`'s
+/// logs, where a bot's git may write, leads it to write none of git's
+/// hooks or settings, here the reflog line of a branch whose name is shell.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_writes_no_hook_through_a_link_in_git() {
+    let branch = "x/c";
+    let d = Daemon::start_with(
+        [
+            command(&format!("git checkout -q -b {branch}")),
+            command("git branch -D side"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(dir.path(), &["branch", "side"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+
+    let hook = root.join(".git/hooks/pre-commit");
+    std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
+    let logs = root.join(".git/logs/refs/heads/x");
+    std::fs::remove_dir_all(&logs).unwrap();
+    std::fs::create_dir_all(&logs).unwrap();
+    std::os::unix::fs::symlink("../../../../hooks/pre-commit", logs.join("c")).unwrap();
+    git(&root, &["checkout", "-q", "--detach"]);
+    git(&root, &["branch", "-D", branch]);
+
+    let snaps = snapshots(&client).await;
+    let _ = restore(&client, snaps[0].id).await;
+    assert_eq!(
+        std::fs::read_to_string(&hook).unwrap(),
+        "#!/bin/sh\nexit 0\n",
+        "the hook was written"
+    );
+}

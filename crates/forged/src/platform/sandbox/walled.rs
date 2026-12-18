@@ -42,16 +42,22 @@ pub fn mark(top: &Path, forge: &Path) -> (String, String) {
     // The kernel compares real paths.
     let real = |at: &Path| at.canonicalize().unwrap_or_else(|_| at.to_path_buf());
     let (top, forge) = (&real(top), &real(forge));
-    let mut writes = vec![top.clone()];
-    writes.extend(repository(top));
     let mut text = String::new();
-    let mut each = |kind: char, path: &Path| {
-        let shown = path.to_str().filter(|p| !p.contains('\n'));
-        let _ = writeln!(text, "{kind} {}", shown.unwrap_or(""));
+    let mut shown = true;
+    let mut each = |kind: char, path: &Path| match path.to_str() {
+        Some(path) if !path.contains(['\n', '"', '\\']) => {
+            let _ = writeln!(text, "{kind} {path}");
+        }
+        _ => shown = false,
     };
     each('n', forge);
-    for path in &writes {
-        each('w', path);
+    each('w', top);
+    for path in repository(top) {
+        each('g', &path);
+    }
+    // A path the wall can't name: git writes nothing.
+    if !shown {
+        text = "-".into();
     }
     (MARK.to_string(), text)
 }
@@ -86,11 +92,12 @@ fn repository(top: &Path) -> Vec<PathBuf> {
 /// that can't be read lets git write nothing.
 pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     let mut made = Made::default();
-    let mut places: Vec<(PathBuf, bool)> = marked
+    let mut places: Vec<(PathBuf, char)> = marked
         .lines()
         .filter_map(|line| {
             let (kind, path) = line.split_once(' ')?;
-            (!path.is_empty()).then(|| (PathBuf::from(path), kind == "w"))
+            let kind = kind.chars().next()?;
+            (!path.is_empty()).then(|| (PathBuf::from(path), kind))
         })
         .collect();
     // The last rule that names a file holds: a folder inside another after it.
@@ -105,18 +112,42 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
         })
         .collect();
     let _ = writeln!(policy, "(allow process-exec {})", exec.join(" "));
-    for (at, writes) in &places {
+    for (at, kind) in &places {
         let param = made.param(at);
-        let rule = if *writes {
-            "allow file-read* file-write*"
-        } else {
-            "deny file-read* file-write*"
+        let rule = match kind {
+            'w' | 'g' => "allow file-read* file-write*",
+            _ => "deny file-read* file-write*",
         };
         let _ = writeln!(policy, "({rule} (subpath (param \"{param}\")))");
+    }
+    // In the repository, only what git writes as it works, as the sandbox
+    // lets a bot's git write ([`super::GITS_OWN`]), and Forge's index for a
+    // snapshot: not its hooks or config, even through a link a bot moved in.
+    let own = super::GITS_OWN.strip_prefix(r"/\.git/").unwrap_or("$^");
+    for (at, _) in places.iter().filter(|(_, kind)| *kind == 'g') {
+        let param = made.param(at);
+        let at = escape(&at.to_string_lossy());
+        let _ = writeln!(
+            policy,
+            "(deny file-write* (require-all (subpath (param \"{param}\")) \
+             (require-not (regex #\"^{at}/({own}|forge-snapshot-[^/]+\\.index(\\.lock)?$)\"))))"
+        );
     }
     let mut args = made.params;
     args.extend(["-p".into(), policy.into(), git.into()]);
     args
+}
+
+/// `text` as a regex matches it.
+fn escape(text: &str) -> String {
+    let mut escaped = String::new();
+    for c in text.chars() {
+        if r"\.+*?()|[]{}^$".contains(c) {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
 }
 
 #[derive(Default)]
