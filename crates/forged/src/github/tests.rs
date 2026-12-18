@@ -71,9 +71,11 @@ async fn a_look_finds_only_what_changed_since_the_last() {
         "GitHub's tag is sent"
     );
 
+    // The newest seen before is listed again: it may have changed in the
+    // same second.
     fake.push(one, &sha('c'));
     let later = github.look(&repo(), &first.seen).await.expect("a look");
-    assert_eq!(numbers(&later), [one]);
+    assert_eq!(numbers(&later), [one, two]);
     assert_eq!(later.changed[0].head.sha, sha('c'));
 }
 
@@ -98,7 +100,11 @@ async fn a_look_reads_pages_until_one_is_no_newer_and_no_more() {
     fake.add_pull("new", &sha('a'), "dana", "One more");
     let before = fake.got().len();
     let later = github.look(&repo(), &first.seen).await.expect("a look");
-    assert_eq!(later.changed.len(), 1);
+    assert_eq!(
+        later.changed.len(),
+        2,
+        "the new one, and the newest seen before"
+    );
     assert_eq!(
         fake.got().len() - before,
         1,

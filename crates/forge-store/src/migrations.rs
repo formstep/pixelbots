@@ -461,7 +461,8 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE watched_repos (
         repo    TEXT PRIMARY KEY,  -- owner/name
         etag    TEXT,
-        newest  TEXT
+        newest  TEXT,
+        since   TEXT               -- the first look's newest
     );
     CREATE TABLE watched_pulls (
         repo    TEXT NOT NULL,

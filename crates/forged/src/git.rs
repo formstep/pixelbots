@@ -202,21 +202,31 @@ pub async fn has_commit(cwd: &Path, env: &[(String, String)], sha: &str) -> bool
     git(cwd, env, &["cat-file", "-e", &object]).await.is_ok()
 }
 
-/// Fetch pull request `number`'s commits from `origin`, where GitHub keeps
-/// them at `refs/pull/<number>/head`, writing no ref. `env` must come from
-/// [`safe_env`].
-pub async fn fetch_pull(cwd: &Path, env: &[(String, String)], number: u64) -> Result<(), String> {
-    let from = format!("refs/pull/{number}/head");
-    let args = [
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-write-fetch-head",
-        "--no-recurse-submodules",
-        "origin",
-        &from,
-    ];
-    git(cwd, env, &args).await.map(drop)
+/// The most pull requests one fetch asks `origin` for.
+const PULLS_A_FETCH: usize = 50;
+
+/// Fetch the commits of pull requests `numbers` from `origin`, where GitHub
+/// keeps them at `refs/pull/<number>/head`, writing no ref: a few fetches
+/// for many. `env` must come from [`safe_env`].
+pub async fn fetch_pulls(
+    cwd: &Path,
+    env: &[(String, String)],
+    numbers: &[u64],
+) -> Result<(), String> {
+    for some in numbers.chunks(PULLS_A_FETCH) {
+        let from: Vec<String> = some.iter().map(|n| format!("refs/pull/{n}/head")).collect();
+        let mut args = vec![
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "origin",
+        ];
+        args.extend(from.iter().map(String::as_str));
+        git(cwd, env, &args).await?;
+    }
+    Ok(())
 }
 
 /// The top folder of the repository `cwd` is in, as git finds it; `None`

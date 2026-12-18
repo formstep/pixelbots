@@ -1,11 +1,13 @@
 //! Pull requests and their reviews (spec §9.1).
 //!
-//! forged looks at the GitHub repository of each project an automation watches
-//! for them, about once a minute, and compares each pull request GitHub says
-//! changed with what it wrote down when it last looked: what happened in
-//! between is what starts automations. The first look only writes down what is.
-//! A repository that can't be looked at now is looked at again next time, all
-//! of it: nothing of that look is written down.
+//! forged looks at the GitHub repository of each project an automation
+//! watches for them, about once a minute, and compares each pull request
+//! GitHub says changed with what it wrote down when it last looked: what
+//! happened in between is what starts automations. The first look only
+//! writes down what is; a pull request opened before it was there all
+//! along, whether that look read it or not. A repository that can't be
+//! looked at now is looked at again next time, all of it: nothing of that
+//! look is written down.
 
 use super::fire::Cause;
 use crate::daemon::Daemon;
@@ -17,10 +19,19 @@ use forge_core::automation::{Event, PullEvent, Trigger, What};
 use forge_core::github::{PullState, Repo, Watched, happened};
 use forge_store::pulls::{self, Cursor};
 use forge_store::{StoreError, Tx};
+use jiff::Timestamp;
 
 /// The most pull requests whose reviews one look reads; those changed
 /// later are looked at again next time.
 const MOST_REVIEWED: usize = 20;
+
+/// Whether a look reads the reviews of what changed: only if an automation
+/// starts on one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reviews {
+    Read,
+    Skipped,
+}
 
 /// A repository as it was looked at, before what it says is written down.
 #[derive(Debug)]
@@ -44,18 +55,17 @@ pub(super) async fn see(
     let Some(api) = daemon.cfg.github.api.as_deref() else {
         return Ok(Vec::new());
     };
-    let watched = |project: &Project, reviews: bool| {
+    let starts_on = |project: &Project, wanted: &dyn Fn(&[PullEvent]) -> bool| {
         loaded.factory.automations.values().any(|a| {
             let Trigger::PullRequest { on } = &a.trigger else {
                 return false;
             };
-            (!reviews || on.contains(&PullEvent::Reviewed))
-                && a.project.as_ref().is_none_or(|p| *p == project.id)
+            wanted(on) && a.project.as_ref().is_none_or(|p| *p == project.id)
         })
     };
     let mut all = Vec::new();
     for project in host.local.projects() {
-        if !watched(&project, false) {
+        if !starts_on(&project, &|_| true) {
             continue;
         }
         let Some(repo) = host.local.github(&project.id) else {
@@ -72,7 +82,11 @@ pub(super) async fn see(
                 continue;
             }
         };
-        let reviews = watched(&project, true);
+        let reviews = if starts_on(&project, &|on| on.contains(&PullEvent::Reviewed)) {
+            Reviews::Read
+        } else {
+            Reviews::Skipped
+        };
         match look_at(daemon, host, api, token, &project, repo, reviews).await {
             Ok(pulls) => all.push(pulls),
             Err(e) => {
@@ -84,7 +98,8 @@ pub(super) async fn see(
 }
 
 /// `repo` as it is now: those of its pull requests that changed since the
-/// last look, with their reviews if `reviews`, and their commits fetched.
+/// last look, with their reviews if they're read, and the commits of those
+/// that start something fetched.
 async fn look_at(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -92,7 +107,7 @@ async fn look_at(
     token: String,
     project: &Project,
     repo: Repo,
-    reviews: bool,
+    reviews: Reviews,
 ) -> Result<Pulls, String> {
     let name = repo.to_string();
     let before = host
@@ -112,11 +127,14 @@ async fn look_at(
         .look(&repo, &since)
         .await
         .map_err(|e| e.to_string())?;
+    let newest = looked.seen.newest.map(|t| t.to_string());
     let mut cursor = Cursor {
         etag: looked.seen.etag,
-        newest: looked.seen.newest.map(|t| t.to_string()),
+        since: before.as_ref().map_or(newest.clone(), |c| c.since.clone()),
+        newest,
     };
     let mut changed = Vec::new();
+    let mut starting = Vec::new();
     let mut read = 0;
     for pull in looked.changed.into_iter().rev() {
         if crate::github::answer::check_sha(&pull.head.sha).is_err() {
@@ -128,19 +146,15 @@ async fn look_at(
             .read(move |c| pulls::watched(c, &name, number))
             .await
             .map_err(|e| e.to_string())?;
-        let mut review = was.and_then(|w| w.review);
+        let mut review = was.as_ref().and_then(|w| w.review);
         // On the first look what's there is only written down.
-        if reviews && before.is_some() {
+        if reviews == Reviews::Read && before.is_some() {
             if read == MOST_REVIEWED {
                 // Looked at again from the last one read, which is seen
                 // again as it was.
                 let (last, _): &(PullRequest, Watched) = changed.last().ok_or("no pull request")?;
-                cursor = Cursor {
-                    etag: None,
-                    newest: Some(
-                        (last.updated_at - jiff::SignedDuration::from_secs(1)).to_string(),
-                    ),
-                };
+                cursor.etag = None;
+                cursor.newest = Some(last.updated_at.to_string());
                 break;
             }
             read += 1;
@@ -163,18 +177,19 @@ async fn look_at(
             PullState::Open
         };
         let head = pull.head.sha.clone();
-        changed.push((
-            pull,
-            Watched {
-                head,
-                state,
-                review,
-            },
-        ));
+        let now = Watched {
+            head,
+            state,
+            review,
+        };
+        if before.is_some()
+            && !events(&pull, was.as_ref(), &now, cursor.since.as_deref()).is_empty()
+        {
+            starting.push((pull.number, now.head.clone()));
+        }
+        changed.push((pull, now));
     }
-    if before.is_some() {
-        fetch_heads(daemon, project, &changed).await;
-    }
+    fetch_heads(daemon, project, &starting).await;
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
         project: project.id.clone(),
@@ -185,20 +200,38 @@ async fn look_at(
     })
 }
 
-/// Fetch the commits of the open pull requests that aren't in the project
-/// yet, for the runs they start to work on. One that can't be fetched is
-/// said, and its run fails where it can't find it.
-async fn fetch_heads(daemon: &Daemon, project: &Project, changed: &[(PullRequest, Watched)]) {
+/// What happened to `pull` since the last look, which saw it as `before`.
+/// One opened before the first look was there all along: it opens nothing
+/// when it's first seen.
+fn events(
+    pull: &PullRequest,
+    before: Option<&Watched>,
+    now: &Watched,
+    since: Option<&str>,
+) -> Vec<PullEvent> {
+    let since: Option<Timestamp> = since.and_then(|s| s.parse().ok());
+    if before.is_none() && since.is_some_and(|since| pull.created_at <= since) {
+        return Vec::new();
+    }
+    happened(before, now)
+}
+
+/// Fetch the commits of the pull requests that start something, if they
+/// aren't in the project yet, for their runs to work on. One that can't be
+/// fetched is said, and its run fails where it can't find it.
+async fn fetch_heads(daemon: &Daemon, project: &Project, starting: &[(u64, String)]) {
+    if starting.is_empty() {
+        return;
+    }
     let env = crate::worktrees::git_env(daemon, &project.path).await;
-    for (pull, now) in changed {
-        if now.state != PullState::Open
-            || crate::git::has_commit(&project.path, &env, &now.head).await
-        {
-            continue;
+    let mut missing = Vec::new();
+    for (number, head) in starting {
+        if !crate::git::has_commit(&project.path, &env, head).await {
+            missing.push(*number);
         }
-        if let Err(e) = crate::git::fetch_pull(&project.path, &env, pull.number).await {
-            tracing::warn!(project = %project.id, pull = pull.number, error = %e, "its commits can't be fetched");
-        }
+    }
+    if let Err(e) = crate::git::fetch_pulls(&project.path, &env, &missing).await {
+        tracing::warn!(project = %project.id, error = %e, "pull requests' commits can't be fetched");
     }
 }
 
@@ -217,7 +250,8 @@ impl Pulls {
         for (pull, seen) in &self.changed {
             let before = pulls::watched(tx.conn(), &repo, pull.number)?;
             if !first {
-                for on in happened(before.as_ref(), seen) {
+                let since = self.cursor.since.as_deref();
+                for on in events(pull, before.as_ref(), seen, since) {
                     let event = Event {
                         project: Some(self.project.clone()),
                         by: None,

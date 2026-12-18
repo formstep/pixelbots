@@ -61,10 +61,12 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
         // By the clock, like the looks: the Mac may have slept.
         let now = daemon.now_ms();
         let sweeps = swept_at.is_none_or(|at| now - at >= SWEEP_EVERY_MS);
-        let github = github_at.is_none_or(|at| now - at >= github_every);
-        if github {
+        let github = if github_at.is_none_or(|at| now - at >= github_every) {
             github_at = Some(now);
-        }
+            Github::Due
+        } else {
+            Github::NotYet
+        };
         for host in daemon.hosts() {
             if let Err(e) = look(&daemon, &host, github).await {
                 tracing::error!(factory = %host.id, error = %e, "automations can't look");
@@ -79,12 +81,19 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
     }
 }
 
+/// Whether a look looks at GitHub too: it's due about once a minute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Github {
+    Due,
+    NotYet,
+}
+
 /// See what happened in `host`'s factory since the last look, and start the
-/// bots whose automations that's for; on GitHub too if `github`.
+/// bots whose automations that's for.
 pub async fn look(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
-    github: bool,
+    github: Github,
 ) -> Result<(), StoreError> {
     let Ok(loaded) = host.loaded() else {
         // Nothing is seen either, so nothing is missed.
@@ -95,10 +104,9 @@ pub async fn look(
         return forget(daemon, host).await;
     }
     let seen = see_branches(daemon, host, &loaded).await?;
-    let pulls = if github {
-        pulls::see(daemon, host, &loaded).await?
-    } else {
-        Vec::new()
+    let pulls = match github {
+        Github::Due => pulls::see(daemon, host, &loaded).await?,
+        Github::NotYet => Vec::new(),
     };
     let mut look = Look::new(daemon, host, loaded, seen);
     look.pulls = pulls;

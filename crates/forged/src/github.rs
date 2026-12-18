@@ -28,7 +28,9 @@ const PER_PAGE: u32 = 100;
 /// answers with "nothing changed" doesn't count against its limit.
 const LOOKS_EVERY: Duration = Duration::from_secs(60);
 
-/// Where GitHub is, for this daemon: none in tests unless one gives it.
+/// Where GitHub is, for this daemon: github.com for one forged's own
+/// binary starts, yours or a development one; none in tests unless one
+/// gives it.
 #[derive(Debug, Clone, Default)]
 pub struct GithubConfig {
     /// GitHub's API.
@@ -206,7 +208,10 @@ impl Github {
             }
             let listed: Vec<PullRequest> = answer.read()?;
             let full = listed.len() == PER_PAGE as usize;
-            let newer = |pull: &PullRequest| seen.newest.is_none_or(|n| pull.updated_at > n);
+            // GitHub's times are whole seconds: one changed in the second
+            // the last look's newest did is listed again, and seen again as
+            // it was.
+            let newer = |pull: &PullRequest| seen.newest.is_none_or(|n| pull.updated_at >= n);
             let ends = listed.iter().any(|pull| !newer(pull));
             changed.extend(listed.into_iter().filter(newer));
             if ends || !full {

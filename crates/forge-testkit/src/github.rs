@@ -4,11 +4,13 @@
 //! pull requests. It answers the few calls Forge makes, as GitHub does, for
 //! one repository and one token, and keeps every request it got. It serves
 //! a few connections at a time, each as a task, and reads a bounded
-//! request: a test can't make it fill this Mac.
+//! request: a test can't make it fill this Mac. It can serve a bare
+//! repository's files too, for git to fetch as from a plain web server.
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -20,6 +22,8 @@ const MOST_AT_ONCE: usize = 32;
 const MOST_READ: usize = 1 << 20;
 /// What it lists in one page unless asked for fewer.
 const PAGE: usize = 30;
+/// The largest file of a repository it serves.
+const MOST_SERVED: u64 = 8 << 20;
 
 /// A request the fake got.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +60,8 @@ struct State {
     canned: Vec<Canned>,
     got: Vec<Got>,
     clock: i64,
+    /// The bare repository whose files it serves under `/git/`.
+    git: Option<PathBuf>,
 }
 
 /// GitHub for repository `owner/name`, with one token.
@@ -134,6 +140,18 @@ impl FakeGithub {
         });
     }
 
+    /// Someone merged pull request `number` on GitHub.
+    pub fn merge_by_hand(&self, number: u64) {
+        self.with(|s| {
+            let now = s.tick();
+            if let Some(pull) = s.pull_mut(number) {
+                pull["state"] = json!("closed");
+                pull["merged_at"] = json!(now);
+                pull["updated_at"] = json!(now);
+            }
+        });
+    }
+
     /// A review of pull request `number`: `APPROVED`, `CHANGES_REQUESTED`
     /// or `COMMENTED`.
     pub fn review(&self, number: u64, by: &str, state: &str) {
@@ -180,11 +198,29 @@ impl FakeGithub {
         self.with(|s| s.required = Some(checks.iter().map(|c| (*c).to_string()).collect()));
     }
 
+    /// Serve the files of bare repository `bare` for git to fetch, as a
+    /// plain web server does: run `git update-server-info` in it after each
+    /// change. Its address.
+    pub fn serve_git(&self, bare: &Path) -> String {
+        self.with(|s| s.git = Some(bare.to_path_buf()));
+        format!("{}/git", self.api)
+    }
+
     async fn serve(&self, stream: TcpStream) {
         let mut stream = BufReader::new(stream);
         let Some(got) = read(&mut stream).await else {
             return;
         };
+        let path = got
+            .target
+            .split_once('?')
+            .map_or(got.target.as_str(), |(p, _)| p);
+        if let Some(file) = path.strip_prefix("/git/") {
+            let bare = self.with(|s| s.git.clone());
+            let file = bare.and_then(|bare| inside(&bare, file));
+            let _ = stream.get_mut().write_all(&served(file).await).await;
+            return;
+        }
         let answer = self.with(|s| {
             s.got.push(got.clone());
             if s.canned.is_empty() {
@@ -361,6 +397,36 @@ fn page(all: &[Value], query: &BTreeMap<&str, String>) -> Vec<Value> {
         .take(per)
         .cloned()
         .collect()
+}
+
+/// `file` of the repository at `bare`, if it names one in it.
+fn inside(bare: &Path, file: &str) -> Option<PathBuf> {
+    let file = Path::new(file);
+    let plain = file.components().all(|c| matches!(c, Component::Normal(_)));
+    plain.then(|| bare.join(file))
+}
+
+/// The answer that serves `file`: it, or 404.
+async fn served(file: Option<PathBuf>) -> Vec<u8> {
+    let small = |m: &std::fs::Metadata| m.is_file() && m.len() <= MOST_SERVED;
+    let mut found = None;
+    if let Some(file) = file
+        && tokio::fs::metadata(&file).await.is_ok_and(|m| small(&m))
+    {
+        found = tokio::fs::read(&file).await.ok();
+    }
+    let (status, body) = match found {
+        Some(body) => ("200 OK", body),
+        None => ("404 Not Found", Vec::new()),
+    };
+    let mut answer = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    answer.extend(body);
+    answer
 }
 
 fn said(status: u16, body: &Value) -> Canned {

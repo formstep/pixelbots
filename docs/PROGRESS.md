@@ -1072,6 +1072,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   or Forge's data), but whatever a bot reads, `.env` included, goes to the model. Suggestion:
   yes for reads, with the ask's notice saying that `mac` stops it asking again. It changes
   what bots may do by default, so it waits for you.
+- **GitHub, as forged reaches it** (spec §9.1, ADR 10; accept or say otherwise): one token a
+  factory, kept on this Mac and bound to GitHub's address; a look about once a minute; squash
+  merges pinned to the checked commit. One thing waits for you: a pull request's commits are
+  fetched from `origin` by forged's git, which runs without your credential helper, so a
+  private repository with an https `origin` can't be fetched (ssh works). Say whether forged
+  may use the GitHub token for that fetch, handed to git where no bot can read it.
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):

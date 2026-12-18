@@ -14,18 +14,22 @@ use rusqlite::{Connection, OptionalExtension, params};
 pub struct Cursor {
     pub etag: Option<String>,
     pub newest: Option<String>,
+    /// The newest change the first look saw: a pull request opened before
+    /// it was there before Forge watched, whether that look read it or not.
+    pub since: Option<String>,
 }
 
 /// Where `repo`'s last look left off; `None` if it never was looked at.
 pub fn cursor(conn: &Connection, repo: &str) -> Result<Option<Cursor>> {
     Ok(conn
         .query_row(
-            "SELECT etag, newest FROM watched_repos WHERE repo = ?1",
+            "SELECT etag, newest, since FROM watched_repos WHERE repo = ?1",
             [repo],
             |r| {
                 Ok(Cursor {
                     etag: r.get(0)?,
                     newest: r.get(1)?,
+                    since: r.get(2)?,
                 })
             },
         )
@@ -67,9 +71,9 @@ pub fn looked(
     pulls: &[(u64, Watched)],
 ) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO watched_repos (repo, etag, newest) VALUES (?1, ?2, ?3)
+        "INSERT INTO watched_repos (repo, etag, newest, since) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (repo) DO UPDATE SET etag = ?2, newest = ?3",
-        params![repo, cursor.etag, cursor.newest],
+        params![repo, cursor.etag, cursor.newest, cursor.since],
     )?;
     let mut st = tx.conn().prepare_cached(
         "INSERT INTO watched_pulls (repo, number, head, state, review) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -115,6 +119,7 @@ mod tests {
         let at = Cursor {
             etag: Some("\"v1\"".into()),
             newest: Some("2026-12-18T00:00:00Z".into()),
+            since: Some("2026-12-18T00:00:00Z".into()),
         };
         let (pulls, first) = (vec![(7, open.clone())], at.clone());
         store
@@ -137,6 +142,12 @@ mod tests {
             })
             .await
             .unwrap();
+        let since = store.read(shop).await.unwrap().and_then(|c| c.since);
+        assert_eq!(
+            since.as_deref(),
+            Some("2026-12-18T00:00:00Z"),
+            "the first look's"
+        );
         let seven = store.read(|c| watched(c, "acme/shop", 7)).await.unwrap();
         assert_eq!(seven, Some(merged));
         let other = store.read(|c| watched(c, "acme/other", 7)).await.unwrap();
