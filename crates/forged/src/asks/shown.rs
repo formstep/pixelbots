@@ -3,16 +3,19 @@
 //!
 //! A value Forge takes for a secret can be anything in a project's `.env`,
 //! which a bot may write. So a secret is looked for in each word of a
-//! command and each value of a call's arguments by itself: none can hide a
-//! command, an operator or an argument beside it, and none is missed for
-//! how the line or the JSON spells it.
+//! command and each value of a call's arguments by itself, and none is
+//! missed for how the line or the JSON spells it. One that runs over
+//! several words of a command hides those; one that runs across what's
+//! always shown, an operator, a redirect or a program's name, hides all it
+//! covers, but such a line never runs, nor can a rule be kept from it
+//! ([`forge_core::command::Shown::crosses`]).
 //!
-//! No such value hides what a call acts on: the program is always shown,
-//! and a file, a folder, a server, its tool and the names of its arguments
-//! are cleared only of what no bot can choose (see [`Redactor::name`]).
+//! No other value hides what a call acts on: the program is shown, and a
+//! file, a folder, a server, its tool and the names of its arguments are
+//! cleared only of what no bot can choose (see [`Redactor::name`]).
 
 use crate::redaction;
-use forge_core::command::{CommandLine, parse, shown_words};
+use forge_core::command::{CommandLine, RedirectKind, Shown, parse};
 use forge_core::permissions::is_ellipsis;
 use forge_core::redact::{MARK, Redactor};
 use serde_json::Value;
@@ -26,20 +29,57 @@ pub fn line(text: &str, secrets: &Redactor) -> String {
     )
 }
 
+/// The command line `text` as it's shown, read once for every part of it
+/// shown with it ([`CommandLine::shown_all`]); one that can't be read is
+/// hidden whole, and can't be run.
+pub fn all(text: &str, secrets: &Redactor) -> Shown {
+    parse(text).map_or_else(
+        |_unreadable| Shown {
+            line: MARK.into(),
+            crosses: true,
+            ..Shown::default()
+        },
+        |line| line.shown_all(secrets),
+    )
+}
+
 /// What of the command line `text` an ask is about, without `secrets`:
 /// each of `asking` is a command of it, its words joined by spaces, or a
-/// redirect like `> out.txt`.
-pub fn asking(text: &str, asking: &[String], secrets: &Redactor) -> Vec<String> {
-    let mut segments = parse(text).map(|line| line.segments).unwrap_or_default();
+/// redirect like `> out.txt`, each as the whole line `shown` has it. A
+/// redirect Forge adds itself, as `forge browser screenshot` has, is shown
+/// by its file's name ([`Redactor::name`]); anything else that isn't of the
+/// line is hidden whole, as is all of a line a secret runs across.
+pub fn asking(text: &str, shown: &Shown, asking: &[String], secrets: &Redactor) -> Vec<String> {
+    let line = parse(text).unwrap_or_default();
+    // Each command and redirect as it's asked about, with how it's shown.
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for (i, seg) in line.segments.iter().enumerate() {
+        if let Some(command) = shown.commands.get(i) {
+            parts.push((seg.words.join(" "), command.clone()));
+        }
+        for (r, redirect) in seg.redirects.iter().enumerate() {
+            let arrow = if redirect.kind == RedirectKind::In {
+                "<"
+            } else {
+                ">"
+            };
+            if let Some(file) = shown.files.get(i).and_then(|files| files.get(r)) {
+                let asked = format!("{arrow} {}", redirect.target);
+                parts.push((asked, format!("{arrow} {file}")));
+            }
+        }
+    }
     let shown = |one: &String| {
-        let command = segments.iter().position(|seg| seg.words.join(" ") == *one);
-        match (command, one.split_once(' ')) {
-            // Each once: two commands' words may read the same joined.
-            (Some(at), _) => shown_words(&segments.remove(at).words, secrets),
-            (None, Some((arrow @ ("<" | ">"), file))) => {
+        // Each once: two commands' words may read the same joined.
+        match (
+            parts.iter().position(|(asked, _)| asked == one),
+            one.split_once(' '),
+        ) {
+            (Some(at), _) => parts.remove(at).1,
+            (None, Some((arrow @ ("<" | ">"), file))) if !shown.crosses => {
                 format!("{arrow} {}", secrets.name(file))
             }
-            (None, _) => secrets.redact(one).into_owned(),
+            (None, _) => MARK.to_string(),
         }
     };
     asking.iter().map(shown).collect()
@@ -87,11 +127,21 @@ pub fn rule_tells_secret(rule: &str, argv: &[String], secrets: &Redactor) -> boo
 }
 
 /// The words of `argv` that are a secret or a part of one, the program's
-/// name too.
+/// name too: each word a secret is in by itself, and each the command's
+/// line hides ([`CommandLine::shown_all`]), as a value over several words.
 fn hidden_in<'w>(argv: &'w [String], secrets: &Redactor) -> impl Iterator<Item = &'w String> {
     let clear = secrets.words(argv);
-    let hidden = argv.iter().zip(clear);
-    hidden.filter_map(|(word, clear)| matches!(clear, Cow::Owned(_)).then_some(word))
+    let line = CommandLine {
+        segments: vec![forge_core::command::Segment {
+            words: argv.to_vec(),
+            ..Default::default()
+        }],
+    };
+    let shown = line.shown_all(secrets).hidden.swap_remove(0);
+    let hidden = argv.iter().zip(clear).zip(shown);
+    hidden.filter_map(|((word, clear), shown)| {
+        (matches!(clear, Cow::Owned(_)) || shown).then_some(word)
+    })
 }
 
 #[cfg(test)]
@@ -143,8 +193,12 @@ mod tests {
     fn a_line_and_whats_asked_of_it_are_shown_by_word() {
         let secrets = secrets();
         let text = "npm test a ; rm -rf src 'it'\\''s-a \"pass\"-123' > 1234567890";
-        let shown = "npm test a ; rm -rf src [redacted] > 1234567890";
+        // `; rm -rf src` is a secret that runs across the operator: such a
+        // line isn't run, and none of what it covers is shown.
+        let shown = "npm test a ; [redacted] [redacted] [redacted] [redacted] > 1234567890";
         assert_eq!(line(text, &secrets), shown);
+        let all = all(text, &secrets);
+        assert!(all.crosses);
         let parts = [
             "npm test a",
             "rm -rf src it's-a \"pass\"-123",
@@ -152,30 +206,70 @@ mod tests {
             "1234567890",
         ];
         assert_eq!(
-            asking(text, &parts.map(String::from), &secrets),
+            asking(text, &all, &parts.map(String::from), &secrets),
             [
                 "npm test a",
-                "rm -rf src [redacted]",
+                "[redacted] [redacted] [redacted] [redacted]",
                 "> 1234567890",
                 "[redacted]"
             ]
         );
         let alike = ["touch a b", "touch a b"].map(String::from);
         assert_eq!(
-            asking("touch 'a b' ; touch a b", &alike, &secrets),
+            asking(
+                "touch 'a b' ; touch a b",
+                &super::all("touch 'a b' ; touch a b", &secrets),
+                &alike,
+                &secrets
+            ),
             ["touch 'a b'", "touch a b"]
+        );
+        // A file a secret runs into is hidden, as the line hides it.
+        let into = Redactor::new(["a>bcdefgh".to_string()]);
+        let text = "./x a>bcdefgh";
+        let asked = ["./x a", "> bcdefgh"].map(String::from);
+        assert_eq!(
+            asking(text, &super::all(text, &into), &asked, &into),
+            ["./x [redacted]", "> [redacted]"]
+        );
+        // One Forge added is shown by name, but not in such a line.
+        let added = ["> shots/a.png".to_string()];
+        assert_eq!(
+            asking("./y b", &super::all("./y b", &into), &added, &into),
+            ["> shots/a.png"]
+        );
+        assert_eq!(
+            asking(text, &super::all(text, &into), &added, &into),
+            ["[redacted]"]
         );
         // A redirect's file is a name: of it only what's kept is hidden.
         let kept = Redactor::new(["1234567890".to_string()]);
         let to = ["> logs/1234567890".to_string()];
         assert_eq!(
-            asking("make > logs/1234567890", &to, &kept),
+            asking(
+                "make > logs/1234567890",
+                &super::all("make > logs/1234567890", &kept),
+                &to,
+                &kept
+            ),
             ["> logs/[redacted]"]
         );
         assert_eq!(
             line("not a line 1234567890 $x", &secrets),
             "not a line [redacted] $x"
         );
+    }
+
+    /// A line Forge can't read is hidden whole on a card, and is one that
+    /// can't run: what in it is a word isn't known.
+    #[test]
+    fn a_line_that_cant_be_read_is_hidden_whole() {
+        let all = all(
+            "echo 'hunter2 secret",
+            &Redactor::new(["hunter2 secret".into()]),
+        );
+        assert_eq!(all.line, MARK);
+        assert!(all.crosses);
     }
 
     #[test]
@@ -209,5 +303,14 @@ mod tests {
             "./login correct horse shoe"
         ));
         assert!(!tells("./login …", "./login correct horse battery"));
+        // A value of one word written over two is a part of it in each.
+        let split = Redactor::new(["abcdefgh12".to_string()]);
+        let argv = parse("./x sub abcde fgh12")
+            .unwrap()
+            .segments
+            .remove(0)
+            .words;
+        assert!(rule_tells_secret("./x sub abcde …", &argv, &split));
+        assert!(!rule_tells_secret("./x sub …", &argv, &split));
     }
 }

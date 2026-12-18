@@ -31,7 +31,15 @@ pub struct Event {
     pub session: Option<String>,
 }
 
-type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, CdpError>>>>>;
+/// The calls waiting for Chrome's reply, and whether it has closed: under
+/// one lock, so no call starts to wait once the last reply has come.
+#[derive(Debug, Default)]
+struct Calls {
+    replies: HashMap<u64, oneshot::Sender<Result<Value, CdpError>>>,
+    closed: bool,
+}
+
+type Waiting = Arc<Mutex<Calls>>;
 
 /// A connection to one Chrome.
 #[derive(Debug)]
@@ -62,8 +70,13 @@ impl Cdp {
         let reading = Arc::clone(&waiting);
         tokio::spawn(async move {
             read(from, &reading, &events).await;
-            // Nothing more will answer: everyone waiting hears so now.
-            let left: Vec<_> = lock(&reading).drain().collect();
+            // Nothing more will answer: it's known before anyone waiting
+            // hears so, and they hear it now.
+            let left: Vec<_> = {
+                let mut calls = lock(&reading);
+                calls.closed = true;
+                calls.replies.drain().collect()
+            };
             for (_, reply) in left {
                 let _ = reply.send(Err(CdpError::Closed));
             }
@@ -86,12 +99,24 @@ impl Cdp {
     ) -> Result<Value, CdpError> {
         let (reply, answer) = oneshot::channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        lock(&self.waiting).insert(id, reply);
+        {
+            let mut calls = lock(&self.waiting);
+            if calls.closed {
+                return Err(CdpError::Closed);
+            }
+            calls.replies.insert(id, reply)
+        };
         if self.out.send(message(id, session, method, params)).is_err() {
-            lock(&self.waiting).remove(&id);
+            lock(&self.waiting).replies.remove(&id);
             return Err(CdpError::Closed);
         }
         answer.await.unwrap_or(Err(CdpError::Closed))
+    }
+
+    /// Whether Chrome has closed: true from before the first call that
+    /// failed for it heard so.
+    pub fn closed(&self) -> bool {
+        lock(&self.waiting).closed
     }
 
     /// Run `method` without waiting for its result.
@@ -114,9 +139,7 @@ fn message(id: u64, session: Option<&str>, method: &str, params: Value) -> Vec<u
     bytes
 }
 
-fn lock(
-    waiting: &Waiting,
-) -> std::sync::MutexGuard<'_, HashMap<u64, oneshot::Sender<Result<Value, CdpError>>>> {
+fn lock(waiting: &Waiting) -> std::sync::MutexGuard<'_, Calls> {
     waiting
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -160,7 +183,7 @@ async fn read(
                 )),
                 None => Ok(m["result"].take()),
             };
-            if let Some(reply) = lock(waiting).remove(&id) {
+            if let Some(reply) = lock(waiting).replies.remove(&id) {
                 let _ = reply.send(result);
             }
         } else if let Some(method) = m.get("method").and_then(Value::as_str) {
@@ -215,14 +238,28 @@ mod tests {
             (event.method.as_str(), event.session.as_deref()),
             ("Page.loadEventFired", Some("s1"))
         );
-        // Chrome closing ends every call still waiting.
-        let waiting = tokio::spawn({
+    }
+
+    /// Chrome closing ends every call still waiting, is known by the time
+    /// they hear it, and a call after it doesn't wait for a reply that
+    /// can't come, though what it sends still goes (spec §11).
+    #[tokio::test]
+    async fn once_chrome_has_closed_no_call_waits() {
+        let (to_chrome, _chrome_reads) = tokio::io::duplex(1 << 16);
+        let (chrome_writes, from_chrome) = tokio::io::duplex(1 << 16);
+        let (cdp, _events) = Cdp::start(to_chrome, from_chrome);
+        let call = || {
             let cdp = Arc::clone(&cdp);
             async move { cdp.call(None, "Browser.getVersion", json!({})).await }
-        });
+        };
+        let waiting = tokio::spawn(call());
         tokio::task::yield_now().await;
+        assert!(!cdp.closed());
         drop(chrome_writes);
         assert_eq!(waiting.await.unwrap(), Err(CdpError::Closed));
+        assert!(cdp.closed());
+        let after = tokio::time::timeout(std::time::Duration::from_secs(5), call()).await;
+        assert_eq!(after, Ok(Err(CdpError::Closed)));
     }
 
     #[tokio::test]

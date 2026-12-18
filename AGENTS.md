@@ -63,6 +63,9 @@ never touch the real Forge data, login item or Keychain entries, and don't run b
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
 the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
 
+Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` says why);
+`CARGO_PROFILE_DEV_DEBUG=true` brings it back when you need a debugger.
+
 ## Conventions
 
 - Commits: Conventional Commits (`feat(store): …`, `fix(forged): …`), with a body that says why.

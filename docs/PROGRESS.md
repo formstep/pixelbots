@@ -365,13 +365,13 @@ they left is under "Follow-ups".
   `scenarios/secrets.rs`; each refusal toggled). The Secrets page and `forge secret
   set|list|delete` set, replace and delete values, typed hidden; granting from the page is a
   follow-up, and which MCP servers use a secret comes with MCP.
-- [ ] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
+- [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
   with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
   `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
   (the scenarios pass: `browser::qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first`,
   `mcp_connect::a_remote_oauth_server_stays_signed_in_across_restarts`,
-  `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`; not ticked until
-  the review below has no blockers)
+  `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`; ticked 2026-12-18,
+  once the re-reads below had no blockers)
 
 The thermo-nuclear review of M3 (d28efb0..62d9eb4; four reviewers: the TUI, CLI and protocol;
 secrets, rules and MCP calls in runs; the MCP client and trust; the browser) found blockers in
@@ -390,8 +390,19 @@ read; an OK acts only on the file or folder the ask showed; a diff shows each li
 that changes; what a bot named stands in the ask's box, not in Forge's line; an MCP server that
 never stops talking doesn't hold up its stop; its tools are listed each time one is called, so
 one that changed unsaid isn't; what it writes to stderr and says of its tools is cleared of
-secrets before it's cut, shown or kept; a client secret it gave is kept with the sign-in. Left:
-these refusals toggled, and the fixes read again.
+secrets before it's cut, shown or kept; a client secret it gave is kept with the sign-in.
+
+Those refusals were toggled and read again (2026-12-18). The MCP client, supervisor and trust
+(1a963c3..9553b94) had no blockers. Asks and secrets took four more re-reads, each finding one
+blocker the last had missed, fixed on `m3-fix` and squashed into the commit that ticks M3: a
+secret running across a line's operators, redirects or a program's name can't be shown, so the
+line never runs and offers nothing to keep (`CommandLine::shown_all`, read once for the line,
+its commands, files and rules; `scenarios/shown.rs`); a run's step summaries and `tool.called`
+events show a command as its card does, an MCP call cleared name by name before JSON escapes it,
+a tool's name cleared before it's cut; a chat notice and a card for such a line offer only deny;
+a refusal for a `never` that came while you thought names the rule, not the line's words; values
+are found in linear time. The last re-read had no blockers; what it and the others left is under
+"Follow-ups", and a kept secret that is a program's name is under "Needs you".
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
@@ -474,6 +485,22 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   reaches a daemon that today listens only on this Mac.
 
 ## Follow-ups found along the way
+
+- A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
+  calls before `listen` set `gone`, so a command could keep a dead browser and the next one
+  waited its whole tool time (10 minutes) for a reply. Seen as a flaky
+  `a_browser_that_ends_in_a_command_still_tells_what_it_reached` (its "to start again" line;
+  what the page reached was still reported, so taint was never lost). Fixed in b60ebd6.
+
+- From the M3 re-reads (2026-12-18): a card for a line a secret runs across says why it can't
+  run (`OnlyOnce`), and the server refuses `once`, but the TUI still shows the `once` key: give
+  `Keep` a deny-only kind (proto, store, TUI); the resume note quotes a call's name and arguments
+  as the journal has them, unredacted (only the bot reads it); serde's errors for a bad call quote
+  values Debug-escaped, so a secret with `"` or `\` in them isn't cleared from what the bot is
+  told; `asks::shown::line` clears a line it can't read only literally (it also shows rules),
+  while `all` hides it whole; an unreadable asked line can't be denied (INTERNAL before the
+  deny); `refusing_rule` clears the rule it names only literally; the test that a line of many
+  settings is read at once is timed (3 s).
 
 - From review 12 (the board): decide why a card can't start once, on the server, as a typed
   `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
@@ -643,8 +670,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
   budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
   "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
-  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask; a card line
-  shows an empty field (`developer · · run #1`). The full log is `DOGFOOD-LOG.md` there.
+  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask (see "Needs you"). (A card
+  line's empty field, `developer · · run #1`, is fixed in 0301892, and a card list that long
+  titles pushed out of line in 7f3ea68.) The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
   (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
   production rule; `scenarios/review7.rs` copies three helpers, is named after a review
@@ -850,6 +878,26 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   outside the sandbox. *Recommended*: forged's scan also takes out a rebase or sequencer state
   with an `exec` line that the run's own git didn't start; or refuse `exec` in todo files by name
   and let bots rebase without `--exec`.
+
+- **Fewer asks for plain reads and for repeated commands** (dogfooding; say which):
+  - *Plain reads* (`ls`, `pwd`, `readlink`) ask each time. On `feat/bot-search-edit`,
+    `run_command`'s description points bots to the file tools, which do what `ls`, `cat` and
+    `grep` did; `pwd` and `readlink` have none. An `always` rule for `ls …` or `readlink …`
+    would reach any folder on this Mac, not only the workspace as `list_files` does, and
+    interactive runs aren't sandboxed (§8.6). *Recommended*: no such rule; if `readlink` keeps
+    coming up, `list_files` could show where a link leads.
+  - *A pattern of commands* (`env FORGE_HOME=/tmp/… target/debug/forge …`) asks anew each
+    time: §8.2 says an `env` line is asked about each time and "no rule can be kept for it".
+    Allowing it would change §8.2. *Recommended*: keep §8.2.
+
+- **A kept secret that is a program's name** (spec §16.2; say which): a program's name is
+  always shown, cleared "of nothing", so a bot can see its line. A kept secret written as the
+  whole program (`./deploy.sh x` with `./deploy.sh` kept) or inside it (`./hunter2secret.sh`
+  with `hunter2secret` kept) is shown and the line runs; a kept value that starts at the program
+  and goes on (`./deploy.sh --prod`) is hidden and the line refused. *Recommended*: refuse a line
+  whose program's name holds a kept secret, as one that crosses, and change §16.2 to say so.
+  Found values (a project's `.env`, which a bot may write) stay as they are: a bot could make
+  any program's name one.
 
 - **The browser** (spec §11, ADR 7; accept or say otherwise):
   - *A `forge browser` line is that command alone*: with `&&`, `;` or `||` too it's refused,

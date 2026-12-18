@@ -15,7 +15,7 @@ use crate::git::{self, Snapshot};
 use crate::platform::process::signal_group;
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
-use forge_core::command::{CommandLine, Op, RedirectKind, Segment, shown_words};
+use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
@@ -104,6 +104,12 @@ pub enum RunError {
     /// taken out ([`Plants`]): nothing more runs there.
     #[error("{0}")]
     Planted(String),
+    /// A secret runs across what's always shown of it, found since it was
+    /// checked: it would be told by what runs and is shown.
+    #[error(
+        "a secret runs across the command's `;`, `|`, `&&`, `||`, a redirect or a program's name"
+    )]
+    Crosses,
 }
 
 /// Check every redirect in a line against the workspace.
@@ -129,10 +135,14 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     // Check every redirect before anything runs: again, in case the
     // workspace changed since the line was prepared.
     check_line(job.workspace, job.line)?;
+    let shown = job.line.shown_all(job.secrets);
+    if shown.crosses {
+        return Err(RunError::Crosses);
+    }
     let (reader, writer) = std::io::pipe()?;
     let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
     let captured = Arc::new(Mutex::new(Captured::default()));
-    let mut reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
+    let reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
 
     let deadline = Instant::now() + job.timeout;
     let mut groups = Vec::new();
@@ -159,7 +169,8 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         if !runs {
             continue;
         }
-        let watching = match ready(&job, &segments, &mut pending).await {
+        let named = &shown.commands[first..place];
+        let watching = match ready(&job, &segments, named, &mut pending).await {
             Ok(watching) => watching,
             Err(why) => {
                 note(&writer, &format!("forge: {why}, so it wasn't run\n")).await;
@@ -212,12 +223,21 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         ending = None;
     }
     drop(writer);
+    drain(reading, &groups).await;
+    let output = captured.lock().expect("captured output lock").text();
+    Ok(Finished {
+        ending: ending.unwrap_or(Ending::Exited(status)),
+        output,
+        snapshots,
+    })
+}
 
-    // Output ends when every process holding the pipe has exited. One
-    // that left its group can hold it forever: then the pipe is closed
-    // under it, and its next write fails.
+/// Wait for the output to end: when every process holding the pipe has
+/// exited. One that left its group can hold it forever: then the pipe is
+/// closed under it, and its next write fails.
+async fn drain<T>(mut reading: tokio::task::JoinHandle<T>, groups: &[u32]) {
     if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
-        for pgid in &groups {
+        for pgid in groups {
             let _ = signal_group(*pgid, Signal::SIGKILL);
         }
         if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
@@ -226,12 +246,6 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             let _ = reading.await;
         }
     }
-    let output = captured.lock().expect("captured output lock").text();
-    Ok(Finished {
-        ending: ending.unwrap_or(Ending::Exited(status)),
-        output,
-        snapshots,
-    })
 }
 
 /// What was planted, moved out ([`Plants::take_out`]), off the runtime's
@@ -250,6 +264,7 @@ pub async fn take_out(plants: Option<&Arc<Plants>>) -> Option<Result<String, Str
 async fn ready(
     job: &Job<'_>,
     segments: &[&Segment],
+    named: &[String],
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
     // Where Forge's own git runs: for a sandboxed bot, at the run's root,
@@ -277,7 +292,7 @@ async fn ready(
         .collect();
     check_files(segments, job.workspace, &from)?;
     let mut plan = git::Plan::default();
-    for seg in segments {
+    for (seg, shown) in segments.iter().zip(named) {
         if !is_git(seg.command()) {
             continue;
         }
@@ -287,8 +302,7 @@ async fn ready(
         if command.only_reads && command.destructive.is_none() {
             continue;
         }
-        let shown = shown_words(&seg.words, job.secrets);
-        plan.add(shown, loses(job, at, command).await?);
+        plan.add(shown.clone(), loses(job, at, command).await?);
     }
     if plan.is_empty() {
         return Ok(None);
@@ -365,6 +379,8 @@ fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<
         let Ok(git) = classify(seg.command()) else {
             continue;
         };
+        // For the bot that wrote it: its tool's result is cleared of secrets
+        // as all of them are.
         let shown = seg.words.join(" ");
         if !git.files.is_empty() && pipeline.len() > 1 {
             return Err(format!(

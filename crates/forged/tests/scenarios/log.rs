@@ -163,3 +163,27 @@ async fn a_runs_events_read_as_the_run_they_changed() {
         "{changes:?}"
     );
 }
+
+/// A model may call a tool by any name: the log has it without secrets,
+/// cleared before it's cut, so no part of one is left at the cut.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tools_name_is_logged_without_secrets() {
+    let name = format!("{} {TOKEN}", "a".repeat(39));
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", &name, &json!({})),
+            FakeTurn::text("Done."),
+        ],
+        |_| {},
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer go", "completed").await;
+    let tools = find(&client, Some("TOOL.called"), None).await;
+    assert_eq!(tools.len(), 1, "{tools:?}");
+    let logged = tools[0].data.to_string();
+    assert!(!logged.contains("ghp_"), "{logged}");
+    assert!(logged.contains("[redacted]"), "{logged}");
+}

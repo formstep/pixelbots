@@ -164,6 +164,56 @@ async fn pipes_and_redirects_inside_the_workspace() {
     );
 }
 
+/// A line a secret now runs across isn't run: it was checked before the
+/// secret was found.
+#[tokio::test]
+async fn a_line_a_secret_runs_across_is_never_run() {
+    let f = fixture();
+    let parsed = parse("touch made.txt ; touch abc;def12345").unwrap();
+    let secrets = Redactor::new(["abc;def12345".to_string()]);
+    let refused = run(Job {
+        line: &parsed,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: None,
+        timeout: Duration::from_secs(5),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &secrets,
+        granted: Vec::new(),
+    })
+    .await;
+    assert!(matches!(refused, Err(RunError::Crosses)), "{refused:?}");
+    assert!(!f.root.join("made.txt").exists(), "it ran");
+}
+
+/// Nor one a value hides the program of, which is always shown: the value
+/// was found since the line was checked.
+#[tokio::test]
+async fn a_line_whose_program_a_secret_hides_is_never_run() {
+    let f = fixture();
+    let parsed = parse("env A=1 touch made.txt").unwrap();
+    let secrets = Redactor::default().and_found(["env A=1 touch made.txt".to_string()]);
+    let refused = run(Job {
+        line: &parsed,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: None,
+        timeout: Duration::from_secs(5),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &secrets,
+        granted: Vec::new(),
+    })
+    .await;
+    assert!(matches!(refused, Err(RunError::Crosses)), "{refused:?}");
+    assert!(!f.root.join("made.txt").exists(), "it ran");
+}
+
 #[tokio::test]
 async fn redirects_outside_the_workspace_are_refused_before_anything_runs() {
     let f = fixture();

@@ -327,9 +327,14 @@ fn about(c: &CardInfo) -> String {
     about
 }
 
-/// A card as one row of a list: its number and title, then `rest`.
+/// The columns a title takes in a list, cut or filled.
+const TITLE: usize = 40;
+
+/// A card as one row of a list: its number and title, then `rest`, at the
+/// same column whatever the title.
 fn row(c: &CardInfo, rest: &str) -> String {
-    format!("  #{:<4} {:<40} {rest}", c.number, clean(&c.title))
+    let title = forge::columns::fitted(&clean(&c.title), TITLE);
+    format!("  #{:<4} {title} {rest}", c.number)
 }
 
 fn board_text(board: &BoardInfo) -> String {
@@ -570,6 +575,20 @@ mod tests {
         );
         assert!(!text.contains('\u{1b}'), "{text}");
         assert_eq!(found_text(&[]), "no card matches\n");
+        // A long or wide title is cut, so every row's rest starts in one
+        // column (dogfooding).
+        let long = card(65, CardColumn::Review, &"a long title ".repeat(5));
+        let wide = card(66, CardColumn::Review, "日本語のタイトル");
+        let text = found_text(&[long, wide]);
+        let rests: Vec<usize> = text
+            .lines()
+            .map(|row| forge::columns::wide(&row[..row.find(" shop · ").unwrap()]))
+            .collect();
+        assert_eq!(rests, [2 + 5 + 1 + TITLE; 2], "{text}");
+        assert!(
+            text.contains("a long title a long title a long title…  shop"),
+            "{text}"
+        );
     }
 
     #[test]

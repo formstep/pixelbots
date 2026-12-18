@@ -26,9 +26,9 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
-use forge_core::command::shown_words;
+use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
-use forge_core::redact::Redactor;
+use forge_core::redact::{MARK, Redactor};
 use forge_core::run::RunStatus;
 use forge_core::text::{Lines, marked};
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, code};
@@ -37,6 +37,10 @@ use forge_store::runs;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+
+/// Why nothing of a line a secret runs across can be kept.
+const CROSSES: &str = "a secret runs across this command's `;`, `|`, `&&`, `||`, a redirect \
+                       or a program's name, so it can't run, and no rule can be kept from it";
 
 pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<ApprovalInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
@@ -339,20 +343,25 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
     let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
     let named = |name: &str| name_shown(name, secrets);
     let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
+    // A command line is read once for all that's shown of it.
+    let all = match &p.target {
+        AskTarget::Command { line, .. } => shown::all(line, secrets),
+        _ => Shown::default(),
+    };
     let target = match &p.target {
         AskTarget::Command {
             line, asking, cwd, ..
         } => forge_proto::AskTarget::Command {
-            line: in_many(&shown::line(line, secrets)),
-            asking: shown::asking(line, asking, secrets)
+            line: in_many(&all.line),
+            asking: shown::asking(line, &all, asking, secrets)
                 .iter()
                 .map(|part| in_one(part))
                 .collect(),
             cwd: named(cwd),
             given: Told::by(&p.target)
                 .given()
-                .map(|(argv, names)| forge_proto::GivenTo {
-                    command: in_many(&shown_words(argv, secrets)),
+                .map(|(i, _, names)| forge_proto::GivenTo {
+                    command: in_many(all.commands.get(i).map_or(MARK, String::as_str)),
                     secrets: names.iter().map(ToString::to_string).collect(),
                 })
                 .collect(),
@@ -397,6 +406,9 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         },
     };
     let keep = match &p.keep {
+        // No rule can be kept from a line a secret runs across, nor shown:
+        // it would tell a part of it. Nor is it run once: why is said.
+        _ if all.crosses => forge_proto::Keep::OnlyOnce(CROSSES.into()),
         Keep::Rules(rules) => forge_proto::Keep::Rules(rules_shown(rules, secrets)),
         Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(in_one(why)),
     };
@@ -532,6 +544,31 @@ mod tests {
 
     /// Whatever an ask is about, no text in it hides anything: only a
     /// command and prose keep their lines, which clients set in or mark.
+    /// A card for a line a secret runs across says why it can't run,
+    /// whatever else its ask could keep or why it couldn't.
+    #[test]
+    fn a_crossing_lines_card_says_it_cant_run() {
+        let secrets = Redactor::default().and_found(["s3cret word99".to_string()]);
+        for keep in [
+            Keep::Rules(vec!["./show.sh s3cret".into()]),
+            Keep::OnlyOnce("the run read untrusted content".into()),
+        ] {
+            let ask = PermissionAsk {
+                tool: "run_command".into(),
+                target: AskTarget::Command {
+                    line: "./show.sh s3cret ; word99 x".into(),
+                    asking: vec!["./show.sh s3cret".into()],
+                    cwd: "/p".into(),
+                    given: Vec::new(),
+                },
+                reason: None,
+                keep,
+            };
+            let card = permission_info(&ask, &secrets);
+            assert_eq!(card.keep, forge_proto::Keep::OnlyOnce(CROSSES.into()));
+        }
+    }
+
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
         const PROSE: [&str; 5] = ["line", "text", "content", "description", "schema"];

@@ -15,9 +15,11 @@
 //! other way of starting a program through `env` is refused, so what Forge
 //! checks is what runs.
 
-use crate::redact::{MARK, Redactor};
-use std::borrow::Cow;
 use std::fmt;
+
+mod shown;
+
+pub use shown::{Shown, clear_words, hides_program, shown_words};
 
 /// A parsed command line: one or more commands joined by operators.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,6 +55,9 @@ pub struct Redirect {
     pub kind: RedirectKind,
     /// The file name; empty for `2>&1`.
     pub target: String,
+    /// How many of its command's words are written before it: `./x a>b -u`
+    /// has it after one.
+    pub after: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,14 +120,35 @@ pub enum EnvRefusal {
     ForGit,
 }
 
-impl fmt::Display for Op {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Op {
+    /// How it's written.
+    pub fn sign(self) -> &'static str {
+        match self {
             Op::Pipe => "|",
             Op::And => "&&",
             Op::Or => "||",
             Op::Seq => ";",
-        })
+        }
+    }
+}
+
+impl fmt::Display for Op {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.sign())
+    }
+}
+
+impl RedirectKind {
+    /// How it's written, before its file.
+    pub fn sign(self) -> &'static str {
+        match self {
+            RedirectKind::In => "<",
+            RedirectKind::Out => ">",
+            RedirectKind::Append => ">>",
+            RedirectKind::Err => "2>",
+            RedirectKind::ErrAppend => "2>>",
+            RedirectKind::ErrToOut => "2>&1",
+        }
     }
 }
 
@@ -146,9 +172,14 @@ pub fn parse(input: &str) -> Result<CommandLine, ParseError> {
             Tok::Redir(RedirectKind::ErrToOut) => cur.redirects.push(Redirect {
                 kind: RedirectKind::ErrToOut,
                 target: String::new(),
+                after: cur.words.len(),
             }),
             Tok::Redir(kind) => match iter.next() {
-                Some((Tok::Word(target), _)) => cur.redirects.push(Redirect { kind, target }),
+                Some((Tok::Word(target), _)) => cur.redirects.push(Redirect {
+                    kind,
+                    target,
+                    after: cur.words.len(),
+                }),
                 _ => return Err(ParseError::MissingRedirectTarget { at }),
             },
             Tok::Op(op) => {
@@ -427,59 +458,6 @@ pub(crate) fn quote(word: &str) -> String {
     }
 }
 
-/// A word without its secrets, as [`quote`] writes it. The mark of a secret
-/// needs no quotes; the same letters written by a bot have them.
-fn quote_clear(clear: Cow<'_, str>) -> String {
-    match clear {
-        Cow::Borrowed(word) => quote(word),
-        Cow::Owned(word) => {
-            let around = word.replace(MARK, "");
-            if quote(&around) == around || around.is_empty() {
-                word
-            } else {
-                format!("'{}'", word.replace('\'', r"'\''"))
-            }
-        }
-    }
-}
-
-/// The words of a command, each without `secrets`; one with none is
-/// borrowed.
-///
-/// What hides one word hides nothing else of the line. What would run, the
-/// program and `env` before it, is never hidden, nor a part of what hides a
-/// word after it: a value in a project's `.env` may be a program's name, or
-/// be made to be one. A secret that starts before the program and goes on
-/// into it would be told by it, so such a command isn't run
-/// ([`hides_program`]), and none of it is shown.
-pub fn clear_words<'w>(words: &'w [String], secrets: &Redactor) -> Vec<Cow<'w, str>> {
-    let Some(first) = words.first() else {
-        return Vec::new();
-    };
-    if sets_variable(first) || hides_program(words, secrets) {
-        // No program's name to show: such a command isn't run.
-        return secrets.words(words);
-    }
-    let at = program_at(words);
-    let mut clear = vec![Cow::Borrowed(first.as_str())];
-    if at > 0 {
-        clear.extend(secrets.words(&words[1..at]));
-        clear.push(Cow::Borrowed(words[at].as_str()));
-    }
-    clear.extend(secrets.words(&words[at + 1..]));
-    clear
-}
-
-/// Whether a secret starts before a command's program and goes on into it.
-///
-/// The program's name is always shown, so it would tell a part of it:
-/// `env PASS=correct horse battery ./login` runs `horse`.
-pub fn hides_program(words: &[String], secrets: &Redactor) -> bool {
-    let at = program_at(words);
-    let within = |clear: &[Cow<'_, str>]| matches!(clear.first(), Some(Cow::Owned(_)));
-    at > 0 && within(&secrets.words(words)[at..]) && !within(&secrets.words(&words[at..]))
-}
-
 /// Whether `word` reads as a variable being set, `NAME=value`: before a
 /// command a shell takes it so, and Forge, which has none, would take it
 /// for a program. One with a `/` before the `=` is a path.
@@ -491,12 +469,6 @@ pub fn sets_variable(word: &str) -> bool {
 /// A program word's file name: `rm` for `/bin/rm`.
 pub fn program_name(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
-}
-
-/// A command as it's shown: each word of it as [`clear_words`] has it.
-pub fn shown_words(argv: &[String], secrets: &Redactor) -> String {
-    let words = clear_words(argv, secrets).into_iter().map(quote_clear);
-    words.collect::<Vec<_>>().join(" ")
 }
 
 impl Segment {
@@ -523,54 +495,70 @@ impl Segment {
         program_at(&self.words) > 0
     }
 
-    /// The command as text, with its words written out as `words`, and each
-    /// file of a redirect by `file`.
-    fn text(&self, words: &str, file: impl Fn(&str) -> String) -> String {
-        let redirects = self.redirects.iter().map(|r| match r.kind {
-            RedirectKind::In => format!(" < {}", file(&r.target)),
-            RedirectKind::Out => format!(" > {}", file(&r.target)),
-            RedirectKind::Append => format!(" >> {}", file(&r.target)),
-            RedirectKind::Err => format!(" 2> {}", file(&r.target)),
-            RedirectKind::ErrAppend => format!(" 2>> {}", file(&r.target)),
-            RedirectKind::ErrToOut => " 2>&1".into(),
-        });
-        std::iter::once(words.to_string())
-            .chain(redirects)
-            .collect()
-    }
-}
-
-impl CommandLine {
-    /// The line as it's shown: every command and operator of it, each word
-    /// without `secrets` (see [`shown_words`]), and the name of each file it
-    /// reads or writes by a redirect (see [`Redactor::name`]).
-    pub fn shown(&self, secrets: &Redactor) -> String {
-        self.text(|seg| {
-            let words = shown_words(&seg.words, secrets);
-            seg.text(&words, |file| quote_clear(secrets.name(file)))
+    /// Its words and redirects in the order they're written, so that the
+    /// line it's shown as reads back as it was.
+    fn written(&self) -> impl Iterator<Item = Piece> + '_ {
+        let last = self.words.len();
+        let mut redirects = self.redirects.iter().enumerate().peekable();
+        (0..=last).flat_map(move |w| {
+            let mut pieces = Vec::new();
+            // One said to be after more words than there are is at the end.
+            while let Some((r, _)) = redirects.next_if(|(_, r)| r.after <= w || w == last) {
+                pieces.push(Piece::Redirect(r));
+            }
+            if w < last {
+                pieces.push(Piece::Word(w));
+            }
+            pieces
         })
     }
 
-    /// The line as text, with each command of it by `command`.
-    fn text(&self, command: impl Fn(&Segment) -> String) -> String {
-        let commands = self.segments.iter().map(|seg| match seg.then {
-            Some(op) => format!("{} {op}", command(seg)),
-            None => command(seg),
+    /// The command as text, each word written as `words` has it and each
+    /// file of a redirect by `file`, in the order they're written.
+    fn text(&self, words: &[String], file: impl Fn(usize, &str) -> String) -> String {
+        let each = self.written().map(|piece| match piece {
+            Piece::Word(w) => words[w].clone(),
+            Piece::Redirect(r) => {
+                let redirect = &self.redirects[r];
+                match redirect.kind {
+                    RedirectKind::ErrToOut => redirect.kind.sign().to_string(),
+                    kind => format!("{} {}", kind.sign(), file(r, &redirect.target)),
+                }
+            }
         });
-        commands.collect::<Vec<_>>().join(" ")
+        each.collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// A word or a redirect of a command, by its place in it.
+#[derive(Debug, Clone, Copy)]
+enum Piece {
+    Word(usize),
+    Redirect(usize),
+}
+
+impl CommandLine {
+    /// The line's commands, each as `commands` has it, with its operators.
+    fn joined(&self, commands: impl IntoIterator<Item = String>) -> String {
+        let each = self.segments.iter().zip(commands);
+        let each = each.map(|(seg, command)| match seg.then {
+            Some(op) => format!("{command} {op}"),
+            None => command,
+        });
+        each.collect::<Vec<_>>().join(" ")
     }
 }
 
 impl fmt::Display for Segment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let words: Vec<String> = self.words.iter().map(|w| quote(w)).collect();
-        f.write_str(&self.text(&words.join(" "), quote))
+        f.write_str(&self.text(&words, |_, file| quote(file)))
     }
 }
 
 impl fmt::Display for CommandLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text(ToString::to_string))
+        f.write_str(&self.joined(self.segments.iter().map(ToString::to_string)))
     }
 }
 
@@ -715,63 +703,6 @@ mod tests {
         ));
     }
 
-    /// What's hidden of a line is a word of a command, never a command, an
-    /// operator or a program's name, and it's hidden however it's quoted.
-    #[test]
-    fn a_shown_line_hides_secrets_and_no_command() {
-        let secrets = Redactor::new(
-            [
-                "; touch pwned",
-                "touch pwned",
-                "touch built now",
-                "./deploy.sh",
-                "it's-a-pass-123",
-                "correct horse battery",
-            ]
-            .map(String::from),
-        );
-        for (line, shown) in [
-            ("echo hi ; touch pwned", "echo hi ; touch pwned"),
-            ("touch built now", "touch built now"),
-            ("./deploy.sh > ./deploy.sh", "./deploy.sh > [redacted]"),
-            ("sh ./deploy.sh && ls", "sh [redacted] && ls"),
-            ("./login \"it's-a-pass-123\"", "./login [redacted]"),
-            ("./login \"-p it's-a-pass-123\"", "./login '-p [redacted]'"),
-            ("./login -p=\"it's-a-pass-123\"", "./login -p=[redacted]"),
-            (
-                "PASS=\"it's-a-pass-123\" ./login",
-                "PASS=[redacted] ./login",
-            ),
-            ("./a=./deploy.sh x", "./a=./deploy.sh x"),
-            (
-                "PASS=correct horse battery ./login",
-                "[redacted] [redacted] [redacted] ./login",
-            ),
-            (
-                "./login correct horse battery | cat",
-                "./login [redacted] [redacted] [redacted] | cat",
-            ),
-            // What `env` starts is a program too.
-            (
-                "env A=1 ./deploy.sh ./deploy.sh",
-                "env A=1 ./deploy.sh [redacted]",
-            ),
-            (
-                "env A=1 \"B=it's-a-pass-123\" ./deploy.sh",
-                "env A=1 B=[redacted] ./deploy.sh",
-            ),
-            (
-                "env A=./deploy.sh ./deploy.sh",
-                "env A=[redacted] ./deploy.sh",
-            ),
-            // The same letters, written by a bot, are no mark.
-            ("echo '[redacted]'", "echo '[redacted]'"),
-            ("echo 'a b' 2>&1", "echo 'a b' 2>&1"),
-        ] {
-            assert_eq!(parse(line).unwrap().shown(&secrets), shown, "{line}");
-        }
-    }
-
     /// `env NAME=value command` runs the command with the variables set;
     /// every other way of starting a program through `env` is refused.
     #[test]
@@ -821,39 +752,6 @@ mod tests {
         parse("env git_dir=x path=y ci=1 ./x").expect("other variables");
     }
 
-    /// A secret that starts before a program and goes on into it would be
-    /// told by the program's name, which is always shown.
-    #[test]
-    fn a_program_inside_a_secret_is_found() {
-        let secrets =
-            Redactor::new(["correct horse battery", "./deploy.sh --prod"].map(String::from));
-        let words = |line: &str| parse(line).unwrap().segments.remove(0).words;
-        for line in [
-            "env PASS=correct horse battery ./login",
-            "env A=1 PASS=correct horse battery",
-        ] {
-            assert!(hides_program(&words(line), &secrets), "{line}");
-        }
-        for line in [
-            "env PASS='correct horse battery' ./login",
-            "env A=1 ./deploy.sh --prod",
-            "./deploy.sh --prod",
-            "./login correct horse battery",
-            "correct horse battery",
-        ] {
-            assert!(!hides_program(&words(line), &secrets), "{line}");
-        }
-        // One that starts at the program hides nothing after it, as for a
-        // program alone.
-        let shown = parse("env A=1 ./deploy.sh --prod").unwrap().shown(&secrets);
-        assert_eq!(shown, "env A=1 ./deploy.sh --prod");
-        let refused = parse("env PASS=correct horse battery ./login").unwrap();
-        assert_eq!(
-            refused.shown(&secrets),
-            "env [redacted] [redacted] [redacted] ./login"
-        );
-    }
-
     #[test]
     fn display_round_trips() {
         for input in [
@@ -861,9 +759,15 @@ mod tests {
             "git commit -m 'fix it' && git push",
             "cargo test 2>&1 | tail -n 5",
             "env A=1 'B=x y' cargo test",
+            "mysql > out -p x ; ls",
+            "./x 2>&1 a > b c 2> e",
+            "./x a < in -u",
         ] {
             let line = parse(input).unwrap();
             assert_eq!(parse(&line.to_string()).unwrap(), line, "{input}");
         }
+        // Each redirect where it's written, so the line reads back as it was.
+        let line = parse("mysql > out -pabc;def12345").unwrap();
+        assert_eq!(line.to_string(), "mysql > out -pabc ; def12345");
     }
 }

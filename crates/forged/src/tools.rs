@@ -428,11 +428,15 @@ impl Call {
         self.tool().is_none_or(Tool::side_effect)
     }
 
-    /// One line for the run's journal, e.g. `write_file src/lib.rs`.
-    pub fn summary(&self) -> String {
+    /// One line for the run's journal, e.g. `write_file src/lib.rs`,
+    /// without `secrets` (spec §16.2): it's kept, logged and shown. A
+    /// command is as its line is shown ([`asks::shown::line`]), which reads
+    /// a secret however it's quoted or spaced; anything else is cleared
+    /// before it's cut, so no part of a secret is left at the cut.
+    pub fn summary(&self, secrets: &Redactor) -> String {
         let target = match self {
             Self::File(f) => Cow::Borrowed(f.path()),
-            Self::Command(a) => Cow::Borrowed(a.command.as_str()),
+            Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
@@ -442,7 +446,18 @@ impl Call {
                 q.bot.trim().trim_start_matches('@'),
                 q.question.trim()
             )),
-            Self::Mcp(call) => Cow::Owned(call.arguments_json()),
+            // Each name and value cleared as the call holds it, before JSON
+            // escapes it.
+            Self::Mcp(call) => {
+                Cow::Owned(serde_json::from_str(&call.arguments_json()).map_or_else(
+                    |_unreadable| forge_core::redact::MARK.to_string(),
+                    |value| crate::redaction::json_logged(value, secrets).to_string(),
+                ))
+            }
+        };
+        let target = match self {
+            Self::Command(_) => target,
+            _ => Cow::Owned(secrets.redact(&target).into_owned()),
         };
         let target: String = target.chars().take(200).collect();
         format!("{} {target}", self.name())
@@ -578,6 +593,37 @@ mod tests {
         );
     }
 
+    /// A journal line shows a command as its line is shown, so a secret is
+    /// hidden however it's quoted or spaced, and no part of one is left
+    /// where the line is cut.
+    #[test]
+    fn a_summary_shows_no_secret_however_its_written() {
+        let secrets = Redactor::new(["hunter2secret", "correct horse battery"].map(String::from));
+        let summary = |tool: &str, args: serde_json::Value| {
+            let call = Call::parse(tool, &args.to_string()).expect("a call");
+            call.summary(&secrets)
+        };
+        for (line, said) in [
+            (
+                "./show.sh hunter2'secret'",
+                "run_command ./show.sh [redacted]",
+            ),
+            (
+                "./login correct  horse battery",
+                "run_command ./login [redacted] [redacted] [redacted]",
+            ),
+            (
+                "./login 'correct' horse battery",
+                "run_command ./login [redacted] [redacted] [redacted]",
+            ),
+        ] {
+            assert_eq!(summary("run_command", json!({ "command": line })), said);
+        }
+        let text = format!("{}hunter2secret", "x".repeat(190));
+        let said = summary("save_memory", json!({ "text": text }));
+        assert!(!said.contains("hunter"), "{said}");
+    }
+
     #[test]
     fn a_board_call_names_what_it_writes_and_nothing_about_who_or_where() {
         let card = Call::parse(
@@ -585,11 +631,11 @@ mod tests {
             r#"{"title":" Flaky test ","priority":"high"}"#,
         )
         .expect("a card");
-        assert_eq!(card.summary(), "create_card Flaky test");
+        assert_eq!(card.summary(&Redactor::default()), "create_card Flaky test");
         assert_eq!(
             Call::parse("comment_on_card", r#"{"card":3,"text":"Fixed"}"#)
                 .expect("a comment")
-                .summary(),
+                .summary(&Redactor::default()),
             "comment_on_card #3"
         );
         // A bot writes as itself, in Backlog of its run's board, with
@@ -655,7 +701,7 @@ mod tests {
         assert_eq!(
             Call::parse("write_file", r#"{"path":"a.txt","content":""}"#)
                 .unwrap()
-                .summary(),
+                .summary(&Redactor::default()),
             "write_file a.txt"
         );
     }

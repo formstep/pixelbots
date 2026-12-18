@@ -220,12 +220,15 @@ impl Agent {
             Gate::Wait => return Ok(Settled::Asked),
             Gate::Asking(child) => return Ok(Settled::Asking(child)),
         };
+        let secrets = self.secrets().await;
+        // A model may write anything as a tool's name: cleared before it's cut.
+        let name = shorten(&secrets.redact(&call.name), 60);
         let (args, summary, side_effect, decision) = match &settle {
             Settle::Done(outcome) => (
                 call.arguments.clone(),
                 tools::questions::summary(
                     &Call::parse(&call.name, &call.arguments)
-                        .map_or_else(|_| call.name.clone(), |c| c.summary()),
+                        .map_or_else(|_| name.clone(), |c| c.summary(&secrets)),
                     outcome,
                 ),
                 true,
@@ -233,13 +236,13 @@ impl Agent {
             ),
             Settle::Go(go) => (
                 go.args.clone(),
-                go.call.summary(),
+                go.call.summary(&secrets),
                 go.call.side_effect(),
                 Some(go.decision.clone()),
             ),
             Settle::Refuse { decision, .. } => (
                 call.arguments.clone(),
-                format!("{} (refused)", shorten(&call.name, 60)),
+                format!("{name} (refused)"),
                 false,
                 decision.clone(),
             ),
@@ -247,7 +250,7 @@ impl Agent {
                 let parsed = Call::Own(own.clone());
                 (
                     call.arguments.clone(),
-                    parsed.summary(),
+                    parsed.summary(&secrets),
                     parsed.side_effect(),
                     None,
                 )
@@ -255,11 +258,11 @@ impl Agent {
         };
         // A summary quotes the call (a memory's text, a card's title), so
         // it's kept and shown without secrets (spec §16.2), like a result.
-        let summary = self.secrets().await.redact(&summary).into_owned();
+        let summary = secrets.redact(&summary).into_owned();
         let (run_id, subject, tool) = (
             self.run.id.clone(),
             format!("run:{}", self.run.number),
-            shorten(&call.name, 60),
+            name,
         );
         let step = self
             .host

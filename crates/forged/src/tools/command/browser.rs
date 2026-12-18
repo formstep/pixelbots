@@ -35,6 +35,7 @@ pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserCommand>, 
         segment.redirects.push(Redirect {
             kind: RedirectKind::Out,
             target: path.to_string(),
+            after: segment.words.len(),
         });
     }
     Ok(Some(command))
@@ -104,7 +105,7 @@ mod tests {
             reason: None,
             cwd: None,
         };
-        prepare(&args, ws)
+        prepare(&args, ws, &forge_core::redact::Redactor::default())
     }
 
     fn rules(files_write: Mode) -> RuleSet {

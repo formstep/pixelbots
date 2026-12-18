@@ -571,8 +571,7 @@ struct CommandIn<'a> {
 /// Check and decide a command line. Blocking: file system work, and the
 /// secret store.
 fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result<Decided, String> {
-    let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws)?;
-    tools::command::check_shown(&prepared.line, cmd.hidden)?;
+    let (mut prepared, browser) = tools::command::prepare(cmd.args, cmd.ws, cmd.hidden)?;
     prepared.given = cmd.secrets.given(&prepared.line);
     tools::command::check_variables(&prepared.line, &prepared.given)?;
     let (check, decision) = tools::command::check(&prepared.line, rules);
