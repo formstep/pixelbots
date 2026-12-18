@@ -401,3 +401,86 @@ async fn git_commits_in_the_sandbox() {
     mac.refuses("project", &format!("{git} config alias.x '!id'"))
         .await;
 }
+
+/// What it may not write, two folders down in its own, or its own two
+/// folders down in a temporary one.
+struct Deep {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+}
+
+impl Deep {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = dir.path().canonicalize().expect("its real path");
+        for folder in [
+            "work/data/app/forge",
+            "work/lib/linked/project",
+            "temp/x/y/run",
+        ] {
+            fs::create_dir_all(home.join(folder)).expect("a folder");
+        }
+        Self { _dir: dir, home }
+    }
+
+    /// Run a shell line in the sandbox of a run that works in `work`.
+    async fn run(&self, work: &str, line: &str) -> Ran {
+        let work = self.home.join(work);
+        let yours = [self.home.join("work/lib/linked/project")];
+        let folders = Folders {
+            work: &work,
+            yours: &yours,
+            forge: &self.home.join("work/data/app/forge"),
+            made: false,
+        };
+        let sandbox = Sandbox::with_temp(&folders, &[self.home.join("temp")]);
+        let out = sandbox
+            .command("/bin/sh")
+            .args(["-c", line])
+            .current_dir(&work)
+            .env("H", &self.home)
+            .output()
+            .await
+            .expect("sandbox-exec");
+        let said = [out.stdout, out.stderr].concat();
+        Ran {
+            ok: out.status.success(),
+            said: String::from_utf8_lossy(&said).into_owned(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn no_folder_above_what_it_may_not_write_moves() {
+    let deep = Deep::new();
+    for (work, line) in [
+        // Moved away, another `forge` with settings of its making would
+        // take Forge's data's place, or another project yours.
+        ("work", "mv data data2"),
+        ("work", "mv data/app data/app2"),
+        ("work", "mv lib lib2"),
+        ("work", "mv lib/linked lib/linked2"),
+        ("work", "rm -r data"),
+        // Or another folder with a `.git` of any making the run's own.
+        ("temp/x/y/run", "mv $H/temp/x $H/temp/x2"),
+        ("temp/x/y/run", "mv $H/temp/x/y $H/temp/x/y2"),
+    ] {
+        let ran = deep.run(work, line).await;
+        assert!(!ran.ok, "in {work}, `{line}` ran: {}", ran.said);
+        assert!(ran.said.contains("not permitted"), "{line}: {}", ran.said);
+    }
+    // What's beside them is its own.
+    for (work, line) in [
+        (
+            "work",
+            "mkdir data/b && mv data/b data/c && echo x > lib/n && rm lib/n",
+        ),
+        (
+            "temp/x/y/run",
+            "mkdir $H/temp/x/z && mv $H/temp/x/z $H/temp/x/w",
+        ),
+    ] {
+        let ran = deep.run(work, line).await;
+        assert!(ran.ok, "in {work}, `{line}`: {}", ran.said);
+    }
+}

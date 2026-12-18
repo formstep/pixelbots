@@ -188,6 +188,13 @@ impl Sandbox {
             made.policy,
             "(deny file-write* (literal (param \"{work}\")))"
         );
+        // Nor a folder above it, or above one it may not write, where it may
+        // write: the kernel checks a folder moved, not what's in it, so
+        // another of any making could take its place.
+        for above in above(folders, temp) {
+            let at = made.param(above);
+            let _ = writeln!(made.policy, "(deny file-write* (literal (param \"{at}\")))");
+        }
         made
     }
 
@@ -288,6 +295,26 @@ impl Sandbox {
         self.params.push(value);
         name
     }
+}
+
+/// The folders above the run's own, Forge's data and your projects that are
+/// inside a folder its commands may write, the run's own or a temporary one.
+fn above<'a>(folders: &Folders<'a>, temp: &'a [PathBuf]) -> Vec<&'a Path> {
+    let writable: Vec<&Path> = temp
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([folders.work])
+        .collect();
+    let inside = |at: &Path| writable.iter().any(|w| at != *w && at.starts_with(w));
+    let kept = folders.yours.iter().map(PathBuf::as_path);
+    let mut above: Vec<&Path> = kept
+        .chain([folders.forge, folders.work])
+        .flat_map(|at| at.ancestors().skip(1))
+        .filter(|at| inside(at))
+        .collect();
+    above.sort_unstable();
+    above.dedup();
+    above
 }
 
 /// Your temporary folder, if it's one macOS made for that: `TMPDIR` may
