@@ -371,6 +371,12 @@ async fn automations_that_make_cards_for_each_other_come_to_an_end() {
         "it ended before the turns did: {}",
         all.len()
     );
+    let deepest = |tx: &mut forge_store::Tx<'_>| {
+        let sql = "SELECT MAX(depth) FROM runs";
+        Ok(tx.conn().query_row(sql, [], |r| r.get::<_, i64>(0))?)
+    };
+    let deepest = d.store().write(0, deepest).await.expect("read").0;
+    assert_eq!(deepest, 3, "three deep and no deeper");
 }
 
 #[tokio::test(flavor = "multi_thread")]
