@@ -306,9 +306,19 @@ fn keepable(
             asks::keepable(Asking::Tool { server, tool }, in_force, secrets)
         }
         Answering::Command(line) => {
+            // A secret that runs across the line's commands now: it would
+            // be told by the rules an answer keeps, and the line isn't run.
+            if line.crosses_secret(secrets) {
+                return Err(Failure::new(
+                    code::CONFLICT,
+                    "a secret now runs across the command's `;`, `|`, `&&`, `||`, a \
+                     redirect or a program's name; it can't be allowed",
+                ));
+            }
             let asking = match command::check(line, in_force) {
                 (Check::Deny(_), decision) => {
-                    let why = format!("{}; it can't be allowed.", command::refusal(&decision));
+                    let why = command::refusing_rule(&decision);
+                    let why = format!("the command is now refused: {why}; it can't be allowed.");
                     return Err(Failure::new(code::CONFLICT, secrets.redact(&why)));
                 }
                 (Check::Ask(asking), _) => asking,
@@ -388,6 +398,38 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `never` that came while you thought refuses the answer by its rule:
+    /// the words of the command aren't told, as a part of a secret may be
+    /// in one, which only the line as it's shown hides.
+    #[test]
+    fn a_new_never_refuses_without_the_commands_words() {
+        let rules = RuleSet {
+            commands: vec![
+                forge_core::permissions::CommandRule::parse(
+                    "./x …",
+                    Mode::Never,
+                    forge_core::permissions::RuleSource::Bot,
+                )
+                .unwrap(),
+            ],
+            ..RuleSet::default()
+        };
+        let grants = forge_core::secret::SecretGrants::default();
+        let told = Told::default();
+        let gives = Gives {
+            grants: &grants,
+            told: &told,
+        };
+        let secrets = Redactor::new(["abcdefgh12".to_string()]);
+        let line = parse("./x sub abcde fgh12").unwrap();
+        let refused =
+            keepable(&Answering::Command(line), &rules, gives, &secrets).expect_err("never");
+        assert_eq!(refused.0.code, code::CONFLICT);
+        for part in ["abcde", "fgh12"] {
+            assert!(!refused.0.message.contains(part), "{}", refused.0.message);
+        }
+    }
 
     #[test]
     fn an_edit_with_a_mark_the_command_didnt_have_is_caught() {

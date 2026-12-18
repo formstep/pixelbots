@@ -246,6 +246,27 @@ mod tests {
         );
     }
 
+    /// A call's journal line clears each value as the call holds it, not
+    /// as JSON writes it, where a quote or a backslash in it is escaped.
+    #[test]
+    fn a_calls_summary_shows_no_secret_json_escapes() {
+        let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;
+        let offered = Offered::new(&github_server(), "get_issue", "h", json).expect("offered");
+        let secret = "pa\\ss\"word12";
+        let secrets = Redactor::new([secret.to_string()]);
+        let args = serde_json::json!({ "p": secret, "q": [format!("x{secret}")], secret: 1 });
+        let call = crate::tools::Call::Mcp(offered.call(&args.to_string()).expect("a call"));
+        let said = call.summary(&secrets);
+        assert!(!said.contains("word12"), "{said}");
+        assert!(said.contains("[redacted]"), "{said}");
+        // A name too, a value a project's `.env` has: the log shows none.
+        let found = Redactor::default().and_found(["pa\"ss12345".to_string()]);
+        let args = serde_json::json!({ "pa\"ss12345": 1 });
+        let call = crate::tools::Call::Mcp(offered.call(&args.to_string()).expect("a call"));
+        let said = call.summary(&found);
+        assert!(!said.contains("ss12345"), "{said}");
+    }
+
     #[test]
     fn a_call_takes_an_object_and_its_result_taints_the_run() {
         let json = r#"{"description":"Reads.","inputSchema":{"type":"object"}}"#;

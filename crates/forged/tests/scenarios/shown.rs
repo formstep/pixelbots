@@ -8,7 +8,8 @@ use crate::harness::{
 use crate::secrets::set;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalParams, AskTarget, GrantScope, Keep, method,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, AskTarget, GrantScope, Keep,
+    method,
 };
 use serde_json::json;
 
@@ -16,9 +17,10 @@ use serde_json::json;
 const WRITES: &str = "[permissions.files]\nread = \"always\"\nwrite = \"always\"";
 
 /// A bot that may write files puts a part of its next command line in the
-/// project's `.env`: the ask then hides the commands it would run.
+/// project's `.env`: the line can't be shown without that value or with a
+/// command hidden, so it isn't run, and nothing is asked.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_dotenv_a_bot_wrote_hides_no_command_of_its_ask() {
+async fn a_dotenv_a_bot_wrote_hides_no_command_it_runs() {
     let d = Daemon::start_with(
         [
             FakeTurn::call(
@@ -36,24 +38,90 @@ async fn a_dotenv_a_bot_wrote_hides_no_command_of_its_ask() {
     d.link(project.path()).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
-    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
-    let ask = permission(&asked).clone();
-    let notices = approval_notices(&client, "all").await;
-    assert!(
-        format!("{notices:?}").contains("echo hi ; touch pwned"),
-        "{notices:?}"
-    );
-    resolve(&client, asked.id, GrantScope::Once, None)
-        .await
-        .expect("once");
     event(&mut notes, "run.completed", "run:1").await;
-    let AskTarget::Command { line, .. } = &ask.target else {
-        panic!("a command");
-    };
-    assert!(
-        line.contains("touch"),
-        "the ask hid a command it let run: `{line}`"
+    let told = crate::harness::last_results(&d);
+    assert!(told[1].contains("can't be run"), "{told:#?}");
+    assert!(!project.path().join("pwned").exists(), "it ran");
+    let notices = approval_notices(&client, "all").await;
+    assert_eq!(format!("{notices:?}"), "[]");
+}
+
+/// A secret the parser reads as words and an operator or a redirect, or a
+/// passphrase written with one between its words, can't be shown without
+/// the operator telling a part of it: the line isn't run, nothing is asked,
+/// and none of it is shown.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_across_commands_is_refused_and_never_shown() {
+    let lines = [
+        "./show.sh abc;def12345",
+        "echo hunter2|hunter2",
+        "./show.sh s3cret ; word99",
+        "./show.sh kept-in-the>keychain-1",
+        // A value whose words are short, a file and the word after it, a
+        // sign in the value and another put in, and a file outside the
+        // project, which Forge would otherwise name in its refusal.
+        "./show.sh a b ; c d e",
+        "./show.sh >s3cret word99",
+        "./show.sh s3cret ; wo;rd99",
+        "./show.sh out>../../outside-77",
+    ];
+    let turns = lines.map(command).into_iter();
+    let d = Daemon::start_with(turns.chain([FakeTurn::text("Done.")]), |f| {
+        let rules = "[permissions]\ncommands = [{ rule = \"./show.sh …\", mode = \"always\" }, \
+                     { rule = \"echo …\", mode = \"always\" }]\n\
+                     secrets = [{ name = \"KEPT\", commands = [\"./other.sh\"] }]";
+        bot_toml(f, "developer", rules);
+    })
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    let says = "#!/bin/sh\necho ran > said.txt\n";
+    forge_testkit::write(project.path(), "show.sh", says);
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(project.path().join("show.sh"), runs).expect("it may run");
+    let dotenv = "A=\"abc;def12345\"\nB=\"hunter2|hunter2\"\nC=\"s3cret word99\"\n\
+                  D=\"a b c d e\"\nE=\"s3cret wo;rd99\"\nF=\"out>../../outside-77\"\n";
+    forge_testkit::write(project.path(), ".env", dotenv);
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "KEPT", "kept-in-the>keychain-1")
+        .await
+        .expect("set");
+    post(&client, "all", "@developer go").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let told = crate::harness::last_results(&d);
+    assert_eq!(told.len(), lines.len(), "{told:#?}");
+    for (line, told) in lines.iter().zip(&told) {
+        assert!(told.contains("can't be run"), "{line}: {told}");
+    }
+    assert!(!project.path().join("said.txt").exists(), "show.sh ran");
+    assert_eq!(
+        format!("{:?}", approval_notices(&client, "all").await),
+        "[]"
     );
+    let seen = format!("{:?}", crate::harness::history(&client, "all").await);
+    for part in [
+        "def12345",
+        "hunter2",
+        "word99",
+        "rd99",
+        "keychain-1",
+        "outside-77",
+    ] {
+        assert!(!seen.contains(part), "{part}: {seen}");
+    }
+    // Nor what the bot is told.
+    for (line, told) in lines.iter().zip(&told) {
+        for part in [
+            "def12345",
+            "word99",
+            "rd99",
+            "keychain-1",
+            "outside-77",
+            "c d e",
+        ] {
+            assert!(!told.contains(part), "{line}: {part} in {told}");
+        }
+    }
 }
 
 /// The ask names the file a link leads to; the link leads elsewhere by the
@@ -256,6 +324,107 @@ async fn what_becomes_a_secret_while_an_ask_waits_is_hidden_in_it() {
         .await
         .expect("approval.get");
     assert_eq!(parts(&asked), [const { "npm run [redacted]" }; 3]);
+}
+
+/// A value kept as a secret while an ask waits that runs across the line's
+/// commands: nothing of it is in the ask, its card or what's said of it, a
+/// program's name neither, no rule is offered to keep, and an OK that would
+/// keep or run it is refused, as the line is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_across_commands_found_while_an_ask_waits_is_never_allowed() {
+    const LINE: &str = "./show.sh s3cret ; word99 x";
+    let d = Daemon::start_with([command(LINE), FakeTurn::text("Done.")], |f| {
+        let granted =
+            "[permissions]\nsecrets = [{ name = \"KEY\", commands = [\"./show.sh s3cret\"] }]";
+        bot_toml(f, "developer", granted);
+    })
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    forge_testkit::write(
+        project.path(),
+        "show.sh",
+        "#!/bin/sh\necho ran > said.txt\n",
+    );
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(project.path().join("show.sh"), runs).expect("it may run");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    set(&client, "KEY", "sk-live-1234").await.expect("set");
+    post(&client, "all", "@developer go").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    assert_eq!(command_parts(&asked)[0], LINE);
+
+    std::fs::write(project.path().join(".env"), "PASS=\"s3cret word99\"\n").expect("a .env");
+    let params = ApprovalParams {
+        factory: None,
+        id: asked.id,
+    };
+    let asked: ApprovalInfo = client
+        .call(method::APPROVAL_GET, params)
+        .await
+        .expect("approval.get");
+    assert_eq!(
+        command_parts(&asked),
+        [
+            "./show.sh [redacted] ; [redacted] x",
+            "./show.sh [redacted]",
+            "./show.sh [redacted]",
+        ]
+    );
+    assert!(
+        matches!(permission(&asked).keep, Keep::OnlyOnce(_)),
+        "{asked:?}"
+    );
+    let listed: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: None,
+                all: true,
+                limit: 50,
+            },
+        )
+        .await
+        .expect("approval.list");
+    let all = serde_json::to_string(&(&asked, &listed)).expect("JSON");
+    for part in ["s3cret", "word99"] {
+        assert!(!all.contains(part), "{part}: {all}");
+    }
+    for answer in [GrantScope::Once, GrantScope::Run, GrantScope::Mac] {
+        let refused = resolve(&client, asked.id, answer, None)
+            .await
+            .expect_err("a secret runs across it");
+        assert!(refused.message.contains("runs across"), "{refused:?}");
+    }
+    resolve(&client, asked.id, GrantScope::Deny, None)
+        .await
+        .expect("denied");
+    event(&mut notes, "run.completed", "run:1").await;
+    assert!(!project.path().join("said.txt").exists(), "it ran");
+    // What's said once it's a secret: the ask's notice was said before.
+    let history = crate::harness::history(&client, "all").await;
+    let since: Vec<_> = history.iter().skip(2).collect();
+    assert!(since[0].text.starts_with("You denied"), "{since:?}");
+    let seen = format!("{since:?}");
+    for part in ["s3cret", "word99"] {
+        assert!(!seen.contains(part), "{part}: {seen}");
+    }
+}
+
+/// The line, the first command it asks about and the first command given a
+/// secret, as an ask shows them.
+fn command_parts(asked: &ApprovalInfo) -> [String; 3] {
+    let ask = permission(asked);
+    let AskTarget::Command {
+        line,
+        asking,
+        given,
+        ..
+    } = &ask.target
+    else {
+        panic!("a command: {ask:?}");
+    };
+    [line.clone(), asking[0].clone(), given[0].command.clone()]
 }
 
 /// The card says it's a new file. It isn't by the time you answer, and

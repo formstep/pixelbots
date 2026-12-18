@@ -206,6 +206,62 @@ impl Redactor {
         Cow::Owned(parts.join("/"))
     }
 
+    /// Where a known value runs over `tokens`, a shell line's words and
+    /// signs in the order they're written: each place a range of them.
+    /// Both are read without whitespace or the letters of a sign (`;`, `|`,
+    /// `&`, `<`, `>`), which a quoted value may hold and the parser splits a
+    /// line at: `abc;def12345` written so is found in `abc`, `;` and
+    /// `def12345`, and a passphrase `s3cret word99` in `s3cret ; word99`. A
+    /// sign read as nothing is in a place only if it's within it.
+    pub fn across(&self, tokens: &[&str]) -> Vec<Across> {
+        let mut joined = String::new();
+        // Where each token is in `joined`.
+        let spans: Vec<Range<usize>> = tokens
+            .iter()
+            .map(|token| {
+                let start = joined.len();
+                joined.extend(token.chars().filter(|c| !unsigned(*c)));
+                start..joined.len()
+            })
+            .collect();
+        let mut found = Vec::new();
+        for literal in &self.literals {
+            // A sign it ends with may be the one the line has there.
+            let ends = literal.trim();
+            let signed = |c: Option<char>| c.filter(|c| unsigned(*c));
+            let (opens, closes) = (signed(ends.chars().next()), signed(ends.chars().last()));
+            let tight: String = literal.chars().filter(|c| !unsigned(*c)).collect();
+            if tight.is_empty() {
+                continue;
+            }
+            let kept = self.kept.contains(literal);
+            // Each place it starts, those that overlap too: in
+            // `abcdefgh;abcdefgh` a match may start inside another.
+            for at in starts(joined.as_bytes(), tight.as_bytes()) {
+                let end = at + tight.len();
+                let mut first =
+                    spans.partition_point(|t| t.end <= at && !(t.is_empty() && t.start > at));
+                let mut last = spans.partition_point(|t| t.start < end);
+                let sign = |i: usize, at: usize, c: Option<char>| {
+                    let t = &spans[i];
+                    t.is_empty() && t.start == at && c.is_some_and(|c| tokens[i].contains(c))
+                };
+                if first > 0 && sign(first - 1, at, opens) {
+                    first -= 1;
+                }
+                if last < spans.len() && sign(last, end, closes) {
+                    last += 1;
+                }
+                found.push(Across {
+                    tokens: first..last,
+                    whole_first: spans.get(first).is_some_and(|t| t.start == at),
+                    kept,
+                });
+            }
+        }
+        found
+    }
+
     /// Each of `words` without secrets, so that what's hidden in one hides
     /// nothing of the next; a word with none is borrowed. A secret that
     /// runs on over several of them, like a passphrase nobody quoted, hides
@@ -250,6 +306,54 @@ impl Redactor {
         }
         clear
     }
+}
+
+/// Where a value runs over a line's tokens ([`Redactor::across`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Across {
+    /// The tokens it's in, a part of the first and the last maybe.
+    pub tokens: Range<usize>,
+    /// Whether it starts where its first token does.
+    pub whole_first: bool,
+    /// Whether it's a value Forge keeps, which no bot can choose.
+    pub kept: bool,
+}
+
+/// Each place `needle` starts in `hay`, overlapping ones too, in time
+/// linear in both (Knuth–Morris–Pratt): a line and a value may be long.
+fn starts(hay: &[u8], needle: &[u8]) -> Vec<usize> {
+    // For each length matched, the longest of it that's also its start.
+    let mut back = vec![0; needle.len()];
+    let mut k = 0;
+    for i in 1..needle.len() {
+        while k > 0 && needle[i] != needle[k] {
+            k = back[k - 1];
+        }
+        if needle[i] == needle[k] {
+            k += 1;
+        }
+        back[i] = k;
+    }
+    let mut found = Vec::new();
+    let mut k = 0;
+    for (i, &byte) in hay.iter().enumerate() {
+        while k > 0 && byte != needle[k] {
+            k = back[k - 1];
+        }
+        if byte == needle[k] {
+            k += 1;
+        }
+        if k == needle.len() {
+            found.push(i + 1 - k);
+            k = back[k - 1];
+        }
+    }
+    found
+}
+
+/// What [`Redactor::across`] reads a line and a value without.
+fn unsigned(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ';' | '|' | '&' | '<' | '>')
 }
 
 /// The values long enough to look for, each once, the longest first.
@@ -479,6 +583,25 @@ mod tests {
 
     fn none() -> Redactor {
         Redactor::default()
+    }
+
+    /// A value is found over a line's tokens read without whitespace and
+    /// the letters of signs, in each place it starts; a sign it doesn't
+    /// hold at its edge isn't in it.
+    #[test]
+    fn a_value_is_found_across_tokens() {
+        let r = Redactor::new(["abc;def12345", "abcdefgh;", "s3cret word99"].map(String::from));
+        let across = |tokens: &[&str]| -> Vec<(std::ops::Range<usize>, bool)> {
+            let found = r.across(tokens).into_iter();
+            found.map(|a| (a.tokens, a.whole_first)).collect()
+        };
+        assert_eq!(across(&["./x", "abc", ";", "def12345"]), [(1..4, true)]);
+        assert_eq!(across(&["./x", "-pabc", ";", "def12345"]), [(1..4, false)]);
+        assert_eq!(across(&["./x", "s3cret", ">", "word99"]), [(1..4, true)]);
+        // The `;` it ends with, as the line has it there; a `>` isn't one.
+        assert_eq!(across(&["./x", "abcdefgh", ";"]), [(1..3, true)]);
+        assert_eq!(across(&["./x", "abcdefgh", ">", "out"]), [(1..2, true)]);
+        assert_eq!(across(&["./x", "abc", "def", ";", "ls"]), []);
     }
 
     /// A value takes away no word beside it, and not the space between two.

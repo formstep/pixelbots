@@ -63,24 +63,41 @@ async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
 /// so that what's hidden in one hides nothing beside it. A name is cleared
 /// as [`Redactor::name`] has it, and none is lost for reading like another.
 pub fn json(value: Value, secrets: &Redactor) -> Value {
+    cleared(value, secrets, Redactor::name)
+}
+
+/// `value` as [`json`] has it, but each name cleared as a text is: for the
+/// log, where no name is shown for you to judge it by.
+pub fn json_logged(value: Value, secrets: &Redactor) -> Value {
+    cleared(value, secrets, Redactor::redact)
+}
+
+fn cleared(
+    value: Value,
+    secrets: &Redactor,
+    names: for<'t> fn(&Redactor, &'t str) -> Cow<'t, str>,
+) -> Value {
     match value {
         Value::String(text) => secrets.redact(&text).into_owned().into(),
         Value::Number(n) => match secrets.redact(&n.to_string()) {
             Cow::Borrowed(_) => n.into(),
             Cow::Owned(hidden) => hidden.into(),
         },
-        Value::Array(each) => each.into_iter().map(|v| json(v, secrets)).collect(),
+        Value::Array(each) => each
+            .into_iter()
+            .map(|v| cleared(v, secrets, names))
+            .collect(),
         Value::Object(fields) => {
             let mut clear = Map::new();
             for (name, value) in fields {
-                let name = secrets.name(&name);
-                let mut unlike = name.to_string();
+                let name = names(secrets, &name).into_owned();
+                let mut unlike = name.clone();
                 let mut nth = 1;
                 while clear.contains_key(&unlike) {
                     nth += 1;
                     unlike = format!("{name} ({nth})");
                 }
-                clear.insert(unlike, json(value, secrets));
+                clear.insert(unlike, cleared(value, secrets, names));
             }
             clear.into()
         }

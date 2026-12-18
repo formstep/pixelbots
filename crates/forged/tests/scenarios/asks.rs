@@ -183,7 +183,7 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
     for (edit, code, says) in [
         ("echo $HOME", code::INVALID_PARAMS, "$"),
         ("echo [redacted]", code::INVALID_PARAMS, "how Forge shows"),
-        ("echo two && rm -rf src", code::CONFLICT, "never allowed"),
+        ("echo two && rm -rf src", code::CONFLICT, "rule `rm …`"),
     ] {
         let bad = resolve(&client, third, GrantScope::Once, Some(edit))
             .await

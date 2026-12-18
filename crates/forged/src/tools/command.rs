@@ -39,10 +39,13 @@ pub struct Prepared {
 
 /// Parse a command and check where it would run and write; with the
 /// `forge browser` command it is, which forged runs itself. The error is
-/// what the model is told; nothing ran.
+/// what the model is told; nothing ran. A line that can't be shown without
+/// `secrets` is refused first ([`check_shown`]): what's said of it later
+/// may quote a part of it.
 pub fn prepare(
     args: &CommandArgs,
     ws: &Workspace,
+    secrets: &Redactor,
 ) -> Result<(Prepared, Option<BrowserCommand>), String> {
     let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
     // Run, the word would be a program's name: one in a folder `NAME=…`.
@@ -55,6 +58,7 @@ pub fn prepare(
                 .into(),
         );
     }
+    check_shown(&line, secrets)?;
     let shown = line.to_string();
     let browser = browser::builtin(&mut line)?;
     let cwd = match args.cwd.as_deref() {
@@ -75,18 +79,25 @@ pub fn prepare(
     Ok((prepared, browser))
 }
 
-/// Refuse a line that couldn't be shown as it runs: one whose program's
-/// name would tell a part of a secret that starts before it (see
-/// [`hides_program`]). Its program is always shown, so it isn't run.
+/// Refuse a line that couldn't be shown as it runs: one with a secret that
+/// runs across its commands, redirects or a program's name
+/// ([`CommandLine::crosses_secret`]),
+/// or one whose program's name would tell a part of a secret that starts
+/// before it (see [`hides_program`]). Operators, redirects' signs and
+/// programs are always shown, so it isn't run.
 pub fn check_shown(line: &CommandLine, secrets: &Redactor) -> Result<(), String> {
-    if line
-        .segments
-        .iter()
-        .any(|seg| hides_program(&seg.words, secrets))
-    {
+    let into_program = |seg: &forge_core::command::Segment| hides_program(&seg.words, secrets);
+    if line.segments.iter().any(into_program) {
         return Err(
             "The command can't be run: a secret goes on into the name of the program `env` \
              starts, which is always shown. Quote the variable's value. Nothing was run."
+                .into(),
+        );
+    }
+    if line.crosses_secret(secrets) {
+        return Err(
+            "The command can't be run: a secret goes on across `;`, `|`, `&&`, `||`, a \
+             redirect or a program's name, which are always shown. Quote it. Nothing was run."
                 .into(),
         );
     }
@@ -222,8 +233,37 @@ pub fn tainted_check(
     }
 }
 
-/// Why a refused line is refused, for whoever is told: which command and
-/// which rule.
+/// Which rule refuses a line, and where it's set, without a word of the
+/// line: for you, to whom the line is shown only as [`CommandLine::shown`]
+/// has it.
+pub fn refusing_rule(decision: &CommandDecision) -> String {
+    let redirect = decision
+        .redirects
+        .iter()
+        .find(|r| r.verdict == Verdict::Deny);
+    if let Some(r) = redirect {
+        return format!(
+            "this bot may never {} files (set in {})",
+            r.op,
+            r.source.map_or("its rules", RuleSource::place)
+        );
+    }
+    let seg = decision
+        .segments
+        .iter()
+        .find(|s| s.verdict == Verdict::Deny);
+    match seg {
+        Some(seg) if seg.refused.is_none() => format!(
+            "rule `{}` in {} never allows it",
+            seg.rule.as_deref().unwrap_or("never"),
+            seg.source.map_or("its rules", RuleSource::place)
+        ),
+        _ => "this bot's rules never allow it".into(),
+    }
+}
+
+/// Why a refused line is refused, for the bot that wrote it: which command
+/// and which rule.
 pub fn refusal(decision: &CommandDecision) -> String {
     let redirect = decision
         .redirects
@@ -297,6 +337,11 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         Err(RunError::Io(e)) => {
             return Outcome::refused(format!("The command can't be started: {e}."));
         }
+        Err(crosses @ RunError::Crosses) => {
+            return Outcome::refused(format!(
+                "The command can't be run: {crosses}. Nothing was run."
+            ));
+        }
     };
     let mut text = format!(
         "$ {}\n{}",
@@ -356,6 +401,37 @@ mod tests {
             .collect(),
             ..RuleSet::default()
         }
+    }
+
+    /// You're told which rule refuses a line, not its words: one of them
+    /// may be a part of a secret, which only the line as it's shown hides.
+    #[test]
+    fn the_rule_refusing_a_line_is_told_without_its_words() {
+        let rules = rules();
+        for (line, said) in [
+            (
+                "rm abcde fgh12",
+                "rule `rm …` in the bot's bot.toml never allows it",
+            ),
+            ("echo abcde fgh12 > /x", "this bot's rules never allow it"),
+        ] {
+            let (_, decision) = check(&parse(line).unwrap(), &rules);
+            let told = refusing_rule(&decision);
+            assert!(!told.contains("abcde") && !told.contains("fgh12"), "{told}");
+            assert_eq!(told, said, "{line}");
+        }
+        // A redirect a `never` refuses names the rule, not the file.
+        let mut rules = rules;
+        rules.files.push(forge_core::permissions::FileRule {
+            op: forge_core::run::FileOp::Write,
+            mode: Mode::Never,
+            source: RuleSource::Bot,
+        });
+        let (_, decision) = check(&parse("echo hi > abcde-fgh12.txt").unwrap(), &rules);
+        assert_eq!(
+            refusing_rule(&decision),
+            "this bot may never write files (set in the bot's bot.toml)"
+        );
     }
 
     #[test]
@@ -481,7 +557,7 @@ mod tests {
             reason: None,
             cwd: cwd.map(String::from),
         };
-        let prepared = match prepare(&args, ws) {
+        let prepared = match prepare(&args, ws, &Redactor::default()) {
             Ok((p, _)) => p,
             Err(why) => return Outcome::refused(why),
         };

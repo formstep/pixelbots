@@ -6,8 +6,8 @@ use super::Told;
 use super::shown::{self, code};
 use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
-use forge_core::command::shown_words;
-use forge_core::redact::Redactor;
+use forge_core::command::Shown;
+use forge_core::redact::{MARK, Redactor};
 use forge_core::text::start;
 use std::fmt::Write as _;
 
@@ -36,15 +36,16 @@ fn quoted_start(text: &str, secrets: &Redactor) -> String {
 }
 
 /// The secrets an OK would give: `` with the secret `KEY` ``, and to which
-/// command of the line, if it has several.
-fn giving(told: &Told, secrets: &Redactor) -> String {
-    let each = told.given().map(|(argv, names)| {
+/// command of the line `shown`, if it has several.
+fn giving(shown: &Shown, told: &Told) -> String {
+    let each = told.given().map(|(i, _, names)| {
         let names: Vec<String> = names.iter().map(|name| code(name.as_str())).collect();
         let s = if names.len() == 1 { "" } else { "s" };
         let to = if told.is_one_command() {
             String::new()
         } else {
-            format!(" for {}", code(&shown_words(argv, secrets)))
+            let command = shown.commands.get(i).map_or(MARK, String::as_str);
+            format!(" for {}", code(command))
         };
         format!("the secret{s} {}{to}", names.join(", "))
     });
@@ -62,11 +63,9 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
     let name = |text: &str| code(&secrets.name(text));
     match &ask.target {
         AskTarget::Command { line, .. } => {
-            let gives = giving(&Told::by(&ask.target), secrets);
-            format!(
-                "{bot} asks to run {}{gives}",
-                code(&shown::line(line, secrets))
-            )
+            let all = shown::all(line, secrets);
+            let gives = giving(&all, &Told::by(&ask.target));
+            format!("{bot} asks to run {}{gives}", code(&all.line))
         }
         AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", name(path)),
         AskTarget::Card { project, title, .. } => format!(
@@ -104,7 +103,17 @@ pub fn asked(what: &str, id: i64, ask: &PermissionAsk, secrets: &Redactor) -> St
         text,
         ". It waits for your answer: in the TUI, or `forge approval show {id}`, then "
     );
+    // A line a secret has come to run across since it was checked: nothing
+    // of it can be kept, nor shown as a rule.
+    let crosses = match &ask.target {
+        AskTarget::Command { line, .. } => shown::all(line, secrets).crosses,
+        _ => false,
+    };
     let _ = match &ask.keep {
+        _ if crosses => write!(
+            text,
+            "`forge approval resolve {id} deny` (a secret runs across it: it can't run)."
+        ),
         Keep::Rules(kept) => write!(
             text,
             "`forge approval resolve {id} once|run|mac|team|deny` (run, mac and team keep {}).",
@@ -219,6 +228,34 @@ mod tests {
             answered("qa", &comment, &deny, &none()),
             "You denied the comment on card #7; qa is told nothing ran."
         );
+    }
+
+    /// A line a secret has come to run across offers no rule to keep, nor
+    /// shows one: each would tell a part of it.
+    #[test]
+    fn a_crossing_line_offers_no_rule() {
+        let line = "./show.sh s3cret ; word99 x";
+        let mut ask = ask();
+        ask.target = AskTarget::Command {
+            line: line.into(),
+            asking: vec!["./show.sh s3cret".into(), "word99 x".into()],
+            cwd: "/p".into(),
+            given: Vec::new(),
+        };
+        let secrets = Redactor::default().and_found(["s3cret word99".to_string()]);
+        for keep in [
+            Keep::Rules(vec!["./show.sh s3cret".into(), "word99 x".into()]),
+            Keep::OnlyOnce("a factory policy asks each time".into()),
+        ] {
+            ask.keep = keep;
+            let what = asking("developer", &ask, &secrets);
+            let said = asked(&what, 3, &ask, &secrets);
+            for part in ["s3cret", "word99"] {
+                assert!(!said.contains(part), "{part}: {said}");
+            }
+            // Nothing that would be refused is offered: not even once.
+            assert!(said.contains("resolve 3 deny` (a secret"), "{said}");
+        }
     }
 
     #[test]
