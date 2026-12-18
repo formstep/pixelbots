@@ -216,6 +216,12 @@ async fn git_does_its_work_in_a_worktree_forge_made() {
     let done = go(&f, "git branch -D side").await;
     assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+    // One of the files too, with an index of Forge's in the worktree's
+    // own folder in your repository.
+    std::fs::write(f.root.join("new.txt"), "x").unwrap();
+    let done = go(&f, "git clean -fdq").await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
 }
 
 /// A path the wall can't name in its rules lets git write nothing, and

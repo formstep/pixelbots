@@ -65,20 +65,20 @@ pub(super) const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|reba
 
 /// What in `.git/objects` names another object store, in any case, whose repository git
 /// would read.
-const ELSEWHERE: &str = r"/[oO][bB][jJ][eE][cC][tT][sS]/[iI][nN][fF][oO]/([hH][tT][tT][pP]-)?[aA][lL][tT][eE][rR][nN][aA][tT][eE][sS](\.[lL][oO][cC][kK])?$";
+pub(super) const ELSEWHERE: &str = r"/[oO][bB][jJ][eE][cC][tT][sS]/[iI][nN][fF][oO]/([hH][tT][tT][pP]-)?[aA][lL][tT][eE][rR][nN][aA][tT][eE][sS](\.[lL][oO][cC][kK])?$";
 
 /// A folder named `.git`, in any case, as a repository's own is: one put
 /// anywhere in a run's folder would be a repository your `git status` there
 /// reads the config of, as it does a submodule's.
-const A_GIT: &str = r"/\.[gG][iI][tT](/|$)";
+pub(super) const A_GIT: &str = r"/\.[gG][iI][tT](/|$)";
 
 /// A file named `HEAD`, in any case, which makes the folder it's in look
 /// like a bare repository to git, its config and hooks git's own.
-const A_HEAD: &str = r"/[hH][eE][aA][dD]$";
+pub(super) const A_HEAD: &str = r"/[hH][eE][aA][dD]$";
 
 /// A `.git` in the folder's own `.git`, in any case: git writes none, and
 /// one there could be moved out whole ([`planted`]).
-const A_GIT_IN_ITS_OWN: &str = r"/\.git/.*/\.[gG][iI][tT](/|$)";
+pub(super) const A_GIT_IN_ITS_OWN: &str = r"/\.git/.*/\.[gG][iI][tT](/|$)";
 
 /// What a command may do in a folder, and in all that's in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

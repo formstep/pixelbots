@@ -120,22 +120,62 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
         };
         let _ = writeln!(policy, "({rule} (subpath (param \"{param}\")))");
     }
-    // In the repository, only what git writes as it works, as the sandbox
-    // lets a bot's git write ([`super::GITS_OWN`]), and Forge's index for a
-    // snapshot: not its hooks or config, even through a link a bot moved in.
-    let own = super::GITS_OWN.strip_prefix(r"/\.git/").unwrap_or("$^");
-    for (at, _) in places.iter().filter(|(_, kind)| *kind == 'g') {
-        let param = made.param(at);
-        let at = escape(&at.to_string_lossy());
-        let _ = writeln!(
-            policy,
-            "(deny file-write* (require-all (subpath (param \"{param}\")) \
-             (require-not (regex #\"^{at}/({own}|forge-snapshot-[^/]+\\.index(\\.lock)?$)\"))))"
-        );
-    }
+    keep_git(&mut policy, &mut made, &places);
     let mut args = made.params;
     args.extend(["-p".into(), policy.into(), git.into()]);
     args
+}
+
+/// What the sandbox keeps from a bot's git (`Sandbox::keep_git`), kept
+/// from Forge's too, even through a link a bot moved in: in the folder,
+/// no other repository (a `.git`, a `HEAD` file) and no change to its
+/// `.git` file; in the repository (each `g` place, but the one inside it
+/// that's another of them), only what git writes as it works
+/// ([`super::GITS_OWN`]) and Forge's index for a snapshot, no other store
+/// of objects, no `.git` and no new link.
+fn keep_git(policy: &mut String, made: &mut Made, places: &[(PathBuf, char)]) {
+    let repository: Vec<&PathBuf> = places
+        .iter()
+        .filter(|(_, kind)| *kind == 'g')
+        .map(|(at, _)| at)
+        .collect();
+    let mut outside = String::new();
+    for at in &repository {
+        let param = made.param(at);
+        let _ = write!(outside, " (require-not (subpath (param \"{param}\")))");
+    }
+    for (top, _) in places.iter().filter(|(_, kind)| *kind == 'w') {
+        let param = made.param(top);
+        let (a_git, a_head) = (super::A_GIT, super::A_HEAD);
+        let _ = writeln!(
+            policy,
+            "(deny file-write*\n  \
+             (require-all (subpath (param \"{param}\")) (regex #\"{a_git}\"){outside})\n  \
+             (require-all (subpath (param \"{param}\")) (regex #\"{a_head}\"){outside}\n    \
+             (require-any (vnode-type REGULAR-FILE) (vnode-type SYMLINK))))"
+        );
+    }
+    let own = super::GITS_OWN.strip_prefix(r"/\.git/").unwrap_or("$^");
+    let (elsewhere, nested) = (super::ELSEWHERE, super::A_GIT_IN_ITS_OWN);
+    for at in &repository {
+        let param = made.param(at);
+        let mut inner = String::new();
+        for other in repository.iter().filter(|o| *o != at && o.starts_with(at)) {
+            let param = made.param(other);
+            let _ = write!(inner, " (require-not (subpath (param \"{param}\")))");
+        }
+        let at = escape(&at.to_string_lossy());
+        let _ = writeln!(
+            policy,
+            "(deny file-write*\n  \
+             (require-all (subpath (param \"{param}\")){inner}\n    \
+             (require-not (regex #\"^{at}/({own}|forge-snapshot-[^/]+\\.index(\\.lock)?$)\")))\n  \
+             (require-all (subpath (param \"{param}\")) (regex #\"{elsewhere}\"))\n  \
+             (require-all (subpath (param \"{param}\")) (regex #\"{nested}\")))\n\
+             (deny file-write-create\n  \
+             (require-all (subpath (param \"{param}\")) (vnode-type SYMLINK)))"
+        );
+    }
 }
 
 /// `text` as a regex matches it.
