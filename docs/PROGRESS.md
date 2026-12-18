@@ -800,15 +800,32 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`BISECT_*` files), sparse checkout (`info/sparse-checkout`), submodules (`modules/`) and
   `git worktree add` (`worktrees/`). Add each only once it's known to name no setting, hook
   or other repository.
-- From the M4 re-read (2026-12-18), not fixed yet: a planted rebase or sequencer state
-  (`.git/rebase-merge/git-rebase-todo`) runs its `exec` lines when you `git rebase --continue`;
-  your own config pointing into a project (`core.hooksPath=.husky/_`, an include) lets a
-  sandboxed bot edit it; a file named `HEAD` anywhere in a run's folder is refused (fails
-  closed); the token fetch's `gc.auto`/`maintenance.auto`/alternates settings and the
-  per-address `followRedirects` have no test; a dev home that connected GitHub on a draft
-  before f83ed61 may still hold `<factory>/github`.
+- From the M4 re-reads (2026-12-18), not fixed yet: your own config pointing into a project
+  (`core.hooksPath=.husky/_`, an include) lets a sandboxed bot edit it; a file named `HEAD`
+  anywhere in a run's folder is refused (fails closed), and so is any repository a command makes
+  in it (`git init`, a clone, a test suite's fixture repos), which should be said where a bot is
+  told it runs in the sandbox; a stale `packed-refs.new` a bot leaves makes your `git pack-refs`
+  fail; the sandbox test of a hard link doesn't say which step was refused; a dev home that
+  connected GitHub on a draft before f83ed61 may still hold `<factory>/github`.
 
 ## Needs you
+
+- **What a sandboxed bot plants lives until the next scan** (spec §8.6; say which): the sandbox
+  checks names as they're made, and a folder moved in whole carries any names, so forged reads
+  the folder after each command and takes out a repository, a link in `.git` or an alternates
+  list that's new since the run's first command. Until then it's there: during the command, and
+  after the run's last one if a process escaped its command (`setsid`) and plants later. A `git
+  status` meanwhile (an editor's, a prompt's) runs the planted repository's `core.fsmonitor`.
+  Options: *(a, recommended for now)* accept it, said in the spec; *(b)* run bots' commands as a
+  macOS user of their own, so forged can stop all their processes when a run ends; *(c)* put the
+  run's temporary folder on a volume of its own, so a move from it is a copy and every name in it
+  is checked (closes building in the temporary folder only).
+- **A planted rebase runs its `exec` lines when you continue it** (spec §8.6; say which): a bot may
+  write `.git/rebase-merge/` (git's own rebase writes it, and bots rebase), so it can leave a
+  rebase "in progress" whose todo has `exec <command>`; your `git rebase --continue` runs it,
+  outside the sandbox. *Recommended*: forged's scan also takes out a rebase or sequencer state
+  with an `exec` line that the run's own git didn't start; or refuse `exec` in todo files by name
+  and let bots rebase without `--exec`.
 
 - **The browser** (spec §11, ADR 7; accept or say otherwise):
   - *A `forge browser` line is that command alone*: with `&&`, `;` or `||` too it's refused,

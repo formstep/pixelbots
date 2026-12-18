@@ -386,7 +386,7 @@ In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a 
 
 **Paths are checked on disk.** macOS file systems ignore case, so `.GIT` is `.git`. Forge resolves the real path after opening a file and refuses anything inside `.git` at any depth, outside the run's workspace, or through a symlink that leaves it.
 
-**Automated commands are sandboxed.** In automated runs, commands run under the macOS sandbox (Seatbelt): they can write only to the run's worktree and temporary folders; network is allowed. Interactive runs are not sandboxed. Per bot: `sandbox = "automated" | "always" | "never"`.
+**Automated commands are sandboxed.** In automated runs, commands run under the macOS sandbox (Seatbelt): they can write only to the run's worktree and temporary folders; network is allowed. They can't change git's settings or hooks in the worktree, or make anything git run there outside the sandbox would obey: another repository, a link in `.git` git would write through, another store of objects. What a command moves in whole, past the sandbox's checks of names, Forge takes out after it, before its own git or the next command runs, and says so. Interactive runs are not sandboxed. Per bot: `sandbox = "automated" | "always" | "never"`.
 
 **Credentials stay with Forge** (§16.2).
 
