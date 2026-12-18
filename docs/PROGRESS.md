@@ -819,7 +819,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   after `brew upgrade git` walled git fails until forged restarts. The wall's re-reads were
   clean at `833c09f`; worktree removal, rewritten after the re-reads of `3eeff73` and
   `1503569` found it could be led to delete a folder outside, was re-read clean at `84e9908`
-  (its should-fixes are in since). The code-quality review's must-fixes are open: the git
+  and, with its limits on time, memory and open files, at `fe97919` (its one should-fix, a
+  removal's time starting before its turn, is in since). The code-quality review's must-fixes are open: the git
   rules built twice (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in
   the env (a caller that forgets it runs unwalled), four checks of what git reads as a
   repository (they differ only in characters APFS doesn't ignore: `.g\u200cit` is no
