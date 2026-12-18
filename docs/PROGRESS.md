@@ -677,7 +677,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `feat/bot-search-edit` (ADR 12; not merged, see "Needs you"). Budgets count cached input, so a 400k run
   budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
   "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
-  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask. (A card
+  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask (see "Needs you"). (A card
   line's empty field, `developer · · run #1`, is fixed in 0301892, and a card list that long
   titles pushed out of line in 7f3ea68.) The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
@@ -832,6 +832,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   be a change to the bot's `bot.toml` through `factory_edit`, as a team grant is.
 
 ## Needs you
+
+- **Fewer asks for plain reads and for repeated commands** (dogfooding; say which):
+  - *Plain reads* (`ls`, `pwd`, `readlink`) ask each time. On `feat/bot-search-edit`,
+    `run_command`'s description points bots to the file tools, which do what `ls`, `cat` and
+    `grep` did; `pwd` and `readlink` have none. An `always` rule for `ls …` or `readlink …`
+    would reach any folder on this Mac, not only the workspace as `list_files` does, and
+    interactive runs aren't sandboxed (§8.6). *Recommended*: no such rule; if `readlink` keeps
+    coming up, `list_files` could show where a link leads.
+  - *A pattern of commands* (`env FORGE_HOME=/tmp/… target/debug/forge …`) asks anew each
+    time: §8.2 says an `env` line is asked about each time and "no rule can be kept for it".
+    Allowing it would change §8.2. *Recommended*: keep §8.2.
 
 - **A kept secret that is a program's name** (spec §16.2; say which): a program's name is
   always shown, cleared "of nothing", so a bot can see its line. A kept secret written as the
