@@ -31,18 +31,12 @@ pub async fn add(
 /// git delete what the link leads to; `remove_dir_all` opens each folder
 /// from the one above it, without following a link.
 pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(), String> {
-    // What the repository keeps of it: the folder its `.git` names, which
-    // no bot may write, in the repository's own `worktrees`. Not `git
-    // worktree prune`, which forgets every worktree of yours it can't find.
+    // What the repository keeps of it: the folder in its `worktrees` whose
+    // `gitdir` names this one, as git wrote it there, where no bot may
+    // write; not what the worktree's own `.git` says. Not `git worktree
+    // prune`, which forgets every worktree of yours it can't find.
     let common = super::common_dir(dir, env).await;
-    let kept = std::fs::read_to_string(at.join(".git"))
-        .ok()
-        .and_then(|text| {
-            let named = text.strip_prefix("gitdir: ")?.trim_end_matches('\n');
-            let kept = at.join(named).canonicalize().ok()?;
-            let worktrees = common?.join("worktrees");
-            (kept.parent() == Some(worktrees.as_path())).then_some(kept)
-        });
+    let kept = common.and_then(|common| kept_of(&common.join("worktrees"), at));
     let gone = at.to_path_buf();
     tokio::task::spawn_blocking(move || {
         std::fs::remove_dir_all(&gone)?;
@@ -51,6 +45,19 @@ pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(
     .await
     .map_err(|e| format!("the removal stopped: {e}"))?
     .map_err(|e| format!("`{}` wasn't removed: {e}", at.display()))
+}
+
+/// The folder in `worktrees` that git keeps for the worktree at `at`: its
+/// `gitdir` file names `at`'s `.git`.
+fn kept_of(worktrees: &Path, at: &Path) -> Option<std::path::PathBuf> {
+    let git = at.canonicalize().ok()?.join(".git");
+    std::fs::read_dir(worktrees)
+        .ok()?
+        .flatten()
+        .find_map(|entry| {
+            let named = std::fs::read_to_string(entry.path().join("gitdir")).ok()?;
+            (Path::new(named.trim_end_matches('\n')) == git).then(|| entry.path())
+        })
 }
 
 #[cfg(test)]
@@ -79,10 +86,14 @@ mod tests {
         remove(&dir, &env, &at).await.expect("removed");
         assert!(!at.exists());
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
-        assert!(
-            dir.join(".git/worktrees/yours").exists(),
-            "yours is still known"
-        );
+        let yours = dir.join(".git/worktrees/yours");
+        assert!(yours.exists(), "yours is still known");
+        // Nor one that its `.git`, which a bot may write, names.
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        std::fs::write(at.join(".git"), format!("gitdir: {}\n", yours.display())).unwrap();
+        remove(&dir, &env, &at).await.expect("removed");
+        assert!(yours.exists(), "yours is still known");
+        assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
 
     /// A process a run left running swaps the worktree's folders for links
