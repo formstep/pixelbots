@@ -406,15 +406,42 @@ are found in linear time. The last re-read had no blockers; what it and the othe
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
+Built on `draft/m4-3`, not merged: the squash into `main` is Onur's (it changes the sandbox and
+the git safety net). Each box names the tests that show it.
+
 - [ ] Automation files, all v1 triggers, guards, circuit breaker, kill switch, automation host,
-  catch-up after sleep, local switches
-- [ ] Worktree manager (create, share per workflow run, remove, sweep orphans)
-- [ ] Sandbox for automated commands (decision §21.2; default on, behind a setting)
-- [ ] Waiting asks with macOS notifications
-- [ ] Native GitHub: PRs, required checks, merge pinned to a SHA
-- [ ] Usable when: review-on-commit posts once per commit, even after a restart; closing the
-  lid across a scheduled time gives exactly one catch-up run; a daemon that isn't the host
-  doesn't fire
+  catch-up after sleep, local switches. Built: every trigger's file and event
+  (`automation.rs`), the breaker (`an_automation_that_keeps_failing_switches_itself_off`), the
+  kill switch and switches (`you_switch_automations_off_pause_them_and_start_one_by_hand`),
+  the host, catch-up, the depth cap (`automations_that_start_each_other_come_to_an_end`,
+  `automations_that_make_cards_for_each_other_come_to_an_end`), budgets
+  (`a_card_that_comes_into_a_column_starts_one_and_its_budget_holds`,
+  `automations_stop_when_the_factory_used_its_tokens_of_the_day`). Left, proposed (Onur's to
+  say): skipping a commit or pull request its own bot made, and `skip_if_author` for those, need
+  Forge to know which run made a commit, which M5's workflows (that commit and push) bring;
+  `error_source` matches but has no events until M7's Sentry source.
+- [ ] Worktree manager (create, share per workflow run, remove, sweep orphans). Built: a
+  snapshot per automated run, removed with it, remade if half made, swept after a week
+  (`a_review_reads_a_copy_of_the_commit_that_goes_with_it`,
+  `a_worktree_that_is_nobodys_is_swept_after_a_week`, `beneath.rs`'s tests). Left, proposed:
+  sharing one per workflow run comes with M5's workflow engine.
+- [x] Sandbox for automated commands (decision §21.2; default on, behind a setting):
+  `Sandbox::Automated` by default, `sandbox` in `bot.toml`
+  (`a_bots_setting_says_which_of_its_runs_are_sandboxed`, `platform/sandbox.rs`'s tests, the
+  wall around forged's git in `walled/tests.rs`).
+- [x] Waiting asks with macOS notifications (`an_automated_run_reads_and_asks_for_the_rest`,
+  `asks_you_werent_told_of_are_told_of_once_forged_is_back`).
+- [x] Native GitHub: PRs, required checks, merge pinned to a SHA (`github/tests.rs`:
+  `the_checks_waited_for_are_those_required`, `a_merge_is_of_the_commit_checked_only`; the
+  `pull_request` trigger in `scenarios/github.rs`). Nothing opens or merges a pull request
+  yet: M5's build-feature does.
+- [x] Usable when: review-on-commit posts once per commit, even after a restart
+  (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`); closing the lid across
+  a scheduled time gives exactly one catch-up run (`a_mac_that_slept_catches_up_once`); a
+  daemon that isn't the host doesn't fire
+  (`a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is`,
+  `a_mac_that_isnt_the_host_starts_none_by_hand_either`). Two Forge homes on one Mac both
+  count as its host: see "Needs you".
 
 ## M5: Workflows and build-feature (spec §9.2, §9.3, Appendix B)
 
@@ -890,9 +917,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     a `Keep` that leaves one answer out is a protocol change.
   - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
     (count what runs under way may still use); a `run_finished` automation on its own bot can
-    never fire but loads; a look that ends during a drain may start runs; two daemons on one Mac
-    (a dev `FORGE_HOME` and yours) or two Macs of the same name both count as the host;
-    `MAX_DEPTH` is defined twice (an automated run at depth 3 can't ask a question, unsaid).
+    never fire but loads; a look that ends during a drain may start runs; `MAX_DEPTH` is
+    defined twice (an automated run at depth 3 can't ask a question, unsaid).
     Code: `Look` is both a look's findings and the context for starting runs; event keys are
     strings parsed back for display, event kinds and fields read by string; the engine and the
     notifier each consume the log their own way.
@@ -924,6 +950,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
 
 ## Needs you
+
+- **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
+  and the git safety net). The gate is clean, and the review's fixes are in (see "The M4 review"
+  under follow-ups). With it, say whether what M4 leaves goes where its boxes propose: knowing
+  which run made a commit (so its own bot's commits and `skip_if_author` are skipped) and one
+  worktree per workflow run to M5; `error_source` events to M7.
+
+- **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
+  host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
+  or the separate homes of the dogfooding trial, both fire a factory's automations if the same
+  factory is linked in both; so do two Macs given the same name. *Recommended*: name the host
+  as the Mac and the home (`studio/onur`) in `forge.toml`, so a second home is never it unless
+  named; or keep it and say so where the host is set.
 
 - **A planted rebase runs its `exec` lines when you continue it** (spec §8.6; say which): a bot may
   write `.git/rebase-merge/` (git's own rebase writes it, and bots rebase), so it can leave a
