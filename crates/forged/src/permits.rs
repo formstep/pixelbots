@@ -10,6 +10,7 @@ use forge_core::Slug;
 use forge_core::command::CommandLine;
 use forge_core::config::Factory;
 use forge_core::permissions::{Grant, Mode, RuleSet, RuleSource};
+use forge_core::run::WorkspaceKind;
 use forge_core::secret::SecretGrants;
 use forge_store::runs::Run;
 use forge_store::{StoreError, run_grants};
@@ -29,15 +30,29 @@ pub async fn for_run(
     let rules = factory
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
-    let mut personal = host.local.grants(&bot);
-    let Some(_automation) = &run.automation else {
-        return in_force(rules, &personal, &stored);
-    };
-    // The team said what its automations may do, and you didn't when you
-    // let your own runs do more. What you never allow stays so.
-    personal.retain(|grant| grant.mode() != Mode::Always);
-    let mut rules = in_force(rules, &personal, &stored)?;
-    rules.extend(RuleSet::automated(run.workspace));
+    let personal = host.local.grants(&bot);
+    match &run.automation {
+        None => in_force(rules, &personal, &stored),
+        Some(_) => automated(rules, &personal, &stored, run.workspace),
+    }
+}
+
+/// The rules in force for a run an automation started: the team said what
+/// its automations may do, and you didn't when you let your own runs do
+/// more on this Mac. What you never allow stays so.
+fn automated(
+    rules: RuleSet,
+    personal: &[Grant],
+    granted: &[Grant],
+    workspace: WorkspaceKind,
+) -> Result<RuleSet, StoreError> {
+    let personal: Vec<Grant> = personal
+        .iter()
+        .filter(|grant| grant.mode() != Mode::Always)
+        .cloned()
+        .collect();
+    let mut rules = in_force(rules, &personal, granted)?;
+    rules.extend(RuleSet::automated(workspace));
     Ok(rules)
 }
 
@@ -267,5 +282,34 @@ mod tests {
         let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
         assert_eq!(verdict("rm -rf x"), Verdict::Deny);
         assert_eq!(verdict("ls"), Verdict::Allow);
+    }
+
+    /// An automated run is given none of what you let your own runs do on
+    /// this Mac, and is refused all you never allow there, wherever it
+    /// works.
+    #[test]
+    fn an_automated_run_keeps_your_never_and_not_your_always() {
+        let personal = [command("rm …", Mode::Never), command("ls", Mode::Always)];
+        for workspace in [
+            WorkspaceKind::Checkout,
+            WorkspaceKind::Snapshot,
+            WorkspaceKind::Branch,
+        ] {
+            let rules = automated(RuleSet::default(), &personal, &[], workspace).unwrap();
+            let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+            assert_eq!(verdict("rm -rf x"), Verdict::Deny, "{workspace:?}");
+            assert_eq!(verdict("ls"), Verdict::Ask, "{workspace:?}");
+        }
+        let ran = [command("rm …", Mode::Always)];
+        let rules = automated(RuleSet::default(), &personal, &ran, WorkspaceKind::Checkout);
+        let verdict = rules
+            .unwrap()
+            .decide_command(&parse("rm x").unwrap())
+            .verdict;
+        assert_eq!(
+            verdict,
+            Verdict::Deny,
+            "a grant for the run doesn't beat it"
+        );
     }
 }
