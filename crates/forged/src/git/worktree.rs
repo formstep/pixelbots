@@ -46,10 +46,9 @@ pub async fn remove(dir: &Path, at: &Path) -> Result<(), String> {
 
 fn removed(dir: &Path, at: &Path) -> Result<(), String> {
     let failed = |e: Errno| format!("`{}` wasn't removed: {e}", at.display());
-    let real = at
-        .canonicalize()
-        .map_err(|e| format!("`{}`: {e}", at.display()))?;
-    let (Some(above), Some(name)) = (real.parent(), real.file_name()) else {
+    // `at` as Forge named it, in its data folder's real path: not found
+    // again through links, which a bot may put in the folders above it.
+    let (Some(above), Some(name)) = (at.parent(), at.file_name()) else {
         return Err(failed(Errno::EINVAL));
     };
     let above = beneath::folder(above).map_err(failed)?;
@@ -61,7 +60,7 @@ fn removed(dir: &Path, at: &Path) -> Result<(), String> {
         .canonicalize()
         .ok()
         .map(|dir| dir.join(".git/worktrees"))
-        .and_then(|records| kept_of(&records, &real.join(".git")));
+        .and_then(|records| kept_of(&records, &at.join(".git")));
     beneath::remove(above.as_fd(), name).map_err(failed)?;
     if let Some((records, name)) = kept {
         beneath::remove(records.as_fd(), &name).map_err(failed)?;
@@ -190,6 +189,39 @@ mod tests {
             "a record of the repository above was removed"
         );
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
+    }
+
+    /// A link a bot puts for a folder above Forge's data, to a folder of
+    /// yours, has Forge remove nothing: it doesn't find the worktree again.
+    #[tokio::test]
+    async fn a_link_above_forges_data_leads_no_removal() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "git init -q app && git -C app -c user.name=t -c user.email=t@t \
+                          commit -q --allow-empty -m x && mkdir -p a/forge victim/Documents \
+                          && touch victim/Documents/kept",
+            ])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("a/forge/wt");
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        std::fs::rename(base.join("a"), base.join("a_old")).unwrap();
+        std::fs::create_dir_all(base.join("fake/forge")).unwrap();
+        std::os::unix::fs::symlink(base.join("victim/Documents"), base.join("fake/forge/wt"))
+            .unwrap();
+        std::os::unix::fs::symlink(base.join("fake"), base.join("a")).unwrap();
+        remove(&dir, &at).await.expect_err("not found again");
+        assert!(
+            base.join("victim/Documents/kept").exists(),
+            "yours was removed"
+        );
     }
 
     /// Two records that name the worktree: neither is removed.
@@ -343,8 +375,10 @@ while time.time() < end:
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("runs");
 
         let env = safe_env(&dir, &[path], Hooks::Off).await;
-        let at = home.path().join("worktrees/r1");
-        std::fs::create_dir(home.path().join("worktrees")).expect("their folder");
+        // In Forge's data folder, whose real path forged finds as it starts.
+        let real = home.path().canonicalize().expect("its real path");
+        let at = real.join("worktrees/r1");
+        std::fs::create_dir(real.join("worktrees")).expect("their folder");
         add(&dir, &env, &at, "main").await.expect("made");
         let text = std::fs::read_to_string(at.join("a.txt")).expect("its files");
         assert_eq!(text, "one\n");

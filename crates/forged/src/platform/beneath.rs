@@ -4,7 +4,7 @@
 
 use nix::dir::{Dir, Type};
 use nix::errno::Errno;
-use nix::fcntl::{OFlag, open, openat};
+use nix::fcntl::{OFlag, open, openat, renameat};
 use nix::sys::stat::Mode;
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use std::ffi::{OsStr, OsString};
@@ -65,6 +65,11 @@ pub fn names(at: BorrowedFd<'_>) -> Result<Vec<(OsString, Option<Type>)>, Errno>
     Ok(names)
 }
 
+/// How many folders deep [`remove`] holds open at once; a folder deeper
+/// is moved up to the top one first, so no tree a bot makes runs Forge out
+/// of files it may open, or of stack.
+const DEEPEST: usize = 64;
+
 /// Remove `name` in `parent`, and what's in it if it's a folder, each
 /// folder opened from the one above it; a link is removed, not followed.
 pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
@@ -73,9 +78,46 @@ pub fn remove(parent: BorrowedFd<'_>, name: &OsStr) -> Result<(), Errno> {
         Err(Errno::EPERM | Errno::EISDIR) => {}
         done => return done,
     }
+    let top = inner(parent, name)?;
+    let mut moved = 0;
+    loop {
+        let names = names(top.as_fd())?;
+        if names.is_empty() {
+            break;
+        }
+        for (inside, _) in names {
+            emptied(top.as_fd(), top.as_fd(), &inside, 1, &mut moved)?;
+        }
+    }
+    unlinkat(parent, name, UnlinkatFlags::RemoveDir)
+}
+
+/// Remove `name` in `parent`, `depth` folders below `top`; a folder at
+/// [`DEEPEST`] is moved into `top`, to be removed from there.
+fn emptied(
+    top: BorrowedFd<'_>,
+    parent: BorrowedFd<'_>,
+    name: &OsStr,
+    depth: usize,
+    moved: &mut u64,
+) -> Result<(), Errno> {
+    match unlinkat(parent, name, UnlinkatFlags::NoRemoveDir) {
+        Err(Errno::EPERM | Errno::EISDIR) => {}
+        done => return done,
+    }
+    if depth >= DEEPEST {
+        loop {
+            *moved += 1;
+            let up = OsString::from(format!(".forge-deep-{moved}"));
+            match renameat(parent, name, top, up.as_os_str()) {
+                Err(Errno::EEXIST | Errno::ENOTEMPTY) => {}
+                done => return done,
+            }
+        }
+    }
     let folder = inner(parent, name)?;
     for (inside, _) in names(folder.as_fd())? {
-        remove(folder.as_fd(), &inside)?;
+        emptied(top, folder.as_fd(), &inside, depth + 1, moved)?;
     }
     unlinkat(parent, name, UnlinkatFlags::RemoveDir)
 }
@@ -108,5 +150,25 @@ mod tests {
             read(top.as_fd(), OsStr::new("through")).unwrap_err(),
             Errno::ENOENT
         );
+    }
+
+    /// A tree deeper than Forge opens at once is removed all the same.
+    #[test]
+    fn a_deep_tree_is_removed() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        let deep = format!(
+            "mkdir gone && cd gone && for i in $(seq 1 {}); do mkdir d && cd d || exit 1; done; touch f",
+            DEEPEST * 4 + 3
+        );
+        let made = std::process::Command::new("/bin/sh")
+            .args(["-c", &deep])
+            .current_dir(&base)
+            .status()
+            .expect("made");
+        assert!(made.success());
+        let top = folder(&base).expect("opened");
+        remove(top.as_fd(), OsStr::new("gone")).expect("removed");
+        assert!(!base.join("gone").exists());
     }
 }
