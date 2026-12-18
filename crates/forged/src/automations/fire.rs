@@ -11,12 +11,12 @@ use crate::runs::{self, opening::Opening, trust};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::automation::{
-    self, Automation, BREAKER, CardEvent, FireOutcome, MAX_DEPTH, PullEvent, Switch,
+    self, Automation, BREAKER, CardEvent, FireOutcome, PullEvent, Switch,
 };
 use forge_core::chat::bot_chat;
 use forge_core::github::Repo;
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
+use forge_core::run::{MAX_DEPTH, RunMode, RunStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::automations;
 use forge_store::cards::{Authors, Card};

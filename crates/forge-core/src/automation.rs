@@ -11,10 +11,6 @@ use crate::run::RunStatus;
 use crate::schedule::Schedule;
 use serde::Serialize;
 
-/// How deep runs started by automations go (spec §9.1): an automation that
-/// starts on a finished run may start one whose end starts another.
-pub const MAX_DEPTH: i64 = 3;
-
 /// Failures in a row after which an automation switches itself off.
 pub const BREAKER: u32 = 5;
 
@@ -150,7 +146,7 @@ str_enum!(
         Started => "started",
         /// Its runs had used what they may in a day.
         OverBudget => "over_budget",
-        /// The run that caused it was [`MAX_DEPTH`] deep.
+        /// The run that caused it was [`crate::run::MAX_DEPTH`] deep.
         TooDeep => "too_deep",
         /// The factory's runs had used what they may in a day.
         FactoryOverBudget => "factory_over_budget",

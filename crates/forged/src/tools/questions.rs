@@ -8,15 +8,11 @@
 use super::{Outcome, Tool, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
-use forge_core::run::RunStatus;
+use forge_core::run::{MAX_DEPTH, RunStatus};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-/// How deep questions nest: a run asked a question asked a question asked
-/// a question doesn't ask another.
-pub const MAX_DEPTH: i64 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,5 +1,9 @@
 //! Run and step states (spec §7.2, §7.4).
 
+/// How deep a chain of runs goes (spec §5.5, §9.1): a run that an
+/// automation, or a question, started at this depth starts no other.
+pub const MAX_DEPTH: i64 = 3;
+
 str_enum!(
     /// Where a run is in its life.
     RunStatus {

@@ -917,8 +917,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     a `Keep` that leaves one answer out is a protocol change.
   - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
     (count what runs under way may still use); a `run_finished` automation on its own bot can
-    never fire but loads; a look that ends during a drain may start runs; `MAX_DEPTH` is
-    defined twice (an automated run at depth 3 can't ask a question, unsaid).
+    never fire but loads; a look that ends during a drain may start runs; an automated run at
+    depth 3 can't ask a question, which it isn't told.
     Code: `Look` is both a look's findings and the context for starting runs; event keys are
     strings parsed back for display, event kinds and fields read by string; the engine and the
     notifier each consume the log their own way.
@@ -939,7 +939,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     PATH folders, not git's real path; `Sandbox::plants()` makes a list silently when
     `keeping` wasn't called; `planted::quarantine` repeats `beneath`.
   - *TUI:* the switch state and a fired run's status are words in colour, no glyph; `/automate`'s
-    usage doesn't name `resume-all`, and its completion reloads only with the tab open;
+    completion reloads only with the tab open;
     `forge::automations::{near, day}` repeat `view/text.rs`; the switch notes are written twice
     (`cmd/automations.rs`, `tui/calls.rs`); `keys/runs.rs` steps back by `step(2)`, true of
     three tabs only; `MIN_PROTOCOL_VERSION` went to 15 for additions alone.

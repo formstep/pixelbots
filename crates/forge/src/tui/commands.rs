@@ -183,8 +183,8 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "automate",
         also: &[],
-        args: Args::May("pause-all"),
-        about: "pause every automation, or `resume-all`",
+        args: Args::May("pause-all | resume-all"),
+        about: "pause every automation, or start them again",
         group: Group::Runs,
         offers: Some(completion::automation_words),
         run: App::automate,

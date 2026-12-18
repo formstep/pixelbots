@@ -570,7 +570,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
-                Access::Ask => self.run.depth < tools::questions::MAX_DEPTH,
+                Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
             })
             // A run that answers a question only reads (spec §5.5).
             .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
