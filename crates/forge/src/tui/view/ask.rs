@@ -42,6 +42,10 @@ struct Card<'t> {
     stays: usize,
     /// The first row of what goes before any of that does, at its end.
     extra: Option<usize>,
+    /// The first row of the answers themselves. When what stays can't all
+    /// be shown, what goes before them is left out, not cut: no part of a
+    /// rule a bot's words make stands alone above them.
+    answers: Option<usize>,
 }
 
 impl<'t> Card<'t> {
@@ -53,6 +57,7 @@ impl<'t> Card<'t> {
             rows: Vec::new(),
             stays: 0,
             extra: None,
+            answers: None,
         }
     }
 
@@ -81,6 +86,7 @@ impl<'t> Card<'t> {
     /// The answers `ask` takes (see [`answers`]), each by its key, the
     /// first marked as the one you'd most likely give.
     fn answers(&mut self, ask: &Ask) {
+        self.answers = Some(self.rows.len());
         let t = self.t;
         for (i, a) in answers(ask).into_iter().filter(Answer::offered).enumerate() {
             let style = if i == 0 { t.accent } else { t.muted };
@@ -224,7 +230,12 @@ impl<'t> Card<'t> {
         if all <= most {
             return self.rows;
         }
-        let end = (all - self.stays).min(room.saturating_sub(1));
+        let staying = room.saturating_sub(1);
+        let from = match self.answers {
+            Some(answers) if all - self.stays > staying => answers,
+            _ => self.stays,
+        };
+        let end = (all - from).min(staying);
         let start = room - end;
         let says = left_out(all - start - end);
         self.rows.splice(start..all - end, says);
@@ -528,6 +539,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
         }),
         Keep::OnlyOnce(_) => String::new(),
     };
+    card.answers = Some(card.rows.len());
     for answer in answers(&a.ask).into_iter().filter(Answer::offered) {
         let key = answer.key().to_string();
         let label = answer.label.as_ref();
