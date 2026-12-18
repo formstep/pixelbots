@@ -15,10 +15,12 @@ the token lives, how often forged looks, or how it merges.
   its `origin` names, and takes a token (typed hidden, or from stdin). forged checks it
   against the repository before keeping it; a token GitHub refuses, or one too short to be a
   token, isn't kept, and isn't said back. `forge github disconnect` forgets the tie.
-- **One token a factory, on this Mac:** the secrets store keeps it as `<factory>/github`,
-  with the API address it was given for. It's sent to that address only, over https or to
-  this Mac, and never through a redirect to another origin. Bots' secrets can't be named
-  this (their names are upper case), and bots never see it: forged makes every call.
+- **One token a factory, on this Mac:** the secrets store keeps it as
+  `<factory>/github-token`, with the API address it was given for. It's sent to that
+  address only, over https or to this Mac, and never through a redirect to another origin.
+  Bots' secrets can't be named this (their names are capitals, digits and `_`, so none has
+  a `-`, which matters where the store doesn't tell case apart, as the files store on APFS
+  doesn't), and bots never see it: forged makes every call.
 - **forged looks about once a minute** at each connected repository an automation watches,
   newest change first, by GitHub's tag for the first page (an unchanged answer doesn't
   count against the rate limit) and the newest change it saw. Its first look only writes

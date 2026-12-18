@@ -1,6 +1,7 @@
 //! Your GitHub token for a factory (spec §16.2), kept in the secrets store as
-//! `<factory>/github`: a secret a bot is granted is named in capitals, so none
-//! is this one.
+//! `<factory>/github-token`. A secret a bot is granted is named in capitals,
+//! digits and `_`, so none is this one, even where the store doesn't tell
+//! case apart: on APFS, the files store's `acme/GITHUB` is `acme/github`.
 //!
 //! It's kept bound to the address it was given for, and goes to no other.
 
@@ -16,7 +17,7 @@ struct Kept {
 
 /// The item the token of `factory` is kept in.
 pub fn account(factory: &str) -> String {
-    format!("{factory}/github")
+    format!("{factory}/github-token")
 }
 
 /// The token kept for `factory`, if it was given for `api`.
@@ -69,6 +70,15 @@ mod tests {
             Some(None)
         );
         assert!(!store.redacted(&format!("it was {token}")).contains(token));
+        // A bot's secret of any name reads none of it, though the store's
+        // folder may not tell case apart.
+        for name in ["GITHUB", "GITHUB_TOKEN", "GITHUB_"] {
+            assert!(forge_core::secret::SecretName::new(name).is_ok(), "{name}");
+            let bots = store.get(&format!("acme/{name}")).expect("read");
+            assert_eq!(bots, None, "{name}");
+            store.set(&format!("acme/{name}"), "a bot's").expect("set");
+        }
+        assert_eq!(read_at("https://api.github.com").as_deref(), Some(token));
         delete(&store, "acme").expect("deleted");
         assert_eq!(read_at("https://api.github.com"), None);
     }
