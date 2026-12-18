@@ -48,19 +48,41 @@ pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(
 }
 
 /// The folder in `worktrees` that git keeps for the worktree at `at`: its
-/// `gitdir` file names `at`'s `.git`.
+/// `gitdir` file names `at`'s `.git`, as git wrote it there, where no bot
+/// may write: by its text, or relative to that folder without following a
+/// link, which a bot may have put where one of yours was. Not one if two
+/// do.
 fn kept_of(worktrees: &Path, at: &Path) -> Option<std::path::PathBuf> {
     let git = at.canonicalize().ok()?.join(".git");
-    std::fs::read_dir(worktrees)
+    let worktrees = worktrees.canonicalize().ok()?;
+    let mut named = std::fs::read_dir(&worktrees)
         .ok()?
         .flatten()
-        .find_map(|entry| {
-            let named = std::fs::read_to_string(entry.path().join("gitdir")).ok()?;
+        .filter(|entry| {
+            let Ok(text) = std::fs::read_to_string(entry.path().join("gitdir")) else {
+                return false;
+            };
             // Relative to that folder, with `worktree.useRelativePaths`.
-            let named = entry.path().join(named.trim_end_matches('\n'));
-            let named = named.parent()?.canonicalize().ok()?.join(".git");
-            (named == git).then(|| entry.path())
-        })
+            lexical(&entry.path().join(text.trim_end_matches('\n'))) == git
+        });
+    let kept = named.next()?.path();
+    named.next().is_none().then_some(kept)
+}
+
+/// `path` with its `.` and `..` taken out by name.
+fn lexical(path: &Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -106,11 +128,39 @@ mod tests {
         assert!(set.unwrap().success());
         add(&dir, &env, &at, "HEAD").await.expect("made");
         let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
+        assert!(!record.starts_with('/'), "{record}");
         remove(&dir, &env, &at).await.expect("removed");
         assert!(
             !dir.join(".git/worktrees/wt").exists(),
             "forgotten: {record}"
         );
+    }
+
+    /// A link a bot puts where a worktree of yours was, to the one Forge
+    /// removes, doesn't make Forge forget yours.
+    #[tokio::test]
+    async fn a_link_where_yours_was_doesnt_make_it_forgotten() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "git init -q app && git -C app -c user.name=t -c user.email=t@t \
+                          commit -q --allow-empty -m x && git -C app worktree add -q --detach ../a \
+                          && mv a gone",
+            ])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("wt");
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        std::os::unix::fs::symlink(&at, base.join("a")).unwrap();
+        remove(&dir, &env, &at).await.expect("removed");
+        assert!(dir.join(".git/worktrees/a").exists(), "yours was forgotten");
+        assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
 
     /// A process a run left running swaps the worktree's folders for links
