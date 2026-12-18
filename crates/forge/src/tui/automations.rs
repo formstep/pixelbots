@@ -126,7 +126,13 @@ impl App {
                 self.automations.list = Some(list);
                 return self.automations.load_happened();
             }
-            AutomationsMsg::Happened(of, fires) => self.automations.happened = Some((of, fires)),
+            // A late answer for one selected before would take the place
+            // of the selected one's.
+            AutomationsMsg::Happened(of, fires) => {
+                if self.automations.current().is_some_and(|a| a.name == of) {
+                    self.automations.happened = Some((of, fires));
+                }
+            }
             AutomationsMsg::Did(note) => self.note(&note),
         }
         Vec::new()

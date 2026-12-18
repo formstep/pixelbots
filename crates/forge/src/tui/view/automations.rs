@@ -130,10 +130,17 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     }
     say("bot", &a.bot);
     say("does", &a.instruction);
+    // As forged decides (`Permissions::automated`): in a project, its run
+    // works in a copy of the commit, which it may not change.
     say(
         "may",
-        "read files and git, comment, leave notes; anything else it asks you for, \
-                unless the bot's `always` rules allow it",
+        if a.project.is_some() {
+            "read files and git, comment, leave notes; not edit, commit or push; anything \
+             else it asks you for, unless the bot's `always` rules allow it"
+        } else {
+            "read files and git, comment, leave notes; anything else it asks you for, \
+             unless the bot's `always` rules allow it"
+        },
     );
     for (i, guard) in a.guards.iter().enumerate() {
         say(if i == 0 { "guards" } else { "" }, guard);
@@ -251,6 +258,41 @@ mod tests {
             assert!(at("on commit") < at("on schedule"), "{text}");
             assert!(!text.contains("None starts"), "{text}");
         }
+    }
+
+    /// The answer for one selected before, late, doesn't take the place of
+    /// the selected one's.
+    #[test]
+    fn a_late_answer_for_another_is_dropped() {
+        let mut app = on_automations(listed(None));
+        let fire = |event: &str| AutomationFire {
+            event: event.into(),
+            outcome: FireOutcome::Started,
+            run: Some(17),
+            run_status: Some(RunStatus::Completed),
+            fired_at_ms: 0,
+        };
+        app.update(Msg::Automations(AutomationsMsg::Happened(
+            "review".into(),
+            vec![fire("commit c41e7a2")],
+        )));
+        app.update(Msg::Automations(AutomationsMsg::Happened(
+            "board-summary".into(),
+            vec![fire("due at 17:45")],
+        )));
+        let shown = app.automations.happened().expect("the selected one's");
+        assert_eq!(shown[0].event, "commit c41e7a2");
+    }
+
+    /// One of a project works in a copy of the commit, which it may not
+    /// change.
+    #[test]
+    fn what_one_of_a_project_may_do_is_said() {
+        let mut list = listed(None);
+        assert!(!screen(&on_automations(list.clone()), 164, 40).contains("not edit"));
+        list.automations[1].project = Some("shop".into());
+        let text = screen(&on_automations(list), 164, 40);
+        assert!(text.contains("not edit, commit or push"), "{text}");
     }
 
     #[test]
