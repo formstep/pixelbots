@@ -1,6 +1,7 @@
 # 11. Forge guarantees its own git in a sandboxed run; yours there is best-effort
 
-Date: 2026-12-18 · Status: accepted (Onur, 2026-12-18: "Do recommended", option a)
+Date: 2026-12-18 · Status: accepted (Onur, 2026-12-18: "Do recommended", read as option a);
+not yet true: see "Not yet" below
 
 ## Context
 
@@ -32,6 +33,16 @@ Four re-reads each found a way past the scan. Two stay open:
   what it can't read or move, so a plant lives at most until the next command in most cases.
   Git you run yourself in a run's folder (or your editor's, or your prompt's) may still obey
   a plant; the spec says so.
+
+## Not yet
+
+A re-read of the guarantee (2026-12-18) found three ways forged's own git still leaves the
+run's folder, each by git itself: down into a nested repository, whose config's filter
+`add -A` and `status` run; up past a `.git/HEAD` a bot broke, to an enclosing repository;
+and out through links moved into `.git/refs`, `.git/logs` or `.git/objects` inside a whole
+folder. No git setting stops the first for `add -A`. The fix under way runs forged's own git
+for a sandboxed run under a Seatbelt profile of its own, which may write only the run's
+folder and its repository and start only git.
 
 ## Options not taken now
 
