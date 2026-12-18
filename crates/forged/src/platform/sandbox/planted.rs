@@ -12,6 +12,7 @@
 //! new is taken out before Forge's git or the next command runs.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs::{self, DirEntry, FileType};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -57,16 +58,18 @@ impl Plants {
             } else {
                 fs::remove_file(&found.path)
             };
-            said.push_str(&match removed {
-                Ok(()) => format!(
-                    "forge: took out `{}`, which git, run here outside the sandbox, would obey\n",
+            let _ = match removed {
+                Ok(()) => writeln!(
+                    said,
+                    "forge: took out `{}`, which git, run here outside the sandbox, would obey",
                     shown.display()
                 ),
-                Err(why) => format!(
-                    "forge: couldn't take out `{}`, which git would obey: {why}\n",
+                Err(why) => writeln!(
+                    said,
+                    "forge: couldn't take out `{}`, which git would obey: {why}",
                     shown.display()
                 ),
-            });
+            };
         }
         said
     }
@@ -250,7 +253,7 @@ mod tests {
         assert!(!work.join("nest/.git").exists());
         assert!(!work.join("vendor/lib/.git").exists());
         assert!(work.join(".git/logs").exists(), "its folder stays");
-        assert!(fs::symlink_metadata(work.join(".git/logs/HEAD")).is_err());
+        fs::symlink_metadata(work.join(".git/logs/HEAD")).expect_err("the link is gone");
         assert_eq!(fs::read_to_string(work.join("src/lib.rs")).unwrap(), "x");
         assert!(named(work).is_empty(), "{:?}", named(work));
     }
