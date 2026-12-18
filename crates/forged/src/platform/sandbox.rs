@@ -51,6 +51,15 @@ const POLICY: &str = r#"(version 1)
   (global-name "com.apple.trustd.agent"))
 "#;
 
+/// What git writes in `.git` as it works: objects, refs and their logs,
+/// the index, `HEAD` and the other `*_HEAD`s, packed refs, what a merge,
+/// rebase, cherry-pick or bisect keeps while it goes on, the messages it
+/// edits, the index a stash or a commit of named files makes for a while,
+/// and the lock file of each, which git renames over it. None of them,
+/// spelled in any case, is a setting, a hook or the place of another
+/// repository.
+const GITS_OWN: &str = r"/\.git/((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(index|HEAD|[A-Z_]+_HEAD|packed-refs|shallow|[A-Z_]+_(MSG|EDITMSG|MODE|RR|LOG|START|TERMS|NAMES|EXPECTED|ANCESTOR)|AUTO_MERGE|gc\.pid|gc\.log|next-index-[0-9]+|index\.stash\.[0-9]+)(\.lock)?$)";
+
 /// What a command may do in a folder, and in all that's in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Access {
@@ -150,8 +159,11 @@ impl Sandbox {
 
     /// Git's own programs and settings in the folder stay as they are: your
     /// next `git status` there, outside the sandbox, would run what a hook
-    /// or `core.fsmonitor` names. In a worktree `.git` is a file, which
-    /// says where its repository is.
+    /// or `core.fsmonitor` names, in `.git` or in a folder a file of it
+    /// names (`commondir`, `gitdir`). So in `.git` only what git writes
+    /// itself as it works may be written ([`GITS_OWN`]), and nothing else:
+    /// not its settings, hooks, `info/`, `worktrees/` or `modules/`. In a
+    /// worktree `.git` is a file, which says where its repository is.
     fn keep_git(&mut self, git: &Path) {
         if git.symlink_metadata().is_err() {
             return;
@@ -160,7 +172,7 @@ impl Sandbox {
         let rule = format!(
             "(deny file-write* (literal (param \"{param}\"))\n  \
              (require-all (subpath (param \"{param}\"))\n    \
-             (regex #\"/([hH][oO][oO][kK][sS]|[cC][oO][nN][fF][iI][gG][^/]*)(/|$)\")))\n"
+             (require-not (regex #\"{GITS_OWN}\"))))\n"
         );
         self.policy.push_str(&rule);
     }

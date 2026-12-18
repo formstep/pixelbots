@@ -166,6 +166,11 @@ async fn gits_programs_and_settings_stay_as_they_are() {
         "echo x > .git/config.worktree",
         "mkdir -p .git/modules/a/Hooks",
         "echo x > .git/CONFIG.lock",
+        // What git reads to find its repository, or its settings, elsewhere.
+        "echo /x > .git/commondir",
+        "echo /x > .git/gitdir",
+        "mkdir -p .git/worktrees/a",
+        "mkdir -p .git/info && echo x > .git/info/attributes",
         "mv .git elsewhere",
         "rm -r .git/hooks",
     ] {
@@ -173,6 +178,33 @@ async fn gits_programs_and_settings_stay_as_they_are() {
     }
     mac.refuses(WORKTREE, "echo gitdir: /x > .git").await;
     mac.refuses(WORKTREE, "rm .git").await;
+}
+
+/// What git writes in `.git` as it works it may write: a commit, a branch,
+/// a tag, a stash, a merge and a rebase work in the sandbox.
+#[tokio::test]
+async fn git_works_in_its_repository() {
+    let mac = Mac::new();
+    let project = mac.home.join("project");
+    std::fs::remove_dir_all(project.join(".git")).expect("the stand-in");
+    let init = Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&project)
+        .status()
+        .await
+        .expect("git");
+    assert!(init.success());
+    let me = "git -c user.name=t -c user.email=t@x";
+    let work = format!(
+        "{me} add -A && {me} commit -qm one && git branch b && git tag t && \
+         echo two >> src/lib.rs && {me} stash -q && {me} stash pop -q && \
+         {me} commit -qam two && git checkout -q b && echo three > c.txt && \
+         git add c.txt && {me} commit -qm three && {me} rebase -q main && \
+         git checkout -q main && {me} merge -q --no-edit b && git gc -q --auto"
+    );
+    mac.allows("project", &work).await;
+    mac.refuses("project", "echo /x > .git/commondir").await;
+    mac.refuses("project", "git config core.fsmonitor x").await;
 }
 
 #[tokio::test]
