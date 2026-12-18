@@ -156,12 +156,12 @@ async fn a_restore_writes_no_hook_through_a_link_in_git() {
 
     let hook = root.join(".git/hooks/pre-commit");
     std::fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
-    let logs = root.join(".git/logs/refs/heads/x");
-    std::fs::remove_dir_all(&logs).unwrap();
-    std::fs::create_dir_all(&logs).unwrap();
-    std::os::unix::fs::symlink("../../../../hooks/pre-commit", logs.join("c")).unwrap();
+    // Gone since, with its log; a link where git writes its log anew.
     git(&root, &["checkout", "-q", "--detach"]);
     git(&root, &["branch", "-D", branch]);
+    let logs = root.join(".git/logs/refs/heads/x");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::os::unix::fs::symlink("../../../../hooks/pre-commit", logs.join("c")).unwrap();
 
     let snaps = snapshots(&client).await;
     let _ = restore(&client, snaps[0].id).await;
