@@ -217,3 +217,15 @@ async fn git_does_its_work_in_a_worktree_forge_made() {
     assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
 }
+
+/// A path the wall can't name in its rules lets git write nothing, and
+/// leaves out no rule that keeps Forge's data unread.
+#[test]
+fn a_path_the_wall_cant_name_lets_nothing_be_written() {
+    for odd in ["/a\"b", "/a\nb", "/a\\b"] {
+        let (_, marked) = super::mark(Path::new("/tmp"), Path::new(odd));
+        assert_eq!(marked, "-", "{odd:?}");
+        let (_, marked) = super::mark(Path::new(odd), Path::new("/tmp"));
+        assert_eq!(marked, "-", "{odd:?}");
+    }
+}
