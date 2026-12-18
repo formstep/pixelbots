@@ -38,23 +38,26 @@ is under "Follow-ups" in PROGRESS.md.
 - GitHub: forged fetches a pull request's commits with the factory's token, which goes to git
   on file 3 through a credential helper of forged's own, never in the environment or the
   arguments; a project whose own config could send it elsewhere isn't given it (ADR 10).
-- The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name,
-  and what a command moves in whole, past the names, forged takes out after it, before its own
-  git or the next command runs (`platform/sandbox/planted.rs`, spec §8.6).
+- The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
+  What a command moves in whole, past the names, forged moves to a quarantine folder after it,
+  before its own git or the next command runs, and what it can't read or move stops the folder
+  (`platform/sandbox/planted.rs`, spec §8.6). Forged's own git runs no hook. The scan is a
+  check, not a wall: four re-reads each found a way past it, and the last two ways are open.
 
 Next, in order:
 
-1. Read the latest M4 re-read (of the plant scan's fixes) and fix what it finds, each refusal
-   with a test that fails when it's broken; then the full gate and a fresh re-read of the whole
-   branch against `main`, before it's merged (`git merge --squash`, never auto-merged: it
-   changes the sandbox and the git safety net).
+1. Onur decides how far the plant scan goes (PROGRESS.md "Needs you", "The plant scan can't
+   make your git safe in a run's folder"). Don't patch the scan again before that: each patch
+   so far met a new way past it. Then a fresh re-read of the whole branch against `main`
+   before it's merged (`git merge --squash`, never auto-merged: it changes the sandbox and the
+   git safety net).
 2. Merge `main` into `draft/m4-3` first: `main` has M3's squash and the build settings
    (`debug = false`, see `Cargo.toml`), and `runner.rs`'s tests moved to `runner/tests.rs` on
    both sides, so that file conflicts.
 3. The rest of M4 in PROGRESS.md.
 
-**Waiting for Onur** (PROGRESS.md "Needs you"): how long a planted repository may live before
-the scan takes it out, and a planted rebase's `exec` lines (M4); a kept secret that is a
+**Waiting for Onur** (PROGRESS.md "Needs you"): how far the plant scan goes, how long a planted
+repository may live before the scan moves it out, and a planted rebase's `exec` lines (M4); a kept secret that is a
 program's name (§16.2); and the earlier ones listed there.
 
 ## 3. How to work here
