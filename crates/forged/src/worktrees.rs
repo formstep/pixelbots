@@ -40,15 +40,19 @@ pub async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
 
 /// Make the snapshot a run works in at `at`: the files of `project` at
 /// `commit`, or at its newest commit, on no branch. One that's there
-/// already is the run's from before it stopped.
+/// already is the run's from before it stopped; one left half made, by a
+/// git or a forged that was stopped as it made it, is made again: its run
+/// changed nothing in it.
 pub async fn snapshot(
     daemon: &Daemon,
     project: &Path,
     commit: Option<&str>,
     at: &Path,
 ) -> Result<(), String> {
-    if at.join(".git").exists() {
-        return Ok(());
+    match plants_of(daemon, at) {
+        Some((real, quarantine)) if Plants::were_kept(&real, &quarantine) => return Ok(()),
+        Some(_) => remove(daemon, project, at).await,
+        None => {}
     }
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;

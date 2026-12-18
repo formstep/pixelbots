@@ -93,6 +93,13 @@ impl Plants {
         plants.keep();
     }
 
+    /// Whether Forge kept what was in the worktree `work` once it made it
+    /// ([`Self::made`]): one it didn't was left half made.
+    pub fn were_kept(work: &Path, quarantine: &Path) -> bool {
+        let plants = Self::new(work, quarantine, true);
+        plants.list_file().exists() || plants.stuck_file().exists()
+    }
+
     /// The worktree `work` is gone: nothing of it is kept.
     pub fn forget(work: &Path, quarantine: &Path) {
         let plants = Self::new(work, quarantine, true);

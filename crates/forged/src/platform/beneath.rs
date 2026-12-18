@@ -5,7 +5,7 @@
 use nix::dir::{Dir, Type};
 use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat, renameat};
-use nix::sys::stat::Mode;
+use nix::sys::stat::{FchmodatFlags, Mode, fchmod, fchmodat, fstat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
@@ -40,6 +40,25 @@ pub fn folder(path: &Path) -> Result<OwnedFd, Errno> {
 /// The folder `name` in `parent`, not a link.
 pub fn inner(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd, Errno> {
     openat(parent, name, FOLDER, Mode::empty())
+}
+
+/// The folder `name` in `parent`, not a link, opened to be emptied: made
+/// yours to list and change first if it wasn't, as a command may have left
+/// it (a mode it may set).
+fn to_empty(parent: BorrowedFd<'_>, name: &OsStr) -> Result<OwnedFd, Errno> {
+    let folder = match inner(parent, name) {
+        Err(Errno::EACCES) => {
+            // A link's own mode, if one took its place: nothing it leads to.
+            fchmodat(parent, name, Mode::S_IRWXU, FchmodatFlags::NoFollowSymlink)?;
+            inner(parent, name)?
+        }
+        opened => opened?,
+    };
+    let mode = Mode::from_bits_truncate(fstat(folder.as_fd())?.st_mode);
+    if !mode.contains(Mode::S_IRWXU) {
+        fchmod(folder.as_fd(), mode | Mode::S_IRWXU)?;
+    }
+    Ok(folder)
 }
 
 /// What the file `name` in `parent` holds, not through a link.
@@ -147,7 +166,7 @@ fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, longest: Duration) -> Result
     // Its time starts once it goes: not while others, stuck, hold the way.
     let _going = Going::start();
     let until = Instant::now() + longest;
-    let top = inner(parent, name)?;
+    let top = to_empty(parent, name)?;
     let mut moved = 0;
     loop {
         if Instant::now() >= until {
@@ -203,7 +222,7 @@ impl Way<'_> {
             }
             return Err(Errno::EEXIST);
         }
-        let folder = inner(parent, name)?;
+        let folder = to_empty(parent, name)?;
         loop {
             let names = names(folder.as_fd(), CHUNK)?;
             if names.is_empty() {
@@ -245,6 +264,34 @@ mod tests {
             read(top.as_fd(), OsStr::new("through")).unwrap_err(),
             Errno::ENOENT
         );
+    }
+
+    /// A folder a command made unreadable, or one it may not change, is
+    /// removed all the same; a folder outside a link in it leads to keeps
+    /// its mode.
+    #[test]
+    fn a_folder_left_unwritable_or_unreadable_is_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "outside/kept.txt", "x");
+        forge_testkit::write(&base, "gone/shut/a.txt", "x");
+        forge_testkit::write(&base, "gone/fixed/deep/b.txt", "x");
+        std::os::unix::fs::symlink(base.join("outside"), base.join("gone/link")).unwrap();
+        let mode = |at: &str, mode| {
+            let set = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(base.join(at), set).expect("a mode");
+        };
+        mode("outside", 0o555);
+        mode("gone/shut", 0o000);
+        mode("gone/fixed/deep", 0o555);
+        mode("gone/fixed", 0o555);
+        mode("gone", 0o500);
+        remove_at(&base.join("gone")).expect("removed");
+        assert!(!base.join("gone").exists());
+        let outside = std::fs::metadata(base.join("outside")).expect("there");
+        assert_eq!(outside.permissions().mode() & 0o777, 0o555, "as it was");
+        mode("outside", 0o755);
     }
 
     /// A path with a link above what it names removes nothing.

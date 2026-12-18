@@ -141,12 +141,16 @@ fn whats_planted_between_runs_is_new_in_a_worktree_forge_made() {
     let dir = tree(&["src/lib.rs"]);
     let quarantine = tempfile::tempdir().expect("a folder");
     let work = dir.path();
+    assert!(!Plants::were_kept(work, quarantine.path()), "half made");
     Plants::made(work, quarantine.path());
+    assert!(Plants::were_kept(work, quarantine.path()));
     let made = tree(&["n/.git/config", "m/.git/config"]);
     fs::rename(made.path().join("n"), work.join("n")).unwrap();
     let later = Plants::before(work, quarantine.path(), true);
     let said = later.take_out().expect("moved out");
     assert!(said.contains("moved `n/.git`"), "{said}");
+    Plants::forget(work, quarantine.path());
+    assert!(!Plants::were_kept(work, quarantine.path()), "gone");
 
     let yours = tree(&["src/lib.rs"]);
     drop(Plants::before(yours.path(), quarantine.path(), false));
