@@ -817,8 +817,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   yours. Open (ADR 11 lists them): forged's git at a project's own path isn't walled; a
   `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry;
   after `brew upgrade git` walled git fails until forged restarts. The wall's re-reads were
-  clean at `833c09f`; worktree removal, rewritten after the re-read of `3eeff73` found it
-  could be led to delete a folder outside, is being re-read. Known limits, each
+  clean at `833c09f`; worktree removal, rewritten after the re-reads of `3eeff73` and
+  `1503569` found it could be led to delete a folder outside, was re-read clean at `84e9908`
+  (its should-fixes are in since). The code-quality review's must-fixes are open: the git
+  rules built twice (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in
+  the env (a caller that forgets it runs unwalled), four checks of what git reads as a
+  repository, and the plant scan on the async runtime. Known limits, each
   failing closed: a tracked file named `head` (any case) stops a restore partway, as it
   stops a sandboxed bot; a repository in the `reftable` format gets no snapshot or restore;
   a worktree whose folder something else deleted, or whose project is itself a linked
