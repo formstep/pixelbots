@@ -24,17 +24,80 @@ pub async fn add(
     Ok(())
 }
 
-/// Remove the worktree at `at`, changed files and all.
+/// Remove the worktree at `at`, changed files and all, and what the
+/// repository `dir` is in keeps of it. Forge removes the folder, not git:
+/// git reads a folder's kind and then opens it by its name, so a process a
+/// run's command left running can swap one for a link in between and have
+/// git delete what the link leads to; `remove_dir_all` opens each folder
+/// from the one above it, without following a link.
 pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(), String> {
-    let path = at.to_string_lossy();
-    let args = ["worktree", "remove", "--force", "--force", "--", &*path];
-    git(dir, env, &args).await?;
+    let gone = at.to_path_buf();
+    tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&gone))
+        .await
+        .map_err(|e| format!("the removal stopped: {e}"))?
+        .map_err(|e| format!("`{}` wasn't removed: {e}", at.display()))?;
+    git(dir, env, &["worktree", "prune"]).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A process a run left running swaps the worktree's folders for links
+    /// to a folder outside, again and again, as the worktree is removed:
+    /// nothing outside goes.
+    #[tokio::test]
+    async fn a_worktree_is_removed_without_following_a_link_swapped_in() {
+        let python = Path::new("/usr/bin/python3");
+        if !python.exists() {
+            return;
+        }
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let (dir, at, victim) = (base.join("app"), base.join("wt"), base.join("victim"));
+        std::fs::create_dir_all(&victim).unwrap();
+        for i in 0..200 {
+            std::fs::write(victim.join(format!("f{i}")), "v").unwrap();
+        }
+        let sh = |line: &str| {
+            let ok = std::process::Command::new("/bin/sh")
+                .args(["-c", line])
+                .current_dir(&base)
+                .status()
+                .unwrap();
+            assert!(ok.success(), "{line}");
+        };
+        sh(
+            "git init -q app && cd app && for i in $(seq 0 49); do mkdir d$i; \
+            for j in 1 2 3 4 5 6 7 8; do echo x > d$i/f$j; done; done \
+            && git add -A && git -c user.name=t -c user.email=t@t commit -qm x",
+        );
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        let racer = r"
+import ctypes, os, sys, time
+libc = ctypes.CDLL(None)
+os.chdir(sys.argv[1])
+for i in range(50):
+    os.symlink(sys.argv[2], 'l%d' % i)
+end = time.time() + 2
+while time.time() < end:
+    for i in range(50):
+        libc.renamex_np(b'd%d' % i, b'l%d' % i, 2)
+";
+        let mut racing = std::process::Command::new(python)
+            .args(["-c", racer])
+            .arg(&at)
+            .arg(&victim)
+            .spawn()
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let _ = remove(&dir, &env, &at).await;
+        let _ = racing.wait();
+        let left = std::fs::read_dir(&victim).unwrap().count();
+        assert_eq!(left, 200, "files outside were deleted");
+    }
     use crate::git::safe_env;
     use forge_core::permissions::Hooks;
     use std::os::unix::fs::PermissionsExt;
