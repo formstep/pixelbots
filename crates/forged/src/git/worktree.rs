@@ -192,6 +192,32 @@ mod tests {
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
 
+    /// Two records that name the worktree: neither is removed.
+    #[tokio::test]
+    async fn two_records_of_one_worktree_are_both_kept() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "git init -q app && git -C app -c user.name=t -c user.email=t@t \
+                          commit -q --allow-empty -m x",
+            ])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("wt");
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        let other = dir.join(".git/worktrees/other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
+        remove(&dir, &at).await.expect("removed");
+        assert!(other.exists() && dir.join(".git/worktrees/wt").exists());
+    }
+
     /// A link a bot puts where a worktree of yours was, to the one Forge
     /// removes, doesn't make Forge forget yours.
     #[tokio::test]
