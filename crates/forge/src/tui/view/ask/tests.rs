@@ -905,8 +905,9 @@ fn no_words_of_a_bot_start_a_row_as_forges() {
 }
 
 /// A rule too tall for the screen isn't cut: it's left out whole, with the
-/// line that says so right above the answers. What's shown of a rule comes
-/// with its own `rule:` line, and the program that runs stays in sight.
+/// line that says so right above the answers, and the answer that keeps it
+/// says what shows it. What's shown of a rule comes with its own `rule:`
+/// line, and the program that runs stays in sight.
 #[test]
 fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
     let blanks = " ".repeat(400);
@@ -922,9 +923,17 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
             "{cols}x{rows}:\n{text}"
         );
         if shown.contains("rule: ./deploy-production.sh") {
+            assert!(
+                shown.contains("always allow the rule above"),
+                "{cols}x{rows}:\n{text}"
+            );
             continue;
         }
         assert!(!shown.contains("cargo test"), "{cols}x{rows}:\n{text}");
+        // Its answer says what shows the rule, not that it's above.
+        assert!(!shown.contains("rule above"), "{cols}x{rows}:\n{text}");
+        let keeps = "always allow its rule (`forge approval show 9` shows it) for developer";
+        assert!(shown.contains(keeps), "{cols}x{rows}:\n{text}");
         let lines: Vec<&str> = text.lines().collect();
         let first = lines.iter().position(|row| row.contains("allow once"));
         let first = first.unwrap_or_else(|| panic!("the answers:\n{text}"));

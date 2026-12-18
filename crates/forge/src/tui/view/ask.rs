@@ -31,6 +31,26 @@ pub(super) enum Room {
     Tight,
 }
 
+/// Whether the rule an answer would keep is on screen: a card too tall for
+/// it leaves it out, and its answers then say what shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    InSight,
+    LeftOut,
+}
+
+/// Where a card too tall for the screen is cut.
+struct Cut {
+    /// The rows kept before it's cut: those after the extra part go.
+    rows: usize,
+    /// The rows left for the card besides the line that says what's cut.
+    room: usize,
+    /// The first row of what stays on screen at its end.
+    from: usize,
+    /// Whether all before the answers goes, the rule an answer keeps too.
+    before_answers: bool,
+}
+
 /// A card being put together: a panel `width` wide, its text inside `PAD`.
 struct Card<'t> {
     t: &'t Theme,
@@ -46,6 +66,7 @@ struct Card<'t> {
     /// be shown, what goes before them is left out, not cut: no part of a
     /// rule a bot's words make stands alone above them.
     answers: Option<usize>,
+    rule: Rule,
 }
 
 impl<'t> Card<'t> {
@@ -58,6 +79,7 @@ impl<'t> Card<'t> {
             stays: 0,
             extra: None,
             answers: None,
+            rule: Rule::InSight,
         }
     }
 
@@ -212,35 +234,53 @@ impl<'t> Card<'t> {
     /// keeps its title and its answers: a line between them says how many
     /// rows it leaves out, and what shows them.
     fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
-        let blank = self.part();
-        let left_out = |rows: usize| {
-            let mut part = blank.part();
-            let says = format!(
-                "⋯ {rows} more lines of this request: `forge approval show {id}` shows them"
-            );
-            part.text(&[(&says, self.t.accent)]);
-            part.rows
-        };
-        let all = self.rows.len();
-        let room = most.saturating_sub(left_out(all).len());
-        if all > most && all - self.stays > room.saturating_sub(1) {
-            self.rows.truncate(self.extra.unwrap_or(all));
-        }
+        let Cut {
+            rows, room, from, ..
+        } = self.cut(id, most);
+        self.rows.truncate(rows);
         let all = self.rows.len();
         if all <= most {
             return self.rows;
         }
-        let staying = room.saturating_sub(1);
-        let from = match self.answers {
-            Some(answers) if all - self.stays > staying => answers,
-            _ => self.stays,
-        };
-        let end = (all - from).min(staying);
+        let end = (all - from).min(room.saturating_sub(1));
         let start = room - end;
-        let says = left_out(all - start - end);
+        let says = self.left_out(id, all - start - end);
         self.rows.splice(start..all - end, says);
         self.rows.truncate(most);
         self.rows
+    }
+
+    /// How the card of ask `id` is cut to `most` rows.
+    fn cut(&self, id: u64, most: usize) -> Cut {
+        let all = self.rows.len();
+        let room = most.saturating_sub(self.left_out(id, all).len());
+        let staying = room.saturating_sub(1);
+        let rows = if all > most && all - self.stays > staying {
+            self.extra.unwrap_or(all)
+        } else {
+            all
+        };
+        let before_answers = rows > most && rows - self.stays > staying;
+        let from = match self.answers {
+            Some(answers) if before_answers => answers,
+            _ => self.stays,
+        };
+        Cut {
+            rows,
+            room,
+            from,
+            before_answers: before_answers && self.answers.is_some(),
+        }
+    }
+
+    /// The line that says `rows` of ask `id` are left out, and what shows
+    /// them.
+    fn left_out(&self, id: u64, rows: usize) -> Vec<Row> {
+        let mut part = self.part();
+        let says =
+            format!("⋯ {rows} more lines of this request: `forge approval show {id}` shows them");
+        part.text(&[(&says, self.t.accent)]);
+        part.rows
     }
 }
 
@@ -253,7 +293,27 @@ pub(super) fn card(
     room: Room,
     most: usize,
 ) -> Vec<Row> {
+    let card = built(app, a, t, width, room, most, Rule::InSight);
+    if card.cut(a.id, most).before_answers {
+        let card = built(app, a, t, width, card.room, most, Rule::LeftOut);
+        return card.fit(a.id, most);
+    }
+    card.fit(a.id, most)
+}
+
+/// The card for an ask, before it's cut to `most` rows: roomy if that
+/// leaves out no words.
+fn built<'t>(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &'t Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+    rule: Rule,
+) -> Card<'t> {
     let mut card = Card::new(t, width, room);
+    card.rule = rule;
     card.gap();
     match &a.ask {
         Ask::Permission(p) => permission(&mut card, app, a, p),
@@ -301,9 +361,9 @@ pub(super) fn card(
     card.gap();
     // Blank lines go before words do.
     if card.rows.len() > most && room == Room::Roomy {
-        return self::card(app, a, t, width, Room::Tight, most);
+        return built(app, a, t, width, Room::Tight, most, rule);
     }
-    card.fit(a.id, most)
+    card
 }
 
 /// The most of a tool's description an ask shows.
@@ -535,7 +595,10 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
             for rule in rules {
                 card.inset("rule: ", rule);
             }
-            "the rule above".into()
+            match card.rule {
+                Rule::InSight => "the rule above".into(),
+                Rule::LeftOut => format!("its rule (`forge approval show {}` shows it)", a.id),
+            }
         }),
         Keep::OnlyOnce(_) => String::new(),
     };
