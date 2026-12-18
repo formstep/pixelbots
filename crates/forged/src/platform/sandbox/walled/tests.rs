@@ -185,3 +185,35 @@ fn forges_data_is_unread_and_only_the_repository_written() {
     );
     assert!(!out.exists());
 }
+
+/// In a worktree Forge made, whose `.git` names a folder in your
+/// repository, the wall lets git save a snapshot there too.
+#[tokio::test]
+async fn git_does_its_work_in_a_worktree_forge_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (project, data) = (base.join("app"), base.join("forge-data"));
+    let worktrees = data.join("worktrees");
+    std::fs::create_dir_all(&worktrees).unwrap();
+    std::fs::create_dir_all(base.join("factory")).unwrap();
+    sh(
+        &base,
+        "git init -q app && cd app && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x && git branch side",
+    );
+    sh(
+        &project,
+        &format!("git worktree add -q --detach {}/r1", worktrees.display()),
+    );
+    let root = worktrees.join("r1");
+    sh(&root, "git checkout -q side && git checkout -q -b mine");
+    let ws = Workspace::worktree(&root, &worktrees, &base.join("factory"), &data).unwrap();
+    let f = Fixture {
+        _dir: dir,
+        outside: base.join("factory"),
+        root,
+        ws,
+    };
+    let done = go(&f, "git branch -D side").await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+}
