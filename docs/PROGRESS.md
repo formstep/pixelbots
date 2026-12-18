@@ -486,13 +486,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
-- A browser killed mid-command may not taint its run (2026-12-18, once in a full
-  `cargo test --workspace`; it passed alone 5 times and in the next full run):
-  `browser::tests::a_browser_that_ends_in_a_command_still_tells_what_it_reached` failed at
-  `assert_eq!(done.outside, outside_test())`, so the run said nothing reached outside although
-  the test's site saw the page's fetch. Either forged loses a connection Chrome made just
-  before it died (a taint gap, §16.1; see 9fcdebe) or only the test races: reproduce it under
-  load to tell which.
+- A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
+  calls before `listen` set `gone`, so a command could keep a dead browser and the next one
+  waited its whole tool time (10 minutes) for a reply. Seen as a flaky
+  `a_browser_that_ends_in_a_command_still_tells_what_it_reached` (its "to start again" line;
+  what the page reached was still reported, so taint was never lost). Fixed on
+  `fix/browser-taint` (3fa2fc5, worktree `.claude/worktrees/browser-taint`), not merged.
 
 - From the M3 re-reads (2026-12-18): a card for a line a secret runs across says why it can't
   run (`OnlyOnce`), and the server refuses `once`, but the TUI still shows the `once` key: give
