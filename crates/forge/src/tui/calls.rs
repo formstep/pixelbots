@@ -269,12 +269,7 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
-        // Said on the tab, where you asked.
-        Request::Automations(call) => Msg::Automations(
-            automations(client, factory, call)
-                .await
-                .unwrap_or_else(|e| AutomationsMsg::Failed(format!("forge: {e}"))),
-        ),
+        Request::Automations(call) => Msg::Automations(automations(client, factory, call).await),
     }))
 }
 
@@ -457,8 +452,19 @@ async fn files(
 }
 
 /// A call for the Runs screen's automations. What it changes comes back as
-/// an event, which lists them again.
+/// an event, which lists them again; what forged refuses is said on the
+/// tab, where you asked.
 async fn automations(
+    client: &Client,
+    factory: Option<String>,
+    call: AutomationCall,
+) -> AutomationsMsg {
+    automation_call(client, factory, call)
+        .await
+        .unwrap_or_else(|e| AutomationsMsg::Failed(format!("forge: {e}")))
+}
+
+async fn automation_call(
     client: &Client,
     factory: Option<String>,
     call: AutomationCall,
