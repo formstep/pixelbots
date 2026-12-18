@@ -70,10 +70,17 @@ pub struct AutomationFire {
     /// What happened, in words: `commit c41e7a2`.
     pub event: String,
     pub outcome: FireOutcome,
-    /// The run it started, and how that is now.
-    pub run: Option<u64>,
-    pub run_status: Option<RunStatus>,
+    /// The run it started, if it did.
+    pub run: Option<FiredRun>,
     pub fired_at_ms: i64,
+}
+
+/// A run an automation started, and how it is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FiredRun {
+    pub number: u64,
+    pub status: RunStatus,
 }
 
 /// `automation.pause_all`'s reply: the runs automations started that go on.

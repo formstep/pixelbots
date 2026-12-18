@@ -216,8 +216,8 @@ mod tests {
     use crate::tui::keys::tests::hint_line;
     use crate::tui::view::tests::{app, screen};
     use forge_proto::{
-        AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, FireOutcome, RunStatus,
-        TriggerKind,
+        AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, FireOutcome, FiredRun,
+        RunStatus, TriggerKind,
     };
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -276,8 +276,10 @@ mod tests {
             vec![AutomationFire {
                 event: "commit c41e7a2".into(),
                 outcome: FireOutcome::Started,
-                run: Some(17),
-                run_status: Some(RunStatus::Completed),
+                run: Some(FiredRun {
+                    number: 17,
+                    status: RunStatus::Completed,
+                }),
                 fired_at_ms: 0,
             }],
         )));
@@ -311,8 +313,10 @@ mod tests {
         let fire = |event: &str| AutomationFire {
             event: event.into(),
             outcome: FireOutcome::Started,
-            run: Some(17),
-            run_status: Some(RunStatus::Completed),
+            run: Some(FiredRun {
+                number: 17,
+                status: RunStatus::Completed,
+            }),
             fired_at_ms: 0,
         };
         app.update(Msg::Automations(AutomationsMsg::Happened(
@@ -335,8 +339,10 @@ mod tests {
         let fire = AutomationFire {
             event: "commit c41e7a2".into(),
             outcome: FireOutcome::Started,
-            run: Some(17),
-            run_status: Some(RunStatus::Completed),
+            run: Some(FiredRun {
+                number: 17,
+                status: RunStatus::Completed,
+            }),
             fired_at_ms: now - 3_600_000,
         };
         let mut list = listed(None);

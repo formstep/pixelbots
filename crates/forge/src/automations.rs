@@ -55,17 +55,17 @@ pub fn switch(automation: &AutomationInfo) -> &'static str {
 
 /// What an event did to it: `commit c41e7a2 · run #17 completed`.
 pub fn came_of(fire: &AutomationFire) -> String {
-    let came = match (fire.outcome, fire.run, fire.run_status) {
-        (FireOutcome::Started, Some(run), Some(status)) => format!("run #{run} {status}"),
-        (FireOutcome::Started, ..) => "started a run".into(),
-        (FireOutcome::OverBudget, ..) => "not started: over its daily tokens".into(),
-        (FireOutcome::FactoryOverBudget, ..) => {
+    let came = match (fire.outcome, fire.run) {
+        (FireOutcome::Started, Some(run)) => format!("run #{} {}", run.number, run.status),
+        (FireOutcome::Started, None) => "started a run".into(),
+        (FireOutcome::OverBudget, _) => "not started: over its daily tokens".into(),
+        (FireOutcome::FactoryOverBudget, _) => {
             "not started: the factory is over its daily tokens".into()
         }
-        (FireOutcome::TooDeep, ..) => {
+        (FireOutcome::TooDeep, _) => {
             "not started: automations started each other too many times".into()
         }
-        (FireOutcome::NoProject, ..) => "not started: its project isn't linked here".into(),
+        (FireOutcome::NoProject, _) => "not started: its project isn't linked here".into(),
     };
     format!("{} · {came}", fire.event)
 }
@@ -112,7 +112,7 @@ fn day(day: Date, today: Date) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::RunStatus;
+    use forge_proto::{FiredRun, RunStatus};
     use jiff::civil::date;
 
     #[test]
@@ -135,8 +135,10 @@ mod tests {
         let fire = |outcome, run: Option<u64>| AutomationFire {
             event: "commit c41e7a2".into(),
             outcome,
-            run,
-            run_status: run.map(|_| RunStatus::Completed),
+            run: run.map(|number| FiredRun {
+                number,
+                status: RunStatus::Completed,
+            }),
             fired_at_ms: 0,
         };
         assert_eq!(

@@ -10,7 +10,8 @@ use forge_core::Slug;
 use forge_core::automation::{self, Automation, Switch, Trigger};
 use forge_proto::{
     AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
-    AutomationSwitch, AutomationsPaused, FactoryParams, FireOutcome, RunSummary, TriggerKind, code,
+    AutomationSwitch, AutomationsPaused, FactoryParams, FireOutcome, FiredRun, RunSummary,
+    TriggerKind, code,
 };
 use forge_store::automations::{Fire, State};
 use forge_store::{StoreError, Tx, automations as store};
@@ -220,8 +221,10 @@ fn fire(f: &Fire) -> AutomationFire {
             D::FactoryOverBudget => FireOutcome::FactoryOverBudget,
             D::NoProject => FireOutcome::NoProject,
         },
-        run: f.run.map(|(number, _)| wire(number)),
-        run_status: f.run.map(|(_, status)| run_status(status)),
+        run: f.run.map(|(number, status)| FiredRun {
+            number: wire(number),
+            status: run_status(status),
+        }),
         fired_at_ms: f.fired_at_ms,
     }
 }

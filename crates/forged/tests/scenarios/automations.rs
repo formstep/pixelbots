@@ -775,7 +775,7 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
         .expect("what happened to it");
     assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(
-        (history[0].event.as_str(), history[0].run),
+        (history[0].event.as_str(), history[0].run.map(|r| r.number)),
         ("by hand", Some(run.number))
     );
     assert_eq!(history[0].outcome, FireOutcome::Started);

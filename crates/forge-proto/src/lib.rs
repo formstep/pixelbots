@@ -27,7 +27,7 @@ pub use approvals::{
 };
 pub use automations::{
     AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
-    AutomationsPaused,
+    AutomationsPaused, FiredRun,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
