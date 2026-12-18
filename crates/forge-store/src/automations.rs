@@ -40,14 +40,16 @@ pub fn state(conn: &Connection, automation: &str) -> Result<State> {
 }
 
 /// Switch an automation on or off on this Mac. What was due while it was
-/// off isn't caught up with.
+/// off isn't caught up with. One never looked at here stays so: the Mac
+/// that becomes the host starts nothing old.
 pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automation_state (automation, switched, switched_at, looked_until)
-         VALUES (?1, ?2, ?3, ?3)
+        "INSERT INTO automation_state (automation, switched, switched_at)
+         VALUES (?1, ?2, ?3)
          ON CONFLICT(automation) DO UPDATE
              SET switched = excluded.switched, switched_at = excluded.switched_at,
-                 looked_until = excluded.looked_until",
+                 looked_until = CASE WHEN looked_until IS NULL THEN NULL
+                                     ELSE excluded.switched_at END",
         params![automation, to.as_str(), tx.now_ms()],
     )?;
     tx.event(
@@ -326,6 +328,15 @@ mod tests {
         assert_eq!(store.read(nightly).await.unwrap(), off);
         let other = store.read(|c| state(c, "review")).await.unwrap();
         assert_eq!(other.switch, Switch::On);
+        // One never looked at here, as on a Mac that isn't the host.
+        for at in [8, 9] {
+            store
+                .write(at, |tx| switch(tx, "review", Switch::Off))
+                .await
+                .unwrap();
+        }
+        let review = store.read(|c| state(c, "review")).await.unwrap();
+        assert_eq!(review.looked_until_ms, None);
     }
 
     /// A second record of an event takes back all its transaction did, the
