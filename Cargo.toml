@@ -120,6 +120,15 @@ missing_errors_doc = "allow"              # errors are typed enums; variants are
 missing_panics_doc = "allow"              # panics are bugs (M-PANIC-ON-BUG), not API
 must_use_candidate = "allow"              # too noisy for internal crates
 
+[profile.dev]
+# No debuginfo in development and test builds. On macOS it stays in the object
+# files (split-debuginfo "unpacked"), and each incremental rebuild leaves new ones
+# in target/debug/deps that nothing deletes: one checkout grew 123 GB of them.
+# Without it a cold build of the binaries and tests takes 41 s instead of 63 s and
+# leaves 2.6 GB instead of 4.7 GB. Panics still name file and line; backtraces
+# name functions only. For a debugger: CARGO_PROFILE_DEV_DEBUG=true cargo build
+debug = false
+
 [profile.dev.package."*"]
 # Dependencies build optimized once; keeps tests and the fake daemon fast.
 opt-level = 1
