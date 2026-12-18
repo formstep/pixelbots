@@ -92,6 +92,9 @@ Two tools of Forge's own:
   one re-included with `!` is still skipped if a plain line named it.
 - The spec's §8.1 is unchanged: these are tools for the read and write actions it lists.
 - Known, not fixed here:
+  - An edit's size is measured as the bot sees the file, so in a file with long secrets
+    what it writes can pass 8 MB; Forge's file tools then refuse that file until a person
+    makes it smaller. It takes secrets of megabytes.
   - A folder swapped for a link while a search walks it is listed: no file in it is read,
     but how many it holds, and whether a name is there, can show. It takes a program running
     beside the search, and commands already run unsandboxed.
