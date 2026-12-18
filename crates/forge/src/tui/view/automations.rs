@@ -158,17 +158,14 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     }
     say("bot", &a.bot);
     say("does", &a.instruction);
-    // As forged decides (`Permissions::automated`): in a project, its run
-    // works in a copy of the commit, which it may not change.
+    // As forged decides (`Permissions::automated`): a run that has a
+    // project, the event's or the automation's, works in a copy of its
+    // commit, which it may not change; one that has none has no files.
     say(
         "may",
-        if a.project.is_some() {
-            "read files and git, comment, leave notes; not edit, commit or push; anything \
-             else it asks you for, unless the bot's `always` rules allow it"
-        } else {
-            "read files and git, comment, leave notes; anything else it asks you for, \
-             unless the bot's `always` rules allow it"
-        },
+        "read a copy of its project, if it has one; comment, leave notes; never edit, \
+         commit or push; anything else it asks you for, unless the bot's `always` rules \
+         allow it",
     );
     for (i, guard) in a.guards.iter().enumerate() {
         say(if i == 0 { "guards" } else { "" }, guard);
@@ -425,15 +422,16 @@ mod tests {
         assert!(!screen(&app, 80, 24).contains("automation host"));
     }
 
-    /// One of a project works in a copy of the commit, which it may not
-    /// change.
+    /// Whatever its project, the event's or its own, an automation's run
+    /// changes nothing: it works in a copy, or has no files.
     #[test]
-    fn what_one_of_a_project_may_do_is_said() {
+    fn what_an_automations_run_may_do_is_said() {
         let mut list = listed(None);
-        assert!(!screen(&on_automations(list.clone()), 164, 40).contains("not edit"));
-        list.automations[1].project = Some("shop".into());
-        let text = screen(&on_automations(list), 164, 40);
-        assert!(text.contains("not edit, commit or push"), "{text}");
+        for project in [None, Some("shop".to_string())] {
+            list.automations[1].project = project;
+            let text = screen(&on_automations(list.clone()), 164, 40);
+            assert!(text.contains("never edit, commit"), "{text}");
+        }
     }
 
     #[test]
