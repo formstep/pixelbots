@@ -581,6 +581,7 @@ async fn prepare(
         held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,
         drive_started: std::time::Instant::now(),
+        plants: std::sync::OnceLock::new(),
     }))
 }
 

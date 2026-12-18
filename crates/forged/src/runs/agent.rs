@@ -133,6 +133,8 @@ pub struct Agent {
     /// Time spent running before this drive.
     pub running_before_ms: i64,
     pub drive_started: std::time::Instant,
+    /// What was in the run's folder before its first sandboxed command.
+    pub plants: std::sync::OnceLock<Arc<crate::platform::sandbox::Plants>>,
 }
 
 impl Agent {
@@ -307,7 +309,10 @@ impl Agent {
                     Err(e) => return Outcome::refused(e.to_string()),
                 };
                 let sandbox = match self.sandbox(bot, &ws) {
-                    Ok(sandbox) => sandbox,
+                    Ok(sandbox) => sandbox.map(|sandbox| {
+                        let plants = self.plants.get_or_init(|| sandbox.plants());
+                        sandbox.keeping(Arc::clone(plants))
+                    }),
                     Err(why) => return Outcome::refused(format!("{why}; nothing was run.")),
                 };
                 let env = self.command_env(bot).await;

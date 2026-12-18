@@ -14,6 +14,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tokio::process::Command;
 
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -120,6 +121,9 @@ pub struct Sandbox {
     temp: PathBuf,
     /// The folder the run works in.
     work: PathBuf,
+    /// What was in it when the run's first command started, if the run
+    /// keeps that ([`Sandbox::keeping`]).
+    plants: Option<Arc<Plants>>,
 }
 
 impl Sandbox {
@@ -153,6 +157,7 @@ impl Sandbox {
             params: Vec::new(),
             temp: temp[0].clone(),
             work: folders.work.to_path_buf(),
+            plants: None,
         };
         for (at, access) in &places {
             let param = made.param(at);
@@ -173,9 +178,21 @@ impl Sandbox {
         cmd
     }
 
-    /// The folder its commands work in.
-    pub fn work(&self) -> &Path {
-        &self.work
+    /// The sandbox, with what was in its folder before the run's first
+    /// command: what's planted after that is taken out, even by a process
+    /// that outlived its command, since a command's own list would count
+    /// it as there before.
+    #[must_use]
+    pub fn keeping(mut self, plants: Arc<Plants>) -> Self {
+        self.plants = Some(plants);
+        self
+    }
+
+    /// What was in its folder before: the run's, or else now.
+    pub fn plants(&self) -> Arc<Plants> {
+        self.plants
+            .clone()
+            .unwrap_or_else(|| Arc::new(Plants::before(&self.work)))
     }
 
     /// The temporary folder its commands can write to, for their `TMPDIR`.

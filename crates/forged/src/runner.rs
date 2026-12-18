@@ -132,7 +132,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut ending = None;
     let mut snapshots = Vec::new();
     let mut pending = 0;
-    let plants = job.sandbox.map(|sandbox| Plants::before(sandbox.work()));
+    let plants = job.sandbox.map(Sandbox::plants);
     // Where each pipeline's first command is in the line.
     let mut place = 0;
     for (op, segments) in pipelines {
@@ -162,7 +162,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         }
         let ran = run_pipeline(&job, first, segments, &writer, deadline, &mut groups).await;
         // Before Forge's git looks, and before anything else runs.
-        let planted = plants.as_ref().map(Plants::take_out).unwrap_or_default();
+        let planted = plants.as_deref().map(Plants::take_out).unwrap_or_default();
         note(&writer, &planted).await;
         if let Some(watching) = watching {
             let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;

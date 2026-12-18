@@ -378,3 +378,36 @@ async fn a_repository_moved_in_whole_is_taken_out() {
     assert_eq!(done.ending, Ending::Exited(1));
     assert!(f.root.join("nest").exists() && !f.root.join("nest/.git").exists());
 }
+
+/// What's planted between a run's commands, by a process that outlived
+/// its own, is taken out by the next: what was there is what was there
+/// before the run's first command.
+#[tokio::test]
+async fn whats_planted_between_commands_is_taken_out_by_the_next() {
+    let f = fixture();
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let plants = sandbox.plants();
+    let sandbox = sandbox.keeping(plants);
+    std::fs::create_dir_all(f.root.join("later/.git")).unwrap();
+    let line = parse("echo hi").unwrap();
+    let done = run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    assert!(
+        done.output.contains("took out `later/.git`"),
+        "{}",
+        done.output
+    );
+    assert!(!f.root.join("later/.git").exists());
+}
