@@ -117,8 +117,10 @@ async fn a_repository_named_by_its_path_never_runs_its_own_programs() {
     };
     let d = Daemon::start_with(
         [
-            // A bare repo written as plain files, with no `.git` in a path.
-            write("x/HEAD", "ref: refs/heads/main\n"),
+            // A bare repo written as plain files, with no `.git` in a path:
+            // its `HEAD` the file tools refuse (here, another), so it's
+            // there already.
+            write("y/HEAD", "ref: refs/heads/main\n"),
             write("x/config", &config),
             write("x/refs/heads/.keep", ""),
             write("x/objects/info/.keep", ""),
@@ -153,11 +155,14 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
     );
     git(dir.path(), &["switch", "-q", "main"]);
     std::os::unix::fs::symlink(".", dir.path().join("self")).unwrap();
+    std::fs::create_dir(dir.path().join("x")).unwrap();
+    std::fs::write(dir.path().join("x/HEAD"), "ref: refs/heads/main\n").unwrap();
     let root = d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer try", "completed").await;
     let results = last_results(&d);
     assert!(!marker.exists(), "the planted repo's config ran a program");
+    assert!(results[0].contains("no file named HEAD"), "{}", results[0]);
     for result in [&results[4], &results[6], &results[7]] {
         assert!(result.contains("transport 'file' not allowed"), "{result}");
     }

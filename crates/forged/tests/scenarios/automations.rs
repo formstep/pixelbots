@@ -182,6 +182,14 @@ async fn a_review_reads_a_copy_of_the_commit_that_goes_with_it() {
     .expect("it's removed with its run");
     let listed = git(dir.path(), &["worktree", "list"]);
     assert_eq!(listed.lines().count(), 1, "{listed}");
+    // What git would obey in it was listed as it was made, and the list
+    // goes with it.
+    let quarantine = d.home.path().join("quarantine");
+    let kept: Vec<_> = std::fs::read_dir(&quarantine)
+        .expect("its list was kept")
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(kept.is_empty(), "{kept:?}");
 }
 
 /// Closing the lid across scheduled times.
