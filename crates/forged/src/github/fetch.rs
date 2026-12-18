@@ -173,6 +173,8 @@ mod tests {
             "https://ghe.example.com/api",
             "http://127.0.0.1:4000/api",
             "ftp://api.github.com",
+            // What would end the helper's quotes.
+            "https://gh'e.example/api/v3",
         ] {
             assert_eq!(url(api), None, "{api}");
         }
