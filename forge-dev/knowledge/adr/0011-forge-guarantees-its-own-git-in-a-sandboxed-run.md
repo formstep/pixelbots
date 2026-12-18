@@ -38,7 +38,10 @@ Four re-reads each found a way past the scan. Two stay open:
   lead to delete files outside; and of what your repository keeps of worktrees, only the
   folder in the project's own `.git/worktrees` (not where git, led by a broken `HEAD`,
   would look) that git's own record names as that one goes, not by `git worktree prune`.
-  Both are reached a folder at a time from `/`, none a link (`platform/beneath.rs`). No git setting stops git going into a nested repository's config, above a broken
+  Both are reached a folder at a time from `/`, none a link (`platform/beneath.rs`), by
+  the real path forged finds for its data folder as it starts, never found again through
+  links a bot may have put above it; a tree deeper than 64 folders is moved up before it's
+  removed, so no tree runs forged out of open files or stack. No git setting stops git going into a nested repository's config, above a broken
   `.git/HEAD`, or through links moved into `.git`: the wall does, whatever git reads.
 - **Forge guarantees its own git.** Around a sandboxed bot's command, forged's git (finding
   the repository, the snapshot before a git write, the settings it reads to disarm) runs at
