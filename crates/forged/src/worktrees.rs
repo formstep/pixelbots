@@ -84,8 +84,7 @@ pub async fn remove(daemon: &Daemon, project: &Path, at: &Path) {
         return;
     }
     let kept = plants_of(daemon, at);
-    let env = git_env(daemon, project).await;
-    if let Err(e) = git::worktree::remove(project, &env, at).await {
+    if let Err(e) = git::worktree::remove(project, at).await {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
     forget(at, kept);

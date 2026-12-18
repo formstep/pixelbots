@@ -16,7 +16,7 @@ forge-mcp.workspace = true
 forge-proto.workspace = true
 forge-store.workspace = true
 jiff = { workspace = true, features = ["serde"] }
-nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
+nix = { workspace = true, features = ["dir", "fs", "process", "signal", "user"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

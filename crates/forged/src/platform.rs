@@ -5,6 +5,7 @@
 //!
 //! This is protected code (spec §22.2): changes here are never auto-merged.
 
+pub mod beneath;
 pub mod lock;
 pub mod login_env;
 pub mod notify;

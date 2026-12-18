@@ -1,6 +1,11 @@
 //! Worktrees Forge makes for runs (spec §7.1), and removes.
 
 use super::git;
+use crate::platform::beneath;
+use nix::errno::Errno;
+use std::ffi::{OsStr, OsString};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// Check `commit` of the repository `dir` is in out at `at`, on no branch.
@@ -25,48 +30,66 @@ pub async fn add(
 }
 
 /// Remove the worktree at `at`, changed files and all, and what the
-/// repository `dir` is in keeps of it. Forge removes the folder, not git:
-/// git reads a folder's kind and then opens it by its name, so a process a
-/// run's command left running can swap one for a link in between and have
-/// git delete what the link leads to; `remove_dir_all` opens each folder
-/// from the one above it, without following a link.
-pub async fn remove(dir: &Path, env: &[(String, String)], at: &Path) -> Result<(), String> {
+/// repository `dir` keeps of it. Forge removes them, not git: git reads a
+/// folder's kind and then opens it by its name, so a process a run's
+/// command left running can swap one for a link in between and have git
+/// delete what the link leads to. Each folder is opened from the one above
+/// it, none a link ([`beneath`]); the repository's own folder is
+/// `dir`'s `.git`, not where git, which reads a `HEAD` a bot may break,
+/// would look.
+pub async fn remove(dir: &Path, at: &Path) -> Result<(), String> {
+    let (dir, at) = (dir.to_path_buf(), at.to_path_buf());
+    tokio::task::spawn_blocking(move || removed(&dir, &at))
+        .await
+        .map_err(|e| format!("the removal stopped: {e}"))?
+}
+
+fn removed(dir: &Path, at: &Path) -> Result<(), String> {
+    let failed = |e: Errno| format!("`{}` wasn't removed: {e}", at.display());
+    let real = at
+        .canonicalize()
+        .map_err(|e| format!("`{}`: {e}", at.display()))?;
+    let (Some(above), Some(name)) = (real.parent(), real.file_name()) else {
+        return Err(failed(Errno::EINVAL));
+    };
+    let above = beneath::folder(above).map_err(failed)?;
     // What the repository keeps of it: the folder in its `worktrees` whose
     // `gitdir` names this one, as git wrote it there, where no bot may
     // write; not what the worktree's own `.git` says. Not `git worktree
     // prune`, which forgets every worktree of yours it can't find.
-    let common = super::common_dir(dir, env).await;
-    let kept = common.and_then(|common| kept_of(&common.join("worktrees"), at));
-    let gone = at.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        std::fs::remove_dir_all(&gone)?;
-        kept.map_or(Ok(()), std::fs::remove_dir_all)
-    })
-    .await
-    .map_err(|e| format!("the removal stopped: {e}"))?
-    .map_err(|e| format!("`{}` wasn't removed: {e}", at.display()))
+    let kept = dir
+        .canonicalize()
+        .ok()
+        .map(|dir| dir.join(".git/worktrees"))
+        .and_then(|records| kept_of(&records, &real.join(".git")));
+    beneath::remove(above.as_fd(), name).map_err(failed)?;
+    if let Some((records, name)) = kept {
+        beneath::remove(records.as_fd(), &name).map_err(failed)?;
+    }
+    Ok(())
 }
 
-/// The folder in `worktrees` that git keeps for the worktree at `at`: its
-/// `gitdir` file names `at`'s `.git`, as git wrote it there, where no bot
-/// may write: by its text, or relative to that folder without following a
-/// link, which a bot may have put where one of yours was. Not one if two
-/// do.
-fn kept_of(worktrees: &Path, at: &Path) -> Option<std::path::PathBuf> {
-    let git = at.canonicalize().ok()?.join(".git");
-    let worktrees = worktrees.canonicalize().ok()?;
-    let mut named = std::fs::read_dir(&worktrees)
-        .ok()?
-        .flatten()
-        .filter(|entry| {
-            let Ok(text) = std::fs::read_to_string(entry.path().join("gitdir")) else {
-                return false;
-            };
-            // Relative to that folder, with `worktree.useRelativePaths`.
-            lexical(&entry.path().join(text.trim_end_matches('\n'))) == git
-        });
-    let kept = named.next()?.path();
-    named.next().is_none().then_some(kept)
+/// The folder in `records`, a repository's `worktrees`, that git keeps for
+/// the worktree whose `.git` is `git`: its `gitdir` file names it, as git
+/// wrote it there, where no bot may write: by its text, or relative to
+/// that folder without following a link, which a bot may have put where
+/// one of yours was. Not one if two do.
+fn kept_of(records: &Path, git: &Path) -> Option<(OwnedFd, OsString)> {
+    let folder = beneath::folder(records).ok()?;
+    let names = beneath::names(folder.as_fd()).ok()?;
+    let mut matching = names.into_iter().filter(|(name, _)| {
+        let Ok(record) = beneath::inner(folder.as_fd(), name) else {
+            return false;
+        };
+        let Ok(text) = beneath::read(record.as_fd(), OsStr::new("gitdir")) else {
+            return false;
+        };
+        let text = OsStr::from_bytes(text.strip_suffix(b"\n").unwrap_or(&text));
+        // Relative to that folder, with `worktree.useRelativePaths`.
+        lexical(&records.join(name).join(text)) == git
+    });
+    let (kept, _) = matching.next()?;
+    matching.next().is_none().then_some((folder, kept))
 }
 
 /// `path` with its `.` and `..` taken out by name.
@@ -108,7 +131,7 @@ mod tests {
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
         add(&dir, &env, &at, "HEAD").await.expect("made");
-        remove(&dir, &env, &at).await.expect("removed");
+        remove(&dir, &at).await.expect("removed");
         assert!(!at.exists());
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         let yours = dir.join(".git/worktrees/yours");
@@ -116,7 +139,7 @@ mod tests {
         // Nor one that its `.git`, which a bot may write, names.
         add(&dir, &env, &at, "HEAD").await.expect("made");
         std::fs::write(at.join(".git"), format!("gitdir: {}\n", yours.display())).unwrap();
-        remove(&dir, &env, &at).await.expect("removed");
+        remove(&dir, &at).await.expect("removed");
         assert!(yours.exists(), "yours is still known");
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         // As git records it with relative paths.
@@ -129,11 +152,44 @@ mod tests {
         add(&dir, &env, &at, "HEAD").await.expect("made");
         let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
         assert!(!record.starts_with('/'), "{record}");
-        remove(&dir, &env, &at).await.expect("removed");
+        remove(&dir, &at).await.expect("removed");
         assert!(
             !dir.join(".git/worktrees/wt").exists(),
             "forgotten: {record}"
         );
+    }
+
+    /// A `HEAD` a bot broke sends git to a repository above, which a bot
+    /// may have made with a record naming the worktree: Forge looks only in
+    /// the project's own `.git`.
+    #[tokio::test]
+    async fn the_record_is_looked_for_in_the_projects_own_git() {
+        let home = tempfile::tempdir().expect("a folder");
+        let base = home.path().canonicalize().unwrap();
+        let dir = base.join("outer/app");
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "git init -q outer && git init -q outer/app && git -C outer/app \
+                          -c user.name=t -c user.email=t@t commit -q --allow-empty -m x",
+            ])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
+        let at = base.join("wt");
+        add(&dir, &env, &at, "HEAD").await.expect("made");
+        let planted = base.join("outer/.git/worktrees/important");
+        std::fs::create_dir_all(&planted).unwrap();
+        std::fs::write(planted.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "garbage\n").unwrap();
+        remove(&dir, &at).await.expect("removed");
+        assert!(
+            planted.exists(),
+            "a record of the repository above was removed"
+        );
+        assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
 
     /// A link a bot puts where a worktree of yours was, to the one Forge
@@ -158,7 +214,7 @@ mod tests {
         let at = base.join("wt");
         add(&dir, &env, &at, "HEAD").await.expect("made");
         std::os::unix::fs::symlink(&at, base.join("a")).unwrap();
-        remove(&dir, &env, &at).await.expect("removed");
+        remove(&dir, &at).await.expect("removed");
         assert!(dir.join(".git/worktrees/a").exists(), "yours was forgotten");
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
@@ -212,13 +268,13 @@ while time.time() < end:
             .spawn()
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        let _ = remove(&dir, &env, &at).await;
+        let _ = remove(&dir, &at).await;
         let _ = racing.wait();
         let left = std::fs::read_dir(&victim).unwrap().count();
         assert_eq!(left, 200, "files outside were deleted");
         // Once nothing swaps any more, it goes, its links as links.
         if at.exists() {
-            remove(&dir, &env, &at).await.expect("removed");
+            remove(&dir, &at).await.expect("removed");
         }
         assert!(!at.exists());
         assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 200);
@@ -272,7 +328,7 @@ while time.time() < end:
         std::fs::remove_dir_all(&at).expect("gone");
         add(&dir, &env, &at, "HEAD").await.expect("made again");
         std::fs::write(at.join("a.txt"), "changed\n").expect("a change");
-        remove(&dir, &env, &at).await.expect("removed");
+        remove(&dir, &at).await.expect("removed");
         assert!(!at.exists());
         let left = git(&dir, &env, &["worktree", "list"])
             .await
