@@ -45,16 +45,20 @@ async fn look(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
     let (seen, waits) = host
         .store
         .read(move |c| {
-            let from = events::offset(c, CONSUMER)?;
-            if from == last {
-                return Ok((None, Vec::new()));
+            // All of it at once: a long log, read a batch a look, would
+            // tell of a new ask only minutes after.
+            let (mut from, mut seen, mut waits) = (events::offset(c, CONSUMER)?, None, Vec::new());
+            while from < last {
+                let logged = events::after(c, from, EVENTS)?;
+                let Some(end) = logged.last().map(|e| e.seq) else {
+                    break;
+                };
+                for event in &logged {
+                    waits.extend(open_ask(c, event)?);
+                }
+                (from, seen) = (end, Some(end));
             }
-            let logged = events::after(c, from, EVENTS)?;
-            let mut waits = Vec::new();
-            for event in &logged {
-                waits.extend(open_ask(c, event)?);
-            }
-            Ok((logged.last().map(|e| e.seq), waits))
+            Ok((seen, waits))
         })
         .await?;
     let Some(seen) = seen else {
