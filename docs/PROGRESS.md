@@ -904,7 +904,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
     6 (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
-    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3), 16
+    (secrets: `redaction.rs`, `secrets.rs`; a run's memory, note, card, comment, ask and a
+    pinned file leave the factory's folder and its commits as they were, all of it in the data
+    folder, `nothing_kept_at_runtime_is_written_in_the_factorys_folder`; a clone, with no data
+    folder, loads in a second home with the same bots, channels and skills,
+    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`; card #30).
   - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
     watched launchd bring it back after a reboot, and there's no installer yet); 2 (first
     launch and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a
@@ -922,17 +927,16 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
     waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
-    forms); 16 (secrets: `redaction.rs`, `secrets.rs`; nothing tests that runtime data stays
-    out of the factory or that a second clone runs the same bots, card #30 on forge-dev); 17
-    (the footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off`
-    draws every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`,
-    with no panic, no cell with a color under `NO_COLOR`, and a footer that starts with how to
-    move and shows only keys valid there, in order; whether what a screen holds fits or is cut
-    at 24 rows isn't tested, and its width check catches only a character wider than counted,
-    the buffer being 80 wide; at 80 columns the footer drops keys from its end, `esc` on most
-    lists and asks, card #32 on forge-dev); 18
-    (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
-    through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
+    forms); 17 (the footer's keys act;
+    `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen, form,
+    ask and the palette at 80×24, in color and under `NO_COLOR`, with no panic, no cell with a
+    color under `NO_COLOR`, and a footer that starts with how to move and shows only keys valid
+    there, in order; whether what a screen holds fits or is cut at 24 rows isn't tested, and
+    its width check catches only a character wider than counted, the buffer being 80 wide; at
+    80 columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
+    forge-dev); 18 (forge-dev's bots ship cards, each read and gated before it's taken; nothing
+    has gone through build-feature, which needs M5 merged and ADR 14, and nothing can
+    auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
 
 ## Nice to have, after 1.0

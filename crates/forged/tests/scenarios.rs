@@ -108,6 +108,8 @@ mod restore;
 mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/runtime_data.rs"]
+mod runtime_data;
 #[path = "scenarios/secret_asks.rs"]
 mod secret_asks;
 #[path = "scenarios/secrets.rs"]
