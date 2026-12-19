@@ -101,6 +101,16 @@ impl Daemon {
         Self::serve(turns, root, factory).await
     }
 
+    /// A daemon serving the factory the test made in `root`, such as a
+    /// clone of another's.
+    pub async fn start_in(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        root: tempfile::TempDir,
+    ) -> Self {
+        let factory = root.path().to_path_buf();
+        Self::serve(turns, root, factory).await
+    }
+
     async fn serve(
         turns: impl IntoIterator<Item = FakeTurn>,
         root: tempfile::TempDir,
