@@ -323,10 +323,7 @@ async fn with_no_rule_a_bot_is_never_offered_a_card_in_ready() {
         .map(|t| t.name.clone())
         .collect();
     assert!(!tools.contains(&"create_ready_card".into()), "{tools:?}");
-    assert_eq!(
-        results(&d),
-        ["This bot may never make cards in Ready (set in its rules)."]
-    );
+    assert_eq!(results(&d), ["No rule lets this bot make cards in Ready."]);
     assert!(board(&client).await.is_empty());
 }
 

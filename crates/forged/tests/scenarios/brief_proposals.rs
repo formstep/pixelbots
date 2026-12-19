@@ -184,8 +184,8 @@ async fn journal(d: &Daemon, number: u64) -> Vec<(String, String, String, Option
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
-    let no_rule = "no rule lets this bot propose briefs";
-    let never = "this bot may never propose briefs (set in the bot's bot.toml)";
+    let no_rule = "No rule lets this bot propose briefs.";
+    let never = "This bot may never propose briefs (set in the bot's bot.toml).";
     for (rules, why, by) in [
         (None, no_rule, None),
         (Some("create_card = \"always\""), no_rule, None),
@@ -207,13 +207,7 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
         let (client, mut notes) = d.watcher().await;
         let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
         assert!(!offered(&d, 0), "{rules:?}");
-        assert_eq!(
-            told(&d),
-            [format!(
-                "Nothing was proposed: {why}; say the spec in the chat instead."
-            )],
-            "called anyway, {rules:?}"
-        );
+        assert_eq!(told(&d), [why], "called anyway, {rules:?}");
         assert_eq!(
             journal(&d, run.run.number).await,
             [(
@@ -229,6 +223,43 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
     }
 }
 
+/// A name that's no file's name, a text or a reason that can't be shown,
+/// is refused before it's decided, whatever the rule says: nothing of it
+/// is journaled as a decision, never a path it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_brief_that_cant_be_proposed_is_refused_before_its_rule_decides() {
+    for rule in ["always", "never"] {
+        let bad = FakeTurn::call(
+            "",
+            "propose_brief",
+            &json!({ "name": "../../bots/qa/bot", "content": TEXT, "reason": "why" }),
+        );
+        let empty = FakeTurn::call(
+            "",
+            "propose_brief",
+            &json!({ "name": "csv-export", "content": TEXT, "reason": " " }),
+        );
+        let turns = vec![bad, empty, FakeTurn::text("Done.")];
+        let d = Daemon::start_with(turns, |f| {
+            po_rules(f, &format!("propose_brief = \"{rule}\""));
+        })
+        .await;
+        let (client, mut notes) = d.watcher().await;
+        let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        assert_eq!(
+            told(&d),
+            [
+                "Nothing was proposed: `name` is the file's name without `.md`, in lowercase \
+                 letters, digits and `-`, like `csv-export`.",
+                "Nothing was proposed: say why, in `reason`."
+            ],
+            "{rule}"
+        );
+        assert_eq!(journal(&d, run.run.number).await, [], "{rule}");
+        assert!(waiting(&client).await.is_empty());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
     let d = daemon(vec![
@@ -238,8 +269,8 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
     .await;
     let (client, mut notes) = d.watcher().await;
 
-    // The run goes on: proposing waits for nothing. Its rule's verdict is
-    // journaled: the proposal itself is the ask.
+    // The run goes on: proposing waits for nothing. Its `ask` rule let it
+    // propose, journaled so: the proposal itself is the ask.
     let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
     assert!(offered(&d, 0));
     assert_eq!(
@@ -247,7 +278,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
         [(
             "board.propose_brief".to_string(),
             FILE.to_string(),
-            "ask".to_string(),
+            "allow".to_string(),
             Some("bot".to_string())
         )]
     );

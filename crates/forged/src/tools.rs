@@ -156,7 +156,7 @@ impl Tool {
             Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
-            Self::ProposeBrief => briefs::spec(),
+            Self::ProposeBrief => board::spec(BoardAction::ProposeBrief),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
@@ -242,6 +242,8 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
+    /// A brief proposed (ADR 19), decided by its own rule.
+    Brief(briefs::ProposeBriefArgs),
     /// A question to another bot (spec §5.5).
     Ask(AskBotArgs),
     /// One of the bot's own tools, which need no permission.
@@ -254,7 +256,6 @@ pub enum Call {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnCall {
     Skill(SkillCall),
-    Brief(briefs::ProposeBriefArgs),
     SaveMemory(SaveMemoryArgs),
     LeaveNote(LeaveNoteArgs),
 }
@@ -390,9 +391,7 @@ impl Call {
             Tool::ProposeSkillChange => Self::Own(OwnCall::Skill(SkillCall::Propose(
                 serde_json::from_str(arguments).map_err(bad)?,
             ))),
-            Tool::ProposeBrief => Self::Own(OwnCall::Brief(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
+            Tool::ProposeBrief => Self::Brief(serde_json::from_str(arguments).map_err(bad)?),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
@@ -427,7 +426,7 @@ impl Call {
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
-            Self::Own(OwnCall::Brief(_)) => Tool::ProposeBrief,
+            Self::Brief(_) => Tool::ProposeBrief,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Ask(_) => Tool::AskBot,
@@ -463,7 +462,7 @@ impl Call {
             Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
-            Self::Own(OwnCall::Brief(b)) => Cow::Owned(brief_file(b.name.trim())),
+            Self::Brief(b) => Cow::Owned(brief_file(b.name.trim())),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Ask(q) => Cow::Owned(format!(

@@ -17,10 +17,11 @@ use crate::workspace::Workspace;
 use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
 };
+use forge_core::board::BoardAction;
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_core::run::{FileOp, RunMode, RunStatus, WaitReason};
 use forge_core::text::start;
 use forge_llm::ToolCall;
 use forge_store::runs;
@@ -50,10 +51,9 @@ pub(super) enum Settle {
         text: String,
         decision: Option<permission_decisions::Decision>,
     },
-    /// One of the bot's own tools, which need no permission (its skills
-    /// and its memory), or a brief its rule lets it propose, with that
-    /// decision to journal.
-    Own(OwnCall, Option<permission_decisions::Decision>),
+    /// One of the bot's own tools, which need no permission: its skills
+    /// and its memory.
+    Own(OwnCall),
     /// Decided with its result: the answer to a question.
     Done(Box<Outcome>),
 }
@@ -123,6 +123,9 @@ pub(super) enum Ready {
     Board(BoardCall, Option<String>),
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
+    /// A brief, checked, to propose: never asked about, as the proposal
+    /// waits for you (ADR 19).
+    Brief(tools::briefs::Brief),
 }
 
 impl Agent {
@@ -143,8 +146,7 @@ impl Agent {
                         decision: None,
                     })
                 }
-                Ok(Call::Own(OwnCall::Brief(args))) => self.decide_brief(key, args).await?,
-                Ok(Call::Own(own)) => Gate::now(Settle::Own(own, None)),
+                Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
                 Ok(Call::Ask(args)) => self.question(key, &args).await?,
                 Ok(parsed) => self.gate(key, call, parsed).await?,
                 Err(why) => Gate::now(Settle::Refuse {
@@ -303,6 +305,7 @@ impl Agent {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            (Call::Brief(b), _) => return Ok(self.decide_brief(b, &rules).await),
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
@@ -362,6 +365,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
+            Call::Brief(b) => Some(b.reason.as_str()),
             Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::Mcp(_) => None,
         };
         let mut ask = PermissionAsk {
@@ -547,6 +551,20 @@ impl Agent {
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
+            // Never asked (see `decide_brief`); were it, it's the file it
+            // would make.
+            Ready::Brief(brief) => (
+                AskTarget::File {
+                    op: FileOp::Write,
+                    path: brief.file(),
+                    write: None,
+                },
+                asks::keepable(
+                    Asking::Action(Action::Board(BoardAction::ProposeBrief)),
+                    rules,
+                    secrets,
+                ),
+            ),
         })
     }
 }

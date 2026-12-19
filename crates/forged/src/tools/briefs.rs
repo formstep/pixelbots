@@ -3,8 +3,9 @@
 //! text and nothing is written until you accept it (the accept is
 //! `rpc/approvals/brief.rs`). The bot gives a name, never a path, and only
 //! a brief of a name no file has; the run goes on meanwhile. The tool is
-//! offered only by the bot's own `propose_brief` rule, and the proposal is
-//! itself the ask.
+//! offered only by the bot's own `propose_brief` rule, which decides it as
+//! a board call's does (`runs/agent/board.rs`), and the proposal is itself
+//! the ask.
 
 use super::skills::{Proposer, plain_text};
 use super::{Outcome, Write};
@@ -65,38 +66,65 @@ pub struct BriefProposal {
     pub notice_id: String,
 }
 
-/// Check a proposed brief against the factory at `root`. Refused: a name
-/// that isn't a slug, a text that's empty, too big, has characters a
-/// person wouldn't see or holds a secret, a reason that's missing, and a
-/// name a file has, or a `knowledge/briefs/` that isn't a plain folder in
-/// the factory. Blocking: file system work.
-pub fn propose(root: &Path, args: &ProposeBriefArgs, by: Proposer, secrets: &Redactor) -> Outcome {
+/// A proposed brief, its name, text and reason checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brief {
+    pub name: Slug,
+    pub content: String,
+    /// Trimmed, on one line.
+    pub reason: String,
+}
+
+impl Brief {
+    /// The factory file it would make.
+    pub fn file(&self) -> String {
+        brief_file(self.name.as_str())
+    }
+}
+
+/// Check a proposed brief, before it's decided: what the model is told if
+/// it's refused. Refused: a name that isn't a slug, a text that's empty,
+/// too big, has characters a person wouldn't see or holds a secret, and a
+/// reason that's missing, more than a line, hides anything or holds a
+/// secret.
+pub fn check(args: &ProposeBriefArgs, secrets: &Redactor) -> Result<Brief, String> {
     let Ok(name) = Slug::new(args.name.trim()) else {
-        return Outcome::refused(
-            "Nothing was proposed: `name` is the file's name without `.md`, in lowercase \
-             letters, digits and `-`, like `csv-export`.",
+        return Err(
+            "Nothing was proposed: `name` is the file's name without `.md`, in \
+                    lowercase letters, digits and `-`, like `csv-export`."
+                .into(),
         );
     };
-    if let Err(why) = check_text(&args.content, secrets) {
-        return Outcome::refused(format!("Nothing was proposed: {why}."));
-    }
+    check_text(&args.content, secrets).map_err(|why| format!("Nothing was proposed: {why}."))?;
     let reason = args.reason.trim();
     if reason.is_empty() {
-        return Outcome::refused("Nothing was proposed: say why, in `reason`.");
+        return Err("Nothing was proposed: say why, in `reason`.".into());
     }
     if unseen(reason, Lines::One).is_some() || secrets.holds_secret(reason) {
-        return Outcome::refused(
+        return Err(
             "Nothing was proposed: say why in plain words, on one line, with nothing hidden \
-             and no secret.",
+             and no secret."
+                .into(),
         );
     }
-    if let Err(why) = free(root, &name) {
+    Ok(Brief {
+        name,
+        content: args.content.clone(),
+        reason: reason.to_string(),
+    })
+}
+
+/// Propose a checked brief to the factory at `root`, as `by`: refused if a
+/// file has its name, or `knowledge/briefs/` isn't a plain folder in the
+/// factory. Blocking: file system work.
+pub fn propose(root: &Path, brief: Brief, by: Proposer) -> Outcome {
+    if let Err(why) = free(root, &brief.name) {
         return Outcome::refused(format!("Nothing was proposed: {why}."));
     }
     Outcome::writing(Write::Brief(BriefProposal {
         // Marked when it's put in Waiting, as the run is then.
-        ask: BriefAsk::new(&by.bot, &name, reason, true),
-        content: args.content.clone(),
+        ask: BriefAsk::new(&by.bot, &brief.name, &brief.reason, true),
+        content: brief.content,
         run_id: by.run_id,
         channel: by.channel,
         notice_id: by.notice_id,

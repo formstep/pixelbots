@@ -18,8 +18,12 @@ fn args(name: &str, content: &str, reason: &str) -> ProposeBriefArgs {
     }
 }
 
+/// Checked as it's decided, then proposed as it runs.
 fn proposed(root: &Path, a: &ProposeBriefArgs) -> Outcome {
-    propose(root, a, by(), &Redactor::new(["sk-live-1".to_string()]))
+    match check(a, &Redactor::new(["sk-live-1".to_string()])) {
+        Ok(brief) => propose(root, brief, by()),
+        Err(why) => Outcome::refused(why),
+    }
 }
 
 /// The refusal a proposal gets, or a panic if it was let through.

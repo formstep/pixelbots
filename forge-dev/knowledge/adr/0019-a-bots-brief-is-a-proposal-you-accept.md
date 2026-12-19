@@ -35,8 +35,14 @@ Nothing says which bots may propose one, or what happens to a brief that's there
   uncommitted, for you to commit. `knowledge/` isn't a guarded file, so no trust is kept.
 - **Its own rule.** `propose_brief` is a fourth board action (§8.1 puts knowledge in that
   family): `board = { propose_brief = "always" }`. With no rule it's `never`, and the tool
-  isn't offered; `ask` and `always` both offer it, as the proposal asks anyway. No bot has the
-  rule until this is accepted; then the default team's product-owner gets it.
+  isn't offered; `ask` and `always` both offer it, as the proposal asks anyway. A call is
+  decided as a board call is and journaled with the run's other decisions: one that can't be
+  proposed (a name that's no file's name, a text or reason that can't be shown) is refused
+  before it's decided; then a `never` refuses it, and `ask` or `always` lets it through,
+  journaled `allow`, as the proposal is the ask. No bot has the rule until this is accepted;
+  then the default team's product-owner gets it.
+- A brief accepted is made at most once: a plain file there with its very text is that brief,
+  written before forged stopped or its answer failed, and accepting answers it.
 - `run`, `mac` and `team` answers are refused: a proposal is accepted (`once`) or rejected
   (`deny`), once.
 

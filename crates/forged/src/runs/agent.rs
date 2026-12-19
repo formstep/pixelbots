@@ -266,13 +266,13 @@ impl Agent {
                 false,
                 decision.clone(),
             ),
-            Settle::Own(own, decision) => {
+            Settle::Own(own) => {
                 let parsed = Call::Own(own.clone());
                 (
                     call.arguments.clone(),
                     parsed.summary(&secrets),
                     parsed.side_effect(),
-                    decision.clone(),
+                    None,
                 )
             }
         };
@@ -311,7 +311,7 @@ impl Agent {
         let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),
-            Settle::Own(own, _) => self.own(own).await,
+            Settle::Own(own) => self.own(own).await,
             Settle::Done(outcome) => *outcome,
         };
         let image = outcome.image.take();
@@ -326,6 +326,7 @@ impl Agent {
             // Written with its result (see `answer`).
             (Ready::Board(call, starts), _) => return self.board_write(call, starts),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
+            (Ready::Brief(brief), _) => return self.propose_brief(brief).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
             (Ready::Command(prepared), Some(ws)) => {
@@ -632,12 +633,11 @@ impl Agent {
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now, propose a change to it, propose a
-    /// brief, or save a memory.
+    /// factory folder as it is now, propose a change to it, or save a
+    /// memory.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
-            OwnCall::Brief(args) => return self.propose_brief(args).await,
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
@@ -674,14 +674,10 @@ impl Agent {
         .await
     }
 
-    /// Propose a brief (ADR 19), which its rule let it ([`Self::decide_brief`]).
-    async fn propose_brief(&self, args: tools::briefs::ProposeBriefArgs) -> Outcome {
-        let (root, secrets, by) = (
-            self.host.path.clone(),
-            self.secrets().await,
-            self.proposer(),
-        );
-        self.blocking(move || tools::briefs::propose(&root, &args, by, &secrets))
+    /// Propose a checked brief its rule let the bot propose (ADR 19).
+    async fn propose_brief(&self, brief: tools::briefs::Brief) -> Outcome {
+        let (root, by) = (self.host.path.clone(), self.proposer());
+        self.blocking(move || tools::briefs::propose(&root, brief, by))
             .await
     }
 

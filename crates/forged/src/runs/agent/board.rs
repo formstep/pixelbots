@@ -2,28 +2,22 @@
 //! the action, checked against the run's board before any ask, and written
 //! as the bot on that board: its project's, or the factory's own. A card in
 //! Ready is made only for your own request, and asks what it starts
-//! (ADR 15).
+//! (ADR 15). A brief's proposal is decided by its rule too (ADR 19).
 
-use super::gate::{Gate, Settle};
 use super::{Agent, Decided, Ready};
 use crate::board::Starter;
-use crate::permits;
 use crate::redaction;
-use crate::tools::OwnCall;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
-use crate::tools::briefs::ProposeBriefArgs;
+use crate::tools::briefs::{self, ProposeBriefArgs};
 use crate::tools::command::Check;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
-use forge_core::approval::brief_file;
 use forge_core::approval::{AskTarget, ReadyAsk};
 use forge_core::board::BoardAction;
 use forge_core::chat::Asked;
-use forge_core::permissions::DecidedBy;
 use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::StoreError;
-use forge_store::permission_decisions;
 
 impl Agent {
     /// Decide a board call: a `never` refuses it first; then what it would
@@ -39,11 +33,7 @@ impl Agent {
         let decision = rules.decide(Action::Board(action));
         let mut starts = None;
         let check = match decision.verdict {
-            Verdict::Deny => Check::Deny(format!(
-                "This bot may never {} (set in {}).",
-                doing(action),
-                decision.source.map_or("its rules", RuleSource::place)
-            )),
+            Verdict::Deny => Check::Deny(refused(action, decision.source)),
             verdict => {
                 let (checking, board) = (call.clone(), self.run.project.clone());
                 let secrets = self.secrets().await;
@@ -79,39 +69,33 @@ impl Agent {
         }))
     }
 
-    /// Decide a brief's proposal by its own rule (ADR 19), journaled as a
-    /// board call's: no rule, or a `never`, refuses it; `ask` and `always`
-    /// let the bot propose it, as the proposal waits for you anyway.
+    /// Decide a brief's proposal (ADR 19): its name, text and reason are
+    /// checked first, and one that fails is refused before it's decided
+    /// (the inner error, for the model); then its own rule decides, as a
+    /// board call's: no rule or a `never` refuses it, and `ask` lets the
+    /// bot propose it as `always` does, since the proposal waits for you:
+    /// it is the ask.
     pub(super) async fn decide_brief(
         &self,
-        key: &str,
-        args: ProposeBriefArgs,
-    ) -> Result<Gate, StoreError> {
-        let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        args: &ProposeBriefArgs,
+        rules: &RuleSet,
+    ) -> Result<Decided, String> {
+        let brief = briefs::check(args, &self.secrets().await)?;
         let action = BoardAction::ProposeBrief;
-        let by_rule = rules.decide(Action::Board(action));
-        let secrets = self.secrets().await;
-        let decision = permission_decisions::Decision {
-            run_id: self.run.id.clone(),
-            call_key: key.to_string(),
-            capability: Capability::Board(action),
-            target: secrets.redact(&brief_file(args.name.trim())).into_owned(),
-            outcome: by_rule.verdict,
-            matched_rule: None,
-            source: by_rule.source.map(DecidedBy::Rule),
-            approval_id: None,
+        let decision = rules.decide(Action::Board(action));
+        let check = match decision.verdict {
+            Verdict::Deny => Check::Deny(refused(action, decision.source)),
+            Verdict::Allow | Verdict::Ask => Check::Allow,
         };
-        if by_rule.verdict != Verdict::Deny {
-            return Ok(Gate::now(Settle::Own(OwnCall::Brief(args), Some(decision))));
-        }
-        let why = by_rule.source.map_or_else(
-            || "no rule lets this bot propose briefs".to_string(),
-            |s| format!("this bot may never propose briefs (set in {})", s.place()),
-        );
-        Ok(Gate::now(Settle::Refuse {
-            text: format!("Nothing was proposed: {why}; say the spec in the chat instead."),
-            decision: Some(decision),
-        }))
+        Ok(Decided {
+            stops: None,
+            check,
+            capability: Capability::Board(action),
+            target: brief.file(),
+            rule: None,
+            source: decision.source,
+            ready: Ready::Brief(brief),
+        })
     }
 
     /// What a card in Ready for `assignee` would start, if this run is
@@ -219,6 +203,19 @@ pub(super) fn ask_target(
             card: i64::try_from(a.card).unwrap_or(i64::MAX),
             text: shown(&a.text),
         },
+    }
+}
+
+/// Why a board action is refused by the rules: a `never`, where it's set;
+/// with no rule, an action only its own rule allows.
+fn refused(action: BoardAction, source: Option<RuleSource>) -> String {
+    match source {
+        Some(source) => format!(
+            "This bot may never {} (set in {}).",
+            doing(action),
+            source.place()
+        ),
+        None => format!("No rule lets this bot {}.", doing(action)),
     }
 }
 
