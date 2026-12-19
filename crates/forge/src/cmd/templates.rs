@@ -5,7 +5,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::templates::{GUTTER, Line, Tone, installed, shown, source};
+use forge::templates::{GUTTER, Line, Shown, Tone, installed, shown, source};
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
     TemplatePreviewParams, method,
@@ -58,7 +58,7 @@ pub async fn template(
                 at,
             };
             let p: TemplatePreview = client.call(method::TEMPLATE_PREVIEW, params).await?;
-            for l in shown(&p) {
+            for l in shown(&p, Shown::InFull) {
                 println!("{}", text(&l));
             }
             if !p.refused.is_empty() {
@@ -186,7 +186,7 @@ mod tests {
             }],
             refused: Vec::new(),
         };
-        let printed: Vec<String> = shown(&p).iter().map(text).collect();
+        let printed: Vec<String> = shown(&p, Shown::InFull).iter().map(text).collect();
         for line in printed
             .iter()
             .filter(|l| l.contains("forge template") || l.contains("To install"))

@@ -9,6 +9,7 @@ use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
 use super::files::{FilesCall, FilesMsg, FilesTab};
+use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
@@ -163,6 +164,8 @@ pub enum Request {
     Board(BoardCall),
     /// The Runs screen's automations: listed, switched, started, paused.
     Automations(AutomationCall),
+    /// `/install`'s form: a template previewed, or installed.
+    Template(TemplateCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -243,6 +246,8 @@ pub enum Msg {
     Board(BoardMsg),
     Files(FilesMsg),
     Automations(AutomationsMsg),
+    /// What forged said for `/install`'s form.
+    Template(TemplateMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -342,6 +347,8 @@ pub struct App {
     pub secrets: SecretsPage,
     /// The Files screen.
     pub files: FilesTab,
+    /// `/install`'s form, while it's open.
+    pub install: Option<InstallForm>,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -387,6 +394,7 @@ impl Default for App {
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
+            install: None,
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
@@ -490,6 +498,7 @@ impl App {
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
             Msg::Automations(msg) => self.automations_msg(msg),
+            Msg::Template(msg) => self.template_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
@@ -567,6 +576,17 @@ impl App {
         let room = self.panes.height >= CARD_HEIGHT;
         let card = self.card().filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
+        // The form settles as a card does, from when it's first drawn
+        // with its preview; hidden, it starts again.
+        let shown = room && self.install_form().is_some();
+        if let Some(form) = self.install.as_mut() {
+            let ready = matches!(form.stage, super::install::Stage::Shown(_));
+            form.drawn = match form.drawn {
+                Some(since) if shown && ready => Some(since),
+                _ if shown && ready => Some(at),
+                _ => None,
+            };
+        }
     }
 
     /// The card that takes keys now: one drawn and on screen for
@@ -770,11 +790,16 @@ impl App {
         }
     }
 
-    /// Whether anything on screen moves: a bot at work, or a reply being
-    /// written. Only then does the runtime tick.
+    /// Whether anything on screen moves: a bot at work, a reply being
+    /// written, or a card or `/install`'s form settling, whose keys the
+    /// footer names once it has. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
-        self.bots.iter().any(working) || self.replies.writing().next().is_some()
+        let settling = (self.card().is_some() && self.live_card().is_none())
+            || self.install_form().is_some_and(|f| {
+                matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
+            });
+        self.bots.iter().any(working) || self.replies.writing().next().is_some() || settling
     }
 
     /// Runs working right now, for the footer.
@@ -811,14 +836,21 @@ impl App {
         if self.screen == Screen::Waiting {
             return self.waiting_ask();
         }
+        // `/install`'s form is where the card goes, and yours to finish.
+        if !self.card_room() || self.install.is_some() {
+            return None;
+        }
+        self.asks.card_in(&self.current)
+    }
+
+    /// Whether the chat has room for a card or a form: it's on screen and
+    /// you aren't writing a draft.
+    pub fn card_room(&self) -> bool {
         let writing = matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm | ComposerMode::Shell
         );
-        if self.screen != Screen::Chat || writing {
-            return None;
-        }
-        self.asks.card_in(&self.current)
+        self.screen == Screen::Chat && !writing
     }
 
     /// What the composer holds.

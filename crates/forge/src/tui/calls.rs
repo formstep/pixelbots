@@ -7,6 +7,7 @@ use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
 use super::board::{BoardCall, BoardMsg, Commented, Hold};
 use super::files::{FilesCall, FilesMsg};
+use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::secrets::{SecretCall, SecretsMsg};
 use super::{Input, Session, shell_folder_from};
@@ -22,7 +23,8 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
     RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SnapshotInfo, WorkflowRunInfo, WorkflowRunParams, method,
+    SnapshotInfo, TemplateInstallParams, TemplatePreviewParams, WorkflowRunInfo, WorkflowRunParams,
+    method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -59,6 +61,7 @@ fn unsent(request: &Request) -> Msg {
         },
         Request::Board(call) => Msg::Board(board_refused(call, why)),
         Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
+        Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         _ => Msg::Note(why),
     }
 }
@@ -297,6 +300,7 @@ async fn call(
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
         Request::Automations(call) => Msg::Automations(automations(client, factory, call).await),
+        Request::Template(call) => Msg::Template(template(client, factory, call).await),
     }))
 }
 
@@ -481,6 +485,46 @@ async fn files(
 /// A call for the Runs screen's automations. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
 /// tab, where you asked.
+/// A call for `/install`'s form. A path on this Mac is made whole from
+/// where the TUI was started; the reply names what you asked, so one for
+/// an earlier `/install` is told apart.
+async fn template(client: &Client, factory: Option<String>, call: TemplateCall) -> TemplateMsg {
+    let asked = call.clone();
+    let reply = match call {
+        TemplateCall::Preview(what) => {
+            let params = TemplatePreviewParams {
+                factory,
+                url: install::whole(&what.url),
+                folder: what.folder.clone(),
+                at: what.at.clone(),
+            };
+            client
+                .call(method::TEMPLATE_PREVIEW, params)
+                .await
+                .map(|p| TemplateMsg::Previewed(what, Box::new(p)))
+        }
+        TemplateCall::Install {
+            url,
+            folder,
+            commit,
+            digest,
+        } => {
+            let params = TemplateInstallParams {
+                factory,
+                url,
+                folder,
+                commit,
+                digest,
+            };
+            client
+                .call(method::TEMPLATE_INSTALL, params)
+                .await
+                .map(TemplateMsg::Installed)
+        }
+    };
+    reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, format!("forge: {e}")))
+}
+
 async fn automations(
     client: &Client,
     factory: Option<String>,

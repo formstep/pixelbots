@@ -128,6 +128,12 @@ impl App {
                 }
             }
             KeyMode::Card { settled: false, .. } => self.key_in(self.focus_mode(), key),
+            KeyMode::Install { settled } => match key.code {
+                KeyCode::Esc => self.drop_install(),
+                KeyCode::Char('/') => self.start_command(),
+                _ if settled => self.install_key(key),
+                _ => self.key_in(self.focus_mode(), key),
+            },
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
             KeyMode::Typing(_) => self.typing(key),
             KeyMode::Navigating(_) => self.navigating(key),

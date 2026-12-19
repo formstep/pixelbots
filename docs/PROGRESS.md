@@ -697,8 +697,19 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     (the tag characters among them). Tried by hand against a throwaway forged (preview,
     a wrong digest, install, list, installing again); unit tests for the text, the gutter
     and the paths; each refusal was shown to fail without it.
-  - Left: the TUI form (`/install`), adjusting a bot's permissions before installing
-    (narrowing, which needs forged to know a change narrows; ADR 21), and `template.update`.
+  - [x] `/install <url> [folder] [--at ref]` in the TUI: a form inline in the chat where an
+    ask's card goes, showing the preview with each file by path, `v` every file in full
+    (after the gutter), `⏎` installing that commit and digest and `esc` dropping it. Like a
+    card, it isn't drawn over a draft and takes no key until it's been on screen 400 ms;
+    `⏎` works only once the form was read to its end and nothing in it is refused. A reply
+    for an earlier `/install`, or after `esc`, is dropped; a refused install leaves nothing
+    armed. The new bots and channels show at once. Tested in `tui::install` (each refusal
+    shown to fail without it) and the footer's "every hinted key acts" test, and driven
+    with `scripts/drive_tui.py` against a throwaway forged: fetched, read, installed, and
+    `#retro` and `retro-bot` in the sidebar. A card or the form settling now redraws the
+    screen, so the footer names `⏎` once it works.
+  - Left: adjusting a bot's permissions before installing (`p`; narrowing, which needs
+    forged to know a change narrows; ADR 21), and `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with

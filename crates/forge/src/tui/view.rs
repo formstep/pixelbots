@@ -10,6 +10,7 @@ mod card;
 mod chat;
 mod chrome;
 mod files;
+mod install;
 mod log;
 mod memory;
 mod palette;
@@ -35,6 +36,15 @@ pub fn card_at(app: &App, column: u16, row: u16) -> Option<u64> {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     chat::card_at(app, body, column, row)
+}
+
+/// `/install`'s form as the chat shows it now: all its rows, and how many
+/// the chat has room for. The keys scroll it and know its end by it, so
+/// what's read is what was drawn.
+pub fn install_window(app: &App) -> (usize, usize) {
+    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
+    let [_, _, body, _, _] = parts(all);
+    chat::install_window(app, body)
 }
 
 /// The header and its rule, the screen's body, the footer's rule and the

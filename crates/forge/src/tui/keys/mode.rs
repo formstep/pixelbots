@@ -13,6 +13,9 @@ pub enum KeyMode {
     /// keys once it has been on screen long enough to be seen; until then
     /// they go where they would without it.
     Card { id: u64, settled: bool },
+    /// `/install`'s form in the chat: like a card, it takes the keys once
+    /// its preview has been on screen long enough to be seen.
+    Install { settled: bool },
     /// Writing in the composer with the completion list open.
     Completing(What),
     /// Writing in the composer.
@@ -40,6 +43,11 @@ impl App {
     pub fn key_mode(&self) -> KeyMode {
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return KeyMode::AskEdit(id);
+        }
+        if self.install_form().is_some() {
+            return KeyMode::Install {
+                settled: self.install_settled(),
+            };
         }
         // Waiting's selected ask is answered in its list.
         if self.screen != Screen::Waiting
@@ -89,6 +97,7 @@ mod tests {
     use crate::tui::completion::What;
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
+    use crate::tui::install::tests::{preview, shown};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show, skill_change_ask};
     use crate::tui::keys::board::tests::on_board;
     use crate::tui::keys::hints;
@@ -331,7 +340,29 @@ mod tests {
             app.open_waiting();
             app
         }),
+        ("a template being fetched", || {
+            let mut app = with_bots();
+            type_text(&mut app, "/install /repo");
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
+        ("a template's form", || installing(1)),
+        ("a template's form, longer than the chat", || installing(20)),
+        ("a template's form not yet seen", || {
+            let mut app = installing(1);
+            app.install.as_mut().unwrap().drawn = Some(Instant::now());
+            app
+        }),
+        ("a template that can't be installed", || {
+            let mut p = preview(1);
+            p.refused = vec!["bot `bot-0` is also bots/bot-0".into()];
+            shown(p)
+        }),
     ];
+
+    fn installing(bots: usize) -> App {
+        shown(preview(bots))
+    }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
     /// says what it will do once you've written something.

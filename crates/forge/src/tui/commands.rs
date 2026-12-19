@@ -290,6 +290,15 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Some(app.open_secrets()),
     },
     Command {
+        name: "install",
+        also: &[],
+        args: Args::Needs("url [folder] [--at ref]"),
+        about: "add bots from a template: see all it would write first",
+        group: Group::Forge,
+        offers: None,
+        run: |app, args| Some(app.install(super::install::asked(args)?)),
+    },
+    Command {
         name: "connect",
         also: &[],
         args: Args::Needs("server"),
@@ -456,6 +465,7 @@ mod tests {
                 "instructions" => &["Incidents."],
                 "add-bot" | "remove-bot" => &["qa"],
                 "connect" => &["github"],
+                "install" => &["/repo"],
                 "git" => &["restore", "4"],
                 "workflow" => &["7", "feature"],
                 _ => &[],

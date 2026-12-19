@@ -16,6 +16,7 @@ mod completion;
 mod composer;
 mod editor;
 mod files;
+mod install;
 mod keys;
 mod log;
 mod memory;

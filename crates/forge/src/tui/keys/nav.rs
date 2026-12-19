@@ -72,6 +72,10 @@ impl App {
     /// on (down) or back (up): the file on the Files screen, else the
     /// chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
+        if self.install_settled() {
+            self.page_install(by.signum());
+            return Vec::new();
+        }
         match self.screen {
             Screen::Files => self.read_on(by),
             // The chat's scroll counts lines up from the newest message.

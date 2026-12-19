@@ -37,6 +37,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys.extend(fixed(&[("esc", "later")]));
             keys
         }
+        KeyMode::Install { settled } => install(app, settled),
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
         KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
@@ -162,6 +163,40 @@ fn secrets(app: &App) -> Vec<Hint> {
         None => {}
     }
     keys.push(("esc", "back"));
+    fixed(&keys)
+}
+
+/// `/install`'s form: `esc` drops it until it's sent; once it has settled,
+/// the arrows read it, `v` shows each file in full or by path, and `⏎`
+/// installs once it's been read to its end and nothing in it is refused.
+fn install(app: &App, settled: bool) -> Vec<Hint> {
+    use crate::tui::install::Stage;
+    let Some(form) = app.install_form() else {
+        return Vec::new();
+    };
+    if matches!(form.stage, Stage::Installing(_)) {
+        return Vec::new();
+    }
+    if !settled {
+        return fixed(&[("esc", "cancel")]);
+    }
+    let mut keys = Vec::new();
+    let (rows, room) = crate::tui::view::install_window(app);
+    if rows > room {
+        keys.push(("↑/↓", "read"));
+    }
+    keys.push((
+        "v",
+        if form.files {
+            "paths only"
+        } else {
+            "every file in full"
+        },
+    ));
+    if app.installable() {
+        keys.push(("⏎", "install"));
+    }
+    keys.push(("esc", "cancel"));
     fixed(&keys)
 }
 

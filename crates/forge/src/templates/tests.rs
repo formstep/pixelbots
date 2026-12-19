@@ -43,7 +43,7 @@ fn text(lines: &[Line]) -> String {
 
 #[test]
 fn a_preview_says_everything_installing_writes() {
-    let all = text(&shown(&preview()));
+    let all = text(&shown(&preview(), Shown::InFull));
     for said in [
         "Template retro 1.0.0, by Forge",
         "from https://example.com/t.git, folder retro, commit aaaa",
@@ -69,7 +69,7 @@ fn a_preview_says_everything_installing_writes() {
 fn why_it_cant_be_installed_comes_last() {
     let mut p = preview();
     p.refused = vec!["bot `developer` is also bots/developer: rename this one".into()];
-    let lines = shown(&p);
+    let lines = shown(&p, Shown::Paths);
     let last = lines.last().expect("a line");
     assert_eq!(last.tone, Tone::Warn);
     assert!(last.text.contains("bot `developer`"), "{last:?}");

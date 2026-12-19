@@ -6,6 +6,7 @@ use super::Theme;
 use super::ask::{Room, card};
 use super::avatar;
 use super::chrome::{branch, hrule, vrule};
+use super::install;
 use super::rows::{Row, paint, window};
 use super::sidebar::sidebar;
 use super::text::{clock, tail, tail_cut, wrap};
@@ -74,6 +75,19 @@ pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> O
     None
 }
 
+/// `/install`'s form in a chat screen whose body is `area`: all its rows,
+/// and how many there's room for.
+pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
+    let Some(form) = app.install_form() else {
+        return (0, 0);
+    };
+    let t = Theme::plain();
+    let [_, _, main] = panes(app, area);
+    let parts = Parts::of(app, &t, main);
+    let rows = install::rows(form, &t, parts.body.width).len();
+    (rows, parts.room)
+}
+
 /// How a card's number is drawn where it can be opened.
 fn link(t: &Theme) -> Style {
     t.accent.add_modifier(Modifier::UNDERLINED)
@@ -121,6 +135,8 @@ struct Parts {
     composer: Rect,
     purpose: Vec<Row>,
     asked: Vec<Row>,
+    /// The rows a card or a form may take.
+    room: usize,
 }
 
 impl Parts {
@@ -148,10 +164,16 @@ impl Parts {
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
         let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
         let most = usize::from(inner.height.saturating_sub(fixed));
-        let asked = app
-            .card()
-            .map(|a| card(app, a, t, body.width, room, most))
-            .unwrap_or_default();
+        let asked = match app.install_form() {
+            Some(form) => {
+                let rows = install::rows(form, t, body.width);
+                install::window(rows, form.top, most, t)
+            }
+            None => app
+                .card()
+                .map(|a| card(app, a, t, body.width, room, most))
+                .unwrap_or_default(),
+        };
         // The card is never cut short for messages: they give way.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
         let [
@@ -192,6 +214,7 @@ impl Parts {
             composer,
             purpose,
             asked,
+            room: most,
         }
     }
 }
@@ -211,6 +234,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         composer,
         purpose,
         asked,
+        ..
     } = Parts::of(app, t, main);
     let in_body = |area: Rect| Rect {
         x: body.x,

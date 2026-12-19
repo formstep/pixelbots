@@ -32,6 +32,15 @@ pub enum Tone {
 /// command that installs what you saw.
 pub const GUTTER: &str = "│ ";
 
+/// How much of each file a preview shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// Its path.
+    Paths,
+    /// Its path, then its text.
+    InFull,
+}
+
 /// One line of a preview, at its indent in spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -48,10 +57,12 @@ fn line(indent: u16, tone: Tone, text: impl Into<String>) -> Line {
     }
 }
 
-/// Every line of `p`, in order: what it is, its bots with their
-/// permissions, its channels, skills, automations and MCP needs, then each
-/// file in full, then why it can't be installed, if it can't.
-pub fn shown(p: &TemplatePreview) -> Vec<Line> {
+/// Every line of `p`, in order.
+///
+/// What it is, its bots with their permissions, its channels, skills,
+/// automations and MCP needs, then each file, by path or in full, then why
+/// it can't be installed, if it can't.
+pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Title, heading(p))];
     if !p.description.trim().is_empty() {
         lines.push(line(0, Tone::Plain, one_line(&p.description)));
@@ -107,8 +118,10 @@ pub fn shown(p: &TemplatePreview) -> Vec<Line> {
     ));
     for f in &p.files {
         lines.push(line(0, Tone::Muted, format!("── {}", one_line(&f.path))));
-        for text in clean(&f.text).lines() {
-            lines.push(line(2, Tone::File, text));
+        if files == Shown::InFull {
+            for text in clean(&f.text).lines() {
+                lines.push(line(2, Tone::File, text));
+            }
         }
     }
     if !p.refused.is_empty() {
