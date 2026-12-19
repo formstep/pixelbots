@@ -445,6 +445,16 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     loaded.extend(listed.clone());
     assert_eq!(heard(&mut app, "factory.loaded"), loaded);
     assert_eq!(heard(&mut app, "channel.created"), loaded);
+    // One a load made: its factory.loaded brings all of that.
+    let made = app.update(Msg::Event(EventRecord {
+        seq: 2,
+        factory: "acme".into(),
+        ts_ms: 1,
+        kind: "channel.created".into(),
+        subject: "channel:ops".into(),
+        data: json!({ "name": "ops", "snapshot": "ab12" }),
+    }));
+    assert_eq!(made, []);
 
     app.screen = Screen::Memory;
     app.memory.bot = "qa".into();

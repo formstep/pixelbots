@@ -682,7 +682,7 @@ impl App {
                 }
                 Vec::new()
             }
-            "channel.created" | "factory.loaded" => vec![
+            _ if lists_changed(&e) => vec![
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
@@ -716,10 +716,7 @@ impl App {
         let kind = e.kind.as_str();
         match self.screen {
             // Pins, and the factory's knowledge, which a load may change.
-            Screen::Files
-                if kind.starts_with("artifact.")
-                    || matches!(kind, "channel.created" | "factory.loaded") =>
-            {
+            Screen::Files if kind.starts_with("artifact.") || lists_changed(e) => {
                 vec![Self::load_files()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
@@ -914,6 +911,18 @@ pub fn board(calls: Vec<BoardCall>) -> Vec<Effect> {
         .into_iter()
         .map(|c| Effect::Request(Request::Board(c)))
         .collect()
+}
+
+/// Whether event `e` changes the channels and bots forged lists: a factory
+/// load, or a channel made outside one. A channel a new load makes names
+/// its snapshot; that load's `factory.loaded`, in the same write, brings
+/// the lists, so asking for them on both would ask twice.
+fn lists_changed(e: &EventRecord) -> bool {
+    match e.kind.as_str() {
+        "factory.loaded" => true,
+        "channel.created" => e.data.get("snapshot").is_none(),
+        _ => false,
+    }
 }
 
 fn entry(m: MessageInfo) -> Entry {

@@ -202,10 +202,14 @@ impl FactoryHost {
         let bots = factory.bots.len();
         let stored = self
             .write(daemon.now_ms(), move |tx| {
+                // A new load's `factory.loaded` announces the channels it
+                // makes too: each one's `channel.created` says so.
+                let new = snapshots::put(tx, &snap, &body)?;
+                let loaded = new.then_some(snap.as_str());
                 for (name, source) in &names {
-                    channels::ensure(tx, name, source)?;
+                    channels::ensure_in(tx, name, source, loaded)?;
                 }
-                if snapshots::put(tx, &snap, &body)? {
+                if new {
                     let data = json!({ "snapshot": snap, "bots": bots, "channels": names.len() });
                     tx.event("factory.loaded", "factory", data)?;
                 }

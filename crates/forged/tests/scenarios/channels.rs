@@ -240,6 +240,47 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
     .await;
 }
 
+/// What one `channel.create` tells clients of the channels: the new
+/// channel's `channel.created` names the snapshot of the load that made
+/// it, and that load's `factory.loaded` follows, so a client asks for the
+/// lists once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_made_is_announced_once_by_the_load_that_made_it() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let before = events(&client).await.last().map_or(0, |e| e.seq);
+
+    create(&client, "launch", &["developer"])
+        .await
+        .expect("made");
+    let told: Vec<(String, String, Option<String>)> = events(&client)
+        .await
+        .into_iter()
+        .filter(|e| e.seq > before)
+        .filter(|e| matches!(e.kind.as_str(), "channel.created" | "factory.loaded"))
+        .map(|e| {
+            (
+                e.kind,
+                e.subject,
+                e.data["snapshot"].as_str().map(String::from),
+            )
+        })
+        .collect();
+    let snapshot = told.last().and_then(|(_, _, s)| s.clone());
+    assert!(snapshot.is_some(), "{told:?}");
+    assert_eq!(
+        told,
+        [
+            (
+                "channel.created".into(),
+                "channel:launch".into(),
+                snapshot.clone()
+            ),
+            ("factory.loaded".into(), "factory".into(), snapshot),
+        ]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_channel_forge_writes_asks_no_trust_and_launders_no_held_change() {
     let d = Daemon::start([]).await;

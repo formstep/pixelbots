@@ -8,16 +8,23 @@ use serde_json::json;
 /// Make sure a channel exists; returns true if it was created.
 /// `source` is `factory`, `bot` (a bot chat) or `custom`.
 pub fn ensure(tx: &mut Tx<'_>, name: &str, source: &str) -> Result<bool> {
+    ensure_in(tx, name, source, None)
+}
+
+/// [`ensure`], by the factory load whose new snapshot is `loaded`, if
+/// one: its `channel.created` names that snapshot, so a client knows the
+/// `factory.loaded` of the same write announces the channel too.
+pub fn ensure_in(tx: &mut Tx<'_>, name: &str, source: &str, loaded: Option<&str>) -> Result<bool> {
     let inserted = tx.conn().execute(
         "INSERT OR IGNORE INTO channels (name, source, created_at) VALUES (?1, ?2, ?3)",
         params![name, source, tx.now_ms()],
     )?;
     if inserted == 1 {
-        tx.event(
-            "channel.created",
-            &format!("channel:{name}"),
-            json!({ "name": name, "source": source }),
-        )?;
+        let mut data = json!({ "name": name, "source": source });
+        if let Some(snapshot) = loaded {
+            data["snapshot"] = snapshot.into();
+        }
+        tx.event("channel.created", &format!("channel:{name}"), data)?;
     }
     Ok(inserted == 1)
 }
@@ -34,4 +41,40 @@ pub fn names(conn: &Connection) -> Result<Vec<String>> {
     let mut st = conn.prepare_cached("SELECT name FROM channels ORDER BY created_at, name")?;
     let rows = st.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::store;
+
+    #[tokio::test]
+    async fn a_channel_names_the_load_that_made_it_and_only_once() {
+        let (_dir, store) = store().await;
+        let (made, told) = store
+            .write(1, |tx| {
+                Ok([
+                    ensure(tx, "ops", "factory")?,
+                    ensure_in(tx, "launch", "factory", Some("ab12"))?,
+                    ensure_in(tx, "ops", "factory", Some("cd34"))?,
+                ])
+            })
+            .await
+            .unwrap();
+        assert_eq!(made, [true, true, false]);
+        let told: Vec<_> = told.into_iter().map(|e| (e.subject, e.data)).collect();
+        assert_eq!(
+            told,
+            [
+                (
+                    "channel:ops".to_string(),
+                    json!({ "name": "ops", "source": "factory" })
+                ),
+                (
+                    "channel:launch".to_string(),
+                    json!({ "name": "launch", "source": "factory", "snapshot": "ab12" })
+                ),
+            ]
+        );
+    }
 }
