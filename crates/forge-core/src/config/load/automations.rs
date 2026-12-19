@@ -315,7 +315,7 @@ fn channel(file: &ActionToml, channels: &[ChannelToml], wrong: &mut Vec<String>)
         ));
         return None;
     };
-    if !found.members.is_empty() && !found.members.contains(bot) {
+    if !found.has(bot.as_str()) {
         wrong.push(format!(
             "action.channel: `{bot}` isn't in the channel `{name}`"
         ));

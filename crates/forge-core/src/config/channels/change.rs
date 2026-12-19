@@ -107,8 +107,7 @@ fn changed(
         ChannelChange::Add(bots) => {
             let bots = listed(known, bots)?;
             // A channel that lists nobody has every bot already.
-            let already = |bot: &Slug| channel.members.is_empty() || channel.members.contains(bot);
-            if let Some(bot) = bots.iter().find(|b| already(b)) {
+            if let Some(bot) = bots.iter().find(|b| channel.has(b.as_str())) {
                 return Err(ChangeError::AlreadyIn(
                     bot.to_string(),
                     channel.name.to_string(),

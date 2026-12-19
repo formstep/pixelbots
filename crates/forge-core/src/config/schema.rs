@@ -395,6 +395,11 @@ pub struct ChannelToml {
 }
 
 impl ChannelToml {
+    /// Whether `bot` is in it: listed, or every bot is.
+    pub fn has(&self, bot: &str) -> bool {
+        self.members.is_empty() || self.members.iter().any(|m| m.as_str() == bot)
+    }
+
     /// The `channels.toml` it's in, from the factory folder.
     pub fn file(&self) -> String {
         format!(

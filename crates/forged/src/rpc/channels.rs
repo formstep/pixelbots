@@ -21,10 +21,10 @@
 use super::{Failure, admitting, factory_edit, host};
 use crate::daemon::Daemon;
 use forge_core::automation::{Action, Automation};
+use forge_core::config::Factory;
 use forge_core::config::{
     ChangeError, ChannelChange, ChannelToml, NewChannelError, add_channel, change_channel,
 };
-use forge_core::{Slug, config::Factory};
 use forge_proto::{ChannelCreateParams, ChannelInfo, ChannelUpdateParams, code};
 use std::sync::Arc;
 
@@ -84,7 +84,7 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
 /// isn't in it anymore.
 fn kept_for_automations(factory: &Factory, channel: &ChannelToml) -> Result<(), Failure> {
     let left = |a: &Automation| match &a.action {
-        Action::Bot(bot) => a.channel.as_ref() == Some(&channel.name) && !in_channel(channel, bot),
+        Action::Bot(bot) => a.channel.as_ref() == Some(&channel.name) && !channel.has(bot.as_str()),
         Action::Workflow(_) => false,
     };
     match factory.automations.values().find(|a| left(a)) {
@@ -99,11 +99,6 @@ fn kept_for_automations(factory: &Factory, channel: &ChannelToml) -> Result<(), 
         )),
         None => Ok(()),
     }
-}
-
-/// Whether `bot` is in `channel`: listed, or every bot is.
-fn in_channel(channel: &ChannelToml, bot: &Slug) -> bool {
-    channel.members.is_empty() || channel.members.contains(bot)
 }
 
 /// A channel as clients get it.
