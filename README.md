@@ -5,8 +5,9 @@ terminal. Bots are defined by files in a Git repository (a *factory*); a daemon 
 them, remembers everything, and survives crashes and restarts.
 
 Status: milestones **M0 to M3** are done, and most of **M4 to M6** (automations, workflows,
-first launch, setups, templates) is built on this branch. See [the spec](docs/spec.md) §19 and
-[PROGRESS.md](docs/PROGRESS.md).
+first launch, setups, templates) is built and tested on this branch. Parts of it rest on
+decisions not yet accepted (proposed ADRs), so their boxes in [PROGRESS.md](docs/PROGRESS.md)
+stay open. See [the spec](docs/spec.md) §19.
 
 ## What works today
 

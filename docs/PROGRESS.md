@@ -907,6 +907,11 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
+  - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
+    a throwaway home with the fake `claude` (factory init, project link, `forge say` with
+    `--bots all`), each command in its table matches `forge <command> --help`, and it says which
+    parts rest on proposed ADRs. Left: user docs beyond the README (spec §19 names docs for GA
+    and doesn't say which), and the README again once M4 to M6 are merged.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
@@ -927,11 +932,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand; and
     `forge run show`'s text (`forge::runs::shown`) from runs a crash left, card #37: after a
     restart it names the cut step in §7.4's words and the way on,
-    `a_call_cut_off_by_a_crash_is_reported_not_repeated`, and after each real `kill -9` inside
-    a command, `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`; the Runs
+    `a_call_cut_off_by_a_crash_is_reported_not_repeated`, and after each real `kill -9` inside a
+    command, `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`; the Runs
     screen's line is still only drawn from one built by hand; the chaos tests above are GA's,
-    and a command a kill cut goes on, as nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the
-    breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    and a command a kill cut goes on, as nothing reaps it, spec §14.1); 12 (once per event, the
+    host only, catch-up and the breaker:
+    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
     `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
@@ -1506,6 +1512,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Simpler pages** (you, 2026-12-19). [ADR 27](../forge-dev/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md)
+  proposes one rule. Every page shows the work in words, `v` (or `/details` in the chat) shows
+  the details, and what you approve, or what went wrong, never folds. It has a table of what
+  moves on each page, and a Settings page. Say:
+  - whether the rule and its table are right;
+  - whether Settings starts as this Mac's display plus a read-only view of the factory's
+    settings that the daemon already reports (projects, automations, MCP, secrets), each with
+    where to change it, and whether the rest (default model, budgets, each bot's model and
+    permissions, GitHub) is worth a `forge-proto` call of yours;
+  - whether the insights page (tokens per bot and per day) moves into 1.0;
+  - whether the `git` tab hides until Git is built.
+  Once you've decided, I'll card the client part for forge-dev's bots.
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where

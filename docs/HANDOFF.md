@@ -111,9 +111,9 @@ What Onur should know:
   870c12c, ee98f55, 36eda02, c8e1542, c282a67, e6765da, 066d69b, a980412, 8279014, 959ecfb,
   f92e9b4, ddf3d5a, ca1b8b3 (committed by the operator: its card had lost its text), f364591
   (its review fixes), ff9c1a5 (its scenario raced the automations' first look: e39b534),
-  be33502. The bots run the `draft/m6` line plus the unmerged `feat/bot-search-edit` tools.
-  forge-dev's reviewer reviews a developer's commit when the developer asks (one re-review per
-  card); the operator approves those asks.
+  be33502, 4e706f5. The bots run the `draft/m6` line plus the unmerged `feat/bot-search-edit`
+  tools. forge-dev's reviewer reviews a developer's commit when the developer asks (one
+  re-review per card); the operator approves those asks.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
