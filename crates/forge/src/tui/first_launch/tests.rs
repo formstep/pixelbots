@@ -3,7 +3,8 @@
 //! the bot it was for.
 
 use super::*;
-use crate::tui::app::{Msg, Screen};
+use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
+use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
 use std::time::Duration;
 
@@ -224,9 +225,10 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
         }]
     );
     assert_eq!(step(&app), Step::Adding);
-    // Sent: esc can't take it back.
+    // Sent: esc can't take it back, nor bots that load meanwhile.
     press(&mut app, KeyCode::Esc);
-    assert!(app.launch.is_some());
+    app.update(Msg::Bots(with_bots().bots));
+    assert_eq!(step(&app), Step::Adding);
 
     let done = StarterAdded {
         bots: vec!["product-owner".into(), "architect".into()],
@@ -335,6 +337,10 @@ fn a_bot_the_factory_has_cant_be_ticked() {
         screen.contains("Forge's starter bots, for this factory."),
         "{screen}"
     );
+    assert!(screen.contains("I suggest no more bots."), "{screen}");
+    // Its bots loading again leave it be: it was opened with them.
+    app.update(Msg::Bots(with_bots().bots));
+    assert!(app.launch.is_some());
     assert!(!screen.contains("no bots yet"), "{screen}");
     press(&mut app, KeyCode::Char(' '));
     assert!(!app.launch.as_ref().unwrap().picks[0].ticked);
@@ -363,4 +369,97 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
     ] {
         assert!(screen.contains(want), "{want}:\n{screen}");
     }
+}
+
+/// `/install` is offered beside the form: what you type for it is the
+/// composer's, never the form's keys, and a template installed closes it.
+#[test]
+fn a_command_typed_over_the_form_is_the_composers() {
+    for fixture in [asking, picking] {
+        let mut app = fixture();
+        let before = app.launch.clone().expect("the form");
+        let mut sent = Vec::new();
+        for c in "/install /repo".chars() {
+            sent.extend(press(&mut app, KeyCode::Char(c)));
+        }
+        assert!(sent.is_empty(), "{sent:?}");
+        let form = app.launch.as_ref().expect("still there");
+        assert_eq!((form.step, form.read), (before.step, before.read));
+        assert_eq!(form.picks, before.picks);
+        let asked = press(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [Effect::Request(Request::Template(TemplateCall::Preview(_)))]
+            ),
+            "{asked:?}"
+        );
+    }
+    // Installed, the factory has bots: the form has nothing left to ask.
+    let mut app = asking();
+    app.update(Msg::Bots(with_bots().bots));
+    assert!(app.launch.is_none());
+    let said = &app.entries().last().expect("a note").text;
+    assert!(said.contains("/starter"), "{said}");
+}
+
+/// In a terminal too short for a card the form never settles: keys are
+/// the composer's, and nothing ticks for it.
+#[test]
+fn a_form_too_short_to_settle_takes_no_keys() {
+    let mut app = asking();
+    app.launch.as_mut().unwrap().drawn = Some(Instant::now());
+    assert!(app.animating(), "it settles");
+    settle(&mut app);
+    assert!(!app.animating(), "settled");
+
+    let mut app = asking();
+    app.update(Msg::Resized {
+        width: 90,
+        height: CARD_HEIGHT - 1,
+    });
+    settle(&mut app);
+    assert!(!app.animating());
+    assert!(calls(&press(&mut app, KeyCode::Char('y'))).is_empty());
+    assert_eq!(step(&app), Step::Asking);
+    assert_eq!(app.composer.text(), "y");
+}
+
+/// A paste is your answer's while you write it, never the form's keys.
+#[test]
+fn a_paste_is_the_answers_and_never_keys() {
+    let mut app = answering();
+    assert!(app.paste("csv\nexport").is_empty());
+    let ctrl = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    app.key(ctrl);
+    assert_eq!(app.launch.as_ref().unwrap().answer, "csv export");
+
+    let mut app = asking();
+    assert!(app.paste("y").is_empty());
+    assert_eq!(step(&app), Step::Asking);
+    assert_eq!(app.composer.text(), "");
+    // Not yet seen, it lets the paste by to the composer.
+    app.launch.as_mut().unwrap().drawn = Some(Instant::now());
+    app.paste("y");
+    assert_eq!((step(&app), app.composer.text()), (Step::Asking, "y"));
+}
+
+/// The form is where a card goes: an ask behind it is never seen, so it
+/// takes no key until it has been on screen once the form is gone.
+#[test]
+fn an_ask_behind_the_form_waits_to_be_seen() {
+    let mut app = with_bots();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 40,
+    });
+    type_text(&mut app, "/starter");
+    press(&mut app, KeyCode::Enter);
+    let ask = crate::tui::keys::asks::tests::ask(3, "all", "cargo test", &["cargo test"]);
+    app.update(Msg::Asks(vec![ask]));
+    settle(&mut app);
+    assert!(app.card().is_none());
+    press(&mut app, KeyCode::Esc);
+    assert!(app.card().is_some());
+    assert_eq!(app.live_card(), None, "not seen yet");
 }

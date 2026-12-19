@@ -30,9 +30,14 @@ impl App {
             .chars()
             .map(|c| if c.is_whitespace() { ' ' } else { c })
             .collect();
-        // A card that hasn't settled doesn't take keys yet.
+        if self.launch_pasted(&line) {
+            return Vec::new();
+        }
+        // A card or a form that hasn't settled doesn't take keys yet.
         let mode = match self.key_mode() {
-            KeyMode::Card { settled: false, .. } => self.focus_mode(),
+            KeyMode::Card { settled: false, .. }
+            | KeyMode::Install { settled: false }
+            | KeyMode::Launch { settled: false } => self.focus_mode(),
             mode => mode,
         };
         let mut effects = Vec::new();
@@ -140,7 +145,7 @@ impl App {
                 _ if self.launch_writing() => self.launch_key(key),
                 KeyCode::Char('/') => self.start_command(),
                 _ if settled => self.launch_key(key),
-                _ => Vec::new(),
+                _ => self.key_in(self.focus_mode(), key),
             },
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
             KeyMode::Typing(_) => self.typing(key),

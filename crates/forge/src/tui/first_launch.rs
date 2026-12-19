@@ -12,8 +12,8 @@
 
 use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
 use forge::text::one_line;
-use forge_proto::{StarterAdded, StarterBot, StarterSuggestions};
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use forge_proto::{BotInfo, StarterAdded, StarterBot, StarterSuggestions};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -159,10 +159,10 @@ impl App {
     }
 
     /// The form, if it's on screen: in the chat.
+    /// Like `/install`'s, it gives way while you write a command or a
+    /// message, and its keys with it.
     pub fn launch_form(&self) -> Option<&LaunchForm> {
-        self.launch
-            .as_ref()
-            .filter(|_| self.screen == crate::tui::app::Screen::Chat)
+        self.launch.as_ref().filter(|_| self.card_room())
     }
 
     /// Whether the form takes keys: on screen for [`CARD_SETTLE`], or
@@ -171,6 +171,35 @@ impl App {
         self.launch_form().is_some_and(|f| {
             f.step == Step::Answering || f.drawn.is_some_and(|at| at.elapsed() >= CARD_SETTLE)
         })
+    }
+
+    /// Text pasted while you write your answer: it's the answer's, on one
+    /// line. False if the form isn't taking your answer.
+    pub(super) fn launch_pasted(&mut self, line: &str) -> bool {
+        if !self.launch_writing() {
+            return false;
+        }
+        if let Some(form) = self.launch.as_mut() {
+            form.answer.push_str(line);
+        }
+        true
+    }
+
+    /// The factory's bots, loaded. With none, the form opens, once (spec
+    /// §13.1). With some (you installed a template, or added them
+    /// elsewhere), a form opened for none has nothing left to ask.
+    pub(crate) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
+        self.bots = bots;
+        if self.bots.is_empty() && !self.launch_offered {
+            self.launch_offered = true;
+            return self.open_launch();
+        }
+        let open = self.launch.as_ref();
+        if !self.bots.is_empty() && open.is_some_and(|f| f.first && f.step != Step::Adding) {
+            self.launch = None;
+            self.note("The factory has bots now. /starter suggests more.");
+        }
+        Vec::new()
     }
 
     /// Whether the form takes what you type as your answer.
@@ -335,7 +364,11 @@ impl App {
                 form.to(Step::Answering);
                 Vec::new()
             }
-            (Step::Answering, KeyCode::Char(c)) => {
+            (Step::Answering, KeyCode::Char(c))
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 form.answer.push(c);
                 Vec::new()
             }

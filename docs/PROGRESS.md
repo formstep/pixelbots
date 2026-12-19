@@ -658,9 +658,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     permissions and refusals, and only for what you last saved), `⏎` adds the ticked bots
     with their narrowings, held while one is checked or refused, and `esc` leaves with
     nothing added (not while forged writes). `/starter` opens it again; a bot the factory
-    has is shown, never added. Tests in `first_launch/tests.rs` and the footer fixtures;
-    each refusal shown to fail without it. Driven by hand in a throwaway factory: read,
-    answer, a widening refused, a narrowing taken and written, five bots added and `#retro`.
+    has is shown, never added. Like `/install`'s form it gives way while you type a command
+    (`/install` a template instead, which closes it once the factory has bots), hides an ask
+    card until it's gone, and in a terminal too short to settle takes no keys. Tests in
+    `first_launch/tests.rs` and the footer fixtures; each refusal shown to fail without it.
+    Driven by hand in a throwaway factory at 120x40, 90x26 and 90x12: read, answer, a
+    widening refused, a narrowing taken and written, five bots added and `#retro`, and a
+    template installed over the form.
 - [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
 - [ ] Setup routines, one bot at a time, postponable

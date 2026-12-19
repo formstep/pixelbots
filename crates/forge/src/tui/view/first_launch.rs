@@ -105,12 +105,18 @@ fn asked(form: &LaunchForm, out: &mut Rows, t: &Theme) {
 
 /// The bots suggested; the row the one selected starts at.
 fn listed(form: &LaunchForm, out: &mut Rows, t: &Theme) -> Option<usize> {
-    let n = form.picks.iter().filter(|p| p.bot.ticked).count();
+    let n = form
+        .picks
+        .iter()
+        .filter(|p| p.bot.ticked && !p.here)
+        .count();
+    let suggest = match n {
+        0 => "I suggest no more bots".to_string(),
+        1 => "I suggest 1 bot".to_string(),
+        n => format!("I suggest {n} bots"),
+    };
     out.say(
-        &format!(
-            "I suggest {n} {}. p shows what one may do, to narrow it before it's added.",
-            if n == 1 { "bot" } else { "bots" }
-        ),
+        &format!("{suggest}. p shows what one may do, to narrow it before it's added."),
         t.text,
     );
     let mut selected = None;

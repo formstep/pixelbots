@@ -461,16 +461,7 @@ impl App {
             Msg::Channels(list) => self.take_channels(list),
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
-            Msg::Bots(bots) => {
-                self.bots = bots;
-                // A factory with no bots yet opens first launch's form
-                // (spec §13.1), once.
-                if self.bots.is_empty() && !self.launch_offered {
-                    self.launch_offered = true;
-                    return self.open_launch();
-                }
-                Vec::new()
-            }
+            Msg::Bots(bots) => self.bots_loaded(bots),
             Msg::Runs(runs) => {
                 self.runs = runs;
                 self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
@@ -871,8 +862,8 @@ impl App {
         if self.screen == Screen::Waiting {
             return self.waiting_ask();
         }
-        // `/install`'s form is where the card goes, and yours to finish.
-        if !self.card_room() || self.install.is_some() {
+        // A form is where the card goes, and yours to finish.
+        if !self.card_room() || self.install.is_some() || self.launch.is_some() {
             return None;
         }
         self.asks.card_in(&self.current)
