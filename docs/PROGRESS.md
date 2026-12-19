@@ -967,9 +967,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `rpc::channels::info`, which gives a shared channel no default bot, §6.2); `read_channels`
   and `check_channels` belong in `config/channels.rs` (done, card #24); `submit`'s `/` branch
   is reachable only around the palette (fold it in, with a test that a command is never
-  posted); `channel_made` asks for the channel list that `channel.created` brings anyway (card
-  #28); the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode,
-  not the old file's.
+  posted); `channel_made` asks for the channel list that `channel.created` brings anyway (done,
+  card #28: the event alone asks for it); the ELOOP check copies `workspace.rs`'s; the new
+  `channels.toml` gets the default mode, not the old file's.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
