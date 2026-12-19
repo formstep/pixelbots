@@ -58,6 +58,7 @@ pub mod redact;
 pub mod run;
 pub mod schedule;
 pub mod secret;
+pub mod template;
 pub mod text;
 pub mod trust;
 pub mod workflow;

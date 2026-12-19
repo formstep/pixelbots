@@ -1,0 +1,69 @@
+# 21. A template is installed from a commit you previewed
+
+Date: 2026-12-19 · Status: proposed (M6); fills in what spec §13.2 and the end of Appendix B
+leave open, and installs files that decide what bots may do, so Onur's to accept or change
+
+## Context
+
+Spec §13.2: a template is a folder in any Git repo (`template.toml`, `bots/`, `skills/`,
+`channels.toml`, `automations/`). `/install <git url>` fetches it pinned to a commit, shows
+everything it would add with the full text of every file, lets you adjust permissions, and
+copies it to `templates/<name>/` in the factory, uncommitted, with its automations switched
+off. Names that clash are refused with a suggestion to rename; templates never hold secrets
+and can't grant anything beyond what you approve at install. The end of Appendix B:
+`forge.lock` records each template's source URL, commit and file hashes; ids are namespaced
+internally (`<template>/<bot>`) and shown by their short name when unique; updating shows a
+three-way diff as a proposal.
+
+The spec doesn't say how a template inside a repository is named, which URLs and credentials
+a fetch may use, what makes "switched off" hold on a teammate's Mac (the factory is shared
+through Git, but whether an automation runs is kept per Mac), or what installing trusts.
+
+## Decision
+
+- **Where from.** `/install <url> [<folder>] [--at <ref>]`: the repository, the template's
+  folder in it (its root if none), and a branch, tag or commit (its default branch if none).
+  forged resolves the ref to a commit once, at preview; everything after is that commit.
+  The URL is `https://` or a local repository (`file://` or a path); not SSH, and no
+  credentials: no credential helper, no prompt, never your GitHub token. A private template
+  is cloned by you and installed from the local path.
+- **How it's fetched.** Into a folder under Forge's data, never the factory: a bare
+  repository, `git fetch --depth 1` of that one commit, with no hooks, no submodules, no tags,
+  only the `https` and `file` protocols, and a time and size limit. Nothing is checked out:
+  forged reads the commit's tree (`ls-tree`, `cat-file`).
+- **What it may hold.** Only the layout of §13.2: `template.toml`, `channels.toml`,
+  `bots/<id>/bot.toml` and `bots/<id>/system.md`, `skills/<id>/…` and
+  `automations/<name>.toml`. Anything else is refused by name, as are links, submodules, a
+  path that isn't UTF-8, a file over 1 MB, more than 500 files or 16 MB in all. A file that
+  holds a secret Forge keeps is refused (templates never hold secrets).
+- **`template.toml`.** `[template]` with `name` (a slug: its folder under `templates/`),
+  `author`, `version`, `description`, and `[requires]` with `forge` (the oldest Forge it runs
+  on; a newer one is refused) and `mcp` (server names, shown; one the factory lacks is shown
+  as needing `/connect`, and doesn't stop the install).
+- **Names.** A template's bot, skill, channel and automation keep their ids. One that clashes
+  with the factory's or another template's is refused at preview and at load, naming the other
+  and suggesting `<template>-<id>`. The internal `<template>/<bot>` ids of Appendix B aren't
+  built: with clashes refused, every short name is unique, and an id with a `/` would reach
+  every place a bot's name is a folder, a branch or a mention.
+- **The preview** shows the commit, every bot with its permissions as they'd be in force, the
+  channels, skills, automations and MCP needs, and the full text of every file, all as text
+  from outside (fenced, never read as Forge's). Installing takes the preview's commit and file
+  hashes: if the fetched files differ, nothing is written.
+- **Adjusting permissions** edits the bot's `[permissions]` before install; what's written is
+  what you saw. You can narrow a rule or remove it; widening is your own edit afterwards, as
+  any change to a bot.
+- **Installing** writes `templates/<name>/` and `forge.lock` together, uncommitted, and
+  trusts the guarded files it wrote on this Mac, as a form you filled in would (§8.6): you
+  approved them at install. A teammate who pulls the commit trusts them as any other change.
+- **Switched off.** An automation in `templates/` is off on every Mac until you switch it on
+  there: its switch starts at `off`, not `on`. So a teammate's Mac doesn't run it on pull.
+- **`forge.lock`** lists each installed template: `name`, `url`, `folder`, `commit`, and each
+  file's SHA-256. A template already installed is refused for now; updating (the three-way
+  diff) comes later.
+
+## Consequences
+
+- Templates load from `templates/<name>/` beside the factory's own files: a bot there is a bot
+  like any other, its folder `templates/<name>/bots/<id>/`, its guarded files guarded.
+- A template from an SSH-only or private host needs a local clone first.
+- Until updating is built, a newer version means removing the old one by hand.

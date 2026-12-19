@@ -1,0 +1,288 @@
+//! Templates (spec §13.2, ADR 21), and `forge.lock`, which pins them.
+//!
+//! A template is a folder in a Git repository with bots, skills, channels
+//! and automations, installed into a factory's `templates/<name>/`; the
+//! factory's `forge.lock` pins each installed one to its commit.
+//!
+//! What a template may hold is decided here, by path, before anything of
+//! it is read as a factory file.
+
+use crate::ids::Slug;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The folder of the factory installed templates go in.
+pub const FOLDER: &str = "templates";
+/// A template's own file, at its top.
+pub const TEMPLATE_TOML: &str = "template.toml";
+/// The factory's list of installed templates.
+pub const LOCK: &str = "forge.lock";
+
+/// The most files a template may hold.
+pub const MAX_FILES: usize = 500;
+/// The most one of its files may hold.
+pub const MAX_FILE: u64 = 1024 * 1024;
+/// The most all its files may hold together.
+pub const MAX_TOTAL: u64 = 16 * 1024 * 1024;
+
+/// `template.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateToml {
+    pub template: About,
+    #[serde(default)]
+    pub requires: Requires,
+}
+
+/// `[template]`: what it is, as its author says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    /// Its folder under `templates/`.
+    pub name: Slug,
+    pub author: String,
+    pub version: String,
+    pub description: String,
+}
+
+/// `[requires]`: what it needs to work.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Requires {
+    /// The oldest Forge it runs on, `MAJOR.MINOR.PATCH`.
+    pub forge: Option<String>,
+    /// The MCP servers its bots use, by name.
+    pub mcp: Vec<Slug>,
+}
+
+impl TemplateToml {
+    /// Read `template.toml`, refusing what this Forge can't install: a
+    /// Forge newer than `ours` required, or a line too long to show.
+    pub fn parse(text: &str, ours: &str) -> Result<Self, String> {
+        let read: Self = toml::from_str(text).map_err(|e| e.message().to_string())?;
+        let about = &read.template;
+        for (key, value) in [
+            ("author", &about.author),
+            ("version", &about.version),
+            ("description", &about.description),
+        ] {
+            if value.trim().is_empty() || value.chars().any(char::is_control) {
+                return Err(format!("template.{key} must be one line of text"));
+            }
+            if value.chars().count() > MAX_ABOUT {
+                return Err(format!(
+                    "template.{key} is longer than {MAX_ABOUT} characters"
+                ));
+            }
+        }
+        if let Some(needed) = &read.requires.forge {
+            let needed_at = version(needed)
+                .ok_or_else(|| format!("requires.forge `{needed}` isn't MAJOR.MINOR.PATCH"))?;
+            if version(ours).is_some_and(|ours| ours < needed_at) {
+                return Err(format!(
+                    "requires.forge {needed}: this Forge is {ours}; upgrade Forge first"
+                ));
+            }
+        }
+        Ok(read)
+    }
+}
+
+/// The most characters `template.toml`'s author, version or description
+/// may have.
+const MAX_ABOUT: usize = 300;
+
+/// `MAJOR.MINOR.PATCH` as numbers; anything after a `-` or `+` is left out.
+fn version(text: &str) -> Option<(u64, u64, u64)> {
+    let core = text.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+    let read = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(read)
+}
+
+/// What a file of a template is, by its path in the template's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    /// `template.toml`.
+    About,
+    /// `channels.toml`.
+    Channels,
+    /// `bots/<id>/bot.toml`.
+    Bot(Slug),
+    /// `bots/<id>/system.md`.
+    Instructions(Slug),
+    /// A file in `skills/<id>/`.
+    Skill(Slug),
+    /// `automations/<name>.toml`.
+    Automation(Slug),
+}
+
+impl Part {
+    /// The part of a template the file at `path` is, or why the layout has
+    /// no place for it. `path` is `/`-separated, as git names it.
+    pub fn of(path: &str) -> Result<Self, String> {
+        let parts: Vec<&str> = path.split('/').collect();
+        if let Some(bad) = parts.iter().find(|p| !fit(p)) {
+            return Err(format!("`{path}`: `{bad}` can't be a name in a template"));
+        }
+        let slug = |name: &str| Slug::new(name).map_err(|e| format!("`{path}`: {e}"));
+        match parts.as_slice() {
+            [TEMPLATE_TOML] => Ok(Self::About),
+            ["channels.toml"] => Ok(Self::Channels),
+            ["bots", id, "bot.toml"] => slug(id).map(Self::Bot),
+            ["bots", id, "system.md"] => slug(id).map(Self::Instructions),
+            ["skills", id, _, ..] => slug(id).map(Self::Skill),
+            ["automations", file] => match file.strip_suffix(".toml") {
+                Some(name) => slug(name).map(Self::Automation),
+                None => Err(format!("`{path}`: an automation is a `.toml` file")),
+            },
+            _ => Err(format!(
+                "`{path}` isn't part of a template: it holds template.toml, channels.toml, \
+                 bots/<id>/bot.toml and system.md, skills/<id>/ and automations/<name>.toml"
+            )),
+        }
+    }
+}
+
+/// Whether `name` may be a file or folder name in a template: not empty,
+/// not `.` or `..`, not git's own (`.git` in any case, which macOS file
+/// systems fold), no character a terminal or another tool would read.
+fn fit(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.eq_ignore_ascii_case(".git")
+        && !name
+            .chars()
+            .any(|c| c.is_control() || c == '\\' || c == ':')
+}
+
+/// A template's files, as found: each path and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub path: String,
+    pub size: u64,
+}
+
+/// Every problem with what a template holds, as listed; none if it fits.
+///
+/// Checked before any of it is read: each path a part of the layout, each
+/// size and their count and sum within Forge's limits, its `template.toml`
+/// there and each bot with both its files.
+pub fn check_listing(files: &[Listed]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if files.len() > MAX_FILES {
+        problems.push(format!(
+            "it has {} files; a template holds at most {MAX_FILES}",
+            files.len()
+        ));
+    }
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    if total > MAX_TOTAL {
+        let most = MAX_TOTAL >> 20;
+        problems.push(format!("its files hold {total} bytes; at most {most} MB"));
+    }
+    let mut bots = BTreeMap::<Slug, (bool, bool)>::new();
+    let mut about = false;
+    for file in files {
+        if file.size > MAX_FILE {
+            let most = MAX_FILE >> 20;
+            problems.push(format!("`{}` is over {most} MB", file.path));
+        }
+        match Part::of(&file.path) {
+            Ok(Part::About) => about = true,
+            Ok(Part::Bot(id)) => bots.entry(id).or_default().0 = true,
+            Ok(Part::Instructions(id)) => bots.entry(id).or_default().1 = true,
+            Ok(_) => {}
+            Err(why) => problems.push(why),
+        }
+    }
+    if !about {
+        problems.push(format!("it has no {TEMPLATE_TOML}"));
+    }
+    for (id, (toml, system)) in bots {
+        if !toml {
+            problems.push(format!("bots/{id} has a system.md and no bot.toml"));
+        }
+        if !system {
+            problems.push(format!("bots/{id} has a bot.toml and no system.md"));
+        }
+    }
+    problems
+}
+
+/// `forge.lock`: the templates installed in the factory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForgeLock {
+    #[serde(default, rename = "template", skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<Locked>,
+}
+
+/// One installed template, pinned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Locked {
+    pub name: Slug,
+    /// The repository it was fetched from.
+    pub url: String,
+    /// Its folder in the repository; empty for the repository's top.
+    #[serde(default)]
+    pub folder: String,
+    /// The commit it was installed from.
+    pub commit: String,
+    /// Each file's SHA-256, in hex, by its path in the template.
+    pub files: BTreeMap<String, String>,
+}
+
+impl ForgeLock {
+    /// Read `forge.lock`, refusing a name twice, a commit or hash that
+    /// isn't hex of its length, and a path a template can't hold.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let lock: Self = toml::from_str(text).map_err(|e| e.message().to_string())?;
+        let mut names = BTreeSet::new();
+        for t in &lock.templates {
+            let name = &t.name;
+            if !names.insert(name) {
+                return Err(format!("template `{name}` is listed twice"));
+            }
+            if !matches!(t.commit.len(), 40 | 64) || !is_hex(&t.commit) {
+                return Err(format!(
+                    "template `{name}`: commit `{}` isn't a commit",
+                    t.commit
+                ));
+            }
+            for (path, hash) in &t.files {
+                Part::of(path).map_err(|why| format!("template `{name}`: {why}"))?;
+                if hash.len() != 64 || !is_hex(hash) {
+                    return Err(format!(
+                        "template `{name}`: `{path}`'s hash isn't a SHA-256"
+                    ));
+                }
+            }
+        }
+        Ok(lock)
+    }
+
+    /// The installed template called `name`.
+    pub fn get(&self, name: &str) -> Option<&Locked> {
+        self.templates.iter().find(|t| t.name.as_str() == name)
+    }
+
+    /// The file's text.
+    pub fn to_toml(&self) -> String {
+        let text = toml::to_string_pretty(self).unwrap_or_default();
+        format!(
+            "# Templates installed in this factory, each pinned to a commit (spec §13.2).\n\n{text}"
+        )
+    }
+}
+
+/// Lowercase hex digits only.
+fn is_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[cfg(test)]
+mod tests;
