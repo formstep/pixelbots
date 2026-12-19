@@ -378,6 +378,15 @@ pub const COMMANDS: &[Command] = &[
         run: super::details::command,
     },
     Command {
+        name: "settings",
+        also: &[],
+        args: Args::None,
+        about: "this Mac's display settings",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Some(app.show(Screen::Settings, Focus::Within)),
+    },
+    Command {
         name: "doctor",
         also: &[],
         args: Args::None,
@@ -413,7 +422,8 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 6] = [
-    "esc, then ←/→ change the screen (chat, board, files, git, runs) and ↑/↓ the channel or bot; \
+    "esc, then ←/→ change the screen (chat, board, files, git, runs, settings) and ↑/↓ the \
+     channel or bot; \
      ⏎ or typing writes again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
@@ -467,18 +477,13 @@ fn asks(app: &mut App) -> Vec<Effect> {
 /// `/mouse`: give the mouse back to the terminal, so a plain drag selects
 /// text as it did, or take it again to drag the divider and scroll.
 fn mouse(app: &mut App) -> Vec<Effect> {
-    app.mouse_captured = !app.mouse_captured;
-    app.panes.dragging = false;
+    let effect = app.switch_mouse();
     app.note(if app.mouse_captured {
         "forge has the mouse: drag the line beside the sidebar, scroll with the wheel"
     } else {
         "the terminal has the mouse: drag selects text · /mouse takes it back"
     });
-    vec![if app.mouse_captured {
-        Effect::CaptureMouse
-    } else {
-        Effect::ReleaseMouse
-    }]
+    vec![effect]
 }
 
 /// `request` for the run `args` names: `7` or `#7`.

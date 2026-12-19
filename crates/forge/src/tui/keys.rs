@@ -166,6 +166,7 @@ impl App {
                 Screen::Runs => self.runs_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Secrets => self.secrets_key(key),
+                Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
                 // Its selected ask's keys are its card's.
                 Screen::Waiting => match self.waiting_key(key) {
@@ -298,9 +299,12 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files | Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {
-                None
-            }
+            Screen::Files
+            | Screen::Git
+            | Screen::Settings
+            | Screen::Waiting
+            | Screen::Memory
+            | Screen::Secrets => None,
         };
         run.map(|r| r.number)
     }
@@ -582,7 +586,7 @@ pub(crate) mod tests {
         );
 
         let mut seen = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(&mut app, KeyCode::Right);
             seen.push(app.screen);
         }
@@ -593,12 +597,13 @@ pub(crate) mod tests {
                 Screen::Files,
                 Screen::Git,
                 Screen::Runs,
-                Screen::Runs
+                Screen::Settings,
+                Screen::Settings
             ],
             "right walks the header and stops at its end"
         );
         assert_eq!(app.focus, Focus::Navigating);
-        for _ in 0..5 {
+        for _ in 0..6 {
             press(&mut app, KeyCode::Left);
         }
         assert_eq!(app.screen, Screen::Chat);

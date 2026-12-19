@@ -2,7 +2,8 @@
 //! text color, a muted one, one accent, green and coral for status only, on
 //! the canvas's own background so it looks the same in any terminal theme.
 //! Bots have a hue each, for their sparks and names only.
-//! `NO_COLOR` turns color off, the background included; status always has a
+//! With colors off, or `NO_COLOR` set (`settings` decides which wins),
+//! there is no color at all, the background included; status always has a
 //! glyph and a word as well.
 
 use forge::glyphs::StatusTone;
@@ -58,11 +59,12 @@ impl Theme {
     /// How many hues bots have between them.
     pub const BOT_HUES: usize = 6;
 
-    pub fn from_env() -> Self {
-        if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
-            Self::plain()
-        } else {
+    /// The colored theme, or the plain one when `colored` is false.
+    pub fn shown(colored: bool) -> Self {
+        if colored {
             Self::color()
+        } else {
+            Self::plain()
         }
     }
 

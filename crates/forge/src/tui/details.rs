@@ -2,17 +2,25 @@
 //! screen, whether it shows the machinery under the work (each step, run
 //! and step numbers, paths, tokens, the log) or folds it away. Every
 //! screen starts with its details off; `v` in a screen's list switches
-//! that screen's, and `/details` the chat's, where keys type. What a
-//! screen folds is its view's to decide, not this module's, and nothing
-//! here is kept on disk yet.
+//! that screen's, `/details` the chat's, where keys type, and the Settings
+//! screen any one's. What a screen folds is its view's to decide, not this
+//! module's; keeping the switches on this Mac is `settings`'.
 
 use super::app::{App, Effect, Request, RunsTab, Screen};
 use std::collections::HashSet;
 
 /// Which screens show their details now.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Details {
     shown: HashSet<Screen>,
+}
+
+impl FromIterator<Screen> for Details {
+    fn from_iter<I: IntoIterator<Item = Screen>>(iter: I) -> Self {
+        Self {
+            shown: iter.into_iter().collect(),
+        }
+    }
 }
 
 /// How much a screen shows: the work in words, or its machinery too.
@@ -23,6 +31,18 @@ pub enum Level {
 }
 
 impl Details {
+    /// The screens that have details to show, in the header's order: the
+    /// ones the Settings screen lists and `tui.toml` keeps.
+    pub const SCREENS: [Screen; 7] = [
+        Screen::Chat,
+        Screen::Board,
+        Screen::Files,
+        Screen::Runs,
+        Screen::Settings,
+        Screen::Waiting,
+        Screen::Memory,
+    ];
+
     pub fn shows(&self, screen: Screen) -> bool {
         self.shown.contains(&screen)
     }
@@ -49,17 +69,27 @@ impl Details {
 /// `/details` does it there.
 pub fn switched_by_v(screen: Screen) -> bool {
     match screen {
-        Screen::Board | Screen::Runs | Screen::Waiting | Screen::Files | Screen::Memory => true,
+        Screen::Board
+        | Screen::Runs
+        | Screen::Settings
+        | Screen::Waiting
+        | Screen::Files
+        | Screen::Memory => true,
         Screen::Chat | Screen::Git | Screen::Secrets => false,
     }
 }
 
 impl App {
-    /// `v`: show or hide the details of the screen on show. The log tab
-    /// goes with the Runs screen's details, so hiding them leaves it.
+    /// `v`: show or hide the details of the screen on show.
     pub(in crate::tui) fn switch_details(&mut self) -> Vec<Effect> {
-        self.details.switch(self.screen);
-        if self.screen == Screen::Runs && !self.runs_tabs().contains(&self.runs_tab) {
+        self.switch_details_of(self.screen)
+    }
+
+    /// Show or hide `screen`'s details. The log tab goes with the Runs
+    /// screen's details, so hiding them leaves it.
+    pub(in crate::tui) fn switch_details_of(&mut self, screen: Screen) -> Vec<Effect> {
+        self.details.switch(screen);
+        if screen == Screen::Runs && !self.runs_tabs().contains(&self.runs_tab) {
             self.runs_tab = RunsTab::Runs;
             return vec![Effect::Request(Request::LoadRuns)];
         }

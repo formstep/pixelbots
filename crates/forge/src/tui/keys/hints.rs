@@ -47,6 +47,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Runs => runs(app),
             Screen::Memory => memory(app),
             Screen::Secrets => secrets(app),
+            Screen::Settings => settings(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
             Screen::Chat | Screen::Git => Vec::new(),
@@ -122,6 +123,7 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
         Screen::Board => keys.push(("↓", "cards")),
         Screen::Runs => keys.push(("↓", "runs")),
         Screen::Files => keys.push(("↓", "files")),
+        Screen::Settings => keys.push(("↓", "settings")),
         Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {}
     }
     if screen == Screen::Chat && bot_chat {
@@ -164,6 +166,17 @@ fn secrets(app: &App) -> Vec<Hint> {
         None => {}
     }
     keys.push(("esc", "back"));
+    fixed(&keys)
+}
+
+/// On the Settings screen: `space` changes the selected setting, except
+/// the sidebar's width, which is dragged.
+fn settings(app: &App) -> Vec<Hint> {
+    let mut keys = vec![("↑/↓", "setting")];
+    if app.settings.current().switches() {
+        keys.push(("space", "switch"));
+    }
+    keys.push(("esc", "screens"));
     fixed(&keys)
 }
 
