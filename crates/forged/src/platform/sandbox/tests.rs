@@ -454,6 +454,14 @@ impl Deep {
     }
 }
 
+/// A shell line that makes what `first` says, then swaps `a` and `b` in
+/// one call, as `renamex_np` with `RENAME_SWAP` does.
+fn swap(a: &str, b: &str, first: &str) -> String {
+    // In perl's quotes, `$H` is the environment's.
+    let (a, b) = (a.replace("$H", "$ENV{H}"), b.replace("$H", "$ENV{H}"));
+    format!(r#"{first} && perl -e 'syscall(488, -2, "{a}", -2, "{b}", 2) == 0 or die "$!\n"'"#)
+}
+
 #[tokio::test]
 async fn no_folder_above_what_it_may_not_write_moves() {
     let deep = Deep::new();
@@ -465,6 +473,23 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         ("work", "mv lib lib2"),
         ("work", "mv lib/linked lib/linked2"),
         ("work", "rm -r data"),
+        // Nor swapped in one call (`renameatx_np`, `RENAME_SWAP`).
+        (
+            "temp/x/y/run",
+            &swap(
+                "$H/temp/x/y/run",
+                "$H/temp/x/y/other",
+                "mkdir $H/temp/x/y/other",
+            ),
+        ),
+        (
+            "temp/x/y/run",
+            &swap("$H/temp", "$H/temp2/other", "mkdir $H/temp2/other"),
+        ),
+        (
+            "work",
+            &swap("$H/work/data", "$H/work/other", "mkdir other"),
+        ),
         ("work", "chmod 700 data"),
         ("work", "chmod 700 ."),
         ("temp/x/y/run", "rmdir $H/temp/x/y/run"),
@@ -492,6 +517,15 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         (
             "temp/x/y/run",
             "mkdir $H/temp/z && mv $H/temp/z $H/temp2/z && mkdir -p $H/temp/x/y/run/a/b",
+        ),
+        // Swapped, where nothing must stay.
+        (
+            "temp/x/y/run",
+            &swap(
+                "$H/temp/x/p",
+                "$H/temp/x/q",
+                "mkdir $H/temp/x/p $H/temp/x/q",
+            ),
         ),
         // Their times, as `touch .` and a `tar` with `./` set them.
         (

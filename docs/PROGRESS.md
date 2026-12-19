@@ -911,7 +911,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`3c8900e`); the tab said a run watching every project might edit (`df32d83`); the notifier
   read the whole log in one read (`b3f7add`). Two fixes had no test that failed without them
   (remaking a half-made snapshot, the notifier catching up): `b3f7add` adds both, and the card
-  chain's test now checks the depth (`f45d553`). A re-read of `8576362..2401b40` found no
+  chain's test now checks the depth (`f45d553`). A re-read of `8576362..f45d553` found no
   blocker; fixed from it: a bot taking the names Forge moves deep folders up under stopped a
   removal (`764c5b4`); the folders that must stay were denied having their times set (`touch
   .`, a `tar` with `./`), now only moving, removing, remaking or remoding (`0582edb`); a failed
