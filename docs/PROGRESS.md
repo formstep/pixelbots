@@ -448,16 +448,27 @@ the git safety net). Each box names the tests that show it.
 On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once M4 is in.
 
 - [x] Which run moved a ref (ADR 13, proposed, so Onur's to accept): forged lists the refs
-  around every command line and keeps what moved (`run_moves`, migration 30); a commit event
-  is caused by the run that left its branch there, a pull-request event by the run that left
-  any ref at its head; else by a run of the same repository with a command under way, else
-  by one unsettled (a crash in a tool, refs unreadable after). The event's run is that run's
-  child, and its bot's own automations skip it (`a_line_moves_what_it_moves_whatever_its_words`,
+  around every command line that can move them and keeps what moved (`run_moves`, migration
+  30); a commit event is caused by the run that left its branch there, a pull request opened
+  or updated by the run that left any ref at its head (a review, merge or close by no run);
+  else by a run of the same repository with such a command under way, else by one unsettled
+  (a crash in `run_command`, refs unreadable after, a plant stuck), until the next look of
+  that kind ends the mark. A sandboxed line in a worktree Forge made can't move your refs
+  (probed: `Operation not permitted` on `.git/refs` and the worktree's index), so it lists
+  none and is never a suspect. The event's run is that run's child, and its bot's own
+  automations skip it (`a_line_moves_what_it_moves_whatever_its_words`,
+  `a_sandboxed_line_in_a_made_worktree_moves_nothing`,
   `a_stuck_plant_keeps_the_snapshot_saved_before`, `a_commit_a_run_made_leads_on_from_it`,
   `a_commit_seen_while_its_command_runs_is_its_runs`,
+  `a_commit_while_a_sandboxed_command_runs_is_yours`,
+  `a_commit_while_your_bots_command_runs_is_taken_for_its`,
   `a_commit_is_its_runs_seen_from_another_project_of_its_repository`,
+  `a_mark_ends_at_the_next_look_though_nothing_moved`,
   `a_pull_request_a_runs_commit_heads_is_its_runs`, `automations::movers` tests,
-  `a_run_cut_short_in_a_tool_is_unsettled`, `run_moves` tests; each toggled).
+  `a_run_cut_short_in_a_command_is_unsettled`, `run_moves` tests; each toggled). Not yet
+  tested: the cap reached through commits, which needs a step that may commit (the workflow
+  engine's first test). `c2f82a1`'s message says each refusal had a test; these were added
+  after it.
 - [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
@@ -1009,11 +1020,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   to M7.
 
 - **ADR 13: which run moved a ref is observed, not read from trailers** (M5, `draft/m5`;
-  accept, or say what to change). It changes the git safety net. Two things in it are yours to
-  say: a bot with `sandbox = "never"` in a workflow can leave a process that moves a ref after
-  forged looks, which then starts a chain as a new root (*recommended*: workflow steps always
-  sandboxed); and a push of a commit to a URL rather than a named remote isn't seen, so a pull
-  request it updates has no cause (*recommended*: leave it, or refuse bots' pushes to a URL).
+  accept, or say what to change). It changes the git safety net. Three things in it are yours
+  to say: a bot with `sandbox = "never"` in a workflow can leave a process that moves a ref
+  after forged looks, which then starts a chain as a new root (*recommended*: workflow steps
+  always sandboxed); a push of a commit to a URL rather than a named remote isn't seen, so a
+  pull request it updates has no cause (*recommended*: leave it, or refuse bots' pushes to a
+  URL); and a commit of yours made while an interactive bot's command runs in your checkout
+  is taken for that run's, so that bot's own automations skip it (*recommended*: keep it, it
+  errs toward fewer runs; the other way is to pause looks while such a command runs).
 
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,

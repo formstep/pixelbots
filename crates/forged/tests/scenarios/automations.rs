@@ -1035,6 +1035,48 @@ async fn a_commit_a_run_made_leads_on_from_it() {
     }
 }
 
+/// A run whose moves couldn't be known is taken for the mover of what the
+/// next look of each kind sees; that look ends it, though it sees nothing,
+/// and a commit of yours after it starts both reviews, as roots.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mark_ends_at_the_next_look_though_nothing_moved() {
+    let d = two_reviewers("git status").await;
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    let root = d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    let run = harness::run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    // Each look from now on has nothing new to take.
+    tokio::time::sleep(MANY_LOOKS).await;
+    let id = run.run.id.clone();
+    let unsettle = move |tx: &mut forge_store::Tx<'_>| forge_store::run_moves::unsettle(tx, &id);
+    d.store().write(0, unsettle).await.expect("marked");
+    let store = d.store();
+    tokio::time::timeout(harness::WAIT, async {
+        while !store
+            .read(forge_store::run_moves::marks)
+            .await
+            .expect("read")
+            .is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the looks end it");
+
+    commit(&root, "b.txt", "yours\n");
+    for _ in 0..2 {
+        let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
+            e.kind == "run.queued" && e.data["automation"].is_string()
+        })
+        .await;
+        let number = queued.data["run"].as_u64().expect("its number");
+        assert_eq!(lineage(&d, number).await, (0, None));
+    }
+}
+
 /// A commit seen while the command that made it still runs is that run's
 /// too: its move isn't written yet, but its command is under way.
 #[tokio::test(flavor = "multi_thread")]
@@ -1061,6 +1103,68 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
         reviews.len(),
         2,
         "the developer's own skipped it: {reviews:?}"
+    );
+}
+
+/// A commit of yours while an automated run's command runs is yours: that
+/// command, sandboxed in a worktree Forge made, can't move your refs, so
+/// the developer's review of it starts, as a root.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
+    let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\ninstruction = \"Review it.\"\n";
+    let sleeps = "[permissions]\ncommands = [{ rule = \"sleep …\", mode = \"always\" }]";
+    let turns = std::iter::once(command("sleep 3"))
+        .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(4));
+    let d = Daemon::start_with(turns, move |factory| {
+        with(MAC, &[("dev-review", on_commit)])(factory);
+        harness::bot_toml(factory, "developer", sleeps);
+    })
+    .await;
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    let root = d.link(dir.path()).await;
+    seen(&d).await;
+    let (_client, mut notes) = d.watcher().await;
+    commit(&root, "a.txt", "first\n");
+    let first = next_event(&mut notes, "a review", |e: &EventRecord| {
+        e.kind == "run.queued" && e.data["automation"] == "dev-review"
+    })
+    .await;
+    let first = first.data["run"].as_u64();
+    // Its `sleep` is under way.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    commit(&root, "b.txt", "second\n");
+    let queued = next_event(&mut notes, "a second review", |e: &EventRecord| {
+        e.kind == "run.queued" && e.data["run"].as_u64() != first
+    })
+    .await;
+    let number = queued.data["run"].as_u64().expect("its number");
+    assert_eq!(lineage(&d, number).await, (0, None));
+}
+
+/// A commit of yours while an interactive run's command runs is taken for
+/// that run's: in your checkout it could have made it (ADR 13). The bot's
+/// own review skips it; another's leads on from the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_while_your_bots_command_runs_is_taken_for_its() {
+    let d = two_reviewers("sleep 3").await;
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    let root = d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    harness::post(&client, "all", "@developer wait").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    commit(&root, "b.txt", "yours\n");
+    let review = started(&client, &mut notes, "po-review").await;
+    let (depth, parent) = lineage(&d, review.number).await;
+    assert_eq!(depth, 1);
+    assert!(parent.is_some());
+    tokio::time::sleep(Duration::from_secs(3) + MANY_LOOKS).await;
+    assert_eq!(
+        runs(&client).await.len(),
+        2,
+        "the developer's own skipped it"
     );
 }
 

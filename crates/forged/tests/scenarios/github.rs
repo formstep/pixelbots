@@ -189,7 +189,8 @@ async fn a_push_naming_the_bots_run_still_starts_it() {
 }
 
 /// A pull request whose head a run's command line committed is that run's
-/// (ADR 13): its own bot's automation skips it. Your push to it starts it.
+/// (ADR 13): its own bot's automation skips it. A review of it, and your
+/// push to it, start it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pull_request_a_runs_commit_heads_is_its_runs() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
@@ -201,6 +202,7 @@ async fn a_pull_request_a_runs_commit_heads_is_its_runs() {
         harness::command("git checkout -q -b fix && git commit -q --allow-empty -m mine"),
         FakeTurn::text("Committed."),
         FakeTurn::text("Reviewed."),
+        FakeTurn::text("Reviewed again."),
     ];
     let mut d = Daemon::start_with(turns, |factory| {
         with(MAC, &[("review-pr", REVIEW_PR)])(factory);
@@ -227,10 +229,13 @@ async fn a_pull_request_a_runs_commit_heads_is_its_runs() {
         "the developer's own skipped it"
     );
 
+    // A review is the reviewer's, whoever moved the head.
+    fake.review(number, "lee", "COMMENTED");
+    started(&client, &mut notes, "review-pr").await;
     let yours = commit(dir.path(), "src/fix.rs", "fn fixed() {}\n");
     fake.push(number, &yours);
     started(&client, &mut notes, "review-pr").await;
-    assert_eq!(runs(&client).await.len(), 2);
+    assert_eq!(runs(&client).await.len(), 3);
 }
 
 /// One that forged's first look didn't read, since many more changed after

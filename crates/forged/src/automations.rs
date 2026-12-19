@@ -24,7 +24,7 @@ use crate::local::Project;
 use crate::runs;
 use crate::worktrees;
 use fire::{Cause, Happened};
-use forge_core::automation::{Automation, CardEvent, Event, Trigger, What};
+use forge_core::automation::{Automation, CardEvent, Event, PullEvent, Trigger, What};
 use forge_core::board::Who;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
@@ -35,7 +35,7 @@ use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, automations, cards};
 pub use here::Here;
 use jiff::Timestamp;
-use movers::Movers;
+use movers::{Listing, Movers};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -106,16 +106,23 @@ pub async fn look(
     if !daemon.cfg.here.is(named) {
         return forget(daemon, host).await;
     }
-    let seen = see_branches(daemon, host, &loaded).await?;
-    // Read after the branches: a move they show that no written one
-    // explains may be one of these runs' (ADR 13).
-    let under_way = daemon.moving.now();
-    let pulls = match github {
-        Github::Due => pulls::see(daemon, host, &loaded).await?,
-        Github::NotYet => Vec::new(),
+    let (seen, branched) = see_branches(daemon, host, &loaded).await?;
+    let (pulls, pulled) = match github {
+        Github::Due => {
+            let (pulls, listing) = pulls::see(daemon, host, &loaded).await?;
+            (pulls, Some(listing))
+        }
+        Github::NotYet => (Vec::new(), None),
     };
+    // Read after both: a move they show that no written one explains may
+    // be one of these runs' (ADR 13).
+    let under_way = daemon.moving.now();
     let moved = seen.iter().any(|s| !s.moved.is_empty()) || !pulls.is_empty();
-    let movers = Movers::read(daemon, host, under_way, moved).await?;
+    let listings = [
+        (Looked::Branches, Some(branched)),
+        (Looked::PullRequests, pulled),
+    ];
+    let movers = Movers::read(daemon, host, under_way, moved, listings).await?;
     let mut look = Look::new(daemon, host, loaded, seen);
     look.pulls = pulls;
     look.movers = movers;
@@ -180,7 +187,6 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
 struct Seen {
     project: Slug,
     /// When they were listed.
-    listed_at_ms: i64,
     now: Branches,
     /// Whether that differs from what was written down.
     changed: bool,
@@ -193,7 +199,7 @@ async fn see_branches(
     daemon: &Daemon,
     host: &FactoryHost,
     loaded: &Loaded,
-) -> Result<Vec<Seen>, StoreError> {
+) -> Result<(Vec<Seen>, Listing), StoreError> {
     let watched = |project: &Project| {
         loaded.factory.automations.values().any(|a| {
             matches!(a.trigger, Trigger::Commit { .. })
@@ -201,6 +207,7 @@ async fn see_branches(
         })
     };
     let mut all = Vec::new();
+    let mut listing = Listing::at(daemon.now_ms());
     for project in host.local.projects().into_iter().filter(watched) {
         let id = project.id.to_string();
         let before = host
@@ -208,7 +215,6 @@ async fn see_branches(
             .read(move |c| automations::watched_refs(c, &id))
             .await?;
         let env = worktrees::git_env(daemon, &project.path).await;
-        let listed_at_ms = daemon.now_ms();
         let seen = async {
             let now = branches::branches(&project.path, &env).await?;
             let moved = match &before {
@@ -223,17 +229,17 @@ async fn see_branches(
         match seen.await {
             Ok((now, moved)) => all.push(Seen {
                 project: project.id,
-                listed_at_ms,
                 changed: before.as_ref() != Some(&now),
                 now,
                 moved,
             }),
             Err(e) => {
                 tracing::warn!(project = %project.id, error = %e, "its branches can't be read");
+                listing.unread.push(project.id);
             }
         }
     }
-    Ok(all)
+    Ok((all, listing))
 }
 
 /// One look: all it needs from outside the store, read before the
@@ -275,8 +281,9 @@ impl Look {
 
     /// Whether nothing happened; `last` is the newest event.
     fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
-        let news =
-            self.seen.iter().any(|s| s.changed) || self.pulls.iter().any(pulls::Pulls::is_news);
+        let news = self.seen.iter().any(|s| s.changed)
+            || self.pulls.iter().any(pulls::Pulls::is_news)
+            || self.movers.settles();
         if events::offset(conn, CONSUMER)? != last || news {
             return Ok(false);
         }
@@ -307,8 +314,6 @@ impl Look {
                 let by = self.movers.of_commit(tx, &seen.project, moved)?;
                 causes.push(commit(&seen.project, moved, by));
             }
-            let (project, at) = (&seen.project, seen.listed_at_ms);
-            self.movers.settle(tx, project, at, Looked::Branches)?;
             if seen.changed {
                 automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
             }
@@ -316,16 +321,20 @@ impl Look {
         for pulls in &self.pulls {
             let project = pulls.project();
             for (mut event, cause) in pulls.take(tx)? {
+                // A new head is the push's; a review, merge or close isn't.
                 let by = match &event.what {
-                    What::PullRequest { head, .. } => self.movers.of_pull(tx, project, head)?,
+                    What::PullRequest {
+                        head,
+                        on: PullEvent::Opened | PullEvent::Updated,
+                        ..
+                    } => self.movers.of_pull(tx, project, head)?,
                     _ => None,
                 };
                 event.by = bot(by.as_ref());
                 causes.push((event, cause.by(by)));
             }
-            let at = pulls.listed_at_ms();
-            self.movers.settle(tx, project, at, Looked::PullRequests)?;
         }
+        self.movers.settle(tx)?;
         let all = &self.loaded.factory.automations;
         let mut happened = Vec::new();
         for (event, cause) in causes {

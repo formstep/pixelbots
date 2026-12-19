@@ -427,7 +427,7 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     for run in stuck {
         let unknown_steps = steps::mark_unknown(tx, &run.id)?;
         // What a command it was running moved can't be known (ADR 13).
-        if run.project.is_some() && cut_short_a_tool(tx.conn(), &run.id, &unknown_steps)? {
+        if run.project.is_some() && cut_short_a_command(tx.conn(), &run.id, &unknown_steps)? {
             crate::run_moves::unsettle(tx, &run.id)?;
         }
         tx.conn().execute(
@@ -449,10 +449,14 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     Ok(recovered)
 }
 
-/// Whether any of the steps `unknown` of a run was a tool's.
-fn cut_short_a_tool(conn: &Connection, run_id: &str, unknown: &[i64]) -> Result<bool> {
+/// Whether any of the steps `unknown` of a run ran a command line: what it
+/// moved wasn't recorded. No other tool moves refs.
+fn cut_short_a_command(conn: &Connection, run_id: &str, unknown: &[i64]) -> Result<bool> {
     for &n in unknown {
-        if steps::get(conn, run_id, n)?.is_some_and(|s| s.kind == StepKind::ToolCall) {
+        let step = steps::get(conn, run_id, n)?;
+        if step.is_some_and(|s| {
+            s.kind == StepKind::ToolCall && s.tool.as_deref() == Some("run_command")
+        }) {
             return Ok(true);
         }
     }
@@ -809,18 +813,20 @@ mod tests {
     /// command moved can't be known (ADR 13). One cut short thinking, or
     /// with no project, isn't.
     #[tokio::test]
-    async fn a_run_cut_short_in_a_tool_is_unsettled() {
+    async fn a_run_cut_short_in_a_command_is_unsettled() {
         let (_dir, store) = store().await;
-        let tool = |run_id| NewStep {
+        let tool = |run_id, tool| NewStep {
             kind: StepKind::ToolCall,
+            tool: Some(tool),
             ..model_turn(run_id)
         };
         store
             .write(5, move |tx| {
                 for (id, project, step) in [
-                    ("tool", Some("shop"), tool("tool")),
+                    ("command", Some("shop"), tool("command", "run_command")),
+                    ("writing", Some("shop"), tool("writing", "write_file")),
                     ("thinking", Some("shop"), model_turn("thinking")),
-                    ("nowhere", None, tool("nowhere")),
+                    ("nowhere", None, tool("nowhere", "run_command")),
                 ] {
                     insert(
                         tx,
@@ -838,7 +844,11 @@ mod tests {
             .unwrap();
         let marks = store.read(crate::run_moves::marks).await.unwrap();
         let ids: Vec<&str> = marks.iter().map(|m| m.run.id.as_str()).collect();
-        assert_eq!(ids, ["tool"], "not thinking, nor with no project");
+        assert_eq!(
+            ids,
+            ["command"],
+            "not writing, thinking, nor with no project"
+        );
     }
 
     #[tokio::test]

@@ -195,6 +195,13 @@ impl Sandbox {
         made
     }
 
+    /// Whether its commands can move the refs of the repository they work
+    /// in: not in a worktree Forge made, whose refs are in your checkout's
+    /// `.git`, where they may not write (ADR 13).
+    pub fn moves_refs(&self) -> bool {
+        !self.made
+    }
+
     /// What walls Forge's own git around this sandbox's commands, in its
     /// environment ([`walled`]).
     pub fn git_wall(&self) -> (String, String) {

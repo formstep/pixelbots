@@ -29,28 +29,37 @@ Three ways to know which run did it:
 
 The third. forged lists the refs of the run's repository before each command line runs and
 after it ends (one `for-each-ref` each, at the run's root, by the same git as the safety
-net's), and keeps each ref, a branch, tag or remote-tracking one or the worktree's `HEAD`,
-that the line left at another commit, as **moved by the run** (`run_moves`), in the same write
-as the step's result. For a sandboxed run the listing after is taken once its processes are
-stopped and what they planted is out, so nothing it started moves a ref later.
+net's), and keeps each ref, a branch or remote-tracking one or the worktree's `HEAD` (not a
+tag: no event is a tag's), that the line left at another commit, as **moved by the run**
+(`run_moves`), in the same write as the step's result. For a sandboxed run the listing after
+is taken once its processes are stopped and what they planted is out, so nothing it started
+moves a ref later; if what it planted can't be taken out, its moves aren't known.
+
+A sandboxed line in a worktree Forge made (an automated run's snapshot) can't move your
+repository's refs: they're in your checkout's `.git`, which the sandbox lets it read only.
+Its refs aren't listed, and it is never taken for a mover: what moves while it runs is
+someone else's.
 
 - **A commit event** (a branch at a commit) is caused by the run that moved that branch to
-  that commit, if one did; **a pull-request event**, by the run that moved any ref to the
-  pull request's head. The run the event starts is that run's child, one deeper; the
-  own-bot skip and `skip_if_author` go by that run's bot. A ref moved to a commit that was
+  that commit, if one did; **a pull-request event** that a new head makes (opened, updated),
+  by the run that moved any ref to that head. A review, merge or close is the doing of who
+  gave it, whoever moved the head: no run's. The run the event starts is that run's child,
+  one deeper; the own-bot skip and `skip_if_author` go by that run's bot. A ref moved to a commit that was
   there already counts: a commit made by someone else that a bot fast-forwards a watched
   branch onto is that bot's event, and `skip_if_author` skips it.
 - **While a command line runs**, its moves aren't written yet. forged keeps in memory which
   runs have a command running, until its result is written; the engine reads that after
-  listing the branches, and in the transaction that starts runs, an event no written move
+  listing the branches and the pull requests, and in the transaction that starts runs, an event no written move
   explains is caused by such a run whose project shares the event's repository (worktrees
   and folders of one repository share its refs), the deepest if several.
-- **If they can't be known** (forged stops while a command runs, or the refs can't be read
-  after it), the run is marked *unsettled*: on recovery after a crash for each run that was
-  in a tool, else in the step's write. Until a look at its repository's branches, and one
-  at its pull requests, that listed after the mark have each taken what moved, an event of
-  that kind no written move explains is caused by the deepest unsettled run of the
-  repository.
+- **If they can't be known** (forged stops while a command runs, the refs can't be read
+  after it, or what it planted can't be taken out), the run is marked *unsettled*: on
+  recovery after a crash for each run that was in `run_command`, else in the step's write.
+  Until the first look of each kind (branches, pull requests) that began listing after the
+  mark, an event of that kind no written move explains is caused by the deepest unsettled
+  run of the repository. That look ends the mark for its kind, even if it saw nothing new,
+  unless it couldn't read a project of that repository; a look reads all of a repository's
+  refs if it reads any of its projects, and one it doesn't watch has nothing to tell.
 
 ## Consequences
 
@@ -60,10 +69,13 @@ stopped and what they planted is out, so nothing it started moves a ref later.
 - An unsandboxed run (an interactive one, or a bot with `sandbox = "never"`) can leave a
   process that moves a ref after the listing: that event is a new root. Interactive runs
   are roots anyway; a `sandbox = "never"` bot in a workflow is Onur's call.
-- A human's commit made in the same repository while a bot's command runs (worktrees share
-  refs) is taken for that run's: it counts toward the cap and is skipped as the bot's. That
-  errs toward fewer automated runs, never more. So does a run in a copy of a project (an
-  automated run's snapshot), which is taken by the project's repository.
+- A ref anyone moves in the repository while an unsandboxed command line runs (or one
+  sandboxed in your checkout, `sandbox = "always"`) is recorded as that run's, not only
+  suspected: a human's commit made then is skipped by the bot's own automations and counts
+  toward the cap. That errs toward fewer automated runs, never more; whether it's
+  acceptable is Onur's call. (`a_commit_while_your_bots_command_runs_is_taken_for_its`.)
+- A ref left at a commit that was already somewhere counts: a bot that fetches or checks out
+  a commit before a pull request is opened or updated to it is taken for that event's cause.
 - Each look with something new reads each linked project's repository (one `git rev-parse`).
 - A push of a commit the run moved no ref to, to a remote no remote-tracking ref follows (a
   URL), isn't seen: a pull request whose head it changes has no cause.

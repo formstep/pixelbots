@@ -642,3 +642,74 @@ async fn a_line_moves_what_it_moves_whatever_its_words() {
     assert_eq!(put.moves, moved(&[("refs/heads/old", &one)]));
     assert_eq!(sh(&f, "git status --short").await.moves, moved(&[]));
 }
+
+/// A sandboxed line in a worktree Forge made can't move your repository's
+/// refs, which are in your checkout's `.git`: what moves while it runs is
+/// someone else's, so it lists none (ADR 13).
+#[tokio::test]
+async fn a_sandboxed_line_in_a_made_worktree_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (project, data) = (base.join("app"), base.join("forge-data"));
+    let worktrees = data.join("worktrees");
+    std::fs::create_dir_all(&worktrees).unwrap();
+    std::fs::create_dir_all(base.join("factory")).unwrap();
+    std::fs::create_dir_all(&project).unwrap();
+    let git = |at: &Path, args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(at)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    git(&project, &["init", "-q"]);
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    let root = worktrees.join("r1");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &root.display().to_string(),
+        ],
+    );
+    let ws = Workspace::worktree(&root, &worktrees, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(std::slice::from_ref(&project))
+        .expect("a sandbox");
+    let line = parse("sleep 1").unwrap();
+    let yours = {
+        let project = project.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let ran = std::process::Command::new("git")
+                .args(["branch", "yours"])
+                .current_dir(&project)
+                .status()
+                .expect("git");
+            assert!(ran.success());
+        })
+    };
+    let done = run(Job {
+        line: &line,
+        workspace: &ws,
+        cwd: root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    yours.join().unwrap();
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.moves, git::Moves::default());
+}

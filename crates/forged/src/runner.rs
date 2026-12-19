@@ -250,8 +250,12 @@ fn forge_git_at<'a>(job: &'a Job<'_>) -> &'a Path {
         .map_or(job.cwd.as_path(), |_| job.workspace.root())
 }
 
-/// The refs of the run's repository; none outside one.
+/// The refs of the run's repository; none outside one, nor for a line
+/// that can't move them, whoever else does (ADR 13).
 async fn tips(job: &Job<'_>) -> Option<(PathBuf, Result<git::Tips, String>)> {
+    if job.sandbox.is_some_and(|s| !s.moves_refs()) {
+        return None;
+    }
     let top = git::top(forge_git_at(job), &job.git_env).await?;
     let tips = git::Tips::of(&top, &job.git_env).await;
     Some((top, tips))

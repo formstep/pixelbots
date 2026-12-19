@@ -11,6 +11,7 @@
 //! look is written down.
 
 use super::fire::Cause;
+use super::movers::Listing;
 use crate::daemon::Daemon;
 use crate::github::{Github, PullRequest, Seen as Since, fetch, token};
 use crate::host::{FactoryHost, Loaded};
@@ -34,8 +35,6 @@ enum ReadsReviews {
 #[derive(Debug)]
 pub(super) struct Pulls {
     project: Slug,
-    /// When GitHub was asked.
-    listed_at_ms: i64,
     repo: Repo,
     cursor: Cursor,
     /// Those GitHub says changed, oldest first, each as it is now.
@@ -50,9 +49,10 @@ pub(super) async fn see(
     daemon: &Daemon,
     host: &FactoryHost,
     loaded: &Loaded,
-) -> Result<Vec<Pulls>, StoreError> {
+) -> Result<(Vec<Pulls>, Listing), StoreError> {
+    let mut listing = Listing::at(daemon.now_ms());
     let Some(api) = daemon.cfg.github.api.as_deref() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), listing));
     };
     let starts_on = |project: &Project, wanted: &dyn Fn(&[PullEvent]) -> bool| {
         loaded.factory.automations.values().any(|a| {
@@ -74,10 +74,12 @@ pub(super) async fn see(
             Ok(Some(token)) => token,
             Ok(None) => {
                 tracing::warn!(project = %project.id, "GitHub isn't connected on this Mac");
+                listing.unread.push(project.id);
                 continue;
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the GitHub token can't be read");
+                listing.unread.push(project.id);
                 continue;
             }
         };
@@ -90,10 +92,11 @@ pub(super) async fn see(
             Ok(pulls) => all.push(pulls),
             Err(e) => {
                 tracing::warn!(project = %project.id, error = %e, "its pull requests can't be looked at");
+                listing.unread.push(project.id);
             }
         }
     }
-    Ok(all)
+    Ok((all, listing))
 }
 
 /// `repo` as it is now: those of its pull requests that changed since the
@@ -108,7 +111,6 @@ async fn look_at(
     repo: Repo,
     reads: ReadsReviews,
 ) -> Result<Pulls, String> {
-    let listed_at_ms = daemon.now_ms();
     let name = repo.to_string();
     let before = host
         .store
@@ -200,7 +202,6 @@ async fn look_at(
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
         project: project.id.clone(),
-        listed_at_ms,
         repo,
         cursor,
         changed,
@@ -283,10 +284,6 @@ impl Pulls {
 
     pub(super) fn project(&self) -> &Slug {
         &self.project
-    }
-
-    pub(super) fn listed_at_ms(&self) -> i64 {
-        self.listed_at_ms
     }
 
     /// Write down what was seen; what happened since the last look, unless

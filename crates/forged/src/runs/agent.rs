@@ -33,7 +33,7 @@ use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::Action;
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, StepKind, StepStatus};
+use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
 use forge_store::file_changes::{self, NewFileChange};
@@ -153,6 +153,24 @@ impl Agent {
             .bots
             .get(self.run.bot.as_str())
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{}` is gone", self.run.bot)))
+    }
+
+    /// Its command line under way, until what it moved is written with its
+    /// result, if it may move your repository's refs (ADR 13).
+    fn under_way(&self, settle: &Settle) -> Option<crate::moving::UnderWay> {
+        let command = matches!(settle, Settle::Go(go) if matches!(go.ready, Ready::Command(_)));
+        (command && self.moves_refs()).then(|| self.daemon.moving.start(&self.run.id))
+    }
+
+    /// Whether the run's commands can move your repository's refs: not
+    /// sandboxed in a worktree Forge made ([`Sandbox::moves_refs`]).
+    fn moves_refs(&self) -> bool {
+        let made = matches!(
+            self.run.workspace,
+            WorkspaceKind::Snapshot | WorkspaceKind::Branch
+        );
+        let sandboxed = |bot: &Bot| bot.config.permissions.sandbox.holds(self.run.mode);
+        !(made && self.bot().is_ok_and(sandboxed))
     }
 
     /// What the run's commands run in, if `bot`'s setting says they do
@@ -289,9 +307,7 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
-        // Under way until what it moved is written, with its result.
-        let under_way = matches!(&settle, Settle::Go(go) if matches!(go.ready, Ready::Command(_)))
-            .then(|| self.daemon.moving.start(&self.run.id));
+        let under_way = self.under_way(&settle);
         let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),

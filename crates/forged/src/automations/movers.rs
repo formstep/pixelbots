@@ -15,12 +15,31 @@ use forge_store::{StoreError, Tx};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// One kind of look: when it began listing, and the projects it couldn't
+/// list, whose moves are still to be seen.
+#[derive(Debug)]
+pub(super) struct Listing {
+    pub(super) at_ms: i64,
+    pub(super) unread: Vec<Slug>,
+}
+
+impl Listing {
+    pub(super) fn at(at_ms: i64) -> Self {
+        Self {
+            at_ms,
+            unread: Vec::new(),
+        }
+    }
+}
+
 /// What a look knows of the runs that may have moved refs.
 #[derive(Debug, Default)]
 pub(super) struct Movers {
     suspects: Vec<Suspect>,
     /// Each linked project's repository, shared by its worktrees.
     repos: HashMap<Slug, PathBuf>,
+    /// The marks this look ends, by run: what they hid, it has seen.
+    settling: Vec<(String, Looked)>,
 }
 
 /// A run a move no record explains may be.
@@ -34,14 +53,16 @@ struct Suspect {
 }
 
 impl Movers {
-    /// Read once the branches are listed: `under_way`, the runs with a
-    /// command under way then, and every unsettled run. The repositories
-    /// are read only if `moved`, or there's a mark to settle.
+    /// Read once the branches, and the pull requests if they were, are
+    /// listed: `under_way`, the runs with a command under way then, and
+    /// every unsettled run. The repositories are read only if `moved`, or
+    /// there's a mark.
     pub(super) async fn read(
         daemon: &Daemon,
         host: &FactoryHost,
         under_way: Vec<String>,
         moved: bool,
+        listings: [(Looked, Option<Listing>); 2],
     ) -> Result<Self, StoreError> {
         let (running, marks) = host
             .store
@@ -57,12 +78,17 @@ impl Movers {
             return Ok(Self::default());
         }
         let mut repos = HashMap::new();
+        let mut unrepoed = Vec::new();
         for project in host.local.projects() {
             let env = worktrees::git_env(daemon, &project.path).await;
-            if let Some(repo) = crate::git::common_dir(&project.path, &env).await {
-                repos.insert(project.id, repo);
+            match crate::git::common_dir(&project.path, &env).await {
+                Some(repo) => {
+                    repos.insert(project.id, repo);
+                }
+                None => unrepoed.push(project.id),
             }
         }
+        let settling = settling(&marks, &repos, &unrepoed, &listings);
         let suspected = running
             .into_iter()
             .map(|run| (run, None))
@@ -74,7 +100,11 @@ impl Movers {
                 Some(Suspect { run, repo, mark })
             })
             .collect();
-        Ok(Self { suspects, repos })
+        Ok(Self {
+            suspects,
+            repos,
+            settling,
+        })
     }
 
     /// The run that moved a branch of `project` to its new commit.
@@ -111,28 +141,61 @@ impl Movers {
             .cloned()
     }
 
-    /// A look of this kind at `project` read it at `listed_at_ms`: what the
-    /// runs of its repository marked before then moved, it took.
-    pub(super) fn settle(
-        &self,
-        tx: &mut Tx<'_>,
-        project: &Slug,
-        listed_at_ms: i64,
-        looked: Looked,
-    ) -> Result<(), StoreError> {
-        let Some(repo) = self.repos.get(project) else {
-            return Ok(());
-        };
-        for suspect in &self.suspects {
-            let Some(mark) = &suspect.mark else {
-                continue;
-            };
-            if suspect.repo == *repo && mark.open_for(looked) && mark.at_ms < listed_at_ms {
-                run_moves::settle(tx, &suspect.run.id, looked)?;
-            }
+    /// Whether this look ends a mark: it's written even if nothing else is.
+    pub(super) fn settles(&self) -> bool {
+        !self.settling.is_empty()
+    }
+
+    /// End the marks this look has seen past, once what it saw is taken.
+    pub(super) fn settle(&self, tx: &mut Tx<'_>) -> Result<(), StoreError> {
+        for (run_id, looked) in &self.settling {
+            run_moves::settle(tx, run_id, *looked)?;
         }
         Ok(())
     }
+}
+
+/// The marks a look ends, for each kind it took: those made before it
+/// listed, of a repository it read all of. A look reads all a repository's
+/// refs if it read any of its projects, and none of its projects failed: one
+/// it doesn't watch has no moves to see. A mark of a project unlinked since
+/// has nothing to explain; one of a project whose repository can't be read
+/// now waits.
+fn settling(
+    marks: &[Mark],
+    repos: &HashMap<Slug, PathBuf>,
+    unrepoed: &[Slug],
+    listings: &[(Looked, Option<Listing>)],
+) -> Vec<(String, Looked)> {
+    let mut settling = Vec::new();
+    for (looked, listing) in listings {
+        let Some(listing) = listing else {
+            continue;
+        };
+        if listing.unread.iter().any(|p| unrepoed.contains(p)) {
+            // It may be any repository's.
+            continue;
+        }
+        let unread: Vec<_> = listing.unread.iter().filter_map(|p| repos.get(p)).collect();
+        for mark in marks {
+            if !mark.open_for(*looked) || mark.at_ms >= listing.at_ms {
+                continue;
+            }
+            let project = mark.run.project.as_deref().and_then(|p| Slug::new(p).ok());
+            let read = match project
+                .as_ref()
+                .map(|p| (repos.get(p), unrepoed.contains(p)))
+            {
+                Some((Some(repo), _)) => !unread.contains(&repo),
+                Some((None, true)) => false,
+                Some((None, false)) | None => true,
+            };
+            if read {
+                settling.push((mark.run.id.clone(), *looked));
+            }
+        }
+    }
+    settling
 }
 
 #[cfg(test)]
@@ -255,6 +318,7 @@ mod tests {
         let movers = std::sync::Arc::new(Movers {
             suspects,
             repos: repos(),
+            settling: Vec::new(),
         });
         let by = |project, sha| commit_by(&store, &movers, project, sha);
         assert_eq!(by("web", "a").await.as_deref(), Some("maker"));
@@ -262,70 +326,103 @@ mod tests {
         assert_eq!(by("other", "b").await, None);
     }
 
-    /// An unsettled run counts for the kind of look still to take what it
-    /// moved; a look settles the marks of its repository made before it
-    /// listed, and no others.
+    /// An unsettled run counts for the kinds of look still to take what it
+    /// moved.
     #[tokio::test]
-    async fn a_mark_counts_until_a_look_of_its_kind_settles_it() {
-        let (_dir, store) = store(&[
-            ("early", "app", 1),
-            ("late", "app", 0),
-            ("away", "other", 0),
-        ])
-        .await;
-        for (at, id) in [(1, "early"), (2, "away"), (10, "late")] {
+    async fn a_mark_counts_for_the_looks_still_to_take_it() {
+        let (_dir, store) = store(&[("early", "app", 1), ("late", "app", 0)]).await;
+        for id in ["early", "late"] {
             store
-                .write(at, move |tx| run_moves::unsettle(tx, id))
+                .write(1, move |tx| run_moves::unsettle(tx, id))
                 .await
                 .expect("marked");
         }
-        let suspects_of = |marks: Vec<Mark>| {
-            let repos = repos();
-            marks
-                .into_iter()
-                .map(|mark| Suspect {
-                    run: mark.run.clone(),
-                    repo: repos[&slug(mark.run.project.as_deref().expect("one"))].clone(),
-                    mark: Some(mark),
-                })
-                .collect()
-        };
+        let settle = move |tx: &mut Tx<'_>| run_moves::settle(tx, "early", Looked::Branches);
+        store.write(2, settle).await.expect("settled");
         let marks = store.read(run_moves::marks).await.expect("read");
+        let suspects = marks
+            .into_iter()
+            .map(|mark| Suspect {
+                run: mark.run.clone(),
+                repo: PathBuf::from("/r/.git"),
+                mark: Some(mark),
+            })
+            .collect();
         let movers = std::sync::Arc::new(Movers {
-            suspects: suspects_of(marks),
+            suspects,
             repos: repos(),
+            settling: Vec::new(),
         });
         assert_eq!(
             commit_by(&store, &movers, "web", "b").await.as_deref(),
-            Some("early")
-        );
-        // A look at `web`'s branches listed at 5.
-        let settling = std::sync::Arc::clone(&movers);
-        let settle = move |tx: &mut Tx<'_>| settling.settle(tx, &slug("web"), 5, Looked::Branches);
-        store.write(11, settle).await.expect("settled");
-        let marks = store.read(run_moves::marks).await.expect("read");
-        let open = |looked| {
-            let open = marks.iter().filter(|m| m.open_for(looked));
-            open.map(|m| m.run.id.as_str()).collect::<Vec<_>>()
-        };
-        assert_eq!(open(Looked::Branches), ["away", "late"]);
-        assert_eq!(open(Looked::PullRequests), ["early", "away", "late"]);
-        let movers = std::sync::Arc::new(Movers {
-            suspects: suspects_of(marks.clone()),
-            repos: repos(),
-        });
-        assert_eq!(
-            commit_by(&store, &movers, "app", "b").await.as_deref(),
             Some("late")
         );
         let head = std::sync::Arc::clone(&movers);
         let pull =
-            move |tx: &mut Tx<'_>| Ok(head.of_pull(tx, &slug("app"), "b")?.map(|run| run.id));
-        let by = store.write(12, pull).await.expect("read").0;
+            move |tx: &mut Tx<'_>| Ok(head.of_pull(tx, &slug("web"), "b")?.map(|run| run.id));
+        let by = store.write(3, pull).await.expect("read").0;
         assert_eq!(
             by.as_deref(),
             Some("early"),
             "the deepest, for pull requests"
         );
+    }
+
+    /// A look ends the marks of each kind it took that were made before it
+    /// listed: of a repository it read, or one it doesn't watch, or a
+    /// project unlinked since; not of one it couldn't read, nor one whose
+    /// repository can't be found.
+    #[tokio::test]
+    async fn a_look_ends_the_marks_it_has_seen_past() {
+        let runs = &[
+            ("seen", "app", 0),
+            ("after", "app", 0),
+            ("unread", "other", 0),
+            ("gone", "unlinked", 0),
+            ("lost", "lost", 0),
+        ];
+        let (_dir, store) = store(runs).await;
+        for (at, id) in [
+            (1, "seen"),
+            (9, "after"),
+            (1, "unread"),
+            (1, "gone"),
+            (1, "lost"),
+        ] {
+            store
+                .write(at, move |tx| run_moves::unsettle(tx, id))
+                .await
+                .expect("marked");
+        }
+        let marks = store.read(run_moves::marks).await.expect("read");
+        let unrepoed = [slug("lost")];
+        let branches = Listing {
+            at_ms: 5,
+            unread: vec![slug("other")],
+        };
+        let listings = [
+            (Looked::Branches, Some(branches)),
+            (Looked::PullRequests, None),
+        ];
+        let ended = settling(&marks, &repos(), &unrepoed, &listings);
+        let ended: Vec<_> = ended
+            .iter()
+            .map(|(id, looked)| (id.as_str(), *looked))
+            .collect();
+        assert_eq!(
+            ended,
+            [("seen", Looked::Branches), ("gone", Looked::Branches)]
+        );
+
+        let pulls = Listing {
+            at_ms: 10,
+            unread: vec![slug("lost")],
+        };
+        let listings = [
+            (Looked::Branches, None),
+            (Looked::PullRequests, Some(pulls)),
+        ];
+        let ended = settling(&marks, &repos(), &unrepoed, &listings);
+        assert_eq!(ended, [], "a project of no known repository failed");
     }
 }
