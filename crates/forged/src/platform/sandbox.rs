@@ -184,16 +184,13 @@ impl Sandbox {
         // Nor the run's folder itself: moved away and back, it could come
         // back with a `.git` of any making.
         let work = made.param(folders.work);
-        let _ = writeln!(
-            made.policy,
-            "(deny file-write* (literal (param \"{work}\")))"
-        );
+        let _ = writeln!(made.policy, "(deny {STAYS} (literal (param \"{work}\")))");
         // Nor a folder above it, or above one it may not write, where it may
         // write: the kernel checks a folder moved, not what's in it, so
         // another of any making could take its place.
         for above in above(folders, temp) {
             let at = made.param(above);
-            let _ = writeln!(made.policy, "(deny file-write* (literal (param \"{at}\")))");
+            let _ = writeln!(made.policy, "(deny {STAYS} (literal (param \"{at}\")))");
         }
         made
     }
@@ -296,6 +293,12 @@ impl Sandbox {
         name
     }
 }
+
+/// What a folder that must stay where it is may not have done to it: moved
+/// or removed (`unlink`, which a move is to where it was), made anew, or
+/// its mode or owner changed. Its times may change: `touch .` and a `tar`
+/// with a `./` set them.
+const STAYS: &str = "file-write-unlink file-write-create file-write-mode file-write-owner";
 
 /// The folders above the run's own, Forge's data and your projects that are
 /// a folder its commands may write, the run's own or a temporary one, or

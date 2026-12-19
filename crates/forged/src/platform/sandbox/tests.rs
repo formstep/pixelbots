@@ -465,6 +465,9 @@ async fn no_folder_above_what_it_may_not_write_moves() {
         ("work", "mv lib lib2"),
         ("work", "mv lib/linked lib/linked2"),
         ("work", "rm -r data"),
+        ("work", "chmod 700 data"),
+        ("work", "chmod 700 ."),
+        ("temp/x/y/run", "rmdir $H/temp/x/y/run"),
         // Or another folder with a `.git` of any making the run's own.
         ("temp/x/y/run", "mv $H/temp/x $H/temp/x2"),
         ("temp/x/y/run", "mv $H/temp/x/y $H/temp/x/y2"),
@@ -490,6 +493,12 @@ async fn no_folder_above_what_it_may_not_write_moves() {
             "temp/x/y/run",
             "mkdir $H/temp/z && mv $H/temp/z $H/temp2/z && mkdir -p $H/temp/x/y/run/a/b",
         ),
+        // Their times, as `touch .` and a `tar` with `./` set them.
+        (
+            "temp/x/y/run",
+            "touch . $H/temp $H/temp/x && mkdir -p $H/temp/x/y",
+        ),
+        ("work", "touch . $H/work/data && mkdir -p $H/work/data/app"),
     ] {
         let ran = deep.run(work, line).await;
         assert!(ran.ok, "in {work}, `{line}`: {}", ran.said);
