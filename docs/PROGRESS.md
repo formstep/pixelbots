@@ -2061,6 +2061,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from every number it's in, and missed when it's split). `forge secret set` refuses a
     shorter one, and so does the Secrets page. A value of many lines is redacted line by
     line; a line under 8 characters isn't redacted on its own.
+- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
+  developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
+  `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
+  (`/add-bot`, `/remove-bot`, `/new-channel`),": "the board's cards, the columns and who a card
+  can be for (`/move`, `/assign`, `/workflow`), `restore` and `clear`. `/new-card`, `/move` and
+  `/assign` do what the Board screen's keys do, through the same requests, and say forged's
+  answer in the chat."
 - **A value a bot writes to a `.env` can probe another `.env` value** (secrets, spec §16.2;
   say how far to go): Forge hides a project's `.env` values in what bots see, and a bot may
   write a `.env`. A value it adds made of what stands before another `.env` value and a guess

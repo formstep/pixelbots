@@ -308,6 +308,24 @@ mod tests {
         assert!(app.board.notice.as_ref().is_some_and(|n| n.refused));
     }
 
+    /// A bot's text that reads as one of these is only text: only your own
+    /// typing reaches a command.
+    #[test]
+    fn a_bots_text_that_reads_as_a_command_changes_nothing() {
+        use crate::tui::app::tests::{message, posted};
+        let mut app = in_chat();
+        for (seq, text) in [
+            (1, "/move 64 done"),
+            (2, "/assign 64 you"),
+            (3, "/new-card x"),
+        ] {
+            let said = message(seq, "all", "developer", "bot", text);
+            assert_eq!(app.update(posted(seq, &said)), [], "{text}");
+            assert_eq!(last_note(&app), text, "shown as it was said");
+        }
+        assert_eq!(app.board.awaiting, None, "nothing was sent");
+    }
+
     #[test]
     fn move_refuses_a_card_or_a_column_that_isnt_one_and_sends_nothing() {
         let mut app = in_chat();
