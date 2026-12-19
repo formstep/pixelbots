@@ -55,7 +55,7 @@ so the next can begin, how the bot asks you, or where "once" is kept.
   runs a bot's setup again at any time. What's waiting, open and done is kept per Mac, in
   forged's store: the setup interviews you, and what it decides (a glossary, automations,
   memories) reaches the team through the factory as usual. A bot that left the factory
-  isn't listed or offered.
+  isn't listed or offered, and holds no setup open: the next start puts its setup off.
 
 ## Alternatives considered
 

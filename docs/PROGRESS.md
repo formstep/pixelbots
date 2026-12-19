@@ -685,7 +685,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `setup.list` (`/setup`, `forge setup`) says where each is. The notes after adding bots
     name the setups waiting. Scenarios in `scenarios/setups.rs` (two at once, an ask
     holding one, cancel, put off, finished by its bot, `finish_setup` from another bot,
-    another channel, a card's run or once put off, restart, a bot that left), the store's, the
+    another channel, a card's run or once put off, restart, a bot that left, one that left
+    mid-setup), the store's, the
     loader's and `may_be_part`'s tests, the TUI's in `tui/setups.rs`; each refusal shown to
     fail without it. `starter.add` records waiting
     setups the same way (`setups::added`), but no test reaches it while no starter bot has
@@ -1418,6 +1419,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   says what counts, and `forge.lock` keeps the template's hashes, so a narrowed bot is your
   first change to it: say if either should differ. The `/install` form has no mockup in
   `docs/design`, so it's built from the spec's words.
+
+- **The redactor counts `GIT_CONFIG_KEY_<n>` values as secrets** (secrets code, §22.2;
+  found by forge-dev's developer while dogfooding, 2026-12-19). `redaction::with_dotenv` keeps
+  the values of forged's own variables whose names `looks_secret` (it matches `KEY`), so git
+  setting names a shell passes as `GIT_CONFIG_KEY_<n>` (`core.fsmonitor`, …) are blanked in
+  command output. A bot's `run_command` sets them, so inside a bot's run two scenarios fail
+  (`commands::commands_run_in_your_checkout_and_every_part_is_checked`,
+  `secrets::a_granted_secret_reaches_its_command_and_only_its_name_goes_anywhere_else`); they
+  pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
+  for every name it still counts), or a forged setting for the environment the redactor
+  reads, for tests only; or leave it.
 
 - **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
   what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how

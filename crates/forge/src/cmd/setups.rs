@@ -1,6 +1,7 @@
 //! `forge setup`: bots' setups (spec §6.3, ADR 23). Without a bot, which
 //! have one and where each is; with one, start its setup run, which asks
-//! you in its chat (`forge say @<bot> …` answers it, as the TUI does);
+//! you in its chat (`forge say -c @<bot> …` answers it there, as the TUI
+//! does);
 //! `forge setup <bot> later` puts its open setup off.
 
 use forge::Client;
@@ -49,8 +50,8 @@ pub async fn setup(
                 .await?;
             let bot = forge::text::one_line(&started.run.bot);
             println!(
-                "started {bot}'s setup as run #{}: it asks you in @{bot}. Answer in the TUI, or \
-                 with `forge say @{bot} <answer>`.",
+                "started {bot}'s setup as run #{}: it asks you in @{bot}. Answer there in the \
+                 TUI, or with `forge say -c @{bot} <answer>`.",
                 started.run.number
             );
         }

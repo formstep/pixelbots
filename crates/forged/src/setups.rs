@@ -41,8 +41,8 @@ impl Starting {
     /// Make the run in `tx`, queued with what it starts from, unless
     /// another bot's setup is under way.
     pub fn start_in(&self, tx: &mut Tx<'_>) -> Result<Run, StoreError> {
-        one_at_a_time(tx, self.bot.as_str())?;
         let factory = &self.loaded.factory;
+        one_at_a_time(tx, factory, self.bot.as_str())?;
         let id = self.bot.as_str();
         let bot = factory
             .bots
@@ -102,11 +102,23 @@ impl Starting {
 }
 
 /// Refuse a start while another bot's setup is open, or while this bot's
-/// has a run that hasn't ended; this bot's open setup is started again.
-fn one_at_a_time(tx: &mut Tx<'_>, bot: &str) -> Result<(), StoreError> {
+/// has a run that hasn't ended; this bot's open setup is started again. A
+/// bot that left the factory, or lost its setup, holds none open: its
+/// setup is put off.
+fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), StoreError> {
     let Some(open) = setups::open(tx.conn())? else {
         return Ok(());
     };
+    let has_setup = |id: &str| {
+        factory
+            .bots
+            .get(id)
+            .is_some_and(|b| b.config.setup.is_some())
+    };
+    if !has_setup(&open.bot) {
+        setups::close(tx, &open.bot, false)?;
+        return Ok(());
+    }
     if open.bot != bot {
         let other = &open.bot;
         return Err(StoreError::Conflict(format!(

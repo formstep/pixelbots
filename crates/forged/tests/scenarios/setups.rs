@@ -477,6 +477,42 @@ async fn finish_setup_changes_nothing_outside_its_setup() {
     );
 }
 
+/// A bot that left the factory while its setup was open holds no lock:
+/// another bot's starts, and the one that left waits, unlisted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_left_mid_setup_blocks_no_other() {
+    let mut d = Daemon::start_with(vec![FakeTurn::text("What first?")], |f| {
+        by_hand(f, "developer");
+    })
+    .await;
+    d.stop().await;
+    d.store()
+        .write(1, |tx| {
+            tx.conn().execute(
+                "INSERT INTO setups (bot, state, run_id, added_at, updated_at)
+                 VALUES ('gone', 'started', NULL, 1, 1)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("an open setup of a bot that left");
+    d.boot().await;
+    let client = d.client().await;
+    let run = start(&client, "developer").await.expect("not blocked");
+    assert_eq!(run.bot, "developer");
+    assert_eq!(
+        list(&client).await,
+        [("developer".into(), SetupState::Started, Some(run.number))]
+    );
+    let gone = d.store().read(forge_store::setups::all).await.expect("all");
+    assert!(
+        gone.iter()
+            .any(|s| s.bot == "gone" && s.state == forge_store::setups::State::Waiting),
+        "{gone:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_bot_with_a_setup_is_set_up() {
     let d = Daemon::start(vec![]).await;
