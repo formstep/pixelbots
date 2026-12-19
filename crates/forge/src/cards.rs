@@ -53,6 +53,31 @@ impl State {
             Self::NoBot => "assign a bot to start it".into(),
         }
     }
+
+    /// The same in words alone, without a run's or a workflow run's
+    /// number (spec §17.1 "Overview first"): `● working`, `◆ asks you`,
+    /// `■ workflow paused`. The cards it waits for are the work, so they
+    /// stay.
+    pub fn overview(&self) -> String {
+        let said = |status: RunStatus| match status {
+            RunStatus::Running => "working".to_string(),
+            RunStatus::Waiting => "asks you".to_string(),
+            other => other.to_string(),
+        };
+        match self {
+            Self::Run { status, .. } => {
+                format!("{} {}", glyphs::run(*status).glyph, said(*status))
+            }
+            Self::Workflow { status, .. } => {
+                let words = match status {
+                    RunStatus::Suspended => "paused".to_string(),
+                    other => said(*other),
+                };
+                format!("{} workflow {words}", glyphs::run(*status).glyph)
+            }
+            Self::WaitsFor(_) | Self::NoBot => self.words(),
+        }
+    }
 }
 
 /// The status a run shows: one that waits for another bot's answer to its
@@ -342,6 +367,45 @@ mod tests {
         let running = with_run(card(CardColumn::InProgress, dev), RunStatus::Running);
         assert_eq!(words(&running).as_deref(), Some("● run #152"));
         assert_eq!(state(&card(CardColumn::Done, None)), None);
+    }
+
+    #[test]
+    fn a_cards_state_in_overview_has_no_run_numbers() {
+        let run = |status| State::Run {
+            number: 152,
+            status,
+        };
+        let flow = |status| State::Workflow { number: 3, status };
+        let said: Vec<String> = [
+            run(RunStatus::Running),
+            run(RunStatus::Waiting),
+            run(RunStatus::Queued),
+            run(RunStatus::Failed),
+            flow(RunStatus::Running),
+            flow(RunStatus::Waiting),
+            flow(RunStatus::Suspended),
+            flow(RunStatus::Completed),
+            State::WaitsFor(vec![61]),
+            State::NoBot,
+        ]
+        .iter()
+        .map(State::overview)
+        .collect();
+        assert_eq!(
+            said,
+            [
+                "● working",
+                "◆ asks you",
+                format!("{} queued", glyphs::run(RunStatus::Queued).glyph).as_str(),
+                "× failed",
+                "● workflow working",
+                "◆ workflow asks you",
+                "■ workflow paused",
+                "✓ workflow completed",
+                "waits for #61",
+                "assign a bot to start it",
+            ]
+        );
     }
 
     #[test]

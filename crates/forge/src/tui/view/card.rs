@@ -1,15 +1,17 @@
 //! A card open on the Board screen (⏎, spec §10.1): its fields, its run and
 //! what waits for it, its description, then its comments and its activity
-//! in words. Everything a card holds is cleaned before it's drawn (§16.8).
+//! in words. With the board's details off (§17.1) its version folds away
+//! and its activity folds to the newest line. Everything a card holds is
+//! cleaned before it's drawn (§16.8).
 
 use super::Theme;
 use super::board::{facts, labeled};
 use super::rows::{Row, paint};
 use super::text::{clock, tail_cut, wrap};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use forge::cards::{activity, assignee, column};
 use forge::text::clean;
-use forge_proto::CardInfo;
+use forge_proto::{CardInfo, EventRecord};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -63,7 +65,9 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     for (label, spans) in facts(app, card, t, room) {
         rows.push(labeled(label, spans, t));
     }
-    rows.push(labeled("version", text(card.version.to_string()), t));
+    if app.details.shows(Screen::Board) {
+        rows.push(labeled("version", text(card.version.to_string()), t));
+    }
     rows.push(Row::blank());
     let wide = usize::from(width);
     if card.description.trim().is_empty() {
@@ -112,15 +116,33 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         );
     }
     rows.push(Row::blank());
-    rows.push(Row::text(0, "activity", t.strong));
-    for e in &detail.activity {
-        rows.push(Row::new(
+    rows.extend(activity_rows(app, &detail.activity, t, wide));
+    rows
+}
+
+/// A card's activity, oldest first, under its head; with the board's
+/// details off (spec §17.1), the newest line stands for the rest and the
+/// head says how many more `v` shows.
+fn activity_rows(app: &App, all: &[EventRecord], t: &Theme, wide: usize) -> Vec<Row> {
+    let folded = if app.details.shows(Screen::Board) {
+        0
+    } else {
+        all.len().saturating_sub(1)
+    };
+    let mut head = vec![Span::styled("activity", t.strong)];
+    if folded > 0 {
+        let more = format!(" · the newest; {folded} more · v shows them");
+        head.push(Span::styled(more, t.muted));
+    }
+    let mut rows = vec![Row::new(0, head)];
+    rows.extend(all[folded..].iter().map(|e| {
+        Row::new(
             0,
             vec![
                 Span::styled(format!("{}  ", clock(e.ts_ms)), t.muted),
                 Span::styled(tail_cut(&activity(e), wide.saturating_sub(7)), t.text),
             ],
-        ));
-    }
+        )
+    }));
     rows
 }
