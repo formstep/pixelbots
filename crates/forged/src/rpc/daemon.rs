@@ -1,6 +1,6 @@
 //! `daemon.*`: status, restart and the `forge doctor` checks.
 
-use super::{Reply, ok};
+use super::Reply;
 use crate::daemon::Daemon;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
 use std::os::unix::fs::PermissionsExt;
@@ -30,7 +30,8 @@ pub fn restart(daemon: &Arc<Daemon>, _params: RestartParams) -> Reply {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         daemon.request_stop();
     });
-    ok(serde_json::json!({ "restarting": true }))
+    // `ok` here is the doctor check below; this is the RPC reply.
+    super::ok(serde_json::json!({ "restarting": true }))
 }
 
 pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
@@ -42,16 +43,16 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
     ];
     for host in daemon.hosts() {
         let summary = host.summary();
+        let name = format!("factory {}", summary.id);
         checks.push(match summary.problem {
-            None => check(
-                &format!("factory {}", summary.id),
-                CheckStatus::Ok,
+            None => ok(
+                &name,
                 format!(
                     "{} bots, {} channels at {}",
                     summary.bots, summary.channels, summary.path
                 ),
             ),
-            Some(why) => check(&format!("factory {}", summary.id), CheckStatus::Fail, why),
+            Some(why) => fail(&name, why),
         });
     }
     checks.push(claude(daemon).await);
@@ -64,10 +65,9 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
 fn chrome(daemon: &Daemon) -> Check {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     match crate::browser::find_chrome(daemon.cfg.browser.chrome.as_deref(), home.as_deref()) {
-        Some(chrome) => check("Chrome", CheckStatus::Ok, chrome.display().to_string()),
-        None => check(
+        Some(chrome) => ok("Chrome", chrome.display().to_string()),
+        None => warn(
             "Chrome",
-            CheckStatus::Warn,
             match &daemon.cfg.browser.chrome {
                 Some(given) => format!("{} isn't there; bots can't browse", given.display()),
                 None => "not installed; bots can't browse until you install Google Chrome".into(),
@@ -86,63 +86,49 @@ async fn claude(daemon: &Daemon) -> Check {
         .clone()
         .or_else(|| crate::runs::claude::find_claude(&login));
     let Some(program) = program else {
-        return check(
+        return fail(
             "Claude Code",
-            CheckStatus::Fail,
             "not installed: there's no `claude` on your PATH",
         );
     };
     match crate::runs::claude::auth_status(&program, &login).await {
-        Ok(how) => check("Claude Code", CheckStatus::Ok, how),
-        Err(why) => check("Claude Code", CheckStatus::Fail, why),
+        Ok(how) => ok("Claude Code", how),
+        Err(why) => fail("Claude Code", why),
     }
 }
 
 /// The login environment was just captured again; say what commands get.
 fn login_env(env: &crate::platform::login_env::Env) -> Check {
     match env.get("PATH") {
-        Some(path) => check(
+        Some(path) => ok(
             "login environment",
-            CheckStatus::Ok,
             format!(
                 "{} variables captured; commands get PATH with {} folders",
                 env.len(),
                 path.split(':').filter(|p| !p.is_empty()).count()
             ),
         ),
-        None => check(
+        None => warn(
             "login environment",
-            CheckStatus::Warn,
             "no PATH in your login environment; commands may not find programs",
         ),
     }
 }
 
-fn check(name: &str, status: CheckStatus, detail: impl Into<String>) -> Check {
-    Check {
-        name: name.into(),
-        status,
-        detail: detail.into(),
-    }
-}
-
 fn private(name: &str, path: &Path, want: u32) -> Check {
     match std::fs::metadata(path) {
-        Ok(m) if m.permissions().mode() & 0o777 == want => check(
+        Ok(m) if m.permissions().mode() & 0o777 == want => {
+            ok(name, format!("{} ({want:o})", path.display()))
+        }
+        Ok(m) => fail(
             name,
-            CheckStatus::Ok,
-            format!("{} ({want:o})", path.display()),
-        ),
-        Ok(m) => check(
-            name,
-            CheckStatus::Fail,
             format!(
                 "{} is {:o}, should be {want:o}",
                 path.display(),
                 m.permissions().mode() & 0o777
             ),
         ),
-        Err(e) => check(name, CheckStatus::Fail, format!("{}: {e}", path.display())),
+        Err(e) => fail(name, format!("{}: {e}", path.display())),
     }
 }
 
@@ -150,17 +136,39 @@ fn launchd() -> Check {
     // launchd sets XPC_SERVICE_NAME to the job's label.
     match std::env::var("XPC_SERVICE_NAME") {
         Ok(label) if label.starts_with("local.forge") => {
-            check("launchd", CheckStatus::Ok, format!("running as {label}"))
+            ok("launchd", format!("running as {label}"))
         }
-        _ if cfg!(target_os = "macos") => check(
+        _ if cfg!(target_os = "macos") => warn(
             "launchd",
-            CheckStatus::Warn,
             "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up",
         ),
-        _ => check(
-            "launchd",
-            CheckStatus::Ok,
-            "not on macOS; start forged yourself",
-        ),
+        _ => ok("launchd", "not on macOS; start forged yourself"),
+    }
+}
+
+/// A check that passed.
+fn ok(name: &str, detail: impl Into<String>) -> Check {
+    Check {
+        name: name.into(),
+        status: CheckStatus::Ok,
+        detail: detail.into(),
+    }
+}
+
+/// A check that works but deserves a look.
+fn warn(name: &str, detail: impl Into<String>) -> Check {
+    Check {
+        name: name.into(),
+        status: CheckStatus::Warn,
+        detail: detail.into(),
+    }
+}
+
+/// A check that failed: `forge doctor` exits non-zero.
+fn fail(name: &str, detail: impl Into<String>) -> Check {
+    Check {
+        name: name.into(),
+        status: CheckStatus::Fail,
+        detail: detail.into(),
     }
 }
