@@ -5,7 +5,7 @@
 use super::activity::Activity;
 use super::asks::Asks;
 use super::automations::{AutomationCall, AutomationsMsg, AutomationsTab};
-use super::board::{Board, BoardCall, BoardMsg};
+use super::board::{Awaiting, Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
 use super::files::{FilesCall, FilesMsg, FilesTab};
@@ -893,6 +893,18 @@ impl App {
     /// Your edit of the card's command, if you made one.
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
+    }
+
+    /// forged's answer to a board call: on the board, and in the chat too
+    /// when a command there asked for the change.
+    fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
+        let asked_here =
+            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
+        let calls = self.board.take(msg);
+        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
+            self.note(&said);
+        }
+        board(calls)
     }
 }
 

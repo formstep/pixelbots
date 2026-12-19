@@ -811,6 +811,9 @@ pub(crate) mod tests {
                 .any(|e| matches!(e, Effect::Request(Request::Board(BoardCall::Move { .. })))),
             "it moves nothing"
         );
+        // One change at a time: the next waits for forged's answer.
+        let named = card(64, CardColumn::Backlog, "Keys");
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(named)))));
 
         press(&mut app, KeyCode::Char('/'));
         type_text(&mut app, "workflow 64 none");
