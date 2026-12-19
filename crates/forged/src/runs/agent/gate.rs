@@ -51,8 +51,9 @@ pub(super) enum Settle {
         decision: Option<permission_decisions::Decision>,
     },
     /// One of the bot's own tools, which need no permission (its skills
-    /// and its memory).
-    Own(OwnCall),
+    /// and its memory), or a brief its rule lets it propose, with that
+    /// decision to journal.
+    Own(OwnCall, Option<permission_decisions::Decision>),
     /// Decided with its result: the answer to a question.
     Done(Box<Outcome>),
 }
@@ -142,7 +143,8 @@ impl Agent {
                         decision: None,
                     })
                 }
-                Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
+                Ok(Call::Own(OwnCall::Brief(args))) => self.decide_brief(key, args).await?,
+                Ok(Call::Own(own)) => Gate::now(Settle::Own(own, None)),
                 Ok(Call::Ask(args)) => self.question(key, &args).await?,
                 Ok(parsed) => self.gate(key, call, parsed).await?,
                 Err(why) => Gate::now(Settle::Refuse {

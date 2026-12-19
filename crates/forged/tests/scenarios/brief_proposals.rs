@@ -159,12 +159,44 @@ fn offered(d: &Daemon, request: usize) -> bool {
         .any(|t| t.name == "propose_brief")
 }
 
+/// What was decided of each call of the run `number`: its capability,
+/// target, outcome and who decided it.
+async fn journal(d: &Daemon, number: u64) -> Vec<(String, String, String, Option<String>)> {
+    let number = i64::try_from(number).expect("a run number");
+    d.store()
+        .read(move |c: &forge_store::Connection| {
+            let run: String =
+                c.query_row("SELECT id FROM runs WHERE number = ?1", [number], |row| {
+                    row.get(0)
+                })?;
+            forge_store::permission_decisions::for_run(c, &run)
+        })
+        .await
+        .expect("the journal")
+        .into_iter()
+        .map(|d| {
+            (
+                d.capability.as_str().to_string(),
+                d.target,
+                d.outcome.as_str().to_string(),
+                d.source.map(|s| s.as_str().to_string()),
+            )
+        })
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
-    for rules in [
-        None,
-        Some("create_card = \"always\""),
-        Some("propose_brief = \"never\""),
+    let no_rule = "no rule lets this bot propose briefs";
+    let never = "this bot may never propose briefs (set in the bot's bot.toml)";
+    for (rules, why, by) in [
+        (None, no_rule, None),
+        (Some("create_card = \"always\""), no_rule, None),
+        (
+            Some("propose_brief = \"never\""),
+            never,
+            Some("bot".to_string()),
+        ),
     ] {
         let d = Daemon::start_with(
             vec![propose("csv-export", TEXT), FakeTurn::text("Done.")],
@@ -176,15 +208,24 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
         )
         .await;
         let (client, mut notes) = d.watcher().await;
-        run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
         assert!(!offered(&d, 0), "{rules:?}");
         assert_eq!(
             told(&d),
-            [
-                "Nothing was proposed: you have no `propose_brief` rule, so you may not propose \
-              briefs; say the spec in the chat instead."
-            ],
+            [format!(
+                "Nothing was proposed: {why}; say the spec in the chat instead."
+            )],
             "called anyway, {rules:?}"
+        );
+        assert_eq!(
+            journal(&d, run.run.number).await,
+            [(
+                "board.propose_brief".to_string(),
+                FILE.to_string(),
+                "deny".to_string(),
+                by
+            )],
+            "the rules' decision is journaled, {rules:?}"
         );
         assert!(waiting(&client).await.is_empty());
         assert!(!d.factory_path().join("knowledge").exists());
@@ -200,9 +241,19 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
     .await;
     let (client, mut notes) = d.watcher().await;
 
-    // The run goes on: proposing waits for nothing.
-    run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+    // The run goes on: proposing waits for nothing. Its rule's verdict is
+    // journaled: the proposal itself is the ask.
+    let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
     assert!(offered(&d, 0));
+    assert_eq!(
+        journal(&d, run.run.number).await,
+        [(
+            "board.propose_brief".to_string(),
+            FILE.to_string(),
+            "ask".to_string(),
+            Some("bot".to_string())
+        )]
+    );
     let (id, brief) = the_brief(&client).await;
     assert_eq!(
         told(&d),
@@ -519,4 +570,46 @@ async fn a_secret_known_by_then_is_never_written() {
     refused(&e, code::CONFLICT, "looks like a secret");
     assert!(!d.factory_path().join("knowledge").exists());
     assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+}
+
+/// An accept and a reject at once: one wins, and the file is as it says,
+/// never written for a brief you rejected.
+#[tokio::test(flavor = "multi_thread")]
+async fn accepting_and_rejecting_at_once_leave_the_file_as_the_winner_says() {
+    const NAMES: [&str; 5] = ["one", "two", "three", "four", "five"];
+    let turns: Vec<FakeTurn> = NAMES
+        .iter()
+        .flat_map(|n| [propose(n, TEXT), FakeTurn::text("Proposed.")])
+        .collect();
+    let d = daemon(turns).await;
+    let (client, mut notes) = d.watcher().await;
+    let other = d.client().await;
+    // The rejection comes a little later each time, so one lands while
+    // the acceptance is writing.
+    for (later, name) in (0u64..).zip(NAMES) {
+        run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        let (id, _) = the_brief(&client).await;
+        let (accepted, rejected) =
+            tokio::join!(resolve(&client, id, GrantScope::Once, None), async {
+                tokio::time::sleep(std::time::Duration::from_micros(later * 700)).await;
+                resolve(&other, id, GrantScope::Deny, None).await
+            });
+        assert_ne!(
+            accepted.is_ok(),
+            rejected.is_ok(),
+            "{accepted:?} {rejected:?}"
+        );
+        let refused = accepted.as_ref().err().or(rejected.as_ref().err()).unwrap();
+        assert_eq!(refused.code, code::CONFLICT, "{name}");
+        let file = d.factory_path().join(format!("knowledge/briefs/{name}.md"));
+        assert_eq!(file.exists(), accepted.is_ok(), "{name}");
+        assert_eq!(
+            shown(&client, id).await.status,
+            if accepted.is_ok() {
+                ApprovalStatus::Approved
+            } else {
+                ApprovalStatus::Rejected
+            }
+        );
+    }
 }

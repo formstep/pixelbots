@@ -266,13 +266,13 @@ impl Agent {
                 false,
                 decision.clone(),
             ),
-            Settle::Own(own) => {
+            Settle::Own(own, decision) => {
                 let parsed = Call::Own(own.clone());
                 (
                     call.arguments.clone(),
                     parsed.summary(&secrets),
                     parsed.side_effect(),
-                    None,
+                    decision.clone(),
                 )
             }
         };
@@ -311,7 +311,7 @@ impl Agent {
         let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),
-            Settle::Own(own) => self.own(own).await,
+            Settle::Own(own, _) => self.own(own).await,
             Settle::Done(outcome) => *outcome,
         };
         let image = outcome.image.take();
@@ -674,20 +674,8 @@ impl Agent {
         .await
     }
 
-    /// Propose a brief (ADR 19), only by the bot's own rule for it: a
-    /// call of the tool it isn't offered is refused.
+    /// Propose a brief (ADR 19), which its rule let it ([`Self::decide_brief`]).
     async fn propose_brief(&self, args: tools::briefs::ProposeBriefArgs) -> Outcome {
-        let rules = match permits::for_run(&self.host, &self.loaded.factory, &self.run).await {
-            Ok(rules) => rules,
-            Err(e) => return Outcome::refused(format!("Your rules can't be read: {e}")),
-        };
-        let action = Action::Board(forge_core::board::BoardAction::ProposeBrief);
-        if rules.never(action) {
-            return Outcome::refused(
-                "Nothing was proposed: you have no `propose_brief` rule, so you may not \
-                 propose briefs; say the spec in the chat instead.",
-            );
-        }
         let (root, secrets, by) = (
             self.host.path.clone(),
             self.secrets().await,

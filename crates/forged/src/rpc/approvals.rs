@@ -566,6 +566,12 @@ mod tests {
             }),
             Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING)),
             Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
+            Ask::Brief(forge_core::approval::BriefAsk {
+                bot: text(),
+                name: text(),
+                reason: text(),
+                tainted: false,
+            }),
         ]);
         asks
     }
@@ -623,7 +629,11 @@ mod tests {
                     ON_ONE_LINE
                 };
                 if text.contains("rm -rf") {
-                    let text = text.replace("skills/", "").replace("/SKILL.md", "");
+                    let text = text
+                        .replace("skills/", "")
+                        .replace("/SKILL.md", "")
+                        .replace("knowledge/briefs/", "")
+                        .replace(".md", "");
                     assert_eq!(text, expected, "{name} of {shown}");
                 }
             }

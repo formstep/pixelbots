@@ -682,6 +682,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
+  a brief checks again, under the factory-file lock, that the approval still waits
+  (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
+  accept already past `approval.resolve`'s own check. The tests that accept and reject at once
+  (`proposals.rs`, `brief_proposals.rs`) check that the file is as the winner says, but don't
+  reliably hit that window: taken out, the check isn't missed by them. A deterministic test
+  needs a way to hold the lock from a test, or to call `make_brief` on an answered approval.
+
 - A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
   calls before `listen` set `gone`, so a command could keep a dead browser and the next one
   waited its whole tool time (10 minutes) for a reply. Seen as a flaky
@@ -1215,7 +1223,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   a new file only, written on your accept, uncommitted. Once you accept, say if the default
   team's product-owner gets `propose_brief = "ask"` (no bot has it now, forge-dev's included),
   and if a brief should also be changeable once written (*recommended*: not yet; a new name,
-  or your own edit, until a team needs it).
+  or your own edit, until a team needs it). Accepting it changes the spec: §8.1's "A bot's
+  board actions are `create_card` and `comment`" names `propose_brief` (with ADR 15's
+  `ready_card`), and Appendix A's `proposals(kind …)` gains `brief`.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

@@ -4,19 +4,26 @@
 //! Ready is made only for your own request, and asks what it starts
 //! (ADR 15).
 
+use super::gate::{Gate, Settle};
 use super::{Agent, Decided, Ready};
 use crate::board::Starter;
+use crate::permits;
 use crate::redaction;
+use crate::tools::OwnCall;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
+use crate::tools::briefs::ProposeBriefArgs;
 use crate::tools::command::Check;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
+use forge_core::approval::brief_file;
 use forge_core::approval::{AskTarget, ReadyAsk};
 use forge_core::board::BoardAction;
 use forge_core::chat::Asked;
+use forge_core::permissions::DecidedBy;
 use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::StoreError;
+use forge_store::permission_decisions;
 
 impl Agent {
     /// Decide a board call: a `never` refuses it first; then what it would
@@ -69,6 +76,41 @@ impl Agent {
             rule: None,
             source: decision.source,
             ready: Ready::Board(call.clone(), starts),
+        }))
+    }
+
+    /// Decide a brief's proposal by its own rule (ADR 19), journaled as a
+    /// board call's: no rule, or a `never`, refuses it; `ask` and `always`
+    /// let the bot propose it, as the proposal waits for you anyway.
+    pub(super) async fn decide_brief(
+        &self,
+        key: &str,
+        args: ProposeBriefArgs,
+    ) -> Result<Gate, StoreError> {
+        let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let action = BoardAction::ProposeBrief;
+        let by_rule = rules.decide(Action::Board(action));
+        let secrets = self.secrets().await;
+        let decision = permission_decisions::Decision {
+            run_id: self.run.id.clone(),
+            call_key: key.to_string(),
+            capability: Capability::Board(action),
+            target: secrets.redact(&brief_file(args.name.trim())).into_owned(),
+            outcome: by_rule.verdict,
+            matched_rule: None,
+            source: by_rule.source.map(DecidedBy::Rule),
+            approval_id: None,
+        };
+        if by_rule.verdict != Verdict::Deny {
+            return Ok(Gate::now(Settle::Own(OwnCall::Brief(args), Some(decision))));
+        }
+        let why = by_rule.source.map_or_else(
+            || "no rule lets this bot propose briefs".to_string(),
+            |s| format!("this bot may never propose briefs (set in {})", s.place()),
+        );
+        Ok(Gate::now(Settle::Refuse {
+            text: format!("Nothing was proposed: {why}; say the spec in the chat instead."),
+            decision: Some(decision),
         }))
     }
 
