@@ -294,11 +294,14 @@ impl Sandbox {
     }
 }
 
-/// What a folder that must stay where it is may not have done to it: moved
-/// or removed (`unlink`, which a move is to where it was), made anew, or
-/// its mode or owner changed. Its times may change: `touch .` and a `tar`
-/// with a `./` set them.
-const STAYS: &str = "file-write-unlink file-write-create file-write-mode file-write-owner";
+/// What a folder that must stay where it is may not have done to it: any
+/// write. Moving, removing or remaking it are each an operation of their
+/// own, but `setattrlist`, which sets a folder's mode, owner and ACL as
+/// well as its times (`touch` uses it), is checked only as `file-write*`:
+/// allowing `touch .` would let a command lock a folder above a project
+/// and the sandbox stop knowing it. So `touch .` and a `tar` with a `./`
+/// entry fail in the run's folder.
+const STAYS: &str = "file-write*";
 
 /// The folders above the run's own, Forge's data and your projects that are
 /// a folder its commands may write, the run's own or a temporary one, or

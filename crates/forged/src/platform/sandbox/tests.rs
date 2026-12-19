@@ -462,6 +462,15 @@ fn swap(a: &str, b: &str, first: &str) -> String {
     format!(r#"{first} && perl -e 'syscall(488, -2, "{a}", -2, "{b}", 2) == 0 or die "$!\n"'"#)
 }
 
+/// A shell line that does `first`, then sets `at`'s mode to `mode` with
+/// `setattrlist` (`ATTR_CMN_ACCESSMASK`), as `touch` sets times.
+fn attrs(at: &str, mode: u32, first: &str) -> String {
+    let at = at.replace("$H", "$ENV{H}");
+    format!(
+        r#"{first} && perl -e '$l = pack("SSLLLLL", 5, 0, 0x20000, 0, 0, 0, 0); $m = pack("L", {mode}); $p = "{at}"; syscall(221, $p, $l, $m, 4, 0) == 0 or die "$!\n"'"#
+    )
+}
+
 #[tokio::test]
 async fn no_folder_above_what_it_may_not_write_moves() {
     let deep = Deep::new();
@@ -490,6 +499,11 @@ async fn no_folder_above_what_it_may_not_write_moves() {
             "work",
             &swap("$H/work/data", "$H/work/other", "mkdir other"),
         ),
+        // Nor have anything set by `setattrlist`, which `touch` uses too.
+        ("work", &attrs("$H/work/data", 0, "true")),
+        ("work", &attrs(".", 0, "true")),
+        ("temp/x/y/run", &attrs("$H/temp/x", 0, "true")),
+        ("temp/x/y/run", "touch ."),
         ("work", "chmod 700 data"),
         ("work", "chmod 700 ."),
         ("temp/x/y/run", "rmdir $H/temp/x/y/run"),
@@ -527,12 +541,11 @@ async fn no_folder_above_what_it_may_not_write_moves() {
                 "mkdir $H/temp/x/p $H/temp/x/q",
             ),
         ),
-        // Their times, as `touch .` and a `tar` with `./` set them.
+        // Their mode, set by `setattrlist`.
         (
             "temp/x/y/run",
-            "touch . $H/temp $H/temp/x && mkdir -p $H/temp/x/y",
+            &attrs("$H/temp/x/p", 0o755, "mkdir -p $H/temp/x/p"),
         ),
-        ("work", "touch . $H/work/data && mkdir -p $H/work/data/app"),
     ] {
         let ran = deep.run(work, line).await;
         assert!(ran.ok, "in {work}, `{line}`: {}", ran.said);
