@@ -469,7 +469,35 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   tested: the cap reached through commits, which needs a step that may commit (the workflow
   engine's first test). `c2f82a1`'s message says each refusal had a test; these were added
   after it.
-- [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step
+- [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step.
+  Built on `draft/m5`, each refusal tested and toggled:
+  - Workflow files load with every mistake refused (`config::load::workflows`); a run keeps the
+    version it started with. Migration 31 (`workflow_runs`, `workflow_steps`, `runs.workflow_run`)
+    names things as the code does, not as spec Appendix A's line does (`workflow` for
+    `workflow_id`, `config_snapshot` for `config_hash`, `card` and `project` columns, a worktree's
+    path, branch and base commit for `worktree_id`, `budget_tokens` for `budget_json`, plus
+    `round`, `channel` and `error`); the spec line is older than the code.
+  - The engine (`forged::workflows`) decides each step from the stored attempts (pure
+    `Workflow::next`), so a killed forged goes on where it was
+    (`a_workflow_killed_in_step_3_resumes_at_step_3`, on a branch). A run that works in a branch
+    gets a worktree on `forge/<id>-<n>`; a step's bot is held to automated runs' rules
+    (`Run::unattended`), may not move a ref there, and runs sandboxed or not at all. forged
+    commits a step's work with its walled git, records the move as the step's run's (ADR 13),
+    and moves the branch before the run goes on (ADR 14's first half; `workflow_commits.rs`).
+  - Check steps: `tests` runs the step's `commands` (the spec doesn't say where "configured test
+    commands" live; they're the step's) in the sandbox on the branch's commit, puts the worktree
+    back after, sends a failure back to `on_fail`'s step fenced and tainting, and runs again as
+    the same attempt after a stop (`workflow_checks.rs`). `glossary_lint` waits on a format for
+    the glossary's avoid list, which the spec doesn't give; `regression_proof` waits on which
+    test is "the new test" (Appendix B gives it no commands). Both pause and ask, as do
+    `permission_fixtures`.
+  - System steps pause and ask: `open_pr`, `merge` and `revert` push or write to GitHub with
+    your token, which ADR 14 asks Onur for (the token goes to `git fetch` only, today).
+  - `workflow.start`, `list`, `runs`, `get_run`, `pause`, `resume` and `cancel` (protocol 16;
+    `workflow_control.rs`).
+  - Not yet: the TUI and CLI for workflows, automations' `action.workflow`, a card in Ready
+    starting its workflow, the worktree sweep's tests (it keeps a workflow run's worktree until
+    the run is over a week; no sweep test existed, and the daemon has no test clock).
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
