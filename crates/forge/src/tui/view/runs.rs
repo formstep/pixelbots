@@ -300,7 +300,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
                 .max(1);
             let hidden = d.steps.len().saturating_sub(room.saturating_sub(1));
             if hidden > 0 && d.steps.len() > room {
-                rows.push(Row::text(0, format!("… {hidden} earlier steps"), t.muted));
+                rows.push(earlier(&d.steps[..hidden], t));
                 rows.extend(d.steps[hidden..].iter().map(|s| step(s, t, width)));
             } else {
                 rows.extend(d.steps.iter().map(|s| step(s, t, width)));
@@ -395,6 +395,24 @@ fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
         short_count(r.tokens_out)
     ));
     parts.join(" · ")
+}
+
+/// The line that stands for the steps that don't fit. It still says how many
+/// of them have an unknown outcome: every unknown outcome is shown (spec §20).
+fn earlier(steps: &[StepInfo], t: &Theme) -> Row {
+    let n = steps.len();
+    match steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Unknown)
+        .count()
+    {
+        0 => Row::text(0, format!("… {n} earlier steps"), t.muted),
+        unknown => Row::text(
+            0,
+            format!("… {n} earlier steps · {unknown} with outcome unknown"),
+            t.bad,
+        ),
+    }
 }
 
 /// A step: its number, what kind of thing it did, and to what.

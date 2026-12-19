@@ -585,8 +585,14 @@ pub(crate) mod tests {
         );
     }
 
-    fn detail(run: &forge_proto::RunSummary) -> RunDetail {
-        let step = |n, kind, tool: Option<&str>, summary: &str, status| StepInfo {
+    fn step(
+        n: u32,
+        kind: StepKind,
+        tool: Option<&str>,
+        summary: &str,
+        status: StepStatus,
+    ) -> StepInfo {
+        StepInfo {
             n,
             kind,
             tool: tool.map(String::from),
@@ -595,7 +601,10 @@ pub(crate) mod tests {
             finished_at_ms: None,
             summary: Some(summary.into()),
             secrets: Vec::new(),
-        };
+        }
+    }
+
+    fn detail(run: &forge_proto::RunSummary) -> RunDetail {
         RunDetail {
             run: run.clone(),
             steps: vec![
@@ -616,9 +625,9 @@ pub(crate) mod tests {
                 step(
                     3,
                     StepKind::ToolCall,
-                    Some("read_file"),
-                    "read_file src/lib.rs",
-                    StepStatus::Finished,
+                    Some("write_file"),
+                    "write_file src/lib.rs",
+                    StepStatus::Unknown,
                 ),
             ],
             config_snapshot: "a1c4e02".into(),
@@ -690,7 +699,10 @@ pub(crate) mod tests {
             assert!(text.contains("steps, saved as they ran"), "{text}");
             assert!(text.contains("1   model    Claude Code (sonnet)"), "{text}");
             assert!(text.contains("2   run      cargo test · failed"), "{text}");
-            assert!(text.contains("3   read     src/lib.rs"), "{text}");
+            assert!(
+                text.contains("3   write    src/lib.rs · outcome unknown"),
+                "{text}"
+            );
             assert!(
                 text.contains("r resume from the last saved step · d discard"),
                 "{text}"
@@ -700,6 +712,51 @@ pub(crate) mod tests {
                 "escapes from a bot never reach the terminal"
             );
         }
+    }
+
+    /// A run resumed after a crash goes on past the step it lost: that step's
+    /// unknown outcome is still said when it no longer fits (spec §20, 9).
+    #[test]
+    fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
+        let mut app = app();
+        app.screen = Screen::Runs;
+        let resumed = run(7, "@developer", RunStatus::Completed);
+        app.update(Msg::Runs(vec![resumed.clone()]));
+        let mut d = detail(&resumed);
+        d.steps = (1..=40)
+            .map(|n| {
+                let status = if n == 2 {
+                    StepStatus::Unknown
+                } else {
+                    StepStatus::Finished
+                };
+                step(
+                    n,
+                    StepKind::ToolCall,
+                    Some("read_file"),
+                    "read_file a",
+                    status,
+                )
+            })
+            .collect();
+        app.update(Msg::Run(Box::new(d.clone())));
+        for (width, height) in [(80, 24), (164, 40)] {
+            let text = screen(&app, width, height);
+            assert!(
+                flat(&text).contains("earlier steps · 1 with outcome unknown"),
+                "{text}"
+            );
+            assert!(
+                text.contains("40  read     a"),
+                "the newest step shows: {text}"
+            );
+        }
+        // Once none of the hidden ones is unknown, the line says only how many.
+        d.steps[1].status = StepStatus::Finished;
+        app.update(Msg::Run(Box::new(d)));
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("earlier steps"), "{text}");
+        assert!(!text.contains("unknown"), "{text}");
     }
 
     #[test]
