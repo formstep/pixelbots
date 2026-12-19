@@ -4,37 +4,59 @@ A team of AI bots that builds, tests, reviews and repairs software, controlled f
 terminal. Bots are defined by files in a Git repository (a *factory*); a daemon on your Mac runs
 them, remembers everything, and survives crashes and restarts.
 
-Status: milestone **M0** (daemon and chat) in progress. See [the spec](docs/spec.md) §19.
+Status: milestones **M0 to M3** are done, and most of **M4 to M6** (automations, workflows,
+first launch, setups, templates) is built on this branch. See [the spec](docs/spec.md) §19 and
+[PROGRESS.md](docs/PROGRESS.md).
 
 ## What works today
 
-- `forged`, the daemon: one per Mac, many factories, a private Unix socket, SQLite with an event
-  log, crash recovery. A run killed mid-reply shows as *interrupted* and resumes with `/resume`.
-  Started by launchd at login on macOS.
-- The TUI (`forge`): channels and bot chats in a sidebar, replies streamed live to every open
-  window, a confirm line before an @mention starts a bot, a runs screen, a command palette
-  (`/`), channels of your own that say what they're for
-  (`/new-channel <name> <bots…> : <purpose>`), and reconnecting by itself when the daemon
-  restarts.
-- Bots run in Claude Code on your own Claude subscription, with Forge's tools only; or a fake
-  `claude` for trying Forge without a model.
-- Factory files validated with every problem listed at once.
+- `forged`, the daemon: one per Mac, many factories, SQLite with an event log, crash recovery
+  (a run killed mid-reply resumes with `/resume`), started by launchd at login on macOS.
+- The TUI (`forge`): channels and bot chats, replies streamed live to every open window, a
+  board of cards (a card moved into Ready starts its bot), Waiting for everything that needs
+  you, runs and their log, Files, a command palette (`/`) and your own `!` shell.
+- Bots run in Claude Code on your own Claude subscription, with Forge's tools only, and change
+  code in your checkout. Each command is parsed and checked part by part; a bot asks before
+  what its rules don't allow (once, this run, this Mac, the team, or deny), and `never` wins.
+  Destructive git commands are snapshotted first (`forge git restore`), and a bot's edit to the
+  factory's files waits for you.
+- Bots keep memories, leave each other notes and ask each other questions; a skill change, a
+  glossary term or a decision a bot proposes is a diff you accept or reject. What a run read
+  from outside marks it, and a marked run can't widen its permissions.
+- MCP servers, local or remote with OAuth, their tools asked about like commands;
+  `forge browser`, a headless Chrome per run; secrets kept in the Keychain and given only to
+  the commands granted them.
+- Automations on a commit, a pull request, a card or a schedule: once per event, one catch-up
+  after sleep, switched off after repeated failures, commands sandboxed, asks shown as macOS
+  notifications. A project connects to its GitHub repository for pull requests and checks.
+- Workflows: a card in Ready can run one on a branch in a worktree of its own, with bot steps,
+  test checks, gates you approve and a wording check; a killed daemon goes on at the same step.
+- The first launch suggests bots for your project; a bot with a setup interviews you when you
+  start it (`forge setup`); `/install <url>` previews a template in full and installs it
+  uncommitted, its automations off.
 
-Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Forge.
+Not yet: opening or merging pull requests (workflows stop before it), incidents and auto-merge
+(M7, M8), a signed release with `forge upgrade`/`rollback`, and stopping the commands a killed
+forged left running. See [AGENTS.md](AGENTS.md) to work on Forge.
 
 ## Try it
 
 ```sh
 cargo build --release
-claude                                                 # once: log in to Claude Code
-./target/release/forge factory init ~/factories/acme   # optionally --model sonnet
-./target/release/forge                                 # the TUI: pick your bots, then talk in #all
+export PATH="$PWD/target/release:$PATH"
+claude                                    # once: log in to Claude Code
+forge factory init ~/factories/acme       # optionally --model sonnet
+cd ~/code/shop                            # your project's folder
+forge project link shop .                 # bots work in this checkout
+forge                                     # the TUI: pick your bots, then talk in #all
 ```
 
 The first time it opens, Forge suggests bots for your project, reading its folder if you say
-so: run it from your project's folder for that, or pass `--bots all` to `factory init`.
+so; or pass `--bots all` to `factory init`.
 
-No Claude Code? Start forged with `FORGE_CLAUDE=target/release/forge-fake-claude` set and bots
+No Claude Code? Before `forge factory init`, run
+`export FORGE_NO_LAUNCHD=1 FORGE_CLAUDE=$PWD/target/release/forge-fake-claude` from the
+repository: forged then starts in the background instead of as a login item, and its bots
 answer without calling a model.
 
 ## Commands
@@ -42,15 +64,30 @@ answer without calling a model.
 | | |
 |---|---|
 | `forge` | the TUI |
+| `forge status` | the daemon and its factories |
+| `forge doctor` | what to fix in your setup |
+| `forge me [handle]` | your handle, for bots to mention you |
 | `forge say [-c channel] <text>` | post once, print the replies |
-| `forge runs`, `forge run show/resume/cancel/discard <n>` | runs and their journals |
 | `forge watch` | every event as it happens |
+| `forge channel create` | make a channel |
+| `forge runs` | recent runs |
+| `forge run show/resume/cancel/discard <n>` | one run and its journal |
+| `forge card list/show/create/edit/move/comment/search/boards` | the board's cards |
+| `forge approval list/show/resolve/text/edit` | what waits on you |
+| `forge memory list/search/add/edit/delete` | a bot's memories |
+| `forge git snapshots/restore` | snapshots before bots' destructive git commands |
+| `forge project list/link` | where your projects' checkouts are |
 | `forge factory init/register/validate/reload/list` | factories |
-| `forge secret set/list/delete` | secrets, kept in the Keychain |
-| `forge status`, `forge doctor` | what's running, what to fix |
+| `forge secret set/list/delete` | secrets for bots' commands, kept in the Keychain |
+| `forge mcp servers/tools/test/connect/disconnect` | MCP servers and their tools |
+| `forge github connect/disconnect` | a project's repository on GitHub |
+| `forge automation list/show/on/off/run/pause-all/resume-all` | automations on this Mac |
+| `forge workflow list/runs/show/start/pause/resume/cancel` | workflows and their runs |
+| `forge template preview/install/list/update` | templates |
+| `forge setup [bot] [later]` | bots' setups |
 | `forge daemon start/stop/restart/install/uninstall` | the daemon |
 
 ## Repository
 
 `crates/` holds the Rust workspace, `docs/spec.md` the spec, and `forge-dev/` the factory whose
-bots will develop Forge itself, with the skills every change is written and reviewed against.
+bots develop Forge itself, with the skills every change is written and reviewed against.
