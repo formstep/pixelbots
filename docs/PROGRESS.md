@@ -853,20 +853,23 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   from every released schema (§18)
   - Built (2026-12-19, `draft/m6`), the tool path: `survives_kill.rs`'s
     `chaos::killed_at_seeded_points_no_call_runs_twice` kills forged (SIGKILL) at points a seed
-    picks while a bot's eight calls each leave a mark: just after a call is journaled, or inside
-    a call after its mark and before its result. Each time the run comes back interrupted and is
-    resumed, until it ends; then no mark is there twice, a call that finished left its mark
-    once, a call a kill cut shows unknown and isn't run again, and each kill inside a call left
-    an unknown step. Four seeds (at least 12 kills) in the gate; `chaos_soak` (ignored) runs 200
-    more, 800 clean after the one fix it found: the fake `claude` saved its session in place, so
-    a kill while saving left an empty file `--resume` couldn't read (now written whole, then
-    renamed). It fails if forged doesn't mark a cut step unknown or lets a run that ran a
-    command go on by itself (each tried). The fake `claude` never sends a cut call again, so
-    what these kills can't show is forged refusing a call a model sends again. Left: the
-    workflow path (a step's run cut off; a check cut off runs again as the same attempt, by
-    design), a yes given before a kill (neither asked again nor applied twice, which needs a
-    model that sends the call again), and migration tests from every released schema (none is
-    released yet; each migration has its own test in `forge-store/src/migrations.rs`).
+    picks while a bot's eight calls each leave a mark, and some of them ask you (the test says
+    yes): just after calls are journaled, inside a call after its mark and before its result,
+    or just after a yes. Each time the run comes back (interrupted after a cut command, and
+    resumed; or waiting, or going on by itself after a yes) until it ends; then no mark is there
+    twice, a call that finished left its mark once, a call a kill cut shows unknown and isn't
+    run again, each kill inside a call left an unknown step, and no call was asked about twice.
+    Four seeds in the gate; `chaos_soak` (ignored) runs 200 more. It fails if forged runs a
+    call it journaled again, forgets a yes after a restart, doesn't mark a cut step unknown, or
+    lets a run that ran a command go on by itself (each tried). The soak found one bug, in the
+    fake `claude`: it saved its session in place, so a kill while saving left an empty file
+    `--resume` couldn't read (now written whole, then renamed, each process its own new file:
+    two of its processes saved one session at once, so the `claude` a killed forged started can
+    still be going when the next forged resumes its session; whether real Claude Code minds is
+    under follow-ups). Left: the workflow path (a
+    step's run cut off; a check cut off runs again as the same attempt, by design), and
+    migration tests from every released schema (none is released yet; each migration has its
+    own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
@@ -1027,6 +1030,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction covers tool results, asks, notices and decision records. The model's own words
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
+- After a kill, forged can resume a run's Claude Code session while the `claude` the killed
+  forged started is still going (it ends once it sees its bridge gone): the chaos soak saw two
+  fake `claude`s save one session at once. Real Claude Code appends to the session's
+  transcript; whether a late write from the old process can spoil the resumed one isn't known.
+  Keeping each session's `claude` pid and waiting for it to end before resuming would rule it
+  out.
 - A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
   `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
   value a bot wrote, made of the text before a kept secret plus its first letter, was hidden

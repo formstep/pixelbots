@@ -1,26 +1,29 @@
 //! Chaos (spec §18): forged killed at points drawn from a seed while a
 //! bot's calls each leave a mark, brought back and the run resumed, until
-//! it ends. Some kills land just after a call was journaled, some inside a
-//! call, after its mark and before its result. After the run ends, no mark
-//! is there twice, a call that finished left its mark once, and a call a
-//! kill cut is shown unknown, never run again by forged.
+//! it ends. Some of its calls ask you, and the test says yes. Kills land
+//! just after calls were journaled, inside a call (after its mark, before
+//! its result), or just after a yes. After the run ends, no mark is there
+//! twice, a call that finished left its mark once, a call a kill cut is
+//! shown unknown and never run again by forged, and no call was asked
+//! about twice.
 
-use super::{Forged, WAIT, post, register_and_link, run_detail, scripted_model, subscribe};
+use super::{Forged, WAIT, post, register_and_link, run_detail, scripted_model};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    EventRecord, Notification, RunParams, RunStatus, RunSummary, StepStatus, method, notify,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ApprovalStatus, Ask, AskTarget,
+    GrantScope, RunDetail, RunParams, RunStatus, RunSummary, StepStatus, method,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 
 /// The calls the bot makes, each leaving the mark `t<n>`.
 const CALLS: usize = 8;
 
-/// The program each call runs: it leaves its mark, and when the test asks
+/// The program each call runs, `./add.sh` or, as `./ask.sh`, one the bot
+/// asks you about: it leaves its mark, and when the test asks
 /// for a kill inside a call (`kill-next`), it says so (`held`) after the
 /// mark and waits, so forged is killed before the result is journaled.
 const ADD: &str = "#!/bin/sh\n\
@@ -47,6 +50,8 @@ enum Kill {
     After(u64),
     /// Inside the next call, after its mark.
     Inside,
+    /// Just after you say yes to the next ask.
+    AfterYes,
 }
 
 /// How waiting for a kill point came out.
@@ -55,8 +60,8 @@ enum Came {
     Ended(RunStatus),
 }
 
-/// A factory whose developer may run `./add.sh` and is never stopped by
-/// its budget, and a project holding the program.
+/// A factory whose developer may run `./add.sh` (and asks to run
+/// `./ask.sh`) and is never stopped by its budget.
 fn factory_and_program() -> tempfile::TempDir {
     let factory = forge_testkit::temp_factory();
     let bot = factory.path().join("bots/developer/bot.toml");
@@ -70,14 +75,17 @@ fn factory_and_program() -> tempfile::TempDir {
 }
 
 fn the_program(project: &Path) {
-    std::fs::write(project.join("add.sh"), ADD).expect("add.sh");
-    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    std::fs::set_permissions(project.join("add.sh"), runs).expect("it may run");
+    for name in ["add.sh", "ask.sh"] {
+        std::fs::write(project.join(name), ADD).expect("the program");
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(project.join(name), runs).expect("it may run");
+    }
 }
 
 fn script() -> Vec<FakeTurn> {
     let calls = (0..CALLS).map(|n| {
-        let command = format!("./add.sh t{n}");
+        let program = if n % 3 == 1 { "ask.sh" } else { "add.sh" };
+        let command = format!("./{program} t{n}");
         FakeTurn::call(
             "",
             "run_command",
@@ -90,65 +98,68 @@ fn script() -> Vec<FakeTurn> {
         .collect()
 }
 
-/// Wait for `kill`'s point in `run`, or for the run to end.
-async fn point(
-    you: &Client,
-    notes: &mut UnboundedReceiver<Notification>,
-    project: &Path,
-    run: u64,
-    kill: Kill,
-) -> Came {
-    let ended = |e: &EventRecord| match e.kind.as_str() {
-        "run.completed" => Some(RunStatus::Completed),
-        "run.failed" => Some(RunStatus::Failed),
-        _ => None,
+/// Say yes, once, to each ask that waits; how many there were.
+async fn say_yes(you: &Client) -> usize {
+    let list = ApprovalListParams {
+        factory: None,
+        all: false,
+        limit: 100,
     };
-    match kill {
-        Kill::After(calls) => {
-            let mut left = calls;
-            timeout(WAIT, async {
-                loop {
-                    let n = notes.recv().await.expect("notification");
-                    if n.method != notify::EVENT {
-                        continue;
-                    }
-                    // The run is the only one.
-                    let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                    if let Some(status) = ended(&e) {
-                        return Came::Ended(status);
-                    }
-                    if e.kind == "tool.called" {
-                        left -= 1;
-                        if left == 0 {
-                            return Came::Point;
-                        }
-                    }
-                }
-            })
-            .await
-            .expect("a call journaled, or the run's end")
-        }
-        Kill::Inside => {
-            std::fs::write(project.join("kill-next"), "").expect("kill-next");
-            let came = timeout(WAIT, async {
-                loop {
-                    if project.join("held").exists() {
-                        return Came::Point;
-                    }
-                    let status = run_detail(you, run).await.run.status;
-                    if matches!(status, RunStatus::Completed | RunStatus::Failed) {
-                        return Came::Ended(status);
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .expect("a call held, or the run's end");
-            // A kill asked for that no call took stays for no later one.
-            let _ = std::fs::remove_file(project.join("kill-next"));
-            came
-        }
+    let waiting: Vec<ApprovalInfo> = you
+        .call(method::APPROVAL_LIST, list)
+        .await
+        .expect("approval.list");
+    for ask in &waiting {
+        let yes = ApprovalResolveParams {
+            factory: None,
+            id: ask.id,
+            answer: GrantScope::Once,
+            command: None,
+        };
+        let _: serde_json::Value = you.call(method::APPROVAL_RESOLVE, yes).await.expect("yes");
     }
+    waiting.len()
+}
+
+/// The run's calls that are over: finished, failed or unknown.
+fn over(detail: &RunDetail) -> u64 {
+    let calls = detail.steps.iter().filter(|s| s.tool.is_some());
+    let over = calls.filter(|s| s.status != StepStatus::Started).count();
+    u64::try_from(over).unwrap_or(u64::MAX)
+}
+
+/// Wait for `kill`'s point in `run`, saying yes to what it asks, or for the
+/// run to end.
+async fn point(you: &Client, project: &Path, run: u64, kill: Kill) -> Came {
+    let from = over(&run_detail(you, run).await);
+    if matches!(kill, Kill::Inside) {
+        std::fs::write(project.join("kill-next"), "").expect("kill-next");
+    }
+    let came = timeout(WAIT, async {
+        loop {
+            if say_yes(you).await > 0 && matches!(kill, Kill::AfterYes) {
+                return Came::Point;
+            }
+            if matches!(kill, Kill::Inside) && project.join("held").exists() {
+                return Came::Point;
+            }
+            let detail = run_detail(you, run).await;
+            if matches!(detail.run.status, RunStatus::Completed | RunStatus::Failed) {
+                return Came::Ended(detail.run.status);
+            }
+            if let Kill::After(calls) = kill
+                && over(&detail) >= from + calls
+            {
+                return Came::Point;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("a kill's point, or the run's end");
+    // A kill asked for that no call took stays for no later one.
+    let _ = std::fs::remove_file(project.join("kill-next"));
+    came
 }
 
 /// Run the script to its end with forged killed at `seed`'s points; the
@@ -162,17 +173,16 @@ async fn chaos(seed: u64) -> usize {
     let mut you = forged.client().await;
     let project = register_and_link(&you, factory.path()).await;
     the_program(project.path());
-    let mut notes = subscribe(&mut you).await;
     let run = post(&you, "@developer mark them all").await;
     let mut rng = Seeded(seed);
     let mut kills = Vec::new();
     loop {
-        let kill = if rng.below(3) == 0 {
-            Kill::Inside
-        } else {
-            Kill::After(1 + rng.below(2))
+        let kill = match rng.below(4) {
+            0 => Kill::Inside,
+            1 => Kill::AfterYes,
+            _ => Kill::After(1 + rng.below(2)),
         };
-        if let Came::Ended(status) = point(&you, &mut notes, project.path(), run, kill).await {
+        if let Came::Ended(status) = point(&you, project.path(), run, kill).await {
             let detail = run_detail(&you, run).await;
             assert_eq!(
                 status,
@@ -187,37 +197,46 @@ async fn chaos(seed: u64) -> usize {
             );
             break;
         }
-        drop((you, notes));
+        drop(you);
         forged.kill();
         kills.push(kill);
         let _ = std::fs::remove_file(project.path().join("held"));
         forged = Forged::start_with(home.path(), &vars).await;
         you = forged.client().await;
-        notes = subscribe(&mut you).await;
         let status = run_detail(&you, run).await.run.status;
-        // It may have ended between the point and the kill.
-        if status == RunStatus::Completed {
-            break;
+        let said = format!("seed {seed}, kills {kills:?}");
+        // A run cut in a command waits for you; one that waited on an ask
+        // still does, or goes on by itself once answered. It may also have
+        // ended between the point and the kill.
+        match status {
+            RunStatus::Completed => break,
+            RunStatus::Interrupted => {}
+            _ if matches!(kill, Kill::Inside) => panic!("{status:?} after a cut command: {said}"),
+            RunStatus::Waiting | RunStatus::Queued | RunStatus::Running => continue,
+            other => panic!("{other:?}: {said}"),
         }
-        assert_eq!(
-            status,
-            RunStatus::Interrupted,
-            "seed {seed}, kills {kills:?}"
-        );
         let resumed: RunSummary = you
             .call(method::RUN_RESUME, RunParams { factory: None, run })
             .await
             .expect("resume");
         assert_eq!(resumed.status, RunStatus::Queued, "seed {seed}");
     }
-    let marks = std::fs::read_to_string(project.path().join("marks.txt")).unwrap_or_default();
+    checked(&you, project.path(), run, seed, &kills).await;
+    kills.len()
+}
+
+/// After the run ended: no mark twice, a finished call's mark once, no call
+/// run again or asked about twice, and each kill inside a call left a step
+/// unknown.
+async fn checked(you: &Client, project: &Path, run: u64, seed: u64, kills: &[Kill]) {
+    let marks = std::fs::read_to_string(project.join("marks.txt")).unwrap_or_default();
     let mut left: BTreeMap<&str, usize> = BTreeMap::new();
     for mark in marks.lines() {
         *left.entry(mark).or_default() += 1;
     }
     let said = format!("seed {seed}, kills {kills:?}, marks {left:?}");
     assert!(left.values().all(|n| *n == 1), "a mark twice: {said}");
-    let detail = run_detail(&you, run).await;
+    let detail = run_detail(you, run).await;
     let mut ran = Vec::new();
     for step in detail
         .steps
@@ -242,6 +261,27 @@ async fn chaos(seed: u64) -> usize {
     once.sort();
     once.dedup();
     assert_eq!(once.len(), ran.len(), "a call run again: {ran:?}, {said}");
+    let all = ApprovalListParams {
+        factory: None,
+        all: true,
+        limit: 100,
+    };
+    let asks: Vec<ApprovalInfo> = you.call(method::APPROVAL_LIST, all).await.expect("all");
+    let mut asked: Vec<&str> = Vec::new();
+    for ask in &asks {
+        let Ask::Permission(p) = &ask.ask else {
+            panic!("only commands are asked about: {ask:?}");
+        };
+        let AskTarget::Command { line, .. } = &p.target else {
+            panic!("only commands are asked about: {ask:?}");
+        };
+        assert_eq!(ask.status, ApprovalStatus::Approved, "{line}: {said}");
+        asked.push(line);
+    }
+    let mut once = asked.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), asked.len(), "asked twice: {asked:?}, {said}");
     let inside = kills.iter().filter(|k| matches!(k, Kill::Inside)).count();
     let unknown = detail
         .steps
@@ -252,7 +292,6 @@ async fn chaos(seed: u64) -> usize {
         unknown >= inside,
         "each kill inside a call left it unknown: {said}"
     );
-    kills.len()
 }
 
 #[tokio::test(flavor = "multi_thread")]
