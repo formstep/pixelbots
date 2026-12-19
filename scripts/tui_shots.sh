@@ -6,7 +6,8 @@
 # cargo project, asking before each new thing it does. Drives the TUI through
 # it in a pseudo-terminal and writes each screen as HTML, and as PNG when
 # Google Chrome is installed: the command palette, the confirm, the ask card,
-# the finished chat, a bot's chat, the files, the runs and the log. Then a few cards go on the board, one of
+# the finished chat, a bot's chat, the files, the runs with their details folded and shown
+# (`v`), and the log, which shows with them. Then a few cards go on the board, one of
 # them moved to Ready, which starts the developer on it: the board, a card
 # open with its comments and activity, and the prompts; last, a channel made
 # with /new-channel. The canvas mockups are 1280x800 at 13px on
@@ -109,13 +110,13 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:7-runs" \
-  "\t" "wait:1" "show:8-log" >"$out/screens.txt"
+  "v" "wait:1" "show:7-runs-details" "\t" "\t" "wait:1" "show:8-log" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
   "$esc" "wait:1" "show:16-navigating-90x26" \
   "$right" "$right" "$down" "wait:1" "show:17-files-90x26" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:7-runs-90x26" \
-  "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
+  "v" "\t" "\t" "wait:1" "show:8-log-90x26" >>"$out/screens.txt"
 
 # The board: five cards; moving the export card to Ready starts the developer,
 # whose run waits for your OK to read the code.
