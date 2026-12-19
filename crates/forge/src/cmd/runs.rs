@@ -114,16 +114,16 @@ fn shown(d: &RunDetail) -> Vec<String> {
         .filter(|s| s.status == StepStatus::Unknown)
         .map(|s| s.n.to_string())
         .collect();
-    // What the model was told of each (spec §7.4), for you.
-    let which = match unknown.as_slice() {
-        [] => None,
-        [n] => Some((format!("step {n}"), "it was")),
-        many => Some((format!("steps {}", many.join(", ")), "they were")),
-    };
-    if let Some((which, it)) = which {
+    if !unknown.is_empty() {
+        // The words the model is told on resume (spec §7.4).
+        let (steps, these_were) = match unknown.len() {
+            1 => ("step", "this was"),
+            _ => ("steps", "these were"),
+        };
         lines.push(format!(
-            "  ! outcome unknown for {which}: Forge stopped while {it} running; \
-             check the state before retrying"
+            "  ! outcome unknown for {steps} {}: Forge stopped while {these_were} running; \
+             check the state before retrying",
+            unknown.join(", ")
         ));
     }
     if d.run.status == RunStatus::Interrupted {
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(
             one[one.len() - 2..],
             [
-                "  ! outcome unknown for step 2: Forge stopped while it was running; \
+                "  ! outcome unknown for step 2: Forge stopped while this was running; \
                  check the state before retrying"
                     .to_string(),
                 "  resume with `forge run resume 4`".to_string(),
@@ -201,8 +201,9 @@ mod tests {
         );
         let many = shown(&detail(&[Unknown, Finished, Unknown]));
         assert!(
-            many.iter()
-                .any(|l| l.starts_with("  ! outcome unknown for steps 1, 3: ")),
+            many.iter().any(|l| l
+                == "  ! outcome unknown for steps 1, 3: Forge stopped while these were running; \
+                    check the state before retrying"),
             "{many:#?}"
         );
         let none = shown(&detail(&[Finished, Finished]));
