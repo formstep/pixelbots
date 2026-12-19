@@ -9,12 +9,14 @@ use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::{App, Screen};
-use forge::asks::{Act, Answer, answers, given_words, trust_words, whole_text, write_words};
+use forge::asks::{
+    Act, Answer, Proposed, ProposedKind, answers, given_words, trust_words, whole_text, write_words,
+};
 use forge::columns::cut;
 use forge::text::{clean, closed_up, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, BriefAsk, BudgetAsk, DiffKind, DiffLine, FileOp, GrantScope,
-    Keep, PermissionAsk, ProposalAsk, SkillChangeAsk, TrustAsk,
+    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep,
+    PermissionAsk, ProposalAsk, TrustAsk,
 };
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -355,8 +357,8 @@ fn built<'t>(
             yes_no(&mut card, &[&would, &what], &a.ask);
         }
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
-        Ask::SkillChange(s) => skill_change(&mut card, a, s),
-        Ask::Brief(b) => brief(&mut card, a, b),
+        Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
+        Ask::Brief(b) => proposed(&mut card, a, &b.into()),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
@@ -435,68 +437,30 @@ fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
     yes_no(card, &[why], ask);
 }
 
-/// A change a bot proposes to one of its skills (spec §5.2): why, the
-/// diff from the file as it is, and the answers. Nothing changes until you
-/// accept it.
-fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk) {
-    let stale = format!(
-        "The file changed since: accepting is refused. Reject it, and {} can propose again \
-         from the file as it is.",
-        s.bot
-    );
-    proposed(
-        card,
-        a,
-        &Proposed {
-            title: format!("{} proposes a change to the skill {}", s.bot, s.skill),
-            file: &s.file,
-            reason: &s.reason,
-            tainted: s.tainted,
-            diff: (&s.diff, s.more),
-            stale: s.stale.then_some(stale),
-            what: "Skills are shared with the team: accepting writes it into the file, \
-                   uncommitted; commit and push it to share it. Rejecting changes nothing.",
-        },
-    );
-}
-
-/// A brief a bot proposes (ADR 19): why, its text, and the answers.
+/// A text a bot proposes for a factory file, a change to one of its skills
+/// (spec §5.2) or a new brief (ADR 19): why, its diff, and the answers.
 /// Nothing is written until you accept it.
-fn brief(card: &mut Card<'_>, a: &ApprovalInfo, b: &BriefAsk) {
-    let stale = "A file has its name now: accepting is refused, and Forge won't write over it. \
-                 Reject it.";
-    proposed(
-        card,
-        a,
-        &Proposed {
-            title: format!("{} proposes the brief {}", b.bot, b.name),
-            file: &b.file,
-            reason: &b.reason,
-            tainted: b.tainted,
-            diff: (&b.diff, b.more),
-            stale: b.stale.then(|| stale.to_string()),
-            what: "Accepting makes the file in the factory's knowledge, uncommitted; commit \
-                   and push it to share it. Rejecting writes nothing.",
-        },
-    );
-}
-
-/// A text a bot proposes for a factory file, as a card shows it.
-struct Proposed<'a> {
-    title: String,
-    file: &'a str,
-    reason: &'a str,
-    tainted: bool,
-    diff: (&'a [forge_proto::DiffLine], u32),
-    /// Why accepting it is refused now, if it is.
-    stale: Option<String>,
-    /// What accepting and rejecting do.
-    what: &'a str,
-}
-
 fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
+    let (stale, what) = match p.kind {
+        ProposedKind::SkillChange => (
+            format!(
+                "The file changed since: accepting is refused. Reject it, and {} can propose \
+                 again from the file as it is.",
+                p.bot
+            ),
+            "Skills are shared with the team: accepting writes it into the file, uncommitted; \
+             commit and push it to share it. Rejecting changes nothing.",
+        ),
+        ProposedKind::Brief => (
+            "A file has its name now: accepting is refused, and Forge won't write over it. \
+             Reject it."
+                .to_string(),
+            "Accepting makes the file in the factory's knowledge, uncommitted; commit and push \
+             it to share it. Rejecting writes nothing.",
+        ),
+    };
     let t = card.t;
-    card.text(&[(&p.title, t.strong)]);
+    card.text(&[(&p.title(), t.strong)]);
     if p.tainted {
         card.text(&[
             (p.file, t.muted),
@@ -507,13 +471,13 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     }
     card.inset("why: ", p.reason);
     card.gap();
-    card.diff(p.diff.0, p.diff.1, &whole_text(a.id));
+    card.diff(p.diff, p.more, &whole_text(a.id));
     card.stay();
     card.gap();
-    if let Some(stale) = &p.stale {
-        card.text(&[(stale, t.bad)]);
+    if p.stale {
+        card.text(&[(&stale, t.bad)]);
     }
-    card.text(&[(p.what, t.muted)]);
+    card.text(&[(what, t.muted)]);
     card.gap();
     card.answers(&a.ask);
 }

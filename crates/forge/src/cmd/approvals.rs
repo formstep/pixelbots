@@ -5,13 +5,15 @@
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
-use forge::asks::{Act, answers, given_words, what, whole_text, write_words};
+use forge::asks::{
+    Act, Proposed, ProposedKind, answers, given_words, what, whole_text, write_words,
+};
 use forge::columns::hung;
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    BriefAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams,
-    ProposalText, RunDetail, RunParams, RunStartAsk, SkillChangeAsk, method,
+    DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
+    RunDetail, RunParams, RunStartAsk, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -253,8 +255,8 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
         }
     }
     match &a.ask {
-        Ask::SkillChange(s) => out.extend(skill_change(a.id, s)),
-        Ask::Brief(b) => out.extend(brief(a.id, b)),
+        Ask::SkillChange(s) => out.extend(proposed(a.id, &s.into())),
+        Ask::Brief(b) => out.extend(proposed(a.id, &b.into())),
         Ask::McpTools(m) => out.extend(mcp_tools(m)),
         Ask::Mention(m) => {
             out.push(format!("  says:    {}", set_in(&m.text)));
@@ -374,60 +376,30 @@ fn answers_line(ask: &Ask) -> String {
     }
 }
 
-/// A skill change's lines: its file, why, whether it's stale, and its
-/// diff from the file as it is.
-fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
-    let stale = "the file changed since; accepting it is refused";
-    let diff = (s.diff.as_slice(), s.more);
-    proposed(
-        id,
-        &s.file,
-        &s.reason,
-        s.tainted,
-        s.stale.then_some(stale),
-        diff,
-        "skill.md",
-    )
-}
-
-/// A brief's lines: its file, why, whether a file has its name now, and
-/// its text.
-fn brief(id: u64, b: &BriefAsk) -> Vec<String> {
-    let stale = "a file has its name now; accepting it is refused";
-    let diff = (b.diff.as_slice(), b.more);
-    proposed(
-        id,
-        &b.file,
-        &b.reason,
-        b.tainted,
-        b.stale.then_some(stale),
-        diff,
-        "brief.md",
-    )
-}
-
 /// A proposed text's lines: the file, why, why accepting it is refused if
-/// it is, its diff, and how to edit it in a file named `edited`.
-fn proposed(
-    id: u64,
-    file: &str,
-    reason: &str,
-    tainted: bool,
-    stale: Option<&str>,
-    (lines, more): (&[DiffLine], u32),
-    edited: &str,
-) -> Vec<String> {
-    let tainted = if tainted {
+/// it is, its diff, and how to edit it in a file first.
+fn proposed(id: u64, p: &Proposed<'_>) -> Vec<String> {
+    let (stale, edited) = match p.kind {
+        ProposedKind::SkillChange => (
+            "the file changed since; accepting it is refused",
+            "skill.md",
+        ),
+        ProposedKind::Brief => (
+            "a file has its name now; accepting it is refused",
+            "brief.md",
+        ),
+    };
+    let tainted = if p.tainted {
         " (from a run that read content from outside)"
     } else {
         ""
     };
     let mut out = vec![
-        format!("  file:    {}{tainted}", clean(file)),
-        format!("  reason:  {}", clean(reason)),
+        format!("  file:    {}{tainted}", clean(p.file)),
+        format!("  reason:  {}", clean(p.reason)),
     ];
-    out.extend(stale.map(|why| format!("  stale:   {why}")));
-    out.extend(diff(lines, more, &whole_text(id)));
+    out.extend(p.stale.then(|| format!("  stale:   {stale}")));
+    out.extend(diff(p.diff, p.more, &whole_text(id)));
     out.push(format!(
         "  edit:    forge approval text {id} > {edited}; then forge approval edit {id} {edited}"
     ));
@@ -462,8 +434,8 @@ mod tests {
     use super::*;
     use crate::replies::tests::{piece, reply};
     use forge_proto::{
-        ApprovalStatus, Budget, BudgetAsk, EventRecord, MessageInfo, Notification,
-        PROTOCOL_VERSION, Request, Response, RunStatus, RunSummary, encode, notify,
+        ApprovalStatus, BriefAsk, Budget, BudgetAsk, EventRecord, MessageInfo, Notification,
+        PROTOCOL_VERSION, Request, Response, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
     };
     use serde_json::{Value, json};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

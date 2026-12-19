@@ -3,8 +3,8 @@
 
 use crate::text::{clean, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, AskedWrite, GivenTo, GrantScope, McpToolsAsk, PermissionAsk,
-    TrustAsk, TrustChange,
+    ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DiffLine, GivenTo, GrantScope, McpToolsAsk,
+    PermissionAsk, SkillChangeAsk, TrustAsk, TrustChange,
 };
 use std::borrow::Cow;
 
@@ -132,6 +132,74 @@ pub fn write_words(w: &AskedWrite) -> String {
 /// Where the changed lines are that an ask to write a file leaves out.
 pub fn whole_text(id: u64) -> String {
     format!("`forge approval text {id}` prints the text whole")
+}
+
+/// A text a bot proposes for a factory file, as the CLI and the TUI show
+/// it: a change to one of its skills, or a new brief.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proposed<'a> {
+    pub kind: ProposedKind,
+    pub bot: &'a str,
+    /// The skill's name, or the brief's.
+    pub name: &'a str,
+    pub file: &'a str,
+    pub reason: &'a str,
+    pub tainted: bool,
+    pub diff: &'a [DiffLine],
+    pub more: u32,
+    /// Whether accepting it is refused now: the skill's file changed since,
+    /// or a file has the brief's name.
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProposedKind {
+    SkillChange,
+    Brief,
+}
+
+impl Proposed<'_> {
+    /// What it is, with who proposes it: `qa proposes the brief export`.
+    pub fn title(&self) -> String {
+        match self.kind {
+            ProposedKind::SkillChange => {
+                format!("{} proposes a change to the skill {}", self.bot, self.name)
+            }
+            ProposedKind::Brief => format!("{} proposes the brief {}", self.bot, self.name),
+        }
+    }
+}
+
+impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {
+    fn from(s: &'a SkillChangeAsk) -> Self {
+        Self {
+            kind: ProposedKind::SkillChange,
+            bot: &s.bot,
+            name: &s.skill,
+            file: &s.file,
+            reason: &s.reason,
+            tainted: s.tainted,
+            diff: &s.diff,
+            more: s.more,
+            stale: s.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a BriefAsk> for Proposed<'a> {
+    fn from(b: &'a BriefAsk) -> Self {
+        Self {
+            kind: ProposedKind::Brief,
+            bot: &b.bot,
+            name: &b.name,
+            file: &b.file,
+            reason: &b.reason,
+            tainted: b.tainted,
+            diff: &b.diff,
+            more: b.more,
+            stale: b.stale,
+        }
+    }
 }
 
 /// `! ` for what a run wrote after reading untrusted content (spec §16.1).
