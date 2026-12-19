@@ -872,15 +872,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
     runs four of the developer's steps on a branch, each meant to run a program that leaves a
     mark in the run's worktree (in about one seed in ten a step makes its neighbour's call too
-    and the last makes none: the killed forged's fake `claude` took a turn of the shared script,
-    follow-ups; the checks hold either way), and kills forged just after a call is journaled,
-    inside a call, just as a step's run completes, or just as the branch takes a step's commit.
-    Kills at a run's completion land before the branch has the step's work (in the gate and one
-    soak, all 139: its files not yet committed, or staged for a commit not yet on the branch),
-    and the gated seeds have one, and each kind of kill. After each restart a step's run cut in
-    a command is interrupted and resumed. At the end each step had one attempt and a run of its
-    own, no commit is on the branch twice, no mark twice, every finished call's mark is in its
-    own step's commit, a call is unknown for each kill inside one, and the run said it was done
+    and the last makes none: a kill landed after a step's model had said it was done and before
+    forged saw its run end, so forged resumed the session, as it should not knowing, and the
+    shared script's next turn went to it; the model's requests show it, and the checks hold
+    either way), and kills forged just after a call is journaled, inside a call, just as a
+    step's run completes, or just as the branch takes a step's commit. Kills at a run's
+    completion land before the branch has the step's work (in the gate and one soak, all 139:
+    its files not yet committed, or staged for a commit not yet on the branch), and the gated
+    seeds have one, and each kind of kill. After each restart a step's run cut in a command is
+    interrupted and resumed. At the end each step had one attempt and a run of its own, no
+    commit is on the branch twice, no mark twice, every finished call's mark is in its own
+    step's commit, a call is unknown for each kill inside one, and the run said it was done
     once. It finds the run's worktree by its branch: by path it found the main checkout wherever
     the temporary folder's path goes through a link, as macOS's default does (card #30's bot saw
     that). Three seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if
@@ -934,19 +936,21 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     folder and its commits as they were, all of it in the data folder,
     `nothing_kept_at_runtime_is_written_in_the_factorys_folder`; a clone, with no data folder,
     loads in a second home with the same bots, channels and skills,
-    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`, card #30; no workflow
-    worktree or automation run is in it; secrets: `redaction.rs`, `secrets.rs`, but a value a
-    bot writes to a `.env` can probe another, Needs you, and how a command line is shown hides
-    by whole words, above); 17 (the footer's keys act;
-    `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen, form,
-    ask and the palette at 80×24, in color and under `NO_COLOR`, with no panic, no cell with a
-    color under `NO_COLOR`, and a footer that starts with how to move and shows only keys valid
-    there, in order; whether what a screen holds fits or is cut at 24 rows isn't tested, and its
-    width check catches only a character wider than counted, the buffer being 80 wide; at 80
-    columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
-    forge-dev); 18 (forge-dev's bots ship cards, each read and gated before it's taken; nothing
-    has gone through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge
-    yet).
+    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`, card #30; and with the
+    factory a folder in its project, as forge-dev is, a workflow an automation starts leaves
+    only its branch in the project,
+    `a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed`, card #35;
+    secrets: `redaction.rs`, `secrets.rs`, but a value a bot writes to a `.env` can probe
+    another, Needs you, and how a command line is shown hides by whole words, above); 17 (the
+    footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws
+    every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`, with no
+    panic, no cell with a color under `NO_COLOR`, and a footer that starts with how to move and
+    shows only keys valid there, in order; whether what a screen holds fits or is cut at 24 rows
+    isn't tested, and its width check catches only a character wider than counted, the buffer
+    being 80 wide; at 80 columns the footer drops keys from its end, `esc` on most lists and
+    asks, card #32 on forge-dev); 18 (forge-dev's bots ship cards, each read and gated before
+    it's taken; nothing has gone through build-feature, which needs M5 merged and ADR 14, and
+    nothing can auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
 
 ## Nice to have, after 1.0
@@ -1082,12 +1086,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
 - After a kill, forged can resume a run's Claude Code session while the `claude` the killed
-  forged started is still going (it ends once it sees its bridge gone, after asking its model
-  once more: in the workflow chaos soak about one seed in ten has it take a turn of the shared
-  script): the chaos soak saw two fake `claude`s save one session at once. Real Claude Code
-  appends to the session's transcript; whether a late write from the old process can spoil the
-  resumed one isn't known. Keeping each session's `claude` pid and waiting for it to end before
-  resuming would rule it out.
+  forged started is still going (it ends once it sees its bridge gone): the chaos soak saw two
+  fake `claude`s save one session at once. Real Claude Code appends to the session's transcript;
+  whether a late write from the old process can spoil the resumed one isn't known. Keeping each
+  session's `claude` pid and waiting for it to end before resuming would rule it out.
 - A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
   `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
   value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
