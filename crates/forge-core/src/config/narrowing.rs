@@ -104,7 +104,14 @@ fn commands(was: &[CommandRuleToml], now: &[CommandRuleToml], wider: &mut Vec<St
             Err(e) => wider.push(e.to_string()),
         }
     }
-    let before: Vec<CommandRule> = was.iter().filter_map(|r| parse(r).ok()).collect();
+    // One of the template's that doesn't read is no `never` to drop.
+    let mut before = Vec::new();
+    for r in was {
+        match parse(r) {
+            Ok(rule) => before.push(rule),
+            Err(e) => wider.push(format!("the template's own rules don't read: {e}")),
+        }
+    }
     for never in before.iter().filter(|r| r.mode == Mode::Never) {
         if !after
             .iter()

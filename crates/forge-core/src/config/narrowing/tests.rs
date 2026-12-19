@@ -565,3 +565,11 @@ mcp = [{ server = "gh", mode = "always" }]
         }
     }
 }
+
+#[test]
+fn a_rule_of_the_templates_that_does_not_read_is_no_never_to_drop() {
+    let unread = r#"commands = [{ rule = "env A=1 rm …", mode = "never" }]
+"#;
+    let why = narrowed(&bot(unread), &bot("commands = []\n")).unwrap_err();
+    says(&why, "the template's own rules don't read");
+}
