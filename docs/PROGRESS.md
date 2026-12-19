@@ -915,7 +915,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   blocker; fixed from it: a bot taking the names Forge moves deep folders up under stopped a
   removal (`764c5b4`); the folders that must stay were denied having their times set (`touch
   .`, a `tar` with `./`), now only moving, removing, remaking or remoding (`0582edb`); a failed
-  listing stayed above a good one (`2546a23`). Nits left from both: a test of `beneath` claims a
+  listing stayed above a good one (`2546a23`). A third re-read (`f45d553..db8e651`) found one
+  blocker: `0582edb`'s narrowing let `setattrlist` through, which is checked only as
+  `file-write*`, so a command could lock a folder above a project and then write in it; those
+  folders are denied every write again, so `touch .` and a `tar` with `./` fail in a sandboxed
+  run's folder (`b4fa3e8`), and a project that can't be read refuses the sandbox (`ca8d10e`).
+  Also fixed from it: one nonce a listing for the names deep folders move up under
+  (`c6c6bc9`); a failed listing cleared by a key (`6f3b5bf`). Left, from before this branch:
+  `(deny file-write-flags file-write-acl)` doesn't stop `setattrlist` setting an ACL
+  (`ATTR_CMN_EXTENDED_SECURITY`) on a folder a command may write: a deny ACL there leaves the
+  scan unable to read it (it stops the folder, failing closed) and the worktree unremovable,
+  as `to_empty` fixes the mode, not ACLs. Clear ACLs where `to_empty` fixes the mode, and say
+  so in `planted.rs`'s header, which claims no command can set one. The gate is clean at
+  `6f3b5bf` (1399 tests). Nits left from all three: a test of `beneath` claims a
   link's own mode is changed without following it, which only a race reaches; the long-log
   notifier test shows catching up in one look, not that only asks are read; the launchd,
   wall-network and long-log tests wait a fixed time.
@@ -965,7 +977,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 ## Needs you
 
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
-  and the git safety net). The gate is clean at `2401b40` (1398 tests), and the review's fixes
+  and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where
   its boxes propose: knowing which run made a commit (so its own bot's commits and
   `skip_if_author` are skipped) and one worktree per workflow run to M5; `error_source` events

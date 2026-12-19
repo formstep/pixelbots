@@ -58,10 +58,14 @@ Next, in order:
    changes the sandbox and the git safety net), and says where M4's leftovers go ("Needs you"
    in PROGRESS.md). `main` is merged in already. The review of the whole branch (four parts,
    2026-12-19) found six blockers, each fixed with a test that was shown to fail without the
-   fix; two re-reads of the fixes found no blocker, and what they found is fixed the same way.
-   What's left is under "The M4 review" in PROGRESS.md's follow-ups.
-2. M5 (workflows and build-feature), from `main` once M4 is in: it also brings what M4 left
-   for it (knowing which run made a commit, one worktree per workflow run).
+   fix. Three re-reads of the fixes followed; the third found a blocker in one of them (a
+   narrowed sandbox deny), now undone, and what they found is fixed the same way. What's left
+   is under "The M4 review" in PROGRESS.md's follow-ups. The sandbox again refuses `touch .`
+   and a `tar` with a `./` entry in a sandboxed run's folder (b4fa3e8 says why).
+2. M5 (workflows and build-feature), on `draft/m5`, which starts from `draft/m4-3` (stacked:
+   a change Onur asks for in M4 is made on `draft/m4-3` and merged forward; once M4 is
+   squashed into `main`, `main` is merged into `draft/m5`). It also brings what M4 left for it
+   (knowing which run made a commit, one worktree per workflow run).
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
