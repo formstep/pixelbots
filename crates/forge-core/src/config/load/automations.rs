@@ -7,7 +7,7 @@ use crate::automation::{
     Action, Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Trigger,
 };
 use crate::board::Column;
-use crate::config::Bot;
+use crate::config::{ALL_CHANNEL, Bot, ChannelToml};
 use crate::ids::Slug;
 use crate::run::RunStatus;
 use crate::schedule::{Cron, Schedule};
@@ -90,6 +90,9 @@ pub struct ActionToml {
     pub bot: Option<Slug>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<Slug>,
+    /// The channel the bot's runs answer in; its chat if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<Slug>,
     #[serde(default)]
     pub instruction: String,
 }
@@ -114,13 +117,19 @@ pub(super) fn load(
     files: Files<'_>,
     templates: &[Slug],
     bots: &BTreeMap<Slug, Bot>,
+    channels: &[ChannelToml],
     workflows: &BTreeMap<Slug, Workflow>,
     issues: &mut Issues,
 ) -> BTreeMap<Slug, Automation> {
+    let named = Named {
+        bots,
+        channels,
+        workflows,
+    };
     let mut all = BTreeMap::<Slug, (String, Automation)>::new();
     for template in std::iter::once(None).chain(templates.iter().map(Some)) {
         let dir = format!("{}automations", crate::template::top(template));
-        for (rel, mut automation) in in_folder(root, files, &dir, bots, workflows, issues) {
+        for (rel, mut automation) in in_folder(root, files, &dir, &named, issues) {
             let name = automation.name.clone();
             if let Some((first, _)) = all.get(&name) {
                 let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{name}`)"));
@@ -137,13 +146,20 @@ pub(super) fn load(
     all.into_iter().map(|(name, (_, a))| (name, a)).collect()
 }
 
+/// What an automation may name: the factory's bots, channels and
+/// workflows.
+struct Named<'a> {
+    bots: &'a BTreeMap<Slug, Bot>,
+    channels: &'a [ChannelToml],
+    workflows: &'a BTreeMap<Slug, Workflow>,
+}
+
 /// The automations in the folder `dir`, each with its file.
 fn in_folder(
     root: &Path,
     files: Files<'_>,
     dir: &str,
-    bots: &BTreeMap<Slug, Bot>,
-    workflows: &BTreeMap<Slug, Workflow>,
+    named: &Named<'_>,
     issues: &mut Issues,
 ) -> Vec<(String, Automation)> {
     files
@@ -163,7 +179,7 @@ fn in_folder(
                 );
                 return None;
             }
-            match check(file, bots, workflows) {
+            match check(file, named) {
                 Ok(automation) => Some((rel, automation)),
                 Err(found) => {
                     for problem in found {
@@ -177,16 +193,14 @@ fn in_folder(
 }
 
 /// The automation a file says, or everything wrong with it.
-fn check(
-    file: AutomationToml,
-    bots: &BTreeMap<Slug, Bot>,
-    workflows: &BTreeMap<Slug, Workflow>,
-) -> Result<Automation, Vec<String>> {
+fn check(file: AutomationToml, named: &Named<'_>) -> Result<Automation, Vec<String>> {
+    let (bots, workflows) = (named.bots, named.workflows);
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
     let trigger = trigger(file.trigger, bots, &mut wrong);
     let instruction = file.action.instruction.trim().to_string();
+    let channel = channel(&file.action, named.channels, &mut wrong);
     let action = action(file.action, on, bots, workflows, &mut wrong);
     if instruction.chars().count() > MAX_INSTRUCTION {
         wrong.push(format!(
@@ -210,6 +224,7 @@ fn check(
             project,
             trigger,
             action,
+            channel,
             instruction,
             guards: Guards {
                 once_per,
@@ -279,6 +294,34 @@ fn action(
             None
         }
     }
+}
+
+/// The channel `[action]` names for its bot's runs: one the factory has,
+/// with the bot in it. A workflow's runs answer in `#all`.
+fn channel(file: &ActionToml, channels: &[ChannelToml], wrong: &mut Vec<String>) -> Option<Slug> {
+    let name = file.channel.as_ref()?;
+    let Some(bot) = &file.bot else {
+        wrong.push(format!(
+            "action.channel: a workflow's runs answer in #{ALL_CHANNEL}; give a channel only to a bot"
+        ));
+        return None;
+    };
+    if name.as_str() == ALL_CHANNEL {
+        return Some(name.clone());
+    }
+    let Some(found) = channels.iter().find(|c| c.name == *name) else {
+        wrong.push(format!(
+            "action.channel: there's no channel `{name}` in channels.toml"
+        ));
+        return None;
+    };
+    if !found.members.is_empty() && !found.members.contains(bot) {
+        wrong.push(format!(
+            "action.channel: `{bot}` isn't in the channel `{name}`"
+        ));
+        return None;
+    }
+    Some(name.clone())
 }
 
 /// Whether what the trigger `on` gives is what a workflow that starts
@@ -837,6 +880,34 @@ mod tests {
             "a".repeat(20_001)
         );
         refused("on = \"commit\"", &long, "longer than 20000");
+    }
+
+    /// A bot's runs answer in the channel `[action]` names, one the
+    /// factory has with the bot in it; a workflow's answer in `#all`.
+    #[test]
+    fn a_bot_s_runs_answer_in_a_channel_it_is_in() {
+        let to = |bot: &str, channel: &str| {
+            format!("[action]\nbot = \"{bot}\"\nchannel = \"{channel}\"\ninstruction = \"x\"")
+        };
+        for channel in ["incidents", "all"] {
+            let automation = loaded("on = \"commit\"", &to("developer", channel)).expect(channel);
+            assert_eq!(automation.channel.as_ref().map(Slug::as_str), Some(channel));
+        }
+        let mine = loaded("on = \"commit\"", ACTION).expect("its chat");
+        assert_eq!(mine.channel, None);
+        for (rest, why) in [
+            (to("developer", "retro"), "there's no channel `retro`"),
+            (
+                to("product-owner", "incidents"),
+                "`product-owner` isn't in the channel `incidents`",
+            ),
+            (
+                "[action]\nworkflow = \"build\"\nchannel = \"all\"".into(),
+                "give a channel only to a bot",
+            ),
+        ] {
+            refused("on = \"commit\"", &rest, why);
+        }
     }
 
     #[test]

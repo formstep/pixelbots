@@ -104,6 +104,8 @@ mod replies;
 mod requests;
 #[path = "scenarios/restore.rs"]
 mod restore;
+#[path = "scenarios/retros.rs"]
+mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
 #[path = "scenarios/secret_asks.rs"]

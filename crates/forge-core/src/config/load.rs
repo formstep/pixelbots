@@ -142,7 +142,15 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = load_policies(root, files, &bots, &mcp, &mut issues);
     let workflows = workflows::load(root, files, &bots, &mut issues);
-    let automations = automations::load(root, files, &templates, &bots, &workflows, &mut issues);
+    let automations = automations::load(
+        root,
+        files,
+        &templates,
+        &bots,
+        &channels,
+        &workflows,
+        &mut issues,
+    );
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot

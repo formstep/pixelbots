@@ -16,6 +16,7 @@ mod fire;
 mod here;
 mod movers;
 mod pulls;
+mod story;
 
 use crate::daemon::Daemon;
 use crate::git::branches::{self, Branches};
@@ -493,7 +494,8 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
         Some(run) => forge_store::runs::get(tx.conn(), run)?,
         None => None,
     };
-    let cause = Cause::card(project, &card, &authors, on, made_by);
+    let story = story::of(tx.conn(), number)?;
+    let cause = Cause::card(project, &card, &authors, &story, on, made_by);
     Ok(Some((happened, cause)))
 }
 
