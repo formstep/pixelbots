@@ -906,6 +906,11 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - Left: reaping (above), and migration tests from every released schema (none is released yet;
     each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
+- [ ] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
+  work in words and `v` (`/details` in the chat) shows the details, remembered per screen on
+  this Mac; what you approve and what went wrong never fold; a Settings page (this Mac's
+  display, the factory's settings forged reports, read only); the `git` tab hidden until Git is
+  built. Built by forge-dev's bots from cards, each read and gated before it's taken.
 - [ ] Docs
   - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
     a throwaway home with the fake `claude` (factory init, project link, `forge say` with
@@ -1512,18 +1517,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
-- **Simpler pages** (you, 2026-12-19). [ADR 27](../forge-dev/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md)
-  proposes one rule. Every page shows the work in words, `v` (or `/details` in the chat) shows
-  the details, and what you approve, or what went wrong, never folds. It has a table of what
-  moves on each page, and a Settings page. Say:
-  - whether the rule and its table are right;
-  - whether Settings starts as this Mac's display plus a read-only view of the factory's
-    settings that the daemon already reports (projects, automations, MCP, secrets), each with
-    where to change it, and whether the rest (default model, budgets, each bot's model and
-    permissions, GitHub) is worth a `forge-proto` call of yours;
-  - whether the insights page (tokens per bot and per day) moves into 1.0;
-  - whether the `git` tab hides until Git is built.
-  Once you've decided, I'll card the client part for forge-dev's bots.
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where

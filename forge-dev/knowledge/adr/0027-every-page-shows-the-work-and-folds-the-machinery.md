@@ -1,6 +1,8 @@
 # 27. Every page shows the work, and folds the machinery behind one key
 
-Date: 2026-12-19 · Status: proposed; Onur's to accept
+Date: 2026-12-19 · Status: accepted (Onur, 2026-12-19, "do recommended": Settings reads only
+what the daemon reports, the insights page stays after 1.0, the `git` tab hides until Git is
+built)
 
 ## Context
 
@@ -15,7 +17,8 @@ What the TUI does today (read on `draft/m6`):
 - Nothing can be folded. Under every bot message the chat lists each tool call the run made
   (`run      cargo test`, `read     src/lib.rs`; `view/chat.rs`, from the design canvas,
   8fb343b), and `· run #N` heads every bot message. Spec §17.4 promises that long output folds
-  with `⏎ expand`, and that isn't built.
+  with `⏎ expand`, and that isn't built: a `!` command's output shows in full in the chat, so
+  a `cargo test` fills the screen, and `⏎` there sends what you typed.
 - Run, workflow and step numbers, config ids, paths, event types and token counts are on
   the pages a person reads to follow the work: the board's card states (`● run #152`), card
   detail (`version`, the activity list), Runs (step kinds, `in ~/code/shop · tokens …`), the
@@ -28,14 +31,15 @@ What the TUI does today (read on `draft/m6`):
 - Tokens show only on one run's detail; nothing adds them up (`usage.summary` in spec §14 isn't
   built). An insights page is under "Nice to have, after 1.0" in PROGRESS.
 
-## Decision (proposed)
+## Decision
 
 **One rule for every page: it shows the work in words, and `v` shows the details.**
 
 - **The overview is the default.** Each page says what is happening in words a person reads at
   a glance: who is working on what, what's done, what failed, what waits on you.
-- **`v` shows or hides the details on every page**, the same key everywhere (today only
-  `/install` uses `v`, with this meaning: show every file in full). In the chat, where keys
+- **`v` shows or hides the details on every page**, the same key everywhere. Spec §17.3 gave
+  `v` to "view diff or source"; it now means "view the details", diffs and source among them
+  (today only `/install` uses `v`, with this meaning: show every file in full). In the chat, where keys
   type into the input line, `/details` does it. Whether details show is remembered per page,
   on this Mac, and set in Settings.
 - **Some things never fold.** What you're asked to approve stays whole on its card: the
@@ -50,7 +54,7 @@ What moves behind `v`, page by page:
 
 | Page | Stays in view | Behind `v` |
 |---|---|---|
-| Chat | Messages; one line under a bot's message, `· 5 steps`, with `· 1 failed` when one did; `starts developer · ⏎ start · esc edit` | Each tool call; `· run #N`; the model and channel note in the confirm line |
+| Chat | Messages; one line under a bot's message, `· 5 steps`, with `· 1 failed` when one did; `starts developer · ⏎ start · esc edit`; a `!` command, how it ended, and the last 10 lines of what it printed under `⋯ N lines above` | Each tool call; `· run #N`; the model and channel note in the confirm line; a `!` command's whole output (this is §17.4's fold, with `v` or `/details` in place of `⏎ expand`) |
 | Approval card, Waiting | All of it (the rule's floor) | Nothing new |
 | Board | Cards with their state in words: `● working`, `asks you`, `waits for #61`, `assign a bot to start it` | Run and workflow run numbers; the model in the confirm line |
 | Card | Column, assignee, priority, labels, due, blocked by, description, comments, the newest activity line | `version`; the whole activity list |
@@ -89,7 +93,7 @@ accept, as a bot's proposal is. That can come later.
   not code that decides what bots may do, so forge-dev's bots can build them from cards. The
   read-only rows without a call wait for a `forge-proto` change. `app.rs` is at 949 lines: the details state goes in
   a module of its own.
-- Spec §17 gains the rule and the Settings page; the spec edit is Onur's.
+- Spec §17 says the rule, `v`'s new meaning, the Settings page and the hidden `git` tab.
 - Not decided here: the insights page (tokens and other metrics). It stays under "after 1.0"
   unless Onur moves it. A first version could add up the tokens each run already reports, per
   bot and per day, in the client; the spec's `usage.summary` needs a protocol call and a store
