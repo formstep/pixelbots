@@ -913,8 +913,10 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
     forms); 16 (secrets: `redaction.rs`, `secrets.rs`; nothing tests that runtime data stays
     out of the factory or that a second clone runs the same bots, card #30 on forge-dev); 17
-    (the footer's keys act, `NO_COLOR` paints nothing, a narrow terminal keeps the chat; no
-    test walks every screen at 80×24 and under `NO_COLOR`, card #29 on forge-dev); 18
+    (the footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off`
+    draws every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`: no
+    row is too wide, no cell has a color, and the footer starts with how to move; there it
+    drops keys from its end, `esc` on most lists and asks, card #32 on forge-dev); 18
     (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
     through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
