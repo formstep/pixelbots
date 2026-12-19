@@ -872,15 +872,15 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
     runs four of the developer's steps on a branch, each running a program that leaves a mark in
     the run's worktree, and kills forged just after a call is journaled, inside a call, just as
-    a step's run completes, or just as the branch takes a step's commit. Most kills at a run's
-    completion land before the branch has the step's work (in the soak, 197 of 198: its files
-    not yet committed, or staged for a commit not yet on the branch), and the gated seeds have
-    one, and each kind of kill. After each restart a step's run cut in a command is interrupted
-    and resumed. At the end each step had one attempt and a run of its own, no commit is on the
-    branch twice, no mark twice, every finished call's mark is on the branch, a call is unknown
-    for each kill inside one, and the run said it was done once. Three seeds in the gate;
-    `workflow_chaos_soak` (ignored) runs 100 more. It fails if forged runs a journaled call
-    again, doesn't mark a cut call unknown, lets a step's run that ran a command go on by
+    a step's run completes, or just as the branch takes a step's commit. Kills at a run's
+    completion land before the branch has the step's work (in the gate and one soak, all 139:
+    its files not yet committed, or staged for a commit not yet on the branch), and the gated
+    seeds have one, and each kind of kill. After each restart a step's run cut in a command is
+    interrupted and resumed. At the end each step had one attempt and a run of its own, no
+    commit is on the branch twice, no mark twice, every finished call's mark is on the branch, a
+    call is unknown for each kill inside one, and the run said it was done once. Three seeds in
+    the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if forged runs a journaled
+    call again, doesn't mark a cut call unknown, lets a step's run that ran a command go on by
     itself, goes on to the next step before the branch has a step's commit, or, after a kill as
     the branch took one, doesn't see it's there already (each tried). Leaving a step open when
     its run completed after that look's commits were written guards a race inside one forged
