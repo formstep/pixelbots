@@ -1,7 +1,8 @@
 //! The chat sidebar (spec §17.2, mockup `Main`): what waits on you,
 //! channels, then each bot with its spark and, unless it's idle, what
-//! it's doing in words. The spark's shape is the status's glyph, so the
-//! words don't repeat one.
+//! it's doing in words, with its run's number when the chat shows its
+//! details. The spark's shape is the status's glyph, so the words don't
+//! repeat one.
 
 use super::Theme;
 use super::avatar;
@@ -112,7 +113,7 @@ fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'s
     let room = usize::from(width).saturating_sub(AVATAR);
     let mut first = avatar(app, bot, t);
     first.push(Span::styled(tail_cut(&bot.id, room), t.strong));
-    let Some((status, style)) = status(bot, t) else {
+    let Some((status, style)) = status(app, bot, t) else {
         return vec![first];
     };
     vec![
@@ -131,7 +132,7 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
     let left = room.saturating_sub(wide(&name) + 1);
     let mut spans = avatar(app, bot, t);
     spans.push(Span::styled(name, t.strong));
-    if let Some((status, style)) = status(bot, t)
+    if let Some((status, style)) = status(app, bot, t)
         && left >= 3
     {
         spans.push(Span::styled(format!(" {}", tail_cut(&status, left)), style));
@@ -142,22 +143,24 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
 /// What a bot is doing, in words (spec §17.2), then the notes waiting for
 /// it (` · 1 note`); the glyph that goes with them is its avatar's shape.
 /// Nothing for an idle bot with no notes.
-fn status(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+fn status(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
     let notes = match bot.notes {
         0 => None,
         1 => Some("1 note".to_string()),
         n => Some(format!("{n} notes")),
     };
-    match (doing(bot, t), notes) {
+    match (doing(app, bot, t), notes) {
         (Some((words, style)), Some(notes)) => Some((format!("{words} · {notes}"), style)),
         (None, Some(notes)) => Some((notes, t.muted)),
         (doing, None) => doing,
     }
 }
 
-/// What a bot is doing, in words. Nothing for an idle bot.
-fn doing(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
-    let words = match (bot.status, bot.run) {
+/// What a bot is doing, in words. Nothing for an idle bot. Its run's
+/// number shows with the chat's details on (spec §17.1).
+fn doing(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+    let run = bot.run.filter(|_| app.details.shows(Screen::Chat));
+    let words = match (bot.status, run) {
         (BotStatus::Running, Some(n)) => format!("run #{n}"),
         (BotStatus::Running, None) => "working".into(),
         (BotStatus::Queued, Some(n)) => format!("run #{n} queued"),
