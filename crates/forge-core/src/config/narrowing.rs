@@ -63,12 +63,19 @@ pub fn widenings(was: &PermissionsSection, now: &PermissionsSection) -> Vec<Stri
     wider
 }
 
-/// Files and the board, as the rules decide each action.
+/// Files and the board, as the rules decide each action. Their rules are
+/// read without the command rules, which [`commands`] reads (and says of
+/// any that doesn't read).
 fn decided(was: &PermissionsSection, now: &PermissionsSection, wider: &mut Vec<String>) {
-    let (before, after) = match (bot_rules(was), bot_rules(now)) {
-        (Ok(before), Ok(after)) => (before, after),
-        (_, Err(e)) => return wider.push(e.to_string()),
-        (Err(e), _) => return wider.push(format!("the template's own rules don't read: {e}")),
+    let rules = |p: &PermissionsSection| {
+        let without = PermissionsSection {
+            commands: Vec::new(),
+            ..p.clone()
+        };
+        bot_rules(&without)
+    };
+    let (Ok(before), Ok(after)) = (rules(was), rules(now)) else {
+        return wider.push("its rules can't be read without its commands".into());
     };
     let actions = FileOp::ALL
         .iter()

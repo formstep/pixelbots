@@ -483,9 +483,9 @@ async fn much_said_on_stderr_doesnt_stall_a_read_up_to_a_size() {
     assert!(started.elapsed() < Duration::from_secs(30), "it waited");
 }
 
-/// What git says is said as plain ASCII: a server's `remote:` line with a
-/// terminal's escape or a bidirectional control in it comes out escaped,
-/// and cut short.
+/// What git says is said as a screen shows it: a server's `remote:` line
+/// with a terminal's escape or a bidirectional control in it comes out
+/// escaped, and cut short.
 #[test]
 fn what_git_says_reaches_you_escaped_and_cut_short() {
     use std::os::unix::process::ExitStatusExt;
@@ -500,8 +500,8 @@ fn what_git_says_reaches_you_escaped_and_cut_short() {
         e,
         "`git fetch` failed: remote: \\u{1b}[2J\\u{1b}]0;owned\\u{7} it\\u{202e}sa\\u{7}"
     );
-    assert!(e.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "{e}");
     let long = said(&"x".repeat(10_000));
     assert_eq!(long.len(), MOST_OF_A_LINE);
-    assert_eq!(said("é"), "\\u{e9}");
+    // A name in another script is said as it is; what isn't seen isn't.
+    assert_eq!(said("özel \u{200b}x\u{2028}y"), "özel \\u{200b}x\\u{2028}y");
 }

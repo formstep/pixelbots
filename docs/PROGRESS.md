@@ -727,8 +727,14 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     scenarios `a_bot_narrowed_before_installing_is_installed_narrowed` and
     `only_narrowing_is_taken_and_nothing_else`, and `tui::install`; driven with an editor
     script against a throwaway forged (a widening refused and said, then a narrowing shown
-    `−`/`+`, read and installed). What git says when a fetch or a command fails reaches you
-    as printable ASCII, cut to 300 characters, since a server writes its `remote:` lines.
+    `−`/`+`, read and installed). A narrowing the factory couldn't load the template with
+    (a `never` for a server it lacks) is refused the same way, keeping the preview you read.
+    What git says when a fetch or a command fails reaches you with what a screen wouldn't
+    show as it is escaped, cut to 300 characters, since a server writes its `remote:` lines.
+    A template's TOML files are checked for what their strings say once read, not only how
+    they're written (`"\u202e"` is ASCII in the file), keys too, and under `[permissions]`
+    no string holds a line break or a tab, which could start a line that reads as another
+    rule (`template::check_toml`); a narrowed `bot.toml` is checked the same way.
   - Left: `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a

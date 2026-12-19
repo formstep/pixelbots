@@ -479,3 +479,56 @@ fn a_narrowing_with_no_form_to_show_it_sends_nothing() {
     assert!(sent(&press(&mut app, KeyCode::Enter)));
     assert_eq!(app.narrowed("bot-0".into(), bot_toml(0, "never")), None);
 }
+
+#[test]
+fn a_narrowing_the_template_cant_be_installed_with_keeps_what_you_read() {
+    let mut first = preview(1);
+    first.refused = vec!["bot `bot-0` is also bots/bot-0".into()];
+    let mut app = shown(first);
+    let mine = bot_toml(0, "never");
+    let asked = asked_again(app.narrowed("bot-0".into(), mine.clone()));
+    // forged read it, but the factory wouldn't load with it: its bots
+    // aren't known, and what stops it is new.
+    let mut stopped = preview(0);
+    stopped.refused = vec![
+        "bot `bot-0` is also bots/bot-0".into(),
+        "templates/retro/bots/bot-0/bot.toml: mcp server `slack` isn't in mcp/servers.toml".into(),
+    ];
+    app.update(Msg::Template(TemplateMsg::Previewed(
+        asked,
+        Box::new(stopped),
+    )));
+    let form = app.install.as_ref().expect("the form stays");
+    assert!(
+        matches!(&form.stage, Stage::Shown(p) if p.bots.len() == 1),
+        "{:?}",
+        form.stage
+    );
+    let screen = crate::tui::view::tests::screen(&app, 120, 60);
+    assert!(
+        screen.contains("Your change to bot-0's permissions wasn't taken"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("mcp server `slack` isn't in mcp/servers.toml"),
+        "{screen}"
+    );
+    settle(&mut app);
+    assert_eq!(
+        edited(&press(&mut app, KeyCode::Char('p'))),
+        Some(("bot-0".into(), mine.clone()))
+    );
+
+    // One refused only as the template was before is taken.
+    let asked = asked_again(app.narrowed("bot-0".into(), mine.clone()));
+    let mut again = preview(1);
+    again.refused = vec!["bot `bot-0` is also bots/bot-0".into()];
+    again.bots[0].narrowed_from = Some(String::new());
+    app.update(Msg::Template(TemplateMsg::Previewed(
+        asked,
+        Box::new(again),
+    )));
+    let form = app.install.as_ref().unwrap();
+    assert!(matches!(&form.stage, Stage::Shown(p) if p.bots[0].narrowed_from.is_some()));
+    assert!(form.narrowing.is_none());
+}

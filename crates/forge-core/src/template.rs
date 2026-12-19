@@ -316,19 +316,90 @@ pub fn check_text(path: &str, text: &str) -> Option<String> {
         let why = match c {
             '\n' | '\t' => continue,
             '\r' if chars.peek() == Some(&'\n') => continue,
-            '\u{061c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}' => "which reorders text on screen",
-            c if c.is_control() => "a control character, which a terminal acts on",
-            c if unseen(c) => "which a screen draws as nothing",
-            _ => continue,
+            c => match unfit(c) {
+                Some(why) => why,
+                None => continue,
+            },
         };
         return Some(format!(
             "`{path}` holds U+{:04X}, {why}: what you'd read isn't what it says",
             u32::from(c)
         ));
+    }
+    None
+}
+
+/// Why `c` can't be shown as it is, if it can't: a control character
+/// (a tab and a line break among them), one that reorders the text around
+/// it, or one drawn as nothing.
+pub fn unfit(c: char) -> Option<&'static str> {
+    match c {
+        '\u{061c}'
+        | '\u{200e}'
+        | '\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2066}'..='\u{2069}' => Some("which reorders text on screen"),
+        c if c.is_control() => Some("a control character, which a terminal acts on"),
+        c if unseen(c) => Some("which a screen draws as nothing"),
+        _ => None,
+    }
+}
+
+/// Why the TOML file `path`, `text`, can't be in a template, if it can't:
+/// what it says once read, not only how it's written.
+///
+/// A TOML string can spell any character in ASCII (`"\u202e"`), and a
+/// preview shows the strings read, so every key and string must pass
+/// [`check_text`] read as well as written. Under `[permissions]`, where
+/// a preview shows each rule on a line of its own, none holds a line
+/// break or a tab either: one could start a line that reads as another
+/// rule. A file that doesn't read is the loader's to say.
+pub fn check_toml(path: &str, text: &str) -> Option<String> {
+    let table: toml::Table = toml::from_str(text).ok()?;
+    let root = toml::Value::Table(table);
+    // Each value with where it is and whether it's under `[permissions]`.
+    let mut todo: Vec<(String, bool, &toml::Value)> = vec![(String::new(), false, &root)];
+    while let Some((at, strict, value)) = todo.pop() {
+        let mut strings: Vec<(String, &str)> = Vec::new();
+        match value {
+            toml::Value::String(s) => strings.push((at.clone(), s)),
+            toml::Value::Array(items) => {
+                for (i, item) in items.iter().enumerate() {
+                    todo.push((format!("{at}[{i}]"), strict, item));
+                }
+            }
+            toml::Value::Table(t) => {
+                for (key, item) in t {
+                    let here = if at.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{at}.{key}")
+                    };
+                    let strict = strict || (at.is_empty() && key == "permissions");
+                    strings.push((here.clone(), key));
+                    todo.push((here, strict, item));
+                }
+            }
+            _ => {}
+        }
+        for (here, s) in strings {
+            let mut chars = s.chars().peekable();
+            while let Some(c) = chars.next() {
+                let why = match c {
+                    '\n' | '\t' | '\r' if strict => Some("a line break or a tab, in a rule"),
+                    '\n' | '\t' => None,
+                    '\r' if chars.peek() == Some(&'\n') => None,
+                    c => unfit(c),
+                };
+                if let Some(why) = why {
+                    return Some(format!(
+                        "`{path}`: `{}` holds U+{:04X}, {why}: what you'd read isn't what it says",
+                        here.escape_default(),
+                        u32::from(c)
+                    ));
+                }
+            }
+        }
     }
     None
 }

@@ -701,6 +701,11 @@ async fn only_narrowing_is_taken_and_nothing_else() {
             mine("[permissions]", "# \u{202e}ksa\n[permissions]"),
             "bots/retro-bot/bot.toml",
         ),
+        (
+            "retro-bot",
+            mine(r#"env = ["HOME"]"#, r#"env = ["HO\u202eME"]"#),
+            "`permissions.env[0]` holds U+202E",
+        ),
         ("retro-bot", big, "bot.toml is over 1 MB"),
         (
             "ghost",
@@ -739,4 +744,30 @@ async fn only_narrowing_is_taken_and_nothing_else() {
         none_written(d.factory_path());
     }
     nothing_left(&d);
+}
+
+/// A narrowing forged takes but the factory can't load with is shown as
+/// refused, as the template would be: here a `never` for a server the
+/// factory doesn't have.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrowing_the_factory_cant_load_with_is_refused() {
+    let repo = tempfile::tempdir().unwrap();
+    wide_retro(repo.path());
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let never = mine(
+        "files = {",
+        "mcp = [{ server = \"slack\", mode = \"never\" }]\nfiles = {",
+    );
+    let p = TemplatePreviewParams {
+        narrowed: narrowing("retro-bot", &never),
+        ..params(repo.path())
+    };
+    let shown: TemplatePreview = client
+        .call(method::TEMPLATE_PREVIEW, p)
+        .await
+        .expect("read");
+    let said = shown.refused.join("\n");
+    assert!(said.contains("slack"), "{said}");
+    none_written(d.factory_path());
 }

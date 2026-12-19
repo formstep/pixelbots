@@ -432,18 +432,17 @@ fn decisions(p: &PermissionsSection) -> Vec<(String, u8)> {
     out
 }
 
-#[test]
-fn whatever_it_takes_the_rules_decide_nothing_looser() {
-    // Every set of up to three rules from a pool, each in every mode,
-    // against the template's: wherever the check says it only narrows,
-    // no command, tool, file or board action is decided more loosely.
-    let theirs: BotToml = toml::from_str(&bot(THEIRS)).unwrap();
-    let was = theirs.permissions;
-    let before = decisions(&was);
+/// Every set of up to three rules from a pool, each in every mode, in
+/// place of `was`'s rules: how many the check took, of how many, having
+/// found that none it took decides a probe more loosely than `was`.
+fn sweep(was: &PermissionsSection) -> (usize, usize) {
+    let before = decisions(was);
     let rules = [
+        "cargo",
         "cargo …",
         "cargo test",
         "cargo test …",
+        "rm",
         "rm …",
         "rm -rf …",
         "git push …",
@@ -456,57 +455,87 @@ fn whatever_it_takes_the_rules_decide_nothing_looser() {
         ("slack", &[]),
     ];
     let modes = [Mode::Always, Mode::Ask, Mode::Never];
+    let command = |r: &&str| {
+        modes.map(|mode| {
+            (
+                Some(CommandRuleToml {
+                    rule: (*r).into(),
+                    mode,
+                }),
+                None,
+            )
+        })
+    };
+    let tool = |(server, tools): &(&str, &[&str])| {
+        modes.map(|mode| {
+            let rule = McpRuleToml {
+                server: crate::ids::Slug::new(*server).unwrap(),
+                tools: tools.iter().map(ToString::to_string).collect(),
+                mode,
+            };
+            (None, Some(rule))
+        })
+    };
     let pool: Vec<(Option<CommandRuleToml>, Option<McpRuleToml>)> = rules
         .iter()
-        .flat_map(|r| {
-            modes.map(|mode| {
-                (
-                    Some(CommandRuleToml {
-                        rule: (*r).into(),
-                        mode,
-                    }),
-                    None,
-                )
-            })
-        })
-        .chain(mcp.iter().flat_map(|(server, tools)| {
-            modes.map(|mode| {
-                let rule = McpRuleToml {
-                    server: crate::ids::Slug::new(*server).unwrap(),
-                    tools: tools.iter().map(ToString::to_string).collect(),
-                    mode,
-                };
-                (None, Some(rule))
-            })
-        }))
+        .flat_map(command)
+        .chain(mcp.iter().flat_map(tool))
         .collect();
     let (mut taken, mut tried) = (0, 0);
     let n = pool.len();
-    for a in 0..n {
-        for b in a..n {
-            for c in b..n {
+    for a in 0..=n {
+        for b in a..=n {
+            for c in b..=n {
+                // `n` is no rule: sets of fewer than three.
                 let mut now = PermissionsSection {
                     commands: Vec::new(),
                     mcp: Vec::new(),
                     ..was.clone()
                 };
-                for &i in &[a, b, c] {
+                for i in [a, b, c].into_iter().filter(|&i| i < n) {
                     let (cmd, tool) = pool[i].clone();
                     now.commands.extend(cmd);
                     now.mcp.extend(tool);
                 }
                 tried += 1;
-                if !widenings(&was, &now).is_empty() {
+                if !widenings(was, &now).is_empty() {
                     continue;
                 }
                 taken += 1;
                 for ((probe, b), (_, a)) in before.iter().zip(decisions(&now)) {
-                    assert!(a <= *b, "{probe} is looser under {now:?}");
+                    assert!(a <= *b, "{probe} is looser under {now:?} than {was:?}");
                 }
             }
         }
     }
-    assert!(taken > 20 && taken < tried, "{taken} of {tried}");
+    (taken, tried)
+}
+
+#[test]
+fn whatever_it_takes_the_rules_decide_nothing_looser() {
+    let read = |perms: &str| toml::from_str::<BotToml>(&bot(perms)).unwrap().permissions;
+    // The template's, with two nevers any set must cover; one with none;
+    // and one whose never is a whole command, not a prefix.
+    let theirs = read(THEIRS);
+    let no_nevers = read(
+        r#"commands = [{ rule = "cargo …", mode = "always" }, { rule = "rm …", mode = "ask" }]
+mcp = [{ server = "gh", tools = ["issues", "pulls"], mode = "always" }]
+"#,
+    );
+    let exact_never = read(
+        r#"commands = [{ rule = "cargo test …", mode = "always" }, { rule = "rm", mode = "never" }]
+mcp = [{ server = "gh", mode = "always" }]
+"#,
+    );
+    for (was, least) in [(&theirs, 60), (&no_nevers, 6000), (&exact_never, 1000)] {
+        let (taken, tried) = sweep(was);
+        assert!(
+            taken >= least && taken < tried,
+            "{taken} of {tried} for {was:?}"
+        );
+    }
+    let was = theirs;
+    let before = decisions(&was);
     // And each mode and section on its own.
     let files = [Mode::Always, Mode::Ask, Mode::Never];
     for read in files {

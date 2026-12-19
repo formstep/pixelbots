@@ -271,9 +271,26 @@ impl App {
     pub(crate) fn template_msg(&mut self, msg: TemplateMsg) -> Vec<Effect> {
         match msg {
             TemplateMsg::Previewed(asked, preview) => {
-                if let Some(form) = self.install.as_mut().filter(|f| f.asked == asked)
-                    && matches!(form.stage, Stage::Fetching | Stage::Narrowing(_))
-                {
+                let Some(form) = self.install.as_mut().filter(|f| f.asked == asked) else {
+                    return Vec::new();
+                };
+                // A narrowing the template can't be installed with is
+                // refused, as forged refuses a widening: what it would
+                // stop is said, and the preview you read stays.
+                if let Stage::Narrowing(was) = &form.stage {
+                    let new: Vec<&str> = preview
+                        .refused
+                        .iter()
+                        .filter(|why| !was.refused.contains(why))
+                        .map(String::as_str)
+                        .collect();
+                    if !new.is_empty() {
+                        let why = format!("it couldn't be installed so:\n{}", new.join("\n"));
+                        self.refuse_narrowing(&why);
+                        return Vec::new();
+                    }
+                }
+                if matches!(form.stage, Stage::Fetching | Stage::Narrowing(_)) {
                     form.show(preview);
                     form.narrowing = None;
                 }
@@ -295,16 +312,11 @@ impl App {
             TemplateMsg::Failed(call, why) => {
                 // A narrowing refused leaves the preview it would change.
                 if let TemplateCall::Preview(asked) = &call
-                    && let Some(form) = self.install.as_mut().filter(|f| &f.asked == asked)
-                    && let Stage::Narrowing(p) = &form.stage
+                    && self.install.as_ref().is_some_and(|f| {
+                        &f.asked == asked && matches!(f.stage, Stage::Narrowing(_))
+                    })
                 {
-                    form.stage = Stage::Shown(p.clone());
-                    form.drawn = None;
-                    form.laid = Laid::default();
-                    if let Some(n) = form.narrowing.as_mut() {
-                        n.refused = Some(why.clone());
-                    }
-                    self.note(&why);
+                    self.refuse_narrowing(&why);
                     return Vec::new();
                 }
                 let stage = self.install.as_ref().map(|f| &f.stage);
@@ -326,6 +338,25 @@ impl App {
                 Vec::new()
             }
         }
+    }
+
+    /// Your narrowing wasn't taken, for `why`: the preview it would have
+    /// changed is shown again, saying why at its top, and `p` opens what
+    /// you wrote.
+    fn refuse_narrowing(&mut self, why: &str) {
+        let Some(form) = self.install.as_mut() else {
+            return;
+        };
+        let Stage::Narrowing(p) = &form.stage else {
+            return;
+        };
+        form.stage = Stage::Shown(p.clone());
+        form.drawn = None;
+        form.laid = Laid::default();
+        if let Some(n) = form.narrowing.as_mut() {
+            n.refused = Some(why.to_string());
+        }
+        self.note(why);
     }
 
     /// `esc`: drop the form; nothing is installed.

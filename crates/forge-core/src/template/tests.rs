@@ -314,3 +314,54 @@ fn text_a_screen_wouldnt_show_is_refused() {
         }
     }
 }
+
+/// A TOML string spells any character in ASCII: what it says once read is
+/// checked, keys too, and a rule under `[permissions]` holds no line break.
+#[test]
+fn what_a_toml_file_says_once_read_is_checked_too() {
+    let fine = "[template]\nname = \"retro\"\ndescription = \"two\\nlines, é\\r\\n\"\n\
+                [permissions]\nenv = [\"HOME\"]\n";
+    assert_eq!(check_toml("template.toml", fine), None);
+    assert_eq!(
+        check_toml("a.toml", "not = toml = at all"),
+        None,
+        "the loader's to say"
+    );
+    for (text, at, code) in [
+        (
+            "[template]\ndescription = \"a\\u202eb\"\n",
+            "template.description",
+            "U+202E",
+        ),
+        ("[bot]\nname = \"Retro\\u200b\"\n", "bot.name", "U+200B"),
+        ("[bot]\nname = \"a\\u001b[2Jb\"\n", "bot.name", "U+001B"),
+        ("[bot]\nname = \"a\\rb\"\n", "bot.name", "U+000D"),
+        ("\"\\u202e\" = 1\n", "\\u{202e}", "U+202E"),
+        ("[a]\n\"k\\u2066\" = { x = 1 }\n", "a.k\\u{2066}", "U+2066"),
+        (
+            "[permissions]\nmcp = [{ server = \"gh\", tools = [\"x\\ndelete = \\\"never\\\"\"] }]\n",
+            "permissions.mcp[0].tools[0]",
+            "U+000A",
+        ),
+        (
+            "[permissions]\ncommands = [{ rule = \"cargo\\ttest\", mode = \"always\" }]\n",
+            "permissions.commands[0].rule",
+            "U+0009",
+        ),
+        (
+            "[[step]]\nrun = [\"a\\u0007\"]\n",
+            "step[0].run[0]",
+            "U+0007",
+        ),
+    ] {
+        let said = check_toml("x.toml", text).unwrap_or_else(|| panic!("{text}"));
+        assert!(
+            said.contains(&format!("`{at}`")) && said.contains(code),
+            "{said}"
+        );
+        assert!(!said.chars().any(|c| unfit(c).is_some()), "{said:?}");
+    }
+    // Only under `[permissions]` is a line break a rule's.
+    let elsewhere = "[automation]\ninstruction = \"one\\ntwo\\tthree\"\n";
+    assert_eq!(check_toml("automations/a.toml", elsewhere), None);
+}

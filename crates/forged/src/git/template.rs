@@ -19,7 +19,7 @@
 use super::{FORCED, Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
 use crate::platform::process::signal_group;
 use crate::platform::sandbox::walled;
-use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text};
+use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text, check_toml};
 use nix::sys::signal::Signal;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -303,7 +303,12 @@ pub async fn read(
         let args = [git_dir.as_str(), "cat-file", "blob", object.as_str()];
         match git_most(cwd, env, &args, most).await {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
-                Ok(text) => match check_text(&path, &text) {
+                Ok(text) => match check_text(&path, &text).or_else(|| {
+                    // What a TOML file says once read is checked too.
+                    let ext = std::path::Path::new(&path).extension();
+                    let toml = ext.is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+                    toml.then(|| check_toml(&path, &text)).flatten()
+                }) {
                     Some(why) => problems.push(why),
                     None => {
                         files.insert(path, text);

@@ -279,6 +279,21 @@ async fn links_submodules_and_what_isnt_text_are_refused() {
         refused.contains("`skills/retro/b.md` holds U+202E"),
         "{refused}"
     );
+    // Nor a TOML file whose strings say so once read.
+    std::fs::remove_file(src.path().join("retro/skills/retro/b.md")).unwrap();
+    let about = std::fs::read_to_string(src.path().join("retro/template.toml")).unwrap();
+    let about = format!("{about}author = \"Forge\\u202e\"\n");
+    std::fs::write(src.path().join("retro/template.toml"), about).unwrap();
+    run(src.path(), &["commit", "-q", "-am", "spelled"]);
+    let (reading, commit) = forge.open(&local, None).await.unwrap();
+    let refused = read(&reading, &commit, "retro")
+        .await
+        .unwrap_err()
+        .join("\n");
+    assert!(
+        refused.contains("`template.toml`: `template.author` holds U+202E"),
+        "{refused}"
+    );
     // The repository's top isn't the template: what's beside it is said.
     let top = read(&reading, &commit, "").await.unwrap_err().join("\n");
     assert!(
@@ -605,17 +620,19 @@ async fn a_replaced_commit_is_read_as_it_is() {
     assert_eq!(files["bots/retro-bot/system.md"], "Run retros.");
 }
 
-/// What a fetch that failed says reaches you as plain ASCII: a server
-/// writes its own `remote:` lines, and here the repository's name holds
-/// what a terminal would act on.
+/// What a fetch that failed says reaches you as a screen shows it: a
+/// server writes its own `remote:` lines, and here the repository's name
+/// holds what a terminal would act on.
 #[tokio::test]
-async fn what_a_failed_fetch_says_is_plain_ascii() {
+async fn what_a_failed_fetch_says_is_shown_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let nowhere = dir.path().join("\u{e9}\u{202e}\u{1b}[2J-nowhere");
     let forge = Forge::new();
     let e = forge.open(&fetched_from(&nowhere), None).await.unwrap_err();
     assert!(e.starts_with("the fetch failed: "), "{e}");
-    assert!(e.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "{e}");
-    assert!(e.contains("\\u{202e}"), "{e}");
+    let unfit = |c: char| forge_core::template::unfit(c).is_some();
+    assert!(!e.chars().any(unfit), "{e}");
+    // (git says the escape as `?` itself; the rest is Forge's to say.)
+    assert!(e.contains("\\u{202e}") && e.contains('é'), "{e}");
     assert!(forge.none_left(), "nothing fetched is kept");
 }

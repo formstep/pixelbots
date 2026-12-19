@@ -249,7 +249,9 @@ fn narrow(read: &mut Read, narrowed: &BTreeMap<String, String>) -> Result<(), Fa
                 "{id}: bot.toml is over {} MB",
                 template::MAX_FILE >> 20
             ));
-        } else if let Some(why) = template::check_text(&path, text) {
+        } else if let Some(why) =
+            template::check_text(&path, text).or_else(|| template::check_toml(&path, text))
+        {
             problems.push(why);
         } else if let Err(wider) = narrowed_bot(theirs, text) {
             let wider = wider.iter().map(|w| format!("{id}: {w}"));

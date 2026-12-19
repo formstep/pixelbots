@@ -694,13 +694,16 @@ fn finished(args: &[&str], out: std::process::Output) -> Result<Vec<u8>, String>
 const MOST_OF_A_LINE: usize = 300;
 
 /// A line git wrote, as Forge says it: trimmed, at most
-/// [`MOST_OF_A_LINE`] characters, and each that isn't printable ASCII
-/// escaped, so what a repository or a server has git say (a `remote:`
-/// line) can't change your terminal or turn its text around.
+/// [`MOST_OF_A_LINE`] characters, and each a screen wouldn't show as it
+/// is (a control character, a tab, one that reorders text or is drawn as
+/// nothing) escaped, so what a repository or a server has git say (a
+/// `remote:` line) can't change your terminal or turn its text around.
+/// Letters besides ASCII stay: a branch may be named `özel`.
 pub(crate) fn said(line: &str) -> String {
     let mut out = String::new();
     for c in line.trim().chars().take(MOST_OF_A_LINE) {
-        if c == ' ' || c.is_ascii_graphic() {
+        let plain = c == ' ' || !c.is_whitespace();
+        if plain && forge_core::template::unfit(c).is_none() {
             out.push(c);
         } else {
             out.extend(c.escape_unicode());
