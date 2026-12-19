@@ -140,26 +140,70 @@ fn mark(app: &App, item: &Item, t: &Theme) -> Span<'static> {
 const HEAD: usize = 3;
 
 /// `rows` cut to `height` lines when the panel is too short for them: the
-/// head stays, the commands scroll so the picked one shows, and the last
-/// line says how many lines are below.
+/// commands scroll so the picked one shows, with a line saying how many
+/// lines are above it and below it, and the head stays while there's
+/// room for it and three lines of commands.
 fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -> Vec<Row> {
-    if rows.len() <= height || height <= HEAD + 1 {
+    if rows.len() <= height {
         return rows;
     }
-    let room = height - HEAD;
-    let body = rows.split_off(HEAD);
-    // The picked line stays above the line that says what's below.
-    let picked = picked.map_or(0, |at| at.saturating_sub(HEAD));
-    let from = (picked + 2).saturating_sub(room).min(body.len() - room);
-    let below = body.len() - from - room;
-    rows.extend(body.into_iter().skip(from).take(room));
-    if below > 0 {
-        let more = format!("↓ {below} more lines · ↓ or type to see them");
-        if let Some(last) = rows.last_mut() {
-            *last = Row::text(PAD, more, t.muted);
-        }
+    let head = if height >= HEAD + 3 { HEAD } else { 0 };
+    let body = rows.split_off(head);
+    rows.truncate(head);
+    let at = picked.map_or(0, |at| at.saturating_sub(head));
+    let room = height - head;
+    let Shown { start, end } = shown(body.len(), at, room);
+    let total = body.len();
+    // What's below is said first; what's above, if a line is left for it.
+    let below = end < total && end - start < room;
+    let above = start > 0 && end - start + usize::from(below) < room;
+    if above {
+        rows.push(Row::text(PAD, format!("↑ {start} more lines"), t.muted));
+    }
+    rows.extend(body.into_iter().skip(start).take(end - start));
+    if below {
+        let more = format!("↓ {} more lines · ↓ or type to see them", total - end);
+        rows.push(Row::text(PAD, more, t.muted));
     }
     rows
+}
+
+/// The lines `start..end` of a list that a window shows.
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    start: usize,
+    end: usize,
+}
+
+/// Which of `len` lines show in `room` lines so line `at` does, sitting
+/// just above the line that says what's below. A line each is left to say
+/// what's above and below; in two lines only what's below gets one, in
+/// one line neither does.
+fn shown(len: usize, at: usize, room: usize) -> Shown {
+    let at = at.min(len.saturating_sub(1));
+    if len <= room {
+        return Shown { start: 0, end: len };
+    }
+    // Only what's below is hidden: the last line says so.
+    if at + 1 < room {
+        return Shown {
+            start: 0,
+            end: room - 1,
+        };
+    }
+    // Only what's above is hidden: the first line says so.
+    if room > 1 && at + room > len {
+        return Shown {
+            start: len + 1 - room,
+            end: len,
+        };
+    }
+    let marks = room.saturating_sub(1).min(2);
+    let end = at + 1;
+    Shown {
+        start: end - (room - marks),
+        end,
+    }
 }
 
 /// The panel's lines, `width` wide, and which of them is the picked
@@ -342,17 +386,61 @@ mod tests {
             text.contains("more lines · ↓ or type to see them"),
             "{text}"
         );
-        // Down to the last command: it shows, lit, and nothing is below.
+        // Down to the last command: it shows, lit, nothing is below, and a
+        // line says what's above.
         for _ in 1..COMMANDS.len() {
             crate::tui::keys::tests::press(&mut app, KeyCode::Down);
         }
         let text = screen(&app, 90, 26);
         assert!(text.contains("/help"), "{text}");
-        assert!(!text.contains("more lines"), "{text}");
+        assert!(!text.contains("type to see them"), "{text}");
+        assert!(!text.contains("/board"), "{text}");
+        assert!(text.contains("↑ "), "what's above: {text}");
         assert!(
             text.contains("commands · type to filter"),
             "the head stays: {text}"
         );
+    }
+
+    #[test]
+    fn however_short_the_terminal_the_picked_command_shows() {
+        // At 9 rows the panel has one line; at 12, four.
+        for height in 9..=26 {
+            let mut app = app();
+            type_text(&mut app, "/");
+            for step in 0..COMMANDS.len() {
+                let list = app.completion().unwrap();
+                let name = format!("/{}", list.items[list.selected].insert.trim_end());
+                let text = screen(&app, 90, height);
+                let shown = text
+                    .lines()
+                    .any(|l| l.split_whitespace().any(|w| w == name));
+                assert!(shown, "no {name} at step {step}, {height} rows:\n{text}");
+                crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+            }
+        }
+        // Halfway down a short list, a line says what's above and below.
+        let mut app = app();
+        type_text(&mut app, "/");
+        for _ in 0..COMMANDS.len() / 2 {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+        }
+        let text = screen(&app, 90, 12);
+        assert!(text.contains("↑ "), "what's above: {text}");
+        assert!(text.contains("type to see them"), "{text}");
+    }
+
+    #[test]
+    fn a_window_keeps_the_picked_line_and_room_for_what_is_hidden() {
+        use super::{Shown, shown};
+        let at = |start, end| Shown { start, end };
+        assert_eq!(shown(5, 4, 5), at(0, 5), "it all fits");
+        assert_eq!(shown(10, 0, 4), at(0, 3), "a line for what's below");
+        assert_eq!(shown(10, 9, 4), at(7, 10), "a line for what's above");
+        assert_eq!(shown(10, 5, 4), at(4, 6), "a line for each");
+        assert_eq!(shown(10, 5, 2), at(5, 6), "a line for what's below");
+        assert_eq!(shown(10, 5, 1), at(5, 6), "only the picked line");
+        assert_eq!(shown(10, 9, 1), at(9, 10));
     }
 
     #[test]
