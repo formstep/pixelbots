@@ -3,7 +3,9 @@
 //! there; when its run completes, Forge's git, walled as it is for a
 //! snapshot (ADR 11), writes the commit. The branch moves after the move
 //! is recorded as the step's run's, so a look at the branches never sees
-//! the commit before Forge knows whose it is.
+//! the commit before Forge knows whose it is. A check's commands run on
+//! the branch's commit ([`tip`]), and the worktree is put back to it after
+//! ([`restore`]), so what they left behind is nobody's work.
 
 use super::{git, git_input};
 use std::fmt::Write as _;
@@ -86,4 +88,16 @@ pub async fn land(top: &Path, env: &[(String, String)], work: &Work) -> Result<(
     // the step's files to it.
     let to = ["update-ref", &work.branch, &work.sha, &work.parent];
     git(top, env, &to).await.map(drop)
+}
+
+/// The commit the worktree `top` is at.
+pub async fn tip(top: &Path, env: &[(String, String)]) -> Result<String, String> {
+    git(top, env, &["rev-parse", "--verify", "-q", "HEAD"]).await
+}
+
+/// Put the worktree `top` back to the commit `at`: its files and index as
+/// the commit has them, and no file git doesn't ignore beside them.
+pub async fn restore(top: &Path, env: &[(String, String)], at: &str) -> Result<(), String> {
+    git(top, env, &["reset", "-q", "--hard", at]).await?;
+    git(top, env, &["clean", "-q", "-f", "-d"]).await.map(drop)
 }

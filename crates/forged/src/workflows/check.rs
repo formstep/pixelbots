@@ -1,0 +1,216 @@
+//! A workflow's check steps (spec §16.3): forged runs them itself and reads
+//! how they ended, never a bot's word. A check runs on the commit its run's
+//! branch is at. Its commands are the team's, from the workflow file, but
+//! what they run is the bots' code, so they run as a sandboxed bot's
+//! commands do, with no secret and no bot's environment, each within the
+//! factory's `tool_timeout`. The commit checked is kept with the attempt,
+//! and the worktree is put back to it after, so what the commands left
+//! behind is nobody's work.
+//!
+//! A check is no run: it runs beside the looks, and forged keeps which
+//! workflow runs have one under way ([`Daemon::checks`]). One a stopped
+//! forged cut off runs again, as the same attempt.
+
+use super::work;
+use crate::daemon::Daemon;
+use crate::git::step;
+use crate::host::FactoryHost;
+use crate::platform::login_env;
+use crate::runner;
+use crate::tools::{self, CommandArgs};
+use crate::workspace::Workspace;
+use crate::worktrees;
+use forge_core::budget::Limits;
+use forge_core::permissions::Hooks;
+use forge_core::workflow::{Check, WorkflowStatus};
+use forge_store::workflow_runs::{self, Ended, WorkflowRun};
+use forge_store::{StoreError, Tx};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Arc, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+/// What a check's commands said, kept: the end of it, where a test run
+/// says what failed.
+const MOST_SAID: usize = 8_000;
+
+/// A check to run: attempt `attempt` at the step `key` of `run`.
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub run: WorkflowRun,
+    pub key: String,
+    pub attempt: u32,
+    pub check: Check,
+}
+
+/// How a check ended.
+enum Checked {
+    Passed(Value),
+    /// What its commands said: the bots' code wrote it.
+    Failed(String),
+    /// Forged couldn't run it, which no attempt mends: the run asks you.
+    Broken(String),
+}
+
+/// The workflow runs with a check under way.
+pub fn under_way(daemon: &Daemon) -> MutexGuard<'_, HashSet<String>> {
+    daemon.checks.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Run `job` beside the looks; its attempt ends when it does, and the run
+/// goes on.
+pub fn spawn(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, job: Job) {
+    under_way(daemon).insert(job.run.id.clone());
+    let (d, host) = (Arc::clone(daemon), Arc::clone(host));
+    daemon.in_background(async move {
+        let checked = run(&d, &host, &job).await;
+        let id = job.run.id.clone();
+        let ids = Arc::clone(&d.ids);
+        let ended = host
+            .write(d.now_ms(), move |tx| end(tx, &*ids, &job, &checked))
+            .await;
+        if let Err(e) = ended {
+            tracing::error!(workflow_run = %id, error = %e, "a check's end wasn't kept");
+        }
+        // Once its end is kept: a look in between sees it under way.
+        under_way(&d).remove(&id);
+        d.workflows.notify_one();
+    });
+}
+
+fn end(
+    tx: &mut Tx<'_>,
+    ids: &dyn forge_core::IdGen,
+    job: &Job,
+    checked: &Checked,
+) -> Result<(), StoreError> {
+    let (run, key, attempt) = (&job.run, job.key.as_str(), job.attempt);
+    match checked {
+        Checked::Passed(outputs) => {
+            workflow_runs::end_attempt(tx, run, key, attempt, Ended::Passed(outputs))
+        }
+        Checked::Failed(said) => {
+            workflow_runs::end_attempt(tx, run, key, attempt, Ended::Failed(said))
+        }
+        Checked::Broken(why) => {
+            workflow_runs::end_attempt(tx, run, key, attempt, Ended::Failed(why))?;
+            let now = workflow_runs::get(tx.conn(), &run.id)?;
+            if now.is_some_and(|r| r.status == WorkflowStatus::Running) {
+                super::pause(
+                    tx,
+                    ids,
+                    run,
+                    &format!("step `{key}` couldn't be checked: {why}"),
+                )?;
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn run(daemon: &Daemon, host: &FactoryHost, job: &Job) -> Checked {
+    let Check::Tests { commands } = &job.check else {
+        return Checked::Broken("forged can't run this check yet".into());
+    };
+    let Some(top) = job.run.worktree_path.as_deref().map(Path::new) else {
+        return Checked::Broken("the run has no worktree".into());
+    };
+    if !top.is_dir() {
+        return Checked::Broken(format!("its worktree `{}` is gone", top.display()));
+    }
+    let git_env = work::wall(daemon, top).await;
+    let pin = match step::tip(top, &git_env).await {
+        Ok(pin) => pin,
+        Err(e) => return Checked::Broken(format!("its worktree's commit can't be read: {e}")),
+    };
+    let ran = tests(daemon, host, job, top, commands).await;
+    // What the commands planted goes first, then the files are the
+    // commit's again.
+    let plants = ran.as_ref().ok().map(|(plants, _)| plants);
+    let taken = match runner::take_out(plants).await {
+        Some(Err(told)) => Err(told),
+        _ => step::restore(top, &git_env, &pin).await,
+    };
+    match (ran, taken) {
+        (_, Err(e)) => Checked::Broken(format!("its worktree can't be put back to {pin}: {e}")),
+        (Err(checked) | Ok((_, Some(checked))), Ok(())) => checked,
+        (Ok((_, None)), Ok(())) => Checked::Passed(json!({
+            "summary": format!("`{}` passed at {pin}.", commands.join("`, `")),
+            "commit": pin,
+        })),
+    }
+}
+
+/// Run the check's commands in order, until one fails; how it failed, if
+/// one did, and what was in the worktree before the first.
+async fn tests(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    job: &Job,
+    top: &Path,
+    commands: &[String],
+) -> Result<(Arc<crate::platform::sandbox::Plants>, Option<Checked>), Checked> {
+    let ws = Workspace::worktree(
+        top,
+        &worktrees::folder(daemon, host),
+        &host.path,
+        &daemon.cfg.data_dir,
+    )
+    .map_err(|e| Checked::Broken(format!("its worktree can't be used: {e}")))?;
+    let projects: Vec<_> = host.local.projects().into_iter().map(|p| p.path).collect();
+    let sandbox = ws
+        .sandbox(&projects)
+        .map_err(|e| Checked::Broken(format!("its commands can't run in a sandbox: {e}")))?;
+    let plants = sandbox.plants();
+    let sandbox = sandbox.keeping(Arc::clone(&plants));
+    let loaded = host
+        .loaded()
+        .map_err(|e| Checked::Broken(format!("the factory can't be read: {e}")))?;
+    let timeout = Duration::from_millis(Limits::check_timeout_ms(&loaded.factory));
+    let secrets = crate::redaction::for_factory(daemon, host).await;
+    let env = login_env::for_command(&*daemon.login_env().await, &[]);
+    for (i, command) in commands.iter().enumerate() {
+        let args = CommandArgs {
+            command: command.clone(),
+            reason: None,
+            cwd: None,
+        };
+        let prepared = match tools::command::prepare(&args, &ws, &secrets) {
+            Ok((prepared, None)) => prepared,
+            Ok((_, Some(_))) => {
+                let why = format!("`{command}` drives the browser, which a check can't");
+                return Ok((plants, Some(Checked::Broken(why))));
+            }
+            // The line is the team's, from the workflow file.
+            Err(said) => return Ok((plants, Some(Checked::Broken(said)))),
+        };
+        let cx = tools::command::Context {
+            workspace: &ws,
+            env: env.clone(),
+            sandbox: Some(sandbox.clone()),
+            timeout,
+            stop: CancellationToken::new(),
+            hooks: Hooks::Off,
+            snapshot_prefix: format!("{}-{}-{}-{i}", job.run.id, job.key, job.attempt),
+            secrets: secrets.clone(),
+            granted: Vec::new(),
+        };
+        let outcome = tools::command::run(&prepared, cx).await;
+        if !outcome.ok {
+            return Ok((plants, Some(Checked::Failed(end_of(&outcome.text)))));
+        }
+    }
+    Ok((plants, None))
+}
+
+/// The last [`MOST_SAID`] bytes of `text`, cut where a character starts.
+fn end_of(text: &str) -> String {
+    let mut from = text.len().saturating_sub(MOST_SAID);
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    let cut = if from > 0 { "…\n" } else { "" };
+    format!("{cut}{}", &text[from..])
+}

@@ -66,7 +66,7 @@ pub async fn start(
     started.map_err(|e| e.to_string())
 }
 
-async fn get(client: &Client, number: u64) -> WorkflowRunInfo {
+pub async fn get(client: &Client, number: u64) -> WorkflowRunInfo {
     let params = WorkflowRunParams {
         factory: None,
         number,

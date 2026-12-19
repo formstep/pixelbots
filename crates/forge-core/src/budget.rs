@@ -73,6 +73,13 @@ impl Exhausted {
 }
 
 impl Limits {
+    /// How long one command a workflow's check runs may take: the factory's
+    /// `tool_timeout`.
+    pub fn check_timeout_ms(factory: &Factory) -> u64 {
+        parse_duration(&factory.forge.budgets.tool_timeout)
+            .map_or(TOOL_TIMEOUT_MS, |s| s.saturating_mul(1000))
+    }
+
     /// A bot's limits: its own `[budgets]`, else the factory's.
     pub fn for_bot(factory: &Factory, bot: &Bot) -> Self {
         let f = &factory.forge.budgets;

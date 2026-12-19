@@ -108,6 +108,10 @@ pub struct Daemon {
     pub me: crate::me::Me,
     /// Woken when a workflow run may go on: one started, or a run ended.
     pub workflows: tokio::sync::Notify,
+    /// The workflow runs with a check under way, by id: a check is no run,
+    /// so this is how a look knows one from a check a stopped forged cut
+    /// off.
+    pub checks: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Work forged does on its own, that no request waits for (listing an
     /// OK'd server's tools): given up as forged stops, before the servers
     /// it may start are stopped.
@@ -146,6 +150,7 @@ impl Daemon {
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
             workflows: tokio::sync::Notify::new(),
+            checks: std::sync::Mutex::default(),
             background: Mutex::default(),
             cfg,
         });

@@ -8,9 +8,10 @@
 //! ends the attempt whose run has ended and starts the next in one
 //! transaction, so no step starts twice.
 
+mod check;
 mod work;
 
-use crate::context::{self, Place};
+use crate::context::{self, Failed, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening};
@@ -20,12 +21,15 @@ use forge_core::authz::Authorization;
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
-use forge_core::workflow::{AttemptStatus, Does, Next, Step, Workflow, WorkflowStatus, Workspace};
+use forge_core::workflow::{
+    AttemptStatus, Check, Does, Next, Step, Workflow, WorkflowStatus, Workspace,
+};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, snapshots};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Go on with every factory's workflow runs, again and again, until forged
@@ -185,23 +189,34 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
         you: daemon.me.handle(),
         ids: Arc::clone(&daemon.ids),
         prepared,
+        checking: check::under_way(daemon).clone(),
     };
-    let started = host
+    let begun = host
         .write(daemon.now_ms(), move |tx| {
-            let mut started = Vec::new();
+            let mut begun = Vec::new();
             for run in workflow_runs::with_status(tx.conn(), WorkflowStatus::Running)? {
-                started.extend(engine.step(tx, &run)?);
+                begun.extend(engine.step(tx, &run)?);
             }
-            Ok(started)
+            Ok(begun)
         })
         .await?;
     if again {
         daemon.workflows.notify_one();
     }
-    for run in started {
-        runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
+    for begun in begun {
+        match begun {
+            Begun::Run(run) => runs::spawn(Arc::clone(daemon), Arc::clone(host), run),
+            Begun::Check(job) => check::spawn(daemon, host, job),
+        }
     }
     Ok(())
+}
+
+/// What a look starts in a workflow run.
+enum Begun {
+    /// A bot step's run.
+    Run(Run),
+    Check(check::Job),
 }
 
 /// What a look at the workflow runs works from.
@@ -212,12 +227,14 @@ struct Engine {
     ids: Arc<dyn forge_core::IdGen>,
     /// What was done in the runs' worktrees before the look.
     prepared: work::Prepared,
+    /// The workflow runs with a check under way.
+    checking: HashSet<String>,
 }
 
 impl Engine {
-    /// Take `run` a step on, if it can go one: the run of the step it
-    /// starts, if it starts one.
-    fn step(&self, tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<Option<Run>, StoreError> {
+    /// Take `run` a step on, if it can go one: what it starts, if it starts
+    /// something.
+    fn step(&self, tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<Option<Begun>, StoreError> {
         let workflow = match definition(tx.conn(), run)? {
             Ok(workflow) => workflow,
             Err(why) => return self.pause(tx, run, &why).map(|()| None),
@@ -237,6 +254,15 @@ impl Engine {
             // next look, the same way as after a stopped forged.
             Settled::Committed => return Ok(None),
             Settled::Unwritten(why) => return self.pause(tx, run, &why).map(|()| None),
+            // A check a stopped forged cut off runs again, as the same
+            // attempt.
+            Settled::CutOff { key, attempt } => {
+                let Some(step) = workflow.step(&key) else {
+                    let why = format!("the workflow has no step `{key}` now");
+                    return self.pause(tx, run, &why).map(|()| None);
+                };
+                return self.check(tx, run, step, attempt, false);
+            }
         }
         let tried: Vec<_> = attempts.iter().map(Attempt::tried).collect();
         match workflow.next(&tried, run.round) {
@@ -256,6 +282,64 @@ impl Engine {
 
     /// Begin attempt `attempt` at `step`; `attempts` are the run's so far.
     fn begin(
+        &self,
+        tx: &mut Tx<'_>,
+        run: &WorkflowRun,
+        workflow: &Workflow,
+        step: &Step,
+        attempt: u32,
+        attempts: &[Attempt],
+    ) -> Result<Option<Begun>, StoreError> {
+        match &step.does {
+            Does::Bot { .. } => {
+                let run = self.begin_bot(tx, run, workflow, step, attempt, attempts)?;
+                Ok(run.map(Begun::Run))
+            }
+            Does::Check { .. } => self.check(tx, run, step, attempt, true),
+            Does::System(_) => {
+                let key = &step.key;
+                let why = format!("forged can't do step `{key}` yet: system steps aren't built");
+                self.pause(tx, run, &why).map(|()| None)
+            }
+        }
+    }
+
+    /// Check attempt `attempt` at the check step `step`; `new` when the
+    /// attempt isn't kept yet.
+    fn check(
+        &self,
+        tx: &mut Tx<'_>,
+        run: &WorkflowRun,
+        step: &Step,
+        attempt: u32,
+        new: bool,
+    ) -> Result<Option<Begun>, StoreError> {
+        let key = step.key.as_str();
+        let Does::Check {
+            check: check @ Check::Tests { .. },
+            ..
+        } = &step.does
+        else {
+            let why = format!("forged can't run step `{key}`'s check yet: only `tests` is built");
+            return self.pause(tx, run, &why).map(|()| None);
+        };
+        if run.worktree_path.is_none() {
+            let why = format!("step `{key}` checks the run's branch, and the run has none");
+            return self.pause(tx, run, &why).map(|()| None);
+        }
+        if new {
+            workflow_runs::start_attempt(tx, run, key, attempt, None)?;
+        }
+        Ok(Some(Begun::Check(check::Job {
+            run: run.clone(),
+            key: key.to_string(),
+            attempt,
+            check: check.clone(),
+        })))
+    }
+
+    /// Begin attempt `attempt` at the bot step `step`.
+    fn begin_bot(
         &self,
         tx: &mut Tx<'_>,
         run: &WorkflowRun,
@@ -316,9 +400,7 @@ impl Engine {
             bot, instruction, ..
         } = &step.does
         else {
-            return Ok(Err(format!(
-                "forged can't do step `{key}` yet: only bot steps are built"
-            )));
+            return Ok(Err(format!("step `{key}` isn't a bot step")));
         };
         let Some(config) = self.loaded.factory.bots.get(bot) else {
             return Ok(Err(format!(
@@ -377,10 +459,24 @@ impl Engine {
             Opening::new(tx.conn(), seed, bot, ready.instruction, mode, &self.secrets)?;
         let before = said_before(tx, step, attempts)?;
         let failed = attempts
-            .iter()
-            .rev()
-            .find(|a| a.step == step.key.as_str())
-            .and_then(|a| a.error.as_deref());
+            .last()
+            .filter(|a| a.status == AttemptStatus::Failed)
+            .and_then(|a| {
+                let why = a.error.as_deref()?;
+                Some(if a.step == step.key.as_str() {
+                    Failed::Here(why)
+                } else {
+                    Failed::Check {
+                        key: &a.step,
+                        said: why,
+                    }
+                })
+            });
+        if let Some(Failed::Check { key, .. }) = failed {
+            let read =
+                format!("what the check `{key}`'s commands said, which the bots' code wrote");
+            opening.read(vec![read]);
+        }
         let told = context::Step {
             workflow: &run.workflow,
             number: run.number,
@@ -397,19 +493,12 @@ impl Engine {
         Ok(opening)
     }
 
-    /// Pause `run`, and say why in its channel.
     fn pause(&self, tx: &mut Tx<'_>, run: &WorkflowRun, why: &str) -> Result<(), StoreError> {
-        workflow_runs::set_status(tx, &run.id, WorkflowStatus::Paused, Some(why))?;
-        let text = format!(
-            "workflow `{}` #{} is paused and waits for you: {why}.",
-            run.workflow, run.number
-        );
-        self.say(tx, run, &text)
+        pause(tx, &*self.ids, run, why)
     }
 
     fn say(&self, tx: &mut Tx<'_>, run: &WorkflowRun, text: &str) -> Result<(), StoreError> {
-        let id = self.ids.new_uuid().to_string();
-        post_notice(tx, &id, &run.channel, text, None)
+        say(tx, &*self.ids, run, text)
     }
 }
 
@@ -432,12 +521,16 @@ impl Engine {
         run: &WorkflowRun,
         last: &Attempt,
     ) -> Result<Settled, StoreError> {
-        let Some(step_run) = last
-            .run_id
-            .as_deref()
-            .filter(|_| last.status == AttemptStatus::Running)
-        else {
+        if last.status != AttemptStatus::Running {
             return Ok(Settled::Open);
+        }
+        // A check's attempt has no run: it's under way, or was cut off.
+        let Some(step_run) = last.run_id.as_deref() else {
+            if self.checking.contains(&run.id) {
+                return Ok(Settled::Open);
+            }
+            let (key, attempt) = (last.step.clone(), last.attempt);
+            return Ok(Settled::CutOff { key, attempt });
         };
         let ended = forge_store::runs::get(tx.conn(), step_run)?;
         let Some(ended) = ended.filter(|r| r.status.is_terminal()) else {
@@ -492,6 +585,36 @@ enum Settled {
     /// It failed: its work couldn't be committed, which is no attempt's
     /// to mend, so the run waits for you.
     Unwritten(String),
+    /// A check that was under way when forged stopped.
+    CutOff {
+        key: String,
+        attempt: u32,
+    },
+}
+
+/// Pause `run`, and say why in its channel.
+fn pause(
+    tx: &mut Tx<'_>,
+    ids: &dyn forge_core::IdGen,
+    run: &WorkflowRun,
+    why: &str,
+) -> Result<(), StoreError> {
+    workflow_runs::set_status(tx, &run.id, WorkflowStatus::Paused, Some(why))?;
+    let text = format!(
+        "workflow `{}` #{} is paused and waits for you: {why}.",
+        run.workflow, run.number
+    );
+    say(tx, ids, run, &text)
+}
+
+fn say(
+    tx: &mut Tx<'_>,
+    ids: &dyn forge_core::IdGen,
+    run: &WorkflowRun,
+    text: &str,
+) -> Result<(), StoreError> {
+    let id = ids.new_uuid().to_string();
+    post_notice(tx, &id, &run.channel, text, None)
 }
 
 /// What the steps a step needs said when they last passed.

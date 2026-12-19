@@ -127,7 +127,7 @@ fn message(run: &WorkflowRun, attempt: &Attempt, step_run: &Run) -> String {
 
 /// The environment of Forge's git in the worktree `top`, walled (ADR 11):
 /// a bot's commands wrote there.
-async fn wall(daemon: &Daemon, top: &Path) -> Vec<(String, String)> {
+pub(super) async fn wall(daemon: &Daemon, top: &Path) -> Vec<(String, String)> {
     let mut base = login_env::for_command(&*daemon.login_env().await, &[]);
     base.push(walled::mark(top, &daemon.cfg.data_dir));
     git::safe_env(top, &base, Hooks::Off).await
