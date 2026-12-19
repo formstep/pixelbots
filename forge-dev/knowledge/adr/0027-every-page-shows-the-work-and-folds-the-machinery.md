@@ -15,7 +15,8 @@ What the TUI does today (read on `draft/m6`):
 - Nothing can be folded. Under every bot message the chat lists each tool call the run made
   (`run      cargo test`, `read     src/lib.rs`; `view/chat.rs`, from the design canvas,
   8fb343b), and `· run #N` heads every bot message. Spec §17.4 promises that long output folds
-  with `⏎ expand`, and that isn't built.
+  with `⏎ expand`, and that isn't built: a `!` command's output shows in full in the chat, so
+  a `cargo test` fills the screen, and `⏎` there sends what you typed.
 - Run, workflow and step numbers, config ids, paths, event types and token counts are on
   the pages a person reads to follow the work: the board's card states (`● run #152`), card
   detail (`version`, the activity list), Runs (step kinds, `in ~/code/shop · tokens …`), the
@@ -50,7 +51,7 @@ What moves behind `v`, page by page:
 
 | Page | Stays in view | Behind `v` |
 |---|---|---|
-| Chat | Messages; one line under a bot's message, `· 5 steps`, with `· 1 failed` when one did; `starts developer · ⏎ start · esc edit` | Each tool call; `· run #N`; the model and channel note in the confirm line |
+| Chat | Messages; one line under a bot's message, `· 5 steps`, with `· 1 failed` when one did; `starts developer · ⏎ start · esc edit`; a `!` command, how it ended, and the last 10 lines of what it printed under `⋯ N lines above` | Each tool call; `· run #N`; the model and channel note in the confirm line; a `!` command's whole output (this is §17.4's fold, with `v` or `/details` in place of `⏎ expand`) |
 | Approval card, Waiting | All of it (the rule's floor) | Nothing new |
 | Board | Cards with their state in words: `● working`, `asks you`, `waits for #61`, `assign a bot to start it` | Run and workflow run numbers; the model in the confirm line |
 | Card | Column, assignee, priority, labels, due, blocked by, description, comments, the newest activity line | `version`; the whole activity list |
