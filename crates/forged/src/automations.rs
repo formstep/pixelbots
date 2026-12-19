@@ -355,10 +355,20 @@ impl Look {
         let mut happened = Vec::new();
         for (mut event, cause) in causes {
             event.workflow_of = workflow_of(tx, cause.by_run())?;
-            for automation in all.values() {
-                if let Some(key) = automation.key(&event) {
-                    happened.push((automation, key, cause.clone()));
-                }
+            let matched: Vec<(&Automation, String)> = all
+                .values()
+                .filter_map(|a| Some((a, a.key(&event)?)))
+                .collect();
+            if matched.is_empty() {
+                continue;
+            }
+            // A card's story is read only for an automation it starts.
+            let cause = match cause.card_number() {
+                Some(number) => cause.with_story(story::of(tx.conn(), number)?),
+                None => cause,
+            };
+            for (automation, key) in matched {
+                happened.push((automation, key, cause.clone()));
             }
         }
         for automation in self.scheduled() {
@@ -494,8 +504,7 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
         Some(run) => forge_store::runs::get(tx.conn(), run)?,
         None => None,
     };
-    let story = story::of(tx.conn(), number)?;
-    let cause = Cause::card(project, &card, &authors, &story, on, made_by);
+    let cause = Cause::card(project, &card, &authors, on, made_by);
     Ok(Some((happened, cause)))
 }
 

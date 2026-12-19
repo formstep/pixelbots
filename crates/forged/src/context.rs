@@ -128,9 +128,13 @@ pub fn card_given(card: &Card, authors: &Authors) -> String {
 /// whoever made it), and the file's instruction, which is trusted as the
 /// file is.
 pub fn automated(automation: &Automation, told: &str, given: Option<&str>) -> String {
+    let place = automation
+        .channel
+        .as_ref()
+        .map_or_else(|| "your chat".to_string(), |c| format!("#{c}"));
     let mut text = format!(
         "forge: The automation `{}` started you: {told}. Nobody is at the keyboard: what you \
-         say is read later, in your chat.",
+         say is read later, in {place}.",
         automation.name
     );
     if let Some(given) = given {

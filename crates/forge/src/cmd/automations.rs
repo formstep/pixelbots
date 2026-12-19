@@ -112,6 +112,9 @@ async fn show(client: &Client, factory: Option<String>, name: String) -> anyhow:
     match &a.action {
         AutomationAction::Bot { bot } => {
             println!("  bot     {bot}");
+            if let Some(channel) = &a.channel {
+                println!("  in      #{channel}");
+            }
             println!(
                 "  does    {}",
                 clean(&a.instruction).replace('\n', "\n          ")

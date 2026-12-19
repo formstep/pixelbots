@@ -53,6 +53,41 @@ pub fn for_run(conn: &Connection, run_id: &str) -> Result<Vec<Decision>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// How many of a run's calls each verdict decided: allowed, asked, refused.
+pub fn outcomes(conn: &Connection, run_id: &str) -> Result<Outcomes> {
+    let mut st = conn.prepare_cached(
+        "SELECT outcome, COUNT(*) FROM permission_decisions WHERE run_id = ?1 GROUP BY outcome",
+    )?;
+    let mut counted = Outcomes::default();
+    let mut rows = st.query([run_id])?;
+    while let Some(r) = rows.next()? {
+        let outcome: String = r.get(0)?;
+        let n: i64 = r.get(1)?;
+        let n = u64::try_from(n).unwrap_or_default();
+        match Verdict::parse(&outcome).ok_or_else(|| unknown("verdict", &outcome))? {
+            Verdict::Allow => counted.allowed = n,
+            Verdict::Ask => counted.asked = n,
+            Verdict::Deny => counted.refused = n,
+        }
+    }
+    Ok(counted)
+}
+
+/// A run's calls, counted by how they were decided.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outcomes {
+    pub allowed: u64,
+    pub asked: u64,
+    pub refused: u64,
+}
+
+impl Outcomes {
+    /// Whether no call was decided.
+    pub fn none(self) -> bool {
+        self == Self::default()
+    }
+}
+
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
     let capability: String = r.get(2)?;
     let outcome: String = r.get(4)?;
@@ -104,6 +139,19 @@ mod tests {
             ("permission.decided", Some("ask"))
         );
         assert_eq!(store.read(|c| for_run(c, "r")).await.unwrap(), [d]);
+        let counted = store.read(|c| outcomes(c, "r")).await.unwrap();
+        let none = store.read(|c| outcomes(c, "other")).await.unwrap();
+        assert_eq!(
+            (counted, none.none()),
+            (
+                Outcomes {
+                    allowed: 0,
+                    asked: 1,
+                    refused: 0
+                },
+                true
+            )
+        );
     }
 
     #[tokio::test]

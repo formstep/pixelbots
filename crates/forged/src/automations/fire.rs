@@ -92,6 +92,26 @@ impl Cause {
         self.by.as_deref()
     }
 
+    /// The card it's about, if it's a card's.
+    pub(super) fn card_number(&self) -> Option<i64> {
+        self.card
+    }
+
+    /// The same, told the card's story too.
+    pub(super) fn with_story(mut self, story: Story) -> Self {
+        if !story.text.is_empty() {
+            let given = self.given.get_or_insert_with(String::new);
+            given.push_str("\n\n");
+            given.push_str(&story.text);
+        }
+        for source in story.sources {
+            if !self.sources.contains(&source) {
+                self.sources.push(source);
+            }
+        }
+        self
+    }
+
     fn by_hand(project: Option<Slug>) -> Self {
         Self {
             project,
@@ -138,13 +158,11 @@ impl Cause {
         }
     }
 
-    /// What happened to `card`, with its story; `by` is the run that made
-    /// it, if one did.
+    /// What happened to `card`; `by` is the run that made it, if one did.
     pub(super) fn card(
         project: Option<Slug>,
         card: &Card,
         authors: &Authors,
-        story: &Story,
         on: CardEvent,
         by: Option<Run>,
     ) -> Self {
@@ -153,21 +171,14 @@ impl Cause {
             CardEvent::Moved => "was moved",
             CardEvent::Assigned => "was assigned",
         };
-        let mut given = context::card_given(card, authors);
-        if !story.text.is_empty() {
-            given.push_str("\n\n");
-            given.push_str(&story.text);
-        }
-        let mut sources = trust::of_cards([card]);
-        sources.extend(story.sources.iter().cloned());
         Self {
             project,
             card: Some(card.number),
             pull: None,
             commit: None,
             told: format!("card #{} {did}", card.number),
-            given: Some(given),
-            sources,
+            given: Some(context::card_given(card, authors)),
+            sources: trust::of_cards([card]),
             by: by.map(Box::new),
         }
     }
@@ -461,7 +472,9 @@ impl Look {
         };
         let mode = RunMode::Automated;
         let you = self.you.as_ref().map(Slug::as_str);
-        let seed = context::seed(factory, bot, None, &[], Place::of(workspace, project), you);
+        let channel = automation.channel.as_ref().map(Slug::as_str);
+        let place = Place::of(workspace, project);
+        let seed = context::seed(factory, bot, channel, &[], place, you);
         // Its memories are found for what it's asked to do.
         let request = &automation.instruction;
         let mut opening = Opening::new(tx.conn(), seed, id, request, mode, secrets)?;

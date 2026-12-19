@@ -422,7 +422,7 @@ pub fn apply(
             })
         }
         Write::Comment { card, text } => {
-            let written = refused(cards::comment(tx, card, &by, &text))?;
+            let written = refused(cards::comment(tx, card, &by, &text, Some(&w.run_id)))?;
             if written.is_ok()
                 && let Some(run) = runs::get(tx.conn(), &w.run_id)?
             {

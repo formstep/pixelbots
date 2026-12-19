@@ -799,11 +799,14 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - On `draft/m6`, as ADR 25 (proposed) says. Built: a retro is an automation on a card coming
     into Done (`once_per = "card"`, so once a card), whose `[action] channel` sends its run and
     what it tells to `#retro` (a channel the factory lacks, one its bot isn't in, or one for a
-    workflow is refused at load); and a card automation's run is given the card's story, its
-    runs in Forge's words and its comments, a bot's fenced, a comment by a bot whose run there
-    was tainted tainting it (`automations/story.rs`). Tested by `scenarios/retros.rs`, the
-    load test `a_bot_s_runs_answer_in_a_channel_it_is_in` and `story`'s tests; each refusal and
-    each part was shown to fail without its code.
+    workflow is refused at load, and so is `/remove-bot` of that bot there); the run is told
+    it answers there and given the channel's instructions, and the listing says where. A card
+    automation's run is given the card's story, its runs in Forge's words and its comments, a
+    bot's fenced; a comment keeps its run's taint (schema 36), and taints the run reading it
+    (`automations/story.rs`). Tested by `scenarios/retros.rs`, the load test
+    `a_bot_s_runs_answer_in_a_channel_it_is_in`,
+    `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and `story`'s tests; each refusal and each part was shown to fail
+    without its code.
   - Left: the starter writing the retro automation (proposed off at first), a workflow
     finishing as a trigger (M4's box), and proposals: `/new-skill` and `/edit-bot` don't
     exist, retro-bot has no skills to propose a change to, and what a numbered proposal is and

@@ -15,12 +15,16 @@
 //! it, and while one waits Forge writes nothing there, which would trust it
 //! unseen. What Forge writes is trusted as yours, so it asks nothing.
 //! Every change Forge makes there goes through [`factory_edit::change`].
+//! A change that takes a bot out of the channel an automation of its
+//! answers in (ADR 25) is refused, as the factory wouldn't load after it.
 
 use super::{Failure, admitting, factory_edit, host};
 use crate::daemon::Daemon;
+use forge_core::automation::{Action, Automation};
 use forge_core::config::{
     ChangeError, ChannelChange, ChannelToml, NewChannelError, add_channel, change_channel,
 };
+use forge_core::{Slug, config::Factory};
 use forge_proto::{ChannelCreateParams, ChannelInfo, ChannelUpdateParams, code};
 use std::sync::Arc;
 
@@ -61,6 +65,7 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
     let channel = factory_edit::change(daemon, &host, &file, None, |text, factory| {
         let changed =
             change_channel(text, &factory.bots, &p.name, &wanted).map_err(|e| unchanged(&e))?;
+        kept_for_automations(factory, &changed.channel)?;
         Ok((changed.text, changed.channel))
     })
     .await?;
@@ -73,6 +78,32 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
         default_bot: default_bot.as_ref().map(ToString::to_string),
         ..info(&channel)
     })
+}
+
+/// Refuse `channel` as it would be if a bot an automation sends to it
+/// isn't in it anymore.
+fn kept_for_automations(factory: &Factory, channel: &ChannelToml) -> Result<(), Failure> {
+    let left = |a: &Automation| match &a.action {
+        Action::Bot(bot) => a.channel.as_ref() == Some(&channel.name) && !in_channel(channel, bot),
+        Action::Workflow(_) => false,
+    };
+    match factory.automations.values().find(|a| left(a)) {
+        Some(a) => Err(Failure::new(
+            code::CONFLICT,
+            format!(
+                "the automation `{}` has {} answer in #{}; change its file first",
+                a.name,
+                a.action.words(),
+                channel.name
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Whether `bot` is in `channel`: listed, or every bot is.
+fn in_channel(channel: &ChannelToml, bot: &Slug) -> bool {
+    channel.members.is_empty() || channel.members.contains(bot)
 }
 
 /// A channel as clients get it.

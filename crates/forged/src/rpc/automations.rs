@@ -208,6 +208,7 @@ fn info(
                 workflow: workflow.to_string(),
             },
         },
+        channel: automation.channel.as_ref().map(ToString::to_string),
         instruction: automation.instruction.clone(),
         guards: automation.guards.words(&automation.action),
         switch: match switch {

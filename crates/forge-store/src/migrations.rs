@@ -584,10 +584,15 @@ const MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL
     );
     ",
+    // 36: a comment a tainted run wrote taints a run that reads it, as its
+    // card or message would (spec §16.1, ADR 25).
+    r"
+    ALTER TABLE card_comments ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 35;
+pub const SCHEMA_VERSION: u32 = 36;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
