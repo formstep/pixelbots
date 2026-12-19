@@ -30,7 +30,9 @@ uses yet.
   is spent before you have a team. A model-run interview (the `onboarding` run mode) can
   replace the rules behind the same seam later.
 - **Reading the repo is bounded and asked for first.** Nothing in the folder is read before
-  you say yes, nor after you say no. Forge reads names and a few known files (`Cargo.toml`,
+  you say yes, nor after you say no: before asking, Forge only checks where the folder is
+  (that it exists, isn't your home, `/` or the factory's, and has a `.git` above it), so as
+  not to ask about one it wouldn't read. Forge reads names and a few known files (`Cargo.toml`,
   `package.json`, CI config): a fixed depth and count, no link followed, nothing past a size.
   The repo's folder names reach Forge's sentences as a template's words do: one line,
   closed up, escaped.
