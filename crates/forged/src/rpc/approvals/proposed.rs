@@ -1,0 +1,234 @@
+//! Answering a text a bot proposed for a factory file: a change to one of
+//! its skills (spec §5.2, [`super::skill`]) or a new brief (ADR 19,
+//! [`super::brief`]). Before you answer, you may replace the text with your
+//! own ([`edit`]), checked as the bot's was. Accepting writes the text,
+//! checked again as it's written (no secret the run's project knows now),
+//! and rejecting changes nothing. What Forge writes is left uncommitted,
+//! for you to commit, like any change to the factory's Git repo.
+
+use super::super::factory_edit::{self, Answering};
+use super::super::{Failure, admitting, grant_scope, host};
+use super::{find, info, redactor_for};
+use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use crate::rpc::wire;
+use crate::tools::{briefs, skills};
+use forge_core::Slug;
+use forge_core::approval::{
+    ApprovalStatus, Ask, AskTarget, BriefAsk, GrantScope, PermissionAsk, Resolution,
+    SkillChangeAsk, YesNo,
+};
+use forge_core::redact::Redactor;
+use forge_proto::{ApprovalInfo, ApprovalResolveParams, ProposalEditParams, ProposalText, code};
+use forge_store::approvals::Approval;
+use forge_store::proposals::{self, Proposal};
+use std::sync::Arc;
+
+/// The factory file a proposed text is for, as its ask names it.
+pub(super) enum File {
+    /// The skill's `SKILL.md`, which must be the version the change was
+    /// made to.
+    Skill(Slug),
+    /// `knowledge/briefs/<name>.md`, which no file may have yet.
+    Brief(Slug),
+}
+
+impl File {
+    pub(super) fn skill(ask: &SkillChangeAsk) -> Result<Self, Failure> {
+        Slug::new(&ask.skill)
+            .map(Self::Skill)
+            .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's skill: {e}")))
+    }
+
+    pub(super) fn brief(ask: &BriefAsk) -> Result<Self, Failure> {
+        Slug::new(&ask.name)
+            .map(Self::Brief)
+            .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's name: {e}")))
+    }
+
+    /// The file approval `id` would write, if it's a proposed text.
+    fn of(ask: &Ask, id: u64) -> Result<Self, Failure> {
+        match ask {
+            Ask::SkillChange(a) => Self::skill(a),
+            Ask::Brief(a) => Self::brief(a),
+            _ => Err(Failure::new(
+                code::CONFLICT,
+                format!(
+                    "approval {id} isn't a skill change or a brief; only a proposed text can be \
+                     edited"
+                ),
+            )),
+        }
+    }
+
+    fn noun(&self) -> &'static str {
+        match self {
+            Self::Skill(_) => "a skill change",
+            Self::Brief(_) => "a brief",
+        }
+    }
+
+    /// Why `text` can't be kept for it, if it can't.
+    fn check(&self, text: &str, secrets: &Redactor) -> Result<(), String> {
+        match self {
+            Self::Skill(skill) => skills::check_text(skill, text, secrets),
+            Self::Brief(_) => briefs::check_text(text, secrets),
+        }
+    }
+
+    /// Write `text`, answering `answering` in the same change: a skill's
+    /// only while it's still the version of `base`, a brief only where no
+    /// file is.
+    async fn write(
+        &self,
+        daemon: &Daemon,
+        host: &FactoryHost,
+        base: &str,
+        text: impl Future<Output = Result<String, Failure>>,
+        answering: Answering,
+    ) -> Result<(), Failure> {
+        match self {
+            // The skill's own file, whatever the row says.
+            Self::Skill(skill) => {
+                factory_edit::rewrite_skill(daemon, host, skill, base, text, answering)
+                    .await
+                    .map(drop)
+            }
+            Self::Brief(name) => {
+                factory_edit::make_brief(daemon, host, name, text, answering).await
+            }
+        }
+    }
+}
+
+/// Accept (`once`) or reject (`deny`) a proposed text: accepting writes it
+/// as you last edited it.
+pub(super) async fn answer(
+    daemon: &Arc<Daemon>,
+    host: &Arc<FactoryHost>,
+    approval: &Approval,
+    file: File,
+    p: &ApprovalResolveParams,
+) -> Result<ApprovalInfo, Failure> {
+    let id = approval.id;
+    if p.command.is_some() {
+        return Err(Failure::new(
+            code::INVALID_PARAMS,
+            format!(
+                "{} has no command; change its text with `proposal.edit`",
+                file.noun()
+            ),
+        ));
+    }
+    let answer = match grant_scope(p.answer) {
+        GrantScope::Once => YesNo::Yes,
+        GrantScope::Deny => YesNo::No,
+        GrantScope::Run | GrantScope::Mac | GrantScope::Team => {
+            return Err(Failure::new(
+                code::CONFLICT,
+                "a proposal is answered `once` (accept it) or `deny` (reject it)",
+            ));
+        }
+    };
+    let (_, run) = find(host, wire(id)).await?;
+    let secrets = redactor_for(daemon, run.as_ref()).await;
+    let resolution = Resolution::yes_no(answer);
+    if answer == YesNo::No {
+        let answered = factory_edit::answer(daemon, host, id, resolution).await?;
+        return Ok(info(&answered, None, &secrets));
+    }
+    let base = stored(host, id).await?.base_sha256;
+    // Read under the lock: the text as you last edited it.
+    let text = async {
+        let now = stored(host, id).await?;
+        file.check(&now.content, &secrets).map_err(|why| {
+            Failure::new(code::CONFLICT, format!("the text can't be written: {why}"))
+        })?;
+        Ok(now.content)
+    };
+    file.write(daemon, host, &base, text, Answering { id, resolution })
+        .await?;
+    // No run waits on it: the answer names none, so nothing follows one.
+    let (answered, _) = find(host, wire(id)).await?;
+    Ok(info(&answered, None, &secrets))
+}
+
+/// `proposal.get`: the text a skill change or a brief would write, to edit
+/// it, or the one of a file a bot asks to write, to read it whole.
+pub async fn text(
+    daemon: &Daemon,
+    p: forge_proto::ApprovalParams,
+) -> Result<ProposalText, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let (approval, run) = find(&host, p.id).await?;
+    let (file, content) = match &approval.ask {
+        Ask::SkillChange(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Brief(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Permission(PermissionAsk {
+            target:
+                AskTarget::File {
+                    path,
+                    write: Some(write),
+                    ..
+                },
+            ..
+        }) => (path.clone(), write.text.clone()),
+        _ => {
+            return Err(Failure::new(
+                code::CONFLICT,
+                format!("approval {} asks to write no text", p.id),
+            ));
+        }
+    };
+    let secrets = redactor_for(daemon, run.as_ref()).await;
+    Ok(ProposalText {
+        id: p.id,
+        file: secrets.name(&file).into_owned(),
+        content: secrets.redact(&content).into_owned(),
+    })
+}
+
+/// `proposal.edit`: replace the text a skill change or a brief would
+/// write with yours, checked as the bot's was; it still waits for your
+/// answer.
+pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<ApprovalInfo, Failure> {
+    admitting(daemon)?;
+    let host = host(daemon, p.factory.as_deref())?;
+    let (approval, run) = find(&host, p.id).await?;
+    let file = File::of(&approval.ask, p.id)?;
+    if approval.status != ApprovalStatus::Pending {
+        return Err(Failure::new(
+            code::CONFLICT,
+            format!("approval {} is already {}", p.id, approval.status),
+        ));
+    }
+    let secrets = redactor_for(daemon, run.as_ref()).await;
+    file.check(&p.content, &secrets).map_err(|why| {
+        Failure::new(
+            code::INVALID_PARAMS,
+            format!("the text can't be kept: {why}"),
+        )
+    })?;
+    let (id, content) = (approval.id, p.content);
+    factory_edit::while_pending(daemon, &host, id, move |tx| {
+        proposals::set_content(tx, id, &content)
+    })
+    .await?;
+    let (edited, run) = find(&host, p.id).await?;
+    let mut shown = info(&edited, run.as_ref(), &secrets);
+    super::describe(&host, &mut shown, &edited.ask, &secrets).await;
+    Ok(shown)
+}
+
+/// The text approval `id` proposes, as you last edited it.
+pub(super) async fn stored(host: &FactoryHost, id: i64) -> Result<Proposal, Failure> {
+    host.store
+        .read(move |c| proposals::by_approval(c, id))
+        .await?
+        .ok_or_else(|| {
+            Failure::new(
+                code::INTERNAL,
+                format!("approval {id} is a proposal with no text stored"),
+            )
+        })
+}

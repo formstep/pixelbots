@@ -505,8 +505,7 @@ impl Agent {
                         queued = applied.started;
                         (applied.said, applied.ok)
                     }
-                    Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
-                    Some(Write::Brief(p)) => tools::briefs::put(tx, p)?,
+                    Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::Answer(child)) => {
@@ -682,8 +681,8 @@ impl Agent {
     }
 
     /// This run, as the maker of a proposal.
-    fn proposer(&self) -> tools::skills::Proposer {
-        tools::skills::Proposer {
+    fn proposer(&self) -> tools::proposals::Proposer {
+        tools::proposals::Proposer {
             bot: self.run.bot.clone(),
             run_id: self.run.id.clone(),
             channel: self.run.channel.clone(),

@@ -6,7 +6,7 @@
 //! contain anything the bot may never run; an `always` answer needs rules
 //! that say what it allows); a budget, trust, mention or run-start ask is
 //! answered yes or no, and so is a proposal, whose text you may edit first
-//! if it's a skill change (`proposal.edit`).
+//! if it's a skill change or a brief (`proposal.edit`, [`proposed`]).
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
@@ -17,8 +17,9 @@ mod mcp_tools;
 mod mention;
 mod permission;
 mod proposal;
+pub(super) mod proposed;
 mod request;
-pub(super) mod skill;
+mod skill;
 mod trust;
 
 use super::{Failure, admitting, board, host};
@@ -143,8 +144,14 @@ pub async fn resolve(
             request::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
-        Ask::SkillChange(ask) => skill::answer(daemon, &host, &approval, ask, &p).await,
-        Ask::Brief(ask) => brief::answer(daemon, &host, &approval, ask, &p).await,
+        Ask::SkillChange(ask) => {
+            let file = proposed::File::skill(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Brief(ask) => {
+            let file = proposed::File::brief(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
         Ask::McpTools(ask) => {
             let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await

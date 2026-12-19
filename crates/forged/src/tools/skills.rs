@@ -7,21 +7,19 @@
 //!
 //! `propose_skill_change` proposes a new text for one of them: skills are
 //! shared with the team through Git, so the change waits for you as a
-//! proposal, shown as a diff, and nothing changes until you accept it (the
-//! accept is `rpc/approvals/skill.rs`). The run goes on meanwhile. Neither
+//! proposal ([`super::proposals`]), shown as a diff, and nothing changes
+//! until you accept it (the accept is `rpc/approvals/proposed.rs`). The run
+//! goes on meanwhile. Neither
 //! tool needs a permission: reading is the bot's own instructions, and a
 //! proposal is itself the ask.
 
+use super::proposals::{Proposed, Proposer, Proposing, plain_text};
 use super::{Outcome, Write};
-use crate::host::post_approval_notice;
 use crate::inside::{self, ReadError};
-use forge_core::approval::{Ask, Notice, SkillChangeAsk};
+use forge_core::approval::SkillChangeAsk;
 use forge_core::config::{MAX_SKILL, Skill, read_skill};
 use forge_core::redact::Redactor;
 use forge_core::text::{Lines, unseen};
-use forge_store::approvals::{self, NewApproval};
-use forge_store::proposals::{self, NewProposal};
-use forge_store::{StoreError, Tx, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -102,28 +100,6 @@ pub fn propose_spec() -> (&'static str, Value) {
     )
 }
 
-/// A skill change, checked and ready to put in Waiting with the call's
-/// result, in one transaction.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillProposal {
-    pub ask: SkillChangeAsk,
-    pub content: String,
-    /// The SHA-256 of the file it was made to, in hex.
-    pub base_sha256: String,
-    pub run_id: String,
-    pub channel: String,
-    pub notice_id: String,
-}
-
-/// The run that proposes, as a proposal records it.
-#[derive(Debug, Clone)]
-pub struct Proposer {
-    pub bot: String,
-    pub run_id: String,
-    pub channel: String,
-    pub notice_id: String,
-}
-
 /// Check a proposed skill change against `skills` in the factory at
 /// `root`. Refused: a skill the bot doesn't list, a text that's empty, too
 /// big, the same as the file's, or whose front matter doesn't name the
@@ -179,16 +155,15 @@ pub fn propose(
     if now == args.content {
         return Outcome::refused("Nothing was proposed: that's the skill's text as it is.");
     }
-    let proposal = SkillProposal {
-        // Marked when it's put in Waiting, as the run is then.
-        ask: SkillChangeAsk::new(&by.bot, skill.id.as_str(), reason, true),
-        content: args.content.clone(),
-        base_sha256: sha256(&now),
-        run_id: by.run_id,
-        channel: by.channel,
-        notice_id: by.notice_id,
-    };
-    Outcome::writing(Write::SkillChange(proposal))
+    // Marked when it's put in Waiting, as the run is then.
+    let ask = SkillChangeAsk::new(&by.bot, skill.id.as_str(), reason, true);
+    let proposed = Proposed::new(
+        Proposing::Skill(ask),
+        args.content.clone(),
+        sha256(&now),
+        by,
+    );
+    Outcome::writing(Write::Proposal(proposed))
 }
 
 /// Why a skill's new text can't be proposed (or kept by your edit), if it
@@ -204,104 +179,9 @@ pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> R
         .map_err(|e| format!("the SKILL.md {e}"))
 }
 
-/// Why a text proposed for a factory file can't be kept, if it can't:
-/// empty, more than `max` bytes, characters a diff wouldn't show you
-/// (control characters but tabs and line ends, zero-width and direction
-/// ones), or what looks like a secret, which `shared` says goes where.
-pub fn plain_text(text: &str, max: usize, shared: &str, secrets: &Redactor) -> Result<(), String> {
-    if text.trim().is_empty() {
-        return Err("the text is empty".into());
-    }
-    if text.len() > max {
-        return Err(format!("the text is larger than {} KB", max / 1024));
-    }
-    // A line end is `\n` or `\r\n`: a `\r` alone sends the cursor back
-    // over what the line said ([`Lines::Many`]).
-    if let Some(c) = unseen(text, Lines::Many) {
-        return Err(format!(
-            "the text holds a character a diff wouldn't show (U+{:04X})",
-            u32::from(c)
-        ));
-    }
-    if secrets.holds_secret(text) {
-        return Err(format!("the text holds what looks like a secret; {shared}"));
-    }
-    Ok(())
-}
-
 /// The SHA-256 of a text, in hex.
 pub fn sha256(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
-}
-
-/// Put a checked skill change in Waiting, in the caller's transaction,
-/// with a notice in the run's channel: what the model is told, and whether
-/// it was proposed. A run proposes one change per skill at a time, marked
-/// tainted if the run has read content from outside by now (spec §16.1).
-pub fn put(tx: &mut Tx<'_>, p: &SkillProposal) -> Result<(String, bool), StoreError> {
-    let mut p = p.clone();
-    p.ask.tainted = runs::tainted(tx.conn(), &p.run_id)?;
-    let file = p.ask.file();
-    if proposals::waiting_from(tx.conn(), &p.run_id, &file)? {
-        return Ok((
-            format!(
-                "Nothing was proposed: your change to `{}` still waits for the person; it \
-                 can be proposed again once they answer it.",
-                p.ask.skill
-            ),
-            false,
-        ));
-    }
-    let ask = Ask::SkillChange(p.ask.clone());
-    let approval = approvals::ask(
-        tx,
-        NewApproval {
-            ask: &ask,
-            run_id: Some(&p.run_id),
-            call_key: None,
-            requested_by: &p.ask.bot,
-            channel: Some(&p.channel),
-        },
-    )?;
-    let id = approval.id;
-    proposals::add(
-        tx,
-        NewProposal {
-            approval_id: id,
-            kind: "skill",
-            target_path: &file,
-            origin_run_id: Some(&p.run_id),
-            tainted: p.ask.tainted,
-            base_sha256: &p.base_sha256,
-            content: &p.content,
-        },
-    )?;
-    let what = format!(
-        "{} proposes a change to the skill {}",
-        p.ask.bot, p.ask.skill
-    );
-    let text = format!(
-        "{what}; it's in Waiting (approval {id}). Skills are shared with the team: nothing \
-         changes until you accept it."
-    );
-    let about = Notice::Asks { id, what };
-    post_approval_notice(
-        tx,
-        &p.notice_id,
-        &p.channel,
-        &text,
-        Some(&p.run_id),
-        "factory",
-        &about,
-    )?;
-    Ok((
-        format!(
-            "Proposed the change to `{}` (approval {id}). Nothing changes until the person \
-             accepts it; go on with your work.",
-            p.ask.skill
-        ),
-        true,
-    ))
 }
 
 /// Read a file of one of `skills` from the factory at `root`. Blocking:

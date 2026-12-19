@@ -39,16 +39,19 @@ const TEXT: &str = "# CSV export\n\nExport the orders as CSV.\n";
 fn a_brief_is_its_name_its_text_and_why_and_nothing_is_written() {
     let root = tempfile::tempdir().unwrap();
     let out = proposed(root.path(), &args(" csv-export ", TEXT, " you asked "));
-    let Some(Write::Brief(p)) = out.write else {
+    let Some(Write::Proposal(p)) = out.write else {
         panic!("not proposed: {}", out.text);
     };
-    assert_eq!(p.ask.name, "csv-export");
-    assert_eq!(p.ask.file(), "knowledge/briefs/csv-export.md");
+    let Proposing::Brief(ask) = &p.asking else {
+        panic!("not a brief: {p:?}");
+    };
+    assert_eq!(ask.name, "csv-export");
+    assert_eq!(p.asking.file(), "knowledge/briefs/csv-export.md");
     assert_eq!(
-        (p.ask.reason.as_str(), p.ask.bot.as_str()),
+        (ask.reason.as_str(), ask.bot.as_str()),
         ("you asked", "product-owner")
     );
-    assert_eq!(p.content, TEXT);
+    assert_eq!((p.content.as_str(), p.base_sha256.as_str()), (TEXT, ""));
     assert!(!root.path().join("knowledge").exists(), "it only waits");
 }
 

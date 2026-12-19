@@ -13,6 +13,7 @@ pub(crate) mod files;
 pub mod mcp;
 pub mod memory;
 pub mod notes;
+pub mod proposals;
 pub mod questions;
 pub mod skills;
 
@@ -21,7 +22,7 @@ pub use files::{FileChange, FileMemory};
 pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
 pub use questions::AskBotArgs;
-pub use skills::{SkillCall, SkillProposal};
+pub use skills::SkillCall;
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
@@ -519,10 +520,8 @@ pub enum Write {
     /// A card created or commented on; boxed, as a comment carries who it
     /// asks.
     Board(Box<BoardWrite>),
-    /// A skill change put in Waiting.
-    SkillChange(SkillProposal),
-    /// A brief put in Waiting.
-    Brief(briefs::BriefProposal),
+    /// A skill change or a brief put in Waiting.
+    Proposal(proposals::Proposed),
     /// A memory saved.
     Memory(MemorySave),
     /// A note sent to another bot.
