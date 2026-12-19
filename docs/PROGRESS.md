@@ -416,15 +416,16 @@ the git safety net). Each box names the tests that show it.
   the host, catch-up, the depth cap (`automations_that_start_each_other_come_to_an_end`,
   `automations_that_make_cards_for_each_other_come_to_an_end`), budgets
   (`a_card_that_comes_into_a_column_starts_one_and_its_budget_holds`,
-  `automations_stop_when_the_factory_used_its_tokens_of_the_day`). Left, proposed (Onur's to
-  say): skipping a commit or pull request its own bot made, and `skip_if_author` for those, need
-  Forge to know which run made a commit, which M5's workflows (that commit and push) bring;
-  `error_source` matches but has no events until M7's Sentry source.
+  `automations_stop_when_the_factory_used_its_tokens_of_the_day`). Skipping a commit or pull
+  request its own bot made, and `skip_if_author` for those, needed Forge to know which run made
+  a commit: built on `draft/m5` (ADR 13, `a_commit_a_run_made_leads_on_from_it` and the rest of
+  M5's first box). Left: `error_source` matches but has no events until M7's Sentry source.
 - [ ] Worktree manager (create, share per workflow run, remove, sweep orphans). Built: a
   snapshot per automated run, removed with it, remade if half made, swept after a week
   (`a_review_reads_a_copy_of_the_commit_that_goes_with_it`,
-  `a_worktree_that_is_nobodys_is_swept_after_a_week`, `beneath.rs`'s tests). Left, proposed:
-  sharing one per workflow run comes with M5's workflow engine.
+  `a_worktree_that_is_nobodys_is_swept_after_a_week`, `beneath.rs`'s tests). Sharing one per
+  workflow run, and its sweep, are built on `draft/m5` (the workflow engine's box,
+  `a_workflow_runs_worktree_goes_a_week_after_the_run_ends`).
 - [x] Sandbox for automated commands (decision §21.2; default on, behind a setting):
   `Sandbox::Automated` by default, `sandbox` in `bot.toml`
   (`a_bots_setting_says_which_of_its_runs_are_sandboxed`, `platform/sandbox.rs`'s tests, the
