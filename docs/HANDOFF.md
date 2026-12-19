@@ -74,7 +74,8 @@ Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, an
 with M4.
 
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
-(M5's first slice: which run moved a ref, observed by forged); two
+(M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
+bot, commits a workflow step's work, and the token for its push); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
 a kept secret that is a program's name (§16.2); and the earlier ones listed there.
 

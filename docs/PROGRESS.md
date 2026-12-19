@@ -1036,6 +1036,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   is taken for that run's, so that bot's own automations skip it (*recommended*: keep it, it
   errs toward fewer runs; the other way is to pause looks while such a command runs).
 
+- **ADR 14: forged commits a workflow step's work; the step's bot doesn't** (M5, `draft/m5`;
+  accept, or say what to change). A step's bot can't commit in its worktree, since the sandbox
+  keeps your repository whole (`37cfbb4`); forged's walled git commits what changed when the
+  step ends (probed: it switches, adds and commits on `forge/<workflow>-<n>` in a worktree it
+  made). The other ways were letting the bot's sandbox write your repository, or a clone per
+  workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
+  branch, handed over as for its fetches (ADR 10's answer covered fetching only).
+
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
   or the separate homes of the dogfooding trial, both fire a factory's automations if the same

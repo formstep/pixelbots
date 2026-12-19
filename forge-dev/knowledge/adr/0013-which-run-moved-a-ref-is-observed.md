@@ -37,8 +37,9 @@ moves a ref later; if what it planted can't be taken out, its moves aren't known
 
 A sandboxed line in a worktree Forge made (an automated run's snapshot) can't move your
 repository's refs: they're in your checkout's `.git`, which the sandbox lets it read only.
-Its refs aren't listed, and it is never taken for a mover: what moves while it runs is
-someone else's.
+Its refs aren't listed, and it isn't taken for a mover while its command runs: what moves
+then is someone else's. (A crash in its command still marks it unsettled, since the store
+doesn't know which runs were sandboxed; that errs toward fewer runs, until the next look.)
 
 - **A commit event** (a branch at a commit) is caused by the run that moved that branch to
   that commit, if one did; **a pull-request event** that a new head makes (opened, updated),
