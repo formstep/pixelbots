@@ -1,16 +1,23 @@
 //! Runtime data stays out of the factory (spec §20 criterion 16): what bots
 //! and you do in a factory (memories, notes, cards and their comments, asks,
 //! pinned files, runs' journals) is kept in forged's data folder, never in
-//! the factory's folder. So a clone of the factory, without that folder,
+//! the factory's folder; a workflow run an automation starts adds only its
+//! branch to the project, even one holding the factory. So a clone of the
+//! factory, without that folder,
 //! runs the same bots, channels and skills on another Mac. Secrets, the
 //! criterion's other half, are `secrets.rs` and `redaction.rs`.
 
-use crate::harness::{Daemon, bot_toml, git, last_results, run_answering, run_to_end, stored_asks};
+use crate::automations::with;
+use crate::harness::{
+    self, Daemon, MAC, bot_toml, git, last_results, run_answering, run_to_end, stored_asks,
+};
+use crate::workflows::{until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ArtifactInfo, ArtifactListParams, ArtifactPinParams, BotInfo, ChannelInfo, FactoryParams,
-    GrantScope, MemoryList, MemoryListParams, method,
+    ArtifactInfo, ArtifactListParams, ArtifactPinParams, BotInfo, CardInfo, ChannelInfo,
+    FactoryParams, GrantScope, MemoryList, MemoryListParams, WorkflowRunInfo, WorkflowStatus,
+    method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -66,6 +73,21 @@ fn tree(root: &Path) -> Vec<String> {
     }
     found.sort();
     found
+}
+
+/// What git sees in the checkout at `dir` that isn't committed, ignored
+/// files too: empty when there's nothing.
+fn status(dir: &Path) -> String {
+    let all = ["--ignored", "--untracked-files=all"];
+    git(dir, &[&["status", "--porcelain"][..], &all].concat())
+}
+
+/// Every ref in the repository at `dir`, sorted.
+fn refs(dir: &Path) -> Vec<String> {
+    let listed = git(dir, &["for-each-ref", "--format=%(refname)"]);
+    let mut refs: Vec<String> = listed.lines().map(String::from).collect();
+    refs.sort();
+    refs
 }
 
 fn save_memory() -> FakeTurn {
@@ -222,18 +244,7 @@ async fn nothing_kept_at_runtime_is_written_in_the_factorys_folder() {
     // committed.
     let f = d.factory_path();
     assert_eq!(tree(f), written, "the factory's folder changed");
-    assert_eq!(
-        git(
-            f,
-            &[
-                "status",
-                "--porcelain",
-                "--ignored",
-                "--untracked-files=all"
-            ]
-        ),
-        ""
-    );
+    assert_eq!(status(f), "");
     assert_eq!(
         git(f, &["rev-parse", "HEAD"]),
         head,
@@ -290,4 +301,93 @@ async fn a_clone_of_the_factory_runs_the_same_bots_channels_and_skills() {
     let read = format!("skills/test-design/SKILL.md:\n{SKILL}");
     assert_eq!(last_results(&mine).last(), Some(&read));
     assert_eq!(last_results(&theirs).last(), Some(&read));
+}
+
+/// When a card is made, start `card`, whose step writes a file.
+const ON_CARD: &str = "[trigger]\non = \"card\"\nevents = [\"created\"]\n\n[action]\n\
+                       workflow = \"card\"\n";
+const CARD_WORKFLOW: &str = "input = \"card\"\nworkspace = \"branch\"\n\n[[step]]\n\
+                             key = \"build\"\nkind = \"bot\"\nbot = \"developer\"\n\
+                             instruction = \"Build it.\"\n";
+const CSV: &str = "pub fn csv() {}\n";
+
+/// The first workflow run, once there is one.
+async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
+    tokio::time::timeout(harness::WAIT, async {
+        loop {
+            let runs: Vec<WorkflowRunInfo> = client
+                .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
+                .await
+                .expect("workflow runs");
+            if let Some(run) = runs.into_iter().next() {
+                return run;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the automation starts the workflow")
+}
+
+/// As Forge's own repository holds its factory, in its `forge-dev/`
+/// folder: an automation starts a workflow whose step changes the project
+/// on the run's branch. The branch is all that's new in the project's
+/// repository; its checkout and the factory's folder are as committed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed() {
+    let write = FakeTurn::call(
+        "",
+        "write_file",
+        &json!({ "path": "src/csv.rs", "content": CSV }),
+    );
+    let mut written = Vec::new();
+    let d = Daemon::start_nested([write, FakeTurn::text("Built.")], |p| {
+        let f = p.join("forge-dev");
+        with(MAC, &[("on-card", ON_CARD)])(&f);
+        workflow(&f, "card", CARD_WORKFLOW);
+        harness::file_permissions(&f, "developer", "read = \"always\"\nwrite = \"always\"");
+        forge_testkit::write(p, "src/lib.rs", "fn one() {}\n");
+        git(p, &["init", "-q", "-b", "main"]);
+        git(p, &["add", "."]);
+        git(p, &["commit", "-qm", "the project and its factory"]);
+        written = tree(&f);
+    })
+    .await;
+    let project = d.root.path();
+    d.link(project).await;
+    let head = git(project, &["rev-parse", "HEAD"]);
+    let before = refs(project);
+    let client = d.client().await;
+
+    let _: CardInfo = client
+        .call(
+            method::CARD_CREATE,
+            json!({ "project": "app", "title": "Export CSV" }),
+        )
+        .await
+        .expect("a card");
+    let started = first_workflow_run(&client).await;
+    let done = until(&client, started.number, WorkflowStatus::Completed).await;
+    assert_eq!(
+        done.card,
+        Some(1),
+        "the automation started it from the card"
+    );
+    let branch = done.branch.expect("the run's branch");
+
+    // The step's work is on the run's branch, and only there.
+    let file = format!("{branch}:src/csv.rs");
+    assert_eq!(git(project, &["show", &file]), CSV.trim_end());
+    let mut after = before.clone();
+    after.push(format!("refs/heads/{branch}"));
+    after.sort();
+    assert_eq!(refs(project), after, "the run's branch is the only new ref");
+    assert_eq!(git(project, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(project, &["branch", "--show-current"]), "main");
+    assert_eq!(status(project), "", "the project's checkout changed");
+    assert_eq!(
+        tree(d.factory_path()),
+        written,
+        "the factory's folder changed"
+    );
 }
