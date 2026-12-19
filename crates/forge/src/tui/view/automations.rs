@@ -413,6 +413,19 @@ mod tests {
             app.update(Msg::Automations(unlisted()));
             assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
         }
+        // So is why what happened to one can't be read: a key doesn't end
+        // it, the next listing does.
+        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+        let unread = "forge: the event log can't be read";
+        let call = AutomationCall::LoadHappened("review".into());
+        app.update(Msg::Automations(AutomationsMsg::Failed(
+            call,
+            unread.into(),
+        )));
+        press(&mut app, KeyCode::Down);
+        assert!(screen(&app, 80, 24).contains("can't be read"));
+        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+        assert!(!screen(&app, 80, 24).contains("can't be read"));
 
         let mut app = on_automations(listed(None));
         let refused = "forge: this Mac isn't the factory's automation host";

@@ -318,28 +318,37 @@ mod tests {
 
     /// A folder moved up to the top one takes a name nothing else has
     /// there: one a bot took, with a link, a file or a folder, is passed
-    /// over, and nothing a link leads to is touched.
+    /// over, and nothing a link leads to is touched. Each name has its own
+    /// nonce: a bot that saw the first and took every name after it under
+    /// that one doesn't stop the removal.
     #[test]
     fn a_name_a_bot_took_doesnt_stop_a_removal() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static DRAWN: AtomicU64 = AtomicU64::new(0x2a);
         let dir = tempfile::tempdir().expect("a folder");
         let base = dir.path().canonicalize().expect("its real path");
-        let taken = |n| format!("top/.forge-deep-2a-{n}");
+        let taken = |nonce, n| format!("top/.forge-deep-{nonce:x}-{n}");
         forge_testkit::write(&base, "outside/kept.txt", "x");
         forge_testkit::write(&base, "top/a/deep/c.txt", "x");
-        forge_testkit::write(&base, &taken(2), "x");
-        forge_testkit::write(&base, &format!("{}/full.txt", taken(3)), "x");
-        std::os::unix::fs::symlink(base.join("outside"), base.join(taken(1))).unwrap();
+        std::os::unix::fs::symlink(base.join("outside"), base.join(taken(0x2a, 1))).unwrap();
+        // Every name after the first, under its nonce.
+        for n in 2..=8 {
+            forge_testkit::write(&base, &taken(0x2a, n), "x");
+        }
+        // The next two, under theirs: by a file and by a folder.
+        forge_testkit::write(&base, &taken(0x2b, 2), "x");
+        forge_testkit::write(&base, &format!("{}/full.txt", taken(0x2c, 3)), "x");
         let top = folder(&base.join("top")).expect("opened");
         let way = Way {
             top: top.as_fd(),
             until: Instant::now() + LONGEST,
-            nonce: || 0x2a,
+            nonce: || DRAWN.fetch_add(1, Ordering::Relaxed),
         };
         let parent = folder(&base.join("top/a")).expect("opened");
         let mut moved = 0;
         way.emptied(parent.as_fd(), OsStr::new("deep"), DEEPEST, &mut moved)
             .expect("moved up");
-        assert!(base.join(taken(4)).join("c.txt").exists());
+        assert!(base.join(taken(0x2d, 4)).join("c.txt").exists());
         assert!(base.join("outside/kept.txt").exists());
         assert_ne!(nonce(), nonce(), "a new one each time");
     }
