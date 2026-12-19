@@ -1,0 +1,119 @@
+//! `workflow.*` (spec §9.2): start a run of one of the factory's
+//! workflows, and see one with each attempt at its steps.
+
+use super::{Failure, admitting, host};
+use crate::daemon::Daemon;
+use crate::workflows::{self, Begin, StartError};
+use forge_core::Slug;
+use forge_core::authz::Authorization;
+use forge_core::config::ALL_CHANNEL;
+use forge_proto::{WorkflowAttempt, WorkflowRunInfo, WorkflowRunParams, WorkflowStartParams, code};
+use forge_store::workflow_runs::{self, WorkflowRun};
+use forge_store::{StoreError, runs};
+
+/// Start a run, as you asked: it has your authorization.
+pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRunInfo, Failure> {
+    admitting(daemon)?;
+    let host = host(daemon, p.factory.as_deref())?;
+    let slug = |what: &str, text: String| {
+        Slug::new(&text).map_err(|e| Failure::new(code::INVALID_PARAMS, format!("{what}: {e}")))
+    };
+    let begin = Begin {
+        workflow: slug("workflow", p.workflow)?,
+        project: p.project.map(|p| slug("project", p)).transpose()?,
+        commit: p.commit,
+        channel: p.channel.unwrap_or_else(|| ALL_CHANNEL.into()),
+        card: p.card.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+        authorization: Authorization::YouConfirmed,
+    };
+    let run = workflows::start(daemon, &host, begin)
+        .await
+        .map_err(|e| match e {
+            StartError::Refused(why) => Failure::new(code::CONFLICT, why),
+            StartError::Store(e) => e.into(),
+        })?;
+    let id = run.id.clone();
+    let info = host.store.read(move |c| info(c, &id)).await?;
+    Ok(info)
+}
+
+pub async fn get(daemon: &Daemon, p: WorkflowRunParams) -> Result<WorkflowRunInfo, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let number = i64::try_from(p.number).unwrap_or(i64::MAX);
+    let info = host
+        .store
+        .read(move |c| {
+            let run = workflow_runs::by_number(c, number)?.ok_or_else(|| {
+                StoreError::NotFound(format!("there's no workflow run #{number}"))
+            })?;
+            info(c, &run.id)
+        })
+        .await?;
+    Ok(info)
+}
+
+fn info(c: &forge_store::Connection, id: &str) -> Result<WorkflowRunInfo, StoreError> {
+    let run: WorkflowRun = workflow_runs::get(c, id)?
+        .ok_or_else(|| StoreError::NotFound(format!("there's no workflow run {id}")))?;
+    let mut attempts = Vec::new();
+    for a in workflow_runs::attempts(c, id)? {
+        let number = a
+            .run_id
+            .as_deref()
+            .map(|r| runs::get(c, r))
+            .transpose()?
+            .flatten();
+        attempts.push(WorkflowAttempt {
+            step: a.step,
+            attempt: a.attempt,
+            round: a.round,
+            status: attempt_status(a.status),
+            run: number.map(|r| u64::try_from(r.number).unwrap_or_default()),
+            error: a.error,
+        });
+    }
+    let used = workflow_runs::tokens_used(c, id)?;
+    Ok(WorkflowRunInfo {
+        number: u64::try_from(run.number).unwrap_or_default(),
+        workflow: run.workflow,
+        version: run.version,
+        status: status(run.status),
+        error: run.error,
+        channel: run.channel,
+        project: run.project,
+        card: run.card.map(|n| u64::try_from(n).unwrap_or_default()),
+        branch: run.branch,
+        base_sha: run.base_sha,
+        round: run.round,
+        budget_tokens: u64::try_from(run.budget_tokens).unwrap_or_default(),
+        tokens_used: u64::try_from(used).unwrap_or_default(),
+        started_at_ms: run.started_at_ms,
+        ended_at_ms: run.ended_at_ms,
+        attempts,
+    })
+}
+
+/// The wire form of a workflow run's status. Exhaustive, so a new state
+/// can't reach the wire unmapped.
+fn status(s: forge_core::workflow::WorkflowStatus) -> forge_proto::WorkflowStatus {
+    use forge_core::workflow::WorkflowStatus as D;
+    use forge_proto::WorkflowStatus as W;
+    match s {
+        D::Running => W::Running,
+        D::Paused => W::Paused,
+        D::Completed => W::Completed,
+        D::Failed => W::Failed,
+        D::Cancelled => W::Cancelled,
+    }
+}
+
+fn attempt_status(s: forge_core::workflow::AttemptStatus) -> forge_proto::AttemptStatus {
+    use forge_core::workflow::AttemptStatus as D;
+    use forge_proto::AttemptStatus as W;
+    match s {
+        D::Running => W::Running,
+        D::Passed => W::Passed,
+        D::Failed => W::Failed,
+        D::Stopped => W::Stopped,
+    }
+}

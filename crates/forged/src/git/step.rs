@@ -1,0 +1,83 @@
+//! forged's commit of a workflow step's work (ADR 14). A step's bot
+//! changes files on its workflow run's branch, and may not move a ref
+//! there; when its run completes, Forge's git, walled as it is for a
+//! snapshot (ADR 11), writes the commit. The branch moves after the move
+//! is recorded as the step's run's, so a look at the branches never sees
+//! the commit before Forge knows whose it is.
+
+use super::{git, git_input};
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// A step's commit, written and not yet on its branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Work {
+    pub sha: String,
+    /// The commit the branch is at, which it moves from.
+    pub parent: String,
+    /// The branch's full name (`refs/heads/forge/build-feature-3`).
+    pub branch: String,
+}
+
+/// Who a step's commit is by, and what it says.
+#[derive(Debug, Clone, Copy)]
+pub struct Said<'a> {
+    /// The bot, as the commit's author.
+    pub bot: &'a str,
+    pub message: &'a str,
+}
+
+/// Write the commit of what changed in the worktree `top` since the
+/// commit its branch `branch` is at; none if nothing did. `env` walls
+/// Forge's git there.
+pub async fn commit(
+    top: &Path,
+    env: &[(String, String)],
+    branch: &str,
+    said: Said<'_>,
+) -> Result<Option<Work>, String> {
+    let branch = format!("refs/heads/{branch}");
+    let checked_out = git(top, env, &["symbolic-ref", "-q", "HEAD"]).await;
+    if checked_out.as_deref() != Ok(branch.as_str()) {
+        return Err(format!("the worktree isn't on `{branch}` any more"));
+    }
+    let parent = git(top, env, &["rev-parse", "--verify", "-q", &branch]).await?;
+    git(top, env, &["add", "-A"]).await?;
+    let tree = git(top, env, &["write-tree"]).await?;
+    let before = git(top, env, &["rev-parse", &format!("{parent}^{{tree}}")]).await?;
+    if tree == before {
+        return Ok(None);
+    }
+    let when = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut text = format!("tree {tree}\nparent {parent}\n");
+    let bot = said.bot;
+    let _ = write!(
+        text,
+        "author {bot} <{bot}@forge.invalid> {when} +0000\n\
+         committer Forge <forge@localhost> {when} +0000\n\n{}\n",
+        said.message
+    );
+    let write = ["hash-object", "-t", "commit", "-w", "--stdin"];
+    let sha = git_input(top, env, &write, &text).await?;
+    Ok(Some(Work {
+        sha,
+        parent,
+        branch,
+    }))
+}
+
+/// Move the branch to `work`'s commit, if it's still where the commit was
+/// made from; nothing if it's there already.
+pub async fn land(top: &Path, env: &[(String, String)], work: &Work) -> Result<(), String> {
+    let now = git(top, env, &["rev-parse", "--verify", "-q", &work.branch]).await?;
+    if now == work.sha {
+        return Ok(());
+    }
+    // The worktree's index is the commit's tree already: `commit` added
+    // the step's files to it.
+    let to = ["update-ref", &work.branch, &work.sha, &work.parent];
+    git(top, env, &to).await.map(drop)
+}

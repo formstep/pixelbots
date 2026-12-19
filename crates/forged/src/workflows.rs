@@ -1,0 +1,561 @@
+//! Workflow runs (spec §9.2): forged starts each step in turn, in the
+//! worktree the run works in, and decides what comes next from the run's
+//! attempts ([`Workflow::next`]), never from a bot's word. A step that
+//! fails its attempts pauses the run and asks you in its channel.
+//!
+//! Nothing here keeps state of its own: a run's attempts in the store are
+//! where it is, so a forged that stopped goes on where they say. Each look
+//! ends the attempt whose run has ended and starts the next in one
+//! transaction, so no step starts twice.
+
+mod work;
+
+use crate::context::{self, Place};
+use crate::daemon::Daemon;
+use crate::host::{FactoryHost, Loaded, post_notice};
+use crate::runs::{self, opening::Opening};
+use crate::worktrees;
+use forge_core::Slug;
+use forge_core::authz::Authorization;
+use forge_core::config::{Bot, Factory};
+use forge_core::redact::Redactor;
+use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
+use forge_core::workflow::{AttemptStatus, Does, Next, Step, Workflow, WorkflowStatus, Workspace};
+use forge_llm::ChatMessage;
+use forge_store::runs::{NewRun, Run};
+use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
+use forge_store::{StoreError, Tx, snapshots};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Go on with every factory's workflow runs, again and again, until forged
+/// stops: when a step's run ends or a workflow run starts, and every look
+/// besides, which takes up where a forged that stopped left off.
+pub async fn keep_going(daemon: Arc<Daemon>) {
+    let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    while !daemon.is_draining() {
+        tokio::select! {
+            _ = ticks.tick() => {}
+            () = daemon.workflows.notified() => {}
+        }
+        for host in daemon.hosts() {
+            if let Err(e) = go_on(&daemon, &host).await {
+                tracing::error!(factory = %host.id, error = %e, "workflow runs can't go on");
+            }
+        }
+    }
+}
+
+/// What starts a workflow run.
+#[derive(Debug, Clone)]
+pub struct Begin {
+    pub workflow: Slug,
+    /// The linked project it works on.
+    pub project: Option<Slug>,
+    /// The commit its branch starts from; the project's newest if none.
+    pub commit: Option<String>,
+    /// Where it tells and asks you.
+    pub channel: String,
+    pub card: Option<i64>,
+    pub authorization: Authorization,
+}
+
+/// Why a workflow run didn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("{0}")]
+    Refused(String),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// Start a run of `begin.workflow`, as the factory says it now: in a
+/// worktree on a branch of its own if it works in one, made first.
+pub async fn start(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    begin: Begin,
+) -> Result<WorkflowRun, StartError> {
+    let loaded = host.loaded().map_err(StartError::Refused)?;
+    let factory = &loaded.factory;
+    let id = begin.workflow.as_str();
+    let workflow = factory
+        .workflows
+        .get(&begin.workflow)
+        .ok_or_else(|| StartError::Refused(format!("there's no workflow `{id}` in workflows/")))?;
+    if factory.channel(&begin.channel).is_none() {
+        let channel = &begin.channel;
+        return Err(StartError::Refused(format!(
+            "there's no channel #{channel}"
+        )));
+    }
+    let project = match (&begin.project, workflow.workspace) {
+        (Some(p), _) => Some(
+            runs::linked(host, p.as_str())
+                .ok_or_else(|| StartError::Refused(format!("`{p}` isn't linked on this Mac")))?,
+        ),
+        (None, Workspace::Branch) => {
+            return Err(StartError::Refused(format!(
+                "`{id}` works in a branch of a project: name the project"
+            )));
+        }
+        (None, Workspace::Nothing) => None,
+    };
+    let run_id = daemon.ids.new_uuid().to_string();
+    let number = host.write(daemon.now_ms(), workflow_runs::number).await?;
+    // Made before the run is, so no run is ever without the worktree its
+    // steps need; one a forged stopped while it made is only a folder,
+    // swept as a run's are.
+    let at = worktrees::of_run(daemon, host, &run_id);
+    let branch = format!("forge/{id}-{number}");
+    let base = match (&project, workflow.workspace) {
+        (Some(project), Workspace::Branch) => {
+            let made =
+                worktrees::branch(daemon, &project.path, &at, &branch, begin.commit.as_deref());
+            Some(
+                made.await
+                    .map_err(|e| StartError::Refused(format!("its worktree wasn't made: {e}")))?,
+            )
+        }
+        _ => None,
+    };
+    let path = at.to_string_lossy().into_owned();
+    let budget = workflow
+        .budget_tokens
+        .unwrap_or_else(|| default_budget(factory, workflow));
+    let inputs = json!({ "commit": base, "card": begin.card });
+    let (version, snapshot) = (workflow.version, loaded.snapshot.clone());
+    let started = host
+        .write(daemon.now_ms(), move |tx| {
+            workflow_runs::insert(
+                tx,
+                NewWorkflowRun {
+                    id: &run_id,
+                    number,
+                    workflow: begin.workflow.as_str(),
+                    version,
+                    config_snapshot: &snapshot,
+                    inputs: &inputs,
+                    channel: &begin.channel,
+                    project: begin.project.as_ref().map(Slug::as_str),
+                    card: begin.card,
+                    worktree: base.as_deref().map(|base_sha| Worktree {
+                        path: &path,
+                        branch: &branch,
+                        base_sha,
+                    }),
+                    authorization: begin.authorization,
+                    chain: None,
+                    budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
+                },
+            )
+        })
+        .await?;
+    daemon.workflows.notify_one();
+    Ok(started)
+}
+
+/// A workflow's budget when its file gives none: a run's for each step.
+fn default_budget(factory: &Factory, workflow: &Workflow) -> u64 {
+    let steps = u64::try_from(workflow.steps.len()).unwrap_or(u64::MAX);
+    factory.forge.budgets.run_tokens.saturating_mul(steps)
+}
+
+/// Go on with `host`'s running workflow runs: end each attempt whose run
+/// has ended, and start what comes next.
+pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
+    let running = host
+        .store
+        .read(|c| workflow_runs::with_status(c, WorkflowStatus::Running))
+        .await?;
+    if running.is_empty() {
+        return Ok(());
+    }
+    // A factory that can't be read now starts no step; its runs wait.
+    let Ok(loaded) = host.loaded() else {
+        return Ok(());
+    };
+    let written = work::prepare(daemon, host, &running).await?;
+    let engine = Engine {
+        loaded,
+        secrets: crate::redaction::for_factory(daemon, host).await,
+        you: daemon.me.handle(),
+        ids: Arc::clone(&daemon.ids),
+        written,
+    };
+    let (started, landing) = host
+        .write(daemon.now_ms(), move |tx| {
+            let (mut started, mut landing) = (Vec::new(), Vec::new());
+            for run in workflow_runs::with_status(tx.conn(), WorkflowStatus::Running)? {
+                started.extend(engine.step(tx, &run, &mut landing)?);
+            }
+            Ok((started, landing))
+        })
+        .await?;
+    // The runs whose step's work landed go on at once.
+    let landed = !landing.is_empty();
+    work::land_all(daemon, landing).await;
+    if landed {
+        daemon.workflows.notify_one();
+    }
+    for run in started {
+        runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
+    }
+    Ok(())
+}
+
+/// What a look at the workflow runs works from.
+struct Engine {
+    loaded: Arc<Loaded>,
+    secrets: Redactor,
+    you: Option<Slug>,
+    ids: Arc<dyn forge_core::IdGen>,
+    /// The commits of the steps whose runs completed.
+    written: work::Written,
+}
+
+impl Engine {
+    /// Take `run` a step on, if it can go one: the run of the step it
+    /// starts, if it starts one.
+    /// What the look recorded and the branch still has to take is added
+    /// to `landing`.
+    fn step(
+        &self,
+        tx: &mut Tx<'_>,
+        run: &WorkflowRun,
+        landing: &mut Vec<(PathBuf, work::Work)>,
+    ) -> Result<Option<Run>, StoreError> {
+        let workflow = match definition(tx.conn(), run)? {
+            Ok(workflow) => workflow,
+            Err(why) => return self.pause(tx, run, &why).map(|()| None),
+        };
+        let mut attempts = workflow_runs::attempts(tx.conn(), &run.id)?;
+        let settled = match attempts.last() {
+            Some(last) => self.settle(tx, run, last)?,
+            None => Settled::Open,
+        };
+        match settled {
+            Settled::Open => {}
+            Settled::Ended => attempts = workflow_runs::attempts(tx.conn(), &run.id)?,
+            // Its branch takes the commit before the run goes on, which
+            // the next look does.
+            Settled::Committed(top, work) => {
+                landing.push((top, work));
+                return Ok(None);
+            }
+        }
+        let tried: Vec<_> = attempts.iter().map(Attempt::tried).collect();
+        match workflow.next(&tried, run.round) {
+            Next::Wait => Ok(None),
+            Next::Pause(why) => self.pause(tx, run, &why).map(|()| None),
+            Next::Done => {
+                workflow_runs::set_status(tx, &run.id, WorkflowStatus::Completed, None)?;
+                let text = format!("workflow `{}` #{} is done.", run.workflow, run.number);
+                self.say(tx, run, &text)?;
+                Ok(None)
+            }
+            Next::Start { step, attempt } => {
+                self.begin(tx, run, &workflow, step, attempt, &attempts)
+            }
+        }
+    }
+
+    /// Begin attempt `attempt` at `step`; `attempts` are the run's so far.
+    fn begin(
+        &self,
+        tx: &mut Tx<'_>,
+        run: &WorkflowRun,
+        workflow: &Workflow,
+        step: &Step,
+        attempt: u32,
+        attempts: &[Attempt],
+    ) -> Result<Option<Run>, StoreError> {
+        let ready = match self.ready(tx, run, workflow, step)? {
+            Ok(ready) => ready,
+            Err(why) => return self.pause(tx, run, &why).map(|()| None),
+        };
+        let factory = &self.loaded.factory;
+        let (mut budget, tokens) = runs::budgets_for(factory, ready.bot.as_str());
+        let tokens = tokens.min(ready.left);
+        if let Some(budget) = &mut budget {
+            let most = u64::try_from(tokens).unwrap_or_default();
+            budget.limits.tokens = budget.limits.tokens.min(most);
+            budget.allotment.tokens = budget.allotment.tokens.min(most);
+        }
+        let opening = self.opening(tx, run, step, attempt, attempts, &ready)?;
+        let run_id = self.ids.new_uuid().to_string();
+        let new = NewRun {
+            id: &run_id,
+            bot: ready.bot.as_str(),
+            channel: &run.channel,
+            authorization: Authorization::Workflow,
+            mode: RunMode::WorkflowStep,
+            workspace: ready.workspace,
+            parent: None,
+            trigger_message: None,
+            config_snapshot: &self.loaded.snapshot,
+            budget_tokens: tokens,
+            budget: budget.as_ref(),
+            project: run.project.as_deref(),
+            workspace_path: run.worktree_path.as_deref(),
+            card: run.card,
+            automation: None,
+            at_commit: None,
+            workflow: Some(run),
+        };
+        let started = runs::queue(tx, new, opening.messages())?;
+        opening.opened(tx, &started.id, started.number)?;
+        workflow_runs::start_attempt(tx, run, step.key.as_str(), attempt, Some(&started.id))?;
+        Ok(Some(started))
+    }
+
+    /// What a run of `step` starts from, or why it can't start.
+    fn ready<'w>(
+        &'w self,
+        tx: &Tx<'_>,
+        run: &WorkflowRun,
+        workflow: &Workflow,
+        step: &'w Step,
+    ) -> Result<Result<Ready<'w>, String>, StoreError> {
+        let key = &step.key;
+        let Does::Bot {
+            bot, instruction, ..
+        } = &step.does
+        else {
+            return Ok(Err(format!(
+                "forged can't do step `{key}` yet: only bot steps are built"
+            )));
+        };
+        let Some(config) = self.loaded.factory.bots.get(bot) else {
+            return Ok(Err(format!(
+                "step `{key}` names `{bot}`, which isn't a bot now"
+            )));
+        };
+        // Forged commits a step's work on the branch, and the sandbox is
+        // what keeps a bot's commands from your repository (ADR 14).
+        let sandboxed = config
+            .config
+            .permissions
+            .sandbox
+            .holds(RunMode::WorkflowStep);
+        if workflow.workspace == Workspace::Branch && !sandboxed {
+            return Ok(Err(format!(
+                "`{bot}` runs its commands unsandboxed (sandbox = \"never\"), and a workflow's \
+                 branch is only for sandboxed bots"
+            )));
+        }
+        let used = workflow_runs::tokens_used(tx.conn(), &run.id)?;
+        let left = run.budget_tokens - used;
+        if left <= 0 {
+            let most = run.budget_tokens;
+            return Ok(Err(format!(
+                "its steps used {used} tokens, all of its {most} (`budget_tokens`)"
+            )));
+        }
+        let workspace = match workflow.workspace {
+            Workspace::Branch if run.worktree_path.is_some() => WorkspaceKind::Branch,
+            _ => WorkspaceKind::None,
+        };
+        Ok(Ok(Ready {
+            bot,
+            instruction,
+            config,
+            left,
+            workspace,
+        }))
+    }
+
+    /// The messages attempt `attempt` at `step` starts from.
+    fn opening(
+        &self,
+        tx: &Tx<'_>,
+        run: &WorkflowRun,
+        step: &Step,
+        attempt: u32,
+        attempts: &[Attempt],
+        ready: &Ready<'_>,
+    ) -> Result<Opening, StoreError> {
+        let place = Place::of(ready.workspace, run.project.as_deref());
+        let you = self.you.as_ref().map(Slug::as_str);
+        let seed = context::seed(&self.loaded.factory, ready.config, None, &[], place, you);
+        let (bot, mode) = (ready.bot.as_str(), RunMode::WorkflowStep);
+        let mut opening =
+            Opening::new(tx.conn(), seed, bot, ready.instruction, mode, &self.secrets)?;
+        let before = said_before(tx, step, attempts)?;
+        let failed = attempts
+            .iter()
+            .rev()
+            .find(|a| a.step == step.key.as_str())
+            .and_then(|a| a.error.as_deref());
+        let told = context::Step {
+            workflow: &run.workflow,
+            number: run.number,
+            key: step.key.as_str(),
+            attempt,
+            channel: &run.channel,
+            card: run.card,
+            before: &before.said,
+            failed,
+            instruction: ready.instruction,
+        };
+        opening.push(ChatMessage::user(told.text()));
+        opening.read(before.tainted);
+        Ok(opening)
+    }
+
+    /// Pause `run`, and say why in its channel.
+    fn pause(&self, tx: &mut Tx<'_>, run: &WorkflowRun, why: &str) -> Result<(), StoreError> {
+        workflow_runs::set_status(tx, &run.id, WorkflowStatus::Paused, Some(why))?;
+        let text = format!(
+            "workflow `{}` #{} is paused and waits for you: {why}.",
+            run.workflow, run.number
+        );
+        self.say(tx, run, &text)
+    }
+
+    fn say(&self, tx: &mut Tx<'_>, run: &WorkflowRun, text: &str) -> Result<(), StoreError> {
+        let id = self.ids.new_uuid().to_string();
+        post_notice(tx, &id, &run.channel, text, None)
+    }
+}
+
+/// A step's bot, ready to start.
+struct Ready<'w> {
+    bot: &'w Slug,
+    instruction: &'w str,
+    config: &'w Bot,
+    /// The tokens the workflow run has left.
+    left: i64,
+    workspace: WorkspaceKind,
+}
+
+impl Engine {
+    /// End `last`, if it's under way and its run has ended. A step that
+    /// works on a branch passes once its work is committed.
+    fn settle(
+        &self,
+        tx: &mut Tx<'_>,
+        run: &WorkflowRun,
+        last: &Attempt,
+    ) -> Result<Settled, StoreError> {
+        let Some(step_run) = last
+            .run_id
+            .as_deref()
+            .filter(|_| last.status == AttemptStatus::Running)
+        else {
+            return Ok(Settled::Open);
+        };
+        let ended = forge_store::runs::get(tx.conn(), step_run)?;
+        let Some(ended) = ended.filter(|r| r.status.is_terminal()) else {
+            return Ok(Settled::Open);
+        };
+        let n = ended.number;
+        let (outputs, why);
+        let mut settled = Settled::Ended;
+        let written = self.written.get(&run.id);
+        let how = match (ended.status, written, &run.worktree_path) {
+            // It completed after the commits were written: the next look's.
+            (RunStatus::Completed, None, Some(_)) => return Ok(Settled::Open),
+            (RunStatus::Completed, Some(Err(e)), _) => {
+                why = format!("its work couldn't be committed: {e}");
+                Ended::Failed(&why)
+            }
+            (RunStatus::Completed, written, top) => {
+                let said = runs::last_words(tx.conn(), &ended.id)?;
+                let work = written
+                    .and_then(|w| w.as_ref().ok())
+                    .and_then(Option::as_ref);
+                let recorded = work::record(tx, &ended, work)?;
+                if let (Some(work), Some(top)) = (work, top) {
+                    settled = Settled::Committed(PathBuf::from(top), work.clone());
+                }
+                outputs = json!({ "summary": said, "run": n, "work": recorded });
+                Ended::Passed(&outputs)
+            }
+            (RunStatus::Cancelled, ..) => {
+                why = format!("run #{n} was stopped");
+                Ended::Stopped(&why)
+            }
+            _ => {
+                why = ended.error.unwrap_or_else(|| format!("run #{n} failed"));
+                Ended::Failed(&why)
+            }
+        };
+        workflow_runs::end_attempt(tx, run, &last.step, last.attempt, how)?;
+        Ok(settled)
+    }
+}
+
+/// What became of a step's attempt at a look.
+enum Settled {
+    /// It's under way, or its work isn't committed yet.
+    Open,
+    Ended,
+    /// It passed, and its commit, written in its worktree, goes on its
+    /// branch.
+    Committed(PathBuf, work::Work),
+}
+
+/// What the steps a step needs said when they last passed.
+struct Before {
+    /// By key.
+    said: Vec<(String, String)>,
+    /// What taints a run that reads it.
+    tainted: Vec<String>,
+}
+
+/// What the steps `step` needs said when they last passed, by key, and
+/// what taints a run that reads it: a step whose run read untrusted
+/// content passes on what it read.
+fn said_before(tx: &Tx<'_>, step: &Step, attempts: &[Attempt]) -> Result<Before, StoreError> {
+    let (mut said, mut tainted) = (Vec::new(), Vec::new());
+    for need in &step.needs {
+        let passed = attempts
+            .iter()
+            .rev()
+            .find(|a| a.step == need.as_str() && a.status == AttemptStatus::Passed);
+        let Some(passed) = passed else { continue };
+        let summary = passed
+            .outputs
+            .as_ref()
+            .and_then(|o| o["summary"].as_str())
+            .unwrap_or("(it said nothing)");
+        said.push((need.to_string(), summary.to_string()));
+        let run = passed.run_id.as_deref();
+        if let Some(run) = run
+            .map(|id| forge_store::runs::get(tx.conn(), id))
+            .transpose()?
+            .flatten()
+            && run.tainted
+        {
+            tainted.push(format!(
+                "what step `{need}` said, after its run read untrusted content"
+            ));
+        }
+    }
+    Ok(Before { said, tainted })
+}
+
+/// The workflow `run` runs, as it was when the run started: from the
+/// factory it was started from, whatever its file says now; why not, if
+/// that can't be read.
+fn definition(
+    conn: &forge_store::Connection,
+    run: &WorkflowRun,
+) -> Result<Result<Workflow, String>, StoreError> {
+    let Some(body) = snapshots::get(conn, &run.config_snapshot)? else {
+        return Ok(Err("the factory it started from isn't kept".into()));
+    };
+    let read = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|factory| factory.get("workflows")?.get(&run.workflow).cloned())
+        .and_then(|workflow| serde_json::from_value::<Workflow>(workflow).ok());
+    Ok(read.ok_or_else(|| {
+        format!(
+            "the workflow `{}` it started from can't be read",
+            run.workflow
+        )
+    }))
+}

@@ -346,13 +346,20 @@ impl RuleSet {
     pub fn automated(workspace: WorkspaceKind) -> Self {
         let source = RuleSource::AutomatedRun;
         let mut files = vec![(FileOp::Read, Mode::Always)];
-        let mut git = vec![(GitAction::Read, Mode::Always)];
-        if workspace == WorkspaceKind::Snapshot {
-            files.extend([(FileOp::Write, Mode::Never), (FileOp::Delete, Mode::Never)]);
-            git.extend([
-                (GitAction::Write, Mode::Never),
-                (GitAction::Push, Mode::Never),
-            ]);
+        let mut git = vec![(GitAction::Read, Mode::Always, source)];
+        let never_moves = |source| {
+            [
+                (GitAction::Write, Mode::Never, source),
+                (GitAction::Push, Mode::Never, source),
+            ]
+        };
+        match workspace {
+            WorkspaceKind::Snapshot => {
+                files.extend([(FileOp::Write, Mode::Never), (FileOp::Delete, Mode::Never)]);
+                git.extend(never_moves(source));
+            }
+            WorkspaceKind::Branch => git.extend(never_moves(RuleSource::WorkflowBranch)),
+            WorkspaceKind::Checkout | WorkspaceKind::None => {}
         }
         Self {
             files: files
@@ -361,7 +368,7 @@ impl RuleSet {
                 .collect(),
             git: git
                 .into_iter()
-                .map(|(action, mode)| GitRule {
+                .map(|(action, mode, source)| GitRule {
                     action,
                     mode,
                     source,
@@ -644,7 +651,8 @@ mod tests {
         CommandRule::parse(text, mode, source).unwrap()
     }
 
-    /// The team's rules add to it, but change nothing in a snapshot.
+    /// The team's rules add to it, but change nothing in a snapshot, and
+    /// move no ref on a workflow's branch.
     #[test]
     fn an_automated_run_reads_and_comments() {
         let decide = |workspace, line: &str| {
@@ -669,8 +677,10 @@ mod tests {
             ("git log --oneline", Verdict::Allow, Verdict::Allow),
             ("cargo test --workspace", Verdict::Allow, Verdict::Allow),
             ("curl https://example.com", Verdict::Ask, Verdict::Ask),
-            ("git commit -m x", Verdict::Deny, Verdict::Allow),
-            ("git push origin main", Verdict::Deny, Verdict::Ask),
+            ("git commit -m x", Verdict::Deny, Verdict::Deny),
+            ("git push origin main", Verdict::Deny, Verdict::Deny),
+            ("git branch -D main", Verdict::Deny, Verdict::Deny),
+            ("git status", Verdict::Allow, Verdict::Allow),
         ] {
             assert_eq!(decide(snapshot, line), in_snapshot, "{line} in a snapshot");
             assert_eq!(decide(branch, line), on_branch, "{line} on a branch");
@@ -689,6 +699,17 @@ mod tests {
         assert_eq!(rules.decide_tool("docs", "search").verdict, Verdict::Ask);
         let on_branch = RuleSet::automated(branch).decide(Action::File(FileOp::Write));
         assert_eq!(on_branch.verdict, Verdict::Ask);
+        // On a workflow's branch forged commits, and says so (ADR 14).
+        let commit = parse("git commit -m x").unwrap();
+        let mut rules = RuleSet::automated(branch);
+        rules.extend(RuleSet {
+            commands: vec![sourced("git commit …", Mode::Always, RuleSource::Bot)],
+            ..RuleSet::default()
+        });
+        let refused = rules.decide_command(&commit);
+        assert_eq!(refused.verdict, Verdict::Deny);
+        let by = refused.segments[0].source;
+        assert_eq!(by, Some(RuleSource::WorkflowBranch));
     }
 
     #[test]

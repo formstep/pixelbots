@@ -1,6 +1,6 @@
 //! The permission rules in force for a run (spec §8.3, §8.5): the factory's
 //! (team rules and policies), your personal grants on this Mac, and the
-//! run's own grants; for a run an automation started, what those may do
+//! run's own grants; for a run an automation or a workflow started, what those may do
 //! instead of what you granted on this Mac (§9.1). They are gathered again for every call, so a grant
 //! given while the run waits applies to its next call.
 
@@ -31,9 +31,10 @@ pub async fn for_run(
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
     let personal = host.local.grants(&bot);
-    match &run.automation {
-        None => in_force(rules, &personal, &stored),
-        Some(_) => automated(rules, &personal, &stored, run.workspace),
+    if run.unattended() {
+        automated(rules, &personal, &stored, run.workspace)
+    } else {
+        in_force(rules, &personal, &stored)
     }
 }
 

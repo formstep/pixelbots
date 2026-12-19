@@ -34,6 +34,7 @@ mod sessions;
 mod starter;
 mod tools;
 mod trust;
+mod workflows;
 mod workspace;
 mod worktrees;
 
@@ -80,6 +81,7 @@ pub async fn serve_until(
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
     daemon.in_background(automations::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
+    daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}

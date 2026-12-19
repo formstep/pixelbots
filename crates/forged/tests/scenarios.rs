@@ -106,3 +106,5 @@ mod skills;
 mod tainted;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/workflows.rs"]
+mod workflows;

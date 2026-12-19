@@ -115,6 +115,12 @@ pub mod method {
     pub const AUTOMATION_PAUSE_ALL: &str = "automation.pause_all";
     pub const AUTOMATION_RESUME_ALL: &str = "automation.resume_all";
 
+    /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
+    /// them. Start one of the factory's workflows.
+    pub const WORKFLOW_START: &str = "workflow.start";
+    /// One workflow run, with each attempt at its steps.
+    pub const WORKFLOW_GET: &str = "workflow.get";
+
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";

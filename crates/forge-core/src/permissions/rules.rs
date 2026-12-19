@@ -32,6 +32,9 @@ str_enum!(
         /// What every run an automation started may do, and may not (spec
         /// §9.1).
         AutomatedRun => "automated_run",
+        /// What a workflow step's bot may not do on its run's branch:
+        /// forged commits each step's work (ADR 14).
+        WorkflowBranch => "workflow_branch",
     }
 );
 
@@ -44,6 +47,10 @@ impl RuleSource {
             Self::PersonalGrant => "your grants on this Mac",
             Self::RunGrant => "this run's grants",
             Self::AutomatedRun => "the rules of automated runs",
+            Self::WorkflowBranch => {
+                "the rules of a workflow's branch, where forged commits each step's work when \
+                 it ends"
+            }
         }
     }
 }

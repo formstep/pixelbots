@@ -10,6 +10,7 @@ fn new_workflow<'a>(
 ) -> NewWorkflowRun<'a> {
     NewWorkflowRun {
         id,
+        number: 1,
         workflow: "build-feature",
         version: 1,
         config_snapshot: "snap",
@@ -17,6 +18,11 @@ fn new_workflow<'a>(
         channel: "all",
         project: Some("shop"),
         card: Some(7),
+        worktree: Some(Worktree {
+            path: "/w/wf",
+            branch: "forge/build-feature-1",
+            base_sha: "abc",
+        }),
         authorization: Authorization::Workflow,
         chain,
         budget_tokens: 2_000_000,
@@ -55,7 +61,6 @@ async fn a_workflow_run_keeps_each_attempt_at_each_step() {
         .write(5, |tx| {
             let inputs = json!({ "card": 7 });
             let wf = insert(tx, new_workflow("wf", &inputs, Some(("root-run", 2))))?;
-            set_worktree(tx, "wf", "/w/wf", "forge/build-feature-1", "abc")?;
             runs::insert(tx, step_run("r1", &wf))?;
             // A run it leads to, a question it asks, is of the workflow too.
             let r1 = runs::get(tx.conn(), "r1")?.expect("r1");

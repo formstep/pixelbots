@@ -132,10 +132,10 @@ async fn store(
             }
             // What you let your runs do on this Mac isn't an automated
             // run's (spec §9.1): kept, it would widen yours alone.
-            if waiting.automation.is_some() && resolution.answer == GrantScope::Mac {
+            if waiting.unattended() && resolution.answer == GrantScope::Mac {
                 return Err(StoreError::Conflict(
-                    "an automation started this run, and what you allow on this Mac isn't \
-                     its: allow it once, for this run, or propose it to the team"
+                    "an automation or a workflow started this run, and what you allow on this \
+                     Mac isn't its: allow it once, for this run, or propose it to the team"
                         .into(),
                 ));
             }

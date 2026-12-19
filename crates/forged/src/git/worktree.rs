@@ -8,14 +8,16 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// Check `commit` of the repository `dir` is in out at `at`, on no branch.
-/// `env` must come from [`super::safe_env`].
+/// Check `commit` of the repository `dir` out at `at`, on no branch, or on
+/// a new `branch` made there; the commit's sha. `env` must come from
+/// [`super::safe_env`].
 pub async fn add(
     dir: &Path,
     env: &[(String, String)],
     at: &Path,
     commit: &str,
-) -> Result<(), String> {
+    branch: Option<&str>,
+) -> Result<String, String> {
     let path = at.to_string_lossy();
     // A commit, whatever the text could else mean to git.
     let commit = format!("{commit}^{{commit}}");
@@ -23,10 +25,16 @@ pub async fn add(
     let sha = git(dir, env, &[&args[..], &[&commit]].concat())
         .await
         .map_err(|_unknown| format!("`{commit}` isn't a commit here"))?;
-    // One left half made, by a forged that was killed, is made again.
-    let add = ["worktree", "add", "--quiet", "--force", "--detach"];
-    git(dir, env, &[&add[..], &["--", &path, &sha]].concat()).await?;
-    Ok(())
+    // One left half made, by a forged that was killed, is made again; a
+    // branch that's there already isn't taken over.
+    let mut add = vec!["worktree", "add", "--quiet", "--force"];
+    match branch {
+        Some(branch) => add.extend(["-b", branch]),
+        None => add.push("--detach"),
+    }
+    add.extend(["--", &path, &sha]);
+    git(dir, env, &add).await?;
+    Ok(sha)
 }
 
 /// Remove the worktree at `at`, changed files and all, and what the
@@ -129,14 +137,14 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         remove(&dir, &at).await.expect("removed");
         assert!(!at.exists());
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         let yours = dir.join(".git/worktrees/yours");
         assert!(yours.exists(), "yours is still known");
         // Nor one that its `.git`, which a bot may write, names.
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         std::fs::write(at.join(".git"), format!("gitdir: {}\n", yours.display())).unwrap();
         remove(&dir, &at).await.expect("removed");
         assert!(yours.exists(), "yours is still known");
@@ -148,7 +156,7 @@ mod tests {
             .current_dir(&dir)
             .status();
         assert!(set.unwrap().success());
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
         assert!(!record.starts_with('/'), "{record}");
         remove(&dir, &at).await.expect("removed");
@@ -178,7 +186,7 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         let planted = base.join("outer/.git/worktrees/important");
         std::fs::create_dir_all(&planted).unwrap();
         std::fs::write(planted.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
@@ -211,7 +219,7 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("a/forge/wt");
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         std::fs::rename(base.join("a"), base.join("a_old")).unwrap();
         std::fs::create_dir_all(base.join("fake/forge")).unwrap();
         std::os::unix::fs::symlink(base.join("victim/Documents"), base.join("fake/forge/wt"))
@@ -242,7 +250,7 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         let other = dir.join(".git/worktrees/other");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
@@ -270,7 +278,7 @@ mod tests {
         assert!(ok.success());
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         std::os::unix::fs::symlink(&at, base.join("a")).unwrap();
         remove(&dir, &at).await.expect("removed");
         assert!(dir.join(".git/worktrees/a").exists(), "yours was forgotten");
@@ -307,7 +315,7 @@ mod tests {
             && git add -A && git -c user.name=t -c user.email=t@t commit -qm x",
         );
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
-        add(&dir, &env, &at, "HEAD").await.expect("made");
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
         let racer = r"
 import ctypes, os, sys, time
 libc = ctypes.CDLL(None)
@@ -379,14 +387,16 @@ while time.time() < end:
         let real = home.path().canonicalize().expect("its real path");
         let at = real.join("worktrees/r1");
         std::fs::create_dir(real.join("worktrees")).expect("their folder");
-        add(&dir, &env, &at, "main").await.expect("made");
+        add(&dir, &env, &at, "main", None).await.expect("made");
         let text = std::fs::read_to_string(at.join("a.txt")).expect("its files");
         assert_eq!(text, "one\n");
         assert!(!ran.exists(), "something of the repository's ran");
 
         // Left as a forged that was killed leaves one, it's made again.
         std::fs::remove_dir_all(&at).expect("gone");
-        add(&dir, &env, &at, "HEAD").await.expect("made again");
+        add(&dir, &env, &at, "HEAD", None)
+            .await
+            .expect("made again");
         std::fs::write(at.join("a.txt"), "changed\n").expect("a change");
         remove(&dir, &at).await.expect("removed");
         assert!(!at.exists());
@@ -396,7 +406,9 @@ while time.time() < end:
         assert_eq!(left.lines().count(), 1, "{left}");
 
         for nothing in ["nowhere", "--help", "HEAD:a.txt", ""] {
-            let refused = add(&dir, &env, &at, nothing).await.expect_err(nothing);
+            let refused = add(&dir, &env, &at, nothing, None)
+                .await
+                .expect_err(nothing);
             assert!(refused.contains("isn't a commit here"), "{refused}");
             assert!(!at.exists(), "{nothing}");
         }

@@ -1,7 +1,8 @@
 //! The worktrees runs work in (spec §7.1): an automated run gets a snapshot
 //! of a commit, in a folder of its own in Forge's data folder, so nothing
 //! you do in your checkout changes what it reads, and nothing it does
-//! reaches your checkout.
+//! reaches your checkout. A workflow run gets a branch of its own, in a
+//! folder named by the workflow run, which its steps share.
 //!
 //! Forge's git makes and removes them with the settings it forces on bots'
 //! commands: no hook and no filter the project's config names runs.
@@ -14,7 +15,7 @@ use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
 use crate::platform::sandbox::{Plants, planted};
 use forge_core::permissions::Hooks;
-use forge_store::{StoreError, runs};
+use forge_store::{StoreError, runs, workflow_runs};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -57,13 +58,37 @@ pub async fn snapshot(
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
     create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
     let env = git_env(daemon, project).await;
-    git::worktree::add(project, &env, at, commit.unwrap_or("HEAD")).await?;
-    // What's in it now is the project's: what a bot's command adds that
-    // git would obey is new, in this run and any later one here.
+    git::worktree::add(project, &env, at, commit.unwrap_or("HEAD"), None).await?;
+    made(daemon, at).await;
+    Ok(())
+}
+
+/// Make the worktree a workflow run works in at `at`: a new branch
+/// `branch` of `project` at `commit`, or at its newest commit; that
+/// commit's sha. Its steps share it (spec §7.1).
+pub async fn branch(
+    daemon: &Daemon,
+    project: &Path,
+    at: &Path,
+    branch: &str,
+    commit: Option<&str>,
+) -> Result<String, String> {
+    let worktrees = at.parent().ok_or("a worktree has a folder")?;
+    create_private_dir(worktrees).map_err(|e| format!("{}: {e}", worktrees.display()))?;
+    let env = git_env(daemon, project).await;
+    let commit = commit.unwrap_or("HEAD");
+    let sha = git::worktree::add(project, &env, at, commit, Some(branch)).await?;
+    made(daemon, at).await;
+    Ok(sha)
+}
+
+/// The worktree at `at` was just made: what's in it now is the project's,
+/// and what a bot's command adds that git would obey is new, in this run
+/// and any later one here.
+async fn made(daemon: &Daemon, at: &Path) {
     if let Some((at, quarantine)) = plants_of(daemon, at) {
         let _ = tokio::task::spawn_blocking(move || Plants::made(&at, &quarantine)).await;
     }
-    Ok(())
 }
 
 /// The real path of the worktree `at` and Forge's quarantine folder, as
@@ -105,17 +130,25 @@ pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError
     };
     for entry in entries.flatten() {
         let id = entry.file_name().to_string_lossy().into_owned();
-        let run = host.store.read(move |c| runs::get(c, &id)).await?;
-        if run.as_ref().is_some_and(|r| !r.status.is_terminal()) {
+        let (run, workflow) = host
+            .store
+            .read(move |c| Ok((runs::get(c, &id)?, workflow_runs::get(c, &id)?)))
+            .await?;
+        if run.as_ref().is_some_and(|r| !r.status.is_terminal())
+            || workflow.as_ref().is_some_and(|w| !w.status.is_over())
+        {
             continue;
         }
         let ended = run.as_ref().and_then(|r| r.finished_at_ms);
+        let ended = ended.or_else(|| workflow.as_ref().and_then(|w| w.ended_at_ms));
         let since = ended.or_else(|| changed_at(&entry)).unwrap_or(0);
         if daemon.now_ms() - since < ORPHAN_STAYS_MS {
             continue;
         }
         let at = entry.path();
-        if let Some(project) = run.and_then(|run| crate::runs::project_of(host, &run)) {
+        let project = run.as_ref().and_then(|run| run.project.clone());
+        let project = project.or_else(|| workflow.and_then(|w| w.project));
+        if let Some(project) = project.and_then(|id| crate::runs::linked(host, &id)) {
             remove(daemon, &project.path, &at).await;
         }
         // What's no project's worktree any more is only a folder.

@@ -502,7 +502,8 @@ files = { write = "always" }
     let refused = harness::resolve(&client, asked, GrantScope::Mac, None).await;
     let why = refused.expect_err("not on this Mac");
     assert!(
-        why.message.contains("an automation started this run"),
+        why.message
+            .contains("an automation or a workflow started this run"),
         "{why:?}"
     );
     harness::resolve(&client, asked, GrantScope::Once, None)

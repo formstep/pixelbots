@@ -443,3 +443,86 @@ async fn a_result_held_at_the_budget_survives_a_killed_daemon() {
         .any(|m| m.role == Role::User && m.content.contains("held-result\n[exit code 0]"));
     assert!(told, "the call's result reached the resumed session");
 }
+
+/// M5's "usable when" (spec §19): a workflow run whose forged is killed in
+/// its third step goes on at its third step: that step's run, cut off as
+/// it only spoke, goes on by itself (spec §7.4), and no step starts again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
+    use forge_proto::WorkflowStatus;
+    use forge_proto::{AttemptStatus, WorkflowRunInfo, WorkflowRunParams, WorkflowStartParams};
+    let home = tempfile::tempdir().unwrap();
+    let factory = forge_testkit::temp_factory();
+    let step = |key| format!("\n[[step]]\nkey = \"{key}\"\nkind = \"bot\"\nbot = \"developer\"\n");
+    let steps = ["one", "two", "three", "four"].map(step).concat();
+    let steps = format!("[workflow]\nid = \"four\"\nversion = 1\n{steps}");
+    forge_testkit::write(factory.path(), "workflows/four.toml", &steps);
+    let forged = Forged::start(home.path()).await;
+    let mut you = forged.client().await;
+    let _: serde_json::Value = you
+        .call(
+            method::FACTORY_REGISTER,
+            PathParams {
+                path: factory.path().display().to_string(),
+            },
+        )
+        .await
+        .expect("register");
+    let mut notes = subscribe(&mut you).await;
+    let start = WorkflowStartParams {
+        factory: None,
+        workflow: "four".into(),
+        project: None,
+        commit: None,
+        channel: None,
+        card: None,
+    };
+    let started: WorkflowRunInfo = you
+        .call(method::WORKFLOW_START, start)
+        .await
+        .expect("it starts");
+
+    // Kill it as step three's run speaks.
+    deltas(&mut notes, 3, 2).await;
+    forged.kill();
+
+    let forged = Forged::start(home.path()).await;
+    let you = forged.client().await;
+    let get = WorkflowRunParams {
+        factory: None,
+        number: started.number,
+    };
+    let done = timeout(WAIT, async {
+        loop {
+            let run: WorkflowRunInfo = you
+                .call(method::WORKFLOW_GET, get.clone())
+                .await
+                .expect("workflow.get");
+            if run.status != WorkflowStatus::Running {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("it ends");
+    assert_eq!(done.status, WorkflowStatus::Completed, "{done:#?}");
+    let tried: Vec<_> = done
+        .attempts
+        .iter()
+        .map(|a| (a.step.as_str(), a.attempt, a.status, a.run))
+        .collect();
+    let passed = AttemptStatus::Passed;
+    assert_eq!(
+        tried,
+        [
+            ("one", 1, passed, Some(1)),
+            ("two", 1, passed, Some(2)),
+            ("three", 1, passed, Some(3)),
+            ("four", 1, passed, Some(4)),
+        ]
+    );
+    let three = run_detail(&you, 3).await;
+    let statuses: Vec<_> = three.steps.iter().map(|s| s.status).collect();
+    assert_eq!(statuses, [StepStatus::Unknown, StepStatus::Finished]);
+}

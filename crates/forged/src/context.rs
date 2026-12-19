@@ -142,6 +142,55 @@ pub fn automated(automation: &Automation, told: &str, given: Option<&str>) -> St
     text
 }
 
+/// What a workflow step's run is asked (spec §9.2): which step of which
+/// run it is, what the steps it needs said (outputs, never whole
+/// conversations), why its last attempt failed, and the workflow file's
+/// instruction, which is trusted as the file is.
+#[derive(Debug, Clone, Copy)]
+pub struct Step<'a> {
+    pub workflow: &'a str,
+    pub number: i64,
+    pub key: &'a str,
+    pub attempt: u32,
+    pub channel: &'a str,
+    pub card: Option<i64>,
+    /// What the steps it needs said, by key.
+    pub before: &'a [(String, String)],
+    /// Why this step's last attempt failed, if it did.
+    pub failed: Option<&'a str>,
+    pub instruction: &'a str,
+}
+
+impl Step<'_> {
+    pub fn text(&self) -> String {
+        let Step {
+            workflow,
+            number,
+            key,
+            attempt,
+            channel,
+            ..
+        } = self;
+        let mut text = format!(
+            "forge: You're step `{key}` of the workflow `{workflow}`, run #{number}, attempt \
+             {attempt}. Nobody is at the keyboard: what you say is read later, in #{channel}. \
+             Forge checks what the step must pass, not what you say of it."
+        );
+        if let Some(card) = self.card {
+            let _ = write!(text, "\n\nIt works on card #{card}.");
+        }
+        for (key, said) in self.before {
+            let _ = write!(text, "\n\nStep `{key}` said:\n{said}");
+        }
+        if let Some(why) = self.failed {
+            let _ = write!(text, "\n\nThe last attempt at this step failed: {why}");
+        }
+        text.push_str("\n\nWhat to do, as the workflow says:\n");
+        text.push_str(self.instruction);
+        text
+    }
+}
+
 /// A pull request's title and who opened it, as GitHub says: anyone's
 /// words, fenced.
 pub fn pull_given(login: &str, title: &str) -> String {

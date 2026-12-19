@@ -43,6 +43,9 @@ pub struct WorkflowRun {
 #[derive(Debug, Clone, Copy)]
 pub struct NewWorkflowRun<'a> {
     pub id: &'a str,
+    /// From [`number`], taken before its worktree is made, whose branch
+    /// it names.
+    pub number: i64,
     pub workflow: &'a str,
     pub version: u32,
     pub config_snapshot: &'a str,
@@ -50,11 +53,21 @@ pub struct NewWorkflowRun<'a> {
     pub channel: &'a str,
     pub project: Option<&'a str>,
     pub card: Option<i64>,
+    /// Its worktree, on its own branch, from the commit it was made at.
+    pub worktree: Option<Worktree<'a>>,
     pub authorization: Authorization,
     /// The chain it's in, as its root's id and its depth; its own, at 0,
     /// if none.
     pub chain: Option<(&'a str, i64)>,
     pub budget_tokens: i64,
+}
+
+/// Where a workflow run works.
+#[derive(Debug, Clone, Copy)]
+pub struct Worktree<'a> {
+    pub path: &'a str,
+    pub branch: &'a str,
+    pub base_sha: &'a str,
 }
 
 /// One attempt at one step.
@@ -135,15 +148,22 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
     })
 }
 
+/// The next workflow run's number. Each is taken once, whether or not a
+/// run comes of it.
+pub fn number(tx: &mut Tx<'_>) -> Result<i64> {
+    counters::next(tx, "workflow_run")
+}
+
 /// Start a workflow run: `workflow.started`.
 pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
-    let number = counters::next(tx, "workflow_run")?;
+    let number = new.number;
     let (root_id, depth) = new.chain.unwrap_or((new.id, 0));
+    let tree = new.worktree;
     let now = tx.now_ms();
     tx.conn().execute(
         &format!(
             "INSERT INTO workflow_runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
-             ?10, NULL, NULL, NULL, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL, 1)"
+             ?10, ?16, ?17, ?18, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL, 1)"
         ),
         params![
             new.id,
@@ -161,6 +181,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             depth,
             new.budget_tokens,
             now,
+            tree.map(|t| t.path),
+            tree.map(|t| t.branch),
+            tree.map(|t| t.base_sha),
         ],
     )?;
     let subject = format!("workflow:{number}");
@@ -195,21 +218,13 @@ pub fn list(conn: &Connection, limit: u32) -> Result<Vec<WorkflowRun>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Where it works: a worktree on `branch`, made from `base_sha`.
-pub fn set_worktree(
-    tx: &mut Tx<'_>,
-    id: &str,
-    path: &str,
-    branch: &str,
-    base_sha: &str,
-) -> Result<()> {
-    let now = tx.now_ms();
-    tx.conn().execute(
-        "UPDATE workflow_runs SET worktree_path = ?2, branch = ?3, base_sha = ?4, updated_at = ?5 \
-         WHERE id = ?1",
-        params![id, path, branch, base_sha, now],
-    )?;
-    Ok(())
+/// The tokens its steps' runs, and the runs they led to, have used.
+pub fn tokens_used(conn: &Connection, id: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs WHERE workflow_run = ?1",
+        [id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Move it to `status`, saying why if it failed or paused:

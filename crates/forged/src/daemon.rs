@@ -106,6 +106,8 @@ pub struct Daemon {
     pub sign_ins: crate::mcp::SignIns,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
+    /// Woken when a workflow run may go on: one started, or a run ended.
+    pub workflows: tokio::sync::Notify,
     /// Work forged does on its own, that no request waits for (listing an
     /// OK'd server's tools): given up as forged stops, before the servers
     /// it may start are stopped.
@@ -143,6 +145,7 @@ impl Daemon {
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
+            workflows: tokio::sync::Notify::new(),
             background: Mutex::default(),
             cfg,
         });

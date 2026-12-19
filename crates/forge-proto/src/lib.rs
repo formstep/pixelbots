@@ -19,6 +19,7 @@ mod secrets;
 mod status;
 mod tools;
 mod wire;
+mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
@@ -60,17 +61,20 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use status::{
-    ApprovalKind, ApprovalStatus, ArtifactKind, AutomationSwitch, BotStatus, Budget, CardColumn,
-    CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RunStatus,
-    SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,
+    CardColumn, CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope,
+    RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
+    WaitReason, WorkflowStatus,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
+pub use workflows::{WorkflowAttempt, WorkflowRunInfo, WorkflowRunParams, WorkflowStartParams};
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 /// The oldest protocol this build still speaks.
 ///
+/// 16: `workflow.*` is new, which an older forged doesn't serve.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,
@@ -100,7 +104,7 @@ pub const PROTOCOL_VERSION: u32 = 15;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 15;
+pub const MIN_PROTOCOL_VERSION: u32 = 16;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

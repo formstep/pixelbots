@@ -29,6 +29,7 @@ mod refs;
 mod restore;
 mod snapshot;
 mod state;
+pub mod step;
 mod tips;
 pub mod worktree;
 pub use restore::check_restore;

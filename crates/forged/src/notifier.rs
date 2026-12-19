@@ -9,7 +9,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::notify::Notice;
 use forge_core::approval::ApprovalStatus;
-use forge_store::{StoreError, approvals, events, runs};
+use forge_store::{StoreError, approvals, events, runs, workflow_runs};
 use std::sync::Arc;
 
 /// The notifier's place in the event log.
@@ -39,7 +39,8 @@ pub async fn keep_telling(daemon: Arc<Daemon>) {
 #[derive(Debug)]
 struct Waits {
     bot: String,
-    automation: String,
+    /// The automation, or the workflow run, that started its run.
+    started_by: String,
 }
 
 /// Tell of the asks made in `host`'s factory since the last look.
@@ -91,7 +92,7 @@ fn asks(c: &forge_store::Connection, from: i64, last: i64) -> Result<Vec<Waits>,
 }
 
 /// The ask `event` logged, if it waits for you still and the run that asks
-/// was started by an automation.
+/// was started by an automation or a workflow run.
 fn open_ask(
     conn: &forge_store::Connection,
     event: &events::Event,
@@ -108,12 +109,20 @@ fn open_ask(
     let Some(run) = ask.run_id.filter(|_| ask.status == ApprovalStatus::Pending) else {
         return Ok(None);
     };
-    let run = runs::get(conn, &run)?;
-    Ok(run.and_then(|run| {
-        Some(Waits {
-            bot: run.bot,
-            automation: run.automation?,
-        })
+    let Some(run) = runs::get(conn, &run)? else {
+        return Ok(None);
+    };
+    let started_by = match (run.automation, run.workflow_run) {
+        (Some(automation), _) => automation,
+        (None, Some(id)) => match workflow_runs::get(conn, &id)? {
+            Some(w) => format!("{} #{}", w.workflow, w.number),
+            None => return Ok(None),
+        },
+        (None, None) => return Ok(None),
+    };
+    Ok(Some(Waits {
+        bot: run.bot,
+        started_by,
     }))
 }
 
@@ -123,11 +132,11 @@ fn notice(factory: &str, waits: &[Waits]) -> Option<Notice> {
         [] => return None,
         [one] => (
             format!("{} is asking you", one.bot),
-            format!("{} waits for your answer.", one.automation),
+            format!("{} waits for your answer.", one.started_by),
         ),
         many => (
             format!("{} asks wait for you", many.len()),
-            "Runs of automations wait for your answers.".into(),
+            "Automated runs wait for your answers.".into(),
         ),
     };
     Some(Notice {

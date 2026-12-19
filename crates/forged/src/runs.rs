@@ -451,6 +451,9 @@ pub async fn run_ended(
             Err(e) => return Err(e),
         }
     }
+    if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
+        daemon.workflows.notify_one();
+    }
     // Last: a run that answered its question worked there too.
     if let Some(project) = run.and_then(|run| project_of(host, &run)) {
         let at = worktrees::of_run(daemon, host, run_id);
@@ -597,12 +600,18 @@ async fn workspace(
         return Ok(None);
     };
     let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
-    let made = if run.workspace == WorkspaceKind::Snapshot {
-        let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
-        worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
-        Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
-    } else {
-        Workspace::new(at, &host.path, data)
+    let made = match run.workspace {
+        WorkspaceKind::Snapshot => {
+            let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
+            worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
+            Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
+        }
+        // Its workflow run made it, and keeps it.
+        WorkspaceKind::Branch if at.is_dir() => {
+            Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
+        }
+        WorkspaceKind::Branch => return Err(format!("its workflow's worktree `{path}` is gone")),
+        WorkspaceKind::Checkout | WorkspaceKind::None => Workspace::new(at, &host.path, data),
     };
     made.map(Some)
         .map_err(|e| format!("the project folder `{path}` can't be used: {e}"))
@@ -610,7 +619,11 @@ async fn workspace(
 
 /// The linked project a run works in or on a copy of.
 pub(crate) fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
-    let id = run.project.as_deref()?;
+    linked(host, run.project.as_deref()?)
+}
+
+/// The project `id`, if it's linked on this Mac.
+pub(crate) fn linked(host: &FactoryHost, id: &str) -> Option<Project> {
     let linked = host.local.projects();
     linked.into_iter().find(|p| p.id.as_str() == id)
 }

@@ -140,6 +140,29 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// Where a workflow run is (spec §9.2).
+    WorkflowStatus {
+        Running => "running",
+        /// Waiting for you: a step failed its attempts, or you stopped one.
+        Paused => "paused",
+        Completed => "completed",
+        Failed => "failed",
+        Cancelled => "cancelled",
+    }
+);
+
+wire_enum!(
+    /// Where one attempt at a workflow step is.
+    AttemptStatus {
+        Running => "running",
+        Passed => "passed",
+        Failed => "failed",
+        /// You stopped its run.
+        Stopped => "stopped",
+    }
+);
+
+wire_enum!(
     /// What one journaled step did (spec §7.4).
     StepKind {
         ModelCall => "model_call",
@@ -492,6 +515,20 @@ mod tests {
         refuses::<CardColumn>("in_progress");
         refuses::<CardPriority>("urgent");
         refuses::<Trust>("external");
+        refuses::<WorkflowStatus>("paused");
+        refuses::<AttemptStatus>("stopped");
+    }
+
+    #[test]
+    fn workflow_wire_strings_are_pinned() {
+        assert_eq!(
+            wire_strings(WorkflowStatus::ALL),
+            ["running", "paused", "completed", "failed", "cancelled"]
+        );
+        assert_eq!(
+            wire_strings(AttemptStatus::ALL),
+            ["running", "passed", "failed", "stopped"]
+        );
     }
 
     #[test]
