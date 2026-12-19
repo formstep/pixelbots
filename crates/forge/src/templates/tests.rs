@@ -236,6 +236,7 @@ fn update() -> TemplateUpdate {
             after: "commands = [\"cargo test\"]\n".into(),
         }],
         switched_off: vec!["look-back".into()],
+        setups: Vec::new(),
         base_unread: None,
         refused: Vec::new(),
         applied: false,
@@ -268,4 +269,20 @@ fn an_update_says_what_it_does_with_each_file_and_each_bot() {
         .find(|l| l.text.contains("Theirs."))
         .expect("shown");
     assert_eq!(theirs.tone, Tone::File);
+}
+
+#[test]
+fn an_update_with_no_file_to_write_says_whether_it_only_pins() {
+    let nothing = TemplateUpdate {
+        files: Vec::new(),
+        bots: Vec::new(),
+        switched_off: Vec::new(),
+        ..update()
+    };
+    assert!(text(&updated(&nothing)).contains("applying only pins forge.lock to cccccccccccc"));
+    let same = TemplateUpdate {
+        to: nothing.from.clone(),
+        ..nothing
+    };
+    assert!(text(&updated(&same)).contains("Nothing to update"));
 }

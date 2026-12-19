@@ -173,9 +173,12 @@ pub struct TemplateUpdate {
     pub files: Vec<TemplateChange>,
     /// Its bots whose `[permissions]` the update changes.
     pub bots: Vec<TemplateBotChange>,
-    /// Its automations the update adds or changes: switched off on this
-    /// Mac.
+    /// Its automations the update adds or changes, or whose bot's
+    /// `bot.toml` or `system.md` it changes: switched off on this Mac.
     pub switched_off: Vec<String>,
+    /// Bots it adds that have a setup, which waits for you (ADR 23).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<String>,
     /// Why the texts at `from` aren't shown, if they can't be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_unread: Option<String>,

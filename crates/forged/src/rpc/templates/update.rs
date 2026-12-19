@@ -18,10 +18,11 @@ use super::{Read, conflict, internal, invalid, lock, read};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
-use forge_core::automation::Switch;
+use crate::setups;
+use forge_core::automation::{Action, Switch};
 use forge_core::config::{Factory, is_guarded};
 use forge_core::template::update::{Changed, sort, update_digest};
-use forge_core::template::{self, Locked, Part, check_at};
+use forge_core::template::{self, Locked, check_at};
 use forge_core::trust::{TrustSource, Version};
 use forge_proto::{
     ChangedBy, TemplateBotChange, TemplateChange, TemplateUpdate, TemplateUpdateParams, code,
@@ -44,6 +45,8 @@ struct Plan {
     /// Your copy's files it removes, by path in the template.
     removes: Vec<String>,
     switched_off: Vec<String>,
+    /// Bots it adds that have a setup, which waits for you (ADR 23).
+    setups: Vec<String>,
     refused: Vec<String>,
     bots: Vec<TemplateBotChange>,
 }
@@ -194,6 +197,7 @@ async fn planned(
         writes: BTreeMap::new(),
         removes: Vec::new(),
         switched_off: Vec::new(),
+        setups: Vec::new(),
         refused: Vec::new(),
         bots: Vec::new(),
     };
@@ -208,14 +212,6 @@ async fn planned(
             None => plan.removes.push(path.clone()),
         }
     }
-    plan.switched_off = plan
-        .writes
-        .keys()
-        .filter_map(|path| match Part::of(path) {
-            Ok(Part::Automation(name)) => Some(name.to_string()),
-            _ => None,
-        })
-        .collect();
     checked(daemon, host, &mut plan).await?;
     Ok(plan)
 }
@@ -271,7 +267,33 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
     let before = host.loaded().ok();
     let before = before.as_ref().map(|l| &l.factory);
     plan.bots = bots_changed(&plan.locked.name, before, tried.as_ref());
+    if let Some(after) = &tried {
+        plan.switched_off = changed_automations(plan, after);
+        plan.setups = before.map_or_else(Vec::new, |b| setups::added(b, after));
+    }
     Ok(())
+}
+
+/// The template's automations, in `after`, that the update adds or
+/// changes: its file, or its bot's `bot.toml` or `system.md`, written.
+fn changed_automations(plan: &Plan, after: &Factory) -> Vec<String> {
+    let written = |path: String| plan.writes.contains_key(&path);
+    after
+        .automations
+        .values()
+        .filter(|a| a.template.as_ref() == Some(&plan.locked.name))
+        .filter(|a| {
+            let bot = match &a.action {
+                Action::Bot(bot) => {
+                    written(format!("bots/{bot}/bot.toml"))
+                        || written(format!("bots/{bot}/system.md"))
+                }
+                Action::Workflow(_) => false,
+            };
+            bot || written(format!("automations/{}.toml", a.name))
+        })
+        .map(|a| a.name.to_string())
+        .collect()
 }
 
 /// The template's bots whose `[permissions]` differ between `before` and
@@ -313,14 +335,7 @@ async fn base_of(daemon: &Daemon, plan: &Plan) -> (BTreeMap<String, String>, Opt
     }
     let locked = &plan.locked;
     match read(daemon, &locked.url, &locked.folder, Some(&locked.commit)).await {
-        Ok(base) if base.commit == locked.commit => (base.files, None),
-        Ok(base) => (
-            BTreeMap::new(),
-            Some(format!(
-                "{} names another commit now ({})",
-                locked.commit, base.commit
-            )),
-        ),
+        Ok(base) => (base.files, None),
         Err(e) => (BTreeMap::new(), Some(e.into_rpc().message)),
     }
 }
@@ -333,10 +348,13 @@ async fn applied(
     host: &FactoryHost,
     plan: &Plan,
 ) -> Result<(Vec<String>, Vec<String>), Failure> {
-    let off = plan.switched_off.clone();
+    let (off, wait) = (plan.switched_off.clone(), plan.setups.clone());
     host.write(daemon.now_ms(), move |tx| {
         for name in &off {
             automations::switch(tx, name, Switch::Off)?;
+        }
+        for bot in &wait {
+            forge_store::setups::wait_for(tx, bot)?;
         }
         Ok(())
     })
@@ -400,8 +418,8 @@ async fn applied(
 }
 
 /// Your copy of the template, `top` in the factory at `root`: each file by
-/// its path in the template. Forge's own leftovers (`.….forge-new`) aren't
-/// yours; a link or a file Forge can't read is refused.
+/// its path in the template, but for names starting with `.`; a link or a
+/// file Forge can't read is refused.
 fn yours(root: &Path, top: &str) -> Result<BTreeMap<String, String>, Failure> {
     let folder = root.join(top);
     inside(root, &folder, top)?;
@@ -416,7 +434,9 @@ fn yours(root: &Path, top: &str) -> Result<BTreeMap<String, String>, Failure> {
                     "{top}{within}: a name that isn't UTF-8; Forge won't update the template"
                 )));
             };
-            if file.starts_with('.') && file.ends_with(".forge-new") {
+            // Forge's own leftovers (`.….forge-new`) and the like, which
+            // the loader doesn't read either.
+            if file.starts_with('.') {
                 continue;
             }
             let path = format!("{within}{file}");
@@ -485,6 +505,7 @@ fn shown(
         files,
         bots: plan.bots.clone(),
         switched_off: plan.switched_off.clone(),
+        setups: plan.setups.clone(),
         base_unread,
         refused: plan.refused.clone(),
         applied,

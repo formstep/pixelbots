@@ -46,11 +46,19 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
   that waits for your trust (§8.6), as Forge writes nothing over a change it hasn't asked you
   about; and everything installing refuses.
 - **Applying** switches off, on this Mac, every automation of the template that the update
-  adds or changes, before it writes anything: a changed automation runs again only when you
-  switch it on. Then it writes and removes the files and `forge.lock` (whose entry now holds
+  adds or changes, or whose bot's `bot.toml` or `system.md` it changes, before it writes
+  anything: an automation runs again, after its bot was rewritten, only when you switch it on. Then it writes and removes the files and `forge.lock` (whose entry now holds
   the new commit and its hashes, so what you kept is still yours at the next update), and
   trusts the guarded files it wrote on this Mac, as installing does. A teammate who pulls the
   commit trusts them as any other change, and a template's automations are among those files.
+  A bot it adds with a `[setup]` waits for its setup, as one installed does (ADR 23).
+- **Your copy is read as the loader reads it**: names starting with `.` aren't the
+  template's (a `.DS_Store`, Forge's own `.….forge-new`); a link or a file that isn't plain
+  stops the update, as do more files than a template may hold.
+- **A copy that has the template's changes already** (written by hand, or by an update a crash
+  cut short after the files and before `forge.lock`) has no file to update, but its pin is
+  old: the preview says so, and applying writes only `forge.lock`, so the template's next
+  change is sorted as its own.
 - **The CLI** previews with `forge template update <name> [--at <ref>]`, which prints it all
   and the exact `forge template update <name> --commit … --digest … [--take <file>]…` that
   applies it; `--take <file>` on the preview shows the result with that file taken.
@@ -67,7 +75,13 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
 - A file you added to the template's folder stays yours; one the template removes that you
   changed is kept unless you take the removal.
 - A crash after the switches and before the writes leaves the automations off and the files
-  as they were; after the writes and before the trust, files nobody trusted, which the next
-  load asks you about.
+  as they were; after the writes and before `forge.lock`, files that are the template's, which
+  updating again pins; after `forge.lock` and before the trust, files nobody trusted, which
+  the next load asks you about.
+- An automation not switched off can still run a bot whose skill the update changed: only
+  the bot's own files and the automation's switch it off.
+- The URL an update fetches from is the one in `forge.lock`, which isn't a guarded file: a
+  change to it is shown in the preview's first lines, where it reads from, and nowhere
+  else.
 - The TUI has no `/update` yet: updating is the CLI's until the preview has a form of its own
   in the chat.

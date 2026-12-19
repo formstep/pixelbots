@@ -138,7 +138,7 @@ pub async fn template(
             if !u.refused.is_empty() {
                 anyhow::bail!("template {} can't be updated as it is", one_line(&u.name));
             }
-            if u.files.is_empty() {
+            if u.files.is_empty() && u.from == u.to {
                 return Ok(());
             }
             println!();
@@ -222,13 +222,14 @@ fn applied(u: &TemplateUpdate) -> String {
             named(&u.switched_off)
         )
     };
-    format!(
-        "Updated template {} from {} to {}: wrote {}{removed}{off}. Nothing is committed.",
+    forge::text::closed_up(&format!(
+        "Updated template {} from {} to {}: wrote {}{removed}{off}. Nothing is committed.{}",
         one_line(&u.name),
         short(&u.from),
         short(&u.to),
-        named(&u.written)
-    )
+        named(&u.written),
+        forge::setups::waiting(&u.setups, "forge setup")
+    ))
 }
 
 /// `word` as a shell reads it back: as it is if it's plain, else in single

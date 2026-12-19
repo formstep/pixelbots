@@ -54,6 +54,11 @@ pub(super) async fn tried_without(
             verified.insert(rel.clone(), text.clone().into_bytes());
         }
     }
+    // A guarded file is there for the loader while a version of it is in
+    // force, even deleted from disk: one removed is in force no more.
+    for rel in &removed {
+        verified.remove(rel);
+    }
     let (root, tries) = (host.path.clone(), daemon.cfg.data_dir.join(TRIED));
     blocking("the factory", move || {
         let copy = copied(&root, &tries, &files, &removed).map_err(|e| {

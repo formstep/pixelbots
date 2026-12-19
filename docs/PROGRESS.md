@@ -800,14 +800,16 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     file you both changed stays yours unless you take the template's by name; lines are never
     merged. It shows every file it writes or removes, a file you both changed with its text at
     the commit installed (or why that commit can't be read), the bots whose permissions change
-    (`−`/`+`) and the automations it switches off; applying takes the commit and a digest of
-    all that, your copy and the lock included. Refused: a template not installed, a commit
-    naming another template, a file taken that you didn't both change, a guarded file waiting
-    for your trust, a secret, and a result the factory wouldn't load. Applying switches off
-    what it adds or changes first, then writes and removes files (and the folders it empties)
-    and `forge.lock`, then trusts or forgets the guarded files. Tested by
-    `scenarios/updating.rs`, `template::update`'s tests and `templates::tests`; each refusal
-    and step was shown to fail without its code.
+    (`−`/`+`), the automations it switches off and the bots it adds with a setup; applying
+    takes the commit and a digest of all that, your copy and the lock included. Refused: a
+    template not installed, a commit naming another template, a file taken that you didn't
+    both change, a guarded file waiting for your trust, a secret, a result the factory
+    wouldn't load, a link or too many files in your copy, and an apply without the whole
+    commit and its digest. Applying switches off what it adds or changes (an automation whose
+    bot it rewrites too) first, then writes and removes files (and the folders it empties) and
+    `forge.lock`, then trusts or forgets the guarded files; a copy that has the template's
+    changes already is only pinned. Tested by `scenarios/updating.rs`, `template::update`'s
+    tests and `templates::tests`; each refusal and step was shown to fail without its code.
   - Left: `/update` in the TUI (the CLI's only for now).
 - [ ] retro-bot retros and proposals that open the right form
   - On `draft/m6`, as ADR 25 (proposed) says. Built: a retro is an automation on a card coming

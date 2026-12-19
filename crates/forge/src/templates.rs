@@ -284,12 +284,15 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
         ),
         line(0, Tone::Plain, ""),
     ];
-    if u.files.is_empty() {
-        lines.push(line(
-            0,
-            Tone::Plain,
-            "Nothing to update: your copy is the template's.",
-        ));
+    if u.files.is_empty() && u.from == u.to {
+        let said = "Nothing to update: your copy is the template's.";
+        lines.push(line(0, Tone::Plain, said));
+    } else if u.files.is_empty() {
+        let said = format!(
+            "Your copy has the template's changes already: applying only pins forge.lock to {}.",
+            short(&u.to)
+        );
+        lines.push(line(0, Tone::Plain, said));
     }
     for bot in &u.bots {
         let said = format!(
@@ -298,6 +301,14 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
         );
         lines.push(line(0, Tone::Warn, said));
         as_changed(&bot.before, &bot.after, 4, &mut lines);
+    }
+    if !u.setups.is_empty() {
+        let names: Vec<String> = u.setups.iter().map(|b| one_line(b)).collect();
+        let said = format!(
+            "Bots it adds with a setup, which waits for you: {}",
+            names.join(", ")
+        );
+        lines.push(line(0, Tone::Plain, said));
     }
     if !u.switched_off.is_empty() {
         let names: Vec<String> = u.switched_off.iter().map(|a| one_line(a)).collect();

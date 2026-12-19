@@ -9,8 +9,8 @@ use crate::templates::{RETRO, switched, waiting};
 use forge::Client;
 use forge_core::template::ForgeLock;
 use forge_proto::{
-    Ask, AutomationInfo, AutomationSwitch, ChangedBy, TemplateInstalled, TemplateUpdate,
-    TemplateUpdateParams, code, method,
+    Ask, AutomationInfo, AutomationSwitch, ChangedBy, SetupList, SetupListParams, SetupState,
+    TemplateInstalled, TemplateUpdate, TemplateUpdateParams, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -360,18 +360,18 @@ async fn a_guarded_file_changed_outside_forge_refuses_the_update() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_update_the_factory_wouldnt_load_with_is_refused() {
     let repo = tempfile::tempdir().unwrap();
-    let (d, client) = installed(repo.path(), &[]).await;
-    // Its bot gone, while its channel and automation still name it.
-    commit(repo.path(), &[], &[BOT, SYSTEM]);
+    let answers = "[automation]\nname = \"answers\"\n[trigger]\non = \"commit\"\n\
+                   [action]\nbot = \"retro-bot\"\nchannel = \"retro\"\ninstruction = \"Say.\"\n";
+    let (d, client) = installed(repo.path(), &[("automations/answers.toml", answers)]).await;
+    // Its channels gone while an automation still answers in #retro: a
+    // guarded file removed isn't in force any more.
+    commit(repo.path(), &[], &["channels.toml"]);
     let u = shown(&client, &[]).await;
-    assert!(
-        sorted(&u).contains(&(BOT, ChangedBy::Theirs, true)),
-        "{u:?}"
-    );
-    assert!(!u.refused.is_empty(), "{u:?}");
+    assert_eq!(sorted(&u), [("channels.toml", ChangedBy::Theirs, true)]);
+    assert!(u.refused.join("\n").contains("retro"), "{:?}", u.refused);
     let e = apply(&client, &u, &[]).await.expect_err("refused");
     assert_eq!(e.code, code::CONFLICT);
-    assert!(in_factory(&d, BOT).is_some());
+    assert!(in_factory(&d, "channels.toml").is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -480,4 +480,158 @@ async fn what_you_kept_stays_yours_at_the_next_update() {
     apply(&client, &again, &[]).await.expect("applied");
     assert_eq!(switched(&client, "look-back").await, AutomationSwitch::On);
     assert_eq!(in_factory(&d, SYSTEM).as_deref(), Some("Mine."));
+}
+
+/// A copy that has the template's changes already (written by hand, or
+/// by an update a crash cut short) is pinned to the new commit, so the
+/// template's next change is its own, not one you both made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_has_the_templates_changes_already_is_pinned() {
+    let repo = tempfile::tempdir().unwrap();
+    let (d, client) = installed(repo.path(), &[]).await;
+    forge_testkit::write(
+        d.factory_path(),
+        &format!("templates/retro/{SYSTEM}"),
+        "Theirs.",
+    );
+    let next = commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
+    let u = shown(&client, &[]).await;
+    assert!(u.files.is_empty(), "{u:?}");
+    assert_ne!(u.from, u.to);
+    let done = apply(&client, &u, &[]).await.expect("pinned");
+    assert_eq!(done.written, ["forge.lock"]);
+    assert_eq!(locked(&d), next);
+    commit(repo.path(), &[(SYSTEM, "Theirs, again.")], &[]);
+    let again = shown(&client, &[]).await;
+    assert_eq!(sorted(&again), [(SYSTEM, ChangedBy::Theirs, true)]);
+}
+
+/// An automation keeps running only as you switched it on: one whose
+/// bot the update changes is switched off too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
+    let repo = tempfile::tempdir().unwrap();
+    let (_d, client) = installed(repo.path(), &[]).await;
+    let _: AutomationInfo = client
+        .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))
+        .await
+        .expect("switched on");
+    commit(repo.path(), &[(SYSTEM, "Run retros, every day.")], &[]);
+    let u = shown(&client, &[]).await;
+    assert_eq!(u.switched_off, ["look-back"]);
+    apply(&client, &u, &[]).await.expect("applied");
+    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+}
+
+/// A bot the update adds with a setup waits for it, as one installed does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_the_update_adds_with_a_setup_waits_for_it() {
+    let repo = tempfile::tempdir().unwrap();
+    let (_d, client) = installed(repo.path(), &[]).await;
+    let bot = "[bot]\nid = \"scribe\"\nname = \"Scribe\"\n[context]\nskills = [\"scribe-setup\"]\n\
+               [setup]\nskill = \"scribe-setup\"\n";
+    let skill = "---\nname: scribe-setup\ndescription: How scribe learns.\n---\n# Setup\n";
+    commit(
+        repo.path(),
+        &[
+            ("bots/scribe/bot.toml", bot),
+            ("bots/scribe/system.md", "Take notes."),
+            ("skills/scribe-setup/SKILL.md", skill),
+        ],
+        &[],
+    );
+    let u = shown(&client, &[]).await;
+    assert_eq!(u.setups, ["scribe"]);
+    apply(&client, &u, &[]).await.expect("applied");
+    let list: SetupList = client
+        .call(method::SETUP_LIST, SetupListParams::default())
+        .await
+        .expect("setup.list");
+    assert!(
+        list.setups
+            .iter()
+            .any(|s| s.bot == "scribe" && s.state == SetupState::Waiting),
+        "{list:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_apply_must_name_the_whole_commit_and_its_digest() {
+    let repo = tempfile::tempdir().unwrap();
+    let (_d, client) = installed(repo.path(), &[]).await;
+    commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
+    let u = shown(&client, &[]).await;
+    let wrong = [
+        (
+            Some(u.to[..12].to_string()),
+            Some(u.digest.clone()),
+            None,
+            "in full",
+        ),
+        (
+            Some(u.to.clone()),
+            Some(u.digest.clone()),
+            Some("main"),
+            "not `at`",
+        ),
+        (Some(u.to.clone()), None, None, "both"),
+        (None, Some(u.digest.clone()), None, "both"),
+    ];
+    for (commit, digest, at, said) in wrong {
+        let p = TemplateUpdateParams {
+            commit,
+            digest,
+            at: at.map(ToString::to_string),
+            ..params(&[])
+        };
+        let e = client
+            .call::<_, TemplateUpdate>(method::TEMPLATE_UPDATE, p)
+            .await
+            .map_err(rpc)
+            .expect_err(said);
+        assert_eq!(e.code, code::INVALID_PARAMS, "{said}");
+        assert!(e.message.contains(said), "{said}: {e:?}");
+    }
+}
+
+/// Your copy is read as the loader reads it: a name starting with `.`
+/// isn't the template's, and a link or too many files stop the update.
+#[tokio::test(flavor = "multi_thread")]
+async fn your_copy_is_read_only_as_plain_files() {
+    let repo = tempfile::tempdir().unwrap();
+    let (d, client) = installed(repo.path(), &[]).await;
+    let copy = d.factory_path().join("templates/retro");
+    std::fs::write(copy.join(".DS_Store"), [0xff_u8, 0xfe, 0]).expect("written");
+    commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
+    let u = shown(&client, &[]).await;
+    assert_eq!(sorted(&u), [(SYSTEM, ChangedBy::Theirs, true)]);
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("notes.md"), "Elsewhere.").expect("written");
+    std::os::unix::fs::symlink(
+        elsewhere.path().join("notes.md"),
+        copy.join("skills/retro/notes.md"),
+    )
+    .expect("linked");
+    let e = client
+        .call::<_, TemplateUpdate>(method::TEMPLATE_UPDATE, params(&[]))
+        .await
+        .map_err(rpc)
+        .expect_err("a link");
+    assert!(
+        e.message
+            .contains("isn't a plain file in the factory folder; Forge won't update"),
+        "{e:?}"
+    );
+    std::fs::remove_file(copy.join("skills/retro/notes.md")).expect("unlinked");
+
+    for n in 0..=forge_core::template::MAX_FILES {
+        std::fs::write(copy.join(format!("skills/retro/{n}.md")), "x").expect("written");
+    }
+    let e = client
+        .call::<_, TemplateUpdate>(method::TEMPLATE_UPDATE, params(&[]))
+        .await
+        .map_err(rpc)
+        .expect_err("too many");
+    assert!(e.message.contains("holds more than"), "{e:?}");
 }
