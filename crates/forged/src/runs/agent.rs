@@ -326,7 +326,7 @@ impl Agent {
             // Written with its result (see `answer`).
             (Ready::Board(call, starts), _) => return self.board_write(call, starts),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
-            (Ready::Brief(brief), _) => return self.propose_brief(brief).await,
+            (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
             (Ready::Command(prepared), Some(ws)) => {
@@ -696,11 +696,11 @@ impl Agent {
         .await
     }
 
-    /// Propose a checked brief its rule let the bot propose (ADR 19).
-    async fn propose_brief(&self, brief: tools::briefs::Brief) -> Outcome {
+    /// Propose checked knowledge its rule let the bot propose (ADR 19,
+    /// ADR 24).
+    async fn propose(&self, proposed: tools::knowledge::Knowledge) -> Outcome {
         let (root, by) = (self.host.path.clone(), self.proposer());
-        self.blocking(move || tools::briefs::propose(&root, brief, by))
-            .await
+        self.blocking(move || proposed.propose(&root, by)).await
     }
 
     /// This run, as the maker of a proposal.

@@ -665,8 +665,18 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     Driven by hand in a throwaway factory at 120x40, 90x26 and 90x12: read, answer, a
     widening refused, a narrowing taken and written, five bots added and `#retro`, and a
     template installed over the form.
-- [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
+- [x] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
+  - On `draft/m6`, as ADR 24 (proposed) says. `propose_glossary_term` and `propose_adr` are
+    board actions of their own (`board = { propose_glossary_term = "ask" }`), never with no
+    rule, and go the brief's way (`tools/knowledge.rs`: one proposal path for briefs, terms
+    and decisions). A term is a row (`forge_core::glossary::entry`) written into the glossary
+    as it is when you accept it, keeping the row's other cells; terms proposed together don't
+    stale each other, and one of a term waits at a time. A decision is numbered when you
+    accept it, one after the highest; one of its name is never made twice. You see the row as
+    a diff of the glossary now, and a decision with the number it would get now; `e` edits a
+    term's meaning or a decision's text. Each refusal toggled. Scenarios in
+    `knowledge_proposals.rs`; the brief's pass unchanged.
 - [x] Setup routines, one bot at a time, postponable
   - On `draft/m6`, as ADR 23 (proposed) says. A `[setup]`'s skill must be one of the bot's
     `context.skills` (load refuses it otherwise). Bots with a setup that `/install`,
@@ -1427,6 +1437,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
+
+- **ADR 24: a bot's glossary term or decision is a proposal you accept** (M6, `draft/m6`;
+  accept, or say what to change). The spec doesn't fix `GLOSSARY.md`'s format or how a
+  decision gets its number. Proposed: a term is a row of the first table with a Term column,
+  written into the glossary as it is when you accept it; a decision is numbered when you
+  accept it; each by its own board rule, which only the starter's domain-expert has.
 
 - **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
   what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how

@@ -12,6 +12,7 @@
 
 mod brief;
 mod budget;
+mod decision;
 mod gate;
 mod mcp_tools;
 mod mention;
@@ -20,6 +21,7 @@ mod proposal;
 pub(super) mod proposed;
 mod request;
 mod skill;
+mod term;
 mod trust;
 
 use super::{Failure, admitting, board, host};
@@ -97,6 +99,8 @@ async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secre
         Ask::RunStart(_) => request::describe(host, shown),
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
+        Ask::Term(t) => term::describe(host, shown, t, secrets).await,
+        Ask::Decision(d) => decision::describe(host, shown, d, secrets).await,
         Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
         Ask::Permission(_)
         | Ask::Budget(_)
@@ -150,6 +154,14 @@ pub async fn resolve(
         }
         Ask::Brief(ask) => {
             let file = proposed::File::brief(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Term(ask) => {
+            let file = proposed::File::term(ask);
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Decision(ask) => {
+            let file = proposed::File::decision(ask)?;
             proposed::answer(daemon, &host, &approval, file, &p).await
         }
         Ask::McpTools(ask) => {
@@ -216,7 +228,7 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 /// Words of a bot's, a server's or a file's, as an ask shows them: without
 /// secrets (spec §16.2), and with a mark for each character you wouldn't
 /// see, so your OK covers nothing you weren't shown.
-fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
+pub(super) fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
     marked(&secrets.redact(text), lines).into_owned()
 }
 
@@ -255,7 +267,7 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
 
 /// The name of something an ask would act on, or of who is in it: no value
 /// of a `.env` hides it (see [`Redactor::name`]).
-fn name_shown(name: &str, secrets: &Redactor) -> String {
+pub(super) fn name_shown(name: &str, secrets: &Redactor) -> String {
     marked(&secrets.name(name), Lines::One).into_owned()
 }
 
@@ -311,6 +323,8 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             more: 0,
             stale: false,
         }),
+        Ask::Term(t) => W::Term(term::info(t, secrets)),
+        Ask::Decision(d) => W::Decision(decision::info(d, secrets)),
         // The server's own words: what it says its tools do.
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
             server: named(&m.server),

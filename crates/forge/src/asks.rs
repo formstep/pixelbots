@@ -3,8 +3,8 @@
 
 use crate::text::{clean, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DiffLine, GivenTo, GrantScope, McpToolsAsk,
-    PermissionAsk, SkillChangeAsk, TrustAsk, TrustChange,
+    ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DecisionAsk, DiffLine, GivenTo, GrantScope,
+    McpToolsAsk, PermissionAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
 };
 use std::borrow::Cow;
 
@@ -43,6 +43,19 @@ pub fn what(a: &ApprovalInfo) -> String {
             mark(b.tainted),
             b.name,
             b.file
+        ),
+        Ask::Term(t) => format!(
+            "{}proposes the glossary term {}{} ({})",
+            mark(t.tainted),
+            t.term,
+            avoiding(&t.avoid),
+            t.file
+        ),
+        Ask::Decision(d) => format!(
+            "{}proposes the decision {} ({})",
+            mark(d.tainted),
+            d.name,
+            d.file
         ),
         Ask::McpTools(m) => mcp_tools_words(m),
         Ask::Mention(m) => format!(
@@ -135,20 +148,24 @@ pub fn whole_text(id: u64) -> String {
 }
 
 /// A text a bot proposes for a factory file, as the CLI and the TUI show
-/// it: a change to one of its skills, or a new brief.
+/// it: a change to one of its skills, a new brief, a glossary term or a
+/// decision record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Proposed<'a> {
     pub kind: ProposedKind,
     pub bot: &'a str,
-    /// The skill's name, or the brief's.
+    /// The skill's name, the brief's, the term or the decision's.
     pub name: &'a str,
+    /// The words a term avoids; none for the others.
+    pub avoid: &'a [String],
     pub file: &'a str,
     pub reason: &'a str,
     pub tainted: bool,
     pub diff: &'a [DiffLine],
     pub more: u32,
     /// Whether accepting it is refused now: the skill's file changed since,
-    /// or a file has the brief's name.
+    /// a file has the brief's or the decision's name, or the glossary
+    /// can't take the term's row.
     pub stale: bool,
 }
 
@@ -156,6 +173,8 @@ pub struct Proposed<'a> {
 pub enum ProposedKind {
     SkillChange,
     Brief,
+    Term,
+    Decision,
 }
 
 impl Proposed<'_> {
@@ -166,8 +185,26 @@ impl Proposed<'_> {
                 format!("{} proposes a change to the skill {}", self.bot, self.name)
             }
             ProposedKind::Brief => format!("{} proposes the brief {}", self.bot, self.name),
+            ProposedKind::Term => format!(
+                "{} proposes the glossary term {}{}",
+                self.bot,
+                self.name,
+                avoiding(self.avoid)
+            ),
+            ProposedKind::Decision => {
+                format!("{} proposes the decision {}", self.bot, self.name)
+            }
         }
     }
+}
+
+/// The words a term avoids, as its title says them: `, avoiding purchase,
+/// buy`; nothing for none.
+fn avoiding(words: &[String]) -> String {
+    if words.is_empty() {
+        return String::new();
+    }
+    format!(", avoiding {}", words.join(", "))
 }
 
 impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {
@@ -176,6 +213,7 @@ impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {
             kind: ProposedKind::SkillChange,
             bot: &s.bot,
             name: &s.skill,
+            avoid: &[],
             file: &s.file,
             reason: &s.reason,
             tainted: s.tainted,
@@ -192,12 +230,47 @@ impl<'a> From<&'a BriefAsk> for Proposed<'a> {
             kind: ProposedKind::Brief,
             bot: &b.bot,
             name: &b.name,
+            avoid: &[],
             file: &b.file,
             reason: &b.reason,
             tainted: b.tainted,
             diff: &b.diff,
             more: b.more,
             stale: b.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a TermAsk> for Proposed<'a> {
+    fn from(t: &'a TermAsk) -> Self {
+        Self {
+            kind: ProposedKind::Term,
+            bot: &t.bot,
+            name: &t.term,
+            avoid: &t.avoid,
+            file: &t.file,
+            reason: &t.reason,
+            tainted: t.tainted,
+            diff: &t.diff,
+            more: t.more,
+            stale: t.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a DecisionAsk> for Proposed<'a> {
+    fn from(d: &'a DecisionAsk) -> Self {
+        Self {
+            kind: ProposedKind::Decision,
+            bot: &d.bot,
+            name: &d.name,
+            avoid: &[],
+            file: &d.file,
+            reason: &d.reason,
+            tainted: d.tainted,
+            diff: &d.diff,
+            more: d.more,
+            stale: d.stale,
         }
     }
 }
@@ -256,11 +329,15 @@ impl Answer {
 ///   or always for the team, which keep a rule and are refused when no
 ///   rule can keep it; deny; and, for a command, editing it first.
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
-///   skill change's or a brief's text can be edited first.
+///   skill change's, a brief's, a term's meaning or a decision's text can
+///   be edited first.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
-        if matches!(ask, Ask::SkillChange(_) | Ask::Brief(_)) {
+        if matches!(
+            ask,
+            Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_)
+        ) {
             answers.push(Answer::new(&['e'], Act::Edit, "edit it first"));
         }
         answers.push(Answer::new(&['n'], Act::Answer(GrantScope::Deny), no));
@@ -274,9 +351,11 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         ),
         Ask::Mention(_) => yes_no("seen".into(), "dismiss it"),
         Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
-        Ask::Proposal(_) | Ask::SkillChange(_) | Ask::Brief(_) => {
-            yes_no("accept it".into(), "reject it")
-        }
+        Ask::Proposal(_)
+        | Ask::SkillChange(_)
+        | Ask::Brief(_)
+        | Ask::Term(_)
+        | Ask::Decision(_) => yes_no("accept it".into(), "reject it"),
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Trust(t) => {

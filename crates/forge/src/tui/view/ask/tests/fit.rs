@@ -79,6 +79,44 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
         .into()
 }
 
+/// A glossary term and a decision, each with a long diff.
+fn long_knowledge(long: &str) -> [(&'static str, Ask); 2] {
+    let diff = || {
+        (1..=60)
+            .map(|_| forge_proto::DiffLine {
+                kind: forge_proto::DiffKind::Added,
+                line: 1,
+                text: long.into(),
+            })
+            .collect()
+    };
+    let term = forge_proto::TermAsk {
+        bot: "domain-expert".into(),
+        term: "Order".into(),
+        avoid: vec!["purchase".into(), "buy".into()],
+        file: "knowledge/GLOSSARY.md".into(),
+        reason: "the team says order".into(),
+        tainted: true,
+        diff: diff(),
+        more: 40,
+        stale: true,
+    };
+    let decision = forge_proto::DecisionAsk {
+        bot: "domain-expert".into(),
+        name: "store-events-in-sqlite".into(),
+        file: "knowledge/adr/0007-store-events-in-sqlite.md".into(),
+        reason: "decided in the interview".into(),
+        tainted: false,
+        diff: diff(),
+        more: 40,
+        stale: true,
+    };
+    [
+        ("term", Ask::Term(term)),
+        ("decision", Ask::Decision(decision)),
+    ]
+}
+
 fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
     let tool = |n: u32| forge_proto::McpToolAsked {
         name: format!("tool_{n}"),
@@ -156,7 +194,7 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         project: Some("shop".into()),
         tainted: true,
     };
-    vec![
+    let mut asks = vec![
         ("budget", Ask::Budget(budget)),
         ("trust", Ask::Trust(trust)),
         ("proposal", Ask::Proposal(proposal)),
@@ -165,7 +203,9 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         ("MCP tools", Ask::McpTools(mcp_tools)),
         ("mention", Ask::Mention(mention)),
         ("run start", Ask::RunStart(run_start)),
-    ]
+    ];
+    asks.extend(long_knowledge(long));
+    asks
 }
 
 /// A card that can't say everything says that, down to the shortest
@@ -187,7 +227,11 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::Permission(_) => "n deny",
                     Ask::Budget(_) => "n stop the run",
                     Ask::Trust(_) => "n keep the old version",
-                    Ask::Proposal(_) | Ask::SkillChange(_) | Ask::Brief(_) => "n reject it",
+                    Ask::Proposal(_)
+                    | Ask::SkillChange(_)
+                    | Ask::Brief(_)
+                    | Ask::Term(_)
+                    | Ask::Decision(_) => "n reject it",
                     Ask::McpTools(_) => "n leave them out",
                     Ask::Mention(_) => "n dismiss it",
                     Ask::RunStart(_) => "n start nothing",

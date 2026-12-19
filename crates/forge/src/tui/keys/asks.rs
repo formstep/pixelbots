@@ -60,7 +60,9 @@ impl App {
                 self.focus = Focus::Typing;
                 Vec::new()
             }
-            Ask::SkillChange(_) | Ask::Brief(_) => vec![Effect::Edit(Editing::Proposal(id))],
+            Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_) => {
+                vec![Effect::Edit(Editing::Proposal(id))]
+            }
             _ => Vec::new(),
         }
     }

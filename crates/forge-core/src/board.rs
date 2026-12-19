@@ -52,6 +52,13 @@ str_enum!(
         /// Propose a new brief for `knowledge/briefs/`, which you accept
         /// or reject (ADR 19): never with no rule for it.
         ProposeBrief => "propose_brief",
+        /// Propose a glossary term, a row of `knowledge/GLOSSARY.md`,
+        /// which you accept or reject (spec §5.4, ADR 24): never with no
+        /// rule for it.
+        ProposeGlossaryTerm => "propose_glossary_term",
+        /// Propose a decision record for `knowledge/adr/`, which you
+        /// accept or reject (ADR 24): never with no rule for it.
+        ProposeAdr => "propose_adr",
     }
 );
 

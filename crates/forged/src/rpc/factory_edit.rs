@@ -2,7 +2,9 @@
 //! §8.6): `channels.toml` when you make or change a channel, a bot's
 //! `bot.toml` when you accept rules proposed for the team, a skill's
 //! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]),
-//! a brief when you accept one proposed ([`make_brief`]). Only you change
+//! a brief when you accept one proposed ([`make_brief`]), the glossary
+//! when you accept a term ([`write_term`]) and a decision record when you
+//! accept one ([`make_decision`]). Only you change
 //! them: a bot's session calls its tools and nothing else (`server`).
 //!
 //! One change at a time (each reads the file and writes it back), to a file
@@ -17,9 +19,13 @@ use super::Failure;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
+use crate::tools::knowledge::decisions::{named, next};
+use crate::tools::knowledge::terms::applied;
 use forge_core::Slug;
-use forge_core::approval::{ApprovalStatus, Resolution};
+use forge_core::approval::{ApprovalStatus, Resolution, decision_file, decisions};
 use forge_core::config::{self, Factory, Found, Issue, MAX_GUARDED};
+use forge_core::files::GLOSSARY;
+use forge_core::glossary::entry::Entry;
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::code;
 use forge_store::{approvals, factory_files};
@@ -203,6 +209,110 @@ pub async fn make_brief(
                 Failure::new(
                     code::INTERNAL,
                     format!("can't write {key} in the factory folder: {e}"),
+                )
+            }),
+        }
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Write a glossary term's row, `entry` awaited under the lock, into
+/// `knowledge/GLOSSARY.md` as the file is then (ADR 24), answering
+/// `answering` after the write. Like [`make_brief`]: one change at a time,
+/// the approval still pending before anything is read, its folder made if
+/// it's missing, and the file read only if it's a plain one inside the
+/// factory folder; it's renamed into place, so a link there is replaced,
+/// never followed. A glossary that has the row already was written before
+/// forged stopped or failed to answer: it's answered now.
+pub async fn write_term(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    entry: impl Future<Output = Result<Entry, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let rel = GLOSSARY;
+    debug_assert!(
+        !config::is_guarded(rel),
+        "a guarded file is trusted as it's written"
+    );
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let entry = entry.await?;
+    let root = host.path.clone();
+    blocking(rel, move || {
+        folders(&root, rel)?;
+        let (now, written) = applied(&root, &entry).map_err(|why| {
+            Failure::new(
+                code::CONFLICT,
+                format!("the glossary can't take the row now: {why}; reject the proposal"),
+            )
+        })?;
+        if written == now {
+            return Ok(());
+        }
+        replace(&root, rel, written.as_bytes()).map_err(|e| {
+            Failure::new(
+                code::INTERNAL,
+                format!("can't write {rel} in the factory folder: {e}"),
+            )
+        })
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Make the decision `name`, `knowledge/adr/<number>-<name>.md`, with
+/// `text` awaited under the lock, numbered one after the highest there
+/// (ADR 24), answering `answering` after the write. Like [`make_brief`]:
+/// one change at a time, the approval still pending before anything is
+/// read, its folders made if they're missing, and the file linked into
+/// place only if nothing has its name. A decision of its name with `text`
+/// already, whatever its number, was written before forged stopped or
+/// failed to answer: it's answered now, and never written twice.
+pub async fn make_decision(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let (folder, shown) = (decisions(), decisions());
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let text = text.await?;
+    let (root, name) = (host.path.clone(), name.clone());
+    blocking(&shown, move || {
+        let conflict = |why: String| Failure::new(code::CONFLICT, why);
+        folders(&root, &format!("{folder}/{name}.md"))?;
+        if let Some(file) = named(&root, &name).map_err(conflict)? {
+            let rel = format!("{folder}/{file}");
+            if crate::tools::briefs::written(&root, &rel, &text) {
+                return Ok(());
+            }
+            return Err(conflict(format!(
+                "{rel} is a decision `{name}` now, and Forge won't make another; reject the \
+                 proposal"
+            )));
+        }
+        let rel = decision_file(next(&root).map_err(conflict)?, name.as_str());
+        match create(&root.join(&rel), text.as_bytes()) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(conflict(format!(
+                "{rel} is there now, and Forge won't write over it; accept the proposal again \
+                 to number it after"
+            ))),
+            made => made.map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("can't write {rel} in the factory folder: {e}"),
                 )
             }),
         }

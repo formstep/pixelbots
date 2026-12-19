@@ -17,7 +17,6 @@ use crate::workspace::Workspace;
 use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
 };
-use forge_core::board::BoardAction;
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
@@ -123,9 +122,9 @@ pub(super) enum Ready {
     Board(BoardCall, Option<String>),
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
-    /// A brief, checked, to propose: never asked about, as the proposal
-    /// waits for you (ADR 19).
-    Brief(tools::briefs::Brief),
+    /// Knowledge, checked, to propose: never asked about, as the proposal
+    /// waits for you (ADR 19, ADR 24).
+    Knowledge(tools::knowledge::Knowledge),
 }
 
 impl Agent {
@@ -305,7 +304,7 @@ impl Agent {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
-            (Call::Brief(b), _) => return Ok(self.decide_brief(b, &rules).await),
+            (Call::Knowledge(k), _) => return Ok(self.decide_knowledge(k, &rules).await),
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
@@ -365,7 +364,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
-            Call::Brief(b) => Some(b.reason.as_str()),
+            Call::Knowledge(k) => Some(k.reason()),
             Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::Mcp(_) => None,
         };
         let mut ask = PermissionAsk {
@@ -551,16 +550,16 @@ impl Agent {
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
-            // Never asked (see `decide_brief`); were it, it's the file it
-            // would make.
-            Ready::Brief(brief) => (
+            // Never asked (see `decide_knowledge`); were it, it's the file
+            // it would write.
+            Ready::Knowledge(proposed) => (
                 AskTarget::File {
                     op: FileOp::Write,
-                    path: brief.file(),
+                    path: proposed.target(),
                     write: None,
                 },
                 asks::keepable(
-                    Asking::Action(Action::Board(BoardAction::ProposeBrief)),
+                    Asking::Action(Action::Board(proposed.action())),
                     rules,
                     secrets,
                 ),

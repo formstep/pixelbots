@@ -169,6 +169,8 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
     let reason = json!({ "type": "string", "description": "Why, shown to the person if it needs permission" });
     match action {
         BoardAction::ProposeBrief => super::briefs::spec(),
+        BoardAction::ProposeGlossaryTerm => super::knowledge::terms::spec(),
+        BoardAction::ProposeAdr => super::knowledge::decisions::spec(),
         BoardAction::CreateCard => (
             "Make a card on this run's board (its project's, or the factory's own): in Backlog, \
              with nobody assigned, made by you. For work found that should be done later; you \

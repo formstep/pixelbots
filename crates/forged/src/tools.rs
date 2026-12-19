@@ -10,6 +10,7 @@ pub mod board;
 pub mod briefs;
 pub mod command;
 pub(crate) mod files;
+pub mod knowledge;
 pub mod mcp;
 pub mod memory;
 pub mod notes;
@@ -27,7 +28,6 @@ pub use skills::SkillCall;
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
-use forge_core::approval::brief_file;
 use forge_core::board::BoardAction;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
@@ -50,6 +50,8 @@ pub enum Tool {
     ReadSkill,
     ProposeSkillChange,
     ProposeBrief,
+    ProposeGlossaryTerm,
+    ProposeAdr,
     SaveMemory,
     LeaveNote,
     AskBot,
@@ -78,7 +80,7 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -90,6 +92,8 @@ impl Tool {
         Self::ReadSkill,
         Self::ProposeSkillChange,
         Self::ProposeBrief,
+        Self::ProposeGlossaryTerm,
+        Self::ProposeAdr,
         Self::SaveMemory,
         Self::LeaveNote,
         Self::AskBot,
@@ -109,6 +113,8 @@ impl Tool {
             Self::ReadSkill => "read_skill",
             Self::ProposeSkillChange => "propose_skill_change",
             Self::ProposeBrief => "propose_brief",
+            Self::ProposeGlossaryTerm => "propose_glossary_term",
+            Self::ProposeAdr => "propose_adr",
             Self::SaveMemory => "save_memory",
             Self::LeaveNote => "leave_note",
             Self::FinishSetup => "finish_setup",
@@ -133,6 +139,8 @@ impl Tool {
                 | Self::CommentOnCard
                 | Self::ProposeSkillChange
                 | Self::ProposeBrief
+                | Self::ProposeGlossaryTerm
+                | Self::ProposeAdr
                 | Self::SaveMemory
                 | Self::LeaveNote
                 | Self::AskBot
@@ -150,6 +158,8 @@ impl Tool {
             Self::CreateReadyCard => Access::Board(BoardAction::ReadyCard),
             // Offered by its rule; the proposal is itself the ask.
             Self::ProposeBrief => Access::Board(BoardAction::ProposeBrief),
+            Self::ProposeGlossaryTerm => Access::Board(BoardAction::ProposeGlossaryTerm),
+            Self::ProposeAdr => Access::Board(BoardAction::ProposeAdr),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
@@ -167,6 +177,8 @@ impl Tool {
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
             Self::ProposeBrief => board::spec(BoardAction::ProposeBrief),
+            Self::ProposeGlossaryTerm => board::spec(BoardAction::ProposeGlossaryTerm),
+            Self::ProposeAdr => board::spec(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
@@ -253,8 +265,9 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
-    /// A brief proposed (ADR 19), decided by its own rule.
-    Brief(briefs::ProposeBriefArgs),
+    /// Knowledge proposed: a brief (ADR 19), a glossary term or a
+    /// decision record (ADR 24), each decided by its own rule.
+    Knowledge(knowledge::Args),
     /// A question to another bot (spec §5.5).
     Ask(AskBotArgs),
     /// One of the bot's own tools, which need no permission.
@@ -403,7 +416,15 @@ impl Call {
             Tool::ProposeSkillChange => Self::Own(OwnCall::Skill(SkillCall::Propose(
                 serde_json::from_str(arguments).map_err(bad)?,
             ))),
-            Tool::ProposeBrief => Self::Brief(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::ProposeBrief => Self::Knowledge(knowledge::Args::Brief(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::ProposeGlossaryTerm => Self::Knowledge(knowledge::Args::Term(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
+            Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
@@ -446,7 +467,9 @@ impl Call {
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
-            Self::Brief(_) => Tool::ProposeBrief,
+            Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
+            Self::Knowledge(knowledge::Args::Term(_)) => Tool::ProposeGlossaryTerm,
+            Self::Knowledge(knowledge::Args::Decision(_)) => Tool::ProposeAdr,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Own(OwnCall::FinishSetup) => Tool::FinishSetup,
@@ -483,7 +506,7 @@ impl Call {
             Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
-            Self::Brief(b) => Cow::Owned(brief_file(b.name.trim())),
+            Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Own(OwnCall::FinishSetup) => Cow::Borrowed(""),

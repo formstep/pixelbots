@@ -5,6 +5,8 @@
 
 use std::fmt::Write as _;
 
+pub mod entry;
+
 /// The most places a failed check lists; the rest are counted.
 pub const MOST_SHOWN: usize = 50;
 
@@ -70,7 +72,7 @@ pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
 /// The cells of a Markdown table row, trimmed, if `line` is one: it has a
 /// `|`, its outer ones may be left out, and an escaped `\|` stays in its
 /// cell.
-fn row(line: &str) -> Option<Vec<String>> {
+pub(crate) fn row(line: &str) -> Option<Vec<String>> {
     let line = line.trim();
     let inner = line.strip_prefix('|').unwrap_or(line);
     let (mut cells, mut cell) = (Vec::new(), String::new());
@@ -95,7 +97,7 @@ fn row(line: &str) -> Option<Vec<String>> {
 }
 
 /// A table's rule line: `|---|:--:|`.
-fn is_rule(line: &str) -> bool {
+pub(crate) fn is_rule(line: &str) -> bool {
     row(line).is_some_and(|cells| {
         !cells.is_empty()
             && cells
