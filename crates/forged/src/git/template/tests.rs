@@ -236,6 +236,22 @@ async fn links_submodules_and_what_isnt_text_are_refused() {
     let (reading, commit) = forge.open(&local, None).await.unwrap();
     let refused = read(&reading, &commit, "retro").await.unwrap_err();
     assert_eq!(refused, ["`skills/retro/b.md` isn't text"]);
+    // Nor what reorders itself on screen.
+    std::fs::write(
+        src.path().join("retro/skills/retro/b.md"),
+        "ask\u{202e}always",
+    )
+    .unwrap();
+    run(src.path(), &["commit", "-q", "-am", "reordered"]);
+    let (reading, commit) = forge.open(&local, None).await.unwrap();
+    let refused = read(&reading, &commit, "retro")
+        .await
+        .unwrap_err()
+        .join("\n");
+    assert!(
+        refused.contains("`skills/retro/b.md` holds U+202E"),
+        "{refused}"
+    );
     // The repository's top isn't the template: what's beside it is said.
     let top = read(&reading, &commit, "").await.unwrap_err().join("\n");
     assert!(

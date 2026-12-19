@@ -279,3 +279,15 @@ fn the_digest_is_of_every_path_and_text() {
         crate::digest::sha256_hex(b"a")
     );
 }
+
+/// Text that reorders what's around it on screen can't be shown as it is.
+#[test]
+fn text_that_reorders_itself_is_refused() {
+    assert_eq!(check_text("a.md", "Plain text, é and 日本."), None);
+    for c in [
+        '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+    ] {
+        let said = check_text("a.md", &format!("allow{c} rm")).expect("refused");
+        assert!(said.contains(&format!("U+{:04X}", u32::from(c))), "{said}");
+    }
+}

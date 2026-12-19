@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod memory;
 pub mod projects;
 pub mod runs;
+pub mod templates;
 pub mod workflows;
 
 /// `--factory`, as the protocol's params expect it.

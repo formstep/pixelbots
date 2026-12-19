@@ -19,7 +19,7 @@
 use super::{FORCED, Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
 use crate::platform::process::signal_group;
 use crate::platform::sandbox::walled;
-use forge_core::template::{Listed, MAX_FILE, Source, check_listing};
+use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text};
 use nix::sys::signal::Signal;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -303,9 +303,12 @@ pub async fn read(
         let args = [git_dir.as_str(), "cat-file", "blob", object.as_str()];
         match git_most(cwd, env, &args, most).await {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
-                Ok(text) => {
-                    files.insert(path, text);
-                }
+                Ok(text) => match check_text(&path, &text) {
+                    Some(why) => problems.push(why),
+                    None => {
+                        files.insert(path, text);
+                    }
+                },
                 Err(_binary) => problems.push(format!("`{path}` isn't text")),
             },
             Ok(None) => problems.push(format!("`{path}` is over {} MB", MAX_FILE >> 20)),

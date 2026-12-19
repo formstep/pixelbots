@@ -299,6 +299,27 @@ impl ForgeLock {
     }
 }
 
+/// Why the text of the file `path` can't be in a template, if it can't.
+///
+/// It holds a character that reorders the text around it on screen (a
+/// bidirectional control), so what a preview shows wouldn't be what the
+/// file says.
+pub fn check_text(path: &str, text: &str) -> Option<String> {
+    let reorders = |c: char| {
+        matches!(
+            c,
+            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+    };
+    text.chars().find(|c| reorders(*c)).map(|c| {
+        format!(
+            "`{path}` holds U+{:04X}, which reorders text on screen: what you'd read isn't \
+             what it says",
+            u32::from(c)
+        )
+    })
+}
+
 /// Each file's SHA-256, in hex, by its path in the template: what
 /// `forge.lock` keeps.
 pub fn hashes(files: &BTreeMap<String, String>) -> BTreeMap<String, String> {

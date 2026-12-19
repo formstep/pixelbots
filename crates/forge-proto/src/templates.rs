@@ -100,7 +100,7 @@ pub struct TemplateInstallParams {
     pub digest: String,
 }
 
-/// What `template.install` wrote, uncommitted.
+/// What `template.install` wrote, for you to commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateInstalled {

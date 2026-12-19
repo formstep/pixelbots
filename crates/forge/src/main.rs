@@ -95,6 +95,9 @@ enum Command {
     /// cancel one.
     #[command(subcommand)]
     Workflow(cmd::workflows::WorkflowCommand),
+    /// Templates: see all one would write, install it, list those installed.
+    #[command(subcommand)]
+    Template(cmd::templates::TemplateCommand),
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -160,6 +163,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
                 Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
+                Command::Template(c) => cmd::templates::template(&client, factory, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

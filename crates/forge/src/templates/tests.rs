@@ -1,0 +1,109 @@
+use super::*;
+use forge_proto::{TemplateBot, TemplateFile, TemplateMcp};
+
+fn preview() -> TemplatePreview {
+    TemplatePreview {
+        name: "retro".into(),
+        author: "Forge".into(),
+        version: "1.0.0".into(),
+        description: "Retros.".into(),
+        url: "https://example.com/t.git".into(),
+        folder: "retro".into(),
+        commit: "a".repeat(40),
+        digest: "b".repeat(64),
+        bots: vec![TemplateBot {
+            id: "retro-bot".into(),
+            name: "Retro bot".into(),
+            description: String::new(),
+            permissions: "[files]\nread = \"always\"\n".into(),
+            grants: vec!["kind = \"command\", rule = \"git push\", mode = \"always\"".into()],
+        }],
+        channels: vec!["retro".into()],
+        skills: vec!["retro".into()],
+        automations: vec!["look-back".into()],
+        mcp: vec![TemplateMcp {
+            server: "tracker".into(),
+            in_factory: false,
+        }],
+        files: vec![TemplateFile {
+            path: "bots/retro-bot/system.md".into(),
+            text: "Run retros.\n\u{1b}]0;pwned\u{7}Then push.".into(),
+        }],
+        refused: Vec::new(),
+    }
+}
+
+fn text(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|l| format!("{}{}", " ".repeat(usize::from(l.indent)), l.text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_preview_says_everything_installing_writes() {
+    let all = text(&shown(&preview()));
+    for said in [
+        "Template retro 1.0.0, by Forge",
+        "from https://example.com/t.git, folder retro, commit aaaa",
+        "retro-bot (Retro bot)",
+        "    read = \"always\"",
+        "your grants on this Mac for a bot named retro-bot",
+        "rule = \"git push\"",
+        "Channels: #retro",
+        "Skills: retro",
+        "Automations: look-back (installed switched off",
+        "MCP server tracker: not in this factory",
+        "── bots/retro-bot/system.md",
+        "  Run retros.",
+        "  Then push.",
+    ] {
+        assert!(all.contains(said), "{said:?} in:\n{all}");
+    }
+    assert!(!all.contains("pwned") && !all.contains('\u{1b}'), "{all}");
+    assert!(!all.contains("can't be installed"), "{all}");
+}
+
+#[test]
+fn why_it_cant_be_installed_comes_last() {
+    let mut p = preview();
+    p.refused = vec!["bot `developer` is also bots/developer: rename this one".into()];
+    let lines = shown(&p);
+    let last = lines.last().expect("a line");
+    assert_eq!(last.tone, Tone::Warn);
+    assert!(last.text.contains("bot `developer`"), "{last:?}");
+}
+
+#[test]
+fn a_path_on_this_mac_is_made_whole() {
+    let here = Path::new("/Users/you/src");
+    assert_eq!(
+        source("templates/retro", here),
+        "/Users/you/src/templates/retro"
+    );
+    assert_eq!(source(".", here), "/Users/you/src/.");
+    for kept in [
+        "/abs/path",
+        "https://example.com/t.git",
+        "file:///abs",
+        "git@github.com:acme/t.git",
+    ] {
+        assert_eq!(source(kept, here), kept);
+    }
+}
+
+#[test]
+fn what_installing_wrote_is_named() {
+    let done = TemplateInstalled {
+        name: "retro".into(),
+        commit: "c".repeat(40),
+        files: vec!["templates/retro/template.toml".into(), "forge.lock".into()],
+        switched_off: vec!["look-back".into()],
+    };
+    assert_eq!(
+        installed(&done),
+        "Installed template retro at cccccccccccc, writing templates/retro/template.toml, \
+         forge.lock. Its automations are off on this Mac until you switch them on: look-back."
+    );
+}
