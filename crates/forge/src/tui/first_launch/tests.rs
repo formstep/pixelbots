@@ -45,9 +45,11 @@ fn calls(effects: &[Effect]) -> Vec<StarterCall> {
         .collect()
 }
 
+/// A suggestion asked for; with `read`, of `/code/shop`, which you said
+/// yes to.
 fn suggest(read: bool, answer: &str) -> StarterCall {
     StarterCall::Suggest {
-        read,
+        yes: read.then(|| "/code/shop".into()),
         answer: answer.into(),
     }
 }
@@ -462,4 +464,98 @@ fn an_ask_behind_the_form_waits_to_be_seen() {
     press(&mut app, KeyCode::Esc);
     assert!(app.card().is_some());
     assert_eq!(app.live_card(), None, "not seen yet");
+}
+
+/// The starter's nine, listed in an 80x24 terminal, `at` selected.
+fn nine_at(at: usize) -> App {
+    let mut app = answering();
+    app.update(Msg::Resized {
+        width: 80,
+        height: 24,
+    });
+    press(&mut app, KeyCode::Enter);
+    let mut s = suggestions(None);
+    s.bots = (0..9).map(|i| bot(&format!("bot-{i}"), true)).collect();
+    reply(&mut app, suggest(false, ""), s);
+    settle(&mut app);
+    for _ in 0..at {
+        press(&mut app, KeyCode::Down);
+    }
+    app
+}
+
+/// However the list scrolls, why `⏎` adds nothing stays in sight, as does
+/// the bot selected, and a row says there are more.
+#[test]
+fn why_nothing_is_added_stays_in_sight() {
+    let mut app = nine_at(2);
+    let call = app.starter_narrowed("bot-1", "wider".into()).expect("sent");
+    let Request::Starter(call) = call else {
+        panic!("{call:?}");
+    };
+    app.update(Msg::Starter(StarterMsg::Failed(
+        call,
+        "bot-1: wider".into(),
+    )));
+    let screen = crate::tui::view::tests::screen(&app, 80, 24);
+    let flat = crate::tui::view::tests::flat(&screen);
+    for want in [
+        "Nothing to add yet: bot-1's permissions aren't taken: p.",
+        "› [x] bot-2",
+        "more rows",
+    ] {
+        assert!(flat.contains(want), "{want}:\n{screen}");
+    }
+    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{screen}");
+
+    let mut app = nine_at(2);
+    let call = calls(&press(&mut app, KeyCode::Enter)).remove(0);
+    let why = "the factory wouldn't load with them; nothing was written";
+    app.update(Msg::Starter(StarterMsg::Failed(call, why.into())));
+    let screen = crate::tui::view::tests::screen(&app, 80, 24);
+    let flat = crate::tui::view::tests::flat(&screen);
+    assert!(flat.contains(why), "{screen}");
+    assert!(screen.contains("› [x] bot-2"), "{screen}");
+    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{screen}");
+}
+
+/// The composer says the form has the keys, and no second prompt waits.
+#[test]
+fn the_composer_points_at_the_form() {
+    for (app, want) in [
+        (asking(), "Answer Forge above: y or n"),
+        (answering(), "Write your answer above"),
+        (picking(), "Pick the bots above"),
+    ] {
+        let screen = crate::tui::view::tests::screen(&app, 120, 40);
+        assert!(screen.contains(want), "{want}:\n{screen}");
+        assert!(!screen.contains("Ask for something"), "{screen}");
+    }
+}
+
+/// A folder forged wouldn't read isn't asked about: Forge says why, and
+/// asks what the bots should help with.
+#[test]
+fn a_folder_forge_wont_read_isnt_asked_about() {
+    let mut app = App::default();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 40,
+    });
+    app.update(Msg::Bots(Vec::new()));
+    let mut s = suggestions(Some("/Users/you"));
+    s.unread = Some("/Users/you isn't a project's folder, so I read nothing".into());
+    reply(&mut app, suggest(false, ""), s);
+    assert_eq!(step(&app), Step::Answering);
+    let screen = crate::tui::view::tests::flat(&crate::tui::view::tests::screen(&app, 120, 40));
+    assert!(!screen.contains("May I read"), "{screen}");
+    assert!(
+        screen.contains("isn't a project's folder, so I read nothing."),
+        "{screen}"
+    );
+    type_text(&mut app, "x");
+    assert_eq!(
+        calls(&press(&mut app, KeyCode::Enter)),
+        [suggest(false, "x")]
+    );
 }

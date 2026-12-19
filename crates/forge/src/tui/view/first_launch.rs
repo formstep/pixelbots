@@ -36,20 +36,47 @@ impl Rows {
     }
 }
 
-/// Rows of the form at `width` columns, and the row the bot selected
-/// starts at, if the list is shown.
-fn lay_out(form: &LaunchForm, width: usize, t: &Theme) -> (Vec<Row>, Option<usize>) {
+/// The form laid out: its rows, the row the bot selected starts at, if
+/// the list is shown, and what must stay in sight under it however the
+/// list scrolls (why `⏎` adds nothing, or why forged didn't add).
+struct Laid {
+    rows: Vec<Row>,
+    selected: Option<usize>,
+    pinned: Vec<Row>,
+}
+
+fn lay_out(form: &LaunchForm, width: usize, t: &Theme) -> Laid {
     let mut out = Rows {
         rows: Vec::new(),
         width,
     };
     asked(form, &mut out, t);
-    let selected = if matches!(form.step, Step::Picking | Step::Adding) {
-        listed(form, &mut out, t)
-    } else {
-        None
+    if !matches!(form.step, Step::Picking | Step::Adding) {
+        return Laid {
+            rows: out.rows,
+            selected: None,
+            pinned: Vec::new(),
+        };
+    }
+    let selected = listed(form, &mut out, t);
+    let mut pinned = Rows {
+        rows: Vec::new(),
+        width,
     };
-    (out.rows, selected)
+    for line in form.refused.iter().flat_map(|why| why.lines()) {
+        pinned.say(&said(line), t.bad);
+    }
+    if let Some(why) = form.held().filter(|_| form.step == Step::Picking) {
+        pinned.say(&format!("Nothing to add yet: {why}."), t.muted);
+    }
+    if form.step == Step::Adding {
+        pinned.say("Adding them…", t.muted);
+    }
+    Laid {
+        rows: out.rows,
+        selected,
+        pinned: pinned.rows,
+    }
 }
 
 /// Forge's question, what it read, and your answer.
@@ -62,10 +89,11 @@ fn asked(form: &LaunchForm, out: &mut Rows, t: &Theme) {
         },
         t.text,
     );
+    // Asked, unless forged said at once why it wouldn't read it.
     if let Some(folder) = form
         .folder
         .as_deref()
-        .filter(|_| form.step != Step::Opening)
+        .filter(|_| form.step != Step::Opening && (form.read || form.unread.is_none()))
     {
         let folder = said(folder);
         out.say(
@@ -95,8 +123,10 @@ fn asked(form: &LaunchForm, out: &mut Rows, t: &Theme) {
     } else if !form.answer.trim().is_empty() {
         out.say(&format!("you: {}", form.answer.trim()), t.strong);
     }
-    for line in form.refused.iter().flat_map(|why| why.lines()) {
-        out.say(&said(line), t.bad);
+    if form.step == Step::Answering {
+        for line in form.refused.iter().flat_map(|why| why.lines()) {
+            out.say(&said(line), t.bad);
+        }
     }
     if form.step == Step::Suggesting {
         out.say("Picking bots for that…", t.muted);
@@ -125,12 +155,6 @@ fn listed(form: &LaunchForm, out: &mut Rows, t: &Theme) -> Option<usize> {
             selected = Some(out.rows.len());
         }
         out.rows.extend(pick_rows(pick, i == form.at, out.width, t));
-    }
-    if let Some(why) = form.held().filter(|_| form.step == Step::Picking) {
-        out.say(&format!("Nothing to add yet: {why}."), t.muted);
-    }
-    if form.step == Step::Adding {
-        out.say("Adding them…", t.muted);
     }
     selected
 }
@@ -176,15 +200,50 @@ fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
 }
 
 /// The rows the chat shows of the form at `width` columns, in `room` rows:
-/// its end, or the window around the bot selected.
+/// its end, or the window around the bot selected with a row saying how
+/// many more are above and below; what's pinned is always at its foot.
 pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> Vec<Row> {
-    let (rows, selected) = lay_out(form, usize::from(width), t);
-    if rows.len() <= room {
-        return rows;
+    let Laid {
+        rows,
+        selected,
+        mut pinned,
+    } = lay_out(form, usize::from(width), t);
+    if pinned.len() >= room {
+        return pinned.split_off(pinned.len() - room);
     }
+    let left = room - pinned.len();
+    if rows.len() <= left {
+        return rows.into_iter().chain(pinned).collect();
+    }
+    // A row each to say what's above and below.
+    let shown = left.saturating_sub(2).max(1);
     let end = match selected {
-        Some(at) => (at + room / 2).clamp(room, rows.len()),
+        Some(at) => (at + shown / 2 + 1).clamp(shown, rows.len()),
         None => rows.len(),
     };
-    rows.into_iter().skip(end - room).take(room).collect()
+    let start = end - shown;
+    let more = |n: usize, way: &str| Row::text(0, format!("{way} {n} more rows"), t.muted);
+    let total = rows.len();
+    let mut out = Vec::with_capacity(room);
+    if start > 0 {
+        out.push(more(start, "↑"));
+    }
+    out.extend(rows.into_iter().skip(start).take(shown));
+    if end < total {
+        out.push(more(total - end, "↓"));
+    }
+    out.extend(pinned);
+    out
+}
+
+/// What the composer says while the form is open, which takes the keys.
+pub(super) fn placeholder(form: &LaunchForm) -> &'static str {
+    match form.step {
+        Step::Asking => "Answer Forge above: y or n · esc for later",
+        Step::Answering => "Write your answer above · ⏎ sends it · esc for later",
+        Step::Picking => "Pick the bots above · esc for later",
+        Step::Opening | Step::Reading | Step::Suggesting | Step::Adding => {
+            "Forge is setting up above · esc for later"
+        }
+    }
 }

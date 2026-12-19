@@ -352,6 +352,8 @@ fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let typed = tail(&one_line(app.composer.text()), room);
     let shown = if !app.composer.is_empty() {
         Span::styled(typed.clone(), t.text)
+    } else if let Some(form) = app.launch_form() {
+        Span::styled(tail_cut(first_launch::placeholder(form), room), t.muted)
     } else if let Some(ask) = app.card() {
         let whose = clean(&ask.requested_by);
         let text = format!("Answer {whose}'s request above · esc to answer later");
@@ -362,7 +364,8 @@ fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     };
     let prompt = Span::styled("› ", if typing { t.accent } else { t.muted });
     frame.render_widget(Line::from(vec![prompt, shown]), area);
-    let writing = typing && (app.card().is_none() || app.composer_mode() != ComposerMode::Empty);
+    let form = app.card().is_some() || app.launch_form().is_some();
+    let writing = typing && (!form || app.composer_mode() != ComposerMode::Empty);
     if writing {
         let x = area.x + 2 + u16::try_from(wide(&typed)).unwrap_or(u16::MAX);
         frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));

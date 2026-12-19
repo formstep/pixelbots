@@ -235,6 +235,18 @@ async fn only_a_projects_folder_you_name_is_read() {
     let gone = plain.path().join("gone");
     let why = says(suggest(&client, Some(&gone), "").await);
     assert!(why.contains("can't find"), "{why}");
+    // Forge says why before it would ask, so it doesn't ask.
+    let unasked = StarterSuggestParams {
+        folder: Some(plain.path().display().to_string()),
+        ..Default::default()
+    };
+    let unasked: StarterSuggestions = client
+        .call(method::STARTER_SUGGEST, unasked)
+        .await
+        .expect("named");
+    assert_eq!(unasked.found, None);
+    let why = unasked.unread.expect("why it won't read it");
+    assert!(why.contains("isn't in a repository"), "{why}");
 }
 
 /// Each reason a pick isn't added is said, and nothing is written.
@@ -312,9 +324,22 @@ async fn the_linked_project_is_the_one_read() {
     d.link(repo.path()).await;
     let client = d.client().await;
     let elsewhere = tempfile::tempdir().expect("a folder");
-    let shown = suggest(&client, Some(elsewhere.path()), "").await;
+    let named = StarterSuggestParams {
+        folder: Some(elsewhere.path().display().to_string()),
+        ..Default::default()
+    };
+    let named: StarterSuggestions = client
+        .call(method::STARTER_SUGGEST, named)
+        .await
+        .expect("named");
     let linked = repo.path().canonicalize().expect("the repo");
-    assert_eq!(shown.folder, Some(linked.display().to_string()));
+    assert_eq!(named.folder, Some(linked.display().to_string()));
+    // A yes to the folder you're in isn't one to the project linked.
+    let shown = suggest(&client, Some(elsewhere.path()), "").await;
+    assert_eq!(shown.found, None);
+    let why = shown.unread.expect("why");
+    assert!(why.contains("you said yes to another folder"), "{why}");
+    let shown = suggest(&client, Some(&linked), "").await;
     assert!(
         shown
             .found

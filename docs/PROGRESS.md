@@ -1408,6 +1408,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   designer and qa ask before editing files and committing; reviewer, domain-expert and
   architect ask before editing files and never commit; ops and retro-bot only read. No
   starter bot has a command rule, so each asks before any command until you add one.
+  Also proposed: the TUI's form gives way to `/install` (a template installed closes it)
+  and `/starter` opens it again; forged asks only about a folder it would read (else it
+  says why and doesn't ask), and reads only the folder your yes was to, so a project linked
+  after it isn't read on it.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule
@@ -1700,8 +1704,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the protocol and what a bot's session may call, so review it before any merge): spec §6.2's new paragraph; protocol 6 (`mention` asks, `me.get`,
   `me.set`, `MeInfo`, `MeSetParams`, `MentionAsk`), so an older client can't connect.
   There's no desktop notification yet (none of Waiting has one; §8.4's is unbuilt), and the
-  TUI doesn't ask for your handle at first launch yet (it comes with the TUI work in
-  flight); `forge me <handle>` sets it.
+  TUI doesn't ask for your handle at first launch (§13.1 doesn't have it ask; say if it
+  should); `forge me <handle>` sets it.
 - **`channels.toml` waits for your trust now** (you said guard it; ae8aa96 and the commit
   after it; trust code, never auto-merged). Review the behaviour:
   an edit, a new file or a deletion made outside Forge waits for you, and the version in

@@ -39,8 +39,8 @@ pub async fn suggest(
         .local
         .default_project()
         .map(|project| project.path.display().to_string())
-        .or(p.folder);
-    let (found, unread) = match folder.clone().filter(|_| p.read) {
+        .or_else(|| p.folder.clone());
+    let (found, unread) = match folder.clone() {
         None if p.read => (
             None,
             Some("no project is linked and no folder was given".into()),
@@ -49,14 +49,15 @@ pub async fn suggest(
         Some(folder) => {
             let factory = host.path.clone();
             let home = std::env::var_os("HOME").map(PathBuf::from);
-            match blocking("your folder", move || {
-                Ok(read_folder(&folder, &factory, home.as_deref()))
+            // Your yes was to the folder you were told of: one linked
+            // since isn't read on it.
+            let yes = p
+                .read
+                .then_some(p.folder.as_deref() == Some(folder.as_str()));
+            blocking("your folder", move || {
+                Ok(looked_at(&folder, &factory, home.as_deref(), yes))
             })
             .await?
-            {
-                Ok(repo) => (Some(repo), None),
-                Err(why) => (None, Some(why)),
-            }
         }
     };
     let bots = launch::suggest(found.as_ref(), &p.answer)
@@ -98,7 +99,45 @@ pub async fn suggest(
 
 /// What `folder` holds, or why Forge won't read it: a project's folder, in
 /// a repository, that's neither the factory's nor your home folder.
-fn read_folder(folder: &str, factory: &Path, home: Option<&Path>) -> Result<launch::Repo, String> {
+/// What Forge says of `folder`: why it won't read it, even before you're
+/// asked (so it doesn't ask); with your `yes`, what it read there, if your
+/// yes was to this folder.
+fn looked_at(
+    folder: &str,
+    factory: &Path,
+    home: Option<&Path>,
+    yes: Option<bool>,
+) -> (Option<launch::Repo>, Option<String>) {
+    let dir = match project_folder(folder, factory, home) {
+        Ok(dir) => dir,
+        Err(why) => return (None, Some(why)),
+    };
+    let shown = launch::escaped(folder, MOST_PATH);
+    match yes {
+        None => (None, None),
+        Some(false) => (
+            None,
+            Some(format!(
+                "you said yes to another folder than {shown}, so I read nothing"
+            )),
+        ),
+        Some(true) => match launch::read(&dir, launch::Bounds::default()) {
+            Ok(repo) => (Some(repo), None),
+            Err(e) => (
+                None,
+                Some(format!(
+                    "I couldn't read {shown}: {}",
+                    launch::shown(&e.to_string())
+                )),
+            ),
+        },
+    }
+}
+
+/// `folder`, if it's a project's that Forge may read: a full path to a
+/// folder in a repository that isn't your home, `/` or in the factory.
+/// Only names are looked at here, no file read.
+fn project_folder(folder: &str, factory: &Path, home: Option<&Path>) -> Result<PathBuf, String> {
     let given = Path::new(folder);
     let shown = launch::escaped(folder, MOST_PATH);
     if !given.is_absolute() {
@@ -127,8 +166,7 @@ fn read_folder(folder: &str, factory: &Path, home: Option<&Path>) -> Result<laun
     if !dir.ancestors().any(|a| a.join(".git").exists()) {
         return Err(format!("{shown} isn't in a repository, so I read nothing"));
     }
-    launch::read(&dir, launch::Bounds::default())
-        .map_err(|e| format!("I couldn't read {shown}: {}", launch::shown(&e.to_string())))
+    Ok(dir)
 }
 
 /// `starter.add`.
@@ -336,10 +374,10 @@ mod tests {
         std::fs::create_dir(home.path().join(".git")).unwrap();
         std::fs::write(home.path().join("Cargo.toml"), "").unwrap();
         let folder = home.path().display().to_string();
-        let why = read_folder(&folder, factory.path(), Some(home.path())).unwrap_err();
+        let why = project_folder(&folder, factory.path(), Some(home.path())).unwrap_err();
         assert!(why.contains("isn't a project's folder"), "{why}");
         let elsewhere = tempfile::tempdir().unwrap();
-        let read = read_folder(&folder, factory.path(), Some(elsewhere.path())).unwrap();
-        assert_eq!(read.projects.len(), 1);
+        let (read, why) = looked_at(&folder, factory.path(), Some(elsewhere.path()), Some(true));
+        assert_eq!((read.expect("read").projects.len(), why), (1, None));
     }
 }

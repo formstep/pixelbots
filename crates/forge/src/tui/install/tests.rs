@@ -532,3 +532,18 @@ fn a_narrowing_the_template_cant_be_installed_with_keeps_what_you_read() {
     assert!(matches!(&form.stage, Stage::Shown(p) if p.bots[0].narrowed_from.is_some()));
     assert!(form.narrowing.is_none());
 }
+
+/// Not yet seen, the form lets a paste by to the composer, as a card does;
+/// seen, a paste is never its keys.
+#[test]
+fn a_paste_is_never_the_forms_keys() {
+    let mut app = shown(preview(1));
+    app.install.as_mut().unwrap().drawn = Some(Instant::now());
+    app.paste("v");
+    assert_eq!(app.composer.text(), "v");
+
+    let mut app = shown(preview(1));
+    app.paste("v");
+    assert_eq!(app.composer.text(), "");
+    assert!(!app.install.as_ref().unwrap().files, "v wasn't pressed");
+}

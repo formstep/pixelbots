@@ -35,9 +35,10 @@ uses yet.
   The repo's folder names reach Forge's sentences as a template's words do: one line,
   closed up, escaped.
 - **"The repo"** is the factory's project, if one is linked (`forge project link`), else
-  the folder the TUI was started in. Forge names it before you say yes. It isn't read if
+  the folder the TUI was started in. Forge names it before you say yes, and reads only the
+  folder your yes was to: one linked after you said yes isn't read on it. It isn't read if
   it's your home folder, `/`, in the factory's folder or in no repository: then Forge says
-  so and suggests from your answer alone.
+  so before it would ask, doesn't ask, and suggests from your answer alone.
 - **The conversation is the TUI's.** Forge's lines and your answer are a form in `#all`
   while the factory has no bots, like `/install`'s; they aren't stored as messages, and
   nothing is kept if you leave: the next `forge` asks again, as nothing was read or

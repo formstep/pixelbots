@@ -83,9 +83,9 @@ impl Pick {
 /// A call to forged for the form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StarterCall {
-    /// The folder forged would read, what it read if `read`, and the bots
-    /// it suggests for `answer`.
-    Suggest { read: bool, answer: String },
+    /// The folder forged would read, what it read there if `yes` names it
+    /// (the folder you said yes to), and the bots it suggests for `answer`.
+    Suggest { yes: Option<String>, answer: String },
     /// Whether forged takes `text` as `bot`'s narrowed `bot.toml`.
     Check { bot: String, text: String },
     Add {
@@ -152,7 +152,7 @@ impl App {
         }
         self.launch = Some(LaunchForm::new(self.bots.is_empty()));
         let call = StarterCall::Suggest {
-            read: false,
+            yes: None,
             answer: String::new(),
         };
         vec![Effect::Request(Request::Starter(call))]
@@ -255,13 +255,17 @@ impl App {
             return Vec::new();
         }
         match form.step {
-            Step::Opening => match s.folder {
-                Some(folder) => {
-                    form.folder = Some(folder);
+            // Forge asks only about a folder it would read: else it says
+            // why not, and goes on.
+            Step::Opening => {
+                form.folder = s.folder;
+                if form.folder.is_some() && s.unread.is_none() {
                     form.to(Step::Asking);
+                } else {
+                    form.unread = s.unread;
+                    form.to(Step::Answering);
                 }
-                None => form.to(Step::Answering),
-            },
+            }
             Step::Reading => {
                 form.found = s.found;
                 form.unread = s.unread;
@@ -355,7 +359,7 @@ impl App {
                 form.read = true;
                 form.to(Step::Reading);
                 let call = StarterCall::Suggest {
-                    read: true,
+                    yes: form.folder.clone(),
                     answer: String::new(),
                 };
                 vec![Effect::Request(Request::Starter(call))]
@@ -380,7 +384,7 @@ impl App {
                 form.refused = None;
                 form.to(Step::Suggesting);
                 let call = StarterCall::Suggest {
-                    read: form.read,
+                    yes: form.folder.clone().filter(|_| form.read),
                     answer: form.answer.trim().to_string(),
                 };
                 vec![Effect::Request(Request::Starter(call))]

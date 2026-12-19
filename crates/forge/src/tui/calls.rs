@@ -482,23 +482,21 @@ async fn files(
     }
 }
 
-/// A call for the Runs screen's automations. What it changes comes back as
-/// an event, which lists them again; what forged refuses is said on the
-/// tab, where you asked.
 /// A call for first launch's form. The folder you're in goes with each
-/// suggestion asked for: forged reads it only if no project is linked, and
-/// only with `read`.
+/// suggestion asked for, for forged to name the one it would read; once
+/// you've said yes, the folder you said yes to goes instead, and only that
+/// one is read.
 async fn starter(client: &Client, factory: Option<String>, call: StarterCall) -> StarterMsg {
     let asked = call.clone();
     let here = std::env::current_dir()
         .ok()
         .map(|d| d.display().to_string());
     let reply = match call {
-        StarterCall::Suggest { read, answer } => {
+        StarterCall::Suggest { yes, answer } => {
             let params = StarterSuggestParams {
                 factory,
-                read,
-                folder: here,
+                read: yes.is_some(),
+                folder: yes.or(here),
                 answer,
                 narrowed: BTreeMap::new(),
             };
@@ -576,6 +574,9 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
     reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, format!("forge: {e}")))
 }
 
+/// A call for the Runs screen's automations. What it changes comes back as
+/// an event, which lists them again; what forged refuses is said on the
+/// tab, where you asked.
 async fn automations(
     client: &Client,
     factory: Option<String>,

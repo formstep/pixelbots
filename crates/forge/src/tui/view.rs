@@ -123,7 +123,7 @@ pub(crate) mod tests {
     }
 
     /// The words right of the sidebar on one line, however they wrapped.
-    pub(super) fn flat(text: &str) -> String {
+    pub(crate) fn flat(text: &str) -> String {
         let side = text
             .lines()
             .nth(1)
