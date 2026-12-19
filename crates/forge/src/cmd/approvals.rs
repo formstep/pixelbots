@@ -257,6 +257,8 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     match &a.ask {
         Ask::SkillChange(s) => out.extend(proposed(a.id, &s.into())),
         Ask::Brief(b) => out.extend(proposed(a.id, &b.into())),
+        Ask::Term(t) => out.extend(proposed(a.id, &t.into())),
+        Ask::Decision(d) => out.extend(proposed(a.id, &d.into())),
         Ask::McpTools(m) => out.extend(mcp_tools(m)),
         Ask::Mention(m) => {
             out.push(format!("  says:    {}", set_in(&m.text)));
@@ -387,6 +389,14 @@ fn proposed(id: u64, p: &Proposed<'_>) -> Vec<String> {
         ProposedKind::Brief => (
             "a file has its name now; accepting it is refused",
             "brief.md",
+        ),
+        ProposedKind::Term => (
+            "the glossary can't take its row now; accepting it is refused",
+            "meaning.txt",
+        ),
+        ProposedKind::Decision => (
+            "a decision has its name now; accepting it is refused",
+            "decision.md",
         ),
     };
     let tainted = if p.tainted {
@@ -905,6 +915,99 @@ mod tests {
                 "  diff:",
                 "      1 + # CSV export",
                 "  edit:    forge approval text 7 > brief.md; then forge approval edit 7 brief.md",
+                "  answers: once (accept it) · deny (reject it)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_term_is_shown_as_its_row_in_the_glossary() {
+        let line = |kind, line, text: &str| DiffLine {
+            kind,
+            line,
+            text: text.into(),
+        };
+        let term = ApprovalInfo {
+            id: 8,
+            status: ApprovalStatus::Pending,
+            run: Some(4),
+            requested_by: "domain-expert".into(),
+            channel: Some("domain-expert".into()),
+            ask: Ask::Term(forge_proto::TermAsk {
+                bot: "domain-expert".into(),
+                term: "Order".into(),
+                avoid: vec!["purchase".into(), "buy".into()],
+                file: "knowledge/GLOSSARY.md".into(),
+                reason: "the team \u{1b}[2Jsays order".into(),
+                tainted: true,
+                diff: vec![
+                    line(DiffKind::Kept, 4, "| Card | A unit of work. | ticket |"),
+                    line(
+                        DiffKind::Added,
+                        5,
+                        "| Order | What a customer buys. | purchase, buy |",
+                    ),
+                ],
+                more: 0,
+                stale: false,
+            }),
+            answer: None,
+            created_at_ms: 0,
+        };
+        assert_eq!(
+            show(&term),
+            [
+                "   8  pending   domain-expert (run #4): ! proposes the glossary term `Order`, \
+                 avoiding `purchase`, `buy` (knowledge/GLOSSARY.md)",
+                "  file:    knowledge/GLOSSARY.md (from a run that read content from outside)",
+                "  reason:  the team says order",
+                "  diff:",
+                "      4   | Card | A unit of work. | ticket |",
+                "      5 + | Order | What a customer buys. | purchase, buy |",
+                "  edit:    forge approval text 8 > meaning.txt; then forge approval edit 8 \
+                 meaning.txt",
+                "  answers: once (accept it) · deny (reject it)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_decision_is_shown_with_the_number_it_would_get() {
+        let decision = ApprovalInfo {
+            id: 9,
+            status: ApprovalStatus::Pending,
+            run: Some(4),
+            requested_by: "domain-expert".into(),
+            channel: Some("domain-expert".into()),
+            ask: Ask::Decision(forge_proto::DecisionAsk {
+                bot: "domain-expert".into(),
+                name: "store-events".into(),
+                file: "knowledge/adr/0003-store-events.md".into(),
+                reason: "decided with you".into(),
+                tainted: false,
+                diff: vec![DiffLine {
+                    kind: DiffKind::Added,
+                    line: 1,
+                    text: "# Store events".into(),
+                }],
+                more: 0,
+                stale: true,
+            }),
+            answer: None,
+            created_at_ms: 0,
+        };
+        assert_eq!(
+            show(&decision),
+            [
+                "   9  pending   domain-expert (run #4): proposes the decision store-events \
+                 (knowledge/adr/0003-store-events.md)",
+                "  file:    knowledge/adr/0003-store-events.md",
+                "  reason:  decided with you",
+                "  stale:   a decision has its name now; accepting it is refused",
+                "  diff:",
+                "      1 + # Store events",
+                "  edit:    forge approval text 9 > decision.md; then forge approval edit 9 \
+                 decision.md",
                 "  answers: once (accept it) · deny (reject it)",
             ]
         );

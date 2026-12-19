@@ -665,24 +665,40 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     Driven by hand in a throwaway factory at 120x40, 90x26 and 90x12: read, answer, a
     widening refused, a narrowing taken and written, five bots added and `#retro`, and a
     template installed over the form.
-- [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
+- [x] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
+  - On `draft/m6`, as ADR 24 (proposed) says. `propose_glossary_term` and `propose_adr` are
+    board actions of their own (`board = { propose_glossary_term = "ask" }`), never with no
+    rule, and go the brief's way (`tools/knowledge.rs`: one proposal path for briefs, terms
+    and decisions). A term is a row (`forge_core::glossary::entry`) written into the glossary
+    as it is when you accept it, keeping the row's other cells; terms proposed together don't
+    stale each other, and one of a term waits at a time. A decision is numbered when you
+    accept it, one after the highest; one of its name is never made twice. You see the row as
+    a diff of the glossary now, and a decision with the number it would get now; `e` edits a
+    term's meaning or a decision's text. Each refusal toggled. Scenarios in
+    `knowledge_proposals.rs`; the brief's pass unchanged.
 - [x] Setup routines, one bot at a time, postponable
   - On `draft/m6`, as ADR 23 (proposed) says. A `[setup]`'s skill must be one of the bot's
     `context.skills` (load refuses it otherwise). Bots with a setup that `/install`,
     `starter.add` or `factory init --bots` add are recorded as waiting (store migration 35,
     `forge_store::setups`); nothing starts one by itself, not a reload or a restart.
     `setup.start` (`/setup <bot>`, `forge setup <bot>`; a session can't call it) starts the
-    bot's setup run in its chat, `system` authorization, interactive, told to read its
-    setup skill and interview you, refused while another setup run hasn't ended
-    (`forged::setups`); when one ends it's done (completed) or waiting again (failed,
-    cancelled), and its chat is told which setup is next, never started. `setup.list`
-    (`/setup`, `forge setup`) says where each is. The notes after adding bots name the
-    setups waiting. Scenarios in `scenarios/setups.rs` (two at once, an ask holding one,
-    cancel, restart, a bot that left), the store's and the loader's tests, the TUI's in
-    `tui/setups.rs`; each refusal shown to fail without it. `starter.add` records waiting
-    setups the same way (`setups::added`), but no test reaches it while no starter bot has
-    a `[setup]`.
+    bot's setup run in its chat, `system` authorization, interactive, told to read its setup
+    skill and interview you, refused while another bot's setup is open or its own run hasn't
+    ended (`forged::setups`). The setup stays open across the runs your answers start in the
+    bot's chat: each is told it again (`context::setup_again`) and offered `finish_setup`
+    (`tools/setup.rs`), which closes it as done and offers the next, never starting it; only an
+    interactive run in the bot's own chat that the setup or your message started is part of it
+    (`setups::may_be_part`), and `finish_setup` anywhere else changes nothing. A setup run that
+    fails or is cancelled leaves it open and says how to go on; `setup.later` (`/setup <bot>
+    later`, `forge setup <bot> later`) puts it off. `setup.list` (`/setup`, `forge setup`) says
+    where each is. The notes after adding bots name the setups waiting. Scenarios in
+    `scenarios/setups.rs` (two at once, an ask holding one, cancel, put off, finished by its
+    bot, `finish_setup` from another bot, another channel, a card's run or once put off,
+    restart, a bot that left, one that left mid-setup), the store's, the loader's and
+    `may_be_part`'s tests, the TUI's in `tui/setups.rs`; each refusal shown to fail without it.
+    `starter.add` records waiting setups the same way (`setups::added`), but no test reaches it
+    while no starter bot has a `[setup]`.
   - None of the starter's bots has a `[setup]` yet (ADR 23 says why): domain-expert's, qa's
     and ops's come with the boxes that give them what their setups need.
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
@@ -1424,15 +1440,33 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   first change to it: say if either should differ. The `/install` form has no mockup in
   `docs/design`, so it's built from the spec's words.
 
+- **The redactor counts `GIT_CONFIG_KEY_<n>` values as secrets** (secrets code, §22.2;
+  found by forge-dev's developer while dogfooding, 2026-12-19). `redaction::with_dotenv` keeps
+  the values of forged's own variables whose names `looks_secret` (it matches `KEY`), so git
+  setting names a shell passes as `GIT_CONFIG_KEY_<n>` (`core.fsmonitor`, …) are blanked in
+  command output. A bot's `run_command` sets them, so inside a bot's run two scenarios fail
+  (`commands::commands_run_in_your_checkout_and_every_part_is_checked`,
+  `secrets::a_granted_secret_reaches_its_command_and_only_its_name_goes_anywhere_else`); they
+  pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
+  for every name it still counts), or a forged setting for the environment the redactor
+  reads, for tests only; or leave it.
+
+- **ADR 24: a bot's glossary term or decision is a proposal you accept** (M6, `draft/m6`;
+  accept, or say what to change). The spec doesn't fix `GLOSSARY.md`'s format or how a
+  decision gets its number. Proposed: a term is a row of the first table with a Term column,
+  written into the glossary as it is when you accept it; a decision is numbered when you
+  accept it; each by its own board rule, which only the starter's domain-expert has. Unlike
+  ADR 19, which kept product-owner's `propose_brief` back until you accept it, domain-expert
+  has both rules (`ask`) already, as spec §5 gives it "propose to `knowledge/`": each proposal
+  still waits for you. Say if it should wait for the ADR too.
+
 - **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
   what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how
   the bot asks you or where "once" is kept. Proposed: nothing starts one; bots added through
   Forge wait, and `/setup <bot>` starts each, one at a time, as a `system` run in its chat
-  that may do no more than a chat run; done once its run completes, kept per Mac.
-  **Say whether a setup should span its runs**: the bot asks in chat, so its first run ends
-  at its first question, the setup counts as done then and the next is offered while you
-  still answer; your answers start plain chat runs. Keeping it open until the bot says it's
-  done needs a tool for that (`finish_setup`) or the instruction told again in later runs.
+  that may do no more than a chat run, kept per Mac. You chose on 2026-12-19 that a setup
+  spans its runs until the bot says it's done: it's built so (`finish_setup`, the setup
+  told again to the runs your answers start in its chat, `/setup <bot> later`).
 
 - **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
   accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where

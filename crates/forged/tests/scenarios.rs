@@ -58,6 +58,8 @@ mod harness;
 mod held;
 #[path = "scenarios/installing.rs"]
 mod installing;
+#[path = "scenarios/knowledge_proposals.rs"]
+mod knowledge_proposals;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]

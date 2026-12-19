@@ -1,13 +1,15 @@
-//! Setup runs (spec §6.3, ADR 23): a bot added with a setup waits for it
-//! until you start it, one at a time; when one ends, its chat is told which
-//! is next, and nothing starts it.
+//! Setups (spec §6.3, ADR 23): a bot added with a setup waits for it until
+//! you start it, one at a time. It stays open across the runs your answers
+//! start in its chat, each told it again, until the bot says it's done
+//! (`finish_setup`) or you put it off; then its chat is told which is next,
+//! and nothing starts it.
 
-use crate::harness::{Daemon, event, history, next_ask, run_detail};
+use crate::harness::{Daemon, event, history, next_ask, next_event, post};
 use crate::installing::{install, preview, repository, rpc};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    FactoryParams, RunParams, RunSummary, SetupInfo, SetupList, SetupListParams, SetupStartParams,
-    SetupStarted, SetupState, TemplateInstalled, code, method,
+    FactoryParams, RunParams, RunSummary, SetupInfo, SetupLaterParams, SetupList, SetupListParams,
+    SetupStartParams, SetupStarted, SetupState, TemplateInstalled, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -73,6 +75,44 @@ async fn start(client: &forge::Client, bot: &str) -> Result<RunSummary, forge_pr
         .map_err(rpc)
 }
 
+async fn later(client: &forge::Client, bot: &str) -> Result<SetupList, forge_proto::RpcError> {
+    let params = SetupLaterParams {
+        factory: None,
+        bot: bot.into(),
+    };
+    client.call(method::SETUP_LATER, params).await.map_err(rpc)
+}
+
+/// Whether the model was offered `finish_setup` in its `n`th request.
+fn offered_finish(d: &Daemon, n: usize) -> bool {
+    d.fake.requests()[n]
+        .tools
+        .iter()
+        .any(|t| t.name == "finish_setup")
+}
+
+/// What the model was told in its `n`th request, all of it.
+fn told(d: &Daemon, n: usize) -> String {
+    let asked = &d.fake.requests()[n].messages;
+    asked
+        .iter()
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Wait for Forge's next notice in `bot`'s chat.
+async fn notice(
+    notes: &mut tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
+    bot: &str,
+) {
+    let channel = format!("channel:@{bot}");
+    next_event(notes, "a notice", |e| {
+        e.kind == "message.posted" && e.subject == channel && e.data["author_kind"] == "forge"
+    })
+    .await;
+}
+
 async fn runs(client: &forge::Client) -> Vec<RunSummary> {
     client
         .call(method::RUN_LIST, json!({ "limit": 50 }))
@@ -90,9 +130,15 @@ async fn said(client: &forge::Client, bot: &str) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_setup_starts_only_when_you_start_it_and_offers_the_next() {
-    let mut d = Daemon::start(vec![FakeTurn::text("What do you test first?")]).await;
+/// A template adds qa and ops, each with a setup, beside a bot that waited
+/// and then left; they wait, and nothing runs, after a reload or a restart
+/// either.
+async fn qa_and_ops_wait(
+    d: &mut Daemon,
+) -> (
+    forge::Client,
+    tokio::sync::mpsc::UnboundedReceiver<forge_proto::Notification>,
+) {
     // A bot that waited, then left the factory, isn't listed or offered.
     d.stop().await;
     d.store()
@@ -131,7 +177,7 @@ async fn a_setup_starts_only_when_you_start_it_and_offers_the_next() {
         .await
         .expect("reload");
     d.restart().await;
-    let (client, mut notes) = {
+    let (client, notes) = {
         drop(notes);
         d.watcher().await
     };
@@ -144,6 +190,14 @@ async fn a_setup_starts_only_when_you_start_it_and_offers_the_next() {
         ]
     );
 
+    (client, notes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_stays_open_until_the_bot_says_it_is_done() {
+    let mut d = Daemon::start(vec![FakeTurn::text("What do you test first?")]).await;
+    let (client, mut notes) = qa_and_ops_wait(&mut d).await;
+
     // You start qa's: forged's own run, in qa's chat, told to interview you.
     let run = start(&client, "qa").await.expect("started");
     assert_eq!(
@@ -151,50 +205,91 @@ async fn a_setup_starts_only_when_you_start_it_and_offers_the_next() {
         ("system", "@qa")
     );
     assert_eq!(run.mode, "interactive");
-    event(&mut notes, "setup.ended", "qa").await;
-    assert_eq!(
-        run_detail(&client, run.number).await.run.status.as_str(),
-        "completed"
-    );
-    let asked = d.fake.requests()[0].messages.clone();
-    let told = asked.last().expect("its task").content.clone();
+    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
+    let first = told(&d, 0);
     assert!(
-        told.contains("Read your `qa-setup` skill with read_skill")
-            && told.contains("one question"),
-        "{told}"
+        first.contains("Read your `qa-setup` skill with read_skill")
+            && first.contains("one question")
+            && first.contains("call finish_setup"),
+        "{first}"
+    );
+    assert!(offered_finish(&d, 0));
+    // Its run asked a question and ended: the setup is still open, and
+    // nothing more is said.
+    assert_eq!(
+        list(&client).await,
+        [
+            ("ops".into(), SetupState::Waiting, None),
+            ("qa".into(), SetupState::Started, Some(run.number)),
+        ]
     );
     assert_eq!(
         said(&client, "qa").await,
-        [
-            format!(
-                "forge started qa's setup as run #{}: it follows its `qa-setup` skill and asks \
-                 you one question at a time. Answer it here.",
-                run.number
-            ),
-            format!(
-                "qa's setup run #{} finished. Next: `/setup ops` starts ops's setup when you're \
-                 ready.",
-                run.number
-            ),
-        ]
+        [format!(
+            "forge started qa's setup as run #{}: it follows its `qa-setup` skill and asks you \
+             one question at a time. Answer it here.",
+            run.number
+        )]
+    );
+    // Another bot's setup waits for it.
+    let refused = start(&client, "ops").await.expect_err("qa's is open");
+    assert!(
+        refused
+            .message
+            .contains("qa's setup is open: answer it in @qa, or put it off with `/setup qa later`"),
+        "{refused:?}"
+    );
+
+    // Your answer starts its next run, told the setup again; it says done.
+    d.fake.push([
+        FakeTurn::call("", "finish_setup", &json!({})),
+        FakeTurn::text("I learned: the login page comes first."),
+    ]);
+    let answered = post(&client, "@qa", "The login page.").await;
+    let answer = answered.runs[0].number;
+    event(&mut notes, "setup.closed", "qa").await;
+    event(&mut notes, "run.completed", &format!("run:{answer}")).await;
+    let again = told(&d, 1);
+    assert!(
+        again.contains("Your setup is still open, and this is their answer")
+            && again.contains("`qa-setup`"),
+        "{again}"
+    );
+    assert!(offered_finish(&d, 1));
+    let result = told(&d, 2);
+    assert!(result.contains("Your setup is done"), "{result}");
+    assert_eq!(
+        said(&client, "qa").await.last().expect("told"),
+        &format!(
+            "qa's setup is done (run #{answer}). Next: `/setup ops` starts ops's setup when \
+             you're ready."
+        )
     );
     assert_eq!(
         list(&client).await,
         [
             ("ops".into(), SetupState::Waiting, None),
-            ("qa".into(), SetupState::Done, Some(run.number)),
+            ("qa".into(), SetupState::Done, Some(answer)),
         ]
     );
+
+    // Done, a run in its chat is a run like any other: not told, not
+    // offered it.
+    d.fake.push([FakeTurn::text("Hello.")]);
+    let hi = post(&client, "@qa", "Hi.").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{hi}")).await;
+    assert!(!told(&d, 3).contains("Your setup"), "{}", told(&d, 3));
+    assert!(!offered_finish(&d, 3));
 
     // Done is kept, and the next isn't started: not after a restart either.
     d.restart().await;
     let client = d.client().await;
-    assert_eq!(runs(&client).await.len(), 1, "only the one you started");
+    assert_eq!(runs(&client).await.len(), 3, "only the ones you started");
     assert_eq!(list(&client).await[1].1, SetupState::Done);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn one_setup_at_a_time_and_one_that_ends_early_waits_again() {
+async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
     // Its setup asks to run a command: it asks you, as a run you start
     // would, and waits.
     let echo = FakeTurn::call("", "run_command", &json!({ "command": "echo hi" }));
@@ -232,18 +327,22 @@ async fn one_setup_at_a_time_and_one_that_ends_early_waits_again() {
     assert!(
         refused
             .message
-            .contains(&format!("{first}'s setup is under way as run #1")),
+            .contains(&format!("{first}'s setup is open")),
         "{refused:?}"
     );
 
-    // Its system authorization gives it nothing a chat run lacks.
+    // Its system authorization gives it nothing a chat run lacks; while its
+    // run waits, it isn't started again.
     next_ask(&mut notes).await;
-    let refused = start(&client, second).await.expect_err("one at a time");
-    assert!(refused.message.contains("(waiting)"), "{refused:?}");
-    let again = start(&client, &first).await.expect_err("nor itself again");
-    assert_eq!(again.code, code::CONFLICT);
+    let again = start(&client, &first).await.expect_err("not while it runs");
+    assert!(
+        again
+            .message
+            .contains(&format!("{first}'s setup is under way as run #1 (waiting)")),
+        "{again:?}"
+    );
 
-    // Cancelled, it waits again, and says how to start it.
+    // Cancelled, its setup is still open, and its chat says how to go on.
     let _: RunSummary = client
         .call(
             method::RUN_CANCEL,
@@ -254,26 +353,164 @@ async fn one_setup_at_a_time_and_one_that_ends_early_waits_again() {
         )
         .await
         .expect("cancel");
-    event(&mut notes, "setup.ended", &first).await;
-    // The other was written by hand, so none is offered next.
-    let told = said(&client, &first).await;
+    notice(&mut notes, &first).await;
     assert_eq!(
-        told.last().expect("told"),
+        said(&client, &first).await.last().expect("told"),
         &format!(
-            "{first}'s setup run #1 cancelled, so its setup waits again: `/setup {first}` starts \
-             it again. No other bot waits for its setup."
+            "{first}'s setup run #1 cancelled. Its setup is still open: answer here, `/setup \
+             {first}` starts it again, or `/setup {first} later` puts it off."
         ),
     );
-    let now = list(&client).await;
+    let refused = start(&client, second).await.expect_err("still open");
     assert!(
-        now.contains(&(first.clone(), SetupState::Waiting, Some(1))),
-        "{now:?}"
+        refused
+            .message
+            .contains(&format!("{first}'s setup is open"))
     );
+
+    // Put off, it waits; the other was written by hand, so none is offered.
+    let now = later(&client, &first).await.expect("put off");
+    let listed: Vec<(String, SetupState)> =
+        now.setups.into_iter().map(|s| (s.bot, s.state)).collect();
+    assert!(
+        listed.contains(&(first.clone(), SetupState::Waiting)),
+        "{listed:?}"
+    );
+    assert_eq!(
+        said(&client, &first).await.last().expect("told"),
+        &format!(
+            "{first}'s setup is put off: `/setup {first}` starts it again when you're ready. No \
+             other bot waits for its setup."
+        ),
+    );
+    let not_open = later(&client, &first).await.expect_err("not open now");
+    assert_eq!(not_open.code, code::CONFLICT);
 
     // The next may start now.
     d.fake.push([FakeTurn::text("Which cards matter most?")]);
     let next = start(&client, second).await.expect("the next starts");
     assert_eq!(next.number, 2);
+}
+
+/// `finish_setup` changes nothing outside a run that's part of its bot's
+/// open setup: not another bot's, not in another channel, not a card's
+/// work, not once it's put off. Only its setup's runs are offered it, or told the setup.
+#[tokio::test(flavor = "multi_thread")]
+async fn finish_setup_changes_nothing_outside_its_setup() {
+    let finish = || {
+        [
+            FakeTurn::call("", "finish_setup", &json!({})),
+            FakeTurn::text("Done."),
+        ]
+    };
+    let d = Daemon::start_with(vec![FakeTurn::text("What first?")], |f| {
+        by_hand(f, "developer");
+        by_hand(f, "product-owner");
+    })
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let run = start(&client, "developer").await.expect("started");
+    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
+    let open = |bot: &str| (bot.to_string(), SetupState::Started, Some(run.number));
+
+    // Each says done where it isn't part of an open setup; each request
+    // after its first is the call's result.
+    let tries = [
+        ("@product-owner", "Are you done?"),
+        ("all", "@developer are you done?"),
+    ];
+    let mut n = 1;
+    for (channel, text) in tries {
+        d.fake.push(finish());
+        let number = post(&client, channel, text).await.runs[0].number;
+        event(&mut notes, "run.completed", &format!("run:{number}")).await;
+        assert!(!offered_finish(&d, n), "{channel}");
+        assert!(!told(&d, n).contains("Your setup"), "{channel}");
+        let result = told(&d, n + 1);
+        assert!(result.contains("Nothing changed"), "{channel}: {result}");
+        assert!(
+            list(&client).await.contains(&open("developer")),
+            "{channel}"
+        );
+        n += 2;
+    }
+
+    // A card's work for it, in its chat, isn't part of it either.
+    d.fake.push(finish());
+    let new = json!({ "title": "Fix it", "assignee": { "bot": "developer" } });
+    let card: forge_proto::CardInfo = client.call(method::CARD_CREATE, new).await.expect("made");
+    let to = json!({ "number": card.number, "version": card.version, "column": "ready" });
+    let _: forge_proto::CardInfo = client.call(method::CARD_MOVE, to).await.expect("moved");
+    let work = runs(&client).await;
+    let work = work
+        .iter()
+        .find(|r| r.card == Some(card.number))
+        .expect("its run");
+    assert_eq!(work.channel, "@developer");
+    event(&mut notes, "run.completed", &format!("run:{}", work.number)).await;
+    assert!(!offered_finish(&d, n));
+    assert!(!told(&d, n).contains("Your setup"));
+    assert!(told(&d, n + 1).contains("Nothing changed"));
+    assert!(
+        list(&client).await.contains(&open("developer")),
+        "a card's run"
+    );
+    n += 2;
+
+    // Put off, its own chat's runs are runs like any other.
+    later(&client, "developer").await.expect("put off");
+    d.fake.push(finish());
+    let number = post(&client, "@developer", "Are you done?").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    assert!(!offered_finish(&d, n));
+    assert!(told(&d, n + 1).contains("Nothing changed"));
+    let now = list(&client).await;
+    assert!(
+        now.contains(&("developer".into(), SetupState::Waiting, Some(run.number))),
+        "{now:?}"
+    );
+    let events = crate::harness::events(&client).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| e.kind == "setup.closed" && e.data["state"] == "done")
+    );
+}
+
+/// A bot that left the factory while its setup was open holds no lock:
+/// another bot's starts, and the one that left waits, unlisted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_left_mid_setup_blocks_no_other() {
+    let mut d = Daemon::start_with(vec![FakeTurn::text("What first?")], |f| {
+        by_hand(f, "developer");
+    })
+    .await;
+    d.stop().await;
+    d.store()
+        .write(1, |tx| {
+            tx.conn().execute(
+                "INSERT INTO setups (bot, state, run_id, added_at, updated_at)
+                 VALUES ('gone', 'started', NULL, 1, 1)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("an open setup of a bot that left");
+    d.boot().await;
+    let client = d.client().await;
+    let run = start(&client, "developer").await.expect("not blocked");
+    assert_eq!(run.bot, "developer");
+    assert_eq!(
+        list(&client).await,
+        [("developer".into(), SetupState::Started, Some(run.number))]
+    );
+    let gone = d.store().read(forge_store::setups::all).await.expect("all");
+    assert!(
+        gone.iter()
+            .any(|s| s.bot == "gone" && s.state == forge_store::setups::State::Waiting),
+        "{gone:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

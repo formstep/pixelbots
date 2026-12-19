@@ -151,6 +151,8 @@ pub mod method {
     pub const SETUP_LIST: &str = "setup.list";
     /// Start a bot's setup run; nothing else starts one.
     pub const SETUP_START: &str = "setup.start";
+    /// Put a bot's open setup off: it waits until you start it again.
+    pub const SETUP_LATER: &str = "setup.later";
 
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.

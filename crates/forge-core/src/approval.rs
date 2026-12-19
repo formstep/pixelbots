@@ -45,6 +45,11 @@ str_enum!(
         McpTools => "mcp_tools",
         /// A new brief a bot proposes for `knowledge/briefs/` (ADR 19).
         Brief => "brief",
+        /// A glossary term a bot proposes for `knowledge/GLOSSARY.md`
+        /// (spec §5.4, ADR 24).
+        Term => "term",
+        /// A decision record a bot proposes for `knowledge/adr/` (ADR 24).
+        Decision => "decision",
     }
 );
 
@@ -104,6 +109,10 @@ pub enum Ask {
     Gate(GateAsk),
     /// A new brief a bot proposes: a proposal too.
     Brief(BriefAsk),
+    /// A glossary term a bot proposes: a proposal too.
+    Term(TermAsk),
+    /// A decision record a bot proposes: a proposal too.
+    Decision(DecisionAsk),
 }
 
 impl Ask {
@@ -119,6 +128,8 @@ impl Ask {
             Self::McpTools(_) => ApprovalKind::McpTools,
             Self::Gate(_) => ApprovalKind::Gate,
             Self::Brief(_) => ApprovalKind::Brief,
+            Self::Term(_) => ApprovalKind::Term,
+            Self::Decision(_) => ApprovalKind::Decision,
         }
     }
 }
@@ -385,6 +396,109 @@ pub fn brief_file(name: &str) -> String {
     format!("{}/briefs/{name}.md", crate::files::KNOWLEDGE)
 }
 
+/// A glossary term a bot proposes (spec §5.4, ADR 24).
+///
+/// Accepting it writes its row into `knowledge/GLOSSARY.md` as the file is
+/// then; rejecting it changes nothing. What it means is kept with the
+/// proposal, and shown as the row's diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TermAsk {
+    pub bot: String,
+    pub term: String,
+    /// The words it avoids for the term, which the wording check blocks on
+    /// (ADR 18): said on the ask's one line.
+    pub avoid: Vec<String>,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl TermAsk {
+    pub fn new(
+        bot: &str,
+        entry: &crate::glossary::entry::Entry,
+        reason: &str,
+        tainted: bool,
+    ) -> Self {
+        Self {
+            bot: bot.into(),
+            term: entry.term.clone(),
+            avoid: entry.avoid.clone(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it changes, from the factory folder.
+    pub fn file(&self) -> String {
+        crate::files::GLOSSARY.into()
+    }
+}
+
+/// A decision record a bot proposes (ADR 24).
+///
+/// Accepting it makes `knowledge/adr/<number>-<name>.md`, numbered then,
+/// one after the highest there; rejecting it changes nothing. The text is
+/// kept with the proposal, not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionAsk {
+    pub bot: String,
+    /// A slug: the file's name without its number and `.md`.
+    pub name: String,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl DecisionAsk {
+    pub fn new(bot: &str, name: &crate::Slug, reason: &str, tainted: bool) -> Self {
+        Self {
+            bot: bot.into(),
+            name: name.to_string(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it makes, its number to come: `knowledge/adr/NNNN-<name>.md`.
+    pub fn file(&self) -> String {
+        format!("{}/NNNN-{}.md", decisions(), self.name)
+    }
+}
+
+/// The factory's folder of decision records, from the factory folder.
+pub fn decisions() -> String {
+    format!("{}/adr", crate::files::KNOWLEDGE)
+}
+
+/// Where the decision `number`, `name`, is, from the factory folder.
+pub fn decision_file(number: u32, name: &str) -> String {
+    format!("{}/{number:04}-{name}.md", decisions())
+}
+
+/// The number of a decision record's file name (`0023-a-title.md`), if it
+/// has one: its digits before the first `-`.
+pub fn decision_number(file_name: &str) -> Option<u32> {
+    let (digits, rest) = file_name.split_once('-')?;
+    let numbered = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    (numbered && !rest.is_empty())
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// The name of a decision record's file name, if it's `<number>-<name>.md`.
+pub fn decision_name(file_name: &str) -> Option<&str> {
+    decision_number(file_name)?;
+    let (_, rest) = file_name.split_once('-')?;
+    rest.strip_suffix(".md")
+}
+
 /// Your answer, as stored with the approval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -463,10 +577,13 @@ impl Closed {
 
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
-    /// it ends: a proposal, a skill change or a brief is about a file, not
-    /// the run.
+    /// it ends: a proposal, a skill change, a brief, a term or a decision is
+    /// about a file, not the run.
     pub fn outlives_its_run(self) -> bool {
-        matches!(self, Self::Proposal | Self::SkillChange | Self::Brief)
+        matches!(
+            self,
+            Self::Proposal | Self::SkillChange | Self::Brief | Self::Term | Self::Decision
+        )
     }
 }
 

@@ -706,6 +706,22 @@ async fn conversation(
                 sources.extend(trust::of_messages([&m]));
             }
         }
+        // Your answer in a bot's chat while its setup is open goes on with
+        // the setup, told again (ADR 23).
+        let setup = if run.authorization == Authorization::YouConfirmed {
+            let r = run.clone();
+            let open = host
+                .store
+                .read(move |c| crate::setups::open_for(c, &r))
+                .await?;
+            bot.config.setup.as_ref().filter(|_| open)
+        } else {
+            None
+        };
+        if let Some(setup) = setup {
+            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
+        }
+        let told = setup.is_some();
         // Its memories are found for the message that asked it.
         let secrets = redaction::for_factory(daemon, host).await;
         let (run_id, number, bot_id) = (run.id.clone(), run.number, run.bot.clone());
@@ -722,6 +738,9 @@ async fn conversation(
                     journal::append(tx, &run_id, m)?;
                 }
                 opening.opened(tx, &run_id, number)?;
+                if told {
+                    forge_store::setups::told(tx, &bot_id, &run_id)?;
+                }
                 runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
                 Ok(opening)
             })

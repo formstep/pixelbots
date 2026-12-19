@@ -1,9 +1,10 @@
-//! Making a brief you accepted: only for an approval still waiting, never
-//! over a file, and answered when it was written before its answer.
+//! Making a brief, a glossary term or a decision you accepted: only for an
+//! approval still waiting, never over a file, and answered when it was
+//! written before its answer.
 
 use super::*;
 use crate::daemon::DaemonConfig;
-use forge_core::approval::{Ask, BriefAsk, YesNo};
+use forge_core::approval::{Ask, BriefAsk, DecisionAsk, TermAsk, YesNo};
 use forge_store::approvals::NewApproval;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,11 @@ async fn daemon() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
 async fn asked(daemon: &Daemon, host: &FactoryHost) -> i64 {
     let name = Slug::new("export").expect("a slug");
     let ask = Ask::Brief(BriefAsk::new("product-owner", &name, "a spec", false));
+    asked_for(daemon, host, ask).await
+}
+
+/// `ask` waiting for an answer.
+async fn asked_for(daemon: &Daemon, host: &FactoryHost, ask: Ask) -> i64 {
     host.write(daemon.now_ms(), move |tx| {
         let new = NewApproval {
             ask: &ask,
@@ -89,6 +95,55 @@ async fn a_brief_is_made_only_for_an_approval_still_waiting() {
     assert!(!read.load(Ordering::SeqCst), "its text was read");
     assert!(!host.path.join("knowledge").exists());
     assert_eq!(status(&host, id).await, ApprovalStatus::Rejected);
+}
+
+/// A glossary term or a decision, as a brief: an approval answered
+/// already writes nothing, and what it would write isn't read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_term_or_a_decision_is_written_only_for_an_approval_still_waiting() {
+    let (_home, daemon, host) = daemon().await;
+    let entry = Entry::new("Order", "What a customer buys.", &[]).expect("an entry");
+    let name = Slug::new("store-events").expect("a slug");
+    let asks = [
+        Ask::Term(TermAsk::new("domain-expert", &entry, "said", false)),
+        Ask::Decision(DecisionAsk::new("domain-expert", &name, "decided", false)),
+    ];
+    for ask in asks {
+        let term = matches!(ask, Ask::Term(_));
+        let id = asked_for(&daemon, &host, ask).await;
+        answer(&daemon, &host, id, Resolution::yes_no(YesNo::No))
+            .await
+            .expect("rejected");
+        let read = Arc::new(AtomicBool::new(false));
+        let reading = Arc::clone(&read);
+        let answering = Answering {
+            id,
+            resolution: Resolution::yes_no(YesNo::Yes),
+        };
+        let made = if term {
+            let entry = entry.clone();
+            let entry = async move {
+                reading.store(true, Ordering::SeqCst);
+                Ok(entry)
+            };
+            write_term(&daemon, &host, entry, answering).await
+        } else {
+            let text = async move {
+                reading.store(true, Ordering::SeqCst);
+                Ok(TEXT.to_string())
+            };
+            make_decision(&daemon, &host, &name, text, answering).await
+        };
+        let e = made.expect_err("answered").into_rpc();
+        assert_eq!(e.code, code::CONFLICT, "{term}");
+        assert!(e.message.contains("isn't waiting for an answer"), "{e:?}");
+        assert!(
+            !read.load(Ordering::SeqCst),
+            "{term}: what it would write was read"
+        );
+        assert!(!host.path.join("knowledge").exists(), "{term}");
+        assert_eq!(status(&host, id).await, ApprovalStatus::Rejected);
+    }
 }
 
 /// A plain file with the brief's text is the brief, written before forged

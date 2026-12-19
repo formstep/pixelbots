@@ -2,14 +2,15 @@
 //! the action, checked against the run's board before any ask, and written
 //! as the bot on that board: its project's, or the factory's own. A card in
 //! Ready is made only for your own request, and asks what it starts
-//! (ADR 15). A brief's proposal is decided by its rule too (ADR 19).
+//! (ADR 15). A proposal of knowledge, a brief (ADR 19), a glossary term
+//! or a decision record (ADR 24), is decided by its rule too.
 
 use super::{Agent, Decided, Ready};
 use crate::board::Starter;
 use crate::redaction;
 use crate::tools::board::{self as tool, BoardCall, BoardWrite};
-use crate::tools::briefs::{self, ProposeBriefArgs};
 use crate::tools::command::Check;
+use crate::tools::knowledge;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::{AskTarget, ReadyAsk};
@@ -69,19 +70,19 @@ impl Agent {
         }))
     }
 
-    /// Decide a brief's proposal (ADR 19): its name, text and reason are
-    /// checked first, and one that fails is refused before it's decided
-    /// (the inner error, for the model); then its own rule decides, as a
-    /// board call's: no rule or a `never` refuses it, and `ask` lets the
-    /// bot propose it as `always` does, since the proposal waits for you:
-    /// it is the ask.
-    pub(super) async fn decide_brief(
+    /// Decide a proposal of knowledge (ADR 19, ADR 24): what it proposes
+    /// is checked first, and one that fails is refused before it's
+    /// decided (the inner error, for the model); then its own rule
+    /// decides, as a board call's: no rule or a `never` refuses it, and
+    /// `ask` lets the bot propose it as `always` does, since the proposal
+    /// waits for you: it is the ask.
+    pub(super) async fn decide_knowledge(
         &self,
-        args: &ProposeBriefArgs,
+        args: &knowledge::Args,
         rules: &RuleSet,
     ) -> Result<Decided, String> {
-        let brief = briefs::check(args, &self.secrets().await)?;
-        let action = BoardAction::ProposeBrief;
+        let proposed = args.check(&self.secrets().await)?;
+        let action = proposed.action();
         let decision = rules.decide(Action::Board(action));
         let check = match decision.verdict {
             Verdict::Deny => Check::Deny(refused(action, decision.source)),
@@ -91,10 +92,10 @@ impl Agent {
             stops: None,
             check,
             capability: Capability::Board(action),
-            target: brief.file(),
+            target: proposed.target(),
             rule: None,
             source: decision.source,
-            ready: Ready::Brief(brief),
+            ready: Ready::Knowledge(proposed),
         })
     }
 
@@ -226,5 +227,7 @@ fn doing(action: BoardAction) -> &'static str {
         BoardAction::ReadyCard => "make cards in Ready",
         BoardAction::Comment => "comment on cards",
         BoardAction::ProposeBrief => "propose briefs",
+        BoardAction::ProposeGlossaryTerm => "propose glossary terms",
+        BoardAction::ProposeAdr => "propose decision records",
     }
 }

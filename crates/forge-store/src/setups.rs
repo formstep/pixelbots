@@ -1,8 +1,9 @@
 //! Bots waiting for their setup (ADR 23).
 //!
-//! A bot added through Forge on this Mac whose `bot.toml` has `[setup]` waits until you start its setup run;
-//! it's done once that run finishes, and waiting again if it ends any
-//! other way. Nothing here starts a run.
+//! A bot added through Forge on this Mac whose `bot.toml` has `[setup]`
+//! waits until you start its setup. Started, it's open across the runs of
+//! its interview until the bot says it's done, or you put it off, which
+//! makes it wait again. Nothing here starts a run.
 
 use crate::{Result, Tx};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -10,11 +11,11 @@ use serde_json::json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// Added, its setup not started (or not finished).
+    /// Added, its setup not started, or put off.
     Waiting,
-    /// Its setup run is under way.
+    /// Its setup is open: it interviews you.
     Started,
-    /// Its setup run finished.
+    /// It said its setup is done.
     Done,
 }
 
@@ -92,37 +93,34 @@ pub fn started(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The setup run `run_id` ended: its bot is done if it `finished`, else
-/// waiting again. The setup it was, if it was one still under way.
-pub fn ended(tx: &mut Tx<'_>, run_id: &str, finished: bool) -> Result<Option<Setup>> {
-    let state = if finished {
-        State::Done
-    } else {
-        State::Waiting
-    };
+/// The open setup's latest run is `run_id`, one your answer in `bot`'s
+/// chat started; nothing changes unless `bot`'s setup is open.
+pub fn told(tx: &mut Tx<'_>, bot: &str, run_id: &str) -> Result<bool> {
     let at = tx.now_ms();
-    let bot: Option<String> = tx
-        .conn()
-        .query_row(
-            "UPDATE setups SET state = ?1, updated_at = ?2
-             WHERE run_id = ?3 AND state = 'started' RETURNING bot",
-            params![state.as_str(), at, run_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(bot) = bot else {
-        return Ok(None);
-    };
-    tx.event(
-        "setup.ended",
-        &bot,
-        json!({ "bot": bot, "run_id": run_id, "state": state.as_str() }),
+    let n = tx.conn().execute(
+        "UPDATE setups SET run_id = ?2, updated_at = ?3 WHERE bot = ?1 AND state = 'started'",
+        params![bot, run_id, at],
     )?;
-    Ok(Some(Setup {
-        bot,
-        state,
-        run_id: Some(run_id.into()),
-    }))
+    Ok(n == 1)
+}
+
+/// `bot`'s open setup is over: `done`, or put off until you start it
+/// again. False if it wasn't open.
+pub fn close(tx: &mut Tx<'_>, bot: &str, done: bool) -> Result<bool> {
+    let state = if done { State::Done } else { State::Waiting };
+    let at = tx.now_ms();
+    let n = tx.conn().execute(
+        "UPDATE setups SET state = ?2, updated_at = ?3 WHERE bot = ?1 AND state = 'started'",
+        params![bot, state.as_str(), at],
+    )?;
+    if n == 1 {
+        tx.event(
+            "setup.closed",
+            bot,
+            json!({ "bot": bot, "state": state.as_str() }),
+        )?;
+    }
+    Ok(n == 1)
 }
 
 /// Every setup, in the order the bots were added.
@@ -132,8 +130,8 @@ pub fn all(conn: &Connection) -> Result<Vec<Setup>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The setup under way, if one is.
-pub fn under_way(conn: &Connection) -> Result<Option<Setup>> {
+/// The open setup, if one is: one at a time.
+pub fn open(conn: &Connection) -> Result<Option<Setup>> {
     Ok(conn
         .query_row(
             "SELECT bot, state, run_id FROM setups WHERE state = 'started' LIMIT 1",
@@ -149,50 +147,47 @@ mod tests {
     use crate::testing::{insert_run, store};
 
     #[tokio::test]
-    async fn a_setup_is_done_once_its_run_finishes_and_waits_again_otherwise() {
+    async fn a_setup_stays_open_until_done_or_put_off() {
         let (_dir, store) = store().await;
         store
             .write(10, |tx| {
                 wait_for(tx, "qa")?;
                 wait_for(tx, "ops")?;
                 let waiting = all(tx.conn())?;
-                assert_eq!(
-                    waiting.iter().map(|s| s.bot.as_str()).collect::<Vec<_>>(),
-                    ["ops", "qa"]
-                );
-                assert_eq!(under_way(tx.conn())?, None);
+                let bots: Vec<&str> = waiting.iter().map(|s| s.bot.as_str()).collect();
+                assert_eq!(bots, ["ops", "qa"]);
+                assert_eq!(open(tx.conn())?, None);
 
                 insert_run(tx, "r1")?;
                 started(tx, "qa", "r1")?;
-                assert_eq!(under_way(tx.conn())?.map(|s| s.bot), Some("qa".into()));
-                // Another run's end changes nothing.
-                assert_eq!(ended(tx, "other", true)?, None);
-                let back = ended(tx, "r1", false)?.expect("qa's");
-                assert_eq!((back.bot.as_str(), back.state), ("qa", State::Waiting));
-                // Once ended, ending again changes nothing.
-                assert_eq!(ended(tx, "r1", true)?, None);
-
+                assert_eq!(open(tx.conn())?.map(|s| s.bot), Some("qa".into()));
+                // Your answer's run carries it on; another bot's changes
+                // nothing.
                 insert_run(tx, "r2")?;
-                started(tx, "qa", "r2")?;
-                let done = ended(tx, "r2", true)?.expect("qa's");
-                assert_eq!(done.state, State::Done);
-                // A bot never waiting can be set up too.
-                insert_run(tx, "r3")?;
-                started(tx, "developer", "r3")?;
-                // Added again while under way, it goes on.
-                wait_for(tx, "developer")?;
+                assert!(told(tx, "qa", "r2")?);
+                assert!(!told(tx, "ops", "r2")?);
+                assert_eq!(open(tx.conn())?.and_then(|s| s.run_id), Some("r2".into()));
+                // Added again while open, it stays open.
                 wait_for(tx, "qa")?;
+                assert_eq!(open(tx.conn())?.map(|s| s.bot), Some("qa".into()));
+
+                // Put off, it waits; closing again changes nothing.
+                assert!(close(tx, "qa", false)?);
+                assert!(!close(tx, "qa", true)?);
+                assert_eq!(open(tx.conn())?, None);
+                insert_run(tx, "r3")?;
+                started(tx, "qa", "r3")?;
+                assert!(close(tx, "qa", true)?);
+                assert!(!told(tx, "qa", "r3")?, "a done setup isn't told");
                 let left: Vec<(String, State)> = all(tx.conn())?
                     .into_iter()
                     .map(|s| (s.bot, s.state))
                     .collect();
                 assert_eq!(
                     left,
-                    // Added at once: by name.
                     [
-                        ("developer".to_string(), State::Started),
                         ("ops".to_string(), State::Waiting),
-                        ("qa".to_string(), State::Waiting),
+                        ("qa".to_string(), State::Done)
                     ]
                 );
                 Ok(())

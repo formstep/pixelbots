@@ -60,7 +60,9 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
 
 /// A starter bot never starts work by moving a card to Ready, nor writes
 /// in the factory's folder by a brief (ADR 15, ADR 19), carries no MCP
-/// rule (a server the factory lacks refuses the bot) and no secret.
+/// rule (a server the factory lacks refuses the bot) and no secret. Only
+/// domain-expert proposes glossary terms and decisions, as spec §5 gives
+/// it "propose to `knowledge/`" (ADR 24), and each proposal waits for you.
 #[test]
 fn no_starter_bot_readies_cards_proposes_briefs_or_holds_a_secret() {
     for id in BOTS {
@@ -71,6 +73,12 @@ fn no_starter_bot_readies_cards_proposes_briefs_or_holds_a_secret() {
         assert_eq!(
             (p.board.ready_card, p.board.propose_brief),
             (None, None),
+            "{id}"
+        );
+        let knowledge = (*id == "domain-expert").then_some(crate::permissions::Mode::Ask);
+        assert_eq!(
+            (p.board.propose_glossary_term, p.board.propose_adr),
+            (knowledge, knowledge),
             "{id}"
         );
         assert!(

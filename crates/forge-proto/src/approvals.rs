@@ -58,6 +58,12 @@ pub enum Ask {
     Gate(GateAsk),
     /// A new brief a bot proposes for `knowledge/briefs/`.
     Brief(BriefAsk),
+    /// A glossary term a bot proposes, a row of `knowledge/GLOSSARY.md`:
+    /// `once` writes it, `deny` changes nothing.
+    Term(TermAsk),
+    /// A decision record a bot proposes for `knowledge/adr/`: `once` makes
+    /// it, numbered then, `deny` changes nothing.
+    Decision(DecisionAsk),
 }
 
 impl Ask {
@@ -73,6 +79,8 @@ impl Ask {
             Self::RunStart(_) => ApprovalKind::RunStart,
             Self::Gate(_) => ApprovalKind::Gate,
             Self::Brief(_) => ApprovalKind::Brief,
+            Self::Term(_) => ApprovalKind::Term,
+            Self::Decision(_) => ApprovalKind::Decision,
         }
     }
 }
@@ -141,6 +149,58 @@ pub struct BriefAsk {
     #[serde(default)]
     pub more: u32,
     /// Whether a file has the name now: accepting it is refused then.
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// A glossary term a bot proposes (spec §5.4, ADR 24): its row in the
+/// glossary as the file is now, as a diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TermAsk {
+    pub bot: String,
+    pub term: String,
+    /// The words it avoids for the term, which the wording check blocks on.
+    pub avoid: Vec<String>,
+    /// The file it changes, from the factory folder.
+    pub file: String,
+    /// Why, in the bot's words.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside.
+    pub tainted: bool,
+    /// The glossary's change, as the file is now; cut when long.
+    #[serde(default)]
+    pub diff: Vec<DiffLine>,
+    /// Lines left out of `diff`.
+    #[serde(default)]
+    pub more: u32,
+    /// Whether the glossary can't take the row now: accepting it is
+    /// refused then.
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// A decision record a bot proposes (ADR 24): its file, numbered when it's
+/// accepted, and its text, as a diff from nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionAsk {
+    pub bot: String,
+    pub name: String,
+    /// The file it makes, from the factory folder: `knowledge/adr/` and the
+    /// number it would have now.
+    pub file: String,
+    /// Why, in the bot's words.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside.
+    pub tainted: bool,
+    /// The text, as lines added; cut when long.
+    #[serde(default)]
+    pub diff: Vec<DiffLine>,
+    /// Lines left out of `diff`.
+    #[serde(default)]
+    pub more: u32,
+    /// Whether a decision has the name now: accepting it is refused then.
     #[serde(default)]
     pub stale: bool,
 }

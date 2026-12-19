@@ -184,6 +184,7 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
         method::SETUP_LIST => ok(setup::list(daemon, params(p)?).await?),
         method::SETUP_START => ok(setup::start(daemon, params(p)?).await?),
+        method::SETUP_LATER => ok(setup::later(daemon, params(p)?).await?),
 
         method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
         method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),

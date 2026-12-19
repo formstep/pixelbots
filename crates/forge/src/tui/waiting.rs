@@ -59,7 +59,11 @@ impl Group {
             Ask::Gate(_) => Self::Gate,
             Ask::Mention(_) => Self::Mention,
             Ask::Trust(_) | Ask::McpTools(_) => Self::Trust,
-            Ask::Proposal(_) | Ask::SkillChange(_) | Ask::Brief(_) => Self::Proposal,
+            Ask::Proposal(_)
+            | Ask::SkillChange(_)
+            | Ask::Brief(_)
+            | Ask::Term(_)
+            | Ask::Decision(_) => Self::Proposal,
         }
     }
 }

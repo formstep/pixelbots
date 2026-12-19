@@ -25,9 +25,9 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedWrite, BriefAsk, BudgetAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep, MentionAsk,
-    PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk,
-    SkillChangeAsk, TrustAsk,
+    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep,
+    MentionAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk,
+    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
 };
 pub use automations::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -64,7 +64,8 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
-    SetupInfo, SetupList, SetupListParams, SetupStartParams, SetupStarted, SetupState,
+    SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
+    SetupState,
 };
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,

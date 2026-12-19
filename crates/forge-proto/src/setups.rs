@@ -21,15 +21,18 @@ pub struct SetupStartParams {
     pub bot: String,
 }
 
+/// `setup.later`: put `bot`'s open setup off.
+pub type SetupLaterParams = SetupStartParams;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupState {
-    /// Added through Forge on this Mac; its setup not started, or not
-    /// finished.
+    /// Added through Forge on this Mac; its setup not started, or put off.
     Waiting,
-    /// Its setup run is under way.
+    /// Its setup is open: it interviews you, across the runs your answers
+    /// start, until it says it's done.
     Started,
-    /// Its setup run finished.
+    /// It said its setup is done.
     Done,
     /// Never set up on this Mac, and not waiting: it arrived some other
     /// way. `/setup <bot>` sets it up anyway.

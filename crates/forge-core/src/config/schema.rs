@@ -321,6 +321,10 @@ pub struct BoardModes {
     pub ready_card: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub propose_brief: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propose_glossary_term: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propose_adr: Option<Mode>,
 }
 
 impl BoardModes {
@@ -330,6 +334,8 @@ impl BoardModes {
             crate::board::BoardAction::Comment => self.comment,
             crate::board::BoardAction::ReadyCard => self.ready_card,
             crate::board::BoardAction::ProposeBrief => self.propose_brief,
+            crate::board::BoardAction::ProposeGlossaryTerm => self.propose_glossary_term,
+            crate::board::BoardAction::ProposeAdr => self.propose_adr,
         }
     }
 }
@@ -418,6 +424,8 @@ mod tests {
                 comment: Some(Mode::Always),
                 ready_card: None,
                 propose_brief: None,
+                propose_glossary_term: None,
+                propose_adr: None,
             }
         );
         assert_eq!(

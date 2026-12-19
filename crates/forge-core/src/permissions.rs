@@ -57,6 +57,8 @@ impl Capability {
             Self::Board(BoardAction::Comment) => "board.comment",
             Self::Board(BoardAction::ReadyCard) => "board.ready_card",
             Self::Board(BoardAction::ProposeBrief) => "board.propose_brief",
+            Self::Board(BoardAction::ProposeGlossaryTerm) => "board.propose_glossary_term",
+            Self::Board(BoardAction::ProposeAdr) => "board.propose_adr",
             Self::Mcp => "mcp",
         }
     }
@@ -225,11 +227,17 @@ impl RuleSet {
     /// `[permissions.board]`).
     pub fn decide(&self, action: Action) -> ActionDecision {
         let modes = self.modes(action);
-        // A card in Ready starts work (ADR 15), and a brief writes in the
-        // factory folder (ADR 19): with no rule of the bot's or a grant of
-        // yours for it, never. A policy only caps: its `ask` opens nothing.
+        // A card in Ready starts work (ADR 15), and a brief, a glossary
+        // term or a decision writes in the factory folder (ADR 19, ADR 24):
+        // with no rule of the bot's or a grant of yours for it, never. A
+        // policy only caps: its `ask` opens nothing.
         let ruled = modes.iter().any(|(_, s)| *s != RuleSource::FactoryPolicy);
-        let own_rule_only = [BoardAction::ReadyCard, BoardAction::ProposeBrief];
+        let own_rule_only = [
+            BoardAction::ReadyCard,
+            BoardAction::ProposeBrief,
+            BoardAction::ProposeGlossaryTerm,
+            BoardAction::ProposeAdr,
+        ];
         if !ruled && own_rule_only.iter().any(|&a| action == Action::Board(a)) {
             return ActionDecision {
                 verdict: Verdict::Deny,

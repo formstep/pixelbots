@@ -359,6 +359,8 @@ fn built<'t>(
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
         Ask::Brief(b) => proposed(&mut card, a, &b.into()),
+        Ask::Term(t) => proposed(&mut card, a, &t.into()),
+        Ask::Decision(d) => proposed(&mut card, a, &d.into()),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
@@ -438,7 +440,8 @@ fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
 }
 
 /// A text a bot proposes for a factory file, a change to one of its skills
-/// (spec §5.2) or a new brief (ADR 19): why, its diff, and the answers.
+/// (spec §5.2), a new brief (ADR 19), a glossary term or a decision record
+/// (ADR 24): why, its diff, and the answers.
 /// Nothing is written until you accept it.
 fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     let (stale, what) = match p.kind {
@@ -457,6 +460,19 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
                 .to_string(),
             "Accepting makes the file in the factory's knowledge, uncommitted; commit and push \
              it to share it. Rejecting writes nothing.",
+        ),
+        ProposedKind::Term => (
+            "The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
+            "Accepting writes the row into the glossary as it is then, uncommitted, and the \
+             wording check blocks the words it avoids; commit and push it to share it. \
+             Rejecting writes nothing.",
+        ),
+        ProposedKind::Decision => (
+            "A decision has its name now: accepting is refused, and Forge won't make another. \
+             Reject it."
+                .to_string(),
+            "Accepting makes the decision in the factory's knowledge, numbered then, \
+             uncommitted; commit and push it to share it. Rejecting writes nothing.",
         ),
     };
     let t = card.t;

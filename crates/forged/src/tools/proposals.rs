@@ -1,11 +1,14 @@
 //! A text a bot proposes for a factory file: a change to one of its skills
-//! (spec §5.2, [`super::skills`]) or a new brief (ADR 19,
-//! [`super::briefs`]). It waits for you as a proposal, with a notice in the
+//! (spec §5.2, [`super::skills`]), or knowledge ([`super::knowledge`]): a
+//! new brief (ADR 19), a glossary term or a decision record (ADR 24). It
+//! waits for you as a proposal, with a notice in the
 //! run's channel, and nothing is written until you accept it (the accept is
 //! `rpc/approvals/proposed.rs`). The run goes on meanwhile.
 
 use crate::host::post_approval_notice;
-use forge_core::approval::{Ask, BriefAsk, Notice, SkillChangeAsk};
+use forge_core::approval::{
+    ApprovalKind, ApprovalStatus, Ask, BriefAsk, DecisionAsk, Notice, SkillChangeAsk, TermAsk,
+};
 use forge_core::redact::Redactor;
 use forge_core::text::{Lines, unseen};
 use forge_store::approvals::{self, NewApproval};
@@ -26,6 +29,9 @@ pub struct Proposer {
 pub enum Proposing {
     Skill(SkillChangeAsk),
     Brief(BriefAsk),
+    /// Its text is the term's meaning.
+    Term(TermAsk),
+    Decision(DecisionAsk),
 }
 
 /// A proposal, checked and ready to put in Waiting with the call's result,
@@ -60,6 +66,8 @@ impl Proposing {
         match self {
             Self::Skill(a) => a.file(),
             Self::Brief(a) => a.file(),
+            Self::Term(a) => a.file(),
+            Self::Decision(a) => a.file(),
         }
     }
 
@@ -67,6 +75,8 @@ impl Proposing {
         match self {
             Self::Skill(a) => &a.bot,
             Self::Brief(a) => &a.bot,
+            Self::Term(a) => &a.bot,
+            Self::Decision(a) => &a.bot,
         }
     }
 
@@ -74,6 +84,8 @@ impl Proposing {
         match self {
             Self::Skill(_) => "skill",
             Self::Brief(_) => "brief",
+            Self::Term(_) => "term",
+            Self::Decision(_) => "decision",
         }
     }
 
@@ -83,12 +95,15 @@ impl Proposing {
         match self.clone() {
             Self::Skill(a) => Ask::SkillChange(SkillChangeAsk { tainted, ..a }),
             Self::Brief(a) => Ask::Brief(BriefAsk { tainted, ..a }),
+            Self::Term(a) => Ask::Term(TermAsk { tainted, ..a }),
+            Self::Decision(a) => Ask::Decision(DecisionAsk { tainted, ..a }),
         }
     }
 
     /// Why it isn't proposed, if one of its file waits: a run proposes one
-    /// change per skill at a time, and one brief of a name waits at a
-    /// time, from any run.
+    /// change per skill at a time, and one brief, term or decision of a
+    /// name waits at a time, from any run. Terms share their file: each
+    /// is told apart by its own name, whatever its case.
     fn waits(&self, conn: &Connection, run_id: &str) -> Result<Option<String>, StoreError> {
         let file = self.file();
         Ok(match self {
@@ -106,6 +121,20 @@ impl Proposing {
                     a.name
                 )
             }),
+            Self::Term(a) => term_waits(conn, &a.term)?.then(|| {
+                format!(
+                    "Nothing was proposed: the term `{}` already waits for the person; it can \
+                     be proposed again once they answer it.",
+                    a.term
+                )
+            }),
+            Self::Decision(a) => proposals::waiting_for(conn, &file)?.then(|| {
+                format!(
+                    "Nothing was proposed: a decision `{}` already waits for the person; \
+                     propose this one under another name.",
+                    a.name
+                )
+            }),
         })
     }
 
@@ -114,6 +143,8 @@ impl Proposing {
         match self {
             Self::Skill(a) => format!("{} proposes a change to the skill {}", a.bot, a.skill),
             Self::Brief(a) => format!("{} proposes the brief {}", a.bot, a.name),
+            Self::Term(a) => format!("{} proposes the glossary term `{}`", a.bot, a.term),
+            Self::Decision(a) => format!("{} proposes the decision {}", a.bot, a.name),
         }
     }
 
@@ -124,6 +155,11 @@ impl Proposing {
                 "Skills are shared with the team: nothing changes until you accept it.".into()
             }
             Self::Brief(a) => format!("Nothing is written to {} until you accept it.", a.file()),
+            Self::Term(a) => format!("Nothing is written to {} until you accept it.", a.file()),
+            Self::Decision(_) => format!(
+                "Nothing is written to {}/ until you accept it.",
+                forge_core::approval::decisions()
+            ),
         }
     }
 
@@ -140,8 +176,26 @@ impl Proposing {
                  accepts it; go on with your work.",
                 a.name
             ),
+            Self::Term(a) => format!(
+                "Proposed the term `{}` (approval {id}). Nothing is written until the person \
+                 accepts it; go on with your work.",
+                a.term
+            ),
+            Self::Decision(a) => format!(
+                "Proposed the decision `{}` (approval {id}). Nothing is written until the \
+                 person accepts it, and it's numbered then; go on with your work.",
+                a.name
+            ),
         }
     }
+}
+
+/// Whether a proposal of `term`, whatever its case, waits for an answer.
+fn term_waits(conn: &Connection, term: &str) -> Result<bool, StoreError> {
+    let waiting = approvals::of_kind(conn, ApprovalKind::Term, ApprovalStatus::Pending)?;
+    Ok(waiting
+        .iter()
+        .any(|a| matches!(&a.ask, Ask::Term(t) if t.term.eq_ignore_ascii_case(term))))
 }
 
 /// Put a checked proposal in Waiting, in the caller's transaction, with a
@@ -192,6 +246,23 @@ pub fn put(tx: &mut Tx<'_>, p: &Proposed) -> Result<(String, bool), StoreError> 
         &about,
     )?;
     Ok((p.asking.told(id), true))
+}
+
+/// A proposal's reason, trimmed: refused, for the model, if it's missing,
+/// more than a line, hides anything or holds a secret.
+pub fn reason(reason: &str, secrets: &Redactor) -> Result<String, String> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err("Nothing was proposed: say why, in `reason`.".into());
+    }
+    if unseen(reason, Lines::One).is_some() || secrets.holds_secret(reason) {
+        return Err(
+            "Nothing was proposed: say why in plain words, on one line, with nothing hidden \
+             and no secret."
+                .into(),
+        );
+    }
+    Ok(reason.to_string())
 }
 
 /// Why a text proposed for a factory file can't be kept, if it can't:

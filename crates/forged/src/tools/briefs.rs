@@ -7,13 +7,12 @@
 //! a board call's does (`runs/agent/board.rs`), and the proposal is itself
 //! the ask.
 
-use super::proposals::{Proposed, Proposer, Proposing, plain_text};
+use super::proposals::{Proposed, Proposer, Proposing, plain_text, reason};
 use super::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::{BriefAsk, brief_file};
 use forge_core::files::KNOWLEDGE;
 use forge_core::redact::Redactor;
-use forge_core::text::{Lines, unseen};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -81,21 +80,10 @@ pub fn check(args: &ProposeBriefArgs, secrets: &Redactor) -> Result<Brief, Strin
         );
     };
     check_text(&args.content, secrets).map_err(|why| format!("Nothing was proposed: {why}."))?;
-    let reason = args.reason.trim();
-    if reason.is_empty() {
-        return Err("Nothing was proposed: say why, in `reason`.".into());
-    }
-    if unseen(reason, Lines::One).is_some() || secrets.holds_secret(reason) {
-        return Err(
-            "Nothing was proposed: say why in plain words, on one line, with nothing hidden \
-             and no secret."
-                .into(),
-        );
-    }
     Ok(Brief {
         name,
         content: args.content.clone(),
-        reason: reason.to_string(),
+        reason: reason(&args.reason, secrets)?,
     })
 }
 

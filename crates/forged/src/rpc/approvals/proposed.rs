@@ -1,6 +1,8 @@
 //! Answering a text a bot proposed for a factory file: a change to one of
-//! its skills (spec §5.2, [`super::skill`]) or a new brief (ADR 19,
-//! [`super::brief`]). Before you answer, you may replace the text with your
+//! its skills (spec §5.2, [`super::skill`]), a new brief (ADR 19,
+//! [`super::brief`]), a glossary term's meaning ([`super::term`]) or a
+//! decision record ([`super::decision`], ADR 24). Before you answer, you
+//! may replace the text with your
 //! own ([`edit`]), checked as the bot's was. Accepting writes the text,
 //! checked again as it's written (no secret the run's project knows now),
 //! and rejecting changes nothing. What Forge writes is left uncommitted,
@@ -12,12 +14,14 @@ use super::{find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::wire;
+use crate::tools::knowledge::{decisions, terms};
 use crate::tools::{briefs, skills};
 use forge_core::Slug;
 use forge_core::approval::{
-    ApprovalStatus, Ask, AskTarget, BriefAsk, GrantScope, PermissionAsk, Resolution,
-    SkillChangeAsk, YesNo,
+    ApprovalStatus, Ask, AskTarget, BriefAsk, DecisionAsk, GrantScope, PermissionAsk, Resolution,
+    SkillChangeAsk, TermAsk, YesNo,
 };
+use forge_core::glossary::entry::Entry;
 use forge_core::redact::Redactor;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, ProposalEditParams, ProposalText, code};
 use forge_store::approvals::Approval;
@@ -31,6 +35,11 @@ pub(super) enum File {
     Skill { template: Option<Slug>, id: Slug },
     /// `knowledge/briefs/<name>.md`, which no file may have yet.
     Brief(Slug),
+    /// The term's row in `knowledge/GLOSSARY.md`: the text is its meaning.
+    Term { term: String, avoid: Vec<String> },
+    /// `knowledge/adr/<number>-<name>.md`, numbered when it's made, which
+    /// no decision may have the name of yet.
+    Decision(Slug),
 }
 
 impl File {
@@ -50,16 +59,31 @@ impl File {
             .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's name: {e}")))
     }
 
+    pub(super) fn term(ask: &TermAsk) -> Self {
+        Self::Term {
+            term: ask.term.clone(),
+            avoid: ask.avoid.clone(),
+        }
+    }
+
+    pub(super) fn decision(ask: &DecisionAsk) -> Result<Self, Failure> {
+        Slug::new(&ask.name)
+            .map(Self::Decision)
+            .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's name: {e}")))
+    }
+
     /// The file approval `id` would write, if it's a proposed text.
     fn of(ask: &Ask, id: u64) -> Result<Self, Failure> {
         match ask {
             Ask::SkillChange(a) => Self::skill(a),
             Ask::Brief(a) => Self::brief(a),
+            Ask::Term(a) => Ok(Self::term(a)),
+            Ask::Decision(a) => Self::decision(a),
             _ => Err(Failure::new(
                 code::CONFLICT,
                 format!(
-                    "approval {id} isn't a skill change or a brief; only a proposed text can be \
-                     edited"
+                    "approval {id} isn't a skill change, a brief, a term or a decision; only a \
+                     proposed text can be edited"
                 ),
             )),
         }
@@ -69,6 +93,8 @@ impl File {
         match self {
             Self::Skill { .. } => "a skill change",
             Self::Brief(_) => "a brief",
+            Self::Term { .. } => "a glossary term",
+            Self::Decision(_) => "a decision",
         }
     }
 
@@ -77,6 +103,18 @@ impl File {
         match self {
             Self::Skill { id, .. } => skills::check_text(id, text, secrets),
             Self::Brief(_) => briefs::check_text(text, secrets),
+            Self::Term { .. } => self
+                .entry(text)
+                .and_then(|e| terms::secret_free(&e, secrets)),
+            Self::Decision(_) => decisions::check_text(text, secrets),
+        }
+    }
+
+    /// A term's row with `meaning`, checked as the bot's was.
+    fn entry(&self, meaning: &str) -> Result<Entry, String> {
+        match self {
+            Self::Term { term, avoid } => Entry::new(term, meaning, avoid),
+            _ => Err(format!("{} has no glossary row", self.noun())),
         }
     }
 
@@ -101,6 +139,18 @@ impl File {
             }
             Self::Brief(name) => {
                 factory_edit::make_brief(daemon, host, name, text, answering).await
+            }
+            Self::Term { .. } => {
+                let entry = async {
+                    let meaning = text.await?;
+                    self.entry(&meaning).map_err(|why| {
+                        Failure::new(code::CONFLICT, format!("the row can't be written: {why}"))
+                    })
+                };
+                factory_edit::write_term(daemon, host, entry, answering).await
+            }
+            Self::Decision(name) => {
+                factory_edit::make_decision(daemon, host, name, text, answering).await
             }
         }
     }
@@ -169,6 +219,8 @@ pub async fn text(
     let (file, content) = match &approval.ask {
         Ask::SkillChange(ask) => (ask.file(), stored(&host, approval.id).await?.content),
         Ask::Brief(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Term(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Decision(ask) => (ask.file(), stored(&host, approval.id).await?.content),
         Ask::Permission(PermissionAsk {
             target:
                 AskTarget::File {
