@@ -9,6 +9,7 @@ pub mod cards;
 pub mod client;
 pub mod columns;
 pub mod glyphs;
+pub mod runs;
 pub mod setups;
 pub mod templates;
 pub mod text;

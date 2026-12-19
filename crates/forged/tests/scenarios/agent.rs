@@ -303,6 +303,19 @@ async fn a_call_cut_off_by_a_crash_is_reported_not_repeated() {
     let interrupted = run_detail(&client, 1).await;
     assert_eq!(interrupted.run.status, forge_proto::RunStatus::Interrupted);
     assert_eq!(interrupted.steps[1].status, StepStatus::Unknown);
+    // `forge run show` names the cut call in the words the model is told
+    // (spec §7.4, §20 criterion 9), then the way on.
+    let shown = forge::runs::shown(&interrupted);
+    assert_eq!(
+        shown[shown.len() - 2..],
+        [
+            "  ! outcome unknown for step 2: Forge stopped while this was running; \
+             check the state before retrying"
+                .to_string(),
+            "  resume with `forge run resume 1`".to_string(),
+        ],
+        "{shown:#?}"
+    );
 
     let _: RunSummary = client
         .call(
