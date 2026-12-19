@@ -1469,6 +1469,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
 
+- **The spec still has a default bot leaving a channel** (§6.1's `/remove-bot`: "when its
+  default bot leaves, the first one left becomes the default"), while §4.3 says an old
+  `default_bot` answers nothing and §6.2 that only the bots you mention answer in a shared
+  channel, as the code does (no shared channel has a default bot). Found by forge-dev's reviewer
+  on #25. Say whether that clause goes; Forge's bots don't edit the spec.
+
 - **A mention inside backticks is still a mention** (spec §6.2 says a bot's `@you` puts its
   message in Waiting and its `@bot` asks you to start that bot; it says nothing of code). On
   forge-dev a developer's report quoted the composer, ``In #reviews with `@developer @qa`:``,
