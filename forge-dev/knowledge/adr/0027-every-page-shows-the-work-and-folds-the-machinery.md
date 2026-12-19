@@ -55,6 +55,7 @@ What moves behind `v`, page by page:
 | Page | Stays in view | Behind `v` |
 |---|---|---|
 | Chat | Messages; one line under a bot's message, `· 5 steps`, with `· 1 failed` when one did; `starts developer · ⏎ start · esc edit`; a `!` command, how it ended, and the last 10 lines of what it printed under `⋯ N lines above` | Each tool call; `· run #N`; the model and channel note in the confirm line; a `!` command's whole output (this is §17.4's fold, with `v` or `/details` in place of `⏎ expand`) |
+| Sidebar | Bots' statuses in words: `working`, `queued`, `asking you` | `run #N` |
 | Approval card, Waiting | All of it (the rule's floor) | Nothing new |
 | Board | Cards with their state in words: `● working`, `asks you`, `waits for #61`, `assign a bot to start it` | Run and workflow run numbers; the model in the confirm line |
 | Card | Column, assignee, priority, labels, due, blocked by, description, comments, the newest activity line | `version`; the whole activity list |
