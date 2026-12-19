@@ -75,7 +75,7 @@ git -C "$work/demo" init -q
 git -C "$work/demo" add .
 git -C "$work/demo" -c user.name=shots -c user.email=shots@example.invalid commit -qm "a failing test"
 
-"$forge" factory init "$work/acme" >/dev/null
+"$forge" factory init "$work/acme" --bots product-owner,domain-expert,developer,reviewer >/dev/null
 # Something to read on the Files screen besides the starter glossary.
 mkdir -p "$work/acme/knowledge/adr"
 cat >"$work/acme/knowledge/adr/0001-one-writer.md" <<'MD'

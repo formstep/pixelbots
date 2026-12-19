@@ -179,6 +179,28 @@ fn mcp(was: &[McpRuleToml], now: &[McpRuleToml], wider: &mut Vec<String>) {
     }
 }
 
+/// Whether `now`, the `bot.toml` at `path` as you changed it, is taken in
+/// place of `was`.
+///
+/// It's taken if it reads as it is ([`crate::template::check_text`],
+/// [`crate::template::check_toml`]) and only narrows `was` ([`narrowed`]).
+/// If not, why, each line starting with `path`'s bot.
+pub fn taken(path: &str, was: &str, now: &str) -> Result<(), Vec<String>> {
+    use crate::template::{MAX_FILE, check_text, check_toml};
+    let why = if now.len() as u64 > MAX_FILE {
+        vec![format!("bot.toml is over {} MB", MAX_FILE >> 20)]
+    } else if let Some(why) = check_text(path, now).or_else(|| check_toml(path, now)) {
+        vec![why]
+    } else {
+        match narrowed(was, now) {
+            Ok(()) => return Ok(()),
+            Err(wider) => wider,
+        }
+    };
+    let bot = path.split('/').nth(1).unwrap_or(path);
+    Err(why.into_iter().map(|w| format!("{bot}: {w}")).collect())
+}
+
 /// Whether `now`, a template bot's `bot.toml` as you changed it, only
 /// narrows `was`, the template's: the same file but for `[permissions]`,
 /// which let the bot do nothing more. If not, each way it differs.

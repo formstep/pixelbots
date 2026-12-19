@@ -69,6 +69,7 @@ pub use status::{
     WaitReason, WorkflowStatus,
 };
 pub use templates::{
+    StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
     TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
     TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
 };

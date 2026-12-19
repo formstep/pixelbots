@@ -18,7 +18,7 @@ forge="$root/target/debug/forge"
 python=${PYTHON:-python3}
 trap '"$forge" daemon stop >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-"$forge" factory init "$work/acme" >/dev/null
+"$forge" factory init "$work/acme" --bots product-owner,domain-expert,developer,reviewer >/dev/null
 
 "$python" "$root/scripts/drive_tui.py" "$forge" "@developer explain the build please" "\r" "\r" \
   "wait:1.6" "show:A mid-reply" "wait:5" "show:A done" >"$work/a.txt" &

@@ -139,6 +139,13 @@ pub mod method {
     pub const TEMPLATE_INSTALL: &str = "template.install";
     /// The templates installed, as `forge.lock` pins them.
     pub const TEMPLATE_LIST: &str = "template.list";
+    /// First launch (spec §13.1, ADR 22), yours alone like templates: the
+    /// built-in `starter` template's bots, ticked or not by what Forge
+    /// reads in your project's folder, with your OK, and what you said.
+    pub const STARTER_SUGGEST: &str = "starter.suggest";
+    /// Write bots of the built-in `starter` template into the factory as
+    /// its own.
+    pub const STARTER_ADD: &str = "starter.add";
 
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.

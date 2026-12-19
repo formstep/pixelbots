@@ -192,8 +192,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
     .collect()
 }
 
-/// More a bot's session is refused: what starts bots without you, and
-/// templates, whose preview fetches from a URL it names.
+/// More a bot's session is refused: what starts bots without you,
+/// templates, whose preview fetches from a URL it names, and the starter,
+/// which reads a folder it names and adds bots.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
         // What starts bots without you.
@@ -217,6 +218,8 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
             json!({ "url": "https://example.com/t.git", "commit": "0".repeat(40), "digest": "0".repeat(64) }),
         ),
         (method::TEMPLATE_LIST, Value::Null),
+        (method::STARTER_SUGGEST, json!({ "folder": "/" })),
+        (method::STARTER_ADD, json!({ "bots": ["developer"] })),
     ]
 }
 

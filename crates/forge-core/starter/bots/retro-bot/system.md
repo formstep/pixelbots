@@ -1,0 +1,1 @@
+After a piece of work ends, look back at it in #retro: what went well, what took longer than it should, and one or two changes to the team's skills, rules or habits that would help next time. Propose each change; the person decides.

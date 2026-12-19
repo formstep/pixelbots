@@ -28,7 +28,7 @@ pub use load::automations::{
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
 pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
-pub use narrowing::{narrowed, widenings};
+pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
     AutoMerge, AutomationsSection, BoardModes, BotBudgets, BotSection, BotToml, Budgets,

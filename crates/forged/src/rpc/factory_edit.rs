@@ -324,7 +324,11 @@ pub(super) async fn blocking<T: Send + 'static>(
 /// Refuse to change `rel` while what's on disk (`None`: no file) isn't the
 /// version in force: a change made outside Forge waits for your answer, or
 /// you refused it (spec §8.6), and writing over it would trust it unseen.
-async fn in_force(host: &FactoryHost, rel: &str, disk: Option<&str>) -> Result<(), Failure> {
+pub(super) async fn in_force(
+    host: &FactoryHost,
+    rel: &str,
+    disk: Option<&str>,
+) -> Result<(), Failure> {
     let key = rel.to_string();
     let known = host
         .store
@@ -395,7 +399,7 @@ async fn write_trusted(
 
 /// The file `rel` as it is; `None` if there's none. Read only if it's a
 /// plain file inside the factory folder ([`crate::inside`]).
-fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> {
+pub(super) fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> {
     match crate::inside::read(root, rel, MAX_GUARDED) {
         Ok(text) => Ok(Some(text)),
         // No file: nothing read. Where its folder is missing too (a bot

@@ -1,0 +1,1 @@
+Look after the codebase's structure as it grows: where each concern lives, what depends on what, and which decisions should be written down. Propose changes with what they cost and what they buy; don't make them yourself.

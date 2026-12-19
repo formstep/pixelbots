@@ -8,18 +8,15 @@
 //! template's guarded files as installing would trust them.
 
 use super::factory_edit::{blocking, first, inside, replace};
-use super::{Failure, host};
+use super::{Failure, host, trial};
 use crate::daemon::Daemon;
 use crate::git::template as git;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::platform::login_env;
-use crate::trust;
 use forge_core::Slug;
 use forge_core::automation::Switch;
-use forge_core::config::{
-    BotToml, Factory, Verified, is_guarded, load_factory_with, narrowed as narrowed_bot,
-};
+use forge_core::config::{BotToml, Factory, is_guarded, narrowing_taken};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
 };
@@ -36,25 +33,10 @@ use std::path::Path;
 /// Under Forge's data: templates fetched, each in a folder of its own
 /// dropped once read.
 pub const FETCHED: &str = "template-fetches";
-/// Under Forge's data: factories copied with a template in them, to load.
-pub const TRIED: &str = "template-tries";
 /// The most a template's fetch may bring.
 const MOST_FETCHED: u64 = 64 << 20;
 /// The most `forge.lock` may hold.
 const MAX_LOCK: u64 = 4 << 20;
-/// What the loader reads in a factory's folder: what a copy holds.
-const LOADED: &[&str] = &[
-    "forge.toml",
-    "channels.toml",
-    "bots",
-    "skills",
-    "policies",
-    "mcp",
-    "automations",
-    "workflows",
-    template::FOLDER,
-];
-
 /// A template's commit, read.
 struct Read {
     source: Source,
@@ -244,18 +226,8 @@ fn narrow(read: &mut Read, narrowed: &BTreeMap<String, String>) -> Result<(), Fa
         if text == theirs {
             continue;
         }
-        if text.len() as u64 > template::MAX_FILE {
-            problems.push(format!(
-                "{id}: bot.toml is over {} MB",
-                template::MAX_FILE >> 20
-            ));
-        } else if let Some(why) =
-            template::check_text(&path, text).or_else(|| template::check_toml(&path, text))
-        {
-            problems.push(why);
-        } else if let Err(wider) = narrowed_bot(theirs, text) {
-            let wider = wider.iter().map(|w| format!("{id}: {w}"));
-            problems.extend(wider);
+        if let Err(why) = narrowing_taken(&path, theirs, text) {
+            problems.extend(why);
         } else {
             mine.push((id, path, text));
         }
@@ -315,113 +287,15 @@ async fn tried(
             format!("`{path}` holds what looks like a secret: a template never holds one")
         })
         .collect();
-    let mut verified = trust::check(daemon, host).await?;
     let top = read.top();
-    for (path, text) in &read.files {
-        let rel = format!("{top}{path}");
-        if is_guarded(&rel) {
-            verified.insert(rel, text.clone().into_bytes());
-        }
-    }
-    let (root, tries) = (host.path.clone(), daemon.cfg.data_dir.join(TRIED));
-    let files: Vec<(String, String)> = read
+    let files = read
         .files
         .iter()
         .map(|(path, text)| (format!("{top}{path}"), text.clone()))
         .collect();
-    let (mut refused, loaded) = blocking(TEMPLATE_TOML, move || {
-        let copy = copied(&root, &tries, &files).map_err(|e| {
-            Failure::new(code::INTERNAL, format!("the factory can't be tried: {e}"))
-        })?;
-        Ok(loaded(copy.path(), &verified))
-    })
-    .await?;
+    let (mut refused, loaded) = trial::tried(daemon, host, files).await?;
     refused.extend(secrets);
     Ok((refused, loaded))
-}
-
-/// The factory at `root`, loaded with `verified`: why it doesn't load, or
-/// what it is.
-fn loaded(root: &Path, verified: &Verified) -> (Vec<String>, Option<Factory>) {
-    match load_factory_with(root, verified) {
-        Ok(factory) => (Vec::new(), Some(factory)),
-        Err(issues) => (issues.iter().map(ToString::to_string).collect(), None),
-    }
-}
-
-/// A copy, in `tries`, of what the loader reads in the factory at `root`,
-/// with `files` written into it by path; dropped with what it returns.
-fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<tempfile::TempDir> {
-    std::fs::create_dir_all(tries)?;
-    let copy = tempfile::tempdir_in(tries)?;
-    for name in LOADED {
-        let from = root.join(name);
-        let Ok(meta) = from.symlink_metadata() else {
-            continue;
-        };
-        copy_entry(&from, &copy.path().join(name), &meta)?;
-    }
-    for (rel, text) in files {
-        write_in(copy.path(), rel, text)?;
-    }
-    Ok(copy)
-}
-
-/// Write `text` as the new file `rel` in `top`, making its folders one at
-/// a time: never through a link (the copy keeps the factory's) or `..`,
-/// so only into `top`.
-fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
-    let path = Path::new(rel);
-    let out = || io::Error::other(format!("{rel} leads out of the factory"));
-    if !path
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return Err(out());
-    }
-    let mut at = top.to_path_buf();
-    for part in path.parent().into_iter().flat_map(Path::components) {
-        at.push(part);
-        match at.symlink_metadata() {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Err(out()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
-            Err(e) => return Err(e),
-        }
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(top.join(path))?;
-    io::Write::write_all(&mut file, text.as_bytes())
-}
-
-/// Copy `from` to `to` as it is: a folder with what's in it, a file, or a
-/// link to the same place (which the loader still finds outside, if it
-/// leads outside).
-fn copy_entry(from: &Path, to: &Path, meta: &std::fs::Metadata) -> io::Result<()> {
-    let kind = meta.file_type();
-    if kind.is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)
-    } else if kind.is_dir() {
-        std::fs::create_dir(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            copy_entry(
-                &entry.path(),
-                &to.join(entry.file_name()),
-                &entry.metadata()?,
-            )?;
-        }
-        Ok(())
-    } else if kind.is_file() {
-        std::fs::copy(from, to).map(drop)
-    } else {
-        Ok(())
-    }
 }
 
 /// `forge.lock` as it is; empty if there's none.
@@ -469,7 +343,7 @@ async fn write(host: &FactoryHost, read: &Read) -> Result<Vec<String>, Failure> 
         std::fs::create_dir(&staged).map_err(|e| internal(&e))?;
         let wrote = files
             .iter()
-            .try_for_each(|(path, text)| write_in(&staged, path, text));
+            .try_for_each(|(path, text)| trial::write_in(&staged, path, text));
         let place = templates.join(name.as_str());
         // A folder of that name there now (one made since the check) stays.
         let moved = wrote.and_then(|()| std::fs::rename(&staged, &place));
@@ -599,45 +473,4 @@ fn conflict(why: String) -> Failure {
 
 fn internal(e: &io::Error) -> Failure {
     Failure::new(code::INTERNAL, format!("can't write the template: {e}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A copy writes only into itself: not through a link the factory
-    /// has, wherever it leads.
-    #[test]
-    fn a_copy_writes_through_no_link() {
-        let (factory, outside, tries) = (
-            tempfile::tempdir().unwrap(),
-            tempfile::tempdir().unwrap(),
-            tempfile::tempdir().unwrap(),
-        );
-        forge_testkit::write(factory.path(), "forge.toml", "[factory]\n");
-        let templates = factory.path().join(template::FOLDER);
-        std::os::unix::fs::symlink(outside.path(), &templates).unwrap();
-        let files = [("templates/retro/template.toml".to_string(), "x".to_string())];
-        let refused = copied(factory.path(), tries.path(), &files).unwrap_err();
-        assert!(refused.to_string().contains("leads out"), "{refused}");
-        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
-    }
-
-    /// Nor up and out by a path's `..`, which forged never sends but this
-    /// mustn't count on.
-    #[test]
-    fn a_write_goes_up_no_folder() {
-        let top = tempfile::tempdir().unwrap();
-        let inner = top.path().join("in");
-        std::fs::create_dir(&inner).unwrap();
-        for rel in ["../out/x.md", "a/../../out/x.md", "./../x.md"] {
-            let refused = write_in(&inner, rel, "x").unwrap_err();
-            assert!(
-                refused.to_string().contains("leads out"),
-                "{rel}: {refused}"
-            );
-        }
-        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
-        assert_eq!(std::fs::read_dir(&inner).unwrap().count(), 0);
-    }
 }

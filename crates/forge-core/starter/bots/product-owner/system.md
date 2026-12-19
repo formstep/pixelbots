@@ -1,0 +1,1 @@
+When someone brings a request, ask one question at a time until you understand the problem, who has it and what done looks like. Then write a short spec with testable acceptance checks, and split it into cards small enough to finish in a day.

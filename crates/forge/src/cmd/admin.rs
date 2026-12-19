@@ -30,6 +30,10 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
+        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`.
+        /// Without it, `forge` suggests bots the first time it opens.
+        #[arg(long, value_delimiter = ',')]
+        bots: Vec<String>,
     },
     /// Serve an existing factory folder.
     Register { folder: String },
@@ -131,6 +135,7 @@ pub async fn factory(
             id,
             name,
             model,
+            bots,
         } => {
             let path = absolute(&folder)?;
             let base = path
@@ -145,10 +150,37 @@ pub async fn factory(
             };
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
+            let picked = !bots.is_empty();
+            if picked {
+                let bots = if bots.iter().any(|b| b == "all") {
+                    let ask = forge_proto::StarterSuggestParams {
+                        factory: Some(f.id.clone()),
+                        ..Default::default()
+                    };
+                    let all: forge_proto::StarterSuggestions =
+                        client.call(method::STARTER_SUGGEST, ask).await?;
+                    all.bots.into_iter().map(|b| b.id).collect()
+                } else {
+                    bots
+                };
+                let params = forge_proto::StarterAddParams {
+                    factory: Some(f.id.clone()),
+                    bots,
+                    narrowed: std::collections::BTreeMap::new(),
+                };
+                let added: forge_proto::StarterAdded =
+                    client.call(method::STARTER_ADD, params).await?;
+                println!("added {}", added.bots.join(", "));
+            }
             println!(
                 "next: link the folder with your code, `forge project link <name> <folder>`, \
-                 then run `forge` to talk to the bots. They run in Claude Code, so log in once \
-                 with `claude`."
+                 then run `forge` in it{}. They run in Claude Code, so log in once with \
+                 `claude`.",
+                if picked {
+                    " to talk to the bots"
+                } else {
+                    " to pick your bots"
+                }
             );
         }
         FactoryCommand::Register { folder } => {

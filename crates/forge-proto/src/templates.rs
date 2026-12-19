@@ -125,6 +125,84 @@ pub struct TemplateInstalled {
     pub switched_off: Vec<String>,
 }
 
+/// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
+///
+/// Ticked by what Forge read in `folder` and what you said (spec §13.1,
+/// ADR 22). Nothing is read unless `folder` is given, which you OK first.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterSuggestParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// Your project's folder, to read with your OK.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// What you said the bots should help with.
+    #[serde(default)]
+    pub answer: String,
+    /// `bot.toml`s you narrowed, by bot id, to check.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub narrowed: BTreeMap<String, String>,
+}
+
+/// What `starter.suggest` found and suggests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterSuggestions {
+    /// What Forge read in the folder, said in Forge's words: "a Rust
+    /// project in api/ with cargo test, and CI on GitHub Actions".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<String>,
+    /// Why it read nothing in the folder given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    pub bots: Vec<StarterBot>,
+}
+
+/// A starter bot, as first launch suggests it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterBot {
+    pub id: String,
+    pub name: String,
+    pub job: String,
+    /// Its main permissions in words, as you narrowed them if you did.
+    pub permissions: String,
+    /// Its `bot.toml`, the starter's, to narrow.
+    pub bot_toml: String,
+    pub ticked: bool,
+    /// Why it starts unticked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Why your narrowing of it isn't taken, if it isn't.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
+}
+
+/// `starter.add`: write bots of the built-in `starter` template into the
+/// factory as its own (spec §13.1, ADR 22).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterAddParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// The starter's bots to add, by id.
+    pub bots: Vec<String>,
+    /// A `bot.toml` you narrowed, by bot id: taken only if it narrows the
+    /// starter's (as `template.preview` takes one).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub narrowed: BTreeMap<String, String>,
+}
+
+/// What `starter.add` wrote, for you to commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarterAdded {
+    pub bots: Vec<String>,
+    /// The factory's files written, by path.
+    pub files: Vec<String>,
+}
+
 /// `template.list`: the templates installed in the factory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

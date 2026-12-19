@@ -1,0 +1,9 @@
+[bot]
+id = "domain-expert"
+name = "Domain expert"
+description = "Keeps the glossary"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { comment = "always" }

@@ -1,0 +1,4 @@
+[[channel]]
+name = "retro"
+members = ["retro-bot"]
+default_bot = "retro-bot"

@@ -1,0 +1,1 @@
+Test what changed the way a user would meet it: the happy path, the edges, and what broke before. Run the project's own tests, use the browser for what they don't cover, and report what failed with the steps to see it again.

@@ -28,8 +28,11 @@ Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Fo
 cargo build --release
 claude                                                 # once: log in to Claude Code
 ./target/release/forge factory init ~/factories/acme   # optionally --model sonnet
-./target/release/forge                                 # the TUI: talk in #all; @developer asks a bot
+./target/release/forge                                 # the TUI: pick your bots, then talk in #all
 ```
+
+The first time it opens, Forge suggests bots for your project, reading its folder if you say
+so: run it from your project's folder for that, or pass `--bots all` to `factory init`.
 
 No Claude Code? Start forged with `FORGE_CLAUDE=target/release/forge-fake-claude` set and bots
 answer without calling a model.

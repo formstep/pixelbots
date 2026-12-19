@@ -1,47 +1,14 @@
-//! The built-in `starter` factory that `forge factory init` writes (spec §13).
-//!
-//! A small team to begin with; the guided first launch with setup interviews
-//! arrives in M6 and will grow this into the full default team.
+//! The new factory that `forge factory init` writes (spec §13.1): no bots
+//! yet, and `#all`. First launch suggests bots from the built-in `starter`
+//! template (`forge_core::starter`), and `starter.add` writes the ones you
+//! pick (ADR 22).
 
 use anyhow::{Context, bail, ensure};
 use forge_core::Slug;
 use std::path::Path;
 
-/// (id, name, description, instructions)
-const BOTS: &[(&str, &str, &str, &str)] = &[
-    (
-        "product-owner",
-        "Product owner",
-        "Turns requests into clear, small pieces of work",
-        "When someone brings a request, ask one question at a time until you understand the \
-         problem, who has it and what done looks like. Then write a short brief with testable \
-         acceptance checks.",
-    ),
-    (
-        "domain-expert",
-        "Domain expert",
-        "Owns the project's vocabulary",
-        "Answer questions about what terms mean in this project. When a word is used two ways or \
-         a decision isn't written down, ask the person and propose a glossary entry.",
-    ),
-    (
-        "developer",
-        "Developer",
-        "Implements and fixes code",
-        "Work in small steps. Explain what you will change before changing it, and say how you \
-         checked it works.",
-    ),
-    (
-        "reviewer",
-        "Reviewer",
-        "Reviews changes for clarity, correctness and fit",
-        "Review the change in front of you: structure first, then correctness, then naming. Give \
-         concrete fixes, most important first, and say plainly whether you'd approve it.",
-    ),
-];
-
-/// Write a starter factory into `dir`, which must not hold a factory yet,
-/// nor anything else but a new repository's files. Its bots run in Claude
+/// Write a new factory into `dir`, which must not hold a factory yet, nor
+/// anything else but a new repository's files. Its bots will run in Claude
 /// Code, with `model` or Claude Code's default.
 pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::Result<()> {
     Slug::new(id)?;
@@ -74,20 +41,6 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         ),
     )?;
     put(dir, "channels.toml", "[[channel]]\nname = \"all\"\n")?;
-    for (bot, bot_name, description, instructions) in BOTS {
-        put(
-            dir,
-            &format!("bots/{bot}/bot.toml"),
-            &format!(
-                "[bot]\nid = \"{bot}\"\nname = \"{bot_name}\"\ndescription = \"{description}\"\n"
-            ),
-        )?;
-        put(
-            dir,
-            &format!("bots/{bot}/system.md"),
-            &format!("{instructions}\n"),
-        )?;
-    }
     put(
         dir,
         "knowledge/GLOSSARY.md",
@@ -139,13 +92,8 @@ mod tests {
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
         assert_eq!(f.forge.defaults.model, None);
-        assert_eq!(f.bots.len(), BOTS.len());
-        assert_eq!(
-            f.default_bot_for("all"),
-            None,
-            "in #all every bot reads, and the ones you @mention answer"
-        );
-        assert_eq!(f.members_of("all").len(), BOTS.len());
+        assert!(f.bots.is_empty(), "first launch suggests them");
+        assert!(f.channel("all").is_some());
     }
 
     #[test]

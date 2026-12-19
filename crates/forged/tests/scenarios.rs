@@ -118,6 +118,8 @@ mod shown;
 mod skill_changes;
 #[path = "scenarios/skills.rs"]
 mod skills;
+#[path = "scenarios/starting.rs"]
+mod starting;
 #[path = "scenarios/tainted.rs"]
 mod tainted;
 #[path = "scenarios/templates.rs"]
