@@ -91,6 +91,10 @@ enum Command {
     /// on this Mac, and pause it all.
     #[command(subcommand)]
     Automation(cmd::automations::AutomationCommand),
+    /// The factory's workflows and their runs: start, pause, resume and
+    /// cancel one.
+    #[command(subcommand)]
+    Workflow(cmd::workflows::WorkflowCommand),
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -155,6 +159,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
                 Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
+                Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

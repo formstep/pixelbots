@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod memory;
 pub mod projects;
 pub mod runs;
+pub mod workflows;
 
 /// `--factory`, as the protocol's params expect it.
 fn factory_params(factory: Option<String>) -> forge_proto::FactoryParams {
