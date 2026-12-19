@@ -179,6 +179,7 @@ fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, longest: Duration) -> Result
         let way = Way {
             top: top.as_fd(),
             until,
+            nonce: nonce(),
         };
         for (inside, _) in names {
             way.emptied(top.as_fd(), &inside, 1, &mut moved)?;
@@ -186,10 +187,21 @@ fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, longest: Duration) -> Result
     }
 }
 
+/// A number nobody can tell beforehand: the OS's randomness, which each
+/// [`RandomState`] is keyed from.
+fn nonce() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+}
+
 /// The folder a removal started at, and when it stops.
 struct Way<'t> {
     top: BorrowedFd<'t>,
     until: Instant,
+    /// In the names of folders moved up: nothing a bot can know.
+    nonce: u64,
 }
 
 impl Way<'_> {
@@ -214,12 +226,13 @@ impl Way<'_> {
             // Moved to another folder, a folder's `..` changes: macOS
             // wants it writable.
             drop(to_empty(parent, name)?);
-            // A name nothing has; a bot may have taken some.
             for _ in 0..8 {
                 *moved += 1;
-                let up = OsString::from(format!(".forge-deep-{moved}"));
+                let up = OsString::from(format!(".forge-deep-{:x}-{moved}", self.nonce));
                 match renameat(parent, name, self.top, up.as_os_str()) {
-                    Err(Errno::EEXIST | Errno::ENOTEMPTY) => {}
+                    // Taken, by a folder (`EEXIST`, `ENOTEMPTY`) or by a
+                    // file or link (`ENOTDIR`): another.
+                    Err(Errno::EEXIST | Errno::ENOTEMPTY | Errno::ENOTDIR) => {}
                     done => return done,
                 }
             }
@@ -281,7 +294,7 @@ mod tests {
         forge_testkit::write(&base, "gone/shut/a.txt", "x");
         forge_testkit::write(&base, "gone/fixed/deep/b.txt", "x");
         // Moved up from so deep, as it can't be removed from there.
-        let deep: Vec<String> = (1..=16).map(|n| format!("d{n}")).collect();
+        let deep: Vec<String> = (1..=DEEPEST).map(|n| format!("d{n}")).collect();
         let deep = format!("gone/{}", deep.join("/"));
         forge_testkit::write(&base, &format!("{deep}/c.txt"), "x");
         std::os::unix::fs::symlink(base.join("outside"), base.join("gone/link")).unwrap();
@@ -300,6 +313,34 @@ mod tests {
         let outside = std::fs::metadata(base.join("outside")).expect("there");
         assert_eq!(outside.permissions().mode() & 0o777, 0o555, "as it was");
         mode("outside", 0o755);
+    }
+
+    /// A folder moved up to the top one takes a name nothing else has
+    /// there: one a bot took, with a link, a file or a folder, is passed
+    /// over, and nothing a link leads to is touched.
+    #[test]
+    fn a_name_a_bot_took_doesnt_stop_a_removal() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        let taken = |n| format!("top/.forge-deep-2a-{n}");
+        forge_testkit::write(&base, "outside/kept.txt", "x");
+        forge_testkit::write(&base, "top/a/deep/c.txt", "x");
+        forge_testkit::write(&base, &taken(2), "x");
+        forge_testkit::write(&base, &format!("{}/full.txt", taken(3)), "x");
+        std::os::unix::fs::symlink(base.join("outside"), base.join(taken(1))).unwrap();
+        let top = folder(&base.join("top")).expect("opened");
+        let way = Way {
+            top: top.as_fd(),
+            until: Instant::now() + LONGEST,
+            nonce: 0x2a,
+        };
+        let parent = folder(&base.join("top/a")).expect("opened");
+        let mut moved = 0;
+        way.emptied(parent.as_fd(), OsStr::new("deep"), DEEPEST, &mut moved)
+            .expect("moved up");
+        assert!(base.join(taken(4)).join("c.txt").exists());
+        assert!(base.join("outside/kept.txt").exists());
+        assert_ne!(nonce(), nonce(), "a new one each time");
     }
 
     /// A path with a link above what it names removes nothing.
