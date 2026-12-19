@@ -366,16 +366,6 @@ pub fn expire_for_workflow_run(tx: &mut Tx<'_>, workflow_run_id: &str) -> Result
     Ok(())
 }
 
-/// The asks of workflow run `workflow_run_id` still open.
-pub fn pending_for_workflow_run(conn: &Connection, workflow_run_id: &str) -> Result<Vec<Approval>> {
-    let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM approvals WHERE workflow_run_id = ?1 AND status = 'pending' \
-         ORDER BY id"
-    ))?;
-    let rows = st.query_map([workflow_run_id], from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,11 +725,17 @@ mod tests {
             (None, Some("w"))
         );
         assert_eq!(asked.requested_by, "forge");
+        let of_w = |all: Vec<Approval>| -> Vec<i64> {
+            all.iter()
+                .filter(|a| a.workflow_run_id.as_deref() == Some("w"))
+                .map(|a| a.id)
+                .collect()
+        };
         let open = store
-            .read(|c| pending_for_workflow_run(c, "w"))
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
             .await
             .unwrap();
-        assert_eq!(open.iter().map(|a| a.id).collect::<Vec<_>>(), [asked.id]);
+        assert_eq!(of_w(open), [asked.id]);
 
         store
             .write(6, |tx| expire_for_workflow_run(tx, "w"))
@@ -749,10 +745,10 @@ mod tests {
         let closed = store.read(move |c| get(c, id)).await.unwrap().unwrap();
         assert_eq!(closed.status, ApprovalStatus::Expired);
         let open = store
-            .read(|c| pending_for_workflow_run(c, "w"))
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
             .await
             .unwrap();
-        assert!(open.is_empty());
+        assert!(of_w(open).is_empty());
         let others = store
             .read(|c| with_status(c, ApprovalStatus::Pending, 10))
             .await
