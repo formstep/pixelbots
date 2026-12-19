@@ -95,6 +95,7 @@ mod tests {
                 card: None,
                 automation: None,
                 at_commit: None,
+                workflow: None,
             },
         )?;
         link(tx, id, key)?;

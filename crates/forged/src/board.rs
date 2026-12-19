@@ -168,6 +168,7 @@ impl Starter {
             card: Some(card.number),
             automation: None,
             at_commit: None,
+            workflow: None,
         };
         let run = runs::queue(tx, new, opening.messages())?;
         opening.opened(tx, &run.id, run.number)?;

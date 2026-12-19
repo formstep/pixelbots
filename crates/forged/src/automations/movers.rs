@@ -237,6 +237,7 @@ mod tests {
                             card: None,
                             automation: None,
                             at_commit: None,
+                            workflow: None,
                         },
                     )?;
                     let deeper = format!("UPDATE runs SET depth = {depth} WHERE id = ?1");

@@ -142,6 +142,7 @@ impl Agent {
                         card: None,
                         automation: None,
                         at_commit: None,
+                        workflow: None,
                     },
                     opening.messages(),
                 )?;

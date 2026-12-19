@@ -1,12 +1,13 @@
 //! Workflow runs and the attempts at their steps (spec §9.2).
 //!
-//! Each change appends a `workflow.*` event. A step's run is of its
-//! workflow run's chain: its root and depth are the workflow run's, since
-//! explicit workflow steps aren't subject to the depth cap.
+//! Each change appends a `workflow.*` event. A step's run is in its
+//! workflow run's chain, at its depth ([`crate::runs::NewRun::workflow`]);
+//! a workflow run in no chain is the root of its own, so a chain's root
+//! may name a workflow run rather than a run.
 
 use crate::{Result, StoreError, Tx, counters};
 use forge_core::authz::Authorization;
-use forge_core::workflow::{AttemptStatus, WorkflowStatus};
+use forge_core::workflow::{AttemptStatus, Tried, WorkflowStatus};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -34,6 +35,8 @@ pub struct WorkflowRun {
     pub started_at_ms: i64,
     pub updated_at_ms: i64,
     pub ended_at_ms: Option<i64>,
+    /// Each time you resume it, its steps get their attempts again.
+    pub round: u32,
 }
 
 /// A workflow run to start.
@@ -67,11 +70,32 @@ pub struct Attempt {
     pub error: Option<String>,
     pub started_at_ms: i64,
     pub ended_at_ms: Option<i64>,
+    pub round: u32,
+}
+
+impl Attempt {
+    /// What comes next goes by.
+    pub fn tried(&self) -> Tried<'_> {
+        Tried {
+            step: &self.step,
+            round: self.round,
+            status: self.status,
+        }
+    }
+}
+
+/// How an attempt ended.
+#[derive(Debug, Clone, Copy)]
+pub enum Ended<'a> {
+    Passed(&'a Value),
+    Failed(&'a str),
+    /// You stopped its run.
+    Stopped(&'a str),
 }
 
 const COLUMNS: &str = "id, number, workflow, version, config_snapshot, inputs, status, channel, \
     project, card, worktree_path, branch, base_sha, authorization, root_id, depth, budget_tokens, \
-    error, started_at, updated_at, ended_at";
+    error, started_at, updated_at, ended_at, round";
 
 fn json_at(r: &Row<'_>, at: usize) -> rusqlite::Result<Value> {
     let text: String = r.get(at)?;
@@ -107,6 +131,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
         started_at_ms: r.get(18)?,
         updated_at_ms: r.get(19)?,
         ended_at_ms: r.get(20)?,
+        round: r.get(21)?,
     })
 }
 
@@ -118,7 +143,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
     tx.conn().execute(
         &format!(
             "INSERT INTO workflow_runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
-             ?10, NULL, NULL, NULL, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL)"
+             ?10, NULL, NULL, NULL, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL, 1)"
         ),
         params![
             new.id,
@@ -188,7 +213,8 @@ pub fn set_worktree(
 }
 
 /// Move it to `status`, saying why if it failed or paused:
-/// `workflow.<status>`. One that has ended doesn't move again.
+/// `workflow.<status>`. One that has ended doesn't move again; one you
+/// resume from paused starts a new round.
 pub fn set_status(
     tx: &mut Tx<'_>,
     id: &str,
@@ -204,10 +230,12 @@ pub fn set_status(
     }
     let now = tx.now_ms();
     let ended = status.is_over().then_some(now);
+    let resumed = run.status == WorkflowStatus::Paused && status == WorkflowStatus::Running;
+    let round = run.round + u32::from(resumed);
     tx.conn().execute(
-        "UPDATE workflow_runs SET status = ?2, error = ?3, updated_at = ?4, ended_at = ?5 \
-         WHERE id = ?1",
-        params![id, status.as_str(), error, now, ended],
+        "UPDATE workflow_runs SET status = ?2, error = ?3, updated_at = ?4, ended_at = ?5, \
+         round = ?6 WHERE id = ?1",
+        params![id, status.as_str(), error, now, ended, round],
     )?;
     let subject = format!("workflow:{}", run.number);
     let data = json!({ "workflow": run.workflow, "run": run.number, "error": error });
@@ -216,7 +244,7 @@ pub fn set_status(
 }
 
 const ATTEMPT_COLUMNS: &str =
-    "workflow_run_id, step, attempt, status, run_id, outputs, error, started_at, ended_at";
+    "workflow_run_id, step, attempt, status, run_id, outputs, error, started_at, ended_at, round";
 
 fn attempt_from_row(r: &Row<'_>) -> rusqlite::Result<Attempt> {
     let status: String = r.get(3)?;
@@ -242,12 +270,12 @@ fn attempt_from_row(r: &Row<'_>) -> rusqlite::Result<Attempt> {
         error: r.get(6)?,
         started_at_ms: r.get(7)?,
         ended_at_ms: r.get(8)?,
+        round: r.get(9)?,
     })
 }
 
-/// Begin attempt `attempt` at `step` of `workflow`, by the bot's run
-/// `run_id` if it's a bot step: `workflow.step.started`. That run is put
-/// in the workflow run's chain.
+/// Begin attempt `attempt` at `step` of `workflow`, in its round, by the
+/// bot's run `run_id` if it's a bot step: `workflow.step.started`.
 pub fn start_attempt(
     tx: &mut Tx<'_>,
     workflow: &WorkflowRun,
@@ -259,7 +287,7 @@ pub fn start_attempt(
     tx.conn().execute(
         &format!(
             "INSERT INTO workflow_steps ({ATTEMPT_COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, NULL)"
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, NULL, ?7)"
         ),
         params![
             workflow.id,
@@ -267,34 +295,29 @@ pub fn start_attempt(
             attempt,
             AttemptStatus::Running.as_str(),
             run_id,
-            now
+            now,
+            workflow.round
         ],
     )?;
-    if let Some(run_id) = run_id {
-        tx.conn().execute(
-            "UPDATE runs SET root_id = ?2, depth = ?3, parent_id = NULL WHERE id = ?1",
-            params![run_id, workflow.root_id, workflow.depth],
-        )?;
-    }
     let subject = format!("workflow:{}", workflow.number);
     let data = json!({ "run": workflow.number, "step": step, "attempt": attempt });
     tx.event("workflow.step.started", &subject, data)?;
     Ok(())
 }
 
-/// End an attempt, passed with its outputs or failed with why:
-/// `workflow.step.passed` or `workflow.step.failed`.
+/// End an attempt: `workflow.step.<how>`.
 pub fn end_attempt(
     tx: &mut Tx<'_>,
     workflow: &WorkflowRun,
     step: &str,
     attempt: u32,
-    ended: std::result::Result<&Value, &str>,
+    ended: Ended<'_>,
 ) -> Result<()> {
     let now = tx.now_ms();
     let (status, outputs, error) = match ended {
-        Ok(outputs) => (AttemptStatus::Passed, Some(outputs.to_string()), None),
-        Err(why) => (AttemptStatus::Failed, None, Some(why)),
+        Ended::Passed(outputs) => (AttemptStatus::Passed, Some(outputs.to_string()), None),
+        Ended::Failed(why) => (AttemptStatus::Failed, None, Some(why)),
+        Ended::Stopped(why) => (AttemptStatus::Stopped, None, Some(why)),
     };
     let changed = tx.conn().execute(
         "UPDATE workflow_steps SET status = ?4, outputs = ?5, error = ?6, ended_at = ?7 \

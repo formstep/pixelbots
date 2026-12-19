@@ -1,6 +1,7 @@
 //! Runs and their life cycle (spec §7.2). Every status change is checked
 //! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
 
+use crate::workflow_runs::WorkflowRun;
 use crate::{Result, StoreError, Tx, counters, steps};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
@@ -52,6 +53,18 @@ pub struct Run {
     /// The commit its snapshot is of; none for the project's newest when
     /// it starts (spec §7.1).
     pub at_commit: Option<String>,
+    /// The workflow run it's a step of, or the run that led to it is.
+    pub workflow_run: Option<String>,
+}
+
+impl Run {
+    /// Whether nobody at the keyboard started it, or the run it answers:
+    /// an automation did, or a workflow run. Such a run is held to what
+    /// the team's files let automated runs do, not to what you let yours
+    /// do on this Mac (spec §9.1).
+    pub fn unattended(&self) -> bool {
+        self.automation.is_some() || self.workflow_run.is_some()
+    }
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -78,13 +91,17 @@ pub struct NewRun<'a> {
     pub automation: Option<&'a str>,
     /// The commit its snapshot is of: see [`Run::at_commit`].
     pub at_commit: Option<&'a str>,
+    /// The workflow run it's a step of, whose chain it's in, at its depth:
+    /// workflow steps aren't subject to the depth cap (spec §9.2). A run
+    /// another run leads to has its parent's.
+    pub workflow: Option<&'a WorkflowRun>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
     project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
-    automation, at_commit";
+    automation, at_commit, workflow_run";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -146,6 +163,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         },
         automation: r.get(29)?,
         at_commit: r.get(30)?,
+        workflow_run: r.get(31)?,
     })
 }
 
@@ -176,14 +194,19 @@ fn must_get(conn: &Connection, id: &str) -> Result<Run> {
 /// Create a run in `queued` with the next run number.
 pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     let number = counters::next(tx, "run")?;
-    let (root_id, parent_id, depth) = match new.parent {
-        Some(p) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
-        None => (new.id.to_string(), None, 0),
+    let (root_id, parent_id, depth) = match (new.parent, new.workflow) {
+        (Some(p), _) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
+        (None, Some(w)) => (w.root_id.clone(), None, w.depth),
+        (None, None) => (new.id.to_string(), None, 0),
     };
+    let workflow_run = new
+        .workflow
+        .map(|w| w.id.as_str())
+        .or(new.parent.and_then(|p| p.workflow_run.as_deref()));
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]', ?20, ?21)"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]', ?20, ?21, ?22)"
         ),
         params![
             new.id,
@@ -208,6 +231,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.automation
                 .or(new.parent.and_then(|p| p.automation.as_deref())),
             new.at_commit,
+            workflow_run,
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -467,7 +491,7 @@ fn cut_short_a_command(conn: &Connection, run_id: &str, unknown: &[i64]) -> Resu
 /// if nothing it was at could have changed anything (spec §7.4): its last
 /// step, and each whose outcome is `unknown`, was a model call or a read.
 fn goes_on(conn: &Connection, run: &Run, unknown: &[i64]) -> Result<bool> {
-    if run.mode != RunMode::Automated {
+    if !matches!(run.mode, RunMode::Automated | RunMode::WorkflowStep) {
         return Ok(false);
     }
     let went_on = "SELECT went_on FROM runs WHERE id = ?1";
@@ -507,6 +531,7 @@ mod tests {
             card: None,
             automation: None,
             at_commit: None,
+            workflow: None,
         }
     }
 
@@ -739,6 +764,8 @@ mod tests {
                 false,
             ),
             ("yours", RunMode::Interactive, &[(false, false)], false),
+            ("step", RunMode::WorkflowStep, &[(false, false)], true),
+            ("step-wrote", RunMode::WorkflowStep, &[(true, true)], false),
         ] {
             let crash = move |tx: &mut Tx<'_>| {
                 insert(

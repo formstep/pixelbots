@@ -23,7 +23,7 @@ fn new_workflow<'a>(
     }
 }
 
-fn step_run(id: &str) -> NewRun<'_> {
+fn step_run<'a>(id: &'a str, workflow: &'a WorkflowRun) -> NewRun<'a> {
     NewRun {
         id,
         bot: "developer",
@@ -41,6 +41,7 @@ fn step_run(id: &str) -> NewRun<'_> {
         card: None,
         automation: None,
         at_commit: None,
+        workflow: Some(workflow),
     }
 }
 
@@ -55,11 +56,24 @@ async fn a_workflow_run_keeps_each_attempt_at_each_step() {
             let inputs = json!({ "card": 7 });
             let wf = insert(tx, new_workflow("wf", &inputs, Some(("root-run", 2))))?;
             set_worktree(tx, "wf", "/w/wf", "forge/build-feature-1", "abc")?;
-            runs::insert(tx, step_run("r1"))?;
+            runs::insert(tx, step_run("r1", &wf))?;
+            // A run it leads to, a question it asks, is of the workflow too.
+            let r1 = runs::get(tx.conn(), "r1")?.expect("r1");
+            let asked = NewRun {
+                parent: Some(&r1),
+                workflow: None,
+                mode: RunMode::Question,
+                ..step_run("q1", &wf)
+            };
+            let q1 = runs::insert(tx, asked)?;
+            assert_eq!(q1.workflow_run.as_deref(), Some("wf"));
+            assert_eq!((q1.root_id.as_str(), q1.depth), ("root-run", 3));
+            assert!(q1.unattended() && r1.unattended());
             start_attempt(tx, &wf, "build", 1, Some("r1"))?;
-            end_attempt(tx, &wf, "build", 1, Err("the tests failed"))?;
+            end_attempt(tx, &wf, "build", 1, Ended::Failed("the tests failed"))?;
             start_attempt(tx, &wf, "build", 2, None)?;
-            end_attempt(tx, &wf, "build", 2, Ok(&json!({ "summary": "done" })))?;
+            let done = json!({ "summary": "done" });
+            end_attempt(tx, &wf, "build", 2, Ended::Passed(&done))?;
             let attempts = attempts(tx.conn(), "wf")?;
             let run = runs::get(tx.conn(), "r1")?.expect("there");
             Ok((get(tx.conn(), "wf")?.expect("there"), attempts, run))
@@ -102,10 +116,15 @@ async fn what_has_ended_stays_ended() {
             let inputs = json!({});
             let wf = insert(tx, new_workflow("wf", &inputs, None))?;
             start_attempt(tx, &wf, "a", 1, None)?;
-            end_attempt(tx, &wf, "a", 1, Ok(&json!({})))?;
-            let twice = end_attempt(tx, &wf, "a", 1, Err("no"));
+            end_attempt(tx, &wf, "a", 1, Ended::Passed(&json!({})))?;
+            let twice = end_attempt(tx, &wf, "a", 1, Ended::Failed("no"));
             set_status(tx, "wf", WorkflowStatus::Paused, Some("step `a` failed"))?;
-            set_status(tx, "wf", WorkflowStatus::Running, None)?;
+            let wf = set_status(tx, "wf", WorkflowStatus::Running, None)?;
+            assert_eq!(wf.round, 2, "resumed");
+            start_attempt(tx, &wf, "b", 1, None)?;
+            end_attempt(tx, &wf, "b", 1, Ended::Stopped("you stopped it"))?;
+            let b = attempts(tx.conn(), "wf")?.pop().expect("b's");
+            assert_eq!((b.round, b.status), (2, AttemptStatus::Stopped));
             let wf = set_status(tx, "wf", WorkflowStatus::Completed, None)?;
             let again = set_status(tx, "wf", WorkflowStatus::Running, None);
             Ok((wf, twice, again))

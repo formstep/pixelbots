@@ -373,6 +373,7 @@ impl Look {
             card: None,
             automation: Some(automation.name.as_str()),
             at_commit: cause.commit.as_deref(),
+            workflow: None,
         };
         let run = runs::queue(tx, new, opening.messages())?;
         opening.opened(tx, &run.id, run.number)?;

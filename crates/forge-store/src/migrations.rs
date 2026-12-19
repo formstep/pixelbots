@@ -518,6 +518,8 @@ const MIGRATIONS: &[&str] = &[
         config_snapshot TEXT NOT NULL REFERENCES config_snapshots(id),
         inputs          TEXT NOT NULL,        -- JSON
         status          TEXT NOT NULL,        -- running | paused | completed | failed | cancelled
+        -- Each time you resume it, its steps get their attempts again.
+        round           INTEGER NOT NULL DEFAULT 1,
         channel         TEXT NOT NULL,
         project         TEXT,
         card            INTEGER,
@@ -539,7 +541,8 @@ const MIGRATIONS: &[&str] = &[
         workflow_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
         step            TEXT NOT NULL,
         attempt         INTEGER NOT NULL,
-        status          TEXT NOT NULL,        -- running | passed | failed
+        round           INTEGER NOT NULL,
+        status          TEXT NOT NULL,        -- running | passed | failed | stopped
         run_id          TEXT REFERENCES runs(id),
         outputs         TEXT,                 -- JSON
         error           TEXT,
@@ -548,6 +551,8 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (workflow_run_id, step, attempt)
     );
     CREATE INDEX workflow_steps_by_run ON workflow_steps(run_id);
+    -- The workflow run a run is a step of, or the run that led to it is.
+    ALTER TABLE runs ADD COLUMN workflow_run TEXT REFERENCES workflow_runs(id);
     ",
 ];
 

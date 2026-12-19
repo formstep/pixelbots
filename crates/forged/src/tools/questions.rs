@@ -224,6 +224,7 @@ mod tests {
             card: None,
             automation: None,
             at_commit: None,
+            workflow_run: None,
         }
     }
 

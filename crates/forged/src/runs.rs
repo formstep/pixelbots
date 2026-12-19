@@ -276,6 +276,7 @@ impl Planned {
                 card,
                 automation: None,
                 at_commit: None,
+                workflow: None,
             },
         )?;
         match work {
