@@ -324,10 +324,40 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         .collect()
 }
 
+/// How much a confirm line says beyond each bot's id and its mark when
+/// it isn't in the channel. What gives way as the room shrinks, in order:
+/// why the mark matters, then each bot's model, then the keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    Full,
+    NoWhy,
+    NoModels,
+    IdsOnly,
+}
+
+impl Detail {
+    /// From the most to the least; the first that fits is shown.
+    const ORDER: [Self; 4] = [Self::Full, Self::NoWhy, Self::NoModels, Self::IdsOnly];
+
+    /// Says why being outside the channel matters: it reads only your message.
+    fn why(self) -> bool {
+        self == Self::Full
+    }
+
+    fn models(self) -> bool {
+        matches!(self, Self::Full | Self::NoWhy)
+    }
+
+    /// Shows the keys that act on the line.
+    fn keys(self) -> bool {
+        self != Self::IdsOnly
+    }
+}
+
 /// The runs a message with @mentions would start, to confirm. A bot that
 /// isn't in the open channel is marked: it reads only your message. The
-/// keys always show whole in `width` columns; the list of bots is cut,
-/// ending with `…`, to leave room for them.
+/// line drops detail to fit `width` columns (see [`Detail::ORDER`]); only
+/// when even ids and marks don't fit is it cut, ending with `…`.
 fn confirm_line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
@@ -335,21 +365,30 @@ fn confirm_line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
         Some(bot) => format!("your chat with {}", clean(bot)),
         None => format!("#{}", clean(&app.current)),
     };
-    let who: Vec<String> = app
-        .composer
-        .runs()?
-        .iter()
-        .map(|r| {
-            let mut notes: Vec<String> = r.model.iter().cloned().collect();
-            if outside(&r.bot) {
-                notes.push(format!("not in {place}: reads only your message"));
-            }
-            match notes.as_slice() {
-                [] => r.bot.clone(),
-                _ => format!("{} ({})", r.bot, notes.join("; ")),
-            }
-        })
-        .collect();
+    let runs = app.composer.runs()?;
+    let who = |d: Detail| -> String {
+        let named: Vec<String> = runs
+            .iter()
+            .map(|r| {
+                let mut notes: Vec<String> = Vec::new();
+                if d.models() {
+                    notes.extend(r.model.iter().cloned());
+                }
+                if outside(&r.bot) {
+                    notes.push(if d.why() {
+                        format!("not in {place}: reads only your message")
+                    } else {
+                        format!("not in {place}")
+                    });
+                }
+                match notes.as_slice() {
+                    [] => r.bot.clone(),
+                    _ => format!("{} ({})", r.bot, notes.join("; ")),
+                }
+            })
+            .collect();
+        named.join(", ")
+    };
     let keys = [
         Span::styled(" · ", t.muted),
         Span::styled("⏎", t.strong),
@@ -358,10 +397,23 @@ fn confirm_line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
         Span::styled(" edit", t.muted),
     ];
     let starts = Span::styled("starts ", t.muted);
-    let fixed: usize = keys.iter().chain([&starts]).map(|s| wide(&s.content)).sum();
-    let who = tail_cut(&who.join(", "), width.saturating_sub(fixed));
-    let mut spans = vec![starts, Span::styled(who, t.accent)];
-    spans.extend(keys);
+    let keys_wide: usize = keys.iter().map(|s| wide(&s.content)).sum();
+    let room = |d: Detail| {
+        let keys = if d.keys() { keys_wide } else { 0 };
+        width.saturating_sub(wide(&starts.content) + keys)
+    };
+    let fits = Detail::ORDER
+        .into_iter()
+        .map(|d| (d, who(d)))
+        .find(|(d, text)| wide(text) <= room(*d));
+    let (detail, text) = fits.unwrap_or_else(|| {
+        let least = Detail::IdsOnly;
+        (least, tail_cut(&who(least), room(least)))
+    });
+    let mut spans = vec![starts, Span::styled(text, t.accent)];
+    if detail.keys() {
+        spans.extend(keys);
+    }
     Some(Line::from(spans))
 }
 
@@ -853,19 +905,29 @@ mod tests {
         };
         app.update(Msg::Channels(vec![
             channel("all", &[]),
-            channel("ops", &["qa"]),
+            channel("reviews", &["qa"]),
         ]));
-        app.open("ops");
+        app.open("reviews");
+        app.composer = "@developer look".into();
+        app.composer.confirm(vec![planned("developer")]);
+        let text = screen(&app, 140, 24);
+        assert!(
+            text.contains(
+                "starts developer (sonnet; not in #reviews: reads only your message) \
+                 · ⏎ start · esc edit"
+            ),
+            "{text}"
+        );
+
         app.composer = "@developer @qa look".into();
         app.composer
             .confirm(vec![planned("developer"), planned("qa")]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
-                "starts developer (sonnet; not in #ops: reads only your message), \
-                 qa (sonnet) · ⏎ start · esc edit"
+                "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit"
             ),
-            "{text}"
+            "the why gives way first: {text}"
         );
 
         app.open("all");
@@ -880,7 +942,7 @@ mod tests {
     }
 
     #[test]
-    fn at_80_by_24_the_confirm_line_cuts_its_bots_and_keeps_its_keys() {
+    fn at_80_by_24_the_confirm_line_names_every_bot_and_marks_the_outsider() {
         use crate::tui::app::Msg;
         use crate::tui::keys::tests::planned;
         use forge_proto::ChannelInfo;
@@ -892,20 +954,23 @@ mod tests {
             instructions: None,
         }]));
         app.open("reviews");
-        for bots in [vec!["developer"], vec!["developer", "qa"]] {
-            app.composer = "@developer @qa look".into();
-            app.composer
-                .confirm(bots.iter().map(|b| planned(b)).collect());
-            let text = screen(&app, 80, 24);
-            let line = text
-                .lines()
-                .find(|l| l.contains("starts developer"))
-                .unwrap_or_else(|| panic!("{bots:?}: no confirm line in\n{text}"));
-            assert!(
-                line.trim_end().ends_with("… · ⏎ start · esc edit"),
-                "{bots:?}: the list ends with … and the keys show whole: {line}"
-            );
-        }
+        app.composer = "@developer @qa look".into();
+        app.composer
+            .confirm(vec![planned("developer"), planned("qa")]);
+        let text = screen(&app, 80, 24);
+        let line = text
+            .lines()
+            .find(|l| l.contains("starts developer"))
+            .unwrap_or_else(|| panic!("no confirm line in\n{text}"));
+        assert!(
+            line.contains("starts developer (not in #reviews), qa"),
+            "both ids and developer's mark show: {line}"
+        );
+        assert!(
+            !line.contains("sonnet"),
+            "the models give way before the ids: {line}"
+        );
+        assert!(!line.contains('…'), "nothing is cut: {line}");
     }
 
     #[test]
