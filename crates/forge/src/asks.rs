@@ -38,6 +38,12 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for the team in {}", p.rules.join(", "), p.file),
         Ask::SkillChange(s) => format!("proposes a change to the skill {}", s.skill),
+        Ask::Brief(b) => format!(
+            "{}proposes the brief {} ({})",
+            mark(b.tainted),
+            b.name,
+            b.file
+        ),
         Ask::McpTools(m) => mcp_tools_words(m),
         Ask::Mention(m) => format!(
             "{}mentioned you in {}: {}",
@@ -182,11 +188,11 @@ impl Answer {
 ///   or always for the team, which keep a rule and are refused when no
 ///   rule can keep it; deny; and, for a command, editing it first.
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
-///   skill change's text can be edited first.
+///   skill change's or a brief's text can be edited first.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
-        if matches!(ask, Ask::SkillChange(_)) {
+        if matches!(ask, Ask::SkillChange(_) | Ask::Brief(_)) {
             answers.push(Answer::new(&['e'], Act::Edit, "edit it first"));
         }
         answers.push(Answer::new(&['n'], Act::Answer(GrantScope::Deny), no));
@@ -200,7 +206,9 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         ),
         Ask::Mention(_) => yes_no("seen".into(), "dismiss it"),
         Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
-        Ask::Proposal(_) | Ask::SkillChange(_) => yes_no("accept it".into(), "reject it"),
+        Ask::Proposal(_) | Ask::SkillChange(_) | Ask::Brief(_) => {
+            yes_no("accept it".into(), "reject it")
+        }
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Trust(t) => {
@@ -355,6 +363,48 @@ mod tests {
                 ("stop it there".to_string(), Act::Answer(GrantScope::Deny)),
             ],
             "one OK, kept by no rule"
+        );
+    }
+
+    /// A brief says its name and file, marked when its run read content
+    /// from outside, and is accepted, edited first or rejected.
+    #[test]
+    fn a_brief_is_said_by_its_file_and_may_be_edited_first() {
+        let mut brief = forge_proto::BriefAsk {
+            bot: "product-owner".into(),
+            name: "csv-export".into(),
+            file: "knowledge/briefs/csv-export.md".into(),
+            reason: "you asked".into(),
+            tainted: false,
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
+        };
+        let shown = |b: &forge_proto::BriefAsk| ApprovalInfo {
+            requested_by: "product-owner".into(),
+            ask: Ask::Brief(b.clone()),
+            ..asked(AskTarget::Comment {
+                card: 1,
+                text: String::new(),
+            })
+        };
+        assert_eq!(
+            what(&shown(&brief)),
+            "proposes the brief csv-export (knowledge/briefs/csv-export.md)"
+        );
+        brief.tainted = true;
+        assert!(what(&shown(&brief)).starts_with("! proposes the brief"));
+        let said: Vec<(String, Act)> = answers(&Ask::Brief(brief))
+            .into_iter()
+            .map(|a| (a.label.to_string(), a.act))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("accept it".to_string(), Act::Answer(GrantScope::Once)),
+                ("edit it first".to_string(), Act::Edit),
+                ("reject it".to_string(), Act::Answer(GrantScope::Deny)),
+            ]
         );
     }
 

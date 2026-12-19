@@ -49,6 +49,9 @@ str_enum!(
         /// started with your own message, untainted ([`YourRequest`]), and
         /// never with no rule for it.
         ReadyCard => "ready_card",
+        /// Propose a new brief for `knowledge/briefs/`, which you accept
+        /// or reject (ADR 19): never with no rule for it.
+        ProposeBrief => "propose_brief",
     }
 );
 

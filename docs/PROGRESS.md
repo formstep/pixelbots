@@ -611,7 +611,14 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     starts again with that same attempt and run waiting, and begins no step again; your
     checkout's HEAD and files never change. Left, each waiting on Onur: the pull request
     (pushing, ADR 14), the spec in `knowledge/briefs/` and product-owner's cards in Ready
-    (ADR 15), and the designer gate.
+    (ADR 15, ADR 19), and the designer gate.
+  - The spec in `knowledge/briefs/` as a proposal (ADR 19, proposed; `brief_proposals.rs`): with
+    its own `propose_brief` rule, a bot proposes a brief by name and text; it waits in Waiting
+    as the lines it adds, the run goes on, and you accept it (Forge makes the file, uncommitted,
+    in folders it makes, never over a file or through a link), edit it first (`e`) or reject
+    it. In one run from your message, product-owner proposes the brief and makes its card in
+    Ready, which starts work while the brief waits. No bot has the rule yet: that's Onur's,
+    with ADR 15.
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
@@ -1201,6 +1208,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     `a_tainted_card_taints_each_step_of_the_workflow_it_starts`). §9.1 allows it, as you trust
     the file; it's the one way besides ADR 15's that a bot's card starts work. Say if it should
     start only from your cards (`skip_if_author` names bots one by one today).
+- **ADR 19: a bot's brief is a proposal you accept** (M5, `draft/m5`; accept, or say what to
+  change). §9.3 step 1 has product-owner write the spec in `knowledge/briefs/`, but bots can't
+  write the factory (spec §8.6), and a brief isn't a skill. Built as the ADR proposes: a
+  `propose_brief` tool offered only by its own `[permissions.board]` rule (no rule is never),
+  a new file only, written on your accept, uncommitted. Once you accept, say if the default
+  team's product-owner gets `propose_brief = "ask"` (no bot has it now, forge-dev's included),
+  and if a brief should also be changeable once written (*recommended*: not yet; a new name,
+  or your own edit, until a team needs it).
+
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule
   for it. Built as the ADR proposes: a `ready_card` rule of its own and a `create_ready_card`

@@ -76,9 +76,13 @@ Next, in order:
    card's workflow run, `/workflow` names a card's), and gates (ADR 17, proposed: a step
    `action = "approve"` that only your answer in Waiting passes), and the wording check (ADR 18,
    proposed: `glossary_lint` reads the factory glossary's `Avoid` column against the branch's
-   diff). PROGRESS.md's M5 entry says what each is tested by and what's left; what the spec
-   leaves open is under "Needs you". Next there: the checks and system steps that wait on
-   Onur's answers (`regression_proof`, pushing), then build-feature's own pieces.
+   diff), and a bot's brief as a proposal you accept (ADR 19, proposed: `propose_brief`, by
+   its own rule, which no bot has yet; accepting makes `knowledge/briefs/<name>.md`). The
+   build-feature workflow runs from a card in Ready to its `pr` step with the fake model.
+   PROGRESS.md's M5 entry says what each is tested by and what's left; what the spec leaves
+   open is under "Needs you". What's left of M5 waits on Onur: pushing (ADR 14) for `open_pr`,
+   `merge` and `revert`, and with it `wait_checks` and the watch; giving product-owner its
+   `ready_card` and `propose_brief` rules (ADR 15, ADR 19); and the designer gate (ADR 17).
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
@@ -89,8 +93,8 @@ with M4.
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
 bot, commits a workflow step's work, and the token for its push); ADR 15 (product-owner's
-cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates) and ADR 18 (the
-wording check); six things M5's workflows
+cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
+wording check) and ADR 19 (a bot's brief as a proposal); six things M5's workflows
 need that the spec doesn't say (the avoid list, `regression_proof`'s test, gates, which workflow
 a card starts, pushing, a workflow run in the TUI); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;

@@ -197,11 +197,23 @@ pub fn propose(
 /// front matter that doesn't name the skill, or what looks like a secret,
 /// which Git would share.
 pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> Result<(), String> {
+    let max = usize::try_from(MAX_SKILL).unwrap_or(usize::MAX);
+    plain_text(text, max, "skills are shared through Git", secrets)?;
+    read_skill(skill, text)
+        .map(drop)
+        .map_err(|e| format!("the SKILL.md {e}"))
+}
+
+/// Why a text proposed for a factory file can't be kept, if it can't:
+/// empty, more than `max` bytes, characters a diff wouldn't show you
+/// (control characters but tabs and line ends, zero-width and direction
+/// ones), or what looks like a secret, which `shared` says goes where.
+pub fn plain_text(text: &str, max: usize, shared: &str, secrets: &Redactor) -> Result<(), String> {
     if text.trim().is_empty() {
         return Err("the text is empty".into());
     }
-    if text.len() > usize::try_from(MAX_SKILL).unwrap_or(usize::MAX) {
-        return Err(format!("the text is larger than {} KB", MAX_SKILL / 1024));
+    if text.len() > max {
+        return Err(format!("the text is larger than {} KB", max / 1024));
     }
     // A line end is `\n` or `\r\n`: a `\r` alone sends the cursor back
     // over what the line said ([`Lines::Many`]).
@@ -211,11 +223,8 @@ pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> R
             u32::from(c)
         ));
     }
-    read_skill(skill, text).map_err(|e| format!("the SKILL.md {e}"))?;
     if secrets.holds_secret(text) {
-        return Err(
-            "the text holds what looks like a secret; skills are shared through Git".into(),
-        );
+        return Err(format!("the text holds what looks like a secret; {shared}"));
     }
     Ok(())
 }

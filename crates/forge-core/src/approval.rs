@@ -43,6 +43,8 @@ str_enum!(
         /// An MCP server's tools bots aren't offered until you OK them
         /// (spec §11).
         McpTools => "mcp_tools",
+        /// A new brief a bot proposes for `knowledge/briefs/` (ADR 19).
+        Brief => "brief",
     }
 );
 
@@ -100,6 +102,8 @@ pub enum Ask {
     McpTools(McpToolsAsk),
     /// A workflow run waiting for your OK at a gate.
     Gate(GateAsk),
+    /// A new brief a bot proposes: a proposal too.
+    Brief(BriefAsk),
 }
 
 impl Ask {
@@ -114,6 +118,7 @@ impl Ask {
             Self::RunStart(_) => ApprovalKind::RunStart,
             Self::McpTools(_) => ApprovalKind::McpTools,
             Self::Gate(_) => ApprovalKind::Gate,
+            Self::Brief(_) => ApprovalKind::Brief,
         }
     }
 }
@@ -334,6 +339,43 @@ impl SkillChangeAsk {
     }
 }
 
+/// A new brief a bot proposes (ADR 19). Accepting it makes
+/// `knowledge/briefs/<name>.md`, if no file has that name; rejecting it
+/// changes nothing. The text is kept with the proposal, not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BriefAsk {
+    pub bot: String,
+    /// A slug: the file's name without `.md`.
+    pub name: String,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl BriefAsk {
+    pub fn new(bot: &str, name: &crate::Slug, reason: &str, tainted: bool) -> Self {
+        Self {
+            bot: bot.into(),
+            name: name.to_string(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it makes, from the factory folder.
+    pub fn file(&self) -> String {
+        brief_file(&self.name)
+    }
+}
+
+/// Where the brief `name` is, from the factory folder.
+pub fn brief_file(name: &str) -> String {
+    format!("{}/briefs/{name}.md", crate::files::KNOWLEDGE)
+}
+
 /// Your answer, as stored with the approval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -412,9 +454,10 @@ impl Closed {
 
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
-    /// it ends: a proposal or a skill change is about a file, not the run.
+    /// it ends: a proposal, a skill change or a brief is about a file, not
+    /// the run.
     pub fn outlives_its_run(self) -> bool {
-        matches!(self, Self::Proposal | Self::SkillChange)
+        matches!(self, Self::Proposal | Self::SkillChange | Self::Brief)
     }
 }
 

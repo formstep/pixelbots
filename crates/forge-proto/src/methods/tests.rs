@@ -398,3 +398,20 @@ fn a_gate_asks_in_forges_facts_only() {
         serde_json::from_value::<Ask>(bad.clone()).expect_err(&bad.to_string());
     }
 }
+
+/// A brief a bot proposes: the file it would make and its text as lines
+/// added, nothing it may not say.
+#[test]
+fn a_brief_says_its_file_and_text() {
+    let wire = json!({ "kind": "brief", "bot": "product-owner", "name": "csv-export",
+        "file": "knowledge/briefs/csv-export.md", "reason": "you asked", "tainted": false,
+        "diff": [{ "kind": "added", "line": 1, "text": "# CSV export" }], "more": 0,
+        "stale": false });
+    let read: Ask = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&read, Ask::Brief(b) if b.name == "csv-export" && b.diff.len() == 1));
+    assert_eq!(read.kind(), ApprovalKind::Brief);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    let unknown = json!({ "kind": "brief", "bot": "po", "name": "x", "file": "f",
+        "reason": "r", "tainted": false, "path": "../x" });
+    serde_json::from_value::<Ask>(unknown).expect_err("an unknown field");
+}

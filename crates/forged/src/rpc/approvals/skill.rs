@@ -91,6 +91,10 @@ pub async fn text(
     let (approval, run) = find(&host, p.id).await?;
     let (file, content) = match &approval.ask {
         Ask::SkillChange(ask) => (ask.file(), stored(&host, approval.id).await?.content),
+        Ask::Brief(ask) => (
+            ask.file(),
+            super::brief::stored(&host, approval.id).await?.content,
+        ),
         Ask::Permission(PermissionAsk {
             target:
                 AskTarget::File {
@@ -115,15 +119,16 @@ pub async fn text(
     })
 }
 
-/// `proposal.edit`: replace the text a skill change would write with
-/// yours, checked as the bot's was; it still waits for your answer.
+/// `proposal.edit`: replace the text a skill change or a brief would
+/// write with yours, checked as the bot's was; it still waits for your
+/// answer.
 pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<ApprovalInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
-    let Ask::SkillChange(ask) = &approval.ask else {
-        return Err(not_a_skill_change(p.id));
-    };
+    if !matches!(approval.ask, Ask::SkillChange(_) | Ask::Brief(_)) {
+        return Err(not_a_proposal(p.id));
+    }
     if approval.status != ApprovalStatus::Pending {
         return Err(Failure::new(
             code::CONFLICT,
@@ -131,7 +136,11 @@ pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<Approva
         ));
     }
     let secrets = redactor_for(daemon, run.as_ref()).await;
-    check_text(&slug(ask)?, &p.content, &secrets).map_err(|why| {
+    let checked = match &approval.ask {
+        Ask::SkillChange(ask) => check_text(&slug(ask)?, &p.content, &secrets),
+        _ => crate::tools::briefs::check_text(&p.content, &secrets),
+    };
+    checked.map_err(|why| {
         Failure::new(
             code::INVALID_PARAMS,
             format!("the text can't be kept: {why}"),
@@ -144,7 +153,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<Approva
     .await?;
     let (edited, run) = find(&host, p.id).await?;
     let mut shown = info(&edited, run.as_ref(), &secrets);
-    describe(&host, &mut shown, ask, &secrets).await;
+    super::describe(&host, &mut shown, &edited.ask, &secrets).await;
     Ok(shown)
 }
 
@@ -198,9 +207,11 @@ fn slug(ask: &SkillChangeAsk) -> Result<Slug, Failure> {
         .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's skill: {e}")))
 }
 
-fn not_a_skill_change(id: u64) -> Failure {
+fn not_a_proposal(id: u64) -> Failure {
     Failure::new(
         code::CONFLICT,
-        format!("approval {id} isn't a skill change; only a skill change's text can be edited"),
+        format!(
+            "approval {id} isn't a skill change or a brief; only a proposed text can be edited"
+        ),
     )
 }

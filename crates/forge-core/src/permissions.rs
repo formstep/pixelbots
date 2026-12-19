@@ -56,6 +56,7 @@ impl Capability {
             Self::Board(BoardAction::CreateCard) => "board.create_card",
             Self::Board(BoardAction::Comment) => "board.comment",
             Self::Board(BoardAction::ReadyCard) => "board.ready_card",
+            Self::Board(BoardAction::ProposeBrief) => "board.propose_brief",
             Self::Mcp => "mcp",
         }
     }
@@ -224,11 +225,12 @@ impl RuleSet {
     /// `[permissions.board]`).
     pub fn decide(&self, action: Action) -> ActionDecision {
         let modes = self.modes(action);
-        // A card in Ready starts work: with no rule of the bot's or a grant
-        // of yours for it, never (ADR 15). A policy only caps: its `ask`
-        // opens nothing.
+        // A card in Ready starts work (ADR 15), and a brief writes in the
+        // factory folder (ADR 19): with no rule of the bot's or a grant of
+        // yours for it, never. A policy only caps: its `ask` opens nothing.
         let ruled = modes.iter().any(|(_, s)| *s != RuleSource::FactoryPolicy);
-        if !ruled && action == Action::Board(BoardAction::ReadyCard) {
+        let own_rule_only = [BoardAction::ReadyCard, BoardAction::ProposeBrief];
+        if !ruled && own_rule_only.iter().any(|&a| action == Action::Board(a)) {
             return ActionDecision {
                 verdict: Verdict::Deny,
                 source: None,
@@ -906,6 +908,34 @@ mod tests {
                 })
                 .collect(),
             ..RuleSet::default()
+        }
+    }
+
+    /// A brief is proposed only by a rule of its own (ADR 19): no rule, or
+    /// a rule for another board action, is never; its own `ask` or
+    /// `always` offers the tool (the proposal is itself the ask); a `never`
+    /// from anywhere beats it.
+    #[test]
+    fn a_brief_needs_a_rule_of_its_own() {
+        use BoardAction::{CreateCard, ProposeBrief, ReadyCard};
+        let brief = Action::Board(ProposeBrief);
+        assert_eq!(RuleSet::default().decide(brief).verdict, Verdict::Deny);
+        for other in [CreateCard, ReadyCard, BoardAction::Comment] {
+            let rules = board(&[(other, Mode::Always, RuleSource::Bot)]);
+            assert_eq!(rules.decide(brief).verdict, Verdict::Deny, "{other:?}");
+        }
+        let capped = board(&[(ProposeBrief, Mode::Ask, RuleSource::FactoryPolicy)]);
+        assert_eq!(capped.decide(brief).verdict, Verdict::Deny);
+        let asks = board(&[(ProposeBrief, Mode::Ask, RuleSource::Bot)]);
+        assert_eq!(asks.decide(brief).verdict, Verdict::Ask);
+        let always = board(&[(ProposeBrief, Mode::Always, RuleSource::Bot)]);
+        assert_eq!(always.decide(brief).verdict, Verdict::Allow);
+        for &never in RuleSource::ALL {
+            let rules = board(&[
+                (ProposeBrief, Mode::Always, RuleSource::Bot),
+                (ProposeBrief, Mode::Never, never),
+            ]);
+            assert_eq!(rules.decide(brief).verdict, Verdict::Deny, "{never:?}");
         }
     }
 

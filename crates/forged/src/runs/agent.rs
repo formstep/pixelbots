@@ -505,6 +505,7 @@ impl Agent {
                         (applied.said, applied.ok)
                     }
                     Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
+                    Some(Write::Brief(p)) => tools::briefs::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::Answer(child)) => {
@@ -631,11 +632,12 @@ impl Agent {
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now, propose a change to it, or save a
-    /// memory.
+    /// factory folder as it is now, propose a change to it, propose a
+    /// brief, or save a memory.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
+            OwnCall::Brief(args) => return self.propose_brief(args).await,
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
@@ -660,19 +662,55 @@ impl Agent {
             Ok(bot) => bot.skills.clone(),
             Err(e) => return Outcome::refused(e.to_string()),
         };
-        let (root, secrets) = (self.host.path.clone(), self.secrets().await);
-        let by = tools::skills::Proposer {
-            bot: self.run.bot.clone(),
-            run_id: self.run.id.clone(),
-            channel: self.run.channel.clone(),
-            notice_id: self.daemon.ids.new_uuid().to_string(),
-        };
-        tokio::task::spawn_blocking(move || match call {
+        let (root, secrets, by) = (
+            self.host.path.clone(),
+            self.secrets().await,
+            self.proposer(),
+        );
+        self.blocking(move || match call {
             SkillCall::Read(args) => tools::skills::read(&root, &skills, &args, &secrets),
             SkillCall::Propose(args) => tools::skills::propose(&root, &skills, &args, by, &secrets),
         })
         .await
-        .unwrap_or_else(|e| {
+    }
+
+    /// Propose a brief (ADR 19), only by the bot's own rule for it: a
+    /// call of the tool it isn't offered is refused.
+    async fn propose_brief(&self, args: tools::briefs::ProposeBriefArgs) -> Outcome {
+        let rules = match permits::for_run(&self.host, &self.loaded.factory, &self.run).await {
+            Ok(rules) => rules,
+            Err(e) => return Outcome::refused(format!("Your rules can't be read: {e}")),
+        };
+        let action = Action::Board(forge_core::board::BoardAction::ProposeBrief);
+        if rules.never(action) {
+            return Outcome::refused(
+                "Nothing was proposed: you have no `propose_brief` rule, so you may not \
+                 propose briefs; say the spec in the chat instead.",
+            );
+        }
+        let (root, secrets, by) = (
+            self.host.path.clone(),
+            self.secrets().await,
+            self.proposer(),
+        );
+        self.blocking(move || tools::briefs::propose(&root, &args, by, &secrets))
+            .await
+    }
+
+    /// This run, as the maker of a proposal.
+    fn proposer(&self) -> tools::skills::Proposer {
+        tools::skills::Proposer {
+            bot: self.run.bot.clone(),
+            run_id: self.run.id.clone(),
+            channel: self.run.channel.clone(),
+            notice_id: self.daemon.ids.new_uuid().to_string(),
+        }
+    }
+
+    /// Run a tool's file system work off the async threads; a panic is
+    /// logged and the model told the tool failed.
+    async fn blocking(&self, work: impl FnOnce() -> Outcome + Send + 'static) -> Outcome {
+        tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
             tracing::error!(run = self.run.number, error = %e, "a tool panicked");
             Outcome::refused("The tool failed unexpectedly; Forge logged it.")
         })

@@ -7,6 +7,7 @@
 //! an MCP server's tools where the server is (spec §11).
 
 pub mod board;
+pub mod briefs;
 pub mod command;
 pub(crate) mod files;
 pub mod mcp;
@@ -24,6 +25,7 @@ pub use skills::{SkillCall, SkillProposal};
 
 use crate::git::Snapshot;
 use crate::workspace::Workspace;
+use forge_core::approval::brief_file;
 use forge_core::board::BoardAction;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
@@ -45,6 +47,7 @@ pub enum Tool {
     CommentOnCard,
     ReadSkill,
     ProposeSkillChange,
+    ProposeBrief,
     SaveMemory,
     LeaveNote,
     AskBot,
@@ -69,7 +72,7 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -80,6 +83,7 @@ impl Tool {
         Self::CommentOnCard,
         Self::ReadSkill,
         Self::ProposeSkillChange,
+        Self::ProposeBrief,
         Self::SaveMemory,
         Self::LeaveNote,
         Self::AskBot,
@@ -97,6 +101,7 @@ impl Tool {
             Self::CommentOnCard => "comment_on_card",
             Self::ReadSkill => "read_skill",
             Self::ProposeSkillChange => "propose_skill_change",
+            Self::ProposeBrief => "propose_brief",
             Self::SaveMemory => "save_memory",
             Self::LeaveNote => "leave_note",
             Self::AskBot => "ask_bot",
@@ -119,6 +124,7 @@ impl Tool {
                 | Self::CreateReadyCard
                 | Self::CommentOnCard
                 | Self::ProposeSkillChange
+                | Self::ProposeBrief
                 | Self::SaveMemory
                 | Self::LeaveNote
                 | Self::AskBot
@@ -133,6 +139,8 @@ impl Tool {
             Self::RunCommand => Access::Command,
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
             Self::CreateReadyCard => Access::Board(BoardAction::ReadyCard),
+            // Offered by its rule; the proposal is itself the ask.
+            Self::ProposeBrief => Access::Board(BoardAction::ProposeBrief),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
@@ -148,6 +156,7 @@ impl Tool {
             Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
+            Self::ProposeBrief => briefs::spec(),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
@@ -245,6 +254,7 @@ pub enum Call {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnCall {
     Skill(SkillCall),
+    Brief(briefs::ProposeBriefArgs),
     SaveMemory(SaveMemoryArgs),
     LeaveNote(LeaveNoteArgs),
 }
@@ -380,6 +390,9 @@ impl Call {
             Tool::ProposeSkillChange => Self::Own(OwnCall::Skill(SkillCall::Propose(
                 serde_json::from_str(arguments).map_err(bad)?,
             ))),
+            Tool::ProposeBrief => Self::Own(OwnCall::Brief(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
@@ -414,6 +427,7 @@ impl Call {
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
+            Self::Own(OwnCall::Brief(_)) => Tool::ProposeBrief,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Ask(_) => Tool::AskBot,
@@ -449,6 +463,7 @@ impl Call {
             Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
+            Self::Own(OwnCall::Brief(b)) => Cow::Owned(brief_file(b.name.trim())),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Ask(q) => Cow::Owned(format!(
@@ -507,6 +522,8 @@ pub enum Write {
     Board(Box<BoardWrite>),
     /// A skill change put in Waiting.
     SkillChange(SkillProposal),
+    /// A brief put in Waiting.
+    Brief(briefs::BriefProposal),
     /// A memory saved.
     Memory(MemorySave),
     /// A note sent to another bot.

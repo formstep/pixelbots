@@ -1,9 +1,9 @@
 //! Changing a file in the factory folder the one way Forge does (spec
 //! §8.6): `channels.toml` when you make or change a channel, a bot's
 //! `bot.toml` when you accept rules proposed for the team, a skill's
-//! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]). Only
-//! you change them: a bot's session calls its tools and nothing else
-//! (`server`).
+//! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]),
+//! a brief when you accept one proposed ([`make_brief`]). Only you change
+//! them: a bot's session calls its tools and nothing else (`server`).
 //!
 //! One change at a time (each reads the file and writes it back), to a file
 //! read only if it's a plain one inside the factory folder, in a factory
@@ -156,6 +156,105 @@ pub async fn rewrite_skill(
         ));
     }
     Ok(done)
+}
+
+/// Make the brief `name`, `knowledge/briefs/<name>.md`, with `text`, only
+/// if no file has its name, answering `answering` after the write (ADR 19).
+/// Like [`rewrite_skill`]: one change at a time, the approval still pending
+/// before anything is read, and `text` awaited under the lock. Its folders
+/// are made if they're missing, and must be plain folders really inside
+/// the factory folder; the file is written beside its place and linked
+/// there only if nothing has the name, so a brief written since is never
+/// overwritten. Knowledge isn't a guarded file: there's no trust to keep.
+pub async fn make_brief(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let rel = forge_core::approval::brief_file(name.as_str());
+    debug_assert!(
+        !config::is_guarded(&rel),
+        "a guarded file is trusted as it's written"
+    );
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let text = text.await?;
+    let (root, key) = (host.path.clone(), rel.clone());
+    blocking(&rel, move || {
+        let folder = folders(&root, &key)?;
+        let path = root.join(&key);
+        create(&folder, &path, text.as_bytes()).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => Failure::new(
+                code::CONFLICT,
+                format!("{key} is there now, and Forge won't write over it; reject the proposal"),
+            ),
+            _ => Failure::new(
+                code::INTERNAL,
+                format!("can't write {key} in the factory folder: {e}"),
+            ),
+        })
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// The folder of the factory file `rel`, and each folder above it, made if
+/// it's missing: each a folder, not a link to one, really inside the
+/// factory folder.
+fn folders(root: &Path, rel: &str) -> Result<std::path::PathBuf, Failure> {
+    let mut folder = root.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        folder.push(part);
+        match std::fs::create_dir(&folder) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                return Err(Failure::new(
+                    code::INTERNAL,
+                    format!("can't make {} in the factory folder: {e}", folder.display()),
+                ));
+            }
+            _ => {}
+        }
+        if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(Failure::new(
+                code::CONFLICT,
+                format!("{rel} isn't in a folder of the factory; Forge won't write it"),
+            ));
+        }
+        inside(root, &folder, rel)?;
+    }
+    Ok(folder)
+}
+
+/// Write `bytes` beside `path`, then link it there only if nothing has the
+/// name (`AlreadyExists` if something has): a reader sees no file or the
+/// whole one, and nothing there is replaced or followed.
+fn create(folder: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let next = folder.join(format!(".{name}.forge-new"));
+    match std::fs::remove_file(&next) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&next)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::hard_link(&next, path));
+    std::fs::remove_file(&next)?;
+    written
 }
 
 /// Do `work` on a pending approval's stored text while no change is under

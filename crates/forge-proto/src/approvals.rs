@@ -56,6 +56,8 @@ pub enum Ask {
     McpTools(crate::McpToolsAsk),
     /// A workflow run at a gate.
     Gate(GateAsk),
+    /// A new brief a bot proposes for `knowledge/briefs/`.
+    Brief(BriefAsk),
 }
 
 impl Ask {
@@ -70,6 +72,7 @@ impl Ask {
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
             Self::Gate(_) => ApprovalKind::Gate,
+            Self::Brief(_) => ApprovalKind::Brief,
         }
     }
 }
@@ -114,6 +117,30 @@ pub struct SkillChangeAsk {
     pub more: u32,
     /// Whether the file changed since the proposal was made: accepting it
     /// is refused then.
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// A new brief a bot proposes (ADR 19): the file it would make and its
+/// text, as a diff from nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BriefAsk {
+    pub bot: String,
+    pub name: String,
+    /// The file it makes, from the factory folder.
+    pub file: String,
+    /// Why, in the bot's words.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside.
+    pub tainted: bool,
+    /// The text, as lines added; cut when long.
+    #[serde(default)]
+    pub diff: Vec<DiffLine>,
+    /// Lines left out of `diff`.
+    #[serde(default)]
+    pub more: u32,
+    /// Whether a file has the name now: accepting it is refused then.
     #[serde(default)]
     pub stale: bool,
 }

@@ -453,6 +453,16 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         more: 0,
         stale: false,
     };
+    let brief = forge_proto::BriefAsk {
+        bot: "product-owner".into(),
+        name: "csv-export".into(),
+        file: "knowledge/briefs/csv-export.md".into(),
+        reason: "you asked for CSV export".into(),
+        tainted: false,
+        diff: (1..=60).map(|_| added(long)).collect(),
+        more: 40,
+        stale: true,
+    };
     let mcp_tools = forge_proto::McpToolsAsk {
         server: "github".into(),
         reach: "gh-mcp".into(),
@@ -483,6 +493,7 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         ("trust", Ask::Trust(trust)),
         ("proposal", Ask::Proposal(proposal)),
         ("skill change", Ask::SkillChange(skill_change)),
+        ("brief", Ask::Brief(brief)),
         ("MCP tools", Ask::McpTools(mcp_tools)),
         ("mention", Ask::Mention(mention)),
         ("run start", Ask::RunStart(run_start)),
@@ -508,7 +519,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::Permission(_) => "n deny",
                     Ask::Budget(_) => "n stop the run",
                     Ask::Trust(_) => "n keep the old version",
-                    Ask::Proposal(_) | Ask::SkillChange(_) => "n reject it",
+                    Ask::Proposal(_) | Ask::SkillChange(_) | Ask::Brief(_) => "n reject it",
                     Ask::McpTools(_) => "n leave them out",
                     Ask::Mention(_) => "n dismiss it",
                     Ask::RunStart(_) => "n start nothing",

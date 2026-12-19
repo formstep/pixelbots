@@ -399,6 +399,45 @@ mod tests {
         }
     }
 
+    /// A brief shows the file it makes, why, its lines, whether a file has
+    /// its name now, and what accepting does.
+    #[test]
+    fn a_selected_brief_shows_its_text_and_what_accepting_does() {
+        let mut brief = crate::tui::keys::asks::tests::skill_change_ask(4);
+        brief.ask = Ask::Brief(forge_proto::BriefAsk {
+            bot: "product-owner".into(),
+            name: "csv-export".into(),
+            file: "knowledge/briefs/csv-export.md".into(),
+            reason: "you asked for CSV export".into(),
+            tainted: true,
+            diff: vec![forge_proto::DiffLine {
+                kind: forge_proto::DiffKind::Added,
+                line: 1,
+                text: "# CSV export".into(),
+            }],
+            more: 0,
+            stale: true,
+        });
+        let mut app = waiting(vec![brief], &[]);
+        app.drawn(std::time::Instant::now());
+        let text = screen(&app, 120, 40);
+        let shown = super::super::tests::flat(&text);
+        for said in [
+            "› proposal",
+            "product-owner proposes the brief csv-export",
+            "knowledge/briefs/csv-export.md · from a run that read content from outside",
+            "why: you asked for CSV export",
+            "1 + # CSV export",
+            "A file has its name now: accepting is refused",
+            "Accepting makes the file in the factory's knowledge, uncommitted",
+            "y accept it",
+            "e edit it",
+            "n reject it",
+        ] {
+            assert!(shown.contains(said), "{said}:\n{text}");
+        }
+    }
+
     #[test]
     fn nothing_waiting_says_so() {
         let app = waiting(Vec::new(), &[]);

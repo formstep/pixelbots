@@ -186,5 +186,6 @@ fn doing(action: BoardAction) -> &'static str {
         BoardAction::CreateCard => "create cards",
         BoardAction::ReadyCard => "make cards in Ready",
         BoardAction::Comment => "comment on cards",
+        BoardAction::ProposeBrief => "propose briefs",
     }
 }

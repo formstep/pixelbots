@@ -23,8 +23,9 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedWrite, BudgetAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep, MentionAsk, PermissionAsk,
-    ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SkillChangeAsk, TrustAsk,
+    AskedWrite, BriefAsk, BudgetAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep, MentionAsk,
+    PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk,
+    SkillChangeAsk, TrustAsk,
 };
 pub use automations::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -85,7 +86,9 @@ pub const PROTOCOL_VERSION: u32 = 16;
 /// fire outcome `refused`), which an older client can't read; a card's
 /// workflow run says if you paused it (`you_paused`), which an older
 /// client shows as one that asks you; a workflow run may wait at a gate
-/// (`waiting_gate`, an ask of kind `gate`), which an older client can't read.
+/// (`waiting_gate`, an ask of kind `gate`), which an older client can't read;
+/// a bot may propose a brief (an ask of kind `brief`), which an older
+/// client can't read either.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

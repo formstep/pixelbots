@@ -10,6 +10,7 @@
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
+mod brief;
 mod budget;
 mod gate;
 mod mcp_tools;
@@ -94,6 +95,7 @@ async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secre
     match ask {
         Ask::RunStart(_) => request::describe(host, shown),
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
+        Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
         Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
         Ask::Permission(_)
         | Ask::Budget(_)
@@ -142,6 +144,7 @@ pub async fn resolve(
         }
         Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
         Ask::SkillChange(ask) => skill::answer(daemon, &host, &approval, ask, &p).await,
+        Ask::Brief(ask) => brief::answer(daemon, &host, &approval, ask, &p).await,
         Ask::McpTools(ask) => {
             let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await
@@ -286,6 +289,17 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             file: named(&s.file()),
             reason: line(&s.reason),
             tainted: s.tainted,
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
+        }),
+        // Its diff is [`brief::describe`]'s: the text is the proposal's.
+        Ask::Brief(b) => W::Brief(forge_proto::BriefAsk {
+            bot: named(&b.bot),
+            name: named(&b.name),
+            file: named(&b.file()),
+            reason: line(&b.reason),
+            tainted: b.tainted,
             diff: Vec::new(),
             more: 0,
             stale: false,

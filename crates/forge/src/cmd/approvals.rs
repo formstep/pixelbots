@@ -10,8 +10,8 @@ use forge::columns::hung;
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
-    RunDetail, RunParams, RunStartAsk, SkillChangeAsk, method,
+    BriefAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams,
+    ProposalText, RunDetail, RunParams, RunStartAsk, SkillChangeAsk, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -254,6 +254,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     }
     match &a.ask {
         Ask::SkillChange(s) => out.extend(skill_change(a.id, s)),
+        Ask::Brief(b) => out.extend(brief(a.id, b)),
         Ask::McpTools(m) => out.extend(mcp_tools(m)),
         Ask::Mention(m) => {
             out.push(format!("  says:    {}", set_in(&m.text)));
@@ -376,21 +377,59 @@ fn answers_line(ask: &Ask) -> String {
 /// A skill change's lines: its file, why, whether it's stale, and its
 /// diff from the file as it is.
 fn skill_change(id: u64, s: &SkillChangeAsk) -> Vec<String> {
-    let tainted = if s.tainted {
+    let stale = "the file changed since; accepting it is refused";
+    let diff = (s.diff.as_slice(), s.more);
+    proposed(
+        id,
+        &s.file,
+        &s.reason,
+        s.tainted,
+        s.stale.then_some(stale),
+        diff,
+        "skill.md",
+    )
+}
+
+/// A brief's lines: its file, why, whether a file has its name now, and
+/// its text.
+fn brief(id: u64, b: &BriefAsk) -> Vec<String> {
+    let stale = "a file has its name now; accepting it is refused";
+    let diff = (b.diff.as_slice(), b.more);
+    proposed(
+        id,
+        &b.file,
+        &b.reason,
+        b.tainted,
+        b.stale.then_some(stale),
+        diff,
+        "brief.md",
+    )
+}
+
+/// A proposed text's lines: the file, why, why accepting it is refused if
+/// it is, its diff, and how to edit it in a file named `edited`.
+fn proposed(
+    id: u64,
+    file: &str,
+    reason: &str,
+    tainted: bool,
+    stale: Option<&str>,
+    (lines, more): (&[DiffLine], u32),
+    edited: &str,
+) -> Vec<String> {
+    let tainted = if tainted {
         " (from a run that read content from outside)"
     } else {
         ""
     };
     let mut out = vec![
-        format!("  file:    {}{tainted}", clean(&s.file)),
-        format!("  reason:  {}", clean(&s.reason)),
+        format!("  file:    {}{tainted}", clean(file)),
+        format!("  reason:  {}", clean(reason)),
     ];
-    if s.stale {
-        out.push("  stale:   the file changed since; accepting it is refused".into());
-    }
-    out.extend(diff(&s.diff, s.more, &whole_text(id)));
+    out.extend(stale.map(|why| format!("  stale:   {why}")));
+    out.extend(diff(lines, more, &whole_text(id)));
     out.push(format!(
-        "  edit:    forge approval text {id} > skill.md; then forge approval edit {id} skill.md"
+        "  edit:    forge approval text {id} > {edited}; then forge approval edit {id} {edited}"
     ));
     out
 }
@@ -853,6 +892,47 @@ mod tests {
                 "      6 + Seed first.",
                 "        ⋯ 3 more changed lines: `forge approval text 5` prints the text whole",
                 "  edit:    forge approval text 5 > skill.md; then forge approval edit 5 skill.md",
+                "  answers: once (accept it) · deny (reject it)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_brief_is_shown_as_the_lines_it_adds() {
+        let brief = ApprovalInfo {
+            id: 7,
+            status: ApprovalStatus::Pending,
+            run: Some(3),
+            requested_by: "product-owner".into(),
+            channel: Some("all".into()),
+            ask: Ask::Brief(BriefAsk {
+                bot: "product-owner".into(),
+                name: "csv-export".into(),
+                file: "knowledge/briefs/csv-export.md".into(),
+                reason: "you asked".into(),
+                tainted: false,
+                diff: vec![DiffLine {
+                    kind: DiffKind::Added,
+                    line: 1,
+                    text: "# CSV \u{1b}[2Jexport".into(),
+                }],
+                more: 0,
+                stale: true,
+            }),
+            answer: None,
+            created_at_ms: 0,
+        };
+        assert_eq!(
+            show(&brief),
+            [
+                "   7  pending   product-owner (run #3): proposes the brief csv-export \
+                 (knowledge/briefs/csv-export.md)",
+                "  file:    knowledge/briefs/csv-export.md",
+                "  reason:  you asked",
+                "  stale:   a file has its name now; accepting it is refused",
+                "  diff:",
+                "      1 + # CSV export",
+                "  edit:    forge approval text 7 > brief.md; then forge approval edit 7 brief.md",
                 "  answers: once (accept it) · deny (reject it)",
             ]
         );

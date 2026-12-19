@@ -11,8 +11,8 @@
 
 use crate::{Result, StoreError, Tx};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, GateAsk, McpToolsAsk, MentionAsk,
-    PermissionAsk, ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, GateAsk, McpToolsAsk,
+    MentionAsk, PermissionAsk, ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -65,6 +65,7 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::SkillChange(a) => serde_json::to_string(a),
         Ask::McpTools(a) => serde_json::to_string(a),
         Ask::Gate(a) => serde_json::to_string(a),
+        Ask::Brief(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -85,6 +86,7 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
         ApprovalKind::McpTools => serde_json::from_str::<McpToolsAsk>(payload).map(Ask::McpTools),
         ApprovalKind::Gate => serde_json::from_str::<GateAsk>(payload).map(Ask::Gate),
+        ApprovalKind::Brief => serde_json::from_str::<BriefAsk>(payload).map(Ask::Brief),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))
@@ -525,6 +527,15 @@ mod tests {
                         ..permission("", &change)
                     },
                 )?;
+                let name = forge_core::Slug::new("csv-export").unwrap();
+                let brief = Ask::Brief(BriefAsk::new("product-owner", &name, "Asked.", false));
+                ask(
+                    tx,
+                    NewApproval {
+                        call_key: None,
+                        ..permission("", &brief)
+                    },
+                )?;
                 ask(tx, permission("r/2/0", &asking()))
             })
             .await
@@ -546,8 +557,12 @@ mod tests {
         let kinds: Vec<ApprovalKind> = proposals.iter().map(Approval::kind).collect();
         assert_eq!(
             kinds,
-            [ApprovalKind::Proposal, ApprovalKind::SkillChange],
-            "a proposal and a skill change outlive their run"
+            [
+                ApprovalKind::Proposal,
+                ApprovalKind::SkillChange,
+                ApprovalKind::Brief
+            ],
+            "a proposal, a skill change and a brief outlive their run"
         );
         let late = store
             .write(7, move |tx| {

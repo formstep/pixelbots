@@ -60,7 +60,7 @@ impl App {
                 self.focus = Focus::Typing;
                 Vec::new()
             }
-            Ask::SkillChange(_) => vec![Effect::Edit(Editing::Proposal(id))],
+            Ask::SkillChange(_) | Ask::Brief(_) => vec![Effect::Edit(Editing::Proposal(id))],
             _ => Vec::new(),
         }
     }
@@ -477,6 +477,44 @@ pub(crate) mod tests {
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
             let mut app = with_bots();
             show(&mut app, vec![skill_change_ask(6)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
+        }
+    }
+
+    /// A brief is answered as a skill change is: accepted, rejected, or
+    /// its text edited first in your editor.
+    #[test]
+    fn a_brief_is_accepted_rejected_or_edited_first() {
+        let brief = |id| {
+            let mut a = skill_change_ask(id);
+            a.ask = Ask::Brief(forge_proto::BriefAsk {
+                bot: "product-owner".into(),
+                name: "csv-export".into(),
+                file: "knowledge/briefs/csv-export.md".into(),
+                reason: "you asked".into(),
+                tainted: false,
+                diff: Vec::new(),
+                more: 0,
+                stale: false,
+            });
+            a
+        };
+        let mut app = with_bots();
+        show(&mut app, vec![brief(6)]);
+        assert_eq!(
+            hint_line(&app),
+            "y accept it · e edit it first · n reject it · esc later"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('e')),
+            [Effect::Edit(Editing::Proposal(6))]
+        );
+        for key in ['2', '3', '4'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![brief(6)]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
     }
