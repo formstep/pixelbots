@@ -1,9 +1,11 @@
 //! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the sidebar,
 //! then the open channel: what it is, its messages with what bots did and
 //! are writing, an ask in place, and the composer. With the chat's details
-//! off (spec §17.1) a message's run number and its calls fold away.
+//! off (spec §17.1) a message's run number and its calls fold away, and a
+//! `!` command's long output folds to its end.
 
 mod confirm;
+mod shell;
 mod steps;
 
 use super::Theme;
@@ -376,7 +378,7 @@ fn message_rows(app: &App, t: &Theme, width: u16) -> Vec<Row> {
         let block = match e.kind {
             Author::Forge | Author::Local => page.notice(i, e),
             Author::You => page.yours(e),
-            Author::Shell => page.shell(e),
+            Author::Shell => shell::block(e, t, page.width, app.details.level(Screen::Chat)),
             Author::Bot => page.reply(i, e),
         };
         if block.is_empty() {
@@ -465,41 +467,6 @@ impl Page<'_> {
         }
         let mut rows = vec![Row::new(HANG, head)];
         self.body(&e.text, &mut rows);
-        rows
-    }
-
-    /// A command you ran with `!` (spec §6.5): the command and what it
-    /// printed in a block, then how it ended and who can see it.
-    fn shell(&self, e: &Entry) -> Vec<Row> {
-        let t = self.t;
-        let head = vec![
-            Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
-        ];
-        let mut rows = vec![Row::new(HANG, head)];
-        let (output, ending) = match e.text.rsplit_once('\n') {
-            Some((output, last)) if last.starts_with('[') && last.ends_with(']') => {
-                (output, last.trim_matches(['[', ']']))
-            }
-            _ => (e.text.as_str(), ""),
-        };
-        let block = u16::try_from(self.width).unwrap_or(u16::MAX);
-        for line in wrap(output, self.width.saturating_sub(4)) {
-            let style = if line.starts_with("$ ") {
-                t.strong
-            } else {
-                t.text
-            };
-            rows.push(Row::text(HANG + 2, line, style).fill(HANG, block, t.panel));
-        }
-        let mut foot = vec![ending.replace("exit code", "exit")];
-        if e.hidden {
-            foot.push("hidden from bots · /share shows it".into());
-        }
-        foot.retain(|part| !part.is_empty());
-        if !foot.is_empty() {
-            rows.push(Row::text(HANG, foot.join(" · "), t.muted));
-        }
         rows
     }
 
