@@ -121,9 +121,15 @@ What Onur should know:
   naming them, so the clone's gate, run without that environment, is the only real check) and
   #20 (a completed run's card: green or muted), both in Backlog.
 - Secrets code changed on `draft/m6` (spec §22.2, for Onur's review, never auto-merged):
-  5be082f and the commit after it (`forge-core/src/redact.rs`): a `.env` value a bot writes
-  can no longer uncover or confirm a kept secret. A `.env` value can still probe another
-  `.env` value; that's in PROGRESS.md under Needs you.
+  5be082f and 05eed4e (`forge-core/src/redact.rs`): a `.env` value a bot writes can no longer
+  uncover or confirm a kept secret. 05eed4e also changes three asserts in `forged/src/log.rs`
+  and `forged/src/mcp/tests.rs`: a kept bearer token now shows as `[redacted]`, not `Bearer
+  [redacted]`. A `.env` value can still probe another `.env` value; that's in PROGRESS.md under
+  Needs you.
+- After a kill, forged can resume a run's Claude Code session while the `claude` the killed
+  forged started is still going: the chaos soak saw two fake `claude`s save one session at
+  once (a follow-up in PROGRESS.md). Any fix lands in `sessions.rs` or `runs/claude.rs`, code
+  that decides what bots may do: Onur's.
 - Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
   start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
 - gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`

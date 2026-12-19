@@ -56,7 +56,10 @@ enum Kill {
 
 /// How waiting for a kill point came out.
 enum Came {
-    Point,
+    /// At the point, and whether you said yes on the way.
+    Point {
+        yes: bool,
+    },
     Ended(RunStatus),
 }
 
@@ -98,17 +101,21 @@ fn script() -> Vec<FakeTurn> {
         .collect()
 }
 
-/// Say yes, once, to each ask that waits; how many there were.
-async fn say_yes(you: &Client) -> usize {
+/// The asks that wait for you.
+async fn waiting_asks(you: &Client) -> Vec<ApprovalInfo> {
     let list = ApprovalListParams {
         factory: None,
         all: false,
         limit: 100,
     };
-    let waiting: Vec<ApprovalInfo> = you
-        .call(method::APPROVAL_LIST, list)
+    you.call(method::APPROVAL_LIST, list)
         .await
-        .expect("approval.list");
+        .expect("approval.list")
+}
+
+/// Say yes, once, to each ask that waits; how many there were.
+async fn say_yes(you: &Client) -> usize {
+    let waiting = waiting_asks(you).await;
     for ask in &waiting {
         let yes = ApprovalResolveParams {
             factory: None,
@@ -135,13 +142,15 @@ async fn point(you: &Client, project: &Path, run: u64, kill: Kill) -> Came {
     if matches!(kill, Kill::Inside) {
         std::fs::write(project.join("kill-next"), "").expect("kill-next");
     }
+    let mut yes = false;
     let came = timeout(WAIT, async {
         loop {
-            if say_yes(you).await > 0 && matches!(kill, Kill::AfterYes) {
-                return Came::Point;
+            yes |= say_yes(you).await > 0;
+            if yes && matches!(kill, Kill::AfterYes) {
+                return Came::Point { yes };
             }
             if matches!(kill, Kill::Inside) && project.join("held").exists() {
-                return Came::Point;
+                return Came::Point { yes };
             }
             let detail = run_detail(you, run).await;
             if matches!(detail.run.status, RunStatus::Completed | RunStatus::Failed) {
@@ -150,7 +159,7 @@ async fn point(you: &Client, project: &Path, run: u64, kill: Kill) -> Came {
             if let Kill::After(calls) = kill
                 && over(&detail) >= from + calls
             {
-                return Came::Point;
+                return Came::Point { yes };
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -164,7 +173,7 @@ async fn point(you: &Client, project: &Path, run: u64, kill: Kill) -> Came {
 
 /// Run the script to its end with forged killed at `seed`'s points; the
 /// kills made.
-async fn chaos(seed: u64) -> usize {
+async fn chaos(seed: u64) -> Vec<Kill> {
     let home = tempfile::tempdir().expect("a home");
     let factory = factory_and_program();
     let (_fake, socket) = scripted_model(home.path(), script());
@@ -182,21 +191,24 @@ async fn chaos(seed: u64) -> usize {
             1 => Kill::AfterYes,
             _ => Kill::After(1 + rng.below(2)),
         };
-        if let Came::Ended(status) = point(&you, project.path(), run, kill).await {
-            let detail = run_detail(&you, run).await;
-            assert_eq!(
-                status,
-                RunStatus::Completed,
-                "seed {seed}, kills {kills:?}: {:?}, steps {:?}",
-                detail.run.error,
-                detail
-                    .steps
-                    .iter()
-                    .map(|s| (&s.summary, s.status))
-                    .collect::<Vec<_>>()
-            );
-            break;
-        }
+        let yes = match point(&you, project.path(), run, kill).await {
+            Came::Point { yes } => yes,
+            Came::Ended(status) => {
+                let detail = run_detail(&you, run).await;
+                assert_eq!(
+                    status,
+                    RunStatus::Completed,
+                    "seed {seed}, kills {kills:?}: {:?}, steps {:?}",
+                    detail.run.error,
+                    detail
+                        .steps
+                        .iter()
+                        .map(|s| (&s.summary, s.status))
+                        .collect::<Vec<_>>()
+                );
+                break;
+            }
+        };
         drop(you);
         forged.kill();
         kills.push(kill);
@@ -205,15 +217,19 @@ async fn chaos(seed: u64) -> usize {
         you = forged.client().await;
         let status = run_detail(&you, run).await.run.status;
         let said = format!("seed {seed}, kills {kills:?}");
-        // A run cut in a command waits for you; one that waited on an ask
-        // still does, or goes on by itself once answered. It may also have
-        // ended between the point and the kill.
+        // A run cut in a command waits for you. One that waited on an ask
+        // still does, or goes on by itself once you said yes; nothing else
+        // goes on by itself. It may also have ended between the point and
+        // the kill.
+        let asked = || async { !waiting_asks(&you).await.is_empty() };
         match status {
             RunStatus::Completed => break,
             RunStatus::Interrupted => {}
             _ if matches!(kill, Kill::Inside) => panic!("{status:?} after a cut command: {said}"),
-            RunStatus::Waiting | RunStatus::Queued | RunStatus::Running => continue,
-            other => panic!("{other:?}: {said}"),
+            RunStatus::Waiting | RunStatus::Queued | RunStatus::Running if yes || asked().await => {
+                continue;
+            }
+            other => panic!("{other:?} with no yes and no ask: {said}"),
         }
         let resumed: RunSummary = you
             .call(method::RUN_RESUME, RunParams { factory: None, run })
@@ -222,7 +238,7 @@ async fn chaos(seed: u64) -> usize {
         assert_eq!(resumed.status, RunStatus::Queued, "seed {seed}");
     }
     checked(&you, project.path(), run, seed, &kills).await;
-    kills.len()
+    kills
 }
 
 /// After the run ended: no mark twice, a finished call's mark once, no call
@@ -296,11 +312,18 @@ async fn checked(you: &Client, project: &Path, run: u64, seed: u64, kills: &[Kil
 
 #[tokio::test(flavor = "multi_thread")]
 async fn killed_at_seeded_points_no_call_runs_twice() {
-    let mut kills = 0;
+    let mut kills = Vec::new();
     for seed in [0x5eed_0001, 0x5eed_0002, 0x5eed_0003, 0x5eed_0004] {
-        kills += chaos(seed).await;
+        kills.extend(chaos(seed).await);
     }
-    assert!(kills >= 12, "the seeds kill often enough: {kills}");
+    assert!(kills.len() >= 12, "the seeds kill often enough: {kills:?}");
+    let kinds = [Kill::Inside, Kill::AfterYes, Kill::After(1)];
+    let each = kinds.map(|k| {
+        kills
+            .iter()
+            .any(|kill| std::mem::discriminant(kill) == std::mem::discriminant(&k))
+    });
+    assert_eq!(each, [true; 3], "each kind of kill: {kills:?}");
 }
 
 /// Many more seeds: `cargo test -p forged --test survives_kill -- --ignored chaos_soak`.
