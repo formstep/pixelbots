@@ -447,11 +447,13 @@ impl Engine {
     ) -> Result<Option<Begun>, StoreError> {
         let key = step.key.as_str();
         let Does::Check {
-            check: check @ Check::Tests { .. },
+            check: check @ (Check::Tests { .. } | Check::GlossaryLint),
             ..
         } = &step.does
         else {
-            let why = format!("forged can't run step `{key}`'s check yet: only `tests` is built");
+            let why = format!(
+                "forged can't run step `{key}`'s check yet: only `tests` and `glossary_lint` are built"
+            );
             return self.pause(tx, run, &why).map(|()| None);
         };
         if run.worktree_path.is_none() {

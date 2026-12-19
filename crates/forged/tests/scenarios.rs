@@ -114,6 +114,8 @@ mod skills;
 mod tainted;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/wording_check.rs"]
+mod wording_check;
 #[path = "scenarios/workflow_checks.rs"]
 mod workflow_checks;
 #[path = "scenarios/workflow_commits.rs"]

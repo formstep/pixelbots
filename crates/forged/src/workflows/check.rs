@@ -7,9 +7,14 @@
 //! and the worktree is put back to it after, so what the commands left
 //! behind is nobody's work.
 //!
+//! The wording check runs nothing: it reads the branch's diff and the
+//! factory's glossary ([`wording`]).
+//!
 //! A check is no run: it runs beside the looks, and forged keeps which
 //! workflow runs have one under way ([`Daemon::checks`]). One a stopped
 //! forged cut off runs again, as the same attempt.
+
+mod wording;
 
 use super::work;
 use crate::daemon::Daemon;
@@ -140,29 +145,65 @@ fn end(
 }
 
 async fn run(daemon: &Daemon, host: &FactoryHost, job: &Job, stop: &CancellationToken) -> Checked {
-    let Check::Tests { commands } = &job.check else {
-        return Checked::Broken("forged can't run this check yet".into());
+    let at = match pinned(daemon, job).await {
+        Ok(at) => at,
+        Err(broken) => return broken,
     };
+    match &job.check {
+        Check::Tests { commands } => tested(daemon, host, job, &at, commands, stop).await,
+        Check::GlossaryLint => wording::check(&host.path, &at, job.run.base_sha.as_deref()).await,
+        Check::RegressionProof { .. } | Check::PermissionFixtures => {
+            Checked::Broken("forged can't run this check yet".into())
+        }
+    }
+}
+
+/// The run's worktree, on its branch, and the commit it's at: what a check
+/// checks.
+struct Pinned<'a> {
+    top: &'a Path,
+    git_env: Vec<(String, String)>,
+    commit: String,
+}
+
+async fn pinned<'a>(daemon: &Daemon, job: &'a Job) -> Result<Pinned<'a>, Checked> {
     let (Some(top), Some(branch)) = (job.run.worktree_path.as_deref(), job.run.branch.as_deref())
     else {
-        return Checked::Broken("the run has no worktree".into());
+        return Err(Checked::Broken("the run has no worktree".into()));
     };
     let top = Path::new(top);
     if !top.is_dir() {
-        return Checked::Broken(format!("its worktree `{}` is gone", top.display()));
+        let why = format!("its worktree `{}` is gone", top.display());
+        return Err(Checked::Broken(why));
     }
     let git_env = work::wall(daemon, top).await;
-    let pin = match step::on(top, &git_env, branch).await {
-        Ok(_) => step::tip(top, &git_env).await,
-        Err(e) => return Checked::Broken(e),
-    };
-    let pin = match pin {
-        Ok(pin) => pin,
-        Err(e) => return Checked::Broken(format!("its worktree's commit can't be read: {e}")),
-    };
+    step::on(top, &git_env, branch)
+        .await
+        .map_err(Checked::Broken)?;
+    let commit = step::tip(top, &git_env)
+        .await
+        .map_err(|e| Checked::Broken(format!("its worktree's commit can't be read: {e}")))?;
+    Ok(Pinned {
+        top,
+        git_env,
+        commit,
+    })
+}
+
+/// Run a `tests` check's commands on the pinned commit, and put the
+/// worktree back to it after.
+async fn tested(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    job: &Job,
+    at: &Pinned<'_>,
+    commands: &[String],
+    stop: &CancellationToken,
+) -> Checked {
+    let (top, git_env, pin) = (at.top, &at.git_env, &at.commit);
     // It runs on the commit and nothing else: a check cut off left what
     // it wrote.
-    if let Err(e) = step::restore(top, &git_env, &pin).await {
+    if let Err(e) = step::restore(top, git_env, pin).await {
         return Checked::Broken(format!("its worktree can't be put to {pin}: {e}"));
     }
     let ran = tests(daemon, host, job, top, commands, stop).await;
@@ -171,7 +212,7 @@ async fn run(daemon: &Daemon, host: &FactoryHost, job: &Job, stop: &Cancellation
     let plants = ran.as_ref().ok().map(|(plants, _)| plants);
     let taken = match runner::take_out(plants).await {
         Some(Err(told)) => Err(told),
-        _ => step::restore(top, &git_env, &pin).await,
+        _ => step::restore(top, git_env, pin).await,
     };
     match (ran, taken) {
         (_, Err(e)) => Checked::Broken(format!("its worktree can't be put back to {pin}: {e}")),

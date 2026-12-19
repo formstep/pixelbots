@@ -581,6 +581,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `◆ workflow run #3 asks you`. Each safeguard toggled. Driven in the TUI on a throwaway
     daemon: the gate in Waiting under `gate`, `y`, the run finished. Not yet: reviewer
     approving, and "if the card needs design" (ADR 17 leaves both to Onur).
+  - The wording check, `glossary_lint` (§9.3 step 7; ADR 18, proposed; `wording_check.rs`,
+    `forge_core::glossary`'s tests, `a_diff_is_read_up_to_the_most_asked_and_runs_no_program`):
+    forged reads the `Avoid` column of the factory folder's `knowledge/GLOSSARY.md` (never the
+    branch's) and the branch's `git diff` from its base, walled, with no diff or text-conversion
+    program and at most 16 MB, and fails on an added line that uses an avoided word, whole and
+    in any case, outside a `GLOSSARY.md`. It says `path:line`, the word and its term, at most
+    50, never the line; the step's `on_fail` sends the work back. No glossary, or no `Avoid`
+    column, passes and says so; a glossary forged can't read asks you. The check runs no
+    command. Each safeguard toggled. A retried step now reads "what it found" from a check, as
+    the wording check runs no command. forge-dev's own glossary has no `Avoid` column; adding
+    one is Onur's, with domain-expert.
   - Not yet: a Workflows tab or screen (§10.4 gives Runs three tabs and no mockup shows one;
     under "Needs you"), and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
     say; it stays where it is, as after a run), the worktree sweep's tests (it keeps a workflow run's
@@ -1192,10 +1203,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **M5's workflows: five things the spec doesn't say** (`draft/m5`; each pauses its workflow
   run and asks until it's answered):
   - *The glossary's avoid list* (§9.3 step 7, `glossary_lint`): the spec names it, but neither
-    it nor `GLOSSARY.md` has one. *Recommended*: an `Avoid` column in `GLOSSARY.md`'s table
-    (the words not to use for that term), read from the factory as you trust it, never from the
-    run's worktree, where a bot could edit it; the check reads the branch's diff from its base
-    and fails on an added line with an avoided word. It would come as an ADR, like 13 and 14.
+    it nor `GLOSSARY.md` has one. Built as recommended (ADR 18, proposed): an `Avoid` column in
+    `GLOSSARY.md`'s tables, read from the factory's folder, never the run's branch. Say if that
+    should be the version you trusted instead (`knowledge/` isn't a guarded file today, so a
+    change to it asks nothing), and which words forge-dev's glossary avoids.
   - *`regression_proof`'s new test* (§16.3, Appendix B): Appendix B gives the check no
     commands, and nothing says which test is "the new test". *Recommended*: the step's
     `commands` run on the fix and on the commit before it (the step's base, kept with the

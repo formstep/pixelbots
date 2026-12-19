@@ -36,7 +36,7 @@ fn built_then_checked(factory: &Path, commands: &str, rest: &str) {
     );
 }
 
-async fn run_it(d: &Daemon, dir: &Path, status: WorkflowStatus) -> WorkflowRunInfo {
+pub async fn run_it(d: &Daemon, dir: &Path, status: WorkflowStatus) -> WorkflowRunInfo {
     d.link(dir).await;
     let client = d.client().await;
     let started = start(&client, begin("w", Some("app")))
@@ -295,13 +295,13 @@ async fn a_cancelled_workflow_run_stops_its_check() {
 /// browser: no attempt mends either.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_forged_can_t_run_asks_you() {
-    let lint = "workspace = \"branch\"\n\n[[step]]\nkey = \"wording\"\nkind = \"check\"\n\
-                run = \"glossary_lint\"\n";
-    let d = Daemon::start_with([], |f| workflow(f, "w", lint)).await;
+    let proof = "workspace = \"branch\"\n\n[[step]]\nkey = \"proof\"\nkind = \"check\"\n\
+                 run = \"regression_proof\"\ncommands = [\"true\"]\n";
+    let d = Daemon::start_with([], |f| workflow(f, "w", proof)).await;
     let paused = run_it(&d, project().path(), WorkflowStatus::Paused).await;
     let why = paused.error.unwrap_or_default();
     assert!(
-        why.contains("forged can't run step `wording`'s check yet"),
+        why.contains("forged can't run step `proof`'s check yet"),
         "{why}"
     );
     assert!(paused.attempts.is_empty(), "nothing started");

@@ -379,3 +379,46 @@ fn drivers_are_made_harmless() {
         [("hook.lint.enabled".to_string(), "false".to_string())]
     );
 }
+
+/// A diff is read whole up to the most asked, and not past it; a program
+/// a config names to show a file's text, or the whole diff, never runs.
+#[tokio::test]
+async fn a_diff_is_read_up_to_the_most_asked_and_runs_no_program() {
+    let repo = tempfile::tempdir().unwrap();
+    let top = repo.path();
+    run_git(top, &["init", "-q"]);
+    let commit = ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q"];
+    run_git(
+        top,
+        &[&commit[..], &["--allow-empty", "-m", "base"]].concat(),
+    );
+    let plain = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    let head = || git(top, &plain, &["rev-parse", "HEAD"]);
+    let base = head().await.unwrap();
+    std::fs::write(top.join("a.txt"), "a task\n").unwrap();
+    std::fs::write(top.join(".gitattributes"), "*.txt diff=planted\n").unwrap();
+    run_git(top, &["add", "-A"]);
+    run_git(top, &[&commit[..], &["-m", "change"]].concat());
+    let tip = head().await.unwrap();
+    for (key, value) in [
+        ("diff.planted.textconv", "touch PLANTED_TEXTCONV; cat"),
+        ("diff.planted.command", "touch PLANTED_DRIVER #"),
+        ("diff.external", "touch PLANTED_EXTERNAL #"),
+        ("color.diff", "always"),
+        ("diff.noprefix", "true"),
+    ] {
+        run_git(top, &["config", key, value]);
+    }
+    let env = safe_env(top, &plain, Hooks::Off).await;
+    let whole = step::diff(top, &env, &base, &tip, 1 << 20).await;
+    let whole = whole.expect("read").expect("whole");
+    assert!(
+        whole.contains("+++ b/a.txt\n@@ -0,0 +1 @@\n+a task\n"),
+        "{whole}"
+    );
+    let cut = step::diff(top, &env, &base, &tip, 20).await;
+    assert_eq!(cut, Ok(None), "more than 20 bytes");
+    for planted in ["PLANTED_TEXTCONV", "PLANTED_DRIVER", "PLANTED_EXTERNAL"] {
+        assert!(!top.join(planted).exists(), "{planted} ran");
+    }
+}

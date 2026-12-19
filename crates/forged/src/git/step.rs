@@ -7,7 +7,7 @@
 //! the branch's commit ([`tip`]), and the worktree is put back to it after
 //! ([`restore`]), so what they left behind is nobody's work.
 
-use super::{git, git_input};
+use super::{git, git_input, git_most};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -94,6 +94,35 @@ pub async fn on(top: &Path, env: &[(String, String)], branch: &str) -> Result<St
         return Err(format!("the worktree isn't on `{branch}` any more"));
     }
     Ok(branch)
+}
+
+/// What changes from commit `from` to commit `to` in the repository of
+/// `top`: `git diff` with no lines around a change, renames found, and no
+/// program of a diff or a text conversion a config names; `None` if it's
+/// more than `most` bytes.
+pub async fn diff(
+    top: &Path,
+    env: &[(String, String)],
+    from: &str,
+    to: &str,
+    most: usize,
+) -> Result<Option<String>, String> {
+    let args = [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--find-renames",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "-U0",
+        "--end-of-options",
+        from,
+        to,
+        "--",
+    ];
+    let out = git_most(top, env, &args, most).await?;
+    Ok(out.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// The commit the worktree `top` is at.

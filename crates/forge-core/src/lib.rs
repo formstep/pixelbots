@@ -50,6 +50,7 @@ pub mod digest;
 pub mod files;
 pub mod git;
 pub mod github;
+pub mod glossary;
 pub mod ids;
 pub mod memory;
 pub mod permissions;

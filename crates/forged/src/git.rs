@@ -18,6 +18,7 @@ use crate::platform::sandbox::{SANDBOX_EXEC, walled};
 use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -461,6 +462,42 @@ async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
         .map_err(|e| format!("git can't be started: {e}"))?;
     finished(args, out)
+}
+
+/// Run one of Forge's own git commands; its stdout, or `None` if it writes
+/// more than `most` bytes (it's stopped there), or why it failed.
+async fn git_most(
+    cwd: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+    most: usize,
+) -> Result<Option<Vec<u8>>, String> {
+    use tokio::io::AsyncReadExt;
+    let mut cmd = command(cwd, env, args, Fed::Stdin);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let run = async {
+        let mut child = cmd.spawn()?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("no stdout"))?;
+        let mut out = Vec::new();
+        stdout.take(most as u64 + 1).read_to_end(&mut out).await?;
+        if out.len() > most {
+            // Dropped, it's killed.
+            return Ok(None);
+        }
+        let mut ended = child.wait_with_output().await?;
+        ended.stdout = out;
+        Ok::<_, io::Error>(Some(ended))
+    };
+    let ended = timeout(GIT_TIMEOUT, run)
+        .await
+        .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
+        .map_err(|e| format!("git can't be started: {e}"))?;
+    ended.map(|out| finished(args, out)).transpose()
 }
 
 /// Run one of Forge's own git commands with `input` on its stdin; its
