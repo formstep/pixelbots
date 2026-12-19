@@ -3,6 +3,9 @@
 //! interrupted with its step unknown; resuming completes it. And a bot's
 //! session never outlives a killed daemon.
 
+#[path = "survives_kill/chaos.rs"]
+mod chaos;
+
 use forge::Client;
 use forge_proto::{
     EventRecord, MessageInfo, Notification, PathParams, PostParams, PostResult, RunDelta,

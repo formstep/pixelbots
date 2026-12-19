@@ -851,6 +851,19 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 
 - [ ] Chaos tests (kill at random step boundaries, no side effect twice) and migration tests
   from every released schema (§18)
+  - Built (2026-12-19, `draft/m6`), the tool path: `survives_kill.rs`'s
+    `chaos::killed_at_seeded_points_no_call_runs_twice` kills forged (SIGKILL) at points a seed
+    picks while a bot's eight calls each leave a mark: just after a call is journaled, or inside
+    a call after its mark and before its result. Each time the run comes back interrupted and is
+    resumed, until it ends; then no mark is there twice, a call that finished left its mark
+    once, a call a kill cut shows unknown and isn't run again, and each kill inside a call left
+    an unknown step. Four seeds (at least 12 kills) in the gate; `chaos_soak` (ignored) runs 200
+    more, 800 clean after the one fix it found: the fake `claude` saved its session in place, so
+    a kill while saving left an empty file `--resume` couldn't read (now written whole, then
+    renamed). Left: the workflow path (a step's run cut off; a check cut off runs again as the
+    same attempt, by design), a yes given before a kill (neither asked again nor applied twice),
+    and migration tests from every released schema (none is released yet; each migration has
+    its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
