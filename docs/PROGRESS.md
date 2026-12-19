@@ -872,15 +872,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
     runs four of the developer's steps on a branch, each meant to run a program that leaves a
     mark in the run's worktree (in about one seed in ten a step makes its neighbour's call too
-    and the last makes none: the killed forged's fake `claude` took a turn of the shared script,
-    follow-ups; the checks hold either way), and kills forged just after a call is journaled,
-    inside a call, just as a step's run completes, or just as the branch takes a step's commit.
-    Kills at a run's completion land before the branch has the step's work (in the gate and one
-    soak, all 139: its files not yet committed, or staged for a commit not yet on the branch),
-    and the gated seeds have one, and each kind of kill. After each restart a step's run cut in
-    a command is interrupted and resumed. At the end each step had one attempt and a run of its
-    own, no commit is on the branch twice, no mark twice, every finished call's mark is in its
-    own step's commit, a call is unknown for each kill inside one, and the run said it was done
+    and the last makes none: a kill landed after a step's model had said it was done and before
+    forged saw its run end, so forged resumed the session, as it should not knowing, and the
+    shared script's next turn went to it; the model's requests show it, and the checks hold
+    either way), and kills forged just after a call is journaled, inside a call, just as a
+    step's run completes, or just as the branch takes a step's commit. Kills at a run's
+    completion land before the branch has the step's work (in the gate and one soak, all 139:
+    its files not yet committed, or staged for a commit not yet on the branch), and the gated
+    seeds have one, and each kind of kill. After each restart a step's run cut in a command is
+    interrupted and resumed. At the end each step had one attempt and a run of its own, no
+    commit is on the branch twice, no mark twice, every finished call's mark is in its own
+    step's commit, a call is unknown for each kill inside one, and the run said it was done
     once. It finds the run's worktree by its branch: by path it found the main checkout wherever
     the temporary folder's path goes through a link, as macOS's default does (card #30's bot saw
     that). Three seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if
@@ -1082,12 +1084,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
 - After a kill, forged can resume a run's Claude Code session while the `claude` the killed
-  forged started is still going (it ends once it sees its bridge gone, after asking its model
-  once more: in the workflow chaos soak about one seed in ten has it take a turn of the shared
-  script): the chaos soak saw two fake `claude`s save one session at once. Real Claude Code
-  appends to the session's transcript; whether a late write from the old process can spoil the
-  resumed one isn't known. Keeping each session's `claude` pid and waiting for it to end before
-  resuming would rule it out.
+  forged started is still going (it ends once it sees its bridge gone): the chaos soak saw two
+  fake `claude`s save one session at once. Real Claude Code appends to the session's transcript;
+  whether a late write from the old process can spoil the resumed one isn't known. Keeping each
+  session's `claude` pid and waiting for it to end before resuming would rule it out.
 - A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
   `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
   value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
