@@ -1442,7 +1442,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   accept, or say what to change). The spec doesn't fix `GLOSSARY.md`'s format or how a
   decision gets its number. Proposed: a term is a row of the first table with a Term column,
   written into the glossary as it is when you accept it; a decision is numbered when you
-  accept it; each by its own board rule, which only the starter's domain-expert has.
+  accept it; each by its own board rule, which only the starter's domain-expert has. Unlike
+  ADR 19, which kept product-owner's `propose_brief` back until you accept it, domain-expert
+  has both rules (`ask`) already, as spec §5 gives it "propose to `knowledge/`": each proposal
+  still waits for you. Say if it should wait for the ADR too.
 
 - **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
   what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how
