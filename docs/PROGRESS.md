@@ -907,6 +907,11 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
+  - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
+    a throwaway home with the fake `claude` (factory init, project link, `forge say` with
+    `--bots all`), each command in its table matches `forge <command> --help`, and it says which
+    parts rest on proposed ADRs. Left: user docs beyond the README (spec §19 names docs for GA
+    and doesn't say which), and the README again once M4 to M6 are merged.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
