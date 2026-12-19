@@ -7,7 +7,7 @@
 //! the branch's commit ([`tip`]), and the worktree is put back to it after
 //! ([`restore`]), so what they left behind is nobody's work.
 
-use super::{git, git_input, git_most, git_raw};
+use super::{git, git_input, git_most};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -132,9 +132,13 @@ pub async fn tip(top: &Path, env: &[(String, String)]) -> Result<String, String>
     git(top, env, &["rev-parse", "--verify", "-q", "HEAD"]).await
 }
 
+/// The most bytes of path names [`changed`] reads.
+const MOST_NAMES: usize = 1 << 20;
+
 /// The paths that differ between commits `from` and `to` in the repository
 /// of `top`, as git names them: a renamed file is its two paths. A path
-/// that isn't UTF-8 is an error.
+/// that isn't UTF-8, or more than [`MOST_NAMES`] bytes of them, is an
+/// error.
 pub async fn changed(
     top: &Path,
     env: &[(String, String)],
@@ -153,7 +157,10 @@ pub async fn changed(
         to,
         "--",
     ];
-    let out = git_raw(top, env, &args).await?;
+    let Some(out) = git_most(top, env, &args, MOST_NAMES).await? else {
+        let most = MOST_NAMES >> 20;
+        return Err(format!("the paths from {from} to {to} are over {most} MB"));
+    };
     out.split(|b| *b == 0)
         .filter(|p| !p.is_empty())
         .map(|p| {

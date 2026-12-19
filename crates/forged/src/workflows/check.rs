@@ -290,7 +290,10 @@ impl Checking<'_> {
                 )));
             }
         };
+        // What the commands plant is taken out against what was there
+        // before the first, even if a process of one outlived it.
         let plants = sandbox.plants();
+        let sandbox = sandbox.keeping(Arc::clone(&plants));
         let ran = self.each(&ws, sandbox, pass).await;
         match runner::take_out(Some(&plants)).await {
             Some(Err(told)) => Err(Checked::Broken(format!(

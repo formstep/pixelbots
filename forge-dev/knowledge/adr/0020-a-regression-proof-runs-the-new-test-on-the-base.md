@@ -49,6 +49,10 @@ for free, and a name filter that matches nothing passes).
   brings the fix with it onto the base, so it passes there and the proof fails: a false
   failure, never a false proof. The failure says so; a team that writes such tests puts the
   regression test in a file of its own.
+- On the base with the new test, any exit code but zero counts as the test failing: a test
+  that doesn't compile there (it calls what the fix added) "fails" there too. That is a
+  proof the fix is needed, not that the test checks the bug; a team that wants the second
+  writes the test against what the base has.
 - The check runs the commands three times; a long suite triples its time. The team's
   `commands` should run the regression tests, not the whole suite.
 - §9.5 counts this proof toward auto-merge (M8): a proof that can pass only when the test is

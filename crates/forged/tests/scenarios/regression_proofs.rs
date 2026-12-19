@@ -62,12 +62,11 @@ fn heal(factory: &Path, check: &str) {
          needs = [\"regression\"]\n{check}"
     );
     workflow(factory, "w", &text);
-    harness::file_permissions(
-        factory,
-        "developer",
-        "read = \"always\"\nwrite = \"always\"",
-    );
+    harness::file_permissions(factory, "developer", ALL_FILES);
 }
+
+/// The developer may read, write and delete files.
+const ALL_FILES: &str = "read = \"always\"\nwrite = \"always\"\ndelete = \"always\"";
 
 fn proving(runs: &str) -> String {
     format!("commands = {runs}\non_fail = \"pause\"\n")
@@ -208,6 +207,23 @@ async fn a_proof_that_can_t_be_done_asks_you() {
     }
 }
 
+/// A file the head deleted is deleted from the base with the new test: a
+/// test may be a file taken out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_test_deleted_is_deleted_on_the_base() {
+    let mut turns = fixes(FIXED);
+    let skip = serde_json::json!({ "path": "tests/skip" });
+    let read = FakeTurn::call("", "read_file", &skip);
+    let delete = FakeTurn::call("", "delete_file", &skip);
+    turns.extend([read, delete, FakeTurn::text("Unskipped.")]);
+    let runs = r#"["sh -c 'test -f tests/skip || grep -q fixed src/lib.rs'"]"#;
+    let d = Daemon::start_with(turns, |f| heal(f, &proving(runs))).await;
+    let dir = project();
+    commit(dir.path(), "tests/skip", "");
+    let done = run_it(&d, dir.path(), WorkflowStatus::Completed).await;
+    assert_eq!(tried(&done)[2], ("prove", 1, PASSED));
+}
+
 /// A proof that needs no step has no step whose work is its new test: the
 /// file is wrong, and it asks you.
 #[tokio::test(flavor = "multi_thread")]
@@ -334,8 +350,7 @@ async fn a_file_a_later_step_deleted_is_not_the_new_test() {
             proving(RUNS)
         );
         workflow(f, "w", &text);
-        let modes = "read = \"always\"\nwrite = \"always\"\ndelete = \"always\"";
-        harness::file_permissions(f, "developer", modes);
+        harness::file_permissions(f, "developer", ALL_FILES);
     })
     .await;
     let dir = project();

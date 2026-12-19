@@ -1245,12 +1245,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   and pass after, but not which test is new or what runs it, and the test is written after the
   fix, so the commit before it has none. Built as the ADR proposes: the step's `commands` (the
   team's, never a bot's) run on the base alone, which must pass; on the base with the files the
-  steps it `needs` committed, which must fail; and on the head, which must pass. Two things to
-  say beside it: a base that fails alone asks you rather than failing the step (*recommended*,
-  as built: no attempt mends the base), and a test in a file the fix also changed brings the
-  fix onto the base, so the proof fails (a false failure, never a false proof; the team puts
-  the regression test in a file of its own). The check takes three times a `tests` check's
-  time.
+  steps it `needs` committed, which must fail; and on the head, which must pass. Three things
+  to say beside it: a base that fails alone asks you rather than failing the step
+  (*recommended*, as built: no attempt mends the base); a test in a file the fix also changed
+  brings the fix onto the base, so the proof fails (a false failure, never a false proof; the
+  team puts the regression test in a file of its own); and any exit code but zero on the base
+  counts as the test failing, one that doesn't compile there too, which shows the fix is
+  needed but not that the test checks the bug (say this before §9.5's auto-merge leans on the
+  proof). The check takes three times a `tests` check's time.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

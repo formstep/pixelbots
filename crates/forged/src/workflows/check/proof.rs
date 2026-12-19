@@ -25,6 +25,7 @@ use forge_core::workflow::AttemptStatus;
 use forge_store::workflow_runs;
 use serde_json::json;
 use std::collections::{BTreeSet, HashSet};
+use std::fmt::Write as _;
 use tokio_util::sync::CancellationToken;
 
 pub(super) async fn proved(
@@ -127,7 +128,7 @@ async fn three(
     test: &[String],
 ) -> Result<Checked, Checked> {
     let (top, env, head) = (at.top, &at.git_env, at.commit.as_str());
-    let shown = format!("`{}`", test.join("`, `"));
+    let shown = named(test);
 
     if let Err(e) = step::put_files(top, env, base).await {
         return Ok(Checked::Broken(format!(
@@ -190,7 +191,7 @@ async fn three(
             ),
             "commit": head,
             "base": base,
-            "test": test,
+            "test": shown,
         })),
         Ran::Unpassed(Unpassed {
             ending: Some(Ending::Exited(_) | Ending::Signalled(_)),
@@ -202,6 +203,18 @@ async fn three(
         )),
         Ran::Unpassed(u) => Checked::Broken(format!("on the head {head}, {}", ended(&u))),
     })
+}
+
+/// The most paths of the new test a text names.
+const MOST_NAMED: usize = 50;
+
+/// The new test's paths, in a text: at most [`MOST_NAMED`].
+fn named(test: &[String]) -> String {
+    let mut shown = format!("`{}`", test[..test.len().min(MOST_NAMED)].join("`, `"));
+    if let Some(more) = test.len().checked_sub(MOST_NAMED).filter(|n| *n > 0) {
+        let _ = write!(shown, " and {more} more");
+    }
+    shown
 }
 
 /// How a command that didn't pass ended, in words: never what it said,
