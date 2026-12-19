@@ -346,6 +346,15 @@ mod tests {
             type_text(&mut app, "thanks");
             app
         }),
+        ("typing, a long ! output above", || {
+            use crate::tui::app::tests::{message, posted};
+            let mut app = with_bots();
+            let printed: Vec<String> = (1..=30).map(|n| format!("test case {n} ... ok")).collect();
+            let text = format!("$ cargo test\n{}\n[exit code 0]", printed.join("\n"));
+            app.update(posted(5, &message(5, "all", "you", "shell", &text)));
+            type_text(&mut app, "thanks");
+            app
+        }),
         ("confirming the runs a message starts", || {
             let mut app = worked();
             type_text(&mut app, "@developer @product-owner look");
