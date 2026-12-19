@@ -152,15 +152,19 @@ impl Part {
 
 /// Whether `name` may be a file or folder name in a template: not empty,
 /// not `.` or `..`, not git's own (`.git` in any case, which macOS file
-/// systems fold), no character a terminal or another tool would read.
+/// systems fold), no character a terminal or another tool would read, and
+/// ASCII alone: macOS file systems take two spellings of an accented
+/// letter as one name, so what's written could be another file than the
+/// one you saw.
 fn fit(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."
         && !name.eq_ignore_ascii_case(".git")
+        && name.is_ascii()
         && !name
             .chars()
-            .any(|c| c.is_control() || c == '\\' || c == ':')
+            .any(|c| c.is_ascii_control() || c == '\\' || c == ':')
 }
 
 /// A template's files, as found: each path and its size.
@@ -190,7 +194,15 @@ pub fn check_listing(files: &[Listed]) -> Vec<String> {
     }
     let mut bots = BTreeMap::<Slug, (bool, bool)>::new();
     let mut about = false;
+    // macOS file systems fold case: two such paths would be one file.
+    let mut folded = BTreeMap::<String, &str>::new();
     for file in files {
+        if let Some(other) = folded.insert(file.path.to_ascii_lowercase(), &file.path) {
+            problems.push(format!(
+                "`{}` and `{other}` differ only in case, which a Mac takes as one file",
+                file.path
+            ));
+        }
         if file.size > MAX_FILE {
             let most = MAX_FILE >> 20;
             problems.push(format!("`{}` is over {most} MB", file.path));

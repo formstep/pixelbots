@@ -649,8 +649,9 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     (`forge_core::template`, its tests). A factory loads each installed template from
     `templates/<name>/` (`config/load/templates.rs`): its bots, their skills from the
     template's own `skills/`, its channels and automations, each refused at load when its name
-    is the factory's or another template's (with `<template>-<id>` suggested), and a template's
-    `#all`. Its `bot.toml`s, `channels.toml` and automations are guarded. Its automations start
+    is the factory's or another template's (with `<template>-<id>` suggested), as is a skill
+    folder whose name another has, and a template's `#all`. A template's paths are ASCII names
+    and no two differ only in case, which a Mac takes as one file. Its `bot.toml`s, `channels.toml` and automations are guarded. Its automations start
     off on every Mac (`Automation::first_switch`; the store keeps a switch only once you or
     forged switches it) and stay off however often one fails by hand; what you accept for its
     bot (a team rule, a skill change) and a change to its channel go in the template's files,

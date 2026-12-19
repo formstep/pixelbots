@@ -26,7 +26,7 @@ pub(super) fn load(
     let mut bots = BTreeMap::<Slug, Bot>::new();
     for template in std::iter::once(None).chain(templates.iter().map(Some)) {
         let top = crate::template::top(template);
-        for folder in folders(&root.join(format!("{top}bots"))) {
+        for folder in super::folders(&root.join(format!("{top}bots"))) {
             let Some(bot) = one(root, files, template, &folder, issues) else {
                 continue;
             };
@@ -46,21 +46,6 @@ pub(super) fn load(
         }
     }
     bots
-}
-
-/// The folders in `dir` that aren't hidden, sorted.
-fn folders(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.'))
-        .collect();
-    names.sort();
-    names
 }
 
 /// Load one bot folder, of the installed template `template` or the

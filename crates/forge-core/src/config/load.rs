@@ -125,6 +125,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     }
 
     let templates = templates::load(root, files, &mut issues);
+    templates::check_skills(root, &templates, &mut issues);
     let bots = bots::load(root, files, &templates, &mut issues);
     let mut channel_files = vec![(
         None,
@@ -445,6 +446,21 @@ pub(super) fn is_contained_relative(p: &str) -> bool {
         && Path::new(p)
             .components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+/// The folders in `dir` that aren't hidden, sorted.
+fn folders(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
 }
 
 /// After resolving symlinks, does `path` still live under `root`?

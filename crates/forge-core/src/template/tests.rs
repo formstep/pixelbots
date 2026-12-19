@@ -108,6 +108,21 @@ fn a_listing_says_every_problem() {
 }
 
 #[test]
+fn names_a_mac_would_take_as_one_are_refused() {
+    let mut files = listed(FITS);
+    files.extend(listed(&["skills/retro/Notes.md", "skills/retro/notes.md"]));
+    let said = check_listing(&files).join("\n");
+    assert!(
+        said.contains("`skills/retro/notes.md` and `skills/retro/Notes.md` differ only in case"),
+        "{said}"
+    );
+    for path in ["skills/retro/caf\u{e9}.md", "skills/retro/cafe\u{301}.md"] {
+        let err = Part::of(path).unwrap_err();
+        assert!(err.contains("can't be a name in a template"), "{err}");
+    }
+}
+
+#[test]
 fn too_many_files_or_bytes_are_refused() {
     let mut many = listed(FITS);
     many.extend((0..MAX_FILES).map(|i| Listed {

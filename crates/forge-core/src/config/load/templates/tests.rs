@@ -101,6 +101,11 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
     write(root, &format!("{T}/bots/developer/system.md"), "Me too.");
     write(
         root,
+        "skills/retro/SKILL.md",
+        "---\nname: retro\ndescription: The factory's.\n---\n",
+    );
+    write(
+        root,
         &format!("{T}/channels.toml"),
         "[[channel]]\nname = \"incidents\"\n\n[[channel]]\nname = \"all\"\n",
     );
@@ -128,6 +133,8 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
         "templates/retro/channels.toml: #all is the factory's",
         "templates/retro/automations/weekly.toml: automation `weekly` is also \
          automations/weekly.toml: rename this one (`retro-weekly`)",
+        "templates/retro/skills/retro: skill `retro` is also skills/retro: rename this one \
+         (`retro-retro`)",
     ] {
         assert!(said.contains(refused), "{refused}\n{said}");
     }
