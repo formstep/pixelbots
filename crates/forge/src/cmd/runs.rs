@@ -3,7 +3,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::text::{clean, place};
-use forge_proto::{RunDetail, RunListParams, RunParams, RunStatus, RunSummary, method};
+use forge_proto::{RunDetail, RunListParams, RunParams, RunStatus, RunSummary, StepStatus, method};
 
 #[derive(Subcommand)]
 pub enum RunCommand {
@@ -84,30 +84,110 @@ fn status(r: &RunSummary) -> String {
 }
 
 fn show(d: &RunDetail) {
-    println!("{}", line(&d.run));
-    println!(
-        "  authorization {} · mode {} · config {}",
-        d.run.authorization,
-        d.run.mode,
-        &d.config_snapshot[..12.min(d.config_snapshot.len())]
-    );
+    for line in shown(d) {
+        println!("{line}");
+    }
+}
+
+/// A run, its steps, and what to know before going on with it: every step
+/// whose outcome is unknown is named (spec §20, 9).
+fn shown(d: &RunDetail) -> Vec<String> {
+    let mut lines = vec![
+        line(&d.run),
+        format!(
+            "  authorization {} · mode {} · config {}",
+            d.run.authorization,
+            d.run.mode,
+            &d.config_snapshot[..12.min(d.config_snapshot.len())]
+        ),
+    ];
     for s in &d.steps {
         let summary = clean(s.summary.as_deref().unwrap_or_default());
-        println!("  step {} {:<11} {:<8} {summary}", s.n, s.kind, s.status);
+        lines.push(format!(
+            "  step {} {:<11} {:<8} {summary}",
+            s.n, s.kind, s.status
+        ));
+    }
+    let unknown: Vec<String> = d
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Unknown)
+        .map(|s| s.n.to_string())
+        .collect();
+    match unknown.as_slice() {
+        [] => {}
+        [n] => lines.push(format!(
+            "  ! outcome unknown for step {n}: forged stopped while it ran; \
+             check whether it took effect"
+        )),
+        many => lines.push(format!(
+            "  ! outcome unknown for steps {}: forged stopped while they ran; \
+             check whether they took effect",
+            many.join(", ")
+        )),
     }
     if d.run.status == RunStatus::Interrupted {
-        println!("  resume with `forge run resume {}`", d.run.number);
+        lines.push(format!("  resume with `forge run resume {}`", d.run.number));
     }
+    lines
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A run's error can quote a model or a command: it prints cleaned.
+    fn detail(statuses: &[StepStatus]) -> RunDetail {
+        RunDetail {
+            run: RunSummary {
+                status: RunStatus::Interrupted,
+                error: None,
+                ..summary()
+            },
+            steps: (1..)
+                .zip(statuses)
+                .map(|(n, &status)| forge_proto::StepInfo {
+                    n,
+                    kind: forge_proto::StepKind::ToolCall,
+                    tool: Some("run_command".into()),
+                    status,
+                    started_at_ms: 0,
+                    finished_at_ms: None,
+                    summary: Some(format!("run_command step-{n}")),
+                    secrets: Vec::new(),
+                })
+                .collect(),
+            config_snapshot: "a1c4e02".into(),
+            workspace: None,
+        }
+    }
+
+    /// A step a crash cut off is named, with what to do, before the way on.
     #[test]
-    fn a_runs_line_prints_its_error_cleaned() {
-        let r = RunSummary {
+    fn show_names_each_step_whose_outcome_is_unknown() {
+        use StepStatus::{Finished, Unknown};
+        let one = shown(&detail(&[Finished, Unknown]));
+        assert_eq!(
+            one[one.len() - 2..],
+            [
+                "  ! outcome unknown for step 2: forged stopped while it ran; \
+                 check whether it took effect"
+                    .to_string(),
+                "  resume with `forge run resume 4`".to_string(),
+            ],
+            "{one:#?}"
+        );
+        let many = shown(&detail(&[Unknown, Finished, Unknown]));
+        assert!(
+            many.iter()
+                .any(|l| l.starts_with("  ! outcome unknown for steps 1, 3: ")),
+            "{many:#?}"
+        );
+        let none = shown(&detail(&[Finished, Finished]));
+        assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
+    }
+
+    fn summary() -> RunSummary {
+        RunSummary {
             number: 4,
             id: "r4".into(),
             bot: "developer".into(),
@@ -125,7 +205,13 @@ mod tests {
             card: None,
             tainted: false,
             taint_sources: Vec::new(),
-        };
+        }
+    }
+
+    /// A run's error can quote a model or a command: it prints cleaned.
+    #[test]
+    fn a_runs_line_prints_its_error_cleaned() {
+        let r = summary();
         let shown = line(&r);
         assert!(shown.ends_with(" · model said no"), "{shown}");
         assert!(!shown.contains('\u{1b}'), "{shown}");
