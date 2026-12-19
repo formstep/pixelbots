@@ -507,10 +507,52 @@ const MIGRATIONS: &[&str] = &[
         pulls_settled     INTEGER NOT NULL DEFAULT 0
     );
     ",
+    // 31: workflow runs (spec §9.2) and each attempt at each of their steps.
+    r"
+    CREATE TABLE workflow_runs (
+        id              TEXT PRIMARY KEY,     -- uuid v7
+        number          INTEGER NOT NULL UNIQUE,
+        workflow        TEXT NOT NULL,
+        version         INTEGER NOT NULL,
+        -- The workflow as it was when the run started.
+        config_snapshot TEXT NOT NULL REFERENCES config_snapshots(id),
+        inputs          TEXT NOT NULL,        -- JSON
+        status          TEXT NOT NULL,        -- running | paused | completed | failed | cancelled
+        channel         TEXT NOT NULL,
+        project         TEXT,
+        card            INTEGER,
+        -- Its worktree and branch, for one that changes code.
+        worktree_path   TEXT,
+        branch          TEXT,
+        base_sha        TEXT,
+        authorization   TEXT NOT NULL,
+        root_id         TEXT NOT NULL,
+        depth           INTEGER NOT NULL,
+        budget_tokens   INTEGER NOT NULL,
+        error           TEXT,
+        started_at      INTEGER NOT NULL,
+        updated_at      INTEGER NOT NULL,
+        ended_at        INTEGER
+    );
+    CREATE INDEX workflow_runs_by_status ON workflow_runs(status);
+    CREATE TABLE workflow_steps (
+        workflow_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+        step            TEXT NOT NULL,
+        attempt         INTEGER NOT NULL,
+        status          TEXT NOT NULL,        -- running | passed | failed
+        run_id          TEXT REFERENCES runs(id),
+        outputs         TEXT,                 -- JSON
+        error           TEXT,
+        started_at      INTEGER NOT NULL,
+        ended_at        INTEGER,
+        PRIMARY KEY (workflow_run_id, step, attempt)
+    );
+    CREATE INDEX workflow_steps_by_run ON workflow_steps(run_id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 30;
+pub const SCHEMA_VERSION: u32 = 31;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

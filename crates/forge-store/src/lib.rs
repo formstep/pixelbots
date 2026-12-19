@@ -36,6 +36,7 @@ pub mod run_moves;
 pub mod runs;
 pub mod snapshots;
 pub mod steps;
+pub mod workflow_runs;
 
 pub use migrations::SCHEMA_VERSION;
 pub use rusqlite::Connection;

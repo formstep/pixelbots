@@ -1,0 +1,344 @@
+//! Workflow runs and the attempts at their steps (spec §9.2).
+//!
+//! Each change appends a `workflow.*` event. A step's run is of its
+//! workflow run's chain: its root and depth are the workflow run's, since
+//! explicit workflow steps aren't subject to the depth cap.
+
+use crate::{Result, StoreError, Tx, counters};
+use forge_core::authz::Authorization;
+use forge_core::workflow::{AttemptStatus, WorkflowStatus};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WorkflowRun {
+    pub id: String,
+    pub number: i64,
+    pub workflow: String,
+    pub version: u32,
+    pub config_snapshot: String,
+    pub inputs: Value,
+    pub status: WorkflowStatus,
+    pub channel: String,
+    pub project: Option<String>,
+    pub card: Option<i64>,
+    pub worktree_path: Option<String>,
+    pub branch: Option<String>,
+    pub base_sha: Option<String>,
+    pub authorization: Authorization,
+    pub root_id: String,
+    pub depth: i64,
+    pub budget_tokens: i64,
+    pub error: Option<String>,
+    pub started_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub ended_at_ms: Option<i64>,
+}
+
+/// A workflow run to start.
+#[derive(Debug, Clone, Copy)]
+pub struct NewWorkflowRun<'a> {
+    pub id: &'a str,
+    pub workflow: &'a str,
+    pub version: u32,
+    pub config_snapshot: &'a str,
+    pub inputs: &'a Value,
+    pub channel: &'a str,
+    pub project: Option<&'a str>,
+    pub card: Option<i64>,
+    pub authorization: Authorization,
+    /// The chain it's in, as its root's id and its depth; its own, at 0,
+    /// if none.
+    pub chain: Option<(&'a str, i64)>,
+    pub budget_tokens: i64,
+}
+
+/// One attempt at one step.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Attempt {
+    pub workflow_run_id: String,
+    pub step: String,
+    pub attempt: u32,
+    pub status: AttemptStatus,
+    /// The bot's run, for a bot step.
+    pub run_id: Option<String>,
+    pub outputs: Option<Value>,
+    pub error: Option<String>,
+    pub started_at_ms: i64,
+    pub ended_at_ms: Option<i64>,
+}
+
+const COLUMNS: &str = "id, number, workflow, version, config_snapshot, inputs, status, channel, \
+    project, card, worktree_path, branch, base_sha, authorization, root_id, depth, budget_tokens, \
+    error, started_at, updated_at, ended_at";
+
+fn json_at(r: &Row<'_>, at: usize) -> rusqlite::Result<Value> {
+    let text: String = r.get(at)?;
+    serde_json::from_str(&text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, e.into())
+    })
+}
+
+fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
+    let status: String = r.get(6)?;
+    let authorization: String = r.get(13)?;
+    Ok(WorkflowRun {
+        id: r.get(0)?,
+        number: r.get(1)?,
+        workflow: r.get(2)?,
+        version: r.get(3)?,
+        config_snapshot: r.get(4)?,
+        inputs: json_at(r, 5)?,
+        status: WorkflowStatus::parse(&status)
+            .ok_or_else(|| crate::unknown("workflow status", &status))?,
+        channel: r.get(7)?,
+        project: r.get(8)?,
+        card: r.get(9)?,
+        worktree_path: r.get(10)?,
+        branch: r.get(11)?,
+        base_sha: r.get(12)?,
+        authorization: Authorization::parse(&authorization)
+            .ok_or_else(|| crate::unknown("authorization", &authorization))?,
+        root_id: r.get(14)?,
+        depth: r.get(15)?,
+        budget_tokens: r.get(16)?,
+        error: r.get(17)?,
+        started_at_ms: r.get(18)?,
+        updated_at_ms: r.get(19)?,
+        ended_at_ms: r.get(20)?,
+    })
+}
+
+/// Start a workflow run: `workflow.started`.
+pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
+    let number = counters::next(tx, "workflow_run")?;
+    let (root_id, depth) = new.chain.unwrap_or((new.id, 0));
+    let now = tx.now_ms();
+    tx.conn().execute(
+        &format!(
+            "INSERT INTO workflow_runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
+             ?10, NULL, NULL, NULL, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL)"
+        ),
+        params![
+            new.id,
+            number,
+            new.workflow,
+            new.version,
+            new.config_snapshot,
+            new.inputs.to_string(),
+            WorkflowStatus::Running.as_str(),
+            new.channel,
+            new.project,
+            new.card,
+            new.authorization.as_str(),
+            root_id,
+            depth,
+            new.budget_tokens,
+            now,
+        ],
+    )?;
+    let subject = format!("workflow:{number}");
+    let data = json!({ "workflow": new.workflow, "run": number, "card": new.card });
+    tx.event("workflow.started", &subject, data)?;
+    get(tx.conn(), new.id)?.ok_or_else(|| StoreError::NotFound(new.id.into()))
+}
+
+pub fn get(conn: &Connection, id: &str) -> Result<Option<WorkflowRun>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE id = ?1");
+    Ok(conn.query_row(&sql, [id], from_row).optional()?)
+}
+
+pub fn by_number(conn: &Connection, number: i64) -> Result<Option<WorkflowRun>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE number = ?1");
+    Ok(conn.query_row(&sql, [number], from_row).optional()?)
+}
+
+/// The workflow runs in `status`, oldest first.
+pub fn with_status(conn: &Connection, status: WorkflowStatus) -> Result<Vec<WorkflowRun>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE status = ?1 ORDER BY number");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([status.as_str()], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The newest workflow runs, newest first.
+pub fn list(conn: &Connection, limit: u32) -> Result<Vec<WorkflowRun>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflow_runs ORDER BY number DESC LIMIT ?1");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([limit], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Where it works: a worktree on `branch`, made from `base_sha`.
+pub fn set_worktree(
+    tx: &mut Tx<'_>,
+    id: &str,
+    path: &str,
+    branch: &str,
+    base_sha: &str,
+) -> Result<()> {
+    let now = tx.now_ms();
+    tx.conn().execute(
+        "UPDATE workflow_runs SET worktree_path = ?2, branch = ?3, base_sha = ?4, updated_at = ?5 \
+         WHERE id = ?1",
+        params![id, path, branch, base_sha, now],
+    )?;
+    Ok(())
+}
+
+/// Move it to `status`, saying why if it failed or paused:
+/// `workflow.<status>`. One that has ended doesn't move again.
+pub fn set_status(
+    tx: &mut Tx<'_>,
+    id: &str,
+    status: WorkflowStatus,
+    error: Option<&str>,
+) -> Result<WorkflowRun> {
+    let run = get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))?;
+    if run.status.is_over() {
+        return Err(StoreError::Conflict(format!(
+            "workflow run #{} has already {}",
+            run.number, run.status
+        )));
+    }
+    let now = tx.now_ms();
+    let ended = status.is_over().then_some(now);
+    tx.conn().execute(
+        "UPDATE workflow_runs SET status = ?2, error = ?3, updated_at = ?4, ended_at = ?5 \
+         WHERE id = ?1",
+        params![id, status.as_str(), error, now, ended],
+    )?;
+    let subject = format!("workflow:{}", run.number);
+    let data = json!({ "workflow": run.workflow, "run": run.number, "error": error });
+    tx.event(&format!("workflow.{status}"), &subject, data)?;
+    get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))
+}
+
+const ATTEMPT_COLUMNS: &str =
+    "workflow_run_id, step, attempt, status, run_id, outputs, error, started_at, ended_at";
+
+fn attempt_from_row(r: &Row<'_>) -> rusqlite::Result<Attempt> {
+    let status: String = r.get(3)?;
+    let outputs: Option<String> = r.get(5)?;
+    Ok(Attempt {
+        workflow_run_id: r.get(0)?,
+        step: r.get(1)?,
+        attempt: r.get(2)?,
+        status: AttemptStatus::parse(&status)
+            .ok_or_else(|| crate::unknown("attempt status", &status))?,
+        run_id: r.get(4)?,
+        outputs: outputs
+            .map(|text| {
+                serde_json::from_str(&text).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        5,
+                        rusqlite::types::Type::Text,
+                        e.into(),
+                    )
+                })
+            })
+            .transpose()?,
+        error: r.get(6)?,
+        started_at_ms: r.get(7)?,
+        ended_at_ms: r.get(8)?,
+    })
+}
+
+/// Begin attempt `attempt` at `step` of `workflow`, by the bot's run
+/// `run_id` if it's a bot step: `workflow.step.started`. That run is put
+/// in the workflow run's chain.
+pub fn start_attempt(
+    tx: &mut Tx<'_>,
+    workflow: &WorkflowRun,
+    step: &str,
+    attempt: u32,
+    run_id: Option<&str>,
+) -> Result<()> {
+    let now = tx.now_ms();
+    tx.conn().execute(
+        &format!(
+            "INSERT INTO workflow_steps ({ATTEMPT_COLUMNS}) \
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, NULL)"
+        ),
+        params![
+            workflow.id,
+            step,
+            attempt,
+            AttemptStatus::Running.as_str(),
+            run_id,
+            now
+        ],
+    )?;
+    if let Some(run_id) = run_id {
+        tx.conn().execute(
+            "UPDATE runs SET root_id = ?2, depth = ?3, parent_id = NULL WHERE id = ?1",
+            params![run_id, workflow.root_id, workflow.depth],
+        )?;
+    }
+    let subject = format!("workflow:{}", workflow.number);
+    let data = json!({ "run": workflow.number, "step": step, "attempt": attempt });
+    tx.event("workflow.step.started", &subject, data)?;
+    Ok(())
+}
+
+/// End an attempt, passed with its outputs or failed with why:
+/// `workflow.step.passed` or `workflow.step.failed`.
+pub fn end_attempt(
+    tx: &mut Tx<'_>,
+    workflow: &WorkflowRun,
+    step: &str,
+    attempt: u32,
+    ended: std::result::Result<&Value, &str>,
+) -> Result<()> {
+    let now = tx.now_ms();
+    let (status, outputs, error) = match ended {
+        Ok(outputs) => (AttemptStatus::Passed, Some(outputs.to_string()), None),
+        Err(why) => (AttemptStatus::Failed, None, Some(why)),
+    };
+    let changed = tx.conn().execute(
+        "UPDATE workflow_steps SET status = ?4, outputs = ?5, error = ?6, ended_at = ?7 \
+         WHERE workflow_run_id = ?1 AND step = ?2 AND attempt = ?3 AND status = 'running'",
+        params![
+            workflow.id,
+            step,
+            attempt,
+            status.as_str(),
+            outputs,
+            error,
+            now
+        ],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::Conflict(format!(
+            "step `{step}` of workflow run #{} has no attempt {attempt} under way",
+            workflow.number
+        )));
+    }
+    let subject = format!("workflow:{}", workflow.number);
+    let data = json!({ "run": workflow.number, "step": step, "attempt": attempt, "error": error });
+    tx.event(&format!("workflow.step.{status}"), &subject, data)?;
+    Ok(())
+}
+
+/// Every attempt at every step of a workflow run, in the order they began.
+pub fn attempts(conn: &Connection, workflow_run_id: &str) -> Result<Vec<Attempt>> {
+    let sql = format!(
+        "SELECT {ATTEMPT_COLUMNS} FROM workflow_steps WHERE workflow_run_id = ?1 \
+         ORDER BY started_at, rowid"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([workflow_run_id], attempt_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The attempt a bot's run is, if it's a workflow step's.
+pub fn attempt_of_run(conn: &Connection, run_id: &str) -> Result<Option<Attempt>> {
+    let sql = format!("SELECT {ATTEMPT_COLUMNS} FROM workflow_steps WHERE run_id = ?1");
+    Ok(conn
+        .query_row(&sql, [run_id], attempt_from_row)
+        .optional()?)
+}
+
+#[cfg(test)]
+mod tests;

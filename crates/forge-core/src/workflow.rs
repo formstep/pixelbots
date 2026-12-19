@@ -150,6 +150,34 @@ str_enum!(
     }
 );
 
+str_enum!(
+    /// Where a workflow run is.
+    WorkflowStatus {
+        Running => "running",
+        /// Waiting for you: a step failed its attempts.
+        Paused => "paused",
+        Completed => "completed",
+        Failed => "failed",
+        Cancelled => "cancelled",
+    }
+);
+
+impl WorkflowStatus {
+    /// Whether it has ended, for good.
+    pub fn is_over(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
+str_enum!(
+    /// Where one attempt at a step is.
+    AttemptStatus {
+        Running => "running",
+        Passed => "passed",
+        Failed => "failed",
+    }
+);
+
 impl System {
     /// What it does, by the name a file gives it.
     pub fn action(&self) -> Action {

@@ -1,0 +1,126 @@
+use super::*;
+use crate::runs::{self, NewRun};
+use crate::testing::store;
+use forge_core::run::{RunMode, WorkspaceKind};
+
+fn new_workflow<'a>(
+    id: &'a str,
+    inputs: &'a Value,
+    chain: Option<(&'a str, i64)>,
+) -> NewWorkflowRun<'a> {
+    NewWorkflowRun {
+        id,
+        workflow: "build-feature",
+        version: 1,
+        config_snapshot: "snap",
+        inputs,
+        channel: "all",
+        project: Some("shop"),
+        card: Some(7),
+        authorization: Authorization::Workflow,
+        chain,
+        budget_tokens: 2_000_000,
+    }
+}
+
+fn step_run(id: &str) -> NewRun<'_> {
+    NewRun {
+        id,
+        bot: "developer",
+        channel: "all",
+        authorization: Authorization::Workflow,
+        mode: RunMode::WorkflowStep,
+        workspace: WorkspaceKind::Branch,
+        parent: None,
+        trigger_message: None,
+        config_snapshot: "snap",
+        budget_tokens: 1000,
+        project: Some("shop"),
+        workspace_path: None,
+        budget: None,
+        card: None,
+        automation: None,
+        at_commit: None,
+    }
+}
+
+/// A workflow run starts in its chain, and each attempt at a step is kept
+/// with its outcome; a step's run is in the workflow run's chain, at its
+/// depth, not one deeper.
+#[tokio::test]
+async fn a_workflow_run_keeps_each_attempt_at_each_step() {
+    let (_dir, store) = store().await;
+    let (wf, attempts, run) = store
+        .write(5, |tx| {
+            let inputs = json!({ "card": 7 });
+            let wf = insert(tx, new_workflow("wf", &inputs, Some(("root-run", 2))))?;
+            set_worktree(tx, "wf", "/w/wf", "forge/build-feature-1", "abc")?;
+            runs::insert(tx, step_run("r1"))?;
+            start_attempt(tx, &wf, "build", 1, Some("r1"))?;
+            end_attempt(tx, &wf, "build", 1, Err("the tests failed"))?;
+            start_attempt(tx, &wf, "build", 2, None)?;
+            end_attempt(tx, &wf, "build", 2, Ok(&json!({ "summary": "done" })))?;
+            let attempts = attempts(tx.conn(), "wf")?;
+            let run = runs::get(tx.conn(), "r1")?.expect("there");
+            Ok((get(tx.conn(), "wf")?.expect("there"), attempts, run))
+        })
+        .await
+        .unwrap()
+        .0;
+    assert_eq!((wf.number, wf.status), (1, WorkflowStatus::Running));
+    assert_eq!((wf.root_id.as_str(), wf.depth), ("root-run", 2));
+    assert_eq!(wf.inputs, json!({ "card": 7 }));
+    assert_eq!(wf.branch.as_deref(), Some("forge/build-feature-1"));
+    assert_eq!((run.root_id.as_str(), run.depth), ("root-run", 2));
+    let seen: Vec<_> = attempts
+        .iter()
+        .map(|a| (a.step.as_str(), a.attempt, a.status, a.error.as_deref()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("build", 1, AttemptStatus::Failed, Some("the tests failed")),
+            ("build", 2, AttemptStatus::Passed, None)
+        ]
+    );
+    assert_eq!(attempts[1].outputs, Some(json!({ "summary": "done" })));
+    let of_run = store
+        .read(|c| attempt_of_run(c, "r1"))
+        .await
+        .unwrap()
+        .expect("a step's");
+    assert_eq!((of_run.step.as_str(), of_run.attempt), ("build", 1));
+}
+
+/// An attempt ends once; a run that has ended doesn't move again; one in
+/// no chain is its own root.
+#[tokio::test]
+async fn what_has_ended_stays_ended() {
+    let (_dir, store) = store().await;
+    let (wf, twice, again) = store
+        .write(5, |tx| {
+            let inputs = json!({});
+            let wf = insert(tx, new_workflow("wf", &inputs, None))?;
+            start_attempt(tx, &wf, "a", 1, None)?;
+            end_attempt(tx, &wf, "a", 1, Ok(&json!({})))?;
+            let twice = end_attempt(tx, &wf, "a", 1, Err("no"));
+            set_status(tx, "wf", WorkflowStatus::Paused, Some("step `a` failed"))?;
+            set_status(tx, "wf", WorkflowStatus::Running, None)?;
+            let wf = set_status(tx, "wf", WorkflowStatus::Completed, None)?;
+            let again = set_status(tx, "wf", WorkflowStatus::Running, None);
+            Ok((wf, twice, again))
+        })
+        .await
+        .unwrap()
+        .0;
+    assert!(matches!(twice, Err(StoreError::Conflict(_))));
+    assert!(matches!(again, Err(StoreError::Conflict(_))));
+    assert_eq!((wf.root_id.as_str(), wf.depth), ("wf", 0));
+    assert_eq!(wf.status, WorkflowStatus::Completed);
+    assert!(wf.ended_at_ms.is_some());
+    let running = store
+        .read(|c| with_status(c, WorkflowStatus::Running))
+        .await
+        .unwrap();
+    assert!(running.is_empty());
+}
