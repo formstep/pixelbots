@@ -22,7 +22,8 @@ impl App {
     }
 
     /// The channel you made: listed, and open. The list itself is asked
-    /// for again by forged's `channel.created` event, not here.
+    /// for again by the `factory.loaded` event of the load that made it,
+    /// not here.
     pub(super) fn channel_made(&mut self, made: ChannelInfo) -> Vec<Effect> {
         if !self.channels.contains(&made.name) {
             self.channels.push(made.name.clone());
@@ -138,6 +139,7 @@ mod tests {
     use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::commands::run;
     use forge_proto::{ChannelChange, ChannelInfo, EventRecord};
+    use serde_json::json;
 
     fn info(name: &str, members: &[&str], about: Option<&str>) -> ChannelInfo {
         ChannelInfo {
@@ -221,23 +223,45 @@ mod tests {
         );
     }
 
-    #[test]
-    fn making_a_channel_asks_for_the_list_once_from_forgeds_event() {
-        let mut app = App::default();
-        let mut effects = app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
-        effects.extend(app.update(Msg::Event(EventRecord {
-            seq: 1,
+    fn event(seq: i64, kind: &str, subject: &str, data: serde_json::Value) -> Msg {
+        Msg::Event(EventRecord {
+            seq,
             factory: "acme".into(),
             ts_ms: 1,
-            kind: "channel.created".into(),
-            subject: "channel:ops".into(),
-            data: serde_json::json!({ "name": "ops" }),
-        })));
-        let lists = effects
+            kind: kind.into(),
+            subject: subject.into(),
+            data,
+        })
+    }
+
+    fn lists(effects: &[Effect]) -> usize {
+        effects
             .iter()
             .filter(|e| **e == Effect::Request(Request::LoadChannels))
-            .count();
-        assert_eq!(lists, 1, "{effects:?}");
+            .count()
+    }
+
+    /// The events forged sends for one `channel.create` (the scenario
+    /// `a_channel_made_is_announced_once_by_the_load_that_made_it`).
+    #[test]
+    fn making_a_channel_asks_for_the_list_once_from_forgeds_events() {
+        let mut app = App::default();
+        let made = json!({ "name": "ops", "source": "factory", "snapshot": "ab12" });
+        let mut effects = app.update(event(1, "channel.created", "channel:ops", made));
+        let loaded = json!({ "snapshot": "ab12", "bots": 2, "channels": 4 });
+        effects.extend(app.update(event(2, "factory.loaded", "factory", loaded)));
+        effects.extend(app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None))));
+        assert_eq!(lists(&effects), 1, "{effects:?}");
+    }
+
+    #[test]
+    fn a_channel_made_outside_a_load_still_brings_the_list() {
+        // As trust makes #all when it's missing: no factory.loaded follows.
+        let mut app = App::default();
+        let made = json!({ "name": "all", "source": "factory" });
+        let effects = app.update(event(1, "channel.created", "channel:all", made));
+        assert_eq!(lists(&effects), 1, "{effects:?}");
+        assert!(effects.contains(&Effect::Request(Request::LoadBots)));
     }
 
     #[test]
