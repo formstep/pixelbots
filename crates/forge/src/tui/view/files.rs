@@ -1,13 +1,15 @@
 //! The Files screen (spec §10.2, mockup `Files`): the files grouped by what
-//! they are, each with who made it, in which run and when, or by folder;
-//! and the selected one beside them, or under them where the terminal is
-//! narrow.
+//! they are, each with who made it and when, or by folder; and the
+//! selected one beside them, or under them where the terminal is narrow.
+//! A file's path, its run and that it isn't committed yet show with the
+//! Files screen's details (spec §17.1).
 
 use super::Theme;
 use super::chrome::{hrule, vrule};
 use super::rows::{Row, paint};
 use super::text::{day, day_label, tail_cut, wrap};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
+use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
 use forge::columns::wide;
 use forge::text::clean;
@@ -32,6 +34,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     ])
     .areas(area);
     let tab = &app.files;
+    let level = app.details.level(Screen::Files);
     paint(frame, inside(head), &[heading(tab, t, head.width)]);
     let Some(_) = &tab.list else {
         paint(
@@ -49,13 +52,14 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ])
         .areas(body);
         let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list));
+        paint(frame, list, &shown_rows(tab, t, list, level));
         vrule(frame, t, rule);
         let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail));
+        paint(frame, detail, &detail_rows(tab, t, detail, level));
     } else {
         // The list keeps what it needs, up to half; the file goes below.
-        let wanted = u16::try_from(list_rows(tab, t, body.width).0.len()).unwrap_or(u16::MAX);
+        let listed = list_rows(tab, t, body.width, level).0.len();
+        let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
         let [list, rule, detail] = Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
             Constraint::Length(1),
@@ -63,10 +67,10 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ])
         .areas(body);
         let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list));
+        paint(frame, list, &shown_rows(tab, t, list, level));
         hrule(frame, t, rule);
         let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail));
+        paint(frame, detail, &detail_rows(tab, t, detail, level));
     }
 }
 
@@ -102,15 +106,15 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
 }
 
 /// The list's rows that fit `area`, keeping the selected file in sight.
-fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect) -> Vec<Row> {
-    let (rows, at) = list_rows(tab, t, area.width);
+fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+    let (rows, at) = list_rows(tab, t, area.width, level);
     let height = usize::from(area.height);
     let start = at.map_or(0, |at| (at + 2).saturating_sub(height));
     rows.into_iter().skip(start).take(height).collect()
 }
 
 /// The list's rows, and which one is the selected file's.
-fn list_rows(tab: &FilesTab, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
+fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, Option<usize>) {
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
     let mut rows = Vec::new();
@@ -119,7 +123,8 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>)
         if Some(a.id) == selected {
             at = Some(rows.len());
         }
-        rows.push(line(t, a, name, indent, Some(a.id) == selected, width));
+        let made = made(a, Said::Short, level);
+        rows.push(line(t, name, &made, indent, Some(a.id) == selected, width));
     };
     let ordered = tab.ordered();
     if tab.folders {
@@ -201,10 +206,10 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
     )
 }
 
-/// One file in the list: a mark if it's selected, its name, and who made
-/// it, in which run and when at the right edge.
-fn line(t: &Theme, a: &ArtifactInfo, name: &str, indent: usize, picked: bool, width: usize) -> Row {
-    let made = tail_cut(&made(a, false), width / 2);
+/// One file in the list: a mark if it's selected, its name, and `made`,
+/// who made it and when, at the right edge.
+fn line(t: &Theme, name: &str, made: &str, indent: usize, picked: bool, width: usize) -> Row {
+    let made = tail_cut(made, width / 2);
     let room = width.saturating_sub(4 + indent + wide(&made) + 2);
     let name = tail_cut(&clean(name), room);
     let gap = width.saturating_sub(4 + indent + wide(&name) + wide(&made));
@@ -225,40 +230,46 @@ fn line(t: &Theme, a: &ArtifactInfo, name: &str, indent: usize, picked: bool, wi
     )
 }
 
-/// Who made a file, in which run and when, as far as Forge knows; `long`
-/// says it in a sentence.
-fn made(a: &ArtifactInfo, long: bool) -> String {
+/// How [`made`] says it: in a few words for the list, or in a sentence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Short,
+    Long,
+}
+
+/// Who made a file and when, as far as Forge knows; with details, in which
+/// run too, or that its file isn't committed yet.
+fn made(a: &ArtifactInfo, said: Said, level: Level) -> String {
     let when = a.at_ms.and_then(day).and_then(|d| {
         let today = day(jiff::Timestamp::now().as_millisecond())?;
         Some(day_label(d, today))
     });
     let mut parts = Vec::new();
     if let Some(by) = &a.by {
-        parts.push(if long {
-            format!("by {}", clean(by))
-        } else {
-            clean(by)
+        parts.push(match said {
+            Said::Long => format!("by {}", clean(by)),
+            Said::Short => clean(by),
         });
     }
-    if let Some(run) = a.run {
+    if let Some(run) = a.run.filter(|_| level == Level::Details) {
         parts.push(format!("run #{run}"));
     }
     if let Some(when) = when {
         parts.push(when);
     }
-    if parts.is_empty() {
-        return match (&a.path, long) {
-            (Some(_), true) => "not committed yet: who made it isn't known".into(),
-            (Some(_), false) => "not committed".into(),
+    if parts.is_empty() && level == Level::Details {
+        return match (&a.path, said) {
+            (Some(_), Said::Long) => "not committed yet: who made it isn't known".into(),
+            (Some(_), Said::Short) => "not committed".into(),
             (None, _) => String::new(),
         };
     }
     parts.join(" · ")
 }
 
-/// The selected file: its title, what and where it is, who made it, and
-/// its text from where you've read to.
-fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect) -> Vec<Row> {
+/// The selected file: its title, what it is, who made it, and its text
+/// from where you've read to; with details, where it is too.
+fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let width = usize::from(area.width);
     let height = usize::from(area.height);
     let Some(a) = tab.current() else {
@@ -276,12 +287,12 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect) -> Vec<Row> {
         .map(|l| Row::text(0, l, t.strong))
         .collect();
     let (kind, _) = kind_name(a.kind);
-    let place = match &a.path {
-        Some(path) => format!("{kind} · {}", clean(path)),
-        None => kind.to_string(),
+    let place = match (&a.path, level) {
+        (Some(path), Level::Details) => format!("{kind} · {}", clean(path)),
+        _ => kind.to_string(),
     };
     rows.push(Row::text(0, tail_cut(&place, width), t.muted));
-    let mut made = made(a, true);
+    let mut made = made(a, Said::Long, level);
     if a.pinned {
         made.push_str(if made.is_empty() {
             "pinned"
@@ -363,7 +374,7 @@ mod tests {
             "Files · 3 · by what they are",
             "Pinned  1 decision",
             "› Use SQLite",
-            "Onur · run #12 · dec 6",
+            "Onur · dec 6",
             "Knowledge  1 glossary · 1 spec",
             "Glossary",
             "CSV export",
@@ -372,14 +383,27 @@ mod tests {
             "none yet",
             "Code",
             "today's changes: the Git screen",
-            "decision · knowledge/adr/0001-sqlite.md",
-            "by Onur · run #12 · dec 6 · pinned",
+            "by Onur · dec 6 · pinned",
             "One writer thread.",
             "↓ files",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         assert!(!shot.contains("isn't in this version yet"), "{shot}");
+        // A file's path and its run show with the details.
+        for folded in ["run #12", "knowledge/adr/0001-sqlite.md"] {
+            assert!(!shot.contains(folded), "{folded}:\n{shot}");
+        }
+        app.switch_details();
+        let shot = screen(&app, 164, 40);
+        for said in [
+            "Onur · run #12 · dec 6",
+            "decision · knowledge/adr/0001-sqlite.md",
+            "by Onur · run #12 · dec 6 · pinned",
+        ] {
+            assert!(shot.contains(said), "{said}:\n{shot}");
+        }
+        app.switch_details();
 
         press(&mut app, KeyCode::Down);
         let shot = screen(&app, 164, 40);
@@ -409,6 +433,8 @@ mod tests {
             text: Ok(long),
         }));
         press(&mut app, KeyCode::Down);
+        // Its path shows with the details.
+        app.switch_details();
         let shot = screen(&app, 90, 26);
         for said in [
             "› Glossary",
@@ -423,6 +449,37 @@ mod tests {
         assert!(shot.contains("10 lines above · pgup"), "{shot}");
         assert!(shot.contains("line 11"), "{shot}");
         assert!(!shot.contains("line 1\n"), "{shot}");
+    }
+
+    /// A file nobody committed yet shows its title and text; that it isn't
+    /// committed, and where it is, show with the details.
+    #[test]
+    fn that_a_file_isnt_committed_shows_with_the_details() {
+        let mut app = on_files();
+        let mut listed = knowledge();
+        listed[0].by = None;
+        listed[0].at_ms = None;
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok("CSV: comma-separated values.".into()),
+        }));
+        let shot = screen(&app, 164, 40);
+        for said in ["› Glossary", "glossary", "CSV: comma-separated values."] {
+            assert!(shot.contains(said), "{said}:\n{shot}");
+        }
+        for folded in ["not committed", "knowledge/GLOSSARY.md"] {
+            assert!(!shot.contains(folded), "{folded}:\n{shot}");
+        }
+        app.switch_details();
+        let shot = screen(&app, 164, 40);
+        for said in [
+            "not committed",
+            "glossary · knowledge/GLOSSARY.md",
+            "not committed yet: who made it isn't known",
+        ] {
+            assert!(shot.contains(said), "{said}:\n{shot}");
+        }
     }
 
     #[test]

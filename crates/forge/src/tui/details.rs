@@ -15,9 +15,25 @@ pub struct Details {
     shown: HashSet<Screen>,
 }
 
+/// How much a screen shows: the work in words, or its machinery too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Overview,
+    Details,
+}
+
 impl Details {
     pub fn shows(&self, screen: Screen) -> bool {
         self.shown.contains(&screen)
+    }
+
+    /// [`Details::shows`] as a [`Level`], for views that pass it down.
+    pub fn level(&self, screen: Screen) -> Level {
+        if self.shows(screen) {
+            Level::Details
+        } else {
+            Level::Overview
+        }
     }
 
     /// Hide `screen`'s details if they show, else show them.

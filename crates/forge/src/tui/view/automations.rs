@@ -1,14 +1,17 @@
 //! The automations tab of the Runs screen (spec §10.4, mockup
 //! `Automations`): every automation under what starts it, and the selected
-//! one's trigger, guards and recent events.
+//! one's trigger and recent events. Its file, what its run may do, its
+//! guards and the lines of forge.toml that would make a Mac run them show
+//! with the Runs screen's details (spec §17.1).
 
 use super::Theme;
 use super::rows::Row;
 use super::runs::MARGIN;
 use super::text::{cell, tail_cut, wrap};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::automations::{KINDS, Said};
-use forge::automations::{came_of, near, none_start, starts, switch, times};
+use crate::tui::details::Level;
+use forge::automations::{came_of, near, none_start, none_start_briefly, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge_proto::{AutomationAction, AutomationInfo, AutomationSwitch};
@@ -50,7 +53,11 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     if !rows.is_empty() {
         rows.push(Row::blank());
     }
-    if let Some(why) = none_start(list) {
+    let why = match app.details.level(Screen::Runs) {
+        Level::Details => none_start(list),
+        Level::Overview => none_start_briefly(list),
+    };
+    if let Some(why) = why {
         rows.extend(said(
             &format!("None starts anything here: {}.", clean(&why)),
             t.accent,
@@ -128,21 +135,27 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
 }
 
 /// The selected automation: when it starts its bot and to do what, what
-/// holds it back, and what last happened to it.
+/// last happened to it, and with details on, its file, what its run may do
+/// and what holds it back.
 pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     let Some(a) = app.automations.current() else {
         return Vec::new();
     };
+    let details = app.details.level(Screen::Runs) == Level::Details;
     let width = usize::from(area.width).max(LABEL + 10);
-    let mut rows = vec![
-        Row::text(0, format!("{} · {}", a.name, switch(a)), t.strong),
-        Row::text(
+    let mut rows = vec![Row::text(
+        0,
+        format!("{} · {}", a.name, switch(a)),
+        t.strong,
+    )];
+    if details {
+        rows.push(Row::text(
             0,
             tail_cut(&format!("defined in automations/{}.toml", a.name), width),
             t.muted,
-        ),
-        Row::blank(),
-    ];
+        ));
+    }
+    rows.push(Row::blank());
     let mut say = |label: &str, text: &str| {
         for (i, line) in wrap(&clean(text), width - LABEL).into_iter().enumerate() {
             let label = if i == 0 { label } else { "" };
@@ -159,7 +172,7 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     if let Some(project) = &a.project {
         say("project", project);
     }
-    match &a.action {
+    let may = match &a.action {
         AutomationAction::Bot { bot } => {
             say("bot", bot);
             if let Some(channel) = &a.channel {
@@ -170,20 +183,20 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
             // a project, the event's or the automation's, works in a copy
             // of its commit, which it may not change; one that has none
             // has no files.
-            say(
-                "may",
-                "read a copy of its project, if it has one; comment, leave notes; never \
-                 edit, commit or push; anything else it asks you for, unless the bot's \
-                 `always` rules allow it",
-            );
+            "read a copy of its project, if it has one; comment, leave notes; never \
+             edit, commit or push; anything else it asks you for, unless the bot's \
+             `always` rules allow it"
         }
         AutomationAction::Workflow { workflow } => {
             say("starts", &format!("a run of the workflow {workflow}"));
-            say("may", "what the workflow's file says each step does");
+            "what the workflow's file says each step does"
         }
-    }
-    for (i, guard) in a.guards.iter().enumerate() {
-        say(if i == 0 { "guards" } else { "" }, guard);
+    };
+    if details {
+        say("may", may);
+        for (i, guard) in a.guards.iter().enumerate() {
+            say(if i == 0 { "guards" } else { "" }, guard);
+        }
     }
     let recent = recent_rows(app, t, width);
     fitted(rows, recent, usize::from(area.height), t)
@@ -310,6 +323,8 @@ mod tests {
                 fired_at_ms: 0,
             }],
         )));
+        // Its file and guards show with the details.
+        app.switch_details();
         for (width, height) in [(164, 40), (90, 34)] {
             let text = screen(&app, width, height);
             for said in [
@@ -517,8 +532,63 @@ mod tests {
         let mut list = listed(None);
         for project in [None, Some("shop".to_string())] {
             list.automations[1].project = project;
-            let text = screen(&on_automations(list.clone()), 164, 40);
+            let mut app = on_automations(list.clone());
+            // What it may do shows with the details.
+            app.switch_details();
+            let text = screen(&app, 164, 40);
             assert!(text.contains("never edit, commit"), "{text}");
+        }
+    }
+
+    /// With details off an automation shows what it does and what came of
+    /// it; its file, what its run may do, its guards and the lines of
+    /// forge.toml that would make a Mac run them show with them.
+    #[test]
+    fn an_automations_file_rules_and_guards_show_with_the_details() {
+        let mut list = listed(None);
+        list.here = false;
+        list.host = None;
+        let mut app = on_automations(list);
+        app.update(Msg::Automations(AutomationsMsg::Happened(
+            "review".into(),
+            vec![AutomationFire {
+                event: "commit c41e7a2".into(),
+                outcome: FireOutcome::Started,
+                run: Some(FiredRun {
+                    number: 17,
+                    status: RunStatus::Completed,
+                }),
+                workflow_run: None,
+                fired_at_ms: 0,
+            }],
+        )));
+        let stays = [
+            "review · on",
+            "on a commit to main",
+            "reviewer",
+            "Review the diff.",
+            "off, failed",
+            "commit c41e7a2 · run #17 completed",
+            "None starts anything here: no Mac runs them yet",
+        ];
+        let folds = [
+            "defined in automations/review.toml",
+            "never edit, commit",
+            "once for each event",
+            "`[automations]`",
+        ];
+        let text = screen(&app, 164, 40);
+        for said in stays {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        for folded in folds {
+            assert!(!text.contains(folded), "{folded}: {text}");
+        }
+        assert!(text.contains("one in forge.toml."), "said briefly: {text}");
+        app.switch_details();
+        let text = screen(&app, 164, 40);
+        for said in stays.iter().chain(&folds) {
+            assert!(text.contains(said), "{said}: {text}");
         }
     }
 
