@@ -926,8 +926,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`ATTR_CMN_EXTENDED_SECURITY`) on a folder a command may write: a deny ACL there leaves the
   scan unable to read it (it stops the folder, failing closed) and the worktree unremovable,
   as `to_empty` fixes the mode, not ACLs. Clear ACLs where `to_empty` fixes the mode, and say
-  so in `planted.rs`'s header, which claims no command can set one. The gate is clean at
-  `6f3b5bf` (1399 tests). Nits left from all three: a test of `beneath` claims a
+  so in `planted.rs`'s header, which claims no command can set one. By the same premise,
+  `setattrlist` with `ATTR_CMN_FLAGS` likely sets `uchg` past `(deny file-write-flags …)`
+  (not tried): an immutable planted file fails its removal and its move out (closed, but it
+  stalls the clean-up); clear flags with the ACLs. A fourth re-read (`db8e651..6f3b5bf`)
+  found no blocker; fixed from it: what you did on the tab took the place of why it can't be
+  listed, and a failed read of one automation's history was said as the list's
+  (`AutomationsTab::unlisted`, the history's error under "recent"); the unreadable-project
+  test wasn't kept to macOS. Two of its fixes had no test that failed without them (`430f0da`).
+  Nits left from all four: a test of `beneath` claims a
   link's own mode is changed without following it, which only a race reaches; the long-log
   notifier test shows catching up in one look, not that only asks are read; the launchd,
   wall-network and long-log tests wait a fixed time.

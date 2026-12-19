@@ -352,7 +352,9 @@ mod tests {
 
     /// A project of yours that isn't there is left out of the sandbox; one
     /// that can't be read, as a folder locked above it leaves it, refuses
-    /// the sandbox: it would no longer be kept as it is.
+    /// the sandbox: it would no longer be kept as it is. The sandbox is
+    /// the Mac's.
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_project_that_cant_be_read_refuses_the_sandbox() {
         use std::os::unix::fs::PermissionsExt;
