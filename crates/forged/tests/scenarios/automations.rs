@@ -79,6 +79,26 @@ pub async fn seen(d: &Daemon) {
     .expect("it looks");
 }
 
+/// Wait until forged's automations have looked at the event log once: the
+/// first look takes none of what is already there (a card made before it
+/// starts nothing), and each look after it takes what is new.
+pub async fn looked(d: &Daemon) {
+    let db = d.home.path().join("factories/test-factory/forge.db");
+    let store = forge_store::Store::open(&db).expect("the store");
+    tokio::time::timeout(harness::WAIT, async {
+        while store
+            .read(|c| forge_store::events::offset(c, "automations"))
+            .await
+            .expect("read")
+            == 0
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("it looks");
+}
+
 pub async fn runs(client: &Client) -> Vec<RunSummary> {
     let params = RunListParams {
         factory: None,
