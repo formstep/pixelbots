@@ -854,27 +854,31 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
-  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one
-    load reports every problem, a bad reload degrades the factory:
-    `reports_every_problem_at_once`), 6 (`an_ask_shows_in_place_with_its_five_answers`,
-    `never_always_wins`), 7 (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`),
-    10 (M2), 11 (M3), 12 (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
-    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`).
+  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
+    reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
+    6 (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
   - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
     watched launchd bring it back after a reboot, and there's no installer yet); 2 (first
     launch and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a
     `[setup]`); 4 (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a
     message without a mention reaching product-owner contradicts your 2026-12-15 call, see
     Needs you); 5 (every run has its authorization; a mention in backticks still asks, Needs
-    you); 8 (Forge's own writes go through proposals and trust; a command you allow runs
-    unsandboxed and `skills/`, `knowledge/` aren't guarded, the accepted risk in Needs you); 9
-    (a cut-off call is reported, not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`;
-    no test shows an unknown outcome on screen, and the chaos tests above are GA's); 13
-    (build-feature reaches its `pr` step; pushing waits on ADR 14); 15 (a retro after Done, ADR
-    25; no finished workflow trigger, no proposal forms); 16 (secrets: `redaction.rs`,
-    `secrets.rs`; nothing tests that runtime data stays out of the factory or that a second
-    clone runs the same bots); 17 (the footer's keys act, `NO_COLOR` paints nothing, a narrow
-    terminal keeps the chat; no test walks every screen at 80×24 and under `NO_COLOR`); 18
+    you); 8 (a bot's file tools refuse the whole factory checkout,
+    `refused_paths_change_nothing`, and its own changes go through proposals and trust; a
+    command you allow in an interactive run isn't sandboxed and could write there, the accepted
+    risk under Needs you); 9 (a cut-off call is reported, not repeated,
+    `a_call_cut_off_by_a_crash_is_reported_not_repeated`; no test shows an unknown outcome on
+    screen, and the chaos tests above are GA's); 12 (once per event, the host only, catch-up
+    and the breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
+    two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
+    of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
+    waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
+    forms); 16 (secrets: `redaction.rs`, `secrets.rs`; nothing tests that runtime data stays
+    out of the factory or that a second clone runs the same bots, card #30 on forge-dev); 17
+    (the footer's keys act, `NO_COLOR` paints nothing, a narrow terminal keeps the chat; no
+    test walks every screen at 80×24 and under `NO_COLOR`, card #29 on forge-dev); 18
     (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
     through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
