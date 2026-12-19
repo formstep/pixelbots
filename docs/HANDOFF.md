@@ -131,6 +131,11 @@ What Onur should know:
   forged started is still going: the chaos soak saw two fake `claude`s save one session at
   once (a follow-up in PROGRESS.md). Any fix lands in `sessions.rs` or `runs/claude.rs`, code
   that decides what bots may do: Onur's.
+- Same root, wider: a SIGKILL leaves every command forged started going, and the next forged
+  doesn't reap stale process groups as spec §14.1 says (not built). A cut command writes on
+  after forged marked it unknown, and a cut-off check runs again beside its first run
+  (`workflow_chaos.rs` shows both; a Needs-you entry asks whether I build the reaper in
+  `runner.rs` and `platform/process.rs`).
 - Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
   start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
 - gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`

@@ -885,9 +885,19 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     the branch took one, doesn't see it's there already (each tried). Leaving a step open when
     its run completed after that look's commits were written guards a race inside one forged
     (each look after a restart writes its commits afresh): turned off, the test still passes.
-  - Left: a check cut off by a kill (it runs again as the same attempt, by design) isn't in the
-    chaos test; and migration tests from every released schema (none is released yet; each
-    migration has its own test in `forge-store/src/migrations.rs`).
+    `a_check_a_kill_cut_off_runs_again_as_the_same_attempt` kills forged while a check's command
+    runs: the check runs again when forged starts, as the same attempt (it fails if a cut-off
+    check starts a new attempt, or isn't run again, which it shows by timing out).
+  - A kill doesn't stop the commands forged started: they go on after it, and the next forged
+    doesn't reap them, though spec §14.1 says it reaps stale process groups at startup
+    (follow-ups; not built). So a call forged marks unknown and doesn't run again still goes on:
+    in the test a cut command's late write was left in the run's worktree after the run said it
+    was done, and in a longer run it could go into a later step's commit. A cut-off check runs
+    again while its first run's command is still going, in the same worktree;
+    `a_killed_forgeds_check_command_is_stopped_when_forged_starts` (ignored) shows it and passes
+    once reaping is built.
+  - Left: reaping (above), and migration tests from every released schema (none is released yet;
+    each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
@@ -1003,7 +1013,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   degraded state (M0-verify review).
 - `forge doctor` checks: small `ok`/`warn`/`fail` constructors instead of `check(.., status, ..)`
   (M0-verify review).
-- Reap stale command process groups at startup, matching pid and start time (spec §14.1).
+- Reap stale command process groups at startup, matching pid and start time (spec §14.1). Not
+  built, and it shows: after a SIGKILL every command forged started goes on (the chaos tests saw
+  a cut `add.sh` write after its run was done), and a cut-off check runs again beside its first
+  run (`workflow_chaos::a_killed_forgeds_check_command_is_stopped_when_forged_starts`, ignored
+  until this is built). The fix is in `runner.rs` and `platform/process.rs`: Onur reviews it.
 - Cost per run: a price table per provider and model to fill `cost_micros` (spec §7.6, §12).
 - Replay provider and `forge run replay <run>` (spec §12, §18).
 - Blob store for large outputs, with a tool to page through them; today the model sees the
@@ -2096,6 +2110,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from every number it's in, and missed when it's split). `forge secret set` refuses a
     shorter one, and so does the Secrets page. A value of many lines is redacted line by
     line; a line under 8 characters isn't redacted on its own.
+- **Commands outlive a killed forged** (spec §14.1, follow-ups): it says forged reaps stale
+  process groups at startup, matching pid and start time; that isn't built, and a SIGKILL leaves
+  a bot's cut command or a check's going while the next forged goes on. The fix is in the
+  command runner and `platform/process.rs`, which you review: say if I should build it on
+  `draft/m6` with a test for each group it must leave alone (a reused pid, another start time,
+  not Forge's), or if you'll take it.
 - **At 80×24 the footer drops `esc` and other keys** (spec §17.1, §20 criterion 17; say how):
   card #29's test found that a footer too narrow keeps the first hints and drops the rest, and
   `esc` is usually last, on most lists, forms and asks. Put `esc` right after how to move

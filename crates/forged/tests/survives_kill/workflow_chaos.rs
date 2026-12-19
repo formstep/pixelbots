@@ -99,7 +99,8 @@ fn the_project(project: &Path) {
     std::fs::write(project.join("add.sh"), ADD).expect("add.sh");
     let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(project.join("add.sh"), runs).expect("it may run");
-    std::fs::write(project.join(".gitignore"), "kill-next\nheld\n").expect(".gitignore");
+    let ignored = "kill-next\nheld\nignored/\n";
+    std::fs::write(project.join(".gitignore"), ignored).expect(".gitignore");
     git(project, &["init", "-q", "-b", "main"]);
     git(project, &["add", "."]);
     git(project, &["commit", "-q", "-m", "first"]);
@@ -402,4 +403,137 @@ async fn workflow_chaos_soak() {
     for seed in 1..=100 {
         chaos(seed * 0x9e37_79b9).await;
     }
+}
+
+/// A check whose command, the first time, starts a child that sleeps
+/// `secs` and writes its pid to `ignored/pid`; once `ignored/go` is there,
+/// it passes.
+fn waits(secs: u64) -> String {
+    let wait = format!("mkdir -p ignored; sleep {secs} & echo $! > ignored/pid; wait");
+    format!("[\"sh -c 'test -f ignored/go && exit 0; {wait}'\"]")
+}
+
+/// Kill forged while the check after one bot step runs its command, let
+/// the command pass, and start forged again: the run once it's done, the
+/// pid of the first run's child, and the forged that finished it.
+async fn check_cut_off(secs: u64) -> (WorkflowRunInfo, String, Forged) {
+    let home = tempfile::tempdir().expect("a home");
+    let factory = factory_and_program();
+    let text = format!(
+        "[workflow]\nid = \"checked\"\nversion = 1\nworkspace = \"branch\"\n\n\
+         [[step]]\nkey = \"build\"\nkind = \"bot\"\nbot = \"developer\"\n\n\
+         [[step]]\nkey = \"test\"\nkind = \"check\"\nrun = \"tests\"\n\
+         commands = {}\nneeds = [\"build\"]\n",
+        waits(secs)
+    );
+    forge_testkit::write(factory.path(), "workflows/checked.toml", &text);
+    let build = FakeTurn::call(
+        "",
+        "run_command",
+        &serde_json::json!({ "command": "./add.sh b0" }),
+    );
+    let turns = [build, FakeTurn::text("Built."), FakeTurn::text("Done.")];
+    let (_fake, socket) = scripted_model(home.path(), turns.to_vec());
+    let vars = [("FORGE_FAKE_MODEL", socket.as_str())];
+    let mut forged = Forged::start_with(home.path(), &vars).await;
+    let you = forged.client().await;
+    let project = register_and_link(&you, factory.path()).await;
+    the_project(project.path());
+    let start = WorkflowStartParams {
+        factory: None,
+        workflow: "checked".into(),
+        project: Some("app".into()),
+        commit: None,
+        channel: None,
+        card: None,
+    };
+    let started: WorkflowRunInfo = you
+        .call(method::WORKFLOW_START, start)
+        .await
+        .expect("it starts");
+    let worktree = worktree(project.path()).await;
+    let pid = timeout(WAIT, async {
+        loop {
+            let pid = std::fs::read_to_string(worktree.join("ignored/pid")).unwrap_or_default();
+            if !pid.trim().is_empty() {
+                return pid.trim().to_string();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the check's child starts");
+    drop(you);
+    forged.kill();
+    std::fs::write(worktree.join("ignored/go"), "").expect("go");
+    forged = Forged::start_with(home.path(), &vars).await;
+    let you = forged.client().await;
+    let done = timeout(WAIT, async {
+        loop {
+            let run = workflow(&you, started.number).await;
+            if run.status != WorkflowStatus::Running {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the workflow ends");
+    (done, pid, forged)
+}
+
+/// Whether process `pid` is gone, within a few seconds.
+async fn gone(pid: &str) -> bool {
+    for _ in 0..50 {
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !alive {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+/// A check a kill cut off runs again when forged starts, as the same
+/// attempt (spec §9.2): it has no run, and nothing of it was journaled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_a_kill_cut_off_runs_again_as_the_same_attempt() {
+    let (done, pid, _forged) = check_cut_off(2).await;
+    let passed = AttemptStatus::Passed;
+    let tried: Vec<_> = done
+        .attempts
+        .iter()
+        .map(|a| (a.step.as_str(), a.attempt, a.status))
+        .collect();
+    assert_eq!(
+        tried,
+        [("build", 1, passed), ("test", 1, passed)],
+        "{done:#?}"
+    );
+    assert_eq!(done.status, WorkflowStatus::Completed);
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &pid])
+        .status();
+}
+
+/// Spec §14.1: forged reaps, when it starts, the process groups of the
+/// commands a forged that died had started. Not built: the first run's
+/// child is still there when the check runs again (`PROGRESS.md`,
+/// follow-ups).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "reaping stale process groups at startup (spec §14.1) isn't built"]
+async fn a_killed_forgeds_check_command_is_stopped_when_forged_starts() {
+    let (_done, pid, _forged) = check_cut_off(30).await;
+    let stopped = gone(&pid).await;
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &pid])
+        .status();
+    assert!(
+        stopped,
+        "the first check's child {pid} outlived the forged that started it"
+    );
 }
