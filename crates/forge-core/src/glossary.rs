@@ -21,8 +21,8 @@ pub struct Avoided {
 ///
 /// It's the `Avoid` cell of each row of a table whose header has a `Term`
 /// and an `Avoid` cell; a table without one avoids nothing. A row with
-/// fewer cells than its header says where, as an error: the list can't be
-/// read.
+/// more or fewer cells than its header says where, as an error: the list
+/// can't be read.
 pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
     let mut list = Vec::new();
     let mut lines = glossary.lines().enumerate().peekable();
@@ -36,10 +36,11 @@ pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
         if lines.next_if(|(_, l)| is_rule(l)).is_none() {
             continue;
         }
-        let wanted = term.max(avoid) + 1;
         while let Some((at, cells)) = lines.peek().and_then(|&(at, l)| Some((at, row(l)?))) {
             lines.next();
-            if cells.len() < wanted {
+            // A row of another count has its cells under other columns:
+            // an unescaped `|` in its meaning would make words avoided.
+            if cells.len() != header.len() {
                 return Err(format!(
                     "line {}: its row has {} cells where its table's header has {}",
                     at + 1,

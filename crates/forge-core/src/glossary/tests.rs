@@ -56,15 +56,19 @@ fn the_avoid_list_is_each_rows_avoid_cell() {
     );
 }
 
-/// A row with fewer cells than the column it needs is a glossary forged
-/// can't read, and it says where.
+/// A row with more or fewer cells than its header is a glossary forged
+/// can't read, and it says where: a `|` left unescaped in a meaning would
+/// put its words under Avoid.
 #[test]
-fn a_row_short_of_cells_is_an_error() {
-    let glossary =
-        "| Term | Meaning | Avoid |\n|---|---|---|\n| Card | x | task |\n| Run | one bot |\n";
+fn a_row_of_another_count_of_cells_is_an_error() {
+    let head = "| Term | Meaning | Avoid |\n|---|---|---|\n| Card | x | task |\n";
     assert_eq!(
-        avoid_list(glossary),
+        avoid_list(&format!("{head}| Run | one bot |\n")),
         Err("line 4: its row has 2 cells where its table's header has 3".into())
+    );
+    assert_eq!(
+        avoid_list(&format!("{head}| Pipe | a | b | stream |\n")),
+        Err("line 4: its row has 4 cells where its table's header has 3".into())
     );
 }
 

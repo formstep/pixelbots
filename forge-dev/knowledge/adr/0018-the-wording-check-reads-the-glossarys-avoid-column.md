@@ -15,8 +15,9 @@ checked, or what counts as using a word.
 - **An `Avoid` column.** A glossary table (a header row with a `Term` and an `Avoid` cell) lists
   in its `Avoid` cell the words not to use for that term, separated by commas; backticks around
   one are dropped. A table with no `Avoid` column avoids nothing, and so does a glossary with
-  none. A row with fewer cells than its header is a glossary forged can't read: the check
-  can't be done and the run asks you, as a broken check does.
+  none. A row with more or fewer cells than its header (a `|` left unescaped in a meaning
+  would put its words under `Avoid`), or a glossary over 256 KB, is one forged can't read:
+  the check can't be done and the run asks you, as a broken check does.
 - **The factory's glossary, as its folder has it.** forged reads `knowledge/GLOSSARY.md` from
   the factory's folder when the check runs, as a bot's `knowledge = ["glossary"]` reads it;
   never from the run's branch, where a bot could take a word off the list. `knowledge/` isn't
@@ -36,6 +37,9 @@ checked, or what counts as using a word.
 
 ## Consequences
 
+- Every added line is checked, code as well as prose: a team that avoids `task` fails a line
+  with `tokio::task::spawn` in it. Whether the check should read only prose (Markdown files,
+  comments) is Onur's to say; until then a team avoids only words its code doesn't use.
 - A team avoids a word by adding it to a row; a glossary that isn't a table avoids nothing,
   so the check passes and says the glossary has no avoid list.
 - Plurals and other forms are words of their own: a team that avoids `task` and `tasks` lists

@@ -1208,7 +1208,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     it nor `GLOSSARY.md` has one. Built as recommended (ADR 18, proposed): an `Avoid` column in
     `GLOSSARY.md`'s tables, read from the factory's folder, never the run's branch. Say if that
     should be the version you trusted instead (`knowledge/` isn't a guarded file today, so a
-    change to it asks nothing), and which words forge-dev's glossary avoids.
+    change to it asks nothing), and which words forge-dev's glossary avoids. Also say if it
+    should read every added line, as now (avoiding `task` fails `tokio::task::spawn`), or only
+    prose: Markdown files and comments (*recommended*: every line until a team finds that too
+    strict; telling a comment apart per language is guesswork).
   - *`regression_proof`'s new test* (§16.3, Appendix B): Appendix B gives the check no
     commands, and nothing says which test is "the new test". *Recommended*: the step's
     `commands` run on the fix and on the commit before it (the step's base, kept with the
