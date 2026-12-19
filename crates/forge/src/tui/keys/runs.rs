@@ -5,9 +5,13 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     pub(super) fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let tabs = self.runs_tabs();
         match key.code {
-            KeyCode::Tab => return self.show_runs_tab(self.runs_tab.step(1)),
-            KeyCode::BackTab => return self.show_runs_tab(self.runs_tab.step(2)),
+            KeyCode::Tab => return self.show_runs_tab(self.runs_tab.step(&tabs, 1)),
+            KeyCode::BackTab => {
+                let back = tabs.len().saturating_sub(1);
+                return self.show_runs_tab(self.runs_tab.step(&tabs, back));
+            }
             _ => {}
         }
         match self.runs_tab {
@@ -103,6 +107,8 @@ mod tests {
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.focus, Focus::Within, "a command lands in the list");
+        // The log tab shows with the details.
+        press(&mut app, KeyCode::Char('v'));
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.runs_tab, RunsTab::Automations);
         assert_eq!(

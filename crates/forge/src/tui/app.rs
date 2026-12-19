@@ -8,6 +8,7 @@ use super::automations::{AutomationCall, AutomationsMsg, AutomationsTab};
 use super::board::{Awaiting, Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
+use super::details::Details;
 use super::files::{FilesCall, FilesMsg, FilesTab};
 use super::first_launch::{LaunchForm, StarterCall, StarterMsg};
 use super::install::{InstallForm, TemplateCall, TemplateMsg};
@@ -321,6 +322,8 @@ impl ChannelLog {
 pub struct App {
     pub screen: Screen,
     pub focus: Focus,
+    /// Which screens show their details (spec §17.1).
+    pub details: Details,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -389,6 +392,7 @@ impl Default for App {
         Self {
             screen: Screen::Chat,
             focus: Focus::Typing,
+            details: Details::default(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),

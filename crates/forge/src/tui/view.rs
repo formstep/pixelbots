@@ -585,7 +585,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn step(
+    pub(crate) fn step(
         n: u32,
         kind: StepKind,
         tool: Option<&str>,
@@ -604,7 +604,9 @@ pub(crate) mod tests {
         }
     }
 
-    fn detail(run: &forge_proto::RunSummary) -> RunDetail {
+    /// A run's three steps: one finished, one failed, one whose outcome is
+    /// unknown.
+    pub(crate) fn detail(run: &forge_proto::RunSummary) -> RunDetail {
         RunDetail {
             run: run.clone(),
             steps: vec![
@@ -652,6 +654,15 @@ pub(crate) mod tests {
             asking,
         ]));
         assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
+        // With details off: no log tab, and the taint's mark without why.
+        for (width, height) in [(164, 40), (90, 26)] {
+            let text = screen(&app, width, height);
+            assert!(text.contains("  runs  automations"), "{text}");
+            assert!(!text.contains("automations  log"), "{text}");
+            assert!(text.contains("! tainted"), "{text}");
+            assert!(!text.contains("it read shell output"), "{text}");
+        }
+        app.switch_details();
         for (width, height) in [(164, 40), (90, 26)] {
             let text = screen(&app, width, height);
             assert!(
@@ -689,6 +700,23 @@ pub(crate) mod tests {
             assert!(text.contains("loading its steps…"), "{text}");
         }
         app.update(Msg::Run(Box::new(detail(&interrupted))));
+        // With details off the steps fold into a line that names what
+        // went wrong; where it works and its tokens go too.
+        app.switch_details();
+        for (width, height) in [(164, 40), (90, 26)] {
+            let text = screen(&app, width, height);
+            assert!(
+                text.contains("3 steps · step 2 failed · step 3 outcome unknown · v shows them"),
+                "{text}"
+            );
+            assert!(!text.contains("steps, saved as they ran"), "{text}");
+            assert!(!text.contains("tokens"), "{text}");
+            assert!(
+                text.contains("r resume from the last saved step · d discard"),
+                "{text}"
+            );
+        }
+        app.switch_details();
         for (width, height) in [(164, 40), (90, 26)] {
             let text = screen(&app, width, height);
             assert!(text.contains("developer · started "), "{text}");
@@ -720,6 +748,8 @@ pub(crate) mod tests {
     fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
         let mut app = app();
         app.screen = Screen::Runs;
+        // Each step shows with the details.
+        app.switch_details();
         let resumed = run(7, "@developer", RunStatus::Completed);
         app.update(Msg::Runs(vec![resumed.clone()]));
         let mut d = detail(&resumed);
@@ -759,6 +789,49 @@ pub(crate) mod tests {
         assert!(!text.contains("unknown"), "{text}");
     }
 
+    /// With details off, a run's steps are one line, and it names every
+    /// step that failed or whose outcome is unknown, however many steps
+    /// there are (spec §17.1: a fold never hides what went wrong).
+    #[test]
+    fn folded_steps_name_each_failed_and_unknown_step() {
+        let mut app = app();
+        app.screen = Screen::Runs;
+        let resumed = run(7, "@developer", RunStatus::Completed);
+        app.update(Msg::Runs(vec![resumed.clone()]));
+        let mut d = detail(&resumed);
+        d.steps = (1..=40)
+            .map(|n| {
+                let status = match n {
+                    3 => StepStatus::Failed,
+                    7 | 9 | 38 => StepStatus::Unknown,
+                    _ => StepStatus::Finished,
+                };
+                step(
+                    n,
+                    StepKind::ToolCall,
+                    Some("read_file"),
+                    "read_file a",
+                    status,
+                )
+            })
+            .collect();
+        app.update(Msg::Run(Box::new(d.clone())));
+        for (width, height) in [(80, 24), (164, 40)] {
+            let text = screen(&app, width, height);
+            assert!(
+                flat(&text).contains(
+                    "40 steps · step 3 failed · steps 7, 9, 38 outcome unknown · v shows them"
+                ),
+                "{text}"
+            );
+            assert!(!text.contains("read     a"), "no step on its own: {text}");
+        }
+        d.steps.truncate(2);
+        app.update(Msg::Run(Box::new(d)));
+        let text = screen(&app, 80, 24);
+        assert!(flat(&text).contains("2 steps · v shows them"), "{text}");
+    }
+
     #[test]
     fn a_budget_ask_shows_what_going_on_grants() {
         let mut app = app();
@@ -792,6 +865,8 @@ pub(crate) mod tests {
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
         app.screen = Screen::Runs;
+        // The log tab shows with the details.
+        app.switch_details();
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {

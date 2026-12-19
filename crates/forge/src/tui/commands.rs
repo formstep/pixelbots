@@ -369,6 +369,15 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Some(mouse(app)),
     },
     Command {
+        name: "details",
+        also: &[],
+        args: Args::None,
+        about: "show or hide the chat's details",
+        group: Group::Forge,
+        offers: None,
+        run: super::details::command,
+    },
+    Command {
         name: "doctor",
         also: &[],
         args: Args::None,
@@ -403,9 +412,11 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 5] = [
+const HELP: [&str; 6] = [
     "esc, then ←/→ change the screen (chat, board, files, git, runs) and ↑/↓ the channel or bot; \
      ⏎ or typing writes again",
+    "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
+     /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
      shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",

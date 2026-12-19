@@ -115,6 +115,15 @@ impl App {
                 _ => {}
             }
         }
+        // `v` is the same key in every list that takes letters (spec
+        // §17.3), never while writing or answering.
+        if let KeyMode::Within(screen) = mode
+            && key.code == KeyCode::Char('v')
+            && !ctrl
+            && super::details::switched_by_v(screen)
+        {
+            return self.switch_details();
+        }
         match mode {
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {

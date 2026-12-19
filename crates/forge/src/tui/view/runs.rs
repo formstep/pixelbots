@@ -1,13 +1,15 @@
 //! The Runs screen (spec §10.4, mockup `Runs`): its tabs, the runs by day,
 //! and the selected run with its steps beside them, or under them where the
-//! terminal is narrow. The log tab is drawn by `log`.
+//! terminal is narrow. With the screen's details off (spec §17.1) a run's
+//! steps fold into one line that names what went wrong, and the log tab
+//! isn't offered. The log tab is drawn by `log`.
 
 use super::Theme;
 use super::chrome::{hrule, tabs, vrule};
 use super::rows::{Row, paint};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use crate::tui::activity::words;
-use crate::tui::app::{App, RunsTab};
+use crate::tui::app::{App, RunsTab, Screen};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -127,8 +129,10 @@ fn inside(area: Rect) -> Rect {
 
 /// The tabs, the current one underlined, and the log's search beside them.
 fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let names = RunsTab::ALL.map(|(_, name)| name);
-    let (mut spans, (from, width)) = tabs(&names, app.runs_tab.at(), t);
+    let shown = app.runs_tabs();
+    let names: Vec<&str> = shown.iter().map(|tab| tab.name()).collect();
+    let at = shown.iter().position(|tab| *tab == app.runs_tab);
+    let (mut spans, (from, width)) = tabs(&names, at.unwrap_or_default(), t);
     if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
         spans.push(Span::styled(
             format!("   {} on", app.automations.on()),
@@ -262,6 +266,9 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
     // The loaded run is the newer word on its status.
     let r = detail.map_or(r, |d| &d.run);
+    // With details off, the steps fold, and so do where the run works,
+    // its tokens and why a taint matters; what went wrong is still named.
+    let details = app.details.shows(Screen::Runs);
     let mut rows = vec![Row::text(
         0,
         format!("run #{} {}", r.number, became(r.status)),
@@ -270,8 +277,10 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     for line in wrap(&who(r), width) {
         rows.push(Row::text(0, line, t.muted));
     }
-    for line in wrap(&spent(r, detail), width) {
-        rows.push(Row::text(0, line, t.muted));
+    if details {
+        for line in wrap(&spent(r, detail), width) {
+            rows.push(Row::text(0, line, t.muted));
+        }
     }
     if let Some(error) = &r.error {
         for line in wrap(&clean(error), width) {
@@ -279,7 +288,12 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
         }
     }
     if r.tainted {
-        for line in wrap(&tainted(r), width) {
+        let said = if details {
+            tainted(r)
+        } else {
+            "! tainted".into()
+        };
+        for line in wrap(&said, width) {
             rows.push(Row::text(0, line, t.accent));
         }
     }
@@ -287,6 +301,16 @@ fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     match detail {
         None => rows.push(Row::text(0, "loading its steps…", t.muted)),
         Some(d) if d.steps.is_empty() => rows.push(Row::text(0, "no steps yet", t.muted)),
+        Some(d) if !details => {
+            let style = if d.steps.iter().any(went_wrong) {
+                t.bad
+            } else {
+                t.muted
+            };
+            for line in wrap(&folded(&d.steps), width) {
+                rows.push(Row::text(0, line, style));
+            }
+        }
         Some(d) => {
             rows.push(Row::text(0, "steps, saved as they ran", t.muted));
             // The newest steps, if they don't all fit.
@@ -394,6 +418,39 @@ fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
         short_count(r.tokens_in),
         short_count(r.tokens_out)
     ));
+    parts.join(" · ")
+}
+
+/// Whether a step failed or its outcome is unknown: what a fold names.
+fn went_wrong(s: &StepInfo) -> bool {
+    matches!(s.status, StepStatus::Failed | StepStatus::Unknown)
+}
+
+/// The steps with details off, in one line: how many, then each that
+/// failed and each whose outcome is unknown, by number, since a fold never
+/// hides what went wrong (spec §17.1):
+/// `12 steps · step 3 failed · steps 7, 9 outcome unknown · v shows them`.
+fn folded(steps: &[StepInfo]) -> String {
+    let mut parts = vec![match steps.len() {
+        1 => "1 step".to_string(),
+        n => format!("{n} steps"),
+    }];
+    for (status, what) in [
+        (StepStatus::Failed, "failed"),
+        (StepStatus::Unknown, "outcome unknown"),
+    ] {
+        let numbers: Vec<String> = steps
+            .iter()
+            .filter(|s| s.status == status)
+            .map(|s| s.n.to_string())
+            .collect();
+        match numbers.as_slice() {
+            [] => {}
+            [one] => parts.push(format!("step {one} {what}")),
+            many => parts.push(format!("steps {} {what}", many.join(", "))),
+        }
+    }
+    parts.push("v shows them".into());
     parts.join(" · ")
 }
 

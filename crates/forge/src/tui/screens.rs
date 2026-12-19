@@ -2,7 +2,7 @@
 //! what the keys act on. How keys move between them is in `keys::nav`.
 
 /// Which screen is showing, in the order the header lists them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
     Chat,
     Board,
@@ -74,22 +74,27 @@ pub enum RunsTab {
 }
 
 impl RunsTab {
-    /// The tabs as they stand on screen, with their names.
-    pub const ALL: [(Self, &str); 3] = [
-        (Self::Runs, "runs"),
-        (Self::Automations, "automations"),
-        (Self::Log, "log"),
-    ];
+    /// The tabs in the order they stand on screen; the log's shows only
+    /// with details on (`App::runs_tabs`).
+    pub const ALL: [Self; 3] = [Self::Runs, Self::Automations, Self::Log];
 
-    /// The tab `by` places on, around the end.
-    #[must_use]
-    pub fn step(self, by: usize) -> Self {
-        Self::ALL[(self.at() + by) % Self::ALL.len()].0
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Runs => "runs",
+            Self::Automations => "automations",
+            Self::Log => "log",
+        }
     }
 
-    pub fn at(self) -> usize {
-        let at = Self::ALL.iter().position(|(tab, _)| *tab == self);
-        at.unwrap_or_default()
+    /// The tab `by` places after this one among `tabs`, the ones showing,
+    /// around the end; the first, if this one isn't among them.
+    #[must_use]
+    pub fn step(self, tabs: &[Self], by: usize) -> Self {
+        let next = match tabs.iter().position(|tab| *tab == self) {
+            Some(at) => tabs.get((at + by) % tabs.len()),
+            None => tabs.first(),
+        };
+        next.copied().unwrap_or(self)
     }
 }
 
