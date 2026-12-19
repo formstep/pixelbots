@@ -1,0 +1,157 @@
+//! Making a brief you accepted: only for an approval still waiting, never
+//! over a file, and answered when it was written before its answer.
+
+use super::*;
+use crate::daemon::DaemonConfig;
+use forge_core::approval::{Ask, BriefAsk, YesNo};
+use forge_store::approvals::NewApproval;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const TEXT: &str = "# Export\n\nA CSV of the board.\n";
+
+async fn daemon() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
+    let home = tempfile::tempdir().expect("a home");
+    let daemon = Daemon::start(DaemonConfig::in_dir(home.path().to_path_buf()))
+        .await
+        .expect("forged starts");
+    let factory = home.path().join("acme");
+    forge_testkit::write_factory(&factory);
+    let host = daemon.register("acme", &factory).await.expect("registered");
+    (home, daemon, host)
+}
+
+/// A brief `export` waiting for an answer.
+async fn asked(daemon: &Daemon, host: &FactoryHost) -> i64 {
+    let name = Slug::new("export").expect("a slug");
+    let ask = Ask::Brief(BriefAsk::new("product-owner", &name, "a spec", false));
+    host.write(daemon.now_ms(), move |tx| {
+        let new = NewApproval {
+            ask: &ask,
+            run_id: None,
+            call_key: None,
+            requested_by: "product-owner",
+            channel: None,
+        };
+        approvals::ask(tx, new).map(|a| a.id)
+    })
+    .await
+    .expect("asked")
+}
+
+async fn accept(daemon: &Daemon, host: &FactoryHost, id: i64) -> Result<(), Failure> {
+    let name = Slug::new("export").expect("a slug");
+    let answering = Answering {
+        id,
+        resolution: Resolution::yes_no(YesNo::Yes),
+    };
+    make_brief(
+        daemon,
+        host,
+        &name,
+        async { Ok(TEXT.to_string()) },
+        answering,
+    )
+    .await
+}
+
+async fn status(host: &FactoryHost, id: i64) -> ApprovalStatus {
+    let approval = host.store.read(move |c| approvals::get(c, id)).await;
+    approval.expect("read").expect("there").status
+}
+
+/// An approval answered already makes nothing, and its text isn't read:
+/// the check is made under the lock, before anything else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_brief_is_made_only_for_an_approval_still_waiting() {
+    let (_home, daemon, host) = daemon().await;
+    let id = asked(&daemon, &host).await;
+    answer(&daemon, &host, id, Resolution::yes_no(YesNo::No))
+        .await
+        .expect("rejected");
+    let read = Arc::new(AtomicBool::new(false));
+    let reading = Arc::clone(&read);
+    let name = Slug::new("export").expect("a slug");
+    let answering = Answering {
+        id,
+        resolution: Resolution::yes_no(YesNo::Yes),
+    };
+    let text = async move {
+        reading.store(true, Ordering::SeqCst);
+        Ok(TEXT.to_string())
+    };
+    let e = make_brief(&daemon, &host, &name, text, answering)
+        .await
+        .expect_err("answered")
+        .into_rpc();
+    assert_eq!(e.code, code::CONFLICT);
+    assert!(e.message.contains("isn't waiting for an answer"), "{e:?}");
+    assert!(!read.load(Ordering::SeqCst), "its text was read");
+    assert!(!host.path.join("knowledge").exists());
+    assert_eq!(status(&host, id).await, ApprovalStatus::Rejected);
+}
+
+/// A plain file with the brief's text is the brief, written before forged
+/// stopped or its answer failed: accepting answers it. Another text, or a
+/// link to the same text, is refused and stays as it is; a copy a crash
+/// left beside it is no matter.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_brief_written_before_its_answer_is_answered_now() {
+    let (_home, daemon, host) = daemon().await;
+    let briefs = host.path.join("knowledge/briefs");
+    std::fs::create_dir_all(&briefs).unwrap();
+    let file = briefs.join("export.md");
+
+    let id = asked(&daemon, &host).await;
+    std::fs::write(&file, "# Export\n\nSomething else.\n").unwrap();
+    let e = accept(&daemon, &host, id)
+        .await
+        .expect_err("another text")
+        .into_rpc();
+    assert_eq!(e.code, code::CONFLICT);
+    assert!(e.message.contains("won't write over it"), "{e:?}");
+    assert_eq!(status(&host, id).await, ApprovalStatus::Pending);
+
+    std::fs::remove_file(&file).unwrap();
+    let elsewhere = host.path.join("same.md");
+    std::fs::write(&elsewhere, TEXT).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+    let e = accept(&daemon, &host, id)
+        .await
+        .expect_err("a link")
+        .into_rpc();
+    assert_eq!(e.code, code::CONFLICT);
+    assert!(
+        file.symlink_metadata().unwrap().is_symlink(),
+        "left as it is"
+    );
+    assert_eq!(status(&host, id).await, ApprovalStatus::Pending);
+
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, TEXT).unwrap();
+    std::fs::write(briefs.join(".export.md.forge-new"), "half").unwrap();
+    accept(&daemon, &host, id).await.expect("answered");
+    assert_eq!(status(&host, id).await, ApprovalStatus::Approved);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+}
+
+/// A copy a crash left beside the brief is written over, never followed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_a_crash_left_is_replaced() {
+    let (_home, daemon, host) = daemon().await;
+    let briefs = host.path.join("knowledge/briefs");
+    std::fs::create_dir_all(&briefs).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("target");
+    std::fs::write(&target, "kept").unwrap();
+    std::os::unix::fs::symlink(&target, briefs.join(".export.md.forge-new")).unwrap();
+    let id = asked(&daemon, &host).await;
+    accept(&daemon, &host, id).await.expect("made");
+    assert_eq!(
+        std::fs::read_to_string(briefs.join("export.md")).unwrap(),
+        TEXT
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+    assert!(!briefs.join(".export.md.forge-new").exists());
+    assert_eq!(status(&host, id).await, ApprovalStatus::Approved);
+}

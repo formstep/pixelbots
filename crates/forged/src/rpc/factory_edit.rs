@@ -24,7 +24,7 @@ use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::code;
 use forge_store::{approvals, factory_files};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// An approval your change answers, in the transaction that trusts it.
 pub struct Answering {
@@ -165,7 +165,9 @@ pub async fn rewrite_skill(
 /// are made if they're missing, and must be plain folders really inside
 /// the factory folder; the file is written beside its place and linked
 /// there only if nothing has the name, so a brief written since is never
-/// overwritten. Knowledge isn't a guarded file: there's no trust to keep.
+/// overwritten. A plain file there with `text` already is this brief,
+/// written before forged stopped or failed to answer: it's answered now.
+/// Knowledge isn't a guarded file: there's no trust to keep.
 pub async fn make_brief(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -183,18 +185,26 @@ pub async fn make_brief(
     let text = text.await?;
     let (root, key) = (host.path.clone(), rel.clone());
     blocking(&rel, move || {
-        let folder = folders(&root, &key)?;
-        let path = root.join(&key);
-        create(&folder, &path, text.as_bytes()).map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => Failure::new(
-                code::CONFLICT,
-                format!("{key} is there now, and Forge won't write over it; reject the proposal"),
-            ),
-            _ => Failure::new(
-                code::INTERNAL,
-                format!("can't write {key} in the factory folder: {e}"),
-            ),
-        })
+        folders(&root, &key)?;
+        match create(&root.join(&key), text.as_bytes()) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if crate::tools::briefs::written(&root, &key, &text) {
+                    return Ok(());
+                }
+                Err(Failure::new(
+                    code::CONFLICT,
+                    format!(
+                        "{key} is there now, and Forge won't write over it; reject the proposal"
+                    ),
+                ))
+            }
+            made => made.map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("can't write {key} in the factory folder: {e}"),
+                )
+            }),
+        }
     })
     .await?;
     host.write(daemon.now_ms(), move |tx| {
@@ -207,7 +217,7 @@ pub async fn make_brief(
 /// The folder of the factory file `rel`, and each folder above it, made if
 /// it's missing: each a folder, not a link to one, really inside the
 /// factory folder.
-fn folders(root: &Path, rel: &str) -> Result<std::path::PathBuf, Failure> {
+fn folders(root: &Path, rel: &str) -> Result<(), Failure> {
     let mut folder = root.to_path_buf();
     let parts: Vec<&str> = rel.split('/').collect();
     for part in &parts[..parts.len().saturating_sub(1)] {
@@ -229,32 +239,22 @@ fn folders(root: &Path, rel: &str) -> Result<std::path::PathBuf, Failure> {
         }
         inside(root, &folder, rel)?;
     }
-    Ok(folder)
+    Ok(())
 }
 
 /// Write `bytes` beside `path`, then link it there only if nothing has the
 /// name (`AlreadyExists` if something has): a reader sees no file or the
 /// whole one, and nothing there is replaced or followed.
-fn create(folder: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let next = folder.join(format!(".{name}.forge-new"));
-    match std::fs::remove_file(&next) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let next = staged(path, bytes)?;
+    let linked = std::fs::hard_link(&next, path);
+    let removed = std::fs::remove_file(&next);
+    linked?;
+    // It's made: a copy left beside it is removed by the next write there.
+    if let Err(e) = removed {
+        tracing::warn!(path = %next.display(), error = %e, "a written file's copy stays");
     }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&next)?;
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| std::fs::hard_link(&next, path));
-    std::fs::remove_file(&next)?;
-    written
+    Ok(())
 }
 
 /// Do `work` on a pending approval's stored text while no change is under
@@ -442,14 +442,18 @@ fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
 /// inside the factory folder.
 fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
     let path = root.join(rel);
-    let folder = path.parent().unwrap_or(root);
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let next = folder.join(format!(".{name}.forge-new"));
-    // What a crash left there goes; a new file is never opened through a
-    // link someone put in its place.
+    std::fs::rename(staged(&path, bytes)?, &path)
+}
+
+/// `bytes` written and synced beside `path`, in a new file only Forge
+/// opened, to rename or link into its place: what a crash left there goes
+/// first, and a new file is never opened through a link someone put in
+/// its place.
+fn staged(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::Error::other("a file in no folder"));
+    };
+    let next = folder.join(format!(".{}.forge-new", name.to_string_lossy()));
     match std::fs::remove_file(&next) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -460,5 +464,8 @@ fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
         .open(&next)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    std::fs::rename(&next, &path)
+    Ok(next)
 }
+
+#[cfg(test)]
+mod tests;

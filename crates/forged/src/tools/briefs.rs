@@ -135,6 +135,14 @@ pub fn free(root: &Path, name: &Slug) -> Result<(), String> {
     }
 }
 
+/// Whether the factory file `rel` at `root` is a plain file, really inside
+/// the factory folder, with `text`: a brief already written. Blocking:
+/// file system work.
+pub fn written(root: &Path, rel: &str, text: &str) -> bool {
+    let most = u64::try_from(text.len()).map_or(u64::MAX, |n| n.saturating_add(1));
+    crate::inside::read(root, rel, most).is_ok_and(|now| now == text)
+}
+
 /// Put a checked brief in Waiting, in the caller's transaction, with a
 /// notice in the run's channel: what the model is told, and whether it was
 /// proposed. One brief of a name waits at a time, from any run; it's

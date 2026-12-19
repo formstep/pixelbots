@@ -687,8 +687,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
   accept already past `approval.resolve`'s own check. The tests that accept and reject at once
   (`proposals.rs`, `brief_proposals.rs`) check that the file is as the winner says, but don't
-  reliably hit that window: taken out, the check isn't missed by them. A deterministic test
-  needs a way to hold the lock from a test, or to call `make_brief` on an answered approval.
+  reliably hit that window: taken out, the check isn't missed by them. For a brief it's now
+  tested deterministically (`factory_edit/tests.rs` calls `make_brief` on an answered
+  approval); `rewrite_skill` and the team's rules have no such test yet.
 
 - A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
   calls before `listen` set `gone`, so a command could keep a dead browser and the next one

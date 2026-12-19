@@ -165,11 +165,8 @@ async fn journal(d: &Daemon, number: u64) -> Vec<(String, String, String, Option
     let number = i64::try_from(number).expect("a run number");
     d.store()
         .read(move |c: &forge_store::Connection| {
-            let run: String =
-                c.query_row("SELECT id FROM runs WHERE number = ?1", [number], |row| {
-                    row.get(0)
-                })?;
-            forge_store::permission_decisions::for_run(c, &run)
+            let run = forge_store::runs::by_number(c, number)?.expect("the run");
+            forge_store::permission_decisions::for_run(c, &run.id)
         })
         .await
         .expect("the journal")
@@ -372,7 +369,8 @@ async fn a_brief_is_accepted_or_rejected_and_your_edit_is_what_is_written() {
 }
 
 /// A name a brief waits for, or a file has, is refused when it's proposed;
-/// a file there by the time you accept it is never written over.
+/// a file there by the time you accept it is never written over, unless
+/// it's the brief itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_brief_never_writes_over_a_file() {
     let d = daemon(vec![
@@ -421,6 +419,20 @@ async fn a_brief_never_writes_over_a_file() {
     refused(&e, code::CONFLICT, "is there now");
     assert!(!away.path().join("x.md").exists());
     assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+
+    // A file with its very text is the brief, written before its answer
+    // was (forged stopped between them): not stale, and accepting answers.
+    std::fs::remove_file(brief_md(&d)).unwrap();
+    std::fs::write(brief_md(&d), TEXT).unwrap();
+    let Ask::Brief(b) = shown(&client, id).await.ask else {
+        panic!("a brief");
+    };
+    assert!(!b.stale);
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("answered");
+    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Approved);
+    assert_eq!(std::fs::read_to_string(brief_md(&d)).unwrap(), TEXT);
 }
 
 /// `knowledge/` and `knowledge/briefs/` are folders of the factory: a link

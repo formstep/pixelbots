@@ -10,9 +10,9 @@ use super::{diff_lines, find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::wire;
-use crate::tools::briefs::{check_text, free};
+use crate::tools::briefs::{check_text, free, written};
 use forge_core::Slug;
-use forge_core::approval::{BriefAsk, GrantScope, Resolution, YesNo};
+use forge_core::approval::{BriefAsk, GrantScope, Resolution, YesNo, brief_file};
 use forge_core::diff::Change;
 use forge_core::redact::Redactor;
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
@@ -66,7 +66,8 @@ pub(super) async fn answer(
 }
 
 /// What a pending brief would write: its text, as lines added, and
-/// whether a file has its name now.
+/// whether a file has its name now (one with its text already is it,
+/// written before its answer was).
 pub(super) async fn describe(
     host: &FactoryHost,
     shown: &mut ApprovalInfo,
@@ -85,7 +86,8 @@ pub(super) async fn describe(
     };
     let (root, secrets) = (host.path.clone(), secrets.clone());
     let described = tokio::task::spawn_blocking(move || {
-        let taken = free(&root, &name).is_err();
+        let file = brief_file(name.as_str());
+        let taken = free(&root, &name).is_err() && !written(&root, &file, &proposal.content);
         (taken, Change::between("", &proposal.content, &secrets))
     })
     .await;
