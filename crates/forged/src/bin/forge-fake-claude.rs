@@ -171,10 +171,12 @@ fn load(id: &str) -> Result<Kept, String> {
 /// Written whole or not at all: a session killed while saving (forged
 /// killed under it) keeps the conversation it had, as Claude Code's
 /// appended transcript does, instead of an empty file `--resume` can't read.
+/// Each process writes its own new file: the one a killed forged started
+/// may still be saving as the next forged resumes the session.
 fn save(id: &str, kept: &Kept) -> Result<(), String> {
     let path = kept_path(id)?;
     let text = serde_json::to_string(kept).map_err(|e| e.to_string())?;
-    let new = path.with_extension("json.new");
+    let new = path.with_extension(format!("json.{}.new", std::process::id()));
     std::fs::write(&new, text).map_err(|e| e.to_string())?;
     std::fs::rename(new, path).map_err(|e| e.to_string())
 }
