@@ -336,6 +336,17 @@ fn entries(listing: &[u8]) -> (BTreeMap<String, (String, u64)>, Vec<String>) {
             problems.push("a path in it isn't UTF-8".into());
             continue;
         };
+        // A template's names are ASCII (`template::Part`): one that isn't
+        // is said with what isn't escaped, so nothing in it reaches a
+        // screen as it is.
+        if !path.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
+            problems.push(format!(
+                "`{}` can't be a name in a template: only ASCII letters, digits, spaces and \
+                 punctuation are",
+                path.escape_default()
+            ));
+            continue;
+        }
         let meta = String::from_utf8_lossy(&entry[..tab]);
         let mut meta = meta.split_whitespace();
         let (mode, object, size) = (meta.next(), meta.nth(1), meta.next());

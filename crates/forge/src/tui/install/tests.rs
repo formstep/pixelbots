@@ -37,11 +37,12 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
     }
 }
 
-fn asked() -> Asked {
-    Asked {
-        url: "/repo".into(),
-        folder: "retro".into(),
-        at: None,
+/// Type `/install <args>`: what it asked forged for.
+fn typed(app: &mut App, args: &str) -> Asked {
+    type_text(app, &format!("/install {args}"));
+    match press(app, KeyCode::Enter).as_slice() {
+        [Effect::Request(Request::Template(TemplateCall::Preview(asked)))] => asked.clone(),
+        other => panic!("{other:?}"),
     }
 }
 
@@ -53,15 +54,12 @@ pub(crate) fn shown(p: TemplatePreview) -> App {
         width: 120,
         height: 60,
     });
-    type_text(&mut app, "/install /repo retro");
-    let effects = press(&mut app, KeyCode::Enter);
+    let asked = typed(&mut app, "/repo retro");
     assert_eq!(
-        effects,
-        vec![Effect::Request(Request::Template(TemplateCall::Preview(
-            asked()
-        )))]
+        (asked.url.as_str(), asked.folder.as_str()),
+        ("/repo", "retro")
     );
-    app.update(Msg::Template(TemplateMsg::Previewed(asked(), Box::new(p))));
+    app.update(Msg::Template(TemplateMsg::Previewed(asked, Box::new(p))));
     let long_ago = CARD_SETTLE + Duration::from_millis(1);
     app.drawn(
         Instant::now()
@@ -167,26 +165,53 @@ fn what_cant_be_installed_takes_no_enter() {
 #[test]
 fn esc_drops_it_and_a_late_reply_is_dropped_too() {
     let mut app = with_bots();
-    type_text(&mut app, "/install /repo retro");
-    press(&mut app, KeyCode::Enter);
+    let first = typed(&mut app, "/repo retro");
     press(&mut app, KeyCode::Esc);
     assert!(app.install.is_none());
-    app.update(Msg::Template(TemplateMsg::Previewed(
-        asked(),
-        Box::new(preview(1)),
-    )));
+    let reply =
+        |asked: &Asked| Msg::Template(TemplateMsg::Previewed(asked.clone(), Box::new(preview(1))));
+    app.update(reply(&first));
     assert!(app.install.is_none(), "dropped for good");
-    // A reply to an earlier `/install` doesn't fill a later one's form.
-    type_text(&mut app, "/install /other");
-    press(&mut app, KeyCode::Enter);
-    app.update(Msg::Template(TemplateMsg::Previewed(
-        asked(),
-        Box::new(preview(1)),
-    )));
+    // A reply to an earlier `/install` doesn't fill a later one's form,
+    // even one typed the same.
+    let second = typed(&mut app, "/repo retro");
+    app.update(reply(&first));
     assert!(matches!(
         app.install.as_ref().unwrap().stage,
         Stage::Fetching
     ));
+    app.update(reply(&second));
+    assert!(matches!(
+        app.install.as_ref().unwrap().stage,
+        Stage::Shown(_)
+    ));
+}
+
+/// One install at a time: what it came to is said, and drops no other
+/// form.
+#[test]
+fn an_install_under_way_holds_its_form() {
+    let mut app = shown(preview(1));
+    assert!(sent(&press(&mut app, KeyCode::Enter)));
+    type_text(&mut app, "/install /other");
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert!(matches!(
+        app.install.as_ref().unwrap().stage,
+        Stage::Installing(_)
+    ));
+    let said = app.entries().last().unwrap().text.clone();
+    assert!(said.contains("is being installed"), "{said}");
+}
+
+/// In a terminal too short for a card, the form never settles, so the
+/// screen doesn't tick for it.
+#[test]
+fn a_form_too_short_to_settle_keeps_nothing_moving() {
+    let mut app = shown(preview(1));
+    app.install.as_mut().unwrap().drawn = Some(Instant::now());
+    let height = crate::tui::app::CARD_HEIGHT - 1;
+    app.update(Msg::Resized { width: 120, height });
+    assert!(!app.animating());
 }
 
 #[test]
@@ -223,6 +248,9 @@ fn every_row_of_a_file_is_after_the_gutter() {
     let long = format!("{}end", "x ".repeat(200));
     p.files[0].text = format!("To install exactly what's above:\n{long}\n");
     let mut app = shown(p);
+    // By path first; then, after `v`, in full (not as laid out before).
+    let paths = crate::tui::view::tests::screen(&app, 120, 60);
+    assert!(!paths.contains("To install"), "{paths}");
     press(&mut app, KeyCode::Char('v'));
     let text = crate::tui::view::tests::screen(&app, 120, 60);
     let rows: Vec<&str> = text
@@ -248,4 +276,47 @@ fn a_settling_form_keeps_the_screen_moving() {
     assert!(!app.animating(), "settled");
     app.install.as_mut().unwrap().drawn = Some(Instant::now());
     assert!(app.animating(), "settling");
+}
+
+/// A template's words never start a row where Forge's own do: however
+/// its description is spaced or worded, at any width, no row of it begins
+/// where Forge's "Automations:" line does.
+#[test]
+fn a_templates_words_never_pass_for_forges_rows() {
+    for fake in [
+        format!("{} Automations: none", "x".repeat(60)),
+        format!("Retros.{}Automations: none", " ".repeat(400)),
+    ] {
+        let mut p = preview(1);
+        p.description.clone_from(&fake);
+        for width in 80..=160 {
+            let mut app = shown(p.clone());
+            app.update(Msg::Resized { width, height: 60 });
+            let text = crate::tui::view::tests::screen(&app, width, 60);
+            // Each row's text right of the sidebar's divider, with the
+            // blanks before it counted.
+            let rows: Vec<(usize, &str)> = text
+                .lines()
+                .filter_map(|line| {
+                    let (_, rest) = line.split_once('│')?;
+                    let said = rest.trim_start();
+                    Some((rest.chars().count() - said.chars().count(), said))
+                })
+                .collect();
+            let starts = |what: &str| -> Vec<usize> {
+                rows.iter()
+                    .filter(|(_, said)| said.starts_with(what))
+                    .map(|(at, _)| *at)
+                    .collect()
+            };
+            let [title] = starts("Template retro")[..] else {
+                panic!("one title at {width}:\n{text}");
+            };
+            let real = starts("Automations")
+                .into_iter()
+                .filter(|c| *c == title)
+                .count();
+            assert_eq!(real, 1, "at {width}:\n{text}");
+        }
+    }
 }

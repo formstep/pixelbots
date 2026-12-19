@@ -75,7 +75,11 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   is made absolute and plain in the client.
 - **The TUI's `/install`** shows the same preview inline in the chat, where an ask's card
   goes, and settles like one (not over a draft, no key for 400 ms). `⏎` installs only once
-  the form has been read to its end, so nothing in it went unshown.
+  the form has been read to its end: every bot, permission, channel, skill, automation, MCP
+  need and file path in it was on screen. A file's text is on screen only if you press `v`,
+  as §13.2 has it ("one key away"). The template's words in Forge's lines have one space
+  between them, and a row they wrap onto hangs a column in, so none starts where a line of
+  Forge's does; a path that isn't ASCII is said escaped.
 - **Installing** writes `templates/<name>/` and `forge.lock` together, uncommitted, and
   trusts the guarded files it wrote on this Mac, as a form you filled in would (§8.6): you
   approved them at install. A teammate who pulls the commit trusts them as any other change.

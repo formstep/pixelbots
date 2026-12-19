@@ -139,12 +139,16 @@ fn list_line(t: &TemplateInfo) -> String {
     let folder = if t.folder.is_empty() {
         String::new()
     } else {
-        format!(" ({})", forge::text::one_line(&t.folder))
+        format!(
+            " ({})",
+            forge::text::closed_up(&forge::text::one_line(&t.folder))
+        )
     };
+    let said = |text: &str| forge::text::closed_up(&forge::text::one_line(text));
     format!(
         "{}  {}{folder} at {} · {} files",
-        forge::text::one_line(&t.name),
-        forge::text::one_line(&t.url),
+        said(&t.name),
+        said(&t.url),
         forge::templates::short(&t.commit),
         t.files
     )

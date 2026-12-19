@@ -795,10 +795,13 @@ impl App {
     /// footer names once it has. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
-        let settling = (self.card().is_some() && self.live_card().is_none())
-            || self.install_form().is_some_and(|f| {
-                matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
-            });
+        // In a terminal too short for a card, none settles.
+        let room = self.panes.height >= CARD_HEIGHT;
+        let settling = room
+            && ((self.card().is_some() && self.live_card().is_none())
+                || self.install_form().is_some_and(|f| {
+                    matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
+                }));
         self.bots.iter().any(working) || self.replies.writing().next().is_some() || settling
     }
 

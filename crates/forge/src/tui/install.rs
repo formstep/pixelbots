@@ -10,19 +10,28 @@
 //! takes no keys until it has been on screen long enough to be seen.
 
 use crate::tui::app::{App, CARD_SETTLE, Effect, Request};
-use forge::templates::{installed, source};
+use forge::templates::{Tone, installed, source};
+use forge::text::one_line;
 use forge_proto::{TemplateInstalled, TemplatePreview};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-/// What `/install` asked for, as you typed it: a reply to another ask is
-/// dropped.
+/// What `/install` asked for, as you typed it, and which `/install` it
+/// was: a reply to another, even one typed the same, is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     pub url: String,
     pub folder: String,
     pub at: Option<String>,
+    /// Which `/install` this is, counting from the TUI's start.
+    pub nth: u64,
 }
+
+/// How many `/install`s were typed.
+static TYPED: AtomicU64 = AtomicU64::new(0);
 
 /// The form's state.
 #[derive(Debug, Clone)]
@@ -36,6 +45,48 @@ pub struct InstallForm {
     /// When the form, as it is now, was first drawn: it takes keys
     /// [`CARD_SETTLE`] after.
     pub drawn: Option<Instant>,
+    /// Its rows as last laid out, which the view keeps.
+    pub laid: Laid,
+}
+
+/// A row of the form, laid out but not yet styled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormRow {
+    pub indent: u16,
+    pub tone: Tone,
+    /// Whether it's a row of a file's line, after the gutter.
+    pub gutter: bool,
+    pub text: String,
+}
+
+/// What a form's rows were laid out for: its stage, whether files are
+/// shown in full, and the width.
+type LaidFor = (u8, bool, u16);
+
+/// The form's rows as last laid out, kept since a template's files hold up
+/// to 16 MB. Not part of what the form is: two forms that differ only in it
+/// are the same form.
+#[derive(Clone, Default)]
+pub struct Laid(RefCell<Option<(LaidFor, Rc<[FormRow]>)>>);
+
+impl Laid {
+    pub fn get(&self, form: &InstallForm, files: bool, width: u16) -> Option<Rc<[FormRow]>> {
+        let key = (form.stage.tag(), files, width);
+        match &*self.0.borrow() {
+            Some((at, rows)) if *at == key => Some(Rc::clone(rows)),
+            _ => None,
+        }
+    }
+
+    pub fn keep(&self, form: &InstallForm, files: bool, width: u16, rows: Rc<[FormRow]>) {
+        *self.0.borrow_mut() = Some(((form.stage.tag(), files, width), rows));
+    }
+}
+
+impl std::fmt::Debug for Laid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Laid")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +95,16 @@ pub enum Stage {
     Shown(Box<TemplatePreview>),
     /// `⏎` was pressed: forged is writing it.
     Installing(Box<TemplatePreview>),
+}
+
+impl Stage {
+    fn tag(&self) -> u8 {
+        match self {
+            Self::Fetching => 0,
+            Self::Shown(_) => 1,
+            Self::Installing(_) => 2,
+        }
+    }
 }
 
 /// A call to forged for the form.
@@ -91,25 +152,30 @@ pub fn asked(args: &[&str]) -> Option<Asked> {
             words.push(*word);
         }
     }
-    match words.as_slice() {
-        [url] => Some(Asked {
-            url: (*url).to_string(),
-            folder: String::new(),
-            at,
-        }),
-        [url, folder] => Some(Asked {
-            url: (*url).to_string(),
-            folder: (*folder).to_string(),
-            at,
-        }),
-        _ => None,
-    }
+    let (url, folder) = match words.as_slice() {
+        [url] => (*url, ""),
+        [url, folder] => (*url, *folder),
+        _ => return None,
+    };
+    Some(Asked {
+        url: url.to_string(),
+        folder: folder.to_string(),
+        at,
+        nth: TYPED.fetch_add(1, Ordering::Relaxed),
+    })
 }
 
 impl App {
     /// `/install`: ask forged for the template's preview; the form shows
     /// that it's fetching until it comes.
     pub(crate) fn install(&mut self, asked: Asked) -> Vec<Effect> {
+        if let Some(Stage::Installing(p)) = self.install.as_ref().map(|f| &f.stage) {
+            let name = one_line(&p.name);
+            self.note(&format!(
+                "template {name} is being installed; /install again once it is"
+            ));
+            return Vec::new();
+        }
         let call = TemplateCall::Preview(asked.clone());
         self.install = Some(InstallForm {
             asked,
@@ -117,6 +183,7 @@ impl App {
             top: 0,
             files: false,
             drawn: None,
+            laid: Laid::default(),
         });
         vec![Effect::Request(Request::Template(call))]
     }
@@ -158,7 +225,12 @@ impl App {
                 Vec::new()
             }
             TemplateMsg::Installed(done) => {
-                self.install = None;
+                if matches!(
+                    self.install.as_ref().map(|f| &f.stage),
+                    Some(Stage::Installing(_))
+                ) {
+                    self.install = None;
+                }
                 self.note(&installed(&done));
                 vec![
                     Effect::Request(Request::LoadBots),
@@ -166,7 +238,8 @@ impl App {
                 ]
             }
             TemplateMsg::Failed(call, why) => {
-                let ours = match (&call, self.install.as_ref().map(|f| &f.stage)) {
+                let stage = self.install.as_ref().map(|f| &f.stage);
+                let ours = match (&call, stage) {
                     (TemplateCall::Preview(asked), Some(Stage::Fetching)) => {
                         self.install.as_ref().is_some_and(|f| &f.asked == asked)
                     }
@@ -175,6 +248,10 @@ impl App {
                 };
                 if ours {
                     self.install = None;
+                }
+                // What an install you sent came to is said, whatever form
+                // is open; a preview no form waits for isn't.
+                if ours || matches!(call, TemplateCall::Install { .. }) {
                     self.note(&why);
                 }
                 Vec::new()

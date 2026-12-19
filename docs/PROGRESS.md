@@ -707,7 +707,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     shown to fail without it) and the footer's "every hinted key acts" test, and driven
     with `scripts/drive_tui.py` against a throwaway forged: fetched, read, installed, and
     `#retro` and `retro-bot` in the sidebar. A card or the form settling now redraws the
-    screen, so the footer names `⏎` once it works.
+    screen, so the footer names `⏎` once it works. The template's words in Forge's lines are
+    one space apart and their wrapped rows hang a column in (tested at every width from 80
+    to 160); forged says a path that isn't ASCII escaped (driven through the CLI and the TUI
+    with an escape sequence and U+202E in a name). The form's rows are laid out once per
+    width and `v`, so a 15 MB template's 311,000 rows scroll at once after `v` (the layout
+    takes a few seconds in a debug build). One `/install` is answered at a time, each
+    told apart by its number.
   - Left: adjusting a bot's permissions before installing (`p`; narrowing, which needs
     forged to know a change narrows; ADR 21), and `template.update`.
 - [ ] retro-bot retros and proposals that open the right form

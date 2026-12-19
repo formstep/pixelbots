@@ -5,7 +5,7 @@
 //! outside: cleaned of terminal escapes and shown as the template's, never
 //! as Forge's.
 
-use crate::text::{clean, one_line};
+use crate::text::{clean, closed_up, one_line};
 use forge_proto::{TemplateInstalled, TemplatePreview};
 use std::path::Path;
 
@@ -49,12 +49,16 @@ pub struct Line {
     pub text: String,
 }
 
+/// A line at `indent`. One of Forge's holds the template's words with one
+/// space between them, so no run of spaces in them can push what follows
+/// to a row of its own, as if Forge said it; a file's line is as it is.
 fn line(indent: u16, tone: Tone, text: impl Into<String>) -> Line {
-    Line {
-        indent,
-        tone,
-        text: text.into(),
-    }
+    let text = text.into();
+    let text = match tone {
+        Tone::File => text,
+        _ => closed_up(&one_line(&text)).trim().to_string(),
+    };
+    Line { indent, tone, text }
 }
 
 /// Every line of `p`, in order.
@@ -193,12 +197,12 @@ pub fn installed(done: &TemplateInstalled) -> String {
         )
     };
     let files: Vec<String> = done.files.iter().map(|f| one_line(f)).collect();
-    format!(
+    closed_up(&format!(
         "Installed template {} at {}, writing {}.{off}",
         one_line(&done.name),
         short(&done.commit),
         files.join(", ")
-    )
+    ))
 }
 
 /// A commit's first twelve characters.

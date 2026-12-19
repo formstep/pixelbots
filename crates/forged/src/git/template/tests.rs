@@ -236,6 +236,33 @@ async fn links_submodules_and_what_isnt_text_are_refused() {
     let (reading, commit) = forge.open(&local, None).await.unwrap();
     let refused = read(&reading, &commit, "retro").await.unwrap_err();
     assert_eq!(refused, ["`skills/retro/b.md` isn't text"]);
+    // A name that holds what a screen acts on is said escaped.
+    for (name, said) in [
+        (
+            "skills/retro/\u{1b}]0;x\u{7}.md",
+            r"`skills/retro/\u{1b}]0;x\u{7}.md`",
+        ),
+        (
+            "skills/retro/a\u{202e}b.md",
+            r"`skills/retro/a\u{202e}b.md`",
+        ),
+    ] {
+        let named = tempfile::tempdir().unwrap();
+        run(named.path(), &["init", "-q"]);
+        std::fs::create_dir_all(named.path().join("skills/retro")).unwrap();
+        std::fs::write(named.path().join(name), "x").unwrap();
+        std::fs::write(named.path().join("template.toml"), "x").unwrap();
+        run(named.path(), &["add", "-A"]);
+        run(named.path(), &["commit", "-qm", "named"]);
+        let there = Source::Local(named.path().to_path_buf());
+        let (reading, commit) = forge.open(&there, None).await.unwrap();
+        let refused = read(&reading, &commit, "").await.unwrap_err().join("\n");
+        assert!(refused.contains(said), "{refused}");
+        assert!(
+            !refused.contains(['\u{1b}', '\u{7}', '\u{202e}']),
+            "{refused:?}"
+        );
+    }
     // Nor what reorders itself on screen.
     std::fs::write(
         src.path().join("retro/skills/retro/b.md"),

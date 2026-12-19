@@ -107,3 +107,16 @@ fn what_installing_wrote_is_named() {
          forge.lock. Its automations are off on this Mac until you switch them on: look-back."
     );
 }
+
+#[test]
+fn forges_lines_hold_the_templates_words_one_space_apart() {
+    let mut p = preview();
+    p.description = format!("a{}b\u{3000}\u{3000}c\u{2800}\u{2800}d", " ".repeat(50));
+    p.bots[0].name = "Retro    bot".into();
+    for l in shown(&p, Shown::Paths) {
+        if l.tone != Tone::File {
+            assert!(!l.text.contains("  "), "{l:?}");
+            assert!(!l.text.contains(['\u{3000}', '\u{2800}']), "{l:?}");
+        }
+    }
+}

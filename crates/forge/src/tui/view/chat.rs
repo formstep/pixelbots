@@ -84,8 +84,7 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     let t = Theme::plain();
     let [_, _, main] = panes(app, area);
     let parts = Parts::of(app, &t, main);
-    let rows = install::rows(form, &t, parts.body.width).len();
-    (rows, parts.room)
+    (install::count(form, parts.body.width), parts.room)
 }
 
 /// How a card's number is drawn where it can be opened.
@@ -165,10 +164,7 @@ impl Parts {
         let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
         let most = usize::from(inner.height.saturating_sub(fixed));
         let asked = match app.install_form() {
-            Some(form) => {
-                let rows = install::rows(form, t, body.width);
-                install::window(rows, form.top, most, t)
-            }
+            Some(form) => install::window(form, body.width, most, t),
             None => app
                 .card()
                 .map(|a| card(app, a, t, body.width, room, most))
