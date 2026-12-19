@@ -865,8 +865,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `before`.
 
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
-  Runs screens have their own keys); a terminal too short for the palette cuts its last rows,
-  the picked one included; a mention of a bot that isn't in the channel isn't marked on the
+  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked on the
   confirm line (it runs, reading only your message); there's no `forge channel create` for the
   CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet. From
   its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs` each turn a `ChannelToml`
