@@ -422,3 +422,55 @@ async fn a_diff_is_read_up_to_the_most_asked_and_runs_no_program() {
         assert!(!top.join(planted).exists(), "{planted} ran");
     }
 }
+
+/// A branch can't hide what it adds from the diff: its `.gitattributes`
+/// marking a file binary, or a NUL byte in one, still shows its lines.
+#[tokio::test]
+async fn a_diff_shows_every_added_line_as_text() {
+    let repo = tempfile::tempdir().unwrap();
+    let top = repo.path();
+    run_git(top, &["init", "-q"]);
+    let commit = ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q"];
+    run_git(
+        top,
+        &[&commit[..], &["--allow-empty", "-m", "base"]].concat(),
+    );
+    let plain = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    let head = || git(top, &plain, &["rev-parse", "HEAD"]);
+    let base = head().await.unwrap();
+    std::fs::write(top.join(".gitattributes"), "*.md -diff\n*.txt binary\n").unwrap();
+    std::fs::write(top.join("README.md"), "we file a ticket\n").unwrap();
+    std::fs::write(top.join("notes.txt"), "a ticket\n").unwrap();
+    std::fs::write(top.join("nul.rs"), "a\0b ticket\n").unwrap();
+    run_git(top, &["add", "-A"]);
+    run_git(top, &[&commit[..], &["-m", "change"]].concat());
+    let tip = head().await.unwrap();
+    let env = safe_env(top, &plain, Hooks::Off).await;
+    let diff = step::diff(top, &env, &base, &tip, 1 << 20).await;
+    let diff = diff.expect("read").expect("whole");
+    assert!(!diff.contains("Binary files"), "{diff}");
+    for line in ["+we file a ticket\n", "+a ticket\n", "+a\0b ticket\n"] {
+        assert!(diff.contains(line), "{line:?} in {diff}");
+    }
+}
+
+/// Git that says much on stderr while its stdout is read up to a size
+/// isn't left waiting to write it: how it failed is told at once.
+#[tokio::test]
+async fn much_said_on_stderr_doesnt_stall_a_read_up_to_a_size() {
+    let repo = tempfile::tempdir().unwrap();
+    let top = repo.path();
+    run_git(top, &["init", "-q"]);
+    let plain = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    // Each says a line on stderr: some 230 KB in all.
+    let paths: Vec<String> = (0..3000)
+        .map(|n| format!("no-such-file-{n:04}.txt"))
+        .collect();
+    let mut args = vec!["ls-files", "--error-unmatch", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    let started = std::time::Instant::now();
+    let read = git_most(top, &plain, &args, 1 << 20).await;
+    let failed = read.expect_err("no such files");
+    assert!(failed.contains("did not match"), "{failed}");
+    assert!(started.elapsed() < Duration::from_secs(30), "it waited");
+}

@@ -97,9 +97,10 @@ pub async fn on(top: &Path, env: &[(String, String)], branch: &str) -> Result<St
 }
 
 /// What changes from commit `from` to commit `to` in the repository of
-/// `top`: `git diff` with no lines around a change, renames found, and no
-/// program of a diff or a text conversion a config names; `None` if it's
-/// more than `most` bytes.
+/// `top`: `git diff` with no lines around a change, renames found, every
+/// file as text (an attribute or a NUL byte doesn't make one a binary that
+/// shows no line), and no program of a diff or a text conversion a config
+/// names; `None` if it's more than `most` bytes.
 pub async fn diff(
     top: &Path,
     env: &[(String, String)],
@@ -109,6 +110,7 @@ pub async fn diff(
 ) -> Result<Option<String>, String> {
     let args = [
         "diff",
+        "--text",
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",

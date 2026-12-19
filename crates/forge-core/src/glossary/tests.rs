@@ -64,11 +64,51 @@ fn a_row_of_another_count_of_cells_is_an_error() {
     let head = "| Term | Meaning | Avoid |\n|---|---|---|\n| Card | x | task |\n";
     assert_eq!(
         avoid_list(&format!("{head}| Run | one bot |\n")),
-        Err("line 4: its row has 2 cells where its table's header has 3".into())
+        Err(
+            "line 4: its row has 2 cells where its table's header has 3; a table ends at an \
+             empty line"
+                .into()
+        )
     );
     assert_eq!(
         avoid_list(&format!("{head}| Pipe | a | b | stream |\n")),
-        Err("line 4: its row has 4 cells where its table's header has 3".into())
+        Err(
+            "line 4: its row has 4 cells where its table's header has 3; a table ends at an \
+             empty line"
+                .into()
+        )
+    );
+    // A line that is no row doesn't end the table early: the rows under
+    // it would go unread.
+    assert_eq!(
+        avoid_list(&format!("{head}Some words.\n| Bot | y | agent |\n")),
+        Err(
+            "line 4: its row has 0 cells where its table's header has 3; a table ends at an \
+             empty line"
+                .into()
+        )
+    );
+}
+
+/// A row may leave out its outer `|`, as Markdown allows, and a table
+/// ends at an empty line.
+#[test]
+fn a_row_without_its_outer_pipes_is_read() {
+    let table = "| Term | Meaning | Avoid |\n|---|---|---|\n| Card | a task | ticket\n\
+                 Bot | x | agent |\nRun | one | job\n| Pipe | a \\| b | stream \\|\n";
+    assert_eq!(
+        listed(table),
+        [
+            pair("ticket", "Card"),
+            pair("agent", "Bot"),
+            pair("job", "Run"),
+            pair("stream \\|", "Pipe"),
+        ]
+    );
+    assert_eq!(
+        listed("Term | Avoid\n--- | ---\nCard | task\n\nA line | of prose.\n"),
+        [pair("task", "Card")],
+        "no outer pipes at all; the empty line ends it"
     );
 }
 

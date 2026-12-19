@@ -42,6 +42,9 @@ pub const MAX_KNOWLEDGE: usize = 500;
 /// The factory's knowledge folder, relative to its root.
 pub const KNOWLEDGE: &str = "knowledge";
 
+/// The factory's glossary, relative to its root.
+pub const GLOSSARY: &str = "knowledge/GLOSSARY.md";
+
 /// What the knowledge file at `path` (relative to the factory root, with
 /// `/`) is, if it's one: the glossary, a decision in `adr/` or a spec in
 /// `briefs/`, each a file directly in its folder.

@@ -15,9 +15,11 @@ checked, or what counts as using a word.
 - **An `Avoid` column.** A glossary table (a header row with a `Term` and an `Avoid` cell) lists
   in its `Avoid` cell the words not to use for that term, separated by commas; backticks around
   one are dropped. A table with no `Avoid` column avoids nothing, and so does a glossary with
-  none. A row with more or fewer cells than its header (a `|` left unescaped in a meaning
-  would put its words under `Avoid`), or a glossary over 256 KB, is one forged can't read:
-  the check can't be done and the run asks you, as a broken check does.
+  none. A table runs from its header to the first empty line, and a row may leave out its outer
+  `|`, as Markdown allows. A line in it with more or fewer cells than its header (a `|` left
+  unescaped in a meaning would put its words under `Avoid`; a line of prose would end the
+  table early and leave the rows under it unread), or a glossary over 256 KB, is one forged
+  can't read: the check can't be done and the run asks you, as a broken check does.
 - **The factory's glossary, as its folder has it.** forged reads `knowledge/GLOSSARY.md` from
   the factory's folder when the check runs, as a bot's `knowledge = ["glossary"]` reads it;
   never from the run's branch, where a bot could take a word off the list. `knowledge/` isn't
@@ -25,8 +27,9 @@ checked, or what counts as using a word.
   version you trusted.
 - **The branch's diff from its base.** The check reads `git diff` from the commit the run's
   branch started at to the commit it's at, with Forge's git walled as for a check (ADR 11) and
-  no diff or text-conversion program. No command of the bots' runs. A diff larger than forged
-  reads is a check that can't be done.
+  no diff or text-conversion program. Every file is read as text: the branch's own
+  `.gitattributes` marking a file binary, or a NUL byte in one, doesn't hide the lines it adds.
+  No command of the bots' runs. A diff larger than forged reads is a check that can't be done.
 - **Whole words, as written.** An avoided word or phrase is matched in an added line, ignoring
   case, where no letter, digit or `_` touches it on either side: `task` matches "a task," and
   "Task:", not "tasks" or `task_id`. It's a literal, never a pattern. Lines a branch removes

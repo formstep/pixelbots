@@ -20,9 +20,11 @@ pub struct Avoided {
 /// The avoid list of `glossary`, a Markdown file.
 ///
 /// It's the `Avoid` cell of each row of a table whose header has a `Term`
-/// and an `Avoid` cell; a table without one avoids nothing. A row with
-/// more or fewer cells than its header says where, as an error: the list
-/// can't be read.
+/// and an `Avoid` cell; a table without one avoids nothing. A table runs
+/// from its header to the first empty line, and every line in it is a row
+/// of as many cells as its header (the outer `|` may be left out, as
+/// Markdown allows): a line that isn't says where, as an error, since the
+/// list can't be read.
 pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
     let mut list = Vec::new();
     let mut lines = glossary.lines().enumerate().peekable();
@@ -36,13 +38,15 @@ pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
         if lines.next_if(|(_, l)| is_rule(l)).is_none() {
             continue;
         }
-        while let Some((at, cells)) = lines.peek().and_then(|&(at, l)| Some((at, row(l)?))) {
-            lines.next();
+        while let Some((at, line)) = lines.next_if(|(_, l)| !l.trim().is_empty()) {
             // A row of another count has its cells under other columns:
-            // an unescaped `|` in its meaning would make words avoided.
+            // an unescaped `|` in its meaning would make words avoided,
+            // and a line read as no row would end the table early.
+            let cells = row(line).unwrap_or_default();
             if cells.len() != header.len() {
                 return Err(format!(
-                    "line {}: its row has {} cells where its table's header has {}",
+                    "line {}: its row has {} cells where its table's header has {}; a table \
+                     ends at an empty line",
                     at + 1,
                     cells.len(),
                     header.len()
@@ -63,28 +67,40 @@ pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
     Ok(list)
 }
 
-/// The cells of a Markdown table row, trimmed, if `line` is one: it starts
-/// and ends with `|`, and an escaped `\|` stays in its cell.
+/// The cells of a Markdown table row, trimmed, if `line` is one: it has a
+/// `|`, its outer ones may be left out, and an escaped `\|` stays in its
+/// cell.
 fn row(line: &str) -> Option<Vec<String>> {
-    let inner = line.trim().strip_prefix('|')?.strip_suffix('|')?;
-    let (mut cells, mut cell, mut escaped) = (Vec::new(), String::new(), false);
+    let line = line.trim();
+    let inner = line.strip_prefix('|').unwrap_or(line);
+    let (mut cells, mut cell) = (Vec::new(), String::new());
+    let (mut escaped, mut closed) = (false, false);
     for c in inner.chars() {
-        match c {
-            '|' if !escaped => cells.push(std::mem::take(&mut cell).trim().to_string()),
-            _ => cell.push(c),
+        closed = c == '|' && !escaped;
+        if closed {
+            cells.push(std::mem::take(&mut cell).trim().to_string());
+        } else {
+            cell.push(c);
         }
-        escaped = c == '\\';
+        escaped = c == '\\' && !escaped;
     }
-    cells.push(cell.trim().to_string());
+    if cells.is_empty() && !line.starts_with('|') {
+        return None;
+    }
+    // What follows the last `|` is a cell, unless that `|` closes the row.
+    if !closed {
+        cells.push(cell.trim().to_string());
+    }
     Some(cells)
 }
 
 /// A table's rule line: `|---|:--:|`.
 fn is_rule(line: &str) -> bool {
     row(line).is_some_and(|cells| {
-        cells
-            .iter()
-            .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+        !cells.is_empty()
+            && cells
+                .iter()
+                .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
     })
 }
 

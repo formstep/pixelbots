@@ -43,6 +43,10 @@ pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";
 /// The longest one of Forge's own git commands may take.
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The most of what one of Forge's git commands says on stderr that's
+/// read, when its stdout is read only up to a size.
+const MOST_SAID: u64 = 64 * 1024;
+
 /// Settings forced on every command a bot runs. A bare repo is used only
 /// when named: files a bot writes can look like one (`HEAD`, `objects/`,
 /// `config`) without any `.git` in their paths, and its config would be
@@ -479,19 +483,38 @@ async fn git_most(
         .stderr(Stdio::piped());
     let run = async {
         let mut child = cmd.spawn()?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no stdout"))?;
-        let mut out = Vec::new();
-        stdout.take(most as u64 + 1).read_to_end(&mut out).await?;
+        let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take())
+        else {
+            return Err(io::Error::other("no stdout or stderr"));
+        };
+        let over = u64::try_from(most).map_or(u64::MAX, |m| m.saturating_add(1));
+        // Both are read at once, and to their end: git writing to one that
+        // isn't read would wait for good. Past `most`, git is stopped.
+        let read_out = async {
+            let mut out = Vec::new();
+            (&mut stdout).take(over).read_to_end(&mut out).await?;
+            if out.len() > most {
+                child.start_kill()?;
+            }
+            Ok::<_, io::Error>(out)
+        };
+        let read_said = async {
+            let mut said = Vec::new();
+            (&mut stderr).take(MOST_SAID).read_to_end(&mut said).await?;
+            tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await?;
+            Ok::<_, io::Error>(said)
+        };
+        let (out, said) = tokio::join!(read_out, read_said);
+        let (out, said) = (out?, said?);
         if out.len() > most {
-            // Dropped, it's killed.
             return Ok(None);
         }
-        let mut ended = child.wait_with_output().await?;
-        ended.stdout = out;
-        Ok::<_, io::Error>(Some(ended))
+        let status = child.wait().await?;
+        Ok::<_, io::Error>(Some(std::process::Output {
+            status,
+            stdout: out,
+            stderr: said,
+        }))
     };
     let ended = timeout(GIT_TIMEOUT, run)
         .await
