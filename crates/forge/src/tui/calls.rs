@@ -14,10 +14,10 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, AutomationHistoryParams, AutomationInfo,
-    AutomationParams, AutomationsPaused, BoardParams, CardCommentParams, CardCreateParams,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, ChannelChange,
-    ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams, EventRecord,
-    FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
+    AutomationParams, AutomationStarted, AutomationsPaused, BoardParams, CardCommentParams,
+    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
+    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
+    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
@@ -500,8 +500,8 @@ async fn automation_call(
             format!("{} is off on this Mac", now.name)
         }
         AutomationCall::RunNow(name) => {
-            let run: RunSummary = client.call(method::AUTOMATION_RUN_NOW, one(name)).await?;
-            format!("{} started as run #{}", run.bot, run.number)
+            let run: AutomationStarted = client.call(method::AUTOMATION_RUN_NOW, one(name)).await?;
+            forge::automations::started(&run)
         }
         AutomationCall::PauseAll => {
             let paused: AutomationsPaused = client.call(method::AUTOMATION_PAUSE_ALL, all).await?;

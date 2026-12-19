@@ -21,9 +21,37 @@ pub struct Automation {
     /// schedule, the one it works in, your default one if none is named.
     pub project: Option<Slug>,
     pub trigger: Trigger,
-    pub bot: Slug,
+    pub action: Action,
+    /// What its bot is told to do; empty for a workflow, whose file says
+    /// what each step does.
     pub instruction: String,
     pub guards: Guards,
+}
+
+/// What an automation starts (spec §9.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Action {
+    Bot(Slug),
+    /// A run of this workflow, as the factory says it when it starts.
+    Workflow(Slug),
+}
+
+impl Action {
+    /// What it starts, in words: a bot's id, or "the workflow" and its id.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Bot(bot) => bot.to_string(),
+            Self::Workflow(workflow) => format!("the workflow `{workflow}`"),
+        }
+    }
+
+    /// Whose own work doesn't start it, in words.
+    fn own(&self) -> &'static str {
+        match self {
+            Self::Bot(_) => "its own bot",
+            Self::Workflow(_) => "its own workflow runs",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -62,19 +90,20 @@ pub struct Guards {
 }
 
 impl Guards {
-    /// What holds it back, in words, the breaker every automation has among
-    /// them.
-    pub fn words(&self) -> Vec<String> {
+    /// What holds `action` back, in words, the breaker every automation
+    /// has among them.
+    pub fn words(&self, action: &Action) -> Vec<String> {
         let mut words = Vec::new();
         words.push(match self.once_per {
             OncePer::Event => "once for each event".into(),
             OncePer::Subject => "once for each pull request or card".into(),
         });
+        let own = action.own();
         let by = match self.skip_if_author.as_slice() {
-            [] => "skips what its own bot did".into(),
+            [] => format!("skips what {own} did"),
             others => {
                 let others = either(others.iter().map(Slug::as_str));
-                format!("skips what its own bot or {others} did")
+                format!("skips what {own} or {others} did")
             }
         };
         words.push(by);
@@ -152,6 +181,8 @@ str_enum!(
         FactoryOverBudget => "factory_over_budget",
         /// Its project isn't linked on this Mac.
         NoProject => "no_project",
+        /// Its workflow couldn't start a run, as forged said why.
+        Refused => "refused",
     }
 );
 
@@ -196,6 +227,8 @@ pub struct Event {
     pub project: Option<Slug>,
     /// Who did it, as far as Forge can tell.
     pub by: Option<Who>,
+    /// The automation whose workflow run did it, if a step of one did.
+    pub workflow_of: Option<Slug>,
     pub what: What,
 }
 
@@ -260,7 +293,13 @@ impl Automation {
             return None;
         }
         if let Some(Who::Bot(by)) = &event.by
-            && (*by == self.bot || self.guards.skip_if_author.contains(by))
+            && (self.action == Action::Bot(by.clone()) || self.guards.skip_if_author.contains(by))
+        {
+            return None;
+        }
+        // A workflow's own commits and cards don't start it again.
+        if matches!(self.action, Action::Workflow(_))
+            && event.workflow_of.as_ref() == Some(&self.name)
         {
             return None;
         }
@@ -402,7 +441,7 @@ mod tests {
             name: slug("watch"),
             project: None,
             trigger,
-            bot: slug("reviewer"),
+            action: Action::Bot(slug("reviewer")),
             instruction: "Look at it.".into(),
             guards: Guards::default(),
         }
@@ -412,6 +451,7 @@ mod tests {
         Event {
             project: Some(slug("app")),
             by: None,
+            workflow_of: None,
             what: What::Commit {
                 branch: branch.into(),
                 sha: sha.into(),
@@ -487,6 +527,28 @@ mod tests {
         assert!(any.key(&by(Who::You)).is_some());
     }
 
+    /// Or a workflow's commits would start it again for ever.
+    #[test]
+    fn its_own_workflow_runs_work_never_starts_it() {
+        let mut flow = on_branches(&["*"]);
+        flow.action = Action::Workflow(slug("heal"));
+        let of = |automation: &str| Event {
+            by: Some(Who::Bot(slug("developer"))),
+            workflow_of: Some(slug(automation)),
+            ..commit("main", "abc")
+        };
+        assert_eq!(flow.key(&of("watch")), None);
+        assert!(flow.key(&of("other")).is_some());
+        // A bot's automation goes by its bot, as before.
+        let mut bots = on_branches(&["*"]);
+        bots.action = Action::Bot(slug("qa"));
+        assert!(bots.key(&of("watch")).is_some());
+        assert_eq!(
+            flow.guards.words(&flow.action)[1],
+            "skips what its own workflow runs did"
+        );
+    }
+
     #[test]
     fn a_card_starts_it_for_each_change_or_once() {
         let mut ready = automation(Trigger::Card {
@@ -494,6 +556,7 @@ mod tests {
             to: Some(Column::Review),
         });
         let change = |on, change, column| Event {
+            workflow_of: None,
             project: None,
             by: Some(Who::You),
             what: What::Card {
@@ -522,6 +585,7 @@ mod tests {
             on: vec![PullEvent::Opened, PullEvent::Updated],
         });
         let happened = |head: &str, on, review| Event {
+            workflow_of: None,
             project: Some(slug("app")),
             by: None,
             what: What::PullRequest {
@@ -554,6 +618,7 @@ mod tests {
     #[test]
     fn a_finished_run_or_an_issue_starts_it_once() {
         let finished = |bot: &str, ended| Event {
+            workflow_of: None,
             project: None,
             by: Some(Who::Bot(slug(bot))),
             what: What::RunFinished {
@@ -578,6 +643,7 @@ mod tests {
             levels: vec![Level::Error, Level::Fatal],
         });
         let issue = |level| Event {
+            workflow_of: None,
             project: Some(slug("app")),
             by: None,
             what: What::Error {

@@ -4,13 +4,14 @@
 
 use super::{Files, Issues, read_toml};
 use crate::automation::{
-    Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Trigger,
+    Action, Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Trigger,
 };
 use crate::board::Column;
 use crate::config::Bot;
 use crate::ids::Slug;
 use crate::run::RunStatus;
 use crate::schedule::{Cron, Schedule};
+use crate::workflow::{Input, Workflow};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -112,6 +113,7 @@ pub(super) fn load(
     root: &Path,
     files: Files<'_>,
     bots: &BTreeMap<Slug, Bot>,
+    workflows: &BTreeMap<Slug, Workflow>,
     issues: &mut Issues,
 ) -> BTreeMap<Slug, Automation> {
     files
@@ -131,7 +133,7 @@ pub(super) fn load(
                 );
                 return None;
             }
-            match check(file, bots) {
+            match check(file, bots, workflows) {
                 Ok(automation) => Some((automation.name.clone(), automation)),
                 Err(found) => {
                     for problem in found {
@@ -145,30 +147,18 @@ pub(super) fn load(
 }
 
 /// The automation a file says, or everything wrong with it.
-fn check(file: AutomationToml, bots: &BTreeMap<Slug, Bot>) -> Result<Automation, Vec<String>> {
+fn check(
+    file: AutomationToml,
+    bots: &BTreeMap<Slug, Bot>,
+    workflows: &BTreeMap<Slug, Workflow>,
+) -> Result<Automation, Vec<String>> {
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
     let trigger = trigger(file.trigger, bots, &mut wrong);
-    let bot = match (file.action.bot, file.action.workflow) {
-        (Some(bot), None) if bots.contains_key(&bot) => Some(bot),
-        (Some(bot), None) => {
-            wrong.push(format!("action.bot: `{bot}` isn't a bot in bots/"));
-            None
-        }
-        (None, Some(workflow)) => {
-            wrong.push(format!("action.workflow: there's no workflow `{workflow}`"));
-            None
-        }
-        _ => {
-            wrong.push("action: give it a bot or a workflow, not both".into());
-            None
-        }
-    };
     let instruction = file.action.instruction.trim().to_string();
-    if instruction.is_empty() {
-        wrong.push("action.instruction: say what the bot should do".into());
-    } else if instruction.chars().count() > MAX_INSTRUCTION {
+    let action = action(file.action, on, bots, workflows, &mut wrong);
+    if instruction.chars().count() > MAX_INSTRUCTION {
         wrong.push(format!(
             "action.instruction is longer than {MAX_INSTRUCTION} characters"
         ));
@@ -184,12 +174,12 @@ fn check(file: AutomationToml, bots: &BTreeMap<Slug, Bot>) -> Result<Automation,
             ));
         }
     }
-    match (trigger, bot) {
-        (Some(trigger), Some(bot)) if wrong.is_empty() => Ok(Automation {
+    match (trigger, action) {
+        (Some(trigger), Some(action)) if wrong.is_empty() => Ok(Automation {
             name: file.automation.name,
             project,
             trigger,
-            bot,
+            action,
             instruction,
             guards: Guards {
                 once_per,
@@ -198,6 +188,79 @@ fn check(file: AutomationToml, bots: &BTreeMap<Slug, Bot>) -> Result<Automation,
             },
         }),
         _ => Err(wrong),
+    }
+}
+
+/// What `[action]` starts: a bot, told what to do, or a workflow whose
+/// file says it, which starts from what the trigger `on` gives.
+fn action(
+    file: ActionToml,
+    on: On,
+    bots: &BTreeMap<Slug, Bot>,
+    workflows: &BTreeMap<Slug, Workflow>,
+    wrong: &mut Vec<String>,
+) -> Option<Action> {
+    let told = !file.instruction.trim().is_empty();
+    match (file.bot, file.workflow) {
+        (Some(bot), None) if !bots.contains_key(&bot) => {
+            wrong.push(format!("action.bot: `{bot}` isn't a bot in bots/"));
+            None
+        }
+        (Some(_), None) if !told => {
+            wrong.push("action.instruction: say what the bot should do".into());
+            None
+        }
+        (Some(bot), None) => Some(Action::Bot(bot)),
+        (None, Some(id)) => {
+            let Some(workflow) = workflows.get(&id) else {
+                wrong.push(format!(
+                    "action.workflow: there's no workflow `{id}` in workflows/"
+                ));
+                return None;
+            };
+            if told {
+                wrong.push(format!(
+                    "action.instruction: the workflow's file says what each step does; leave \
+                     it out for `{id}`"
+                ));
+            }
+            if !starts(workflow.input, on) {
+                wrong.push(format!(
+                    "action.workflow: `{id}` starts from {}, and `on = \"{}\"` doesn't give one",
+                    input_words(workflow.input),
+                    on.as_str()
+                ));
+            }
+            (!told && starts(workflow.input, on)).then_some(Action::Workflow(id))
+        }
+        _ => {
+            wrong.push("action: give it a bot or a workflow, not both".into());
+            None
+        }
+    }
+}
+
+/// Whether what the trigger `on` gives is what a workflow that starts
+/// from `input` needs: a card from a card, a commit from a commit or a
+/// pull request's newest one, and so on. One that starts from nothing
+/// starts from any.
+fn starts(input: Input, on: On) -> bool {
+    match input {
+        Input::Nothing => true,
+        Input::Card => on == On::Card,
+        Input::Commit => matches!(on, On::Commit | On::PullRequest),
+        Input::PullRequest => on == On::PullRequest,
+        Input::Incident => on == On::ErrorSource,
+    }
+}
+
+fn input_words(input: Input) -> &'static str {
+    match input {
+        Input::Card => "a card",
+        Input::Incident => "an incident",
+        Input::Commit => "a commit",
+        Input::PullRequest => "a pull request",
+        Input::Nothing => "nothing",
     }
 }
 
@@ -440,7 +503,10 @@ mod tests {
             "#,
         )
         .expect("it loads");
-        assert_eq!(review.bot.as_str(), "developer");
+        assert_eq!(
+            review.action,
+            Action::Bot(Slug::new("developer").expect("an id"))
+        );
         assert_eq!(review.guards.daily_tokens, Some(200_000));
         assert_eq!(review.guards.skip_if_author[0].as_str(), "product-owner");
         assert!(matches!(review.trigger, Trigger::Commit { .. }));
@@ -561,6 +627,82 @@ mod tests {
         ] {
             refused(trigger, rest, why);
         }
+    }
+
+    /// The factory with `workflows/heal.toml`, which starts from `input`,
+    /// and `automations/watch.toml` on `trigger` starting it with `rest`.
+    fn starting(input: &str, trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
+        let dir = forge_testkit::temp_factory();
+        let heal = format!(
+            "[workflow]\nid = \"heal\"\nversion = 1\ninput = \"{input}\"\n\
+             [[step]]\nkey = \"look\"\nkind = \"bot\"\nbot = \"developer\"\n\
+             instruction = \"Look.\"\n"
+        );
+        forge_testkit::write(dir.path(), "workflows/heal.toml", &heal);
+        let text = format!(
+            "[automation]\nname = \"watch\"\n[trigger]\n{trigger}\n[action]\n\
+             workflow = \"heal\"\n{rest}"
+        );
+        forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+        match load_factory(dir.path()) {
+            Ok(mut factory) => Ok(factory.automations.remove("watch").expect("it's there")),
+            Err(issues) => Err(issues.into_iter().map(|i: Issue| i.message).collect()),
+        }
+    }
+
+    /// A workflow starts from what its trigger gives, and its file says
+    /// what each step does.
+    #[test]
+    fn an_automation_starts_a_workflow_that_starts_from_what_it_gives() {
+        let heal = Action::Workflow(Slug::new("heal").expect("an id"));
+        for (input, on) in [
+            ("none", "on = \"schedule\"\ncron = \"0 9 * * *\""),
+            ("none", "on = \"run_finished\""),
+            ("card", "on = \"card\""),
+            ("commit", "on = \"commit\""),
+            ("commit", "on = \"pull_request\""),
+            ("pull_request", "on = \"pull_request\""),
+            ("incident", "on = \"error_source\""),
+        ] {
+            let loaded = starting(input, on, "").map(|a| (a.action, a.instruction));
+            assert_eq!(
+                loaded,
+                Ok((heal.clone(), String::new())),
+                "{input} from {on}"
+            );
+        }
+        for (input, on, why) in [
+            (
+                "card",
+                "on = \"commit\"",
+                "`heal` starts from a card, and `on = \"commit\"` doesn't give one",
+            ),
+            (
+                "commit",
+                "on = \"card\"",
+                "starts from a commit, and `on = \"card\"`",
+            ),
+            (
+                "pull_request",
+                "on = \"commit\"",
+                "starts from a pull request",
+            ),
+            ("incident", "on = \"commit\"", "starts from an incident"),
+        ] {
+            let wrong = starting(input, on, "").expect_err(on);
+            assert!(
+                wrong.iter().any(|w| w.contains(why)),
+                "{why:?} in {wrong:?}"
+            );
+        }
+        let told = starting("none", "on = \"commit\"", "instruction = \"Fix it.\"\n");
+        let wrong = told.expect_err("told");
+        assert!(
+            wrong
+                .iter()
+                .any(|w| w.contains("the workflow's file says what each step does")),
+            "{wrong:?}"
+        );
     }
 
     #[test]

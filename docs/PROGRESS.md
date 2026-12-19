@@ -528,10 +528,27 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     within 30s in `what_a_page_reached_is_in_the_result_that_could_carry_it` under the gate's
     load; it passed 3/3 alone. If it recurs, look into it: the last browser "flake" was a
     real bug.
+  - An automation starts a workflow (§9.1, `action.workflow`; ADR 16, proposed;
+    `automation_workflows.rs`, `an_automation_starts_a_workflow_that_starts_from_what_it_gives`,
+    `its_own_workflow_runs_work_never_starts_it`, `a_workflow_run_it_started_is_its…`): the
+    file names a workflow whose input its trigger gives and no `instruction`; anything else is
+    refused at load, naming both. A run of it starts in the event's transaction from the
+    event's commit, on its card if it starts from one, `standing_policy`, in the chain of the
+    run that did it, one deeper. Each step is told what happened, what others wrote of it
+    fenced, and is tainted as a bot's run would be; a telling that can't be read pauses the
+    run. Its own work doesn't start it again: run end to end for a commit forged made of a
+    step's work and a card a step made (a step's run ending goes the same way, by its run,
+    untested end to end); the branch forged makes for the run has no new commit, so it starts
+    nothing. One that can't start is written down as `refused` and said once a day in `#all`;
+    by hand, one that starts from a pull request or an incident doesn't start (only an event
+    gives a pull request, whose number is stored; Forge opens no incidents until M7, and no
+    `error_source` event exists yet, so that pair only loads). `daily_tokens` counts its steps'
+    runs; `forge automation run` says the workflow run it started; `pause-all` lists the
+    workflow runs still going. Each part toggled. Not yet: nothing trips its circuit breaker
+    (under "Needs you").
   - Not yet: the TUI (`/workflow`, the card's workflow run, `space` pausing a card's workflow
     run) and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
-    say; it stays where it is, as after a run),
-    automations' `action.workflow`, the worktree sweep's tests (it keeps a workflow run's
+    say; it stays where it is, as after a run), the worktree sweep's tests (it keeps a workflow run's
     worktree until the run is over a week; no sweep test existed, and the daemon has no test
     clock).
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
@@ -1108,6 +1125,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
   branch, handed over as for its fetches (ADR 10's answer covered fetching only).
 
+- **ADR 16: an automation that starts a workflow** (M5, `draft/m5`; accept, or say what to
+  change). §9.1 says only that an automation may start a workflow; the ADR decides which
+  trigger gives which workflow input, that a workflow action takes no `instruction`, what
+  steps are told, that a workflow's own work doesn't start it again, and that it tells in
+  `#all`. Two things to say beside it:
+  - Its breaker: §9.1 switches an automation off after 5 failures in a row, but a workflow run
+    doesn't fail, it pauses for you (§9.2), so nothing trips it. Say whether a paused workflow
+    run counts (*recommended*: yes, once it has waited a day) or not (as built; `daily_tokens`
+    and the depth cap still hold it).
+  - A workflow automation `on = "card"` starts from any card made, a bot's Backlog card too, so
+    a bot can start a workflow run without your request (a shell-started product-owner did, in
+    `a_tainted_card_taints_each_step_of_the_workflow_it_starts`). §9.1 allows it, as you trust
+    the file; it's the one way besides ADR 15's that a bot's card starts work. Say if it should
+    start only from your cards (`skip_if_author` names bots one by one today).
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule
   for it. Built as the ADR proposes: a `ready_card` rule of its own and a `create_ready_card`

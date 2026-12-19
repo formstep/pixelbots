@@ -193,6 +193,8 @@ impl Starter {
             // own request, in whose chain it is.
             authorization: Authorization::YouConfirmed,
             chain: self.by.as_ref().map(|r| (r.root_id.clone(), r.depth + 1)),
+            told: None,
+            pull_request: None,
         };
         let run = match self.flows.begin(tx, &begin) {
             Ok(run) => run,

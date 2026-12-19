@@ -301,6 +301,7 @@ impl Pulls {
                     let event = Event {
                         project: Some(self.project.clone()),
                         by: None,
+                        workflow_of: None,
                         what: What::PullRequest {
                             number: pull.number,
                             head: seen.head.clone(),

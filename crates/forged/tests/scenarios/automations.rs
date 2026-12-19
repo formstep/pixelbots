@@ -5,9 +5,9 @@ use crate::harness::{self, Daemon, MAC, command, event, git, history, next_event
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, AutomationsPaused, CardInfo,
-    EventRecord, FactoryParams, FireOutcome, GrantScope, Notification, ProjectInfo,
-    ProjectLinkParams, RunListParams, RunSummary, method,
+    AutomationFire, AutomationInfo, AutomationList, AutomationStarted, AutomationSwitch,
+    AutomationsPaused, CardInfo, EventRecord, FactoryParams, FireOutcome, GrantScope, Notification,
+    ProjectInfo, ProjectLinkParams, RunListParams, RunSummary, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -806,7 +806,7 @@ async fn listed(client: &Client) -> AutomationList {
 }
 
 /// Start `name` by hand.
-async fn by_hand(client: &Client, name: &str) -> Result<RunSummary, String> {
+async fn by_hand(client: &Client, name: &str) -> Result<AutomationStarted, String> {
     let params = json!({ "name": name });
     let run = client.call(method::AUTOMATION_RUN_NOW, params).await;
     run.map_err(|e| e.to_string())

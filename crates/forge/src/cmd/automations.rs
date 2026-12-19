@@ -3,11 +3,11 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::automations::{came_of, near, none_start, switch, times};
+use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::text::clean;
 use forge_proto::{
-    AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
-    AutomationsPaused, FactoryParams, RunSummary, method,
+    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
+    AutomationParams, AutomationStarted, AutomationsPaused, FactoryParams, method,
 };
 
 #[derive(Subcommand)]
@@ -52,10 +52,10 @@ pub async fn automation(
             println!("{} is off on this Mac", now.name);
         }
         AutomationCommand::Run { name } => {
-            let run: RunSummary = client
+            let run: AutomationStarted = client
                 .call(method::AUTOMATION_RUN_NOW, params(name))
                 .await?;
-            println!("{} started as run #{}", run.bot, run.number);
+            println!("{}", forge::automations::started(&run));
         }
         AutomationCommand::PauseAll => {
             let paused: AutomationsPaused = client
@@ -109,11 +109,16 @@ async fn show(client: &Client, factory: Option<String>, name: String) -> anyhow:
     if let Some(project) = &a.project {
         println!("  project {project}");
     }
-    println!("  bot     {}", a.bot);
-    println!(
-        "  does    {}",
-        clean(&a.instruction).replace('\n', "\n          ")
-    );
+    match &a.action {
+        AutomationAction::Bot { bot } => {
+            println!("  bot     {bot}");
+            println!(
+                "  does    {}",
+                clean(&a.instruction).replace('\n', "\n          ")
+            );
+        }
+        AutomationAction::Workflow { workflow } => println!("  starts  workflow {workflow}"),
+    }
     println!("  guards  {}", a.guards.join("\n          "));
     for fire in fires {
         println!(
@@ -137,7 +142,7 @@ fn line(a: &AutomationInfo, now_ms: i64) -> String {
         "{:<24} {:<18} {:<16} {}{times}",
         a.name,
         switch(a),
-        a.bot,
+        starts(a),
         clean(&a.when)
     )
 }

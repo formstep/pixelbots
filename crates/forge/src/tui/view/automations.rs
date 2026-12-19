@@ -8,10 +8,10 @@ use super::runs::MARGIN;
 use super::text::{cell, tail_cut, wrap};
 use crate::tui::app::App;
 use crate::tui::automations::{KINDS, Said};
-use forge::automations::{came_of, near, none_start, switch, times};
+use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge_proto::{AutomationInfo, AutomationSwitch};
+use forge_proto::{AutomationAction, AutomationInfo, AutomationSwitch};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -120,7 +120,7 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
     let room = room(bot);
     let mut spans = vec![Span::styled(cell(&a.name, NAME), t.strong)];
     if bot {
-        spans.push(Span::styled(cell(&a.bot, BOT), t.muted));
+        spans.push(Span::styled(cell(&starts(a), BOT), t.muted));
     }
     spans.push(Span::styled(state, style));
     spans.push(Span::styled(tail_cut(&times, room), t.muted));
@@ -159,17 +159,26 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     if let Some(project) = &a.project {
         say("project", project);
     }
-    say("bot", &a.bot);
-    say("does", &a.instruction);
-    // As forged decides (`Permissions::automated`): a run that has a
-    // project, the event's or the automation's, works in a copy of its
-    // commit, which it may not change; one that has none has no files.
-    say(
-        "may",
-        "read a copy of its project, if it has one; comment, leave notes; never edit, \
-         commit or push; anything else it asks you for, unless the bot's `always` rules \
-         allow it",
-    );
+    match &a.action {
+        AutomationAction::Bot { bot } => {
+            say("bot", bot);
+            say("does", &a.instruction);
+            // As forged decides (`Permissions::automated`): a run that has
+            // a project, the event's or the automation's, works in a copy
+            // of its commit, which it may not change; one that has none
+            // has no files.
+            say(
+                "may",
+                "read a copy of its project, if it has one; comment, leave notes; never \
+                 edit, commit or push; anything else it asks you for, unless the bot's \
+                 `always` rules allow it",
+            );
+        }
+        AutomationAction::Workflow { workflow } => {
+            say("starts", &format!("a run of the workflow {workflow}"));
+            say("may", "what the workflow's file says each step does");
+        }
+    }
     for (i, guard) in a.guards.iter().enumerate() {
         say(if i == 0 { "guards" } else { "" }, guard);
     }
@@ -227,8 +236,8 @@ mod tests {
     use crate::tui::keys::tests::hint_line;
     use crate::tui::view::tests::{app, screen};
     use forge_proto::{
-        AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, FireOutcome, FiredRun,
-        RunStatus, TriggerKind,
+        AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch,
+        FireOutcome, FiredRun, RunStatus, TriggerKind,
     };
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -238,7 +247,9 @@ mod tests {
             on,
             when: when.into(),
             project: None,
-            bot: "reviewer".into(),
+            action: AutomationAction::Bot {
+                bot: "reviewer".into(),
+            },
             instruction: "Review the diff.".into(),
             guards: vec!["once for each event".into()],
             switch: AutomationSwitch::On,
@@ -291,6 +302,7 @@ mod tests {
                     number: 17,
                     status: RunStatus::Completed,
                 }),
+                workflow_run: None,
                 fired_at_ms: 0,
             }],
         )));
@@ -328,6 +340,7 @@ mod tests {
                 number: 17,
                 status: RunStatus::Completed,
             }),
+            workflow_run: None,
             fired_at_ms: 0,
         };
         app.update(Msg::Automations(AutomationsMsg::Happened(
@@ -355,6 +368,7 @@ mod tests {
                 number: 17,
                 status: RunStatus::Completed,
             }),
+            workflow_run: None,
             fired_at_ms: now - 3_600_000,
         };
         let mut list = listed(None);

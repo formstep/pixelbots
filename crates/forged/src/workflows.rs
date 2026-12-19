@@ -31,6 +31,7 @@ use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, cards, snapshots};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -66,10 +67,29 @@ pub struct Begin {
     /// Where it tells and asks you.
     pub channel: String,
     pub card: Option<i64>,
+    /// The pull request it starts from, for a workflow that starts from
+    /// one: only an automation on one gives it.
+    pub pull_request: Option<u64>,
     pub authorization: Authorization,
     /// The chain it's in, as its root's id and its depth: a run's, whose
-    /// bot's card started it (ADR 15); its own when `None`.
+    /// bot's card started it (ADR 15), or that did what started an
+    /// automation; its own when `None`.
     pub chain: Option<(String, i64)>,
+    /// What an automation that starts it was told happened.
+    pub told: Option<Told>,
+}
+
+/// What happened, as the automation that starts a workflow run was told
+/// it, and each of its steps is told too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    pub automation: String,
+    /// In Forge's words.
+    pub what: String,
+    /// What others wrote of it, fenced as theirs.
+    pub given: Option<String>,
+    /// Why reading that taints each step's run.
+    pub sources: Vec<String>,
 }
 
 /// Why a workflow run didn't start.
@@ -120,13 +140,18 @@ pub struct Starting {
 impl Starting {
     /// As `host` is now; why not, if its factory can't be read.
     pub fn of(daemon: &Daemon, host: &FactoryHost) -> Result<Self, String> {
+        Ok(Self::with(daemon, host, host.loaded()?))
+    }
+
+    /// As `host` is now, its factory as `loaded` says.
+    pub fn with(daemon: &Daemon, host: &FactoryHost, loaded: Arc<Loaded>) -> Self {
         let linked = host.local.projects().into_iter();
-        Ok(Self {
-            loaded: host.loaded()?,
+        Self {
+            loaded,
             linked: linked.map(|p| p.id.as_str().to_owned()).collect(),
             worktrees: worktrees::folder(daemon, host),
             ids: Arc::clone(&daemon.ids),
-        })
+        }
     }
 
     /// Start a run of `begin.workflow` in `tx`, or say why not, writing
@@ -143,7 +168,7 @@ impl Starting {
         if factory.channel(&begin.channel).is_none() {
             return refused(format!("there's no channel #{}", begin.channel));
         }
-        if let Some(why) = card_refused(tx.conn(), workflow, begin)? {
+        if let Some(why) = input_refused(tx.conn(), workflow, begin)? {
             return refused(why);
         }
         let in_branch = match (&begin.project, workflow.workspace) {
@@ -165,7 +190,12 @@ impl Starting {
         let budget = workflow
             .budget_tokens
             .unwrap_or_else(|| default_budget(factory, workflow));
-        let inputs = json!({ "commit": begin.commit, "card": begin.card });
+        let inputs = json!({
+            "commit": begin.commit,
+            "card": begin.card,
+            "pull_request": begin.pull_request,
+            "told": begin.told,
+        });
         let new = NewWorkflowRun {
             id: &run_id,
             number,
@@ -186,9 +216,33 @@ impl Starting {
                 .as_ref()
                 .map(|(root, depth)| (root.as_str(), *depth)),
             budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
+            automation: begin.told.as_ref().map(|t| t.automation.as_str()),
         };
         Ok(workflow_runs::insert(tx, new)?)
     }
+}
+
+/// Why `begin` can't start `workflow` from what it gives: a pull request
+/// for one that starts from one, and only then; never an incident, as
+/// Forge opens none yet; and a card as [`card_refused`] says.
+fn input_refused(
+    conn: &forge_store::Connection,
+    workflow: &Workflow,
+    begin: &Begin,
+) -> Result<Option<String>, StoreError> {
+    let id = workflow.id.as_str();
+    let takes_pull = workflow.input == Input::PullRequest;
+    let why = match (takes_pull, begin.pull_request) {
+        (true, None) => {
+            format!("`{id}` starts from a pull request, which only an automation on one gives")
+        }
+        (false, Some(_)) => format!("`{id}` doesn't start from a pull request"),
+        _ if workflow.input == Input::Incident => {
+            format!("`{id}` starts from an incident, and Forge opens none yet")
+        }
+        _ => return card_refused(conn, workflow, begin),
+    };
+    Ok(Some(why))
 }
 
 /// Why `begin` can't start `workflow` with the card it names, or without
@@ -504,12 +558,17 @@ impl Engine {
             Workspace::Branch if run.worktree_path.is_some() => WorkspaceKind::Branch,
             _ => WorkspaceKind::None,
         };
+        let told = match told(&run.inputs) {
+            Ok(told) => told,
+            Err(why) => return Ok(Err(why)),
+        };
         Ok(Ok(Ready {
             bot,
             instruction,
             config,
             left,
             workspace,
+            told,
         }))
     }
 
@@ -563,12 +622,17 @@ impl Engine {
             }
             None => None,
         };
+        // What the automation that started it was told, as it was told.
+        if let Some(started) = &ready.told {
+            opening.read(started.sources.clone());
+        }
         let told = context::Step {
             workflow: &run.workflow,
             number: run.number,
             key: step.key.as_str(),
             attempt,
             channel: &run.channel,
+            started: ready.told.as_ref(),
             card: given.as_ref().map(|(n, text)| (*n, text.as_str())),
             before: &before.said,
             failed,
@@ -596,6 +660,20 @@ struct Ready<'w> {
     /// The tokens the workflow run has left.
     left: i64,
     workspace: WorkspaceKind,
+    /// What the automation that started the run was told.
+    told: Option<Told>,
+}
+
+/// What the automation that started a run with `inputs` was told, if one
+/// did; why not, if what it was told can't be read, rather than tell a
+/// step less, and taint it less, than it was.
+fn told(inputs: &Value) -> Result<Option<Told>, String> {
+    let Some(told) = inputs.get("told").filter(|t| !t.is_null()) else {
+        return Ok(None);
+    };
+    serde_json::from_value(told.clone())
+        .map(Some)
+        .map_err(|e| format!("what the automation that started it was told can't be read: {e}"))
 }
 
 impl Engine {
@@ -763,4 +841,32 @@ fn definition(
             run.workflow
         )
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run no automation started has nothing to tell; one whose telling
+    /// can't be read can't go on as if it had none.
+    #[test]
+    fn what_an_automation_was_told_is_read_whole_or_not_at_all() {
+        let none = json!({ "commit": null, "card": null });
+        assert_eq!(told(&none), Ok(None));
+        assert_eq!(told(&json!({ "told": null })), Ok(None));
+        let whole = json!({ "told": { "automation": "heal", "what": "card #3 was made",
+            "given": null, "sources": ["card #3, made after reading untrusted content"] } });
+        let read = told(&whole).expect("read").expect("told");
+        assert_eq!(
+            read.sources,
+            ["card #3, made after reading untrusted content"]
+        );
+        for bad in [
+            json!({ "told": { "automation": "heal", "what": "card #3 was made" } }),
+            json!({ "told": "card #3 was made" }),
+        ] {
+            let why = told(&bad).expect_err("unreadable");
+            assert!(why.contains("can't be read"), "{why}");
+        }
+    }
 }

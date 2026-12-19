@@ -27,8 +27,8 @@ pub use approvals::{
     ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SkillChangeAsk, TrustAsk,
 };
 pub use automations::{
-    AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
-    AutomationsPaused, FiredRun,
+    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
+    AutomationParams, AutomationStarted, AutomationsPaused, FiredRun, FiredWorkflowRun,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
@@ -79,8 +79,10 @@ pub const PROTOCOL_VERSION: u32 = 16;
 ///
 /// 16: `workflow.*` is new, which an older forged doesn't serve;
 /// `card.edit` may name a card's workflow, which an older forged refuses;
-/// and a card a bot asks to make may be in Ready (`ready`), which an older
-/// client would show as one in Backlog.
+/// a card a bot asks to make may be in Ready (`ready`), which an older
+/// client would show as one in Backlog; and an automation may start a
+/// workflow (`action`, `workflow_run`, `automation.run_now`'s reply, the
+/// fire outcome `refused`), which an older client can't read.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

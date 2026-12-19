@@ -153,6 +153,8 @@ pub struct Step<'a> {
     pub key: &'a str,
     pub attempt: u32,
     pub channel: &'a str,
+    /// What the automation that started the workflow run was told.
+    pub started: Option<&'a crate::workflows::Told>,
     /// The card it works on, and its title and description as
     /// [`card_given`] says them.
     pub card: Option<(i64, &'a str)>,
@@ -188,6 +190,16 @@ impl Step<'_> {
              {attempt}. Nobody is at the keyboard: what you say is read later, in #{channel}. \
              Forge checks what the step must pass, not what you say of it."
         );
+        if let Some(started) = self.started {
+            let _ = write!(
+                text,
+                "\n\nThe automation `{}` started this workflow run: {}.",
+                started.automation, started.what
+            );
+            if let Some(given) = &started.given {
+                let _ = write!(text, "\n\n{given}");
+            }
+        }
         if let Some((card, given)) = self.card {
             let _ = write!(text, "\n\nIt works on card #{card}.\n\n{given}");
         }

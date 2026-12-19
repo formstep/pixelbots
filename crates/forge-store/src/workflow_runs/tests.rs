@@ -25,6 +25,7 @@ fn new_workflow<'a>(
         authorization: Authorization::Workflow,
         chain,
         budget_tokens: 2_000_000,
+        automation: None,
     }
 }
 

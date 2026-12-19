@@ -3,15 +3,15 @@
 //! switch.
 
 use super::{Failure, admitting, host, loaded, run_status, run_summary, wire};
-use crate::automations::{self, ByHandError, Here};
+use crate::automations::{self, ByHandError, Here, Started};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::Slug;
-use forge_core::automation::{self, Automation, Switch, Trigger};
+use forge_core::automation::{self, Action, Automation, Switch, Trigger};
 use forge_proto::{
-    AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
-    AutomationSwitch, AutomationsPaused, FactoryParams, FireOutcome, FiredRun, RunSummary,
-    TriggerKind, code,
+    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
+    AutomationParams, AutomationStarted, AutomationSwitch, AutomationsPaused, FactoryParams,
+    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind, code,
 };
 use forge_store::automations::{Fire, State};
 use forge_store::{StoreError, Tx, automations as store};
@@ -102,7 +102,10 @@ async fn switch(
 }
 
 /// Start an automation's bot by hand, on the Mac that runs them.
-pub async fn run_now(daemon: &Arc<Daemon>, p: AutomationParams) -> Result<RunSummary, Failure> {
+pub async fn run_now(
+    daemon: &Arc<Daemon>,
+    p: AutomationParams,
+) -> Result<AutomationStarted, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let automation = named(&host, &p.name)?;
@@ -121,7 +124,13 @@ pub async fn run_now(daemon: &Arc<Daemon>, p: AutomationParams) -> Result<RunSum
         return Err(Failure::new(code::CONFLICT, why));
     }
     match automations::by_hand(daemon, &host, loaded, automation).await {
-        Ok(run) => Ok(run_summary(&run)),
+        Ok(Started::Run(run)) => Ok(AutomationStarted::Run {
+            run: Box::new(run_summary(&run)),
+        }),
+        Ok(Started::Workflow(run)) => Ok(AutomationStarted::WorkflowRun {
+            number: wire(run.number),
+            workflow: run.workflow,
+        }),
         Err(ByHandError::HeldBack(why)) => Err(Failure::new(code::CONFLICT, why)),
         Err(ByHandError::Store(e)) => Err(e.into()),
     }
@@ -131,14 +140,18 @@ pub async fn run_now(daemon: &Arc<Daemon>, p: AutomationParams) -> Result<RunSum
 /// automations started already goes on, for you to cancel.
 pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsPaused, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let under_way = host
+    let (under_way, workflow_runs) = host
         .write(daemon.now_ms(), |tx: &mut Tx<'_>| {
             store::pause_all(tx)?;
-            store::under_way(tx.conn())
+            Ok((
+                store::under_way(tx.conn())?,
+                store::workflows_under_way(tx.conn())?,
+            ))
         })
         .await?;
     Ok(AutomationsPaused {
         under_way: under_way.into_iter().map(wire).collect(),
+        workflow_runs: workflow_runs.into_iter().map(wire).collect(),
     })
 }
 
@@ -186,9 +199,16 @@ fn info(
         on: kind(&automation.trigger),
         when: automation.trigger.words(),
         project: automation.project.as_ref().map(ToString::to_string),
-        bot: automation.bot.to_string(),
+        action: match &automation.action {
+            Action::Bot(bot) => AutomationAction::Bot {
+                bot: bot.to_string(),
+            },
+            Action::Workflow(workflow) => AutomationAction::Workflow {
+                workflow: workflow.to_string(),
+            },
+        },
         instruction: automation.instruction.clone(),
-        guards: automation.guards.words(),
+        guards: automation.guards.words(&automation.action),
         switch: match switch {
             Switch::On => AutomationSwitch::On,
             Switch::Off => AutomationSwitch::Off,
@@ -220,10 +240,15 @@ fn fire(f: &Fire) -> AutomationFire {
             D::TooDeep => FireOutcome::TooDeep,
             D::FactoryOverBudget => FireOutcome::FactoryOverBudget,
             D::NoProject => FireOutcome::NoProject,
+            D::Refused => FireOutcome::Refused,
         },
         run: f.run.map(|(number, status)| FiredRun {
             number: wire(number),
             status: run_status(status),
+        }),
+        workflow_run: f.workflow_run.map(|(number, status)| FiredWorkflowRun {
+            number: wire(number),
+            status: super::workflows::status(status),
         }),
         fired_at_ms: f.fired_at_ms,
     }

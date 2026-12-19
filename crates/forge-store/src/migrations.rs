@@ -560,10 +560,17 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE cards ADD COLUMN workflow TEXT;
     CREATE INDEX workflow_runs_by_card ON workflow_runs(card);
     ",
+    // 33: an automation that starts a workflow (spec §9.1): the workflow
+    // run an event started, and the automation that started each.
+    r"
+    ALTER TABLE workflow_runs ADD COLUMN automation TEXT;
+    CREATE INDEX workflow_runs_by_automation ON workflow_runs(automation);
+    ALTER TABLE automation_fires ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 32;
+pub const SCHEMA_VERSION: u32 = 33;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -85,6 +85,8 @@ wire_enum!(
         FactoryOverBudget => "factory_over_budget",
         /// Its project isn't linked on this Mac.
         NoProject => "no_project",
+        /// Its workflow couldn't start a run, as forged said why.
+        Refused => "refused",
     }
 );
 
@@ -368,7 +370,8 @@ mod tests {
                 "over_budget",
                 "too_deep",
                 "factory_over_budget",
-                "no_project"
+                "no_project",
+                "refused"
             ]
         );
     }

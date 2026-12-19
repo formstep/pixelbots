@@ -308,3 +308,63 @@ fn what_connect_gives_a_server_is_tagged_with_its_names_beside() {
     serde_json::from_value::<McpConnect>(json!({ "kind": "oauth" })).expect_err("unknown kind");
     serde_json::from_value::<McpConnect>(json!({ "kind": "values" })).expect_err("no names");
 }
+
+#[test]
+fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
+    for (action, wire) in [
+        (
+            AutomationAction::Bot {
+                bot: "reviewer".into(),
+            },
+            json!({ "kind": "bot", "bot": "reviewer" }),
+        ),
+        (
+            AutomationAction::Workflow {
+                workflow: "heal".into(),
+            },
+            json!({ "kind": "workflow", "workflow": "heal" }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&action).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<AutomationAction>(wire).unwrap(),
+            action
+        );
+    }
+    for bad in [
+        json!({ "kind": "team", "bot": "reviewer" }),
+        json!({ "kind": "bot", "workflow": "heal" }),
+        json!({ "kind": "workflow", "workflow": "heal", "bot": "qa" }),
+        json!({ "bot": "reviewer" }),
+    ] {
+        serde_json::from_value::<AutomationAction>(bad.clone()).expect_err(&bad.to_string());
+    }
+    let flow = AutomationStarted::WorkflowRun {
+        number: 3,
+        workflow: "heal".into(),
+    };
+    let wire = json!({ "kind": "workflow_run", "number": 3, "workflow": "heal" });
+    assert_eq!(serde_json::to_value(&flow).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<AutomationStarted>(wire).unwrap(),
+        flow
+    );
+    let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa",
+        "status": "queued", "authorization": "standing_policy", "mode": "automated",
+        "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
+    let started = json!({ "kind": "run", "run": run });
+    let read: AutomationStarted = serde_json::from_value(started).unwrap();
+    assert!(matches!(read, AutomationStarted::Run { run } if run.bot == "qa"));
+    for bad in [
+        json!({ "kind": "workflow_run", "number": 3 }),
+        json!({ "kind": "workflow_run", "number": 3, "workflow": "heal", "card": 1 }),
+        json!({ "kind": "flow", "number": 3, "workflow": "heal" }),
+    ] {
+        serde_json::from_value::<AutomationStarted>(bad.clone()).expect_err(&bad.to_string());
+    }
+    // A fire from before protocol 16 has no workflow run.
+    let fire = json!({ "event": "commit c41e7a2", "outcome": "started",
+        "run": { "number": 4, "status": "completed" }, "fired_at_ms": 0 });
+    let read: AutomationFire = serde_json::from_value(fire).unwrap();
+    assert_eq!(read.workflow_run, None);
+}

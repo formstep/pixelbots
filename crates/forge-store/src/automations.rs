@@ -7,6 +7,7 @@
 use crate::{Result, Tx, unknown};
 use forge_core::automation::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
+use forge_core::workflow::WorkflowStatus;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -78,7 +79,16 @@ pub struct Fire {
     pub outcome: FireOutcome,
     /// The number of the run it started, and how that is now.
     pub run: Option<(i64, RunStatus)>,
+    /// The number of the workflow run it started, and how that is now.
+    pub workflow_run: Option<(i64, WorkflowStatus)>,
     pub fired_at_ms: i64,
+}
+
+/// What an event started: a bot's run or a workflow run, by id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Started<'a> {
+    Run(&'a str),
+    WorkflowRun(&'a str),
 }
 
 /// Whether the event `key` has already been answered by `automation`.
@@ -98,12 +108,25 @@ pub fn fired(
     automation: &str,
     key: &str,
     outcome: FireOutcome,
-    run_id: Option<&str>,
+    started: Option<Started<'_>>,
 ) -> Result<()> {
+    let (run_id, workflow_run_id) = match started {
+        Some(Started::Run(id)) => (Some(id), None),
+        Some(Started::WorkflowRun(id)) => (None, Some(id)),
+        None => (None, None),
+    };
     tx.conn().execute(
-        "INSERT INTO automation_fires (automation, event_key, outcome, run_id, fired_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![automation, key, outcome.as_str(), run_id, tx.now_ms()],
+        "INSERT INTO automation_fires
+             (automation, event_key, outcome, run_id, workflow_run_id, fired_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            automation,
+            key,
+            outcome.as_str(),
+            run_id,
+            workflow_run_id,
+            tx.now_ms()
+        ],
     )?;
     tx.event(
         "automation.fired",
@@ -113,6 +136,7 @@ pub fn fired(
             "event_key": key,
             "outcome": outcome.as_str(),
             "run_id": run_id,
+            "workflow_run_id": workflow_run_id,
         }),
     )?;
     Ok(())
@@ -121,8 +145,10 @@ pub fn fired(
 /// What last happened to an automation, newest first.
 pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire>> {
     let mut st = conn.prepare_cached(
-        "SELECT f.automation, f.event_key, f.outcome, r.number, r.status, f.fired_at
+        "SELECT f.automation, f.event_key, f.outcome, r.number, r.status, f.fired_at,
+                w.number, w.status
          FROM automation_fires f LEFT JOIN runs r ON r.id = f.run_id
+              LEFT JOIN workflow_runs w ON w.id = f.workflow_run_id
          WHERE f.automation = ?1 ORDER BY f.id DESC LIMIT ?2",
     )?;
     let rows = st.query_map(params![automation, limit], fire)?;
@@ -138,21 +164,32 @@ fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
         }
         None => None,
     };
+    let workflow_run = match r.get::<_, Option<String>>(7)? {
+        Some(status) => {
+            let status = WorkflowStatus::parse(&status)
+                .ok_or_else(|| unknown("workflow status", &status))?;
+            Some((r.get(6)?, status))
+        }
+        None => None,
+    };
     Ok(Fire {
         automation: r.get(0)?,
         event_key: r.get(1)?,
         outcome: FireOutcome::parse(&outcome).ok_or_else(|| unknown("fire outcome", &outcome))?,
         run,
+        workflow_run,
         fired_at_ms: r.get(5)?,
     })
 }
 
 /// The tokens used since `since_ms` by the runs an automation started and
-/// those they led to.
+/// those they led to, and by the steps of the workflow runs it started.
 pub fn tokens_since(conn: &Connection, automation: &str, since_ms: i64) -> Result<u64> {
     let used: i64 = conn.query_row(
         "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs
-         WHERE automation = ?1 AND created_at >= ?2",
+         WHERE (automation = ?1
+                OR workflow_run IN (SELECT id FROM workflow_runs WHERE automation = ?1))
+           AND created_at >= ?2",
         params![automation, since_ms],
         |r| r.get(0),
     )?;
@@ -179,6 +216,23 @@ pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
     for run in runs {
         let (number, status) = run?;
         if RunStatus::parse(&status).is_some_and(|status| !status.is_terminal()) {
+            numbers.push(number);
+        }
+    }
+    Ok(numbers)
+}
+
+/// The numbers of the workflow runs automations started that haven't
+/// ended.
+pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
+    let mut st = conn.prepare_cached(
+        "SELECT number, status FROM workflow_runs WHERE automation IS NOT NULL ORDER BY number",
+    )?;
+    let runs = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+    let mut numbers = Vec::new();
+    for run in runs {
+        let (number, status) = run?;
+        if WorkflowStatus::parse(&status).is_some_and(|status| !status.is_over()) {
             numbers.push(number);
         }
     }
@@ -300,7 +354,7 @@ mod tests {
         insert_run(tx, id)?;
         tx.conn()
             .execute("UPDATE runs SET automation = ?2 WHERE id = ?1", [id, name])?;
-        fired(tx, name, id, FireOutcome::Started, Some(id))?;
+        fired(tx, name, id, FireOutcome::Started, Some(Started::Run(id)))?;
         if let Some(status) = ended {
             tx.conn().execute(
                 "UPDATE runs SET status = ?2 WHERE id = ?1",
@@ -352,7 +406,7 @@ mod tests {
                     "review",
                     "commit:app:abc",
                     FireOutcome::Started,
-                    Some(id),
+                    Some(Started::Run(id)),
                 )
             }
         };
@@ -417,6 +471,64 @@ mod tests {
         assert_eq!(today, 32);
         let all = store.read(|c| all_tokens_since(c, DAY)).await.unwrap();
         assert_eq!(all, 154, "yours too");
+    }
+
+    /// A workflow run an automation started is its fire, and what its
+    /// steps use is the automation's, though they're no run of its.
+    #[tokio::test]
+    async fn a_workflow_run_it_started_is_its_and_so_are_its_steps_tokens() {
+        let (_dir, store) = store().await;
+        store
+            .write(DAY, |tx| {
+                let inputs = json!({});
+                let new = crate::workflow_runs::NewWorkflowRun {
+                    id: "w",
+                    number: 1,
+                    workflow: "heal",
+                    version: 1,
+                    config_snapshot: "snap",
+                    inputs: &inputs,
+                    channel: "all",
+                    project: None,
+                    card: None,
+                    worktree: None,
+                    authorization: forge_core::authz::Authorization::StandingPolicy,
+                    chain: None,
+                    budget_tokens: 1000,
+                    automation: Some("heal-errors"),
+                };
+                crate::workflow_runs::insert(tx, new)?;
+                let fire = Some(Started::WorkflowRun("w"));
+                fired(tx, "heal-errors", "error:app:1", FireOutcome::Started, fire)?;
+                for (id, of) in [("step", Some("w")), ("other", None)] {
+                    insert_run(tx, id)?;
+                    tx.conn().execute(
+                        "UPDATE runs SET workflow_run = ?2, tokens_in = 10, tokens_out = 1
+                         WHERE id = ?1",
+                        params![id, of],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let used = store.read(|c| tokens_since(c, "heal-errors", DAY)).await;
+        assert_eq!(used.unwrap(), 11);
+        let fires = store.read(|c| fires(c, "heal-errors", 1)).await.unwrap();
+        assert_eq!(fires[0].workflow_run, Some((1, WorkflowStatus::Running)));
+        assert_eq!(fires[0].run, None);
+        let started = store.read(|c| crate::workflow_runs::get(c, "w")).await;
+        let started = started.unwrap().expect("its run");
+        assert_eq!(started.automation.as_deref(), Some("heal-errors"));
+        let going = store.read(workflows_under_way).await.unwrap();
+        assert_eq!(going, [1]);
+        store
+            .write(DAY + 1, |tx| {
+                crate::workflow_runs::set_status(tx, "w", WorkflowStatus::Cancelled, None)
+            })
+            .await
+            .unwrap();
+        assert!(store.read(workflows_under_way).await.unwrap().is_empty());
     }
 
     /// What the breaker counts: failures after the last run that worked,

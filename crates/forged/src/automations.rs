@@ -22,7 +22,9 @@ use crate::git::branches::{self, Branches};
 use crate::host::{FactoryHost, Loaded};
 use crate::local::Project;
 use crate::runs;
+use crate::workflows::Starting;
 use crate::worktrees;
+pub(crate) use fire::Started;
 use fire::{Cause, Happened};
 use forge_core::automation::{Automation, CardEvent, Event, PullEvent, Trigger, What};
 use forge_core::board::Who;
@@ -32,7 +34,7 @@ use forge_core::{IdGen, Slug};
 use forge_store::events::{self, Event as Logged};
 use forge_store::run_moves::Looked;
 use forge_store::runs::Run;
-use forge_store::{StoreError, Tx, automations, cards};
+use forge_store::{StoreError, Tx, automations, cards, workflow_runs};
 pub use here::Here;
 use jiff::Timestamp;
 use movers::{Listing, Movers};
@@ -134,10 +136,18 @@ pub async fn look(
     }
     let secrets = crate::redaction::for_factory(daemon, host).await;
     let started = host.write(now, move |tx| look.take(tx, &secrets)).await?;
-    for run in started {
-        runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
+    for started in started {
+        go(daemon, host, started);
     }
     Ok(())
+}
+
+/// Set going what an automation started.
+fn go(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, started: Started) {
+    match started {
+        Started::Run(run) => runs::spawn(Arc::clone(daemon), Arc::clone(host), run),
+        Started::Workflow(_) => daemon.workflows.notify_one(),
+    }
 }
 
 /// Why you can't start an automation by hand.
@@ -149,13 +159,14 @@ pub enum ByHandError {
     Store(#[from] StoreError),
 }
 
-/// Start the bot of `automation`, one of `loaded`'s, because you said so.
+/// Start what `automation`, one of `loaded`'s, starts, because you said
+/// so: a bot's run or a workflow run.
 pub async fn by_hand(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     loaded: Arc<Loaded>,
     automation: Automation,
-) -> Result<Run, ByHandError> {
+) -> Result<Started, ByHandError> {
     let look = Look::new(daemon, host, loaded, Vec::new());
     let secrets = crate::redaction::for_factory(daemon, host).await;
     let started = host
@@ -163,9 +174,9 @@ pub async fn by_hand(
             look.by_hand(tx, &automation, &secrets)
         })
         .await?;
-    let run = started.map_err(ByHandError::HeldBack)?;
-    runs::spawn(Arc::clone(daemon), Arc::clone(host), run.clone());
-    Ok(run)
+    let started = started.map_err(ByHandError::HeldBack)?;
+    go(daemon, host, started.clone());
+    Ok(started)
 }
 
 /// This Mac doesn't run the factory's automations: forget what was seen
@@ -247,6 +258,8 @@ async fn see_branches(
 #[derive(Debug)]
 struct Look {
     loaded: Arc<Loaded>,
+    /// What starting a workflow run needs.
+    starting: Starting,
     /// The project a schedule's run works in when its file names none.
     default: Option<Project>,
     projects: Vec<Project>,
@@ -265,6 +278,7 @@ struct Look {
 impl Look {
     fn new(daemon: &Daemon, host: &FactoryHost, loaded: Arc<Loaded>, seen: Vec<Seen>) -> Self {
         Self {
+            starting: Starting::with(daemon, host, Arc::clone(&loaded)),
             loaded,
             default: host.local.default_project(),
             projects: host.local.projects(),
@@ -297,7 +311,7 @@ impl Look {
     }
 
     /// Write down what was seen, and queue the runs it starts.
-    fn take(&self, tx: &mut Tx<'_>, secrets: &Redactor) -> Result<Vec<Run>, StoreError> {
+    fn take(&self, tx: &mut Tx<'_>, secrets: &Redactor) -> Result<Vec<Started>, StoreError> {
         let happened = self.happened(tx)?;
         let mut started = Vec::new();
         for (automation, key, cause) in happened {
@@ -337,7 +351,8 @@ impl Look {
         self.movers.settle(tx)?;
         let all = &self.loaded.factory.automations;
         let mut happened = Vec::new();
-        for (event, cause) in causes {
+        for (mut event, cause) in causes {
+            event.workflow_of = workflow_of(tx, cause.by_run())?;
             for automation in all.values() {
                 if let Some(key) = automation.key(&event) {
                     happened.push((automation, key, cause.clone()));
@@ -411,12 +426,25 @@ fn commit(project: &Slug, moved: &branches::Moved, by: Option<Run>) -> (Event, C
     let event = Event {
         project: Some(project.clone()),
         by: bot(by.as_ref()),
+        workflow_of: None,
         what: What::Commit {
             branch: moved.branch.clone(),
             sha: moved.sha.clone(),
         },
     };
     (event, Cause::commit(project, moved, by))
+}
+
+/// The automation that started the workflow run `by` is a step of, or
+/// whose step led to it, if one did.
+fn workflow_of(tx: &Tx<'_>, by: Option<&Run>) -> Result<Option<Slug>, StoreError> {
+    let Some(id) = by.and_then(|run| run.workflow_run.as_deref()) else {
+        return Ok(None);
+    };
+    let run = workflow_runs::get(tx.conn(), id)?;
+    Ok(run
+        .and_then(|run| run.automation)
+        .and_then(|name| Slug::new(&name).ok()))
 }
 
 /// The bot of the run that caused an event, if one did.
@@ -451,6 +479,7 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
     let happened = Event {
         project: project.clone(),
         by: event.data["by"].as_str().and_then(Who::parse),
+        workflow_of: None,
         what: What::Card {
             number,
             change: event.seq,
@@ -497,6 +526,7 @@ fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError>
     let event = Event {
         project: run.project.as_deref().and_then(|p| Slug::new(p).ok()),
         by: Some(Who::Bot(bot.clone())),
+        workflow_of: None,
         what: What::RunFinished {
             number: run.number,
             bot,

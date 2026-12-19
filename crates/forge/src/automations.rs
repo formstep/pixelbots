@@ -3,8 +3,8 @@
 //! when it's due next.
 
 use forge_proto::{
-    AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, AutomationsPaused,
-    FireOutcome,
+    AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationStarted,
+    AutomationSwitch, AutomationsPaused, FireOutcome,
 };
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -15,13 +15,21 @@ pub const RESUMED: &str = "Automations start their bots again.";
 /// What pausing them all did, with the runs it left going.
 pub fn paused(paused: &AutomationsPaused) -> String {
     let what = "No automation starts anything until you let them again (`resume-all`)";
-    if paused.under_way.is_empty() {
+    let numbers = |all: &[u64]| all.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
+    let mut going = Vec::new();
+    if !paused.under_way.is_empty() {
+        going.push(format!("run {}", numbers(&paused.under_way).join(", ")));
+    }
+    if !paused.workflow_runs.is_empty() {
+        let runs = numbers(&paused.workflow_runs).join(", ");
+        going.push(format!("workflow run {runs}"));
+    }
+    if going.is_empty() {
         return format!("{what}.");
     }
-    let runs: Vec<String> = paused.under_way.iter().map(|n| format!("#{n}")).collect();
     format!(
-        "{what}. Still going, yours to cancel: run {}.",
-        runs.join(", ")
+        "{what}. Still going, yours to cancel: {}.",
+        going.join("; ")
     )
 }
 
@@ -44,6 +52,24 @@ pub fn none_start(list: &AutomationList) -> Option<String> {
     })
 }
 
+/// What it starts, in words: `reviewer`, `workflow heal`.
+pub fn starts(automation: &AutomationInfo) -> String {
+    match &automation.action {
+        AutomationAction::Bot { bot } => bot.clone(),
+        AutomationAction::Workflow { workflow } => format!("workflow {workflow}"),
+    }
+}
+
+/// What starting it by hand started: `reviewer started as run #17`.
+pub fn started(started: &AutomationStarted) -> String {
+    match started {
+        AutomationStarted::Run { run } => format!("{} started as run #{}", run.bot, run.number),
+        AutomationStarted::WorkflowRun { number, workflow } => {
+            format!("{workflow} started as workflow run #{number}")
+        }
+    }
+}
+
 /// Whether it's switched on here.
 pub fn switch(automation: &AutomationInfo) -> &'static str {
     match automation.switch {
@@ -55,17 +81,21 @@ pub fn switch(automation: &AutomationInfo) -> &'static str {
 
 /// What an event did to it: `commit c41e7a2 · run #17 completed`.
 pub fn came_of(fire: &AutomationFire) -> String {
-    let came = match (fire.outcome, fire.run) {
-        (FireOutcome::Started, Some(run)) => format!("run #{} {}", run.number, run.status),
-        (FireOutcome::Started, None) => "started a run".into(),
-        (FireOutcome::OverBudget, _) => "not started: over its daily tokens".into(),
-        (FireOutcome::FactoryOverBudget, _) => {
+    let came = match (fire.outcome, fire.run, fire.workflow_run) {
+        (FireOutcome::Started, Some(run), _) => format!("run #{} {}", run.number, run.status),
+        (FireOutcome::Started, None, Some(run)) => {
+            format!("workflow run #{} {}", run.number, run.status)
+        }
+        (FireOutcome::Started, None, None) => "started a run".into(),
+        (FireOutcome::OverBudget, ..) => "not started: over its daily tokens".into(),
+        (FireOutcome::FactoryOverBudget, ..) => {
             "not started: the factory is over its daily tokens".into()
         }
-        (FireOutcome::TooDeep, _) => {
+        (FireOutcome::TooDeep, ..) => {
             "not started: automations started each other too many times".into()
         }
-        (FireOutcome::NoProject, _) => "not started: its project isn't linked here".into(),
+        (FireOutcome::NoProject, ..) => "not started: its project isn't linked here".into(),
+        (FireOutcome::Refused, ..) => "not started: its workflow couldn't start".into(),
     };
     format!("{} · {came}", fire.event)
 }
@@ -139,6 +169,7 @@ mod tests {
                 number,
                 status: RunStatus::Completed,
             }),
+            workflow_run: None,
             fired_at_ms: 0,
         };
         assert_eq!(
@@ -151,6 +182,43 @@ mod tests {
                 assert!(said.contains("not started: "), "{outcome}: {said}");
             }
         }
+    }
+
+    #[test]
+    fn pausing_says_the_runs_and_workflow_runs_still_going() {
+        let paused = |under_way: &[u64], workflow_runs: &[u64]| {
+            paused(&AutomationsPaused {
+                under_way: under_way.to_vec(),
+                workflow_runs: workflow_runs.to_vec(),
+            })
+        };
+        assert!(paused(&[], &[]).ends_with("(`resume-all`)."));
+        assert!(paused(&[3, 4], &[]).ends_with("yours to cancel: run #3, #4."));
+        assert!(
+            paused(&[3], &[2]).ends_with("yours to cancel: run #3; workflow run #2."),
+            "{}",
+            paused(&[3], &[2])
+        );
+    }
+
+    #[test]
+    fn what_an_automation_started_is_a_run_or_a_workflow_run() {
+        let flow = AutomationStarted::WorkflowRun {
+            number: 3,
+            workflow: "heal".into(),
+        };
+        assert_eq!(started(&flow), "heal started as workflow run #3");
+        let fire = AutomationFire {
+            event: "commit c41e7a2".into(),
+            outcome: FireOutcome::Started,
+            run: None,
+            workflow_run: Some(forge_proto::FiredWorkflowRun {
+                number: 3,
+                status: forge_proto::WorkflowStatus::Paused,
+            }),
+            fired_at_ms: 0,
+        };
+        assert_eq!(came_of(&fire), "commit c41e7a2 · workflow run #3 paused");
     }
 
     #[test]

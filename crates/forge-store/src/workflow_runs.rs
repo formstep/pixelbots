@@ -37,6 +37,8 @@ pub struct WorkflowRun {
     pub ended_at_ms: Option<i64>,
     /// Each time you resume it, its steps get their attempts again.
     pub round: u32,
+    /// The automation that started it, if one did.
+    pub automation: Option<String>,
 }
 
 /// A workflow run to start.
@@ -60,6 +62,8 @@ pub struct NewWorkflowRun<'a> {
     /// if none.
     pub chain: Option<(&'a str, i64)>,
     pub budget_tokens: i64,
+    /// The automation that starts it, if one does.
+    pub automation: Option<&'a str>,
 }
 
 /// Where a workflow run works: its worktree, made before its first step,
@@ -108,7 +112,7 @@ pub enum Ended<'a> {
 
 const COLUMNS: &str = "id, number, workflow, version, config_snapshot, inputs, status, channel, \
     project, card, worktree_path, branch, base_sha, authorization, root_id, depth, budget_tokens, \
-    error, started_at, updated_at, ended_at, round";
+    error, started_at, updated_at, ended_at, round, automation";
 
 fn json_at(r: &Row<'_>, at: usize) -> rusqlite::Result<Value> {
     let text: String = r.get(at)?;
@@ -145,6 +149,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
         updated_at_ms: r.get(19)?,
         ended_at_ms: r.get(20)?,
         round: r.get(21)?,
+        automation: r.get(22)?,
     })
 }
 
@@ -163,7 +168,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
     tx.conn().execute(
         &format!(
             "INSERT INTO workflow_runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
-             ?10, ?16, ?17, ?18, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL, 1)"
+             ?10, ?16, ?17, ?18, ?11, ?12, ?13, ?14, NULL, ?15, ?15, NULL, 1, ?19)"
         ),
         params![
             new.id,
@@ -184,6 +189,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             tree.map(|t| t.path),
             tree.map(|t| t.branch),
             None::<&str>,
+            new.automation,
         ],
     )?;
     let subject = format!("workflow:{number}");

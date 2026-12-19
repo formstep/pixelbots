@@ -1,5 +1,6 @@
-//! Starting an automation's bot (spec §9.1): its guards, the run it starts
-//! and what that run is told, in the transaction that writes down the event.
+//! Starting what an automation starts (spec §9.1), a bot or a workflow: its
+//! guards, the run it starts and what that run is told, in the transaction
+//! that writes down the event.
 
 use super::Look;
 use crate::context::{self, Place};
@@ -8,19 +9,22 @@ use crate::github::PullRequest;
 use crate::host::post_notice;
 use crate::local::Project;
 use crate::runs::{self, opening::Opening, trust};
+use crate::workflows::{Begin, StartError, Told};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::automation::{
-    self, Automation, BREAKER, CardEvent, FireOutcome, PullEvent, Switch,
+    self, Action, Automation, BREAKER, CardEvent, FireOutcome, PullEvent, Switch,
 };
-use forge_core::chat::bot_chat;
+use forge_core::chat::{EVERYONE, bot_chat};
 use forge_core::github::Repo;
 use forge_core::redact::Redactor;
 use forge_core::run::{MAX_DEPTH, RunMode, RunStatus, WorkspaceKind};
+use forge_core::workflow::Input;
 use forge_llm::ChatMessage;
 use forge_store::automations;
 use forge_store::cards::{Authors, Card};
 use forge_store::runs::{NewRun, Run};
+use forge_store::workflow_runs::WorkflowRun;
 use forge_store::{StoreError, Tx};
 
 /// An automation, the key of the event that's for it, and the event.
@@ -39,11 +43,31 @@ pub(super) struct Cause {
     given: Option<String>,
     /// Why reading that taints the run.
     sources: Vec<String>,
+    /// The card it's about, if it's a card's.
+    card: Option<i64>,
+    /// The pull request it's about, if it's one's.
+    pull: Option<u64>,
     /// The run that did it.
     by: Option<Box<Run>>,
 }
 
-/// What keeps an automation from starting its bot.
+/// What an automation started.
+#[derive(Debug, Clone)]
+pub(crate) enum Started {
+    Run(Run),
+    Workflow(WorkflowRun),
+}
+
+impl Started {
+    fn id(&self) -> automations::Started<'_> {
+        match self {
+            Self::Run(run) => automations::Started::Run(&run.id),
+            Self::Workflow(run) => automations::Started::WorkflowRun(&run.id),
+        }
+    }
+}
+
+/// What keeps an automation from starting what it starts.
 #[derive(Debug)]
 struct Held {
     by: FireOutcome,
@@ -51,17 +75,27 @@ struct Held {
 }
 
 impl Held {
-    /// Told in its bot's chat, or to you when you started it.
+    /// Told where it tells, or to you when you started it.
     fn why(&self, automation: &Automation) -> String {
-        let Automation { name, bot, .. } = automation;
-        format!("the automation `{name}` didn't start {bot}: {}.", self.why)
+        let (name, starts) = (&automation.name, automation.action.words());
+        format!(
+            "the automation `{name}` didn't start {starts}: {}.",
+            self.why
+        )
     }
 }
 
 impl Cause {
+    /// The run that did it, if one did.
+    pub(super) fn by_run(&self) -> Option<&Run> {
+        self.by.as_deref()
+    }
+
     fn by_hand(project: Option<Slug>) -> Self {
         Self {
             project,
+            card: None,
+            pull: None,
             commit: None,
             told: "you started it by hand".into(),
             given: None,
@@ -90,6 +124,8 @@ impl Cause {
         };
         Self {
             project: Some(project.clone()),
+            card: None,
+            pull: None,
             commit: Some(moved.sha.clone()),
             told: format!(
                 "{branch} of the project `{project}` has a new commit, {}",
@@ -116,6 +152,8 @@ impl Cause {
         };
         Self {
             project,
+            card: Some(card.number),
+            pull: None,
             commit: None,
             told: format!("card #{} {did}", card.number),
             given: Some(context::card_given(card, authors)),
@@ -139,6 +177,8 @@ impl Cause {
         }
         Self {
             project: run.project.as_deref().and_then(|p| Slug::new(p).ok()),
+            card: None,
+            pull: None,
             commit: None,
             told: format!("run #{} of the bot `{}` {how}", run.number, run.bot),
             given: said.map(|text| context::said_last(&run.bot, text)),
@@ -150,6 +190,8 @@ impl Cause {
     pub(super) fn due(project: Option<Slug>, at: &jiff::Zoned) -> Self {
         Self {
             project,
+            card: None,
+            pull: None,
             commit: None,
             told: format!("it was due at {}", at.strftime("%Y-%m-%d %H:%M")),
             given: None,
@@ -172,6 +214,8 @@ impl Cause {
         let number = pull.number;
         Self {
             project: Some(project.clone()),
+            card: None,
+            pull: Some(number),
             commit: Some(pull.head.sha.clone()),
             told: format!(
                 "pull request #{number} of {repo} on GitHub {did}; its newest commit is {}",
@@ -187,9 +231,10 @@ impl Cause {
 }
 
 impl Look {
-    /// Start `automation`'s bot for the event `key`, unless it was already,
-    /// or its guards say no; the event is then written down with why. One
-    /// that's off, or paused, is as if nothing happened.
+    /// Start what `automation` starts for the event `key`, unless it was
+    /// already, or its guards say no, or its workflow can't start; the
+    /// event is then written down with why. One that's off, or paused, is
+    /// as if nothing happened.
     pub(super) fn fire(
         &self,
         tx: &mut Tx<'_>,
@@ -197,7 +242,7 @@ impl Look {
         key: &str,
         cause: &Cause,
         secrets: &Redactor,
-    ) -> Result<Option<Run>, StoreError> {
+    ) -> Result<Option<Started>, StoreError> {
         let name = automation.name.as_str();
         if automations::paused_at(tx.conn())?.is_some()
             || automations::state(tx.conn(), name)?.switch != Switch::On
@@ -205,24 +250,28 @@ impl Look {
         {
             return Ok(None);
         }
-        if let Some(held) = self.held_back(tx, automation, cause)? {
-            if !self.said_today(tx, automation, held.by)? {
-                self.say(tx, &automation.bot, &held.why(automation), None)?;
-            }
-            automations::fired(tx, name, key, held.by, None)?;
-            return Ok(None);
+        let held = match self.held_back(tx, automation, cause)? {
+            Some(held) => held,
+            None => match self.start(tx, automation, key, cause, secrets)? {
+                Ok(started) => return Ok(Some(started)),
+                Err(held) => held,
+            },
+        };
+        if !self.said_today(tx, automation, held.by)? {
+            self.say(tx, automation, &held.why(automation), None)?;
         }
-        self.start(tx, automation, key, cause, secrets).map(Some)
+        automations::fired(tx, name, key, held.by, None)?;
+        Ok(None)
     }
 
-    /// Start `automation`'s bot because you said so: what happened doesn't
-    /// matter, nor whether it's switched on, but its guards hold.
+    /// Start what `automation` starts because you said so: what happened
+    /// doesn't matter, nor whether it's switched on, but its guards hold.
     pub(super) fn by_hand(
         &self,
         tx: &mut Tx<'_>,
         automation: &Automation,
         secrets: &Redactor,
-    ) -> Result<Result<Run, String>, StoreError> {
+    ) -> Result<Result<Started, String>, StoreError> {
         if automations::paused_at(tx.conn())?.is_some() {
             return Ok(Err(
                 "every automation is paused. Let them start again with \
@@ -235,9 +284,12 @@ impl Look {
             return Ok(Err(held.why(automation)));
         }
         let key = automation::by_hand(&self.ids.new_uuid().to_string());
-        self.start(tx, automation, &key, &cause, secrets).map(Ok)
+        let started = self.start(tx, automation, &key, &cause, secrets)?;
+        Ok(started.map_err(|held| held.why(automation)))
     }
 
+    /// Start its bot or its workflow, or say why its workflow can't start,
+    /// having written nothing.
     fn start(
         &self,
         tx: &mut Tx<'_>,
@@ -245,16 +297,70 @@ impl Look {
         key: &str,
         cause: &Cause,
         secrets: &Redactor,
-    ) -> Result<Run, StoreError> {
+    ) -> Result<Result<Started, Held>, StoreError> {
         let name = automation.name.as_str();
-        let run = self.queue(tx, automation, cause, secrets)?;
-        automations::fired(tx, name, key, FireOutcome::Started, Some(&run.id))?;
+        let started = match &automation.action {
+            Action::Bot(bot) => Started::Run(self.queue(tx, automation, bot, cause, secrets)?),
+            Action::Workflow(workflow) => match self.flow(tx, automation, workflow, cause) {
+                Ok(run) => Started::Workflow(run),
+                Err(StartError::Refused(why)) => {
+                    let by = FireOutcome::Refused;
+                    return Ok(Err(Held { by, why }));
+                }
+                Err(StartError::Store(e)) => return Err(e),
+            },
+        };
+        automations::fired(tx, name, key, FireOutcome::Started, Some(started.id()))?;
         tracing::info!(
             automation = name,
             event = key,
-            run = run.number,
-            "an automation started its bot"
+            "an automation started {}",
+            automation.action.words()
         );
+        Ok(Ok(started))
+    }
+
+    /// Start a run of `workflow` for what happened, which each of its steps
+    /// is told, in the chain of the run that did it.
+    fn flow(
+        &self,
+        tx: &mut Tx<'_>,
+        automation: &Automation,
+        workflow: &Slug,
+        cause: &Cause,
+    ) -> Result<WorkflowRun, StartError> {
+        let name = automation.name.as_str();
+        let factory = &self.loaded.factory;
+        // One that starts from the card is given it as it is, by its steps.
+        let input = factory.workflows.get(workflow).map(|w| w.input);
+        let takes_card = input == Some(Input::Card);
+        let (given, sources) = if takes_card {
+            (None, Vec::new())
+        } else {
+            (cause.given.clone(), cause.sources.clone())
+        };
+        let begin = Begin {
+            workflow: workflow.clone(),
+            project: cause.project.clone(),
+            commit: cause.commit.clone(),
+            channel: EVERYONE.into(),
+            card: cause.card.filter(|_| takes_card),
+            pull_request: cause.pull.filter(|_| input == Some(Input::PullRequest)),
+            authorization: Authorization::StandingPolicy,
+            chain: cause.by.as_ref().map(|r| (r.root_id.clone(), r.depth + 1)),
+            told: Some(Told {
+                automation: name.into(),
+                what: cause.told.clone(),
+                given,
+                sources,
+            }),
+        };
+        let run = self.starting.begin(tx, &begin)?;
+        let text = format!(
+            "the automation `{name}` started the workflow `{workflow}` as workflow run #{}: {}.",
+            run.number, cause.told
+        );
+        self.say(tx, automation, &text, None)?;
         Ok(run)
     }
 
@@ -320,19 +426,21 @@ impl Look {
         self.projects.iter().find(|p| p.id == *id)
     }
 
-    /// Queue the run, told what happened and what to do about it.
+    /// Queue the run of `bot`, told what happened and what to do about
+    /// it.
     fn queue(
         &self,
         tx: &mut Tx<'_>,
         automation: &Automation,
+        bot: &Slug,
         cause: &Cause,
         secrets: &Redactor,
     ) -> Result<Run, StoreError> {
         let factory = &self.loaded.factory;
-        let id = automation.bot.as_str();
+        let id = bot.as_str();
         let bot = factory
             .bots
-            .get(&automation.bot)
+            .get(bot)
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
         let project = cause.project.as_ref().and_then(|id| self.linked(id));
         let project = project.map(|p| p.id.as_str());
@@ -381,7 +489,7 @@ impl Look {
             "the automation `{}` started {id} as run #{}: {}.",
             automation.name, run.number, cause.told
         );
-        self.say(tx, &automation.bot, &text, Some(&run.id))?;
+        self.say(tx, automation, &text, Some(&run.id))?;
         Ok(run)
     }
 
@@ -435,14 +543,20 @@ impl Look {
         Ok(())
     }
 
+    /// Tell it where `automation` tells: its bot's chat, or `#all` for a
+    /// workflow, where its runs tell too.
     fn say(
         &self,
         tx: &mut Tx<'_>,
-        bot: &Slug,
+        automation: &Automation,
         text: &str,
         run: Option<&str>,
     ) -> Result<(), StoreError> {
         let id = self.ids.new_uuid().to_string();
-        post_notice(tx, &id, &bot_chat(bot.as_str()), text, run)
+        let channel = match &automation.action {
+            Action::Bot(bot) => bot_chat(bot.as_str()),
+            Action::Workflow(_) => EVERYONE.into(),
+        };
+        post_notice(tx, &id, &channel, text, run)
     }
 }

@@ -30,6 +30,8 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
         card: p.card.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
         authorization: Authorization::YouConfirmed,
         chain: None,
+        told: None,
+        pull_request: None,
     };
     let run = workflows::start(daemon, &host, begin)
         .await
