@@ -796,6 +796,18 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     rule (`template::check_toml`); a narrowed `bot.toml` is checked the same way.
   - Left: `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
+  - On `draft/m6`, as ADR 25 (proposed) says. Built: a retro is an automation on a card coming
+    into Done (`once_per = "card"`, so once a card), whose `[action] channel` sends its run and
+    what it tells to `#retro` (a channel the factory lacks, one its bot isn't in, or one for a
+    workflow is refused at load); and a card automation's run is given the card's story, its
+    runs in Forge's words and its comments, a bot's fenced, a comment by a bot whose run there
+    was tainted tainting it (`automations/story.rs`). Tested by `scenarios/retros.rs`, the
+    load test `a_bot_s_runs_answer_in_a_channel_it_is_in` and `story`'s tests; each refusal and
+    each part was shown to fail without its code.
+  - Left: the starter writing the retro automation (proposed off at first), a workflow
+    finishing as a trigger (M4's box), and proposals: `/new-skill` and `/edit-bot` don't
+    exist, retro-bot has no skills to propose a change to, and what a numbered proposal is and
+    what inviting the bots concerned asks are open (ADR 25, Needs you).
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
   automations off; a retro proposal opens the right form
@@ -1450,6 +1462,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
+
+- **ADR 25: a retro is an automation on a card coming into Done** (M6, `draft/m6`; accept, or
+  say what to change). §5.4 doesn't say how a retro starts or what retro-bot reads. Proposed:
+  the automation matcher starts it (once a card), `[action] channel` sends it to `#retro`,
+  and a card automation's run is given the card's runs and comments. Three things are yours:
+  whether adding retro-bot from the starter writes that automation, off at first (each card
+  done would be a Claude run); what a retro's numbered proposal is and which forms it opens,
+  as `/new-skill` and `/edit-bot` don't exist yet; and what "invites the bots concerned"
+  should ask.
 
 - **ADR 24: a bot's glossary term or decision is a proposal you accept** (M6, `draft/m6`;
   accept, or say what to change). The spec doesn't fix `GLOSSARY.md`'s format or how a

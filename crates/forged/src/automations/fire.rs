@@ -3,6 +3,7 @@
 //! that writes down the event.
 
 use super::Look;
+use super::story::Story;
 use crate::context::{self, Place};
 use crate::git::branches::Moved;
 use crate::github::PullRequest;
@@ -137,11 +138,13 @@ impl Cause {
         }
     }
 
-    /// What happened to `card`; `by` is the run that made it, if one did.
+    /// What happened to `card`, with its story; `by` is the run that made
+    /// it, if one did.
     pub(super) fn card(
         project: Option<Slug>,
         card: &Card,
         authors: &Authors,
+        story: &Story,
         on: CardEvent,
         by: Option<Run>,
     ) -> Self {
@@ -150,14 +153,21 @@ impl Cause {
             CardEvent::Moved => "was moved",
             CardEvent::Assigned => "was assigned",
         };
+        let mut given = context::card_given(card, authors);
+        if !story.text.is_empty() {
+            given.push_str("\n\n");
+            given.push_str(&story.text);
+        }
+        let mut sources = trust::of_cards([card]);
+        sources.extend(story.sources.iter().cloned());
         Self {
             project,
             card: Some(card.number),
             pull: None,
             commit: None,
             told: format!("card #{} {did}", card.number),
-            given: Some(context::card_given(card, authors)),
-            sources: trust::of_cards([card]),
+            given: Some(given),
+            sources,
             by: by.map(Box::new),
         }
     }
@@ -464,10 +474,11 @@ impl Look {
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
         let run_id = self.ids.new_uuid().to_string();
         let at = self.worktrees.join(&run_id);
+        let channel = told_in(automation);
         let new = NewRun {
             id: &run_id,
             bot: id,
-            channel: &bot_chat(id),
+            channel: &channel,
             authorization: Authorization::StandingPolicy,
             mode,
             workspace,
@@ -551,8 +562,7 @@ impl Look {
         Ok(())
     }
 
-    /// Tell it where `automation` tells: its bot's chat, or `#all` for a
-    /// workflow, where its runs tell too.
+    /// Tell it where `automation` tells, where its runs answer too.
     fn say(
         &self,
         tx: &mut Tx<'_>,
@@ -561,10 +571,16 @@ impl Look {
         run: Option<&str>,
     ) -> Result<(), StoreError> {
         let id = self.ids.new_uuid().to_string();
-        let channel = match &automation.action {
-            Action::Bot(bot) => bot_chat(bot.as_str()),
-            Action::Workflow(_) => EVERYONE.into(),
-        };
-        post_notice(tx, &id, &channel, text, run)
+        post_notice(tx, &id, &told_in(automation), text, run)
+    }
+}
+
+/// Where `automation` tells and its runs answer: the channel its file
+/// names, else its bot's chat, or `#all` for a workflow.
+fn told_in(automation: &Automation) -> String {
+    match (&automation.channel, &automation.action) {
+        (Some(channel), _) => channel.to_string(),
+        (None, Action::Bot(bot)) => bot_chat(bot.as_str()),
+        (None, Action::Workflow(_)) => EVERYONE.into(),
     }
 }

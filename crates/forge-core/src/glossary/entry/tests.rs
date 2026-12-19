@@ -130,12 +130,14 @@ fn what_a_bot_gives_is_checked() {
         (new("---", "---", &["---"]), "no letter or digit"),
         (new("Order", "---", &[]), "no letter or digit"),
         (new("Order", "x", &["-"]), "no letter or digit"),
+        (new("Or`der", "x", &[]), "term holds a backtick"),
+        (new("Order", "x", &["`a`b`"]), "avoids holds a backtick"),
     ];
     for (made, why) in refusals {
         let refused = made.expect_err(why);
         assert!(refused.contains(why), "{why}: {refused}");
     }
-    let kept = new(" **Order** ", "x", &["buy", "Buy", " `sale` "]).expect("an entry");
+    let kept = new(" **Order** ", "`x`", &["buy", "Buy", " `sale` "]).expect("an entry");
     assert_eq!(kept.term, "Order");
     assert_eq!(kept.avoid, ["buy", "sale"]);
 }

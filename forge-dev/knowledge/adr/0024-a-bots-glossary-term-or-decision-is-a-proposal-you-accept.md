@@ -29,7 +29,8 @@ its number.
   Term column, a row whose cells aren't its header's, a table with no Meaning column, words to
   avoid where it has no Avoid column, two rows for the term, a cell on more
   than one line, with no letter or digit, with a `\` or with something a person wouldn't see,
-  a word to avoid with a `,` or a `|`, a word that's another row's term or is avoided for
+  a term or a word to avoid with a `` ` `` (Forge's own lines quote them), a word to avoid
+  with a `,` or a `|`, a word that's another row's term or is avoided for
   another, a term that's avoided for another, what looks like a secret, and a glossary that
   would be larger than Forge shows. What it writes must read back with the wording check.
 - **Written into the glossary as it is then.** The proposal keeps the term, its words and its
