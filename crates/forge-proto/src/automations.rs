@@ -53,6 +53,10 @@ pub struct AutomationInfo {
     /// The project it watches or works in, if its file names one.
     pub project: Option<String>,
     pub action: AutomationAction,
+    /// The channel its bot's runs answer in, if its file names one; its
+    /// bot's chat if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     /// What its bot is told to do; empty for a workflow, whose file says
     /// what each step does.
     pub instruction: String,

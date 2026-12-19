@@ -446,3 +446,40 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
         .await
         .expect("instructions are a line of their own");
 }
+
+/// A bot an automation answers in a channel stays in it (ADR 25): taking
+/// it out is refused, naming the automation, as the factory wouldn't load
+/// after; another bot may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_an_automation_answers_in_a_channel_stays_in_it() {
+    let d = Daemon::start_with(Vec::<FakeTurn>::new(), |f| {
+        let channels = format!(
+            "{}\n[[channel]]\nname = \"ops\"\nmembers = [\"developer\", \"product-owner\"]\n",
+            forge_testkit::CHANNELS_TOML
+        );
+        forge_testkit::write(f, "channels.toml", &channels);
+        let watch = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\n\
+                     channel = \"ops\"\ninstruction = \"Look.\"\n";
+        crate::automations::with(crate::harness::MAC, &[("watch", watch)])(f);
+    })
+    .await;
+    let client = d.client().await;
+    let e = update(&client, "ops", remove(&["developer"]))
+        .await
+        .expect_err("its automation answers there");
+    assert_eq!(e.code, code::CONFLICT);
+    assert!(
+        e.message
+            .contains("the automation `watch` has developer answer in #ops; change its file first"),
+        "{e:?}"
+    );
+    let file = channels_toml(d.factory_path());
+    assert!(
+        file.contains(r#"members = ["developer", "product-owner"]"#),
+        "{file}"
+    );
+    let left = update(&client, "ops", remove(&["product-owner"]))
+        .await
+        .expect("another bot may go");
+    assert_eq!(left.members, ["developer"]);
+}

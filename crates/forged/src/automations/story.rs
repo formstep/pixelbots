@@ -4,14 +4,14 @@
 //!
 //! Each is bounded. What forged knows of a run (how it ended, how long it
 //! took, its tokens, how its calls were decided) is said in Forge's words;
-//! a comment a bot wrote is fenced as untrusted, and one by a bot whose run
-//! on the card read untrusted content taints the run that reads it.
+//! a comment a bot wrote is fenced as untrusted, and one a run wrote after
+//! reading untrusted content taints the run that reads it.
 
 use crate::context::unfenced;
 use forge_core::board::Who;
-use forge_core::permissions::Verdict;
+use forge_store::permission_decisions::{self, Outcomes};
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, cards, permission_decisions, runs};
+use forge_store::{Connection, StoreError, cards, runs};
 
 /// The most runs given: the newest.
 pub const RUNS: usize = 20;
@@ -39,8 +39,8 @@ pub(super) fn of(conn: &Connection, number: i64) -> Result<Story, StoreError> {
     if !worked.is_empty() {
         let mut lines = vec![shown("Its runs", worked.len(), RUNS)];
         for run in newest(&worked, RUNS) {
-            let decided = permission_decisions::for_run(conn, &run.id)?;
-            lines.push(format!("- {}", run_line(run, &decided)));
+            let decided = permission_decisions::outcomes(conn, &run.id)?;
+            lines.push(format!("- {}", run_line(run, decided)));
         }
         parts.push(lines.join("\n"));
     }
@@ -49,11 +49,10 @@ pub(super) fn of(conn: &Connection, number: i64) -> Result<Story, StoreError> {
         let mut said = vec![shown("Its comments", comments.len(), COMMENTS)];
         for comment in newest(&comments, COMMENTS) {
             said.push(written(&comment.author, &comment.body));
-            if let Who::Bot(bot) = &comment.author
-                && worked.iter().any(|r| r.tainted && r.bot == bot.as_str())
-            {
+            if comment.tainted {
                 let source = format!(
-                    "a comment on card #{number} by {bot}, whose run there read untrusted content"
+                    "a comment on card #{number} by {}, written after reading untrusted content",
+                    comment.author.name()
                 );
                 if !sources.contains(&source) {
                     sources.push(source);
@@ -85,7 +84,7 @@ fn newest<T>(all: &[T], most: usize) -> &[T] {
 /// A run as Forge says it: `run #7 of developer: completed after 23
 /// minutes, 687235 tokens in and 8604 out; its calls: 12 allowed, 2 asked
 /// you, 1 refused`.
-fn run_line(run: &Run, decided: &[permission_decisions::Decision]) -> String {
+fn run_line(run: &Run, decided: Outcomes) -> String {
     let took = run
         .finished_at_ms
         .map(|end| match (end - run.created_at_ms) / 60_000 {
@@ -94,15 +93,12 @@ fn run_line(run: &Run, decided: &[permission_decisions::Decision]) -> String {
             n => format!(" after {n} minutes"),
         })
         .unwrap_or_default();
-    let calls = if decided.is_empty() {
+    let calls = if decided.none() {
         String::new()
     } else {
-        let count = |v: Verdict| decided.iter().filter(|d| d.outcome == v).count();
         format!(
             "; its calls: {} allowed, {} asked you, {} refused",
-            count(Verdict::Allow),
-            count(Verdict::Ask),
-            count(Verdict::Deny)
+            decided.allowed, decided.asked, decided.refused
         )
     };
     format!(

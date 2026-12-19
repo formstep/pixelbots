@@ -99,8 +99,10 @@ pub const PROTOCOL_VERSION: u32 = 16;
 /// workflow run says if you paused it (`you_paused`), which an older
 /// client shows as one that asks you; a workflow run may wait at a gate
 /// (`waiting_gate`, an ask of kind `gate`), which an older client can't read;
-/// a bot may propose a brief (an ask of kind `brief`), which an older
-/// client can't read either.
+/// a bot may propose a brief, a glossary term or a decision record (asks
+/// of kind `brief`, `term` and `decision`), which an older client can't
+/// read either; and an automation may name the channel its bot answers in
+/// (`channel`), which an older client refuses.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

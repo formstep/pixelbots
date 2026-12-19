@@ -162,6 +162,9 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     match &a.action {
         AutomationAction::Bot { bot } => {
             say("bot", bot);
+            if let Some(channel) = &a.channel {
+                say("in", &format!("#{channel}"));
+            }
             say("does", &a.instruction);
             // As forged decides (`Permissions::automated`): a run that has
             // a project, the event's or the automation's, works in a copy
@@ -250,6 +253,7 @@ mod tests {
             action: AutomationAction::Bot {
                 bot: "reviewer".into(),
             },
+            channel: None,
             instruction: "Review the diff.".into(),
             guards: vec!["once for each event".into()],
             switch: AutomationSwitch::On,
@@ -326,6 +330,18 @@ mod tests {
             assert!(at("on commit") < at("on schedule"), "{text}");
             assert!(!text.contains("None starts"), "{text}");
         }
+    }
+
+    /// An automation whose runs answer in a channel says which.
+    #[test]
+    fn the_channel_an_automation_answers_in_is_shown() {
+        let mut list = listed(None);
+        for a in &mut list.automations {
+            a.channel = Some("retro".into());
+        }
+        let text = screen(&on_automations(list), 164, 40);
+        assert!(text.contains("#retro"), "{text}");
+        assert!(!screen(&on_automations(listed(None)), 164, 40).contains("#retro"));
     }
 
     /// The answer for one selected before, late, doesn't take the place of
