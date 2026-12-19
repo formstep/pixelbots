@@ -32,10 +32,13 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         lines.into_iter().map(move |l| Row::text(MARGIN, l, style))
     };
     let mut rows: Vec<Row> = Vec::new();
-    // What forged said to what you asked here.
+    // Why there's no list, and what forged said to what you asked here.
+    if let Some(why) = tab.unlisted() {
+        rows.extend(said(&clean(why), t.bad));
+    }
     match tab.said() {
         Some(Said::Did(note)) => rows.extend(said(&clean(note), t.muted)),
-        Some(Said::Failed(why) | Said::Unlisted(why)) => rows.extend(said(&clean(why), t.bad)),
+        Some(Said::Failed(why)) => rows.extend(said(&clean(why), t.bad)),
         None => {}
     }
     let Some(list) = &tab.list else {
@@ -196,8 +199,13 @@ fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let now = jiff::Timestamp::now().as_millisecond();
     match app.automations.happened() {
         None => rows.push(Row::text(0, "loading…", t.muted)),
-        Some([]) => rows.push(Row::text(0, "nothing yet", t.muted)),
-        Some(fires) => rows.extend(fires.iter().map(|fire| {
+        Some(Err(why)) => rows.extend(
+            wrap(&format!("can't be read: {}", clean(why)), width)
+                .into_iter()
+                .map(|l| Row::text(0, l, t.bad)),
+        ),
+        Some(Ok([])) => rows.push(Row::text(0, "nothing yet", t.muted)),
+        Some(Ok(fires)) => rows.extend(fires.iter().map(|fire| {
             let at = cell(&near(fire.fired_at_ms, now), 16);
             let came = one_line(&came_of(fire));
             Row::new(
@@ -331,6 +339,7 @@ mod tests {
             vec![fire("due at 17:45")],
         )));
         let shown = app.automations.happened().expect("the selected one's");
+        let shown = shown.expect("read");
         assert_eq!(shown[0].event, "commit c41e7a2");
     }
 
@@ -413,18 +422,34 @@ mod tests {
             app.update(Msg::Automations(unlisted()));
             assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
         }
-        // So is why what happened to one can't be read: a key doesn't end
-        // it, the next listing does.
-        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
-        let unread = "forge: the event log can't be read";
+        // Nor does what you did next: it's said beside it.
+        app.update(Msg::Automations(unlisted()));
+        app.update(Msg::Automations(AutomationsMsg::Did("all paused".into())));
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("forge.toml is broken"), "{text}");
+        assert!(text.contains("all paused"), "{text}");
+        press(&mut app, KeyCode::Down);
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("forge.toml is broken"), "{text}");
+        assert!(
+            !text.contains("all paused") && !text.contains("Loading"),
+            "{text}"
+        );
+
+        // Why what happened to one can't be read is said of it, under
+        // "recent", not of the list; selecting another ends it.
+        let mut app = on_automations(listed(None));
+        let unread = "the event log can't be read";
         let call = AutomationCall::LoadHappened("review".into());
         app.update(Msg::Automations(AutomationsMsg::Failed(
             call,
             unread.into(),
         )));
+        let text = screen(&app, 80, 24);
+        let recent = text.find("recent").expect("recent shown");
+        let at = text.find("can't be read").expect("said");
+        assert!(at > recent, "{text}");
         press(&mut app, KeyCode::Down);
-        assert!(screen(&app, 80, 24).contains("can't be read"));
-        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
         assert!(!screen(&app, 80, 24).contains("can't be read"));
 
         let mut app = on_automations(listed(None));

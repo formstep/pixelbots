@@ -25,9 +25,12 @@ pub struct AutomationsTab {
     pub list: Option<AutomationList>,
     /// The one selected, by name.
     selected: Option<String>,
-    /// What last happened to an automation, by its name.
-    happened: Option<(String, Vec<AutomationFire>)>,
-    /// What forged last said to what you asked here.
+    /// What last happened to an automation, by its name, or why it can't
+    /// be read.
+    happened: Option<(String, Result<Vec<AutomationFire>, String>)>,
+    /// Why the automations can't be listed: until they are.
+    unlisted: Option<String>,
+    /// What forged last said to what you asked here: until your next key.
     said: Option<Said>,
 }
 
@@ -36,8 +39,6 @@ pub struct AutomationsTab {
 pub enum Said {
     Did(String),
     Failed(String),
-    /// Why the automations couldn't be listed: over once they are.
-    Unlisted(String),
 }
 
 /// What forged said for the tab.
@@ -89,11 +90,17 @@ impl AutomationsTab {
         at.unwrap_or(0)
     }
 
-    /// What last happened to the one selected, once it's known.
-    pub fn happened(&self) -> Option<&[AutomationFire]> {
+    /// What last happened to the one selected, or why it can't be read,
+    /// once forged has said.
+    pub fn happened(&self) -> Option<Result<&[AutomationFire], &str>> {
         let (of, fires) = self.happened.as_ref()?;
         let current = self.current()?;
-        (*of == current.name).then_some(fires.as_slice())
+        (*of == current.name).then(|| fires.as_deref().map_err(String::as_str))
+    }
+
+    /// Why the automations can't be listed, until they are.
+    pub fn unlisted(&self) -> Option<&str> {
+        self.unlisted.as_deref()
     }
 
     /// What forged last said to what you asked here.
@@ -141,33 +148,33 @@ impl App {
     pub(super) fn automations_msg(&mut self, msg: AutomationsMsg) -> Vec<Effect> {
         match msg {
             AutomationsMsg::Listed(list) => {
-                // Why it couldn't be listed is over once it is.
-                if matches!(self.automations.said, Some(Said::Unlisted(_))) {
-                    self.automations.said = None;
-                }
+                self.automations.unlisted = None;
                 self.automations.list = Some(list);
                 return self.automations.load_happened();
             }
-            // A late answer for one selected before would take the place
-            // of the selected one's.
-            AutomationsMsg::Happened(of, fires) => {
-                if self.automations.current().is_some_and(|a| a.name == of) {
-                    self.automations.happened = Some((of, fires));
-                }
-            }
+            AutomationsMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
             AutomationsMsg::Did(note) => {
                 self.note(&note);
                 self.automations.said = Some(Said::Did(note));
             }
             AutomationsMsg::Failed(call, why) => {
                 self.note(&why);
-                self.automations.said = Some(match call {
-                    AutomationCall::Load | AutomationCall::LoadHappened(_) => Said::Unlisted(why),
-                    _ => Said::Failed(why),
-                });
+                match call {
+                    AutomationCall::Load => self.automations.unlisted = Some(why),
+                    AutomationCall::LoadHappened(of) => self.happened(of, Err(why)),
+                    _ => self.automations.said = Some(Said::Failed(why)),
+                }
             }
         }
         Vec::new()
+    }
+
+    /// What happened to `of`, if it's still the one selected: a late answer
+    /// for one selected before would take the place of the selected one's.
+    fn happened(&mut self, of: String, fires: Result<Vec<AutomationFire>, String>) {
+        if self.automations.current().is_some_and(|a| a.name == of) {
+            self.automations.happened = Some((of, fires));
+        }
     }
 
     /// `/automate`: the kill switch, or the tab.
@@ -181,11 +188,8 @@ impl App {
     }
 
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        // What forged said stays until you do something next; why the
-        // automations couldn't be listed, until they are.
-        if !matches!(self.automations.said, Some(Said::Unlisted(_))) {
-            self.automations.said = None;
-        }
+        // What forged said stays until you do something next.
+        self.automations.said = None;
         let (at, last) = (
             self.automations.at(),
             self.automations.shown().len().saturating_sub(1),
