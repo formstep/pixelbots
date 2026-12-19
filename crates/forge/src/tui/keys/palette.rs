@@ -180,16 +180,10 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        let keys = [
-            KeyCode::Down,
-            KeyCode::Down,
-            KeyCode::Down,
-            KeyCode::Down,
-            KeyCode::Up,
-        ];
-        for key in keys {
-            press(&mut app, key);
+        for _ in 0..7 {
+            press(&mut app, KeyCode::Down);
         }
+        press(&mut app, KeyCode::Up);
         assert_eq!(selected(&app), "asks");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -227,7 +221,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..4 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");
@@ -250,7 +244,7 @@ mod tests {
             [Effect::Request(Request::Cancel(12))]
         );
 
-        type_text(&mut app, "/new ops-room developer");
+        type_text(&mut app, "/new-ch ops-room developer");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/new-channel ops-room developer");
         assert_eq!(

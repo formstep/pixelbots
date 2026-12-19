@@ -6,9 +6,11 @@
 //! The selection is a card, not a place: when a card moves (you moved it,
 //! or Ready started it and forged moved it on) the keys go with it.
 
+mod commands;
 mod form;
 mod workflows;
 
+pub use commands::{assign_words, move_words};
 pub use form::{Field, Form};
 pub use workflows::{Hold, words as workflow_words};
 
@@ -146,6 +148,9 @@ impl Choice {
 pub enum Awaiting {
     Prompt,
     Move,
+    /// A change a slash command sent from the chat: the chat says the answer
+    /// too.
+    Chat,
 }
 
 /// The last thing a change said, shown on the board's title line.

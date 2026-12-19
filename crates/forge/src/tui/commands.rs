@@ -124,6 +124,33 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Some(app.show(Screen::Board, Focus::Within)),
     },
     Command {
+        name: "new-card",
+        also: &[],
+        args: Args::Text("title"),
+        about: "add one to Backlog",
+        group: Group::Board,
+        offers: None,
+        run: App::new_card,
+    },
+    Command {
+        name: "move",
+        also: &[],
+        args: Args::Needs("card column"),
+        about: "move a card; Ready starts its bot",
+        group: Group::Board,
+        offers: Some(crate::tui::board::move_words),
+        run: App::move_card_to,
+    },
+    Command {
+        name: "assign",
+        also: &[],
+        args: Args::Needs("card who"),
+        about: "give it to a bot, you or nobody",
+        group: Group::Board,
+        offers: Some(crate::tui::board::assign_words),
+        run: App::assign_card,
+    },
+    Command {
         name: "workflow",
         also: &[],
         args: Args::Needs("card workflow"),
@@ -490,6 +517,9 @@ mod tests {
                 "install" => &["/repo"],
                 "git" => &["restore", "4"],
                 "workflow" => &["7", "feature"],
+                "new-card" => &["Fix", "it"],
+                "move" => &["7", "ready"],
+                "assign" => &["7", "you"],
                 _ => &[],
             };
             app.screen = Screen::Files;
@@ -508,7 +538,7 @@ mod tests {
     #[test]
     fn what_isnt_listed_doesnt_run() {
         let mut app = App::default();
-        for typed in ["new-card fix it", "status", "approve 3", "Quit", "x"] {
+        for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
         assert_eq!(
@@ -543,7 +573,8 @@ mod tests {
         assert_eq!(names("r"), ["runs", "resume", "remove-bot"]);
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
-        assert_eq!(names("new"), ["new-channel"]);
+        assert_eq!(names("new"), ["new-card", "new-channel"]);
+        assert_eq!(names("m"), ["move", "memory", "mouse"]);
         assert!(names("z").is_empty());
     }
 }

@@ -129,9 +129,12 @@ impl App {
             return None;
         };
         let number: u64 = card.trim_start_matches('#').parse().ok()?;
-        let Some(version) = self.board.card(number).map(|c| c.version) else {
-            self.note(&format!("there's no card #{number} on the board"));
-            return Some(Vec::new());
+        let version = match self.board.seen(number) {
+            Ok(version) => version,
+            Err(why) => {
+                self.note(&why);
+                return Some(Vec::new());
+            }
         };
         let to = match *workflow {
             "none" => Set::Clear,
@@ -152,20 +155,7 @@ impl App {
 /// or `none`.
 pub fn words(app: &App, before: &[&str]) -> Vec<Item> {
     match before {
-        [] => app
-            .board
-            .info
-            .iter()
-            .flat_map(|b| &b.cards)
-            .filter(|c| c.column != CardColumn::Done)
-            .map(|c| Item {
-                from: 0,
-                insert: format!("{} ", c.number),
-                label: format!("#{}", c.number),
-                about: clean(&c.title),
-                kind: Kind::Word,
-            })
-            .collect(),
+        [] => super::commands::cards(app, |c| c.column != CardColumn::Done),
         [_] => app
             .board
             .workflows
