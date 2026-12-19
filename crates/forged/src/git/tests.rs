@@ -482,3 +482,26 @@ async fn much_said_on_stderr_doesnt_stall_a_read_up_to_a_size() {
     assert!(failed.contains("did not match"), "{failed}");
     assert!(started.elapsed() < Duration::from_secs(30), "it waited");
 }
+
+/// What git says is said as plain ASCII: a server's `remote:` line with a
+/// terminal's escape or a bidirectional control in it comes out escaped,
+/// and cut short.
+#[test]
+fn what_git_says_reaches_you_escaped_and_cut_short() {
+    use std::os::unix::process::ExitStatusExt;
+    let stderr = "  remote: \u{1b}[2J\u{1b}]0;owned\u{7} it\u{202e}sa\u{7}\nsecond line\n";
+    let out = std::process::Output {
+        status: std::process::ExitStatus::from_raw(1 << 8),
+        stdout: Vec::new(),
+        stderr: stderr.as_bytes().to_vec(),
+    };
+    let e = finished(&["fetch"], out).unwrap_err();
+    assert_eq!(
+        e,
+        "`git fetch` failed: remote: \\u{1b}[2J\\u{1b}]0;owned\\u{7} it\\u{202e}sa\\u{7}"
+    );
+    assert!(e.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "{e}");
+    let long = said(&"x".repeat(10_000));
+    assert_eq!(long.len(), MOST_OF_A_LINE);
+    assert_eq!(said("é"), "\\u{e9}");
+}

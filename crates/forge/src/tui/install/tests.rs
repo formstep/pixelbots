@@ -13,6 +13,7 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
         name: format!("Bot {i}"),
         description: String::new(),
         permissions: "[files]\nread = \"always\"\n".into(),
+        narrowed_from: None,
         grants: Vec::new(),
     };
     TemplatePreview {
@@ -29,12 +30,22 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
         skills: Vec::new(),
         automations: Vec::new(),
         mcp: Vec::new(),
-        files: vec![TemplateFile {
+        files: std::iter::once(TemplateFile {
             path: "template.toml".into(),
             text: "[template]\nname = \"retro\"\n".into(),
-        }],
+        })
+        .chain((0..bots).map(|i| TemplateFile {
+            path: format!("bots/bot-{i}/bot.toml"),
+            text: bot_toml(i, "always"),
+        }))
+        .collect(),
         refused: Vec::new(),
     }
+}
+
+/// Bot `i`'s `bot.toml`, reading files `read`.
+fn bot_toml(i: usize, read: &str) -> String {
+    format!("[bot]\nid = \"bot-{i}\"\nname = \"Bot {i}\"\n[permissions.files]\nread = \"{read}\"\n")
 }
 
 /// Type `/install <args>`: what it asked forged for.
@@ -111,6 +122,7 @@ fn enter_installs_what_was_shown_once_seen() {
             folder: "retro".into(),
             commit: "a".repeat(40),
             digest: "b".repeat(64),
+            narrowed: BTreeMap::new(),
         }))]
     );
     assert!(press(&mut app, KeyCode::Enter).is_empty(), "sent once");
@@ -319,4 +331,151 @@ fn a_templates_words_never_pass_for_forges_rows() {
             assert_eq!(real, 1, "at {width}:\n{text}");
         }
     }
+}
+
+/// The app's one edit, if it opened your editor.
+fn edited(effects: &[Effect]) -> Option<(String, String)> {
+    match effects {
+        [Effect::Edit(Editing::Template { bot, text })] => Some((bot.clone(), text.clone())),
+        _ => None,
+    }
+}
+
+/// The form's preview call, if the app sent one.
+fn asked_again(request: Option<Request>) -> Asked {
+    match request {
+        Some(Request::Template(TemplateCall::Preview(asked))) => asked,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Settle the form drawn now, as if long ago.
+fn settle(app: &mut App) {
+    if let Some(form) = app.install.as_mut() {
+        form.drawn = None;
+    }
+    let long_ago = CARD_SETTLE + Duration::from_millis(1);
+    app.drawn(Instant::now().checked_sub(long_ago).expect("long ago"));
+}
+
+#[test]
+fn p_opens_the_bots_bot_toml_and_with_several_waits_for_its_number() {
+    let mut app = shown(preview(1));
+    let one = edited(&press(&mut app, KeyCode::Char('p')));
+    assert_eq!(one, Some(("bot-0".into(), bot_toml(0, "always"))));
+
+    let mut app = shown(preview(3));
+    assert!(press(&mut app, KeyCode::Char('p')).is_empty());
+    assert!(app.install.as_ref().unwrap().picking);
+    // A key that picks nothing picks nothing; esc goes back to the form.
+    assert!(press(&mut app, KeyCode::Char('4')).is_empty());
+    let enter = press(&mut app, KeyCode::Enter);
+    assert!(enter.is_empty(), "{enter:?}");
+    press(&mut app, KeyCode::Esc);
+    let form = app.install.as_ref().expect("the form stays");
+    assert!(!form.picking);
+    press(&mut app, KeyCode::Char('p'));
+    let second = edited(&press(&mut app, KeyCode::Char('2')));
+    assert_eq!(second, Some(("bot-1".into(), bot_toml(1, "always"))));
+    assert!(!app.install.as_ref().unwrap().picking);
+    // Each bot is numbered as `p` picks it.
+    let screen = crate::tui::view::tests::screen(&app, 120, 60);
+    assert!(screen.contains("2. bot-1 (Bot 1)"), "{screen}");
+}
+
+#[test]
+fn a_narrowing_is_read_at_the_commit_shown_then_shown_to_be_read_again() {
+    let mut app = shown(preview(1));
+    let mine = bot_toml(0, "never");
+    let asked = asked_again(app.narrowed("bot-0".into(), mine.clone()));
+    assert_eq!(asked.at.as_deref(), Some("a".repeat(40).as_str()));
+    assert_eq!(
+        asked.narrowed,
+        BTreeMap::from([("bot-0".into(), mine.clone())])
+    );
+    // Meanwhile what it changes is shown, and nothing installs.
+    let screen = crate::tui::view::tests::screen(&app, 120, 60);
+    assert!(
+        screen.contains("Checking what you changed in bot-0's permissions"),
+        "{screen}"
+    );
+    assert!(!sent(&press(&mut app, KeyCode::Enter)));
+
+    let mut again = preview(1);
+    again.bots[0].permissions = "[files]\nread = \"never\"\n".into();
+    again.bots[0].narrowed_from = Some("[files]\nread = \"always\"\n".into());
+    again.files[1].text = mine.clone();
+    app.update(Msg::Template(TemplateMsg::Previewed(
+        asked,
+        Box::new(again),
+    )));
+    let form = app.install.as_ref().unwrap();
+    assert!(
+        matches!(form.stage, Stage::Shown(_)) && form.drawn.is_none() && form.narrowing.is_none()
+    );
+    let screen = crate::tui::view::tests::screen(&app, 120, 60);
+    assert!(
+        screen.contains("− [files]") || screen.contains("−"),
+        "{screen}"
+    );
+    assert!(screen.contains(r#"│ − read = "always""#), "{screen}");
+    assert!(screen.contains(r#"│ + read = "never""#), "{screen}");
+    // Not yet seen again: no key installs it.
+    assert!(!sent(&press(&mut app, KeyCode::Enter)));
+    settle(&mut app);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        vec![Effect::Request(Request::Template(TemplateCall::Install {
+            url: "/repo".into(),
+            folder: "retro".into(),
+            commit: "a".repeat(40),
+            digest: "b".repeat(64),
+            narrowed: BTreeMap::from([("bot-0".into(), mine)]),
+        }))]
+    );
+}
+
+#[test]
+fn a_narrowing_refused_keeps_the_preview_and_what_you_wrote() {
+    let mut app = shown(preview(2));
+    let wide = bot_toml(1, "ask");
+    let asked = asked_again(app.narrowed("bot-1".into(), wide.clone()));
+    let why =
+        "only narrowing is taken; nothing was changed:\nbot-1: files.read would be asked about";
+    app.update(Msg::Template(TemplateMsg::Failed(
+        TemplateCall::Preview(asked),
+        why.into(),
+    )));
+    let form = app.install.as_ref().expect("the form stays");
+    assert!(matches!(&form.stage, Stage::Shown(p) if p.bots[1].narrowed_from.is_none()));
+    let log = format!("{:?}", app.logs.get(&app.current));
+    assert!(log.contains("files.read would be asked about"), "{log}");
+    // Said in the form too, which covers the log, at its top.
+    let screen = crate::tui::view::tests::screen(&app, 120, 60);
+    let at = |text: &str| {
+        screen
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {screen}"))
+    };
+    assert!(at("Your change to bot-1's permissions wasn't taken") < at("Template retro"));
+    at("bot-1: files.read would be asked about");
+    settle(&mut app);
+    press(&mut app, KeyCode::Char('p'));
+    let reopened = edited(&press(&mut app, KeyCode::Char('2')));
+    assert_eq!(reopened, Some(("bot-1".into(), wide)), "what you wrote");
+    // Another bot opens as the form has it.
+    press(&mut app, KeyCode::Char('p'));
+    let other = edited(&press(&mut app, KeyCode::Char('1')));
+    assert_eq!(other, Some(("bot-0".into(), bot_toml(0, "always"))));
+}
+
+#[test]
+fn a_narrowing_with_no_form_to_show_it_sends_nothing() {
+    let mut app = shown(preview(1));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.narrowed("bot-0".into(), bot_toml(0, "never")), None);
+    // Nor while the form installs.
+    let mut app = shown(preview(1));
+    assert!(sent(&press(&mut app, KeyCode::Enter)));
+    assert_eq!(app.narrowed("bot-0".into(), bot_toml(0, "never")), None);
 }

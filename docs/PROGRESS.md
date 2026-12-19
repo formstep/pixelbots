@@ -714,8 +714,22 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     width and `v`, so a 15 MB template's 311,000 rows scroll at once after `v` (the layout
     takes a few seconds in a debug build). One `/install` is answered at a time, each
     told apart by its number.
-  - Left: adjusting a bot's permissions before installing (`p`; narrowing, which needs
-    forged to know a change narrows; ADR 21), and `template.update`.
+  - [x] `p` in `/install`'s form narrows a bot's permissions before installing (ADR 21): it
+    opens the bot's `bot.toml` in your editor (with several bots, by number); forged takes
+    what you save only if nothing but `[permissions]` differs and they let the bot do less
+    as the rules decide (`forge_core::config::narrowed`), and refuses it with every way it
+    widens. The form then shows the bot's permissions against the template's (`−`/`+`), to be
+    read again; a refusal is said at the form's top and `p` opens what you wrote. Installing
+    checks the narrowing again, writes your `bot.toml`, trusts those bytes, and keeps the
+    template's hashes in `forge.lock`. The CLI doesn't narrow. Tested by `config::narrowing`
+    (each widening refused, and every set of up to three rules from a pool decided no more
+    loosely by the rule set than the template's, wherever the check takes it), the
+    scenarios `a_bot_narrowed_before_installing_is_installed_narrowed` and
+    `only_narrowing_is_taken_and_nothing_else`, and `tui::install`; driven with an editor
+    script against a throwaway forged (a widening refused and said, then a narrowing shown
+    `−`/`+`, read and installed). What git says when a fetch or a command fails reaches you
+    as printable ASCII, cut to 300 characters, since a server writes its `remote:` lines.
+  - Left: `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
@@ -1344,9 +1358,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `forge.lock` records (in a file the team shares). A template whose bot names an MCP server
   the factory lacks is refused, as any bot's rule for one is. Built so far: loading installed
   templates, reading a template's commit, `template.preview`/`template.install` and
-  `forge template` (see M6). To say too: what adjusting a bot's permissions at install may
-  change (ADR 21 proposes narrowing only) and what `forge.lock` hashes then; and the `/install`
-  form has no mockup in `docs/design`, so it's built from the spec's words.
+  `forge template` and `/install` with `p` (see M6). `p` takes only a narrowing, as ADR 21
+  says what counts, and `forge.lock` keeps the template's hashes, so a narrowed bot is your
+  first change to it: say if either should differ. The `/install` form has no mockup in
+  `docs/design`, so it's built from the spec's words.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

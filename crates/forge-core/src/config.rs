@@ -10,6 +10,7 @@ mod duration;
 mod grants;
 mod guarded;
 mod load;
+mod narrowing;
 mod read;
 mod schema;
 mod skills;
@@ -27,6 +28,7 @@ pub use load::automations::{
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
 pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
+pub use narrowing::{narrowed, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
     AutoMerge, AutomationsSection, BoardModes, BotBudgets, BotSection, BotToml, Budgets,
@@ -204,27 +206,7 @@ impl Factory {
         let Some(b) = self.bots.get(bot) else {
             return Err(RuleError::UnknownBot(bot.to_string()));
         };
-        let perms = &b.config.permissions;
-        let files = FileModes {
-            read: Some(perms.files.read),
-            write: Some(perms.files.write),
-            delete: Some(perms.files.delete),
-        };
-        let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
-        set.mcp = mcp_rules(&perms.mcp, RuleSource::Bot);
-        let git = &perms.git;
-        for (action, mode) in [
-            (GitAction::Read, git.read),
-            (GitAction::Write, git.write),
-            (GitAction::Push, git.push),
-        ] {
-            set.git.push(GitRule {
-                action,
-                mode,
-                source: RuleSource::Bot,
-            });
-        }
-        set.hooks.push((git.hooks, RuleSource::Bot));
+        let mut set = bot_rules(&b.config.permissions)?;
         for policy in self.policies.values() {
             if policy.bots.is_empty() || policy.bots.contains(bot) {
                 set.extend(rule_set(
@@ -239,6 +221,32 @@ impl Factory {
         }
         Ok(set)
     }
+}
+
+/// A bot's team rules, from its `bot.toml`'s `[permissions]`, before any
+/// grant or policy.
+pub fn bot_rules(perms: &PermissionsSection) -> Result<RuleSet, RuleError> {
+    let files = FileModes {
+        read: Some(perms.files.read),
+        write: Some(perms.files.write),
+        delete: Some(perms.files.delete),
+    };
+    let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
+    set.mcp = mcp_rules(&perms.mcp, RuleSource::Bot);
+    let git = &perms.git;
+    for (action, mode) in [
+        (GitAction::Read, git.read),
+        (GitAction::Write, git.write),
+        (GitAction::Push, git.push),
+    ] {
+        set.git.push(GitRule {
+            action,
+            mode,
+            source: RuleSource::Bot,
+        });
+    }
+    set.hooks.push((git.hooks, RuleSource::Bot));
+    Ok(set)
 }
 
 /// MCP rules from one source, as written in TOML.

@@ -13,7 +13,7 @@ use super::text::wrap;
 use crate::tui::install::{FormRow, InstallForm, Stage};
 use forge::columns::drawn;
 use forge::templates::{GUTTER, Shown, Tone, shown};
-use forge::text::one_line;
+use forge::text::{closed_up, one_line};
 use ratatui::text::Span;
 use std::rc::Rc;
 
@@ -45,7 +45,7 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
                 .map(|l| row(0, Tone::Muted, false, l))
                 .collect();
         }
-        Stage::Shown(p) | Stage::Installing(p) => p,
+        Stage::Shown(p) | Stage::Narrowing(p) | Stage::Installing(p) => p,
     };
     let files = if form.files {
         Shown::InFull
@@ -53,6 +53,35 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
         Shown::Paths
     };
     let mut rows = Vec::new();
+    // What became of your change to a bot, first, where you look.
+    let said = match (&form.stage, &form.narrowing) {
+        (Stage::Narrowing(_), Some(n)) => vec![format!(
+            "Checking what you changed in {}'s permissions…",
+            one_line(&n.bot)
+        )],
+        (Stage::Shown(_), Some(n)) => n.refused.as_deref().map_or_else(Vec::new, |why| {
+            let first = format!(
+                "Your change to {}'s permissions wasn't taken (p to edit it again):",
+                one_line(&n.bot)
+            );
+            let why = why
+                .lines()
+                .map(|l| format!("  {}", closed_up(&one_line(l)).trim()));
+            std::iter::once(first).chain(why).collect()
+        }),
+        _ => Vec::new(),
+    };
+    for text in &said {
+        let indent = text.len() - text.trim_start().len();
+        let room = width.saturating_sub(indent + 1).max(1);
+        for (i, piece) in wrap(text.trim_start(), room).into_iter().enumerate() {
+            let at = if i == 0 { indent } else { indent + 1 };
+            rows.push(row(at, Tone::Warn, false, piece));
+        }
+    }
+    if !said.is_empty() {
+        rows.push(row(0, Tone::Plain, false, String::new()));
+    }
     for line in shown(preview, files) {
         let indent = usize::from(line.indent).min(width / 2);
         if line.tone == Tone::File {

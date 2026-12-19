@@ -10,6 +10,7 @@ use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
     TemplatePreviewParams, method,
 };
+use std::collections::BTreeMap;
 
 #[derive(Subcommand)]
 pub enum TemplateCommand {
@@ -56,6 +57,7 @@ pub async fn template(
                 url: url.clone(),
                 folder: folder.clone(),
                 at,
+                narrowed: BTreeMap::new(),
             };
             let p: TemplatePreview = client.call(method::TEMPLATE_PREVIEW, params).await?;
             for l in shown(&p, Shown::InFull) {
@@ -81,6 +83,7 @@ pub async fn template(
                 folder,
                 commit,
                 digest,
+                narrowed: BTreeMap::new(),
             };
             let done: TemplateInstalled = client.call(method::TEMPLATE_INSTALL, params).await?;
             println!("{}", installed(&done));
@@ -178,6 +181,7 @@ mod tests {
                 name: "B".into(),
                 description: String::new(),
                 permissions: said.into(),
+                narrowed_from: None,
                 grants: Vec::new(),
             }],
             channels: Vec::new(),

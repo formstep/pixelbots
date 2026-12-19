@@ -16,6 +16,7 @@ fn preview() -> TemplatePreview {
             name: "Retro bot".into(),
             description: String::new(),
             permissions: "[files]\nread = \"always\"\n".into(),
+            narrowed_from: None,
             grants: vec!["kind = \"command\", rule = \"git push\", mode = \"always\"".into()],
         }],
         channels: vec!["retro".into()],
@@ -119,4 +120,72 @@ fn forges_lines_hold_the_templates_words_one_space_apart() {
             assert!(!l.text.contains(['\u{3000}', '\u{2800}']), "{l:?}");
         }
     }
+}
+
+#[test]
+fn a_bot_you_narrowed_shows_what_you_took_and_what_stays() {
+    let mut p = preview();
+    p.bots[0].narrowed_from =
+        Some("env = [\"HOME\"]\n\n[files]\nread = \"always\"\nwrite = \"ask\"\n".into());
+    p.bots[0].permissions = "env = []\n\n[files]\nread = \"always\"\nwrite = \"never\"\n".into();
+    let lines = shown(&p, Shown::Paths);
+    let said: Vec<(Tone, &str)> = lines.iter().map(|l| (l.tone, l.text.as_str())).collect();
+    let at = said
+        .iter()
+        .position(|l| {
+            l.1.contains("as you narrowed them (− the template's, + yours)")
+        })
+        .expect("said");
+    let want = [
+        "− env = [\"HOME\"]",
+        "+ env = []",
+        "  ",
+        "  [files]",
+        "  read = \"always\"",
+        "− write = \"ask\"",
+        "+ write = \"never\"",
+    ];
+    let got: Vec<(Tone, &str)> = said[at + 1..at + 8].to_vec();
+    let want: Vec<(Tone, &str)> = want.iter().map(|w| (Tone::File, *w)).collect();
+    assert_eq!(got, want, "{said:?}");
+}
+
+#[test]
+fn permissions_too_long_to_set_side_by_side_are_both_shown_in_full() {
+    let mut p = preview();
+    let rules = |mode: &str| -> String {
+        let one = |i| format!("rule = \"r{i}\", mode = \"{mode}\"");
+        (0..1100).map(one).collect::<Vec<_>>().join("\n")
+    };
+    p.bots[0].grants.clear();
+    p.bots[0].narrowed_from = Some(rules("always"));
+    p.bots[0].permissions = rules("ask");
+    let text = text(&shown(&p, Shown::Paths));
+    let yours = text
+        .find("its permissions, as you narrowed them:")
+        .expect("yours");
+    let theirs = text
+        .find("the template's own, which you narrowed:")
+        .expect("theirs");
+    assert!(yours < theirs, "{text}");
+    assert_eq!(text.matches("\", mode = \"ask\"").count(), 1100);
+    assert_eq!(text.matches("\", mode = \"always\"").count(), 1100);
+}
+
+#[test]
+fn several_bots_are_numbered_and_one_is_not() {
+    let mut p = preview();
+    let one = text(&shown(&p, Shown::Paths));
+    assert!(
+        one.contains("  retro-bot (Retro bot)") && !one.contains("1. "),
+        "{one}"
+    );
+    let mut other = p.bots[0].clone();
+    other.id = "other".into();
+    p.bots.push(other);
+    let text = text(&shown(&p, Shown::Paths));
+    assert!(
+        text.contains("1. retro-bot (Retro bot)") && text.contains("2. other"),
+        "{text}"
+    );
 }

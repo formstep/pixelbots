@@ -8,13 +8,18 @@
 //! showed, at its commit, and only once you've read the form to its end;
 //! `esc` drops it. Like an ask's card, it isn't drawn over a draft and
 //! takes no keys until it has been on screen long enough to be seen.
+//!
+//! `p` opens a bot's `bot.toml` in your editor, to narrow what it may do
+//! (spec §13.2): forged takes only a narrowing, and the form shows the
+//! template again with it, to be read again before it installs.
 
-use crate::tui::app::{App, CARD_SETTLE, Effect, Request};
+use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
 use forge::templates::{Tone, installed, source};
 use forge::text::one_line;
 use forge_proto::{TemplateInstalled, TemplatePreview};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -28,6 +33,8 @@ pub struct Asked {
     pub at: Option<String>,
     /// Which `/install` this is, counting from the TUI's start.
     pub nth: u64,
+    /// Its bots' `bot.toml`s as you narrowed them, by bot id.
+    pub narrowed: BTreeMap<String, String>,
 }
 
 /// How many `/install`s were typed.
@@ -47,6 +54,20 @@ pub struct InstallForm {
     pub drawn: Option<Instant>,
     /// Its rows as last laid out, which the view keeps.
     pub laid: Laid,
+    /// Whether `p` waits for the number of the bot to narrow.
+    pub picking: bool,
+    /// The `bot.toml` you last sent to narrow a bot, until forged takes
+    /// it: if it refuses, the form says why and `p` opens what you wrote.
+    pub narrowing: Option<Narrowing>,
+}
+
+/// A bot's `bot.toml` as you changed it in your editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowing {
+    pub bot: String,
+    pub text: String,
+    /// Why forged didn't take it, once it says.
+    pub refused: Option<String>,
 }
 
 /// A row of the form, laid out but not yet styled.
@@ -93,6 +114,9 @@ impl std::fmt::Debug for Laid {
 pub enum Stage {
     Fetching,
     Shown(Box<TemplatePreview>),
+    /// You narrowed a bot: forged checks it and reads the template again,
+    /// while the preview it changes is shown.
+    Narrowing(Box<TemplatePreview>),
     /// `⏎` was pressed: forged is writing it.
     Installing(Box<TemplatePreview>),
 }
@@ -103,6 +127,7 @@ impl Stage {
             Self::Fetching => 0,
             Self::Shown(_) => 1,
             Self::Installing(_) => 2,
+            Self::Narrowing(_) => 3,
         }
     }
 }
@@ -118,6 +143,7 @@ pub enum TemplateCall {
         folder: String,
         commit: String,
         digest: String,
+        narrowed: BTreeMap<String, String>,
     },
 }
 
@@ -133,10 +159,36 @@ impl InstallForm {
     /// The preview shown, once there is one.
     pub fn preview(&self) -> Option<&TemplatePreview> {
         match &self.stage {
-            Stage::Shown(p) | Stage::Installing(p) => Some(p),
+            Stage::Shown(p) | Stage::Narrowing(p) | Stage::Installing(p) => Some(p),
             Stage::Fetching => None,
         }
     }
+
+    /// The form as it first shows a preview: from its top, to be seen and
+    /// read again.
+    fn show(&mut self, p: Box<TemplatePreview>) {
+        self.stage = Stage::Shown(p);
+        self.top = 0;
+        self.drawn = None;
+        self.laid = Laid::default();
+        self.picking = false;
+    }
+}
+
+/// The `bot.toml`s `p` was read with, as you narrowed them, by bot id.
+pub fn narrowed_of(p: &TemplatePreview) -> BTreeMap<String, String> {
+    p.bots
+        .iter()
+        .filter(|b| b.narrowed_from.is_some())
+        .filter_map(|b| Some((b.id.clone(), bot_toml(p, &b.id)?.to_string())))
+        .collect()
+}
+
+/// Bot `id`'s `bot.toml` in `p`.
+fn bot_toml<'a>(p: &'a TemplatePreview, id: &str) -> Option<&'a str> {
+    let path = format!("bots/{id}/bot.toml");
+    let file = p.files.iter().find(|f| f.path == path)?;
+    Some(&file.text)
 }
 
 /// The words `/install` takes: a repository, maybe a folder in it, and
@@ -162,6 +214,7 @@ pub fn asked(args: &[&str]) -> Option<Asked> {
         folder: folder.to_string(),
         at,
         nth: TYPED.fetch_add(1, Ordering::Relaxed),
+        narrowed: BTreeMap::new(),
     })
 }
 
@@ -184,6 +237,8 @@ impl App {
             files: false,
             drawn: None,
             laid: Laid::default(),
+            picking: false,
+            narrowing: None,
         });
         vec![Effect::Request(Request::Template(call))]
     }
@@ -217,10 +272,10 @@ impl App {
         match msg {
             TemplateMsg::Previewed(asked, preview) => {
                 if let Some(form) = self.install.as_mut().filter(|f| f.asked == asked)
-                    && matches!(form.stage, Stage::Fetching)
+                    && matches!(form.stage, Stage::Fetching | Stage::Narrowing(_))
                 {
-                    form.stage = Stage::Shown(preview);
-                    form.drawn = None;
+                    form.show(preview);
+                    form.narrowing = None;
                 }
                 Vec::new()
             }
@@ -238,6 +293,20 @@ impl App {
                 ]
             }
             TemplateMsg::Failed(call, why) => {
+                // A narrowing refused leaves the preview it would change.
+                if let TemplateCall::Preview(asked) = &call
+                    && let Some(form) = self.install.as_mut().filter(|f| &f.asked == asked)
+                    && let Stage::Narrowing(p) = &form.stage
+                {
+                    form.stage = Stage::Shown(p.clone());
+                    form.drawn = None;
+                    form.laid = Laid::default();
+                    if let Some(n) = form.narrowing.as_mut() {
+                        n.refused = Some(why.clone());
+                    }
+                    self.note(&why);
+                    return Vec::new();
+                }
                 let stage = self.install.as_ref().map(|f| &f.stage);
                 let ours = match (&call, stage) {
                     (TemplateCall::Preview(asked), Some(Stage::Fetching)) => {
@@ -261,6 +330,10 @@ impl App {
 
     /// `esc`: drop the form; nothing is installed.
     pub(super) fn drop_install(&mut self) -> Vec<Effect> {
+        if let Some(form) = self.install.as_mut().filter(|f| f.picking) {
+            form.picking = false;
+            return Vec::new();
+        }
         if let Some(form) = self.install.take() {
             if matches!(form.stage, Stage::Installing(_)) {
                 // Already sent: what forged says is what happened.
@@ -291,6 +364,15 @@ impl App {
 
     /// A key for the form once it has settled.
     pub(super) fn install_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        if self.install.as_ref().is_some_and(|f| f.picking) {
+            if let KeyCode::Char(d @ '1'..='9') = key.code {
+                let nth = d.to_digit(10).map_or(0, |d| d as usize - 1);
+                if nth < self.narrowable() {
+                    return self.narrow(nth);
+                }
+            }
+            return Vec::new();
+        }
         match key.code {
             KeyCode::Up => self.scroll_install(-1),
             KeyCode::Down => self.scroll_install(1),
@@ -300,10 +382,85 @@ impl App {
                     form.top = 0;
                 }
             }
+            KeyCode::Char('p') => return self.pick_bot(),
             KeyCode::Enter if self.installable() => return self.install_now(),
             _ => {}
         }
         Vec::new()
+    }
+
+    /// How many of the shown template's bots `p` can narrow: one to nine,
+    /// by number.
+    pub fn narrowable(&self) -> usize {
+        match self.install_form().map(|f| &f.stage) {
+            Some(Stage::Shown(p)) => p.bots.len().min(9),
+            _ => 0,
+        }
+    }
+
+    /// `p`: narrow the bot, or with several, wait for its number.
+    fn pick_bot(&mut self) -> Vec<Effect> {
+        match self.narrowable() {
+            0 => Vec::new(),
+            1 => self.narrow(0),
+            _ => {
+                if let Some(form) = self.install.as_mut() {
+                    form.picking = true;
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    /// Open the `nth` bot's `bot.toml` in your editor: as you last sent
+    /// it, if forged refused that, else as the form shows it.
+    fn narrow(&mut self, nth: usize) -> Vec<Effect> {
+        let Some(form) = self.install.as_mut() else {
+            return Vec::new();
+        };
+        form.picking = false;
+        let Stage::Shown(p) = &form.stage else {
+            return Vec::new();
+        };
+        let Some(bot) = p.bots.get(nth).map(|b| b.id.clone()) else {
+            return Vec::new();
+        };
+        let text = match &form.narrowing {
+            Some(n) if n.bot == bot => n.text.clone(),
+            _ => match bot_toml(p, &bot) {
+                Some(text) => text.to_string(),
+                None => return Vec::new(),
+            },
+        };
+        vec![Effect::Edit(Editing::Template { bot, text })]
+    }
+
+    /// What you saved for `bot`: sent to forged with the preview's other
+    /// narrowings, at the commit shown. `None` if the form isn't showing a
+    /// preview any more.
+    pub(crate) fn narrowed(&mut self, bot: String, text: String) -> Option<Request> {
+        let form = self.install.as_mut()?;
+        let Stage::Shown(p) = &form.stage else {
+            return None;
+        };
+        let mut narrowed = narrowed_of(p);
+        narrowed.insert(bot.clone(), text.clone());
+        let asked = Asked {
+            url: p.url.clone(),
+            folder: p.folder.clone(),
+            at: Some(p.commit.clone()),
+            nth: TYPED.fetch_add(1, Ordering::Relaxed),
+            narrowed,
+        };
+        form.asked = asked.clone();
+        form.narrowing = Some(Narrowing {
+            bot,
+            text,
+            refused: None,
+        });
+        form.stage = Stage::Narrowing(p.clone());
+        form.laid = Laid::default();
+        Some(Request::Template(TemplateCall::Preview(asked)))
     }
 
     fn install_now(&mut self) -> Vec<Effect> {
@@ -318,6 +475,7 @@ impl App {
             folder: p.folder.clone(),
             commit: p.commit.clone(),
             digest: p.digest.clone(),
+            narrowed: narrowed_of(&p),
         };
         form.stage = Stage::Installing(p);
         vec![Effect::Request(Request::Template(call))]

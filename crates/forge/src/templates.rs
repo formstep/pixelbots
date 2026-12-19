@@ -152,24 +152,32 @@ fn heading(p: &TemplatePreview) -> String {
     )
 }
 
-/// Each bot, with its permissions and any grant it would have on this Mac.
+/// Each bot, numbered if there are several, with its permissions (and
+/// what you narrowed in them) and any grant it would have on this Mac.
 fn bots(p: &TemplatePreview) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Heading, format!("Bots, {}", p.bots.len()))];
-    for b in &p.bots {
+    for (i, b) in p.bots.iter().enumerate() {
         let about = if b.description.trim().is_empty() {
             String::new()
         } else {
             format!(": {}", one_line(&b.description))
         };
-        let who = format!("{} ({}){about}", one_line(&b.id), one_line(&b.name));
+        let nth = if p.bots.len() > 1 {
+            format!("{}. ", i + 1)
+        } else {
+            String::new()
+        };
+        let who = format!("{nth}{} ({}){about}", one_line(&b.id), one_line(&b.name));
         lines.push(line(2, Tone::Plain, who));
-        lines.push(line(
-            4,
-            Tone::Muted,
-            "its permissions, as they'd be in force:",
-        ));
-        for text in clean(&b.permissions).lines() {
-            lines.push(line(4, Tone::File, text));
+        let yours = clean(&b.permissions);
+        if let Some(theirs) = b.narrowed_from.as_deref().map(clean) {
+            narrowed(&theirs, &yours, &mut lines);
+        } else {
+            let said = "its permissions, as they'd be in force:";
+            lines.push(line(4, Tone::Muted, said));
+            for text in yours.lines() {
+                lines.push(line(4, Tone::File, text));
+            }
         }
         if !b.grants.is_empty() {
             let kept = format!(
@@ -183,6 +191,68 @@ fn bots(p: &TemplatePreview) -> Vec<Line> {
         }
     }
     lines
+}
+
+/// A bot's permissions as you narrowed them: each line the template's
+/// (`−`), yours (`+`) or both, or both in full where they're too long to
+/// set side by side.
+fn narrowed(theirs: &str, yours: &str, lines: &mut Vec<Line>) {
+    let Some(diff) = diff(theirs, yours) else {
+        lines.push(line(
+            4,
+            Tone::Warn,
+            "its permissions, as you narrowed them:",
+        ));
+        lines.extend(yours.lines().map(|l| line(4, Tone::File, l)));
+        lines.push(line(
+            4,
+            Tone::Muted,
+            "the template's own, which you narrowed:",
+        ));
+        lines.extend(theirs.lines().map(|l| line(4, Tone::File, l)));
+        return;
+    };
+    let said = "its permissions, as you narrowed them (− the template's, + yours):";
+    lines.push(line(4, Tone::Warn, said));
+    for (mark, text) in diff {
+        lines.push(line(4, Tone::File, format!("{mark} {text}")));
+    }
+}
+
+/// `theirs` and `yours`, line by line: `−` before a line only the
+/// template's has, `+` before one only yours has, a space before one both
+/// have. `None` past a million pairs of lines.
+fn diff<'a>(theirs: &'a str, yours: &'a str) -> Option<Vec<(char, &'a str)>> {
+    let (a, b): (Vec<&str>, Vec<&str>) = (theirs.lines().collect(), yours.lines().collect());
+    if a.len().saturating_mul(b.len()) > 1 << 20 {
+        return None;
+    }
+    // `same[i][j]`: the most lines `a[i..]` and `b[j..]` have in common,
+    // in order.
+    let mut same = vec![vec![0_u32; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            same[i][j] = if a[i] == b[j] {
+                same[i + 1][j + 1] + 1
+            } else {
+                same[i + 1][j].max(same[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            out.push((' ', a[i]));
+            (i, j) = (i + 1, j + 1);
+        } else if i < a.len() && (j == b.len() || same[i + 1][j] >= same[i][j + 1]) {
+            out.push(('−', a[i]));
+            i += 1;
+        } else {
+            out.push(('+', b[j]));
+            j += 1;
+        }
+    }
+    Some(out)
 }
 
 /// What installing did: the factory's files it wrote, by path.

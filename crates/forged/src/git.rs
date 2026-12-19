@@ -685,9 +685,28 @@ fn finished(args: &[&str], out: std::process::Output) -> Result<Vec<u8>, String>
         Ok(out.stdout)
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        let first = err.lines().next().unwrap_or("").trim();
+        let first = said(err.lines().next().unwrap_or(""));
         Err(format!("`git {}` failed: {first}", args.join(" ")))
     }
+}
+
+/// The most of a line of git's that Forge says.
+const MOST_OF_A_LINE: usize = 300;
+
+/// A line git wrote, as Forge says it: trimmed, at most
+/// [`MOST_OF_A_LINE`] characters, and each that isn't printable ASCII
+/// escaped, so what a repository or a server has git say (a `remote:`
+/// line) can't change your terminal or turn its text around.
+pub(crate) fn said(line: &str) -> String {
+    let mut out = String::new();
+    for c in line.trim().chars().take(MOST_OF_A_LINE) {
+        if c == ' ' || c.is_ascii_graphic() {
+            out.push(c);
+        } else {
+            out.extend(c.escape_unicode());
+        }
+    }
+    out
 }
 
 #[cfg(test)]

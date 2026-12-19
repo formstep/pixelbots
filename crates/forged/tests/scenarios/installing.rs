@@ -10,6 +10,7 @@ use forge_proto::{
     Ask, AutomationSwitch, BotInfo, FactoryParams, TemplateInfo, TemplateInstallParams,
     TemplateInstalled, TemplateListParams, TemplatePreview, TemplatePreviewParams, code, method,
 };
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A repository with `files` committed in its folder `retro`; its commit.
@@ -38,6 +39,7 @@ fn params(repo: &Path) -> TemplatePreviewParams {
         url: repo.display().to_string(),
         folder: "retro".into(),
         at: None,
+        narrowed: BTreeMap::new(),
     }
 }
 
@@ -48,6 +50,7 @@ fn install(repo: &Path, shown: &TemplatePreview) -> TemplateInstallParams {
         folder: "retro".into(),
         commit: shown.commit.clone(),
         digest: shown.digest.clone(),
+        narrowed: BTreeMap::new(),
     }
 }
 
@@ -362,6 +365,7 @@ async fn what_isnt_a_template_is_refused() {
             url: url.into(),
             folder: folder.into(),
             at: at.map(Into::into),
+            narrowed: BTreeMap::new(),
         };
         let refused = client
             .call::<_, TemplatePreview>(method::TEMPLATE_PREVIEW, p)
@@ -567,4 +571,172 @@ async fn a_template_as_big_as_one_may_be_is_shown() {
     assert_eq!(shown.files.len(), files.len());
     let total: usize = shown.files.iter().map(|f| f.text.len()).sum();
     assert!(total > 15 * ((1 << 20) - 64), "{total}");
+}
+
+/// The retro bot as a template might give it: allowed a bit of everything.
+const THEIRS: &str = "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n[context]\nskills = [\"retro\"]\n\
+    [permissions]\nenv = [\"HOME\"]\ncommands = [\n  { rule = \"cargo …\", mode = \"always\" },\n  \
+    { rule = \"rm …\", mode = \"never\" },\n]\nfiles = { read = \"always\", write = \"always\", delete = \"ask\" }\n";
+
+/// `RETRO` with its bot as [`THEIRS`].
+fn wide_retro(dir: &Path) -> String {
+    let files: Vec<(&str, &str)> = RETRO
+        .iter()
+        .map(|&(rel, text)| match rel {
+            "bots/retro-bot/bot.toml" => (rel, THEIRS),
+            _ => (rel, text),
+        })
+        .collect();
+    repository(dir, &files)
+}
+
+/// [`THEIRS`] with `old` replaced by `new`.
+fn mine(old: &str, new: &str) -> String {
+    assert_eq!(THEIRS.matches(old).count(), 1, "{old}");
+    THEIRS.replace(old, new)
+}
+
+fn narrowing(id: &str, text: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(id.to_string(), text.to_string())])
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_narrowed_before_installing_is_installed_narrowed() {
+    let repo = tempfile::tempdir().unwrap();
+    wide_retro(repo.path());
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let theirs = preview(&client, repo.path()).await;
+    assert_eq!(theirs.bots[0].narrowed_from, None);
+
+    let narrowed = mine(r#"rule = "cargo …""#, r#"rule = "cargo test""#)
+        .replace(r#"write = "always""#, r#"write = "ask""#)
+        .replace("[permissions]", "# Narrowed at install.\n[permissions]");
+    let p = TemplatePreviewParams {
+        narrowed: narrowing("retro-bot", &narrowed),
+        ..params(repo.path())
+    };
+    let shown: TemplatePreview = client
+        .call(method::TEMPLATE_PREVIEW, p)
+        .await
+        .expect("narrowed");
+    assert_eq!(shown.refused, Vec::<String>::new());
+    // The digest is of the template's files as it has them.
+    assert_eq!(shown.digest, theirs.digest);
+    let bot = &shown.bots[0];
+    assert!(bot.permissions.contains("cargo test") && !bot.permissions.contains("cargo …"));
+    assert!(
+        bot.permissions.contains(r#"write = "ask""#),
+        "{}",
+        bot.permissions
+    );
+    let from = bot.narrowed_from.as_deref().expect("what it narrowed");
+    assert_eq!(from, theirs.bots[0].permissions);
+    let file = shown
+        .files
+        .iter()
+        .find(|f| f.path == "bots/retro-bot/bot.toml");
+    assert_eq!(file.expect("shown").text, narrowed);
+    none_written(d.factory_path());
+
+    let params = TemplateInstallParams {
+        narrowed: narrowing("retro-bot", &narrowed),
+        ..install(repo.path(), &shown)
+    };
+    let _: TemplateInstalled = client
+        .call(method::TEMPLATE_INSTALL, params)
+        .await
+        .expect("installed");
+    let factory = d.factory_path();
+    let written = std::fs::read_to_string(factory.join("templates/retro/bots/retro-bot/bot.toml"));
+    assert_eq!(written.unwrap(), narrowed);
+    // forge.lock keeps the template's: what you narrowed is your change.
+    let lock = std::fs::read_to_string(factory.join("forge.lock")).unwrap();
+    let lock = ForgeLock::parse(&lock).expect("a lock");
+    let pinned = &lock.get("retro").expect("pinned").files["bots/retro-bot/bot.toml"];
+    assert_eq!(*pinned, forge_core::digest::sha256_hex(THEIRS.as_bytes()));
+    // What was written is what was trusted: nothing waits for you.
+    let asks = waiting(&client).await;
+    assert!(
+        !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
+        "{asks:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_narrowing_is_taken_and_nothing_else() {
+    let repo = tempfile::tempdir().unwrap();
+    wide_retro(repo.path());
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    let big = format!("{THEIRS}# {}\n", "x".repeat(1 << 20));
+    for (id, text, said) in [
+        (
+            "retro-bot",
+            mine(r#"delete = "ask""#, r#"delete = "always""#),
+            "retro-bot: files.delete would be allowed, not asked about",
+        ),
+        (
+            "retro-bot",
+            mine(r#"env = ["HOME"]"#, r#"env = ["HOME", "AWS_PROFILE"]"#),
+            "env `AWS_PROFILE` would be passed",
+        ),
+        (
+            "retro-bot",
+            mine(
+                r#"  { rule = "rm …", mode = "never" },
+"#,
+                "",
+            ),
+            "command `rm …` would no longer be never",
+        ),
+        (
+            "retro-bot",
+            mine(r#"name = "Retro bot""#, r#"name = "Root bot""#),
+            "only its [permissions] may change here",
+        ),
+        (
+            "retro-bot",
+            mine("[permissions]", "# \u{202e}ksa\n[permissions]"),
+            "bots/retro-bot/bot.toml",
+        ),
+        ("retro-bot", big, "bot.toml is over 1 MB"),
+        (
+            "ghost",
+            THEIRS.to_string(),
+            "template `retro` has no bot `ghost`",
+        ),
+        ("../x", THEIRS.to_string(), "`../x` isn't a bot's id"),
+    ] {
+        let p = TemplatePreviewParams {
+            narrowed: narrowing(id, &text),
+            ..params(repo.path())
+        };
+        let e = client
+            .call::<_, TemplatePreview>(method::TEMPLATE_PREVIEW, p)
+            .await
+            .map(|_| ())
+            .map_err(rpc)
+            .expect_err(said);
+        assert_eq!(e.code, code::INVALID_PARAMS, "{e:?}");
+        assert!(e.message.contains(said), "{} doesn't say {said}", e.message);
+        assert!(e.message.contains("nothing was changed"), "{}", e.message);
+        assert!(!e.message.contains('\u{202e}'), "{}", e.message);
+
+        // Installing it with the digest you saw is refused all the same.
+        let params = TemplateInstallParams {
+            narrowed: narrowing(id, &text),
+            ..install(repo.path(), &shown)
+        };
+        let e = client
+            .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, params)
+            .await
+            .map(|_| ())
+            .map_err(rpc)
+            .expect_err(said);
+        assert!(e.message.contains(said), "{} doesn't say {said}", e.message);
+        none_written(d.factory_path());
+    }
+    nothing_left(&d);
 }

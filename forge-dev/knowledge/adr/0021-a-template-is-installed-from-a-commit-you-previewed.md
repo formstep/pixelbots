@@ -64,15 +64,28 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   from outside: each line of a file after a gutter (`│`) no line of Forge's has, so none can
   pass for Forge's own, such as the command that installs. Installing takes the preview's commit and file
   hashes: if the fetched files differ, nothing is written.
-- **Adjusting permissions** edits the bot's `[permissions]` before install; what's written is
-  what you saw. You can narrow a rule or remove it; widening is your own edit afterwards, as
-  any change to a bot. Not built yet: what forged checks to know a change narrows, and whether
-  `forge.lock` then hashes the template's file or the one written (an update's diff needs the
-  first; telling your edit from upstream's needs both).
+- **Adjusting permissions (`p`)** opens a bot's `bot.toml` in your editor before install;
+  what's written is what you saw. forged takes what you save only as a narrowing
+  (`forge_core::config::narrowed`): nothing but its `[permissions]` may differ, and they may
+  only let the bot do less, as the rules decide. A mode moves only toward `never` (a board
+  action the template left out, which is `never` for Ready and briefs, stays out); the
+  sandbox only toward `always`; an `env` name or a secret's command only goes; a `never` rule
+  stays, or one that covers more takes its place; an `always` rule stays, goes or gives way
+  to one that covers less; and an `ask` rule, which decides nothing an `always` doesn't,
+  comes and goes. MCP rules are read the same way (one with no `tools` covers every tool).
+  Anything wider is refused with every way it widens, and nothing changes. The preview then
+  shows the bot's permissions line by line against the template's (`−` and `+`), to be read
+  to its end again, and installing checks the narrowing again. Widening is your own edit
+  afterwards, as any change to a bot. With several bots `p` takes the bot's number (1–9).
+- **`forge.lock` keeps the template's hashes**, as fetched: the preview's digest is of them,
+  and a bot you narrowed is your first change to the template, as a team rule you accept for
+  its bot is later. Nothing compares the lock with the files when the factory loads; an
+  update (not built) tells your changes from upstream's by the lock's hashes.
 - **The CLI** installs in two steps: `forge template preview <url> [<folder>] [--at <ref>]`
   prints it all and the exact `forge template install … --commit … --digest …` that installs
   that; a template that can't be installed exits non-zero with no command. A path on this Mac
-  is made absolute and plain in the client.
+  is made absolute and plain in the client. It doesn't narrow: `p` is `/install`'s, as §13.2
+  has it; a bot installed from the CLI is narrowed by editing it after.
 - **The TUI's `/install`** shows the same preview inline in the chat, where an ask's card
   goes, and settles like one (not over a draft, no key for 400 ms). `⏎` installs only once
   the form has been read to its end: every bot, permission, channel, skill, automation, MCP

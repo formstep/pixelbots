@@ -15,8 +15,11 @@ use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::platform::login_env;
 use crate::trust;
+use forge_core::Slug;
 use forge_core::automation::Switch;
-use forge_core::config::{Factory, Verified, is_guarded, load_factory_with};
+use forge_core::config::{
+    BotToml, Factory, Verified, is_guarded, load_factory_with, narrowed as narrowed_bot,
+};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
 };
@@ -59,6 +62,12 @@ struct Read {
     commit: String,
     about: TemplateToml,
     files: BTreeMap<String, String>,
+    /// Its files' hashes as fetched: the preview's digest is of them, and
+    /// `forge.lock` keeps them, so a bot you narrowed is your first change
+    /// to it.
+    hashes: BTreeMap<String, String>,
+    /// The `bot.toml`s you narrowed, by bot id, as the template has them.
+    theirs: BTreeMap<String, String>,
 }
 
 impl Read {
@@ -81,7 +90,8 @@ pub async fn preview(
     if let Some(at) = &p.at {
         check_at(at).map_err(invalid)?;
     }
-    let read = read(daemon, &p.url, &p.folder, p.at.as_deref()).await?;
+    let mut read = read(daemon, &p.url, &p.folder, p.at.as_deref()).await?;
+    narrow(&mut read, &p.narrowed)?;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
     Ok(shown(&read, &refused, loaded.as_ref(), &host))
 }
@@ -100,20 +110,20 @@ pub async fn install(
     }
     // Read before the factory's files are held: no change of yours waits
     // on the network.
-    let read = read(daemon, &p.url, &p.folder, Some(&p.commit)).await?;
-    let hashes = template::hashes(&read.files);
-    if read.commit != p.commit || template::digest(&hashes) != p.digest {
+    let mut read = read(daemon, &p.url, &p.folder, Some(&p.commit)).await?;
+    if read.commit != p.commit || template::digest(&read.hashes) != p.digest {
         return Err(Failure::new(
             code::CONFLICT,
             "the template's files aren't the ones previewed: preview it again",
         ));
     }
+    narrow(&mut read, &p.narrowed)?;
     let _one_at_a_time = host.factory_file.lock().await;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
     let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
         return Err(Failure::new(code::CONFLICT, refused.join("\n")));
     };
-    let written = write(&host, &read, hashes).await?;
+    let written = write(&host, &read).await?;
     let switched_off: Vec<String> = ours(&loaded.automations, &read)
         .map(ToString::to_string)
         .collect();
@@ -209,8 +219,55 @@ async fn read(daemon: &Daemon, url: &str, folder: &str, at: Option<&str>) -> Res
         folder: folder.to_string(),
         commit,
         about,
+        hashes: template::hashes(&files),
         files,
+        theirs: BTreeMap::new(),
     })
+}
+
+/// `read` with the `bot.toml`s you narrowed (spec §13.2, `p`) in place of
+/// its own: each of a bot it has, as text a template may hold, and only
+/// narrowing what the bot may do. Any that isn't changes nothing.
+fn narrow(read: &mut Read, narrowed: &BTreeMap<String, String>) -> Result<(), Failure> {
+    let mut problems = Vec::new();
+    let mut mine = Vec::new();
+    for (id, text) in narrowed {
+        let Ok(id) = Slug::new(id.as_str()) else {
+            problems.push(format!("`{}` isn't a bot's id", id.escape_default()));
+            continue;
+        };
+        let path = format!("bots/{id}/bot.toml");
+        let Some(theirs) = read.files.get(&path) else {
+            problems.push(format!("template `{}` has no bot `{id}`", read.name()));
+            continue;
+        };
+        if text == theirs {
+            continue;
+        }
+        if text.len() as u64 > template::MAX_FILE {
+            problems.push(format!(
+                "{id}: bot.toml is over {} MB",
+                template::MAX_FILE >> 20
+            ));
+        } else if let Some(why) = template::check_text(&path, text) {
+            problems.push(why);
+        } else if let Err(wider) = narrowed_bot(theirs, text) {
+            let wider = wider.iter().map(|w| format!("{id}: {w}"));
+            problems.extend(wider);
+        } else {
+            mine.push((id, path, text));
+        }
+    }
+    if !problems.is_empty() {
+        problems.insert(0, "only narrowing is taken; nothing was changed:".into());
+        return Err(invalid(problems.join("\n")));
+    }
+    for (id, path, text) in mine {
+        if let Some(theirs) = read.files.insert(path, text.clone()) {
+            read.theirs.insert(id.to_string(), theirs);
+        }
+    }
+    Ok(())
 }
 
 /// Why `read` can't be installed in the factory (empty if it can), and the
@@ -378,11 +435,7 @@ fn lock(root: &Path) -> Result<ForgeLock, Failure> {
 
 /// Write `read` into the factory as `templates/<name>/`, all at once, and
 /// pin it in `forge.lock`; the factory's files written, by path.
-async fn write(
-    host: &FactoryHost,
-    read: &Read,
-    hashes: BTreeMap<String, String>,
-) -> Result<Vec<String>, Failure> {
+async fn write(host: &FactoryHost, read: &Read) -> Result<Vec<String>, Failure> {
     let root = host.path.clone();
     let (name, top) = (read.about.template.name.clone(), read.top());
     let files: Vec<(String, String)> = read
@@ -395,7 +448,7 @@ async fn write(
         url: read.source.to_string(),
         folder: read.folder.clone(),
         commit: read.commit.clone(),
-        files: hashes,
+        files: read.hashes.clone(),
     };
     blocking(template::LOCK, move || {
         let templates = root.join(template::FOLDER);
@@ -449,6 +502,11 @@ fn shown(
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
                 permissions: toml::to_string(&b.config.permissions).unwrap_or_default(),
+                narrowed_from: read.theirs.get(b.config.bot.id.as_str()).map(|t| {
+                    toml::from_str::<BotToml>(t)
+                        .map(|t| toml::to_string(&t.permissions).unwrap_or_default())
+                        .unwrap_or_default()
+                }),
                 grants: host
                     .local
                     .grants(&b.config.bot.id)
@@ -501,7 +559,7 @@ fn shown(
         url: read.source.to_string(),
         folder: read.folder.clone(),
         commit: read.commit.clone(),
-        digest: template::digest(&template::hashes(&read.files)),
+        digest: template::digest(&read.hashes),
         bots,
         channels,
         skills,

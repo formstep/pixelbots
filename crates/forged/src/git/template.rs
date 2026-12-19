@@ -242,7 +242,7 @@ async fn fetch(
     if !status.success() {
         let said = String::from_utf8_lossy(&said);
         let first = said.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-        return Err(format!("the fetch failed: {}", first.trim()));
+        return Err(format!("the fetch failed: {}", super::said(first)));
     }
     let commit = resolve(&reading, FETCHED).await?;
     let reading = Reading {

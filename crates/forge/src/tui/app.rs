@@ -90,6 +90,9 @@ pub enum Editing {
     /// A memory, or an empty one; what you save is kept (`memory.update`,
     /// `memory.create`).
     Memory(MemoryEdit),
+    /// A template's bot's `bot.toml`, in `/install`'s form; what you save
+    /// narrows the bot, if forged finds it does (spec §13.2, `p`).
+    Template { bot: String, text: String },
 }
 
 /// A call to forged.

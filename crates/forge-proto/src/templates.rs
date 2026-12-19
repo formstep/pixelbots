@@ -2,6 +2,7 @@
 //! by you. Yours alone: a bot's session can't call them.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// `template.preview`: a template's commit, read and checked as installing
 /// it would be; nothing is written.
@@ -19,6 +20,10 @@ pub struct TemplatePreviewParams {
     /// A branch, tag or commit; the repository's default branch if none.
     #[serde(default)]
     pub at: Option<String>,
+    /// Its bots' `bot.toml`s as you narrowed them, by bot id: only their
+    /// `[permissions]` may differ, and only to let a bot do less.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub narrowed: BTreeMap<String, String>,
 }
 
 /// What installing a template would write, all of it.
@@ -34,7 +39,8 @@ pub struct TemplatePreview {
     pub folder: String,
     /// The commit read, which installing takes.
     pub commit: String,
-    /// All its files' hashes in one, which installing takes back.
+    /// All its files' hashes in one, as the template has them (a bot you
+    /// narrowed included), which installing takes back.
     pub digest: String,
     pub bots: Vec<TemplateBot>,
     pub channels: Vec<String>,
@@ -59,6 +65,10 @@ pub struct TemplateBot {
     /// Its `[permissions]`, as they'd be in its `bot.toml`; the factory's
     /// policies can only narrow them.
     pub permissions: String,
+    /// The template's own `[permissions]`, if you narrowed them: then
+    /// `permissions` are yours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrowed_from: Option<String>,
     /// Your grants on this Mac for a bot of its id (one the factory had
     /// once), which it would have too.
     #[serde(default)]
@@ -98,6 +108,9 @@ pub struct TemplateInstallParams {
     pub commit: String,
     /// The preview's digest.
     pub digest: String,
+    /// The preview's narrowed `bot.toml`s, checked again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub narrowed: BTreeMap<String, String>,
 }
 
 /// What `template.install` wrote, for you to commit.

@@ -497,6 +497,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
                 url: install::whole(&what.url),
                 folder: what.folder.clone(),
                 at: what.at.clone(),
+                narrowed: what.narrowed.clone(),
             };
             client
                 .call(method::TEMPLATE_PREVIEW, params)
@@ -508,6 +509,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
             folder,
             commit,
             digest,
+            narrowed,
         } => {
             let params = TemplateInstallParams {
                 factory,
@@ -515,6 +517,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
                 folder,
                 commit,
                 digest,
+                narrowed,
             };
             client
                 .call(method::TEMPLATE_INSTALL, params)

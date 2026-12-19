@@ -368,6 +368,7 @@ async fn editing(
     let done = match what {
         Editing::Proposal(id) => edit_proposal(terminal, gate, session, id).await,
         Editing::Memory(memory) => edit_memory(terminal, gate, memory),
+        Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
     };
     if app.mouse_captured {
         capture_mouse();
@@ -402,6 +403,27 @@ fn edit_memory(
         editor::edit_with(&editor, &memory.text, ".md")
     })??;
     Ok(saved.map(|text| Request::Memory(MemoryCall::Save(MemoryEdit { text, ..memory }))))
+}
+
+/// Open a template's bot's `bot.toml` in your editor on your terminal;
+/// what you save goes to forged as a narrowing of the bot, which the form
+/// shows once forged has checked it.
+fn edit_template(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    app: &mut App,
+    bot: String,
+    text: &str,
+) -> anyhow::Result<Option<Request>> {
+    let editor = editor::yours();
+    let saved = set_aside(terminal, gate, || editor::edit_with(&editor, text, ".toml"))??;
+    let Some(saved) = saved else {
+        return Ok(None);
+    };
+    match app.narrowed(bot, saved) {
+        Some(request) => Ok(Some(request)),
+        None => anyhow::bail!("the template's form was closed; nothing was sent"),
+    }
 }
 
 /// Open a skill change's text, as forged has it now, in your editor on

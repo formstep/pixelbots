@@ -353,6 +353,11 @@ mod tests {
             app.install.as_mut().unwrap().drawn = Some(Instant::now());
             app
         }),
+        ("a template's form, picking a bot to narrow", || {
+            let mut app = installing(3);
+            press(&mut app, KeyCode::Char('p'));
+            app
+        }),
         ("a template that can't be installed", || {
             let mut p = preview(1);
             p.refused = vec!["bot `bot-0` is also bots/bot-0".into()];

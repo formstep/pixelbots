@@ -604,3 +604,18 @@ async fn a_replaced_commit_is_read_as_it_is() {
     let files = read(&reading, &commit, "retro").await.unwrap();
     assert_eq!(files["bots/retro-bot/system.md"], "Run retros.");
 }
+
+/// What a fetch that failed says reaches you as plain ASCII: a server
+/// writes its own `remote:` lines, and here the repository's name holds
+/// what a terminal would act on.
+#[tokio::test]
+async fn what_a_failed_fetch_says_is_plain_ascii() {
+    let dir = tempfile::tempdir().unwrap();
+    let nowhere = dir.path().join("\u{e9}\u{202e}\u{1b}[2J-nowhere");
+    let forge = Forge::new();
+    let e = forge.open(&fetched_from(&nowhere), None).await.unwrap_err();
+    assert!(e.starts_with("the fetch failed: "), "{e}");
+    assert!(e.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "{e}");
+    assert!(e.contains("\\u{202e}"), "{e}");
+    assert!(forge.none_left(), "nothing fetched is kept");
+}

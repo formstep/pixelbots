@@ -180,6 +180,13 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
     if !settled {
         return fixed(&[("esc", "cancel")]);
     }
+    if form.picking {
+        let keys = format!("1–{}", app.narrowable());
+        return vec![
+            (keys.into(), "whose permissions to narrow".into()),
+            ("esc".into(), "back".into()),
+        ];
+    }
     let mut keys = Vec::new();
     let (rows, room) = crate::tui::view::install_window(app);
     if rows > room {
@@ -193,6 +200,11 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
             "every file in full"
         },
     ));
+    match app.narrowable() {
+        0 => {}
+        1 => keys.push(("p", "narrow its permissions")),
+        _ => keys.push(("p", "narrow a bot's permissions")),
+    }
     if app.installable() {
         keys.push(("⏎", "install"));
     }
