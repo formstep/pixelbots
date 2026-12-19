@@ -805,8 +805,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     bot's fenced; a comment keeps its run's taint (schema 36), and taints the run reading it
     (`automations/story.rs`). Tested by `scenarios/retros.rs`, the load test
     `a_bot_s_runs_answer_in_a_channel_it_is_in`,
-    `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and `story`'s tests; each refusal and each part was shown to fail
-    without its code.
+    `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and
+    `story`'s tests; each refusal and each part was shown to fail without its code.
   - Left: the starter writing the retro automation (proposed off at first), a workflow
     finishing as a trigger (M4's box), and proposals: `/new-skill` and `/edit-bot` don't
     exist, retro-bot has no skills to propose a change to, and what a numbered proposal is and
