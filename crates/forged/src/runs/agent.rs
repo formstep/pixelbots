@@ -18,6 +18,7 @@ pub(super) use questions::last_reply;
 use super::{RunControl, StopKind, journal};
 use crate::context;
 use crate::daemon::Daemon;
+use crate::git::Moves;
 use crate::host::{FactoryHost, Loaded};
 use crate::permits;
 use crate::platform::login_env;
@@ -36,6 +37,7 @@ use forge_core::run::{RunMode, StepKind, StepStatus};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
 use forge_store::file_changes::{self, NewFileChange};
+use forge_store::run_moves;
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, git_snapshots, permission_decisions};
@@ -287,6 +289,9 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
+        // Under way until what it moved is written, with its result.
+        let under_way = matches!(&settle, Settle::Go(go) if matches!(go.ready, Ready::Command(_)))
+            .then(|| self.daemon.moving.start(&self.run.id));
         let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),
@@ -295,6 +300,7 @@ impl Agent {
         };
         let image = outcome.image.take();
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
+        drop(under_way);
         Ok(Settled::Answered { text, ok, image })
     }
 
@@ -465,6 +471,7 @@ impl Agent {
         let (change, write) = (outcome.change.clone(), outcome.write.clone());
         let taints = outcome.taints.clone();
         let snapshots = outcome.snapshots.clone();
+        let moves = outcome.moves.clone();
         let ids = Arc::clone(&self.daemon.ids);
         let (result, ok, tainted) = self
             .host
@@ -516,6 +523,11 @@ impl Agent {
                             after_hash: c.after.as_deref(),
                         },
                     )?;
+                }
+                // Which refs it moved, or that it can't be known (ADR 13).
+                match &moves {
+                    Moves::Known(refs) => run_moves::put(tx, &run_id, refs)?,
+                    Moves::Unknown => run_moves::unsettle(tx, &run_id)?,
                 }
                 for snap in &snapshots {
                     let repo = snap.repo.display().to_string();

@@ -485,10 +485,32 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE watched_pulls ADD COLUMN reviewed TEXT;
     ",
+    // 30: M5 — which run left each ref where, so a commit or pull-request
+    // event is known to be a run's (ADR 13: forged lists the refs around
+    // each command line); and the runs whose moves couldn't be known.
+    r"
+    CREATE TABLE run_moves (
+        ref     TEXT NOT NULL,
+        sha     TEXT NOT NULL,
+        run_id  TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        at      INTEGER NOT NULL
+    );
+    CREATE INDEX run_moves_by_ref ON run_moves(ref, sha);
+    CREATE INDEX run_moves_by_sha ON run_moves(sha);
+    CREATE INDEX run_moves_by_run ON run_moves(run_id);
+    CREATE TABLE unsettled_runs (
+        run_id            TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+        at                INTEGER NOT NULL,
+        -- Whether a look at the branches, and at the pull requests, of its
+        -- repository has taken what it moved.
+        branches_settled  INTEGER NOT NULL DEFAULT 0,
+        pulls_settled     INTEGER NOT NULL DEFAULT 0
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 29;
+pub const SCHEMA_VERSION: u32 = 30;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

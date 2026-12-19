@@ -6,8 +6,8 @@ use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
     AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, AutomationsPaused, CardInfo,
-    EventRecord, FactoryParams, FireOutcome, GrantScope, Notification, RunListParams, RunSummary,
-    method,
+    EventRecord, FactoryParams, FireOutcome, GrantScope, Notification, ProjectInfo,
+    ProjectLinkParams, RunListParams, RunSummary, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -955,5 +955,177 @@ async fn automations_stop_when_the_factory_used_its_tokens_of_the_day() {
     assert!(
         said.iter().any(|m| m.text.contains("forge.toml")),
         "{said:#?}"
+    );
+}
+
+/// Two automations on commit, one for each of two bots, and a developer
+/// that may commit, and run `sleep`, whose first turn runs `line`.
+async fn two_reviewers(line: &str) -> Daemon {
+    let on_commit = |bot: &str| {
+        format!(
+            "[trigger]\non = \"commit\"\n\n[action]\nbot = \"{bot}\"\ninstruction = \"Review it.\"\n"
+        )
+    };
+    let files = [
+        ("dev-review", on_commit("developer")),
+        ("po-review", on_commit("product-owner")),
+    ];
+    let commits = format!(
+        "{}\ncommands = [{{ rule = \"sleep …\", mode = \"always\" }}]",
+        crate::git::GIT_OPEN
+    );
+    let turns = std::iter::once(command(line))
+        .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(8));
+    Daemon::start_with(turns, move |factory| {
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, f)| (*n, f.as_str())).collect();
+        with(MAC, &files)(factory);
+        harness::bot_toml(factory, "developer", &commits);
+    })
+    .await
+}
+
+/// The depth and parent of run `number`.
+async fn lineage(d: &Daemon, number: u64) -> (i64, Option<String>) {
+    let number = i64::try_from(number).expect("a number");
+    let read = move |c: &forge_store::Connection| {
+        let sql = "SELECT depth, parent_id FROM runs WHERE number = ?1";
+        Ok(c.query_row(sql, [number], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    };
+    d.store().read(read).await.expect("read")
+}
+
+/// A commit a bot's run made is that run's (ADR 13), whatever its words:
+/// an automation of the same bot skips it, and another bot's run is a
+/// child of it, one deeper. One of yours starts both, as roots.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_a_run_made_leads_on_from_it() {
+    let d = two_reviewers("git commit -q --allow-empty -m mine").await;
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    let root = d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    harness::post(&client, "all", "@developer commit").await;
+    let review = started(&client, &mut notes, "po-review").await;
+    let (depth, parent) = lineage(&d, review.number).await;
+    let all = runs(&client).await;
+    let made = all
+        .iter()
+        .find(|r| r.bot == "developer")
+        .expect("the developer's");
+    assert_eq!((depth, parent.as_deref()), (1, Some(made.id.as_str())));
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(
+        runs(&client).await.len(),
+        2,
+        "the developer's own skipped it"
+    );
+
+    commit(&root, "b.txt", "yours\n");
+    let mut roots = Vec::new();
+    for _ in 0..2 {
+        let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
+            e.kind == "run.queued" && e.data["automation"].is_string()
+        })
+        .await;
+        roots.push(queued.data["run"].as_u64().expect("its number"));
+    }
+    for number in roots {
+        assert_eq!(lineage(&d, number).await, (0, None));
+    }
+}
+
+/// A commit seen while the command that made it still runs is that run's
+/// too: its move isn't written yet, but its command is under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_seen_while_its_command_runs_is_its_runs() {
+    let d = two_reviewers("git commit -q --allow-empty -m mine && sleep 2").await;
+    let dir = tempfile::tempdir().expect("a project");
+    crate::git::repo(dir.path());
+    d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    harness::post(&client, "all", "@developer commit").await;
+    let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
+        e.kind == "run.queued" && e.data["automation"].is_string()
+    })
+    .await;
+    assert_eq!(queued.data["automation"], "po-review");
+    let number = queued.data["run"].as_u64().expect("its number");
+    let (depth, parent) = lineage(&d, number).await;
+    assert_eq!(depth, 1);
+    assert!(parent.is_some());
+    tokio::time::sleep(Duration::from_secs(2) + MANY_LOOKS).await;
+    let reviews = runs(&client).await;
+    assert_eq!(
+        reviews.len(),
+        2,
+        "the developer's own skipped it: {reviews:?}"
+    );
+}
+
+/// A run's commit seen from another project of the same repository is the
+/// run's, by what its command line recorded alone: no run in that project
+/// had a command under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_is_its_runs_seen_from_another_project_of_its_repository() {
+    let on_commit = |bot: &str| {
+        format!(
+            "[trigger]\non = \"commit\"\nproject = \"web\"\n\n[action]\nbot = \"{bot}\"\n\
+             instruction = \"Review it.\"\n"
+        )
+    };
+    let files = [
+        ("dev-review", on_commit("developer")),
+        ("po-review", on_commit("product-owner")),
+    ];
+    let turns = std::iter::once(command("git commit -q --allow-empty -m mine"))
+        .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(8));
+    let d = Daemon::start_with(turns, move |factory| {
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, f)| (*n, f.as_str())).collect();
+        with(MAC, &files)(factory);
+        harness::bot_toml(factory, "developer", crate::git::GIT_OPEN);
+    })
+    .await;
+    let repo = tempfile::tempdir().expect("a repository");
+    crate::git::repo(repo.path());
+    for part in ["api", "web"] {
+        forge_testkit::write(repo.path(), &format!("{part}/README"), part);
+    }
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "parts"]);
+    // The first is the default: the developer's run works there.
+    d.link(&repo.path().join("api")).await;
+    let web = ProjectLinkParams {
+        factory: None,
+        project: "web".into(),
+        path: repo.path().join("web").display().to_string(),
+    };
+    let _: ProjectInfo = d
+        .client()
+        .await
+        .call(method::PROJECT_LINK, web)
+        .await
+        .expect("linked");
+    let store = d.store();
+    tokio::time::timeout(harness::WAIT, async {
+        let web = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "web");
+        while store.read(web).await.expect("read").is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("it looks");
+    let (client, mut notes) = d.watcher().await;
+    harness::post(&client, "all", "@developer commit").await;
+    let review = started(&client, &mut notes, "po-review").await;
+    let (depth, parent) = lineage(&d, review.number).await;
+    assert_eq!(depth, 1);
+    assert!(parent.is_some());
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(
+        runs(&client).await.len(),
+        2,
+        "the developer's own skipped it"
     );
 }

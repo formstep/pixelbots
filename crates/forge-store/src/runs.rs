@@ -4,7 +4,7 @@
 use crate::{Result, StoreError, Tx, counters, steps};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
-use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
+use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -426,6 +426,10 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let mut recovered = Vec::with_capacity(stuck.len());
     for run in stuck {
         let unknown_steps = steps::mark_unknown(tx, &run.id)?;
+        // What a command it was running moved can't be known (ADR 13).
+        if run.project.is_some() && cut_short_a_tool(tx.conn(), &run.id, &unknown_steps)? {
+            crate::run_moves::unsettle(tx, &run.id)?;
+        }
         tx.conn().execute(
             "UPDATE runs SET status = 'interrupted', wait_reason = NULL, updated_at = ?2 WHERE id = ?1",
             params![run.id, tx.now_ms()],
@@ -443,6 +447,16 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         });
     }
     Ok(recovered)
+}
+
+/// Whether any of the steps `unknown` of a run was a tool's.
+fn cut_short_a_tool(conn: &Connection, run_id: &str, unknown: &[i64]) -> Result<bool> {
+    for &n in unknown {
+        if steps::get(conn, run_id, n)?.is_some_and(|s| s.kind == StepKind::ToolCall) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether an interrupted run goes on without you: an automated one, once,
@@ -469,7 +483,7 @@ mod tests {
     use super::*;
     use crate::steps::NewStep;
     use crate::testing::store;
-    use forge_core::run::{StepKind, StepStatus};
+    use forge_core::run::StepStatus;
 
     fn new_run(id: &str) -> NewRun<'_> {
         NewRun {
@@ -789,6 +803,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resumed.status, RunStatus::Queued);
+    }
+
+    /// A run cut short in a tool, in a project, is unsettled: what its
+    /// command moved can't be known (ADR 13). One cut short thinking, or
+    /// with no project, isn't.
+    #[tokio::test]
+    async fn a_run_cut_short_in_a_tool_is_unsettled() {
+        let (_dir, store) = store().await;
+        let tool = |run_id| NewStep {
+            kind: StepKind::ToolCall,
+            ..model_turn(run_id)
+        };
+        store
+            .write(5, move |tx| {
+                for (id, project, step) in [
+                    ("tool", Some("shop"), tool("tool")),
+                    ("thinking", Some("shop"), model_turn("thinking")),
+                    ("nowhere", None, tool("nowhere")),
+                ] {
+                    insert(
+                        tx,
+                        NewRun {
+                            project,
+                            ..new_run(id)
+                        },
+                    )?;
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    steps::start(tx, step)?;
+                }
+                recover_after_crash(tx).map(drop)
+            })
+            .await
+            .unwrap();
+        let marks = store.read(crate::run_moves::marks).await.unwrap();
+        let ids: Vec<&str> = marks.iter().map(|m| m.run.id.as_str()).collect();
+        assert_eq!(ids, ["tool"], "not thinking, nor with no project");
     }
 
     #[tokio::test]

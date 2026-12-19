@@ -34,6 +34,8 @@ enum ReadsReviews {
 #[derive(Debug)]
 pub(super) struct Pulls {
     project: Slug,
+    /// When GitHub was asked.
+    listed_at_ms: i64,
     repo: Repo,
     cursor: Cursor,
     /// Those GitHub says changed, oldest first, each as it is now.
@@ -106,6 +108,7 @@ async fn look_at(
     repo: Repo,
     reads: ReadsReviews,
 ) -> Result<Pulls, String> {
+    let listed_at_ms = daemon.now_ms();
     let name = repo.to_string();
     let before = host
         .store
@@ -197,6 +200,7 @@ async fn look_at(
     let news = !changed.is_empty() || before.as_ref() != Some(&cursor);
     Ok(Pulls {
         project: project.id.clone(),
+        listed_at_ms,
         repo,
         cursor,
         changed,
@@ -275,6 +279,14 @@ async fn fetch_heads(
 impl Pulls {
     pub(super) fn is_news(&self) -> bool {
         self.news
+    }
+
+    pub(super) fn project(&self) -> &Slug {
+        &self.project
+    }
+
+    pub(super) fn listed_at_ms(&self) -> i64 {
+        self.listed_at_ms
     }
 
     /// Write down what was seen; what happened since the last look, unless

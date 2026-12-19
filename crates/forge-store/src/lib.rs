@@ -32,6 +32,7 @@ pub mod pulls;
 pub mod questions;
 pub mod run_grants;
 pub mod run_messages;
+pub mod run_moves;
 pub mod runs;
 pub mod snapshots;
 pub mod steps;

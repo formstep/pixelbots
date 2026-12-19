@@ -70,7 +70,17 @@ impl Cause {
         }
     }
 
-    pub(super) fn commit(project: &Slug, moved: &Moved) -> Self {
+    /// The same, caused by the run `by` (ADR 13).
+    pub(super) fn by(self, by: Option<Run>) -> Self {
+        Self {
+            by: by.map(Box::new),
+            ..self
+        }
+    }
+
+    /// A branch's new commit; `by` is the run that moved it there, if one
+    /// did (ADR 13).
+    pub(super) fn commit(project: &Slug, moved: &Moved, by: Option<Run>) -> Self {
         // Whoever names a branch can write in its name.
         let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
         let branch = if moved.branch.chars().all(plain) {
@@ -87,7 +97,7 @@ impl Cause {
             ),
             given: None,
             sources: Vec::new(),
-            by: None,
+            by: by.map(Box::new),
         }
     }
 

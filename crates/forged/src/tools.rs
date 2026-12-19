@@ -475,6 +475,8 @@ pub struct Outcome {
     pub change: Option<FileChange>,
     /// Snapshots of what git commands lost, to record.
     pub snapshots: Vec<Snapshot>,
+    /// The refs a command line moved, to record (ADR 13).
+    pub moves: crate::git::Moves,
     /// What's still to write: it's written with the call's result, in one
     /// transaction, so once or not at all, and what it says replaces
     /// `text` and `ok`.
@@ -510,6 +512,7 @@ impl Outcome {
             text: text.into(),
             change,
             snapshots: Vec::new(),
+            moves: crate::git::Moves::default(),
             write: None,
             taints: Vec::new(),
             image: None,
@@ -522,6 +525,7 @@ impl Outcome {
             text: text.into(),
             change: None,
             snapshots: Vec::new(),
+            moves: crate::git::Moves::default(),
             write: None,
             taints: Vec::new(),
             image: None,
@@ -536,6 +540,7 @@ impl Outcome {
             text: "Nothing was written.".into(),
             change: None,
             snapshots: Vec::new(),
+            moves: crate::git::Moves::default(),
             write: Some(write),
             taints: Vec::new(),
             image: None,

@@ -98,6 +98,8 @@ pub struct Daemon {
     pub sessions: Arc<crate::sessions::Sessions>,
     /// Runs' browsers (`forge browser`).
     pub browsers: crate::browser::Browsers,
+    /// The runs with a command under way (ADR 13).
+    pub moving: Arc<crate::moving::Moving>,
     /// The factories' MCP servers that are running (spec §11).
     pub mcp: forge_mcp::Supervisor,
     /// MCP sign-ins under way (`/connect`).
@@ -137,6 +139,7 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
+            moving: Arc::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),

@@ -521,6 +521,8 @@ async fn a_stuck_plant_keeps_the_snapshot_saved_before() {
     assert!(done.output.contains("couldn't read `n`"), "{}", done.output);
     assert!(!done.output.contains("after"), "{}", done.output);
     assert_eq!(done.ending, Ending::Exited(1));
+    // What it left may still move refs: it can't be known (ADR 13).
+    assert_eq!(done.moves, git::Moves::Unknown);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
     assert!(
         done.output.contains("saved your work as"),
@@ -589,4 +591,54 @@ async fn a_sandboxed_bot_runs_git_only_in_the_runs_own_repository() {
     let done = go("src", "git branch -D side").await;
     assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+}
+
+/// The refs a line moved are known whatever its words (ADR 13): a commit a
+/// script makes, a branch put on a commit there already, the worktree's
+/// `HEAD`. A line that moves none moved none; outside a repository, none.
+#[tokio::test]
+async fn a_line_moves_what_it_moves_whatever_its_words() {
+    let f = fixture();
+    assert_eq!(sh(&f, "echo outside").await.moves, git::Moves::default());
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    let who = "GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t";
+    let first = sh(
+        &f,
+        &format!("sh -c 'git init -q -b main && {who} git commit -q --allow-empty -m one'"),
+    )
+    .await;
+    assert_eq!(
+        first.moves,
+        git::Moves::default(),
+        "no repository before it"
+    );
+    let rev = |name: &str| {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", name])
+            .current_dir(&f.root)
+            .output()
+            .expect("git");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let one = rev("main");
+    let made = sh(
+        &f,
+        &format!("sh -c '{who} git commit -q --allow-empty -m two'"),
+    )
+    .await;
+    let two = rev("main");
+    let moved = |all: &[(&str, &str)]| {
+        let all = all.iter().map(|(name, sha)| forge_store::run_moves::Move {
+            name: (*name).into(),
+            sha: (*sha).into(),
+        });
+        git::Moves::Known(all.collect())
+    };
+    assert_eq!(
+        made.moves,
+        moved(&[("HEAD", &two), ("refs/heads/main", &two)])
+    );
+    let put = sh(&f, &format!("git branch old {one}")).await;
+    assert_eq!(put.moves, moved(&[("refs/heads/old", &one)]));
+    assert_eq!(sh(&f, "git status --short").await.moves, moved(&[]));
 }

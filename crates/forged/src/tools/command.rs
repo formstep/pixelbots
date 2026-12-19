@@ -400,6 +400,7 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
         text,
         change: None,
         snapshots: finished.snapshots,
+        moves: finished.moves,
         write: None,
         taints: Vec::new(),
         image: None,

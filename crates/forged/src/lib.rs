@@ -20,6 +20,7 @@ mod local;
 pub mod log;
 mod mcp;
 mod me;
+mod moving;
 mod notifier;
 mod permits;
 mod platform;

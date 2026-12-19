@@ -91,6 +91,8 @@ pub struct Finished {
     pub output: String,
     /// The snapshots kept of what git commands lost.
     pub snapshots: Vec<Snapshot>,
+    /// The refs it moved (ADR 13).
+    pub moves: git::Moves,
 }
 
 /// Why a command line didn't start.
@@ -156,6 +158,10 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let before = take_out(plants.as_ref()).await.transpose();
     let before = before.map_err(RunError::Planted)?.unwrap_or_default();
     note(&writer, &before).await;
+    // Which refs the line moves, whatever its words: read as Forge's git
+    // reads, once what was planted is out.
+    let tips = tips(&job).await;
+    let mut unsettled = false;
     // Where each pipeline's first command is in the line.
     let mut place = 0;
     for (op, segments) in pipelines {
@@ -190,6 +196,8 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             Ok(planted) => planted.unwrap_or_default(),
             Err(said) => {
                 snapshots.extend(stuck(&writer, watching, &said).await);
+                // What it left may still move refs: no git looks again.
+                unsettled = true;
                 status = 1;
                 ending = ran.err();
                 break;
@@ -222,6 +230,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         }
         ending = None;
     }
+    let moves = moved(&job, tips, unsettled).await;
     drop(writer);
     drain(reading, &groups).await;
     let output = captured.lock().expect("captured output lock").text();
@@ -229,7 +238,41 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         ending: ending.unwrap_or(Ending::Exited(status)),
         output,
         snapshots,
+        moves,
     })
+}
+
+/// Where Forge's own git runs: for a sandboxed bot, at the run's root,
+/// never where the bot chose to run, which may be a repository it planted
+/// (spec §8.6).
+fn forge_git_at<'a>(job: &'a Job<'_>) -> &'a Path {
+    job.sandbox
+        .map_or(job.cwd.as_path(), |_| job.workspace.root())
+}
+
+/// The refs of the run's repository; none outside one.
+async fn tips(job: &Job<'_>) -> Option<(PathBuf, Result<git::Tips, String>)> {
+    let top = git::top(forge_git_at(job), &job.git_env).await?;
+    let tips = git::Tips::of(&top, &job.git_env).await;
+    Some((top, tips))
+}
+
+/// The refs a line moved, from where they were before it (ADR 13).
+async fn moved(
+    job: &Job<'_>,
+    before: Option<(PathBuf, Result<git::Tips, String>)>,
+    unsettled: bool,
+) -> git::Moves {
+    let Some((top, before)) = before else {
+        return git::Moves::default();
+    };
+    match (before, unsettled) {
+        (Ok(before), false) => match git::Tips::of(&top, &job.git_env).await {
+            Ok(after) => git::Moves::Known(after.moved_since(&before)),
+            Err(_) => git::Moves::Unknown,
+        },
+        _ => git::Moves::Unknown,
+    }
 }
 
 /// Wait for the output to end: when every process holding the pipe has
@@ -267,12 +310,7 @@ async fn ready(
     named: &[String],
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
-    // Where Forge's own git runs: for a sandboxed bot, at the run's root,
-    // never where the bot chose to run, which may be a repository it
-    // planted (spec §8.6).
-    let at = job
-        .sandbox
-        .map_or(job.cwd.as_path(), |_| job.workspace.root());
+    let at = forge_git_at(job);
     let top = if segments.iter().any(|seg| is_git(seg.command())) {
         if job.sandbox.is_some()
             && let Some(inner) = inner_repository(&job.cwd, job.workspace.root())

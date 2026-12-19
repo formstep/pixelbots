@@ -14,6 +14,7 @@
 
 mod fire;
 mod here;
+mod movers;
 mod pulls;
 
 use crate::daemon::Daemon;
@@ -29,10 +30,12 @@ use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::{IdGen, Slug};
 use forge_store::events::{self, Event as Logged};
+use forge_store::run_moves::Looked;
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, automations, cards};
 pub use here::Here;
 use jiff::Timestamp;
+use movers::Movers;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -104,12 +107,18 @@ pub async fn look(
         return forget(daemon, host).await;
     }
     let seen = see_branches(daemon, host, &loaded).await?;
+    // Read after the branches: a move they show that no written one
+    // explains may be one of these runs' (ADR 13).
+    let under_way = daemon.moving.now();
     let pulls = match github {
         Github::Due => pulls::see(daemon, host, &loaded).await?,
         Github::NotYet => Vec::new(),
     };
+    let moved = seen.iter().any(|s| !s.moved.is_empty()) || !pulls.is_empty();
+    let movers = Movers::read(daemon, host, under_way, moved).await?;
     let mut look = Look::new(daemon, host, loaded, seen);
     look.pulls = pulls;
+    look.movers = movers;
     let look = Arc::new(look);
     let now = look.now.as_millisecond();
     let (read, last) = (Arc::clone(&look), *host.seq.borrow());
@@ -170,6 +179,8 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
 #[derive(Debug)]
 struct Seen {
     project: Slug,
+    /// When they were listed.
+    listed_at_ms: i64,
     now: Branches,
     /// Whether that differs from what was written down.
     changed: bool,
@@ -197,6 +208,7 @@ async fn see_branches(
             .read(move |c| automations::watched_refs(c, &id))
             .await?;
         let env = worktrees::git_env(daemon, &project.path).await;
+        let listed_at_ms = daemon.now_ms();
         let seen = async {
             let now = branches::branches(&project.path, &env).await?;
             let moved = match &before {
@@ -211,6 +223,7 @@ async fn see_branches(
         match seen.await {
             Ok((now, moved)) => all.push(Seen {
                 project: project.id,
+                listed_at_ms,
                 changed: before.as_ref() != Some(&now),
                 now,
                 moved,
@@ -238,6 +251,8 @@ struct Look {
     seen: Vec<Seen>,
     /// The GitHub repositories looked at, if they were this time.
     pulls: Vec<pulls::Pulls>,
+    /// The runs that may have moved what was seen (ADR 13).
+    movers: Movers,
     now: Timestamp,
 }
 
@@ -253,6 +268,7 @@ impl Look {
             here: daemon.cfg.here.clone(),
             seen,
             pulls: Vec::new(),
+            movers: Movers::default(),
             now: Timestamp::from_millisecond(daemon.now_ms()).unwrap_or(Timestamp::UNIX_EPOCH),
         }
     }
@@ -288,14 +304,27 @@ impl Look {
         let mut causes = self.logged(tx)?;
         for seen in &self.seen {
             for moved in &seen.moved {
-                causes.push(commit(&seen.project, moved));
+                let by = self.movers.of_commit(tx, &seen.project, moved)?;
+                causes.push(commit(&seen.project, moved, by));
             }
+            let (project, at) = (&seen.project, seen.listed_at_ms);
+            self.movers.settle(tx, project, at, Looked::Branches)?;
             if seen.changed {
                 automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
             }
         }
         for pulls in &self.pulls {
-            causes.extend(pulls.take(tx)?);
+            let project = pulls.project();
+            for (mut event, cause) in pulls.take(tx)? {
+                let by = match &event.what {
+                    What::PullRequest { head, .. } => self.movers.of_pull(tx, project, head)?,
+                    _ => None,
+                };
+                event.by = bot(by.as_ref());
+                causes.push((event, cause.by(by)));
+            }
+            let at = pulls.listed_at_ms();
+            self.movers.settle(tx, project, at, Looked::PullRequests)?;
         }
         let all = &self.loaded.factory.automations;
         let mut happened = Vec::new();
@@ -368,17 +397,22 @@ impl Look {
     }
 }
 
-/// A branch's new commit. Whose it is isn't known ([`branches::Moved`]).
-fn commit(project: &Slug, moved: &branches::Moved) -> (Event, Cause) {
+/// A branch's new commit; `by` is the run that moved it there, if one did.
+fn commit(project: &Slug, moved: &branches::Moved, by: Option<Run>) -> (Event, Cause) {
     let event = Event {
         project: Some(project.clone()),
-        by: None,
+        by: bot(by.as_ref()),
         what: What::Commit {
             branch: moved.branch.clone(),
             sha: moved.sha.clone(),
         },
     };
-    (event, Cause::commit(project, moved))
+    (event, Cause::commit(project, moved, by))
+}
+
+/// The bot of the run that caused an event, if one did.
+fn bot(by: Option<&Run>) -> Option<Who> {
+    by.and_then(|run| Slug::new(&run.bot).ok()).map(Who::Bot)
 }
 
 /// What a logged event did to a card, if an automation can ask for it.

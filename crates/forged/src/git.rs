@@ -29,10 +29,12 @@ mod refs;
 mod restore;
 mod snapshot;
 mod state;
+mod tips;
 pub mod worktree;
 pub use restore::check_restore;
 pub use snapshot::Snapshot;
 pub use state::{Pending, Plan};
+pub use tips::{Moves, Tips};
 
 /// Where snapshots live in a repo.
 pub const SNAPSHOT_REFS: &str = "refs/forge/snapshots/";

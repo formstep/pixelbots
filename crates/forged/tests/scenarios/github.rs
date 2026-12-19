@@ -188,6 +188,51 @@ async fn a_push_naming_the_bots_run_still_starts_it() {
     assert_eq!(runs(&client).await.len(), 2);
 }
 
+/// A pull request whose head a run's command line committed is that run's
+/// (ADR 13): its own bot's automation skips it. Your push to it starts it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_a_runs_commit_heads_is_its_runs() {
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com")] {
+        git(dir.path(), &["config", key, value]);
+    }
+    let turns = [
+        harness::command("git checkout -q -b fix && git commit -q --allow-empty -m mine"),
+        FakeTurn::text("Committed."),
+        FakeTurn::text("Reviewed."),
+    ];
+    let mut d = Daemon::start_with(turns, |factory| {
+        with(MAC, &[("review-pr", REVIEW_PR)])(factory);
+        harness::bot_toml(factory, "developer", crate::git::GIT_OPEN);
+    })
+    .await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let _: GithubConnected = client
+        .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+        .await
+        .expect("connected");
+    seen(&d).await;
+
+    harness::run_to_end(&client, &mut notes, "@developer fix it", "completed").await;
+    let made = git(dir.path(), &["rev-parse", "fix"]);
+    let number = fake.add_pull("fix", &made, "lee", "Fix it");
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert_eq!(
+        runs(&client).await.len(),
+        1,
+        "the developer's own skipped it"
+    );
+
+    let yours = commit(dir.path(), "src/fix.rs", "fn fixed() {}\n");
+    fake.push(number, &yours);
+    started(&client, &mut notes, "review-pr").await;
+    assert_eq!(runs(&client).await.len(), 2);
+}
+
 /// One that forged's first look didn't read, since many more changed after
 /// it, was there before forged watched: a change to it opens nothing, but
 /// its merge is told.
