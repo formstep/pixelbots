@@ -871,19 +871,20 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     session; whether real Claude Code minds is under follow-ups).
   - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
     runs four of the developer's steps on a branch, each running a program that leaves a mark in
-    the run's worktree, and kills forged just after a call is journaled, inside a call, or just
-    as a step's run completes. Most of those last kills land before the branch has the step's
-    work (in the soak, 197 of 198: its files not yet committed, or staged for a commit not yet
-    on the branch), and the gated seeds have one. After each restart a step's run cut in a
-    command is interrupted and resumed. At the end each step had one attempt and a run of its
-    own, no commit is on the branch twice, no mark twice, every finished call's mark is on the
-    branch, a call is unknown for each kill inside one, and the run said it was done once. Three
-    seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if forged runs a
-    journaled call again, doesn't mark a cut call unknown, lets a step's run that ran a command
-    go on by itself, or goes on to the next step before the branch has a step's commit (each
-    tried). Leaving a step open when its run completed after that look's commits were written
-    guards a race inside one forged (each look after a restart writes its commits afresh):
-    turned off, the test still passes.
+    the run's worktree, and kills forged just after a call is journaled, inside a call, just as
+    a step's run completes, or just as the branch takes a step's commit. Most kills at a run's
+    completion land before the branch has the step's work (in the soak, 197 of 198: its files
+    not yet committed, or staged for a commit not yet on the branch), and the gated seeds have
+    one, and each kind of kill. After each restart a step's run cut in a command is interrupted
+    and resumed. At the end each step had one attempt and a run of its own, no commit is on the
+    branch twice, no mark twice, every finished call's mark is on the branch, a call is unknown
+    for each kill inside one, and the run said it was done once. Three seeds in the gate;
+    `workflow_chaos_soak` (ignored) runs 100 more. It fails if forged runs a journaled call
+    again, doesn't mark a cut call unknown, lets a step's run that ran a command go on by
+    itself, goes on to the next step before the branch has a step's commit, or, after a kill as
+    the branch took one, doesn't see it's there already (each tried). Leaving a step open when
+    its run completed after that look's commits were written guards a race inside one forged
+    (each look after a restart writes its commits afresh): turned off, the test still passes.
   - Left: a check cut off by a kill (it runs again as the same attempt, by design) isn't in the
     chaos test; and migration tests from every released schema (none is released yet; each
     migration has its own test in `forge-store/src/migrations.rs`).
@@ -914,9 +915,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     forms); 16 (secrets: `redaction.rs`, `secrets.rs`; nothing tests that runtime data stays
     out of the factory or that a second clone runs the same bots, card #30 on forge-dev); 17
     (the footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off`
-    draws every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`: no
-    row is too wide, no cell has a color, and the footer starts with how to move; there it
-    drops keys from its end, `esc` on most lists and asks, card #32 on forge-dev); 18
+    draws every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`,
+    with no panic, no cell with a color under `NO_COLOR`, and a footer that starts with how to
+    move and shows only keys valid there, in order; whether what a screen holds fits or is cut
+    at 24 rows isn't tested, and its width check catches only a character wider than counted,
+    the buffer being 80 wide; at 80 columns the footer drops keys from its end, `esc` on most
+    lists and asks, card #32 on forge-dev); 18
     (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
     through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
