@@ -89,7 +89,8 @@ mod tests {
             tracing::warn!(error = ?format!("no {odd}."), said = odd, "refused");
         });
         let text = log.text();
-        assert!(text.contains("it said: Bearer [redacted]\n"), "{text}");
+        // The kept value has a bearer token's shape too, which goes whole.
+        assert!(text.contains("it said: [redacted]\n"), "{text}");
         assert!(text.contains("it sent [redacted] as it is\n"), "{text}");
         assert!(text.contains("error=\"no [redacted].\""), "{text}");
         assert!(text.contains("said=\"[redacted]\""), "{text}");

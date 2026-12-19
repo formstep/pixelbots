@@ -151,10 +151,12 @@ const PEM_HEADERS: [&str; 2] = ["Proc-Type: ", "DEK-Info: "];
 /// Removes secrets from text. Build one per run from the values Forge knows.
 #[derive(Debug, Clone, Default)]
 pub struct Redactor {
-    /// Longest first, so a value containing another is removed whole.
+    /// Every value, longest first.
     literals: Vec<String>,
     /// Those of them Forge keeps itself, which no bot can choose.
     kept: Vec<String>,
+    /// Those found in a project's files, which a bot may write.
+    found: Vec<String>,
 }
 
 impl Redactor {
@@ -165,6 +167,7 @@ impl Redactor {
         Self {
             literals: kept.clone(),
             kept,
+            found: Vec::new(),
         }
     }
 
@@ -172,8 +175,9 @@ impl Redactor {
     /// write. They hide no [`Self::name`].
     #[must_use]
     pub fn and_found(mut self, found: impl IntoIterator<Item = String>) -> Self {
-        self.literals.extend(found);
-        self.literals = longest_first(self.literals);
+        self.found.extend(found);
+        self.found = longest_first(self.found);
+        self.literals = longest_first(self.kept.iter().chain(&self.found).cloned().collect());
         self
     }
 
@@ -186,11 +190,31 @@ impl Redactor {
     /// The text with every known value and key-shaped token replaced by
     /// [`MARK`]. Borrows when nothing was found. No line end is lost, so a
     /// line keeps its number.
+    ///
+    /// What's hidden is found in `text` as it is, and places that overlap
+    /// are hidden as one. A found value's place is hidden only where hiding
+    /// it tells nothing of a secret's: it misses every place of a kept
+    /// value, key or key-shaped token, or covers each it touches whole. A
+    /// bot that wrote `.env` values made of what stands before a secret and
+    /// a guess at its first letter would otherwise see, from what's hidden,
+    /// which guess was right, and the rest of the secret a letter at a time.
     pub fn redact<'t>(&self, text: &'t str) -> Cow<'t, str> {
-        match replaced(text, &self.literals) {
-            Cow::Borrowed(text) => shapeless(text),
-            Cow::Owned(clear) => Cow::Owned(shapeless(&clear).into_owned()),
+        let kept = self.kept_places(text);
+        let found = self.found.iter().flat_map(|value| places(text, value));
+        let found: Vec<_> = found.filter(|place| tells_nothing(place, &kept)).collect();
+        if found.is_empty() {
+            return hidden(text, &kept);
         }
+        hidden(text, &joined(kept.into_iter().chain(found).collect()))
+    }
+
+    /// Where `text` holds a kept value, a key or a key-shaped token: sorted,
+    /// those that overlap joined.
+    fn kept_places(&self, text: &str) -> Vec<Range<usize>> {
+        let mut kept: Vec<_> = self.kept.iter().flat_map(|v| places(text, v)).collect();
+        kept.extend(pem_spans(text));
+        kept.extend(shape_spans(text));
+        joined(kept)
     }
 
     /// The name of what a call acts on, such as a file or a tool, without
@@ -269,19 +293,21 @@ impl Redactor {
     pub fn words<'w>(&self, words: &'w [String]) -> Vec<Cow<'w, str>> {
         let mut clear: Vec<Cow<'w, str>> = words.iter().map(|w| self.redact(w)).collect();
         let line = words.join(" ");
-        let mut spans = pem_spans(&line);
+        let kept = self.kept_places(&line);
+        // Unquoted, a value's words are apart whatever was between them.
+        let apart = |value: &String| {
+            let apart: Vec<&str> = value.split_whitespace().collect();
+            let spelled = (apart.len() > 1).then(|| [value.clone(), apart.join(" ")]);
+            spelled
+                .into_iter()
+                .flatten()
+                .flat_map(|spelled| places(&line, &spelled))
+        };
+        let found = self.found.iter().flat_map(apart);
+        let found = found.filter(|place| tells_nothing(place, &kept));
+        let mut spans: Vec<_> = self.kept.iter().flat_map(apart).chain(found).collect();
+        spans.extend(pem_spans(&line));
         spans.extend(shape_spans(&line));
-        for literal in &self.literals {
-            // Unquoted, its words are apart whatever was between them.
-            let apart: Vec<&str> = literal.split_whitespace().collect();
-            if apart.len() < 2 {
-                continue;
-            }
-            for spelled in [literal.clone(), apart.join(" ")] {
-                let found = line.match_indices(spelled.as_str());
-                spans.extend(found.map(|(at, _)| at..at + spelled.len()));
-            }
-        }
         if spans.is_empty() {
             return clear;
         }
@@ -368,15 +394,70 @@ fn longest_first(values: Vec<String>) -> Vec<String> {
     values
 }
 
-/// `text` with each of `literals` replaced by [`MARK`].
+/// `text` with each of `literals` replaced by [`MARK`], each found in
+/// `text` as it is.
 fn replaced<'t>(text: &'t str, literals: &[String]) -> Cow<'t, str> {
-    let mut out = Cow::Borrowed(text);
-    for literal in literals {
-        if out.contains(literal.as_str()) {
-            out = Cow::Owned(out.replace(literal.as_str(), &marks(literal)));
+    let spans = literals.iter().flat_map(|literal| places(text, literal));
+    hidden(text, &joined(spans.collect()))
+}
+
+/// `spans` sorted, and those that overlap joined into one; those side by
+/// side stay two.
+fn joined(mut spans: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    spans.sort_by_key(|span| (span.start, span.end));
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(spans.len());
+    for span in spans {
+        match out.last_mut() {
+            Some(last) if span.start < last.end => last.end = last.end.max(span.end),
+            _ => out.push(span),
         }
     }
     out
+}
+
+/// Whether hiding a found value's `place` tells nothing of `kept`'s
+/// (sorted and joined): it misses each, or covers each it touches whole.
+fn tells_nothing(place: &Range<usize>, kept: &[Range<usize>]) -> bool {
+    let first = kept.partition_point(|k| k.end <= place.start);
+    kept[first..]
+        .iter()
+        .take_while(|k| k.start < place.end)
+        .all(|k| place.start <= k.start && k.end <= place.end)
+}
+
+/// `text` with each of `spans` (sorted, none overlapping) replaced by
+/// [`MARK`]s, line ends kept; borrowed when there are none.
+fn hidden<'t>(text: &'t str, spans: &[Range<usize>]) -> Cow<'t, str> {
+    if spans.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for span in spans {
+        out.push_str(&text[copied..span.start]);
+        out.push_str(&marks(&text[span.clone()]));
+        copied = span.end;
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
+/// Where `literal` is in `text`, places that overlap (`abab` twice in
+/// `ababab`) joined into one.
+fn places(text: &str, literal: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text.get(from..).and_then(|rest| rest.find(literal)) {
+        let start = from + at;
+        let end = start + literal.len();
+        match found.last_mut() {
+            Some(last) if start < last.end => last.end = end,
+            _ => found.push(start..end),
+        }
+        // The next place may start inside this one.
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    found
 }
 
 /// `text` with each key-shaped token replaced by [`MARK`].
@@ -693,6 +774,63 @@ mod tests {
         );
     }
 
+    /// Values a bot chose (a `.env`'s), made of what stands beside a secret
+    /// and a guess at its first or last letter, change nothing of what's
+    /// shown, right guess or wrong: none of the secret is left in clear,
+    /// and what stands beside it isn't hidden only when a guess was right.
+    #[test]
+    fn a_found_value_overlapping_a_secret_tells_nothing_of_it() {
+        let secret = "hunter2secret";
+        let key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+        let kept = Redactor::new([secret.to_string()]);
+        let texts = [
+            format!("password={secret}"),
+            format!("{secret} and more"),
+            format!("password={secret} and more"),
+            format!("token={key} and more"),
+            format!("a b password={secret} c"),
+        ];
+        let guesses = [
+            [
+                "password=h",
+                "t and more",
+                "token=ghp_a",
+                "9 and more",
+                "b password=h",
+            ],
+            [
+                "password=x",
+                "x and more",
+                "token=ghp_x",
+                "x and more",
+                "b password=x",
+            ],
+        ];
+        for text in &texts {
+            let shown = kept.redact(text);
+            assert!(
+                !shown.contains("unter2") && !shown.contains("bcdef"),
+                "{shown}"
+            );
+            for guess in guesses {
+                let probed = kept.clone().and_found(guess.map(String::from));
+                assert_eq!(probed.redact(text), shown, "{guess:?} in {text}");
+                let words: Vec<String> = text.split(' ').map(String::from).collect();
+                assert_eq!(probed.words(&words), kept.words(&words), "{guess:?}");
+            }
+        }
+        // A found value holding a secret whole hides it with what's around.
+        let whole = kept
+            .clone()
+            .and_found(["password=hunter2secret!".to_string()]);
+        assert_eq!(whole.redact("password=hunter2secret! x"), "[redacted] x");
+        // A value found where it overlaps itself is hidden whole.
+        let r = Redactor::new(["abababab".to_string()]);
+        assert_eq!(r.redact("x ababababab y"), "x [redacted] y");
+        // Two places side by side stay two.
+        assert_eq!(r.redact("abababab-abababab"), "[redacted]-[redacted]");
+    }
+
     #[test]
     fn a_longer_value_containing_a_shorter_one_goes_whole() {
         let r = Redactor::new(["abcdefgh".to_string(), "abcdefgh-ijklmnop".to_string()]);
@@ -769,11 +907,15 @@ mod tests {
             "Bearer ",
             "[redacted]",
         ];
-        for part in texts {
+        // A value found at every letter, overlapping itself, is one place.
+        let known = Redactor::new(["aaaaaaaa".to_string(), "abababab".to_string()]);
+        for part in texts.iter().chain(&["a", "ab"]) {
             let text = part.repeat((8 << 20) / part.len());
             let (done, is_done) = std::sync::mpsc::channel();
+            let known = known.clone();
             std::thread::spawn(move || {
                 none().redact(&text);
+                known.redact(&text);
                 let _ = done.send(());
             });
             let limit = std::time::Duration::from_secs(20);

@@ -822,9 +822,16 @@ pub(crate) mod tests {
             cleared.last(),
             Some(Effect::Request(Request::Board(BoardCall::Edit(e)))) if e.workflow == Some(Set::Clear)
         ));
+        // Once that's answered, a card that isn't on the board is refused
+        // for itself, not because a change waits.
+        let none = card(64, CardColumn::Backlog, "Keys");
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(none)))));
         press(&mut app, KeyCode::Char('/'));
         type_text(&mut app, "workflow 99 feature");
         assert_eq!(press(&mut app, KeyCode::Enter), []);
+        assert_eq!(app.board.awaiting, None, "nothing waits");
+        let said = app.entries().last().map(|e| e.text.clone());
+        assert_eq!(said.as_deref(), Some("there's no card #99 on the board"));
     }
 
     #[test]

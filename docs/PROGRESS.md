@@ -851,30 +851,50 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 
 - [ ] Chaos tests (kill at random step boundaries, no side effect twice) and migration tests
   from every released schema (§18)
+  - Built (2026-12-19, `draft/m6`), the tool path: `survives_kill.rs`'s
+    `chaos::killed_at_seeded_points_no_call_runs_twice` kills forged (SIGKILL) at points a seed
+    picks while a bot's eight calls each leave a mark: just after a call is journaled, or inside
+    a call after its mark and before its result. Each time the run comes back interrupted and is
+    resumed, until it ends; then no mark is there twice, a call that finished left its mark
+    once, a call a kill cut shows unknown and isn't run again, and each kill inside a call left
+    an unknown step. Four seeds (at least 12 kills) in the gate; `chaos_soak` (ignored) runs 200
+    more, 800 clean after the one fix it found: the fake `claude` saved its session in place, so
+    a kill while saving left an empty file `--resume` couldn't read (now written whole, then
+    renamed). It fails if forged doesn't mark a cut step unknown or lets a run that ran a
+    command go on by itself (each tried). The fake `claude` never sends a cut call again, so
+    what these kills can't show is forged refusing a call a model sends again. Left: the
+    workflow path (a step's run cut off; a check cut off runs again as the same attempt, by
+    design), a yes given before a kill (neither asked again nor applied twice, which needs a
+    model that sends the call again), and migration tests from every released schema (none is
+    released yet; each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
-  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one
-    load reports every problem, a bad reload degrades the factory:
-    `reports_every_problem_at_once`), 6 (`an_ask_shows_in_place_with_its_five_answers`,
-    `never_always_wins`), 7 (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`),
-    10 (M2), 11 (M3), 12 (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
-    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`).
+  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
+    reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
+    6 (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
   - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
     watched launchd bring it back after a reboot, and there's no installer yet); 2 (first
     launch and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a
     `[setup]`); 4 (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a
     message without a mention reaching product-owner contradicts your 2026-12-15 call, see
     Needs you); 5 (every run has its authorization; a mention in backticks still asks, Needs
-    you); 8 (Forge's own writes go through proposals and trust; a command you allow runs
-    unsandboxed and `skills/`, `knowledge/` aren't guarded, the accepted risk in Needs you); 9
-    (a cut-off call is reported, not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`;
-    no test shows an unknown outcome on screen, and the chaos tests above are GA's); 13
-    (build-feature reaches its `pr` step; pushing waits on ADR 14); 15 (a retro after Done, ADR
-    25; no finished workflow trigger, no proposal forms); 16 (secrets: `redaction.rs`,
-    `secrets.rs`; nothing tests that runtime data stays out of the factory or that a second
-    clone runs the same bots); 17 (the footer's keys act, `NO_COLOR` paints nothing, a narrow
-    terminal keeps the chat; no test walks every screen at 80×24 and under `NO_COLOR`); 18
+    you); 8 (a bot's file tools refuse the whole factory checkout,
+    `refused_paths_change_nothing`, and its own changes go through proposals and trust; a
+    command you allow in an interactive run isn't sandboxed and could write there, the accepted
+    risk under Needs you); 9 (a cut-off call is reported, not repeated,
+    `a_call_cut_off_by_a_crash_is_reported_not_repeated`; no test shows an unknown outcome on
+    screen, and the chaos tests above are GA's); 12 (once per event, the host only, catch-up
+    and the breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
+    two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
+    of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
+    waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
+    forms); 16 (secrets: `redaction.rs`, `secrets.rs`; nothing tests that runtime data stays
+    out of the factory or that a second clone runs the same bots, card #30 on forge-dev); 17
+    (the footer's keys act, `NO_COLOR` paints nothing, a narrow terminal keeps the chat; no
+    test walks every screen at 80×24 and under `NO_COLOR`, card #29 on forge-dev); 18
     (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
     through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
@@ -1007,6 +1027,22 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction covers tool results, asks, notices and decision records. The model's own words
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
+- A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
+  `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
+  value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
+  first and left the rest of the secret in clear. Hiding where each value is in the text as it
+  is (5be082f) closed that but left a yes or no: with a right guess what stood before the
+  secret was hidden too, with a wrong one it wasn't, so a bot could still learn the secret a
+  letter at a time. Now (`Redactor::redact`, `words`) a found value's place is hidden only if
+  it misses every place of a kept value, a private key or a key-shaped token, or covers each
+  one it touches whole, so what's shown is the same whatever a bot guessed. Before, a found
+  value could also cut a key-shaped token so the rest no longer had the shape and was shown;
+  the token's place is now found in the text as it is.
+  `a_found_value_overlapping_a_secret_tells_nothing_of_it` checks both sides of a secret, a
+  key-shaped token and a command's words, each shown to fail without its part. Left from the
+  same finding: the work is the number of values times the text (a `.env` of thousands of
+  values is slow), only the top `.env` files are read, and a found value can still probe
+  another found value (under Needs you).
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 - Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
@@ -2049,6 +2085,22 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from every number it's in, and missed when it's split). `forge secret set` refuses a
     shorter one, and so does the Secrets page. A value of many lines is redacted line by
     line; a line under 8 characters isn't redacted on its own.
+- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
+  developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
+  `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
+  (`/add-bot`, `/remove-bot`, `/new-channel`),": "the board's cards, the columns and who a card
+  can be for (`/move`, `/assign`, `/workflow`), `restore` and `clear`. `/new-card`, `/move` and
+  `/assign` do what the Board screen's keys do, through the same requests, and say forged's
+  answer in the chat."
+- **A value a bot writes to a `.env` can probe another `.env` value** (secrets, spec §16.2;
+  say how far to go): Forge hides a project's `.env` values in what bots see, and a bot may
+  write a `.env`. A value it adds made of what stands before another `.env` value and a guess
+  at that value's first letter is hidden, with what stood before it, only when the guess is
+  right, so it can learn the other value a letter at a time. Forge can't tell a value a bot
+  wrote from one you did. The values Forge keeps (secrets) are safe from this since
+  2026-12-19 (see "A project's `.env` value could uncover a kept secret"). Ways out: hide only
+  `.env` values from files no bot run has written, hide them by their name's shape instead, or
+  accept it.
 - **`forge-core` depends on `url` now** (9617782; accept or say otherwise): parsing only, no
   network, so one parser (`forge_core::address::keeps_secrets`) decides where a credential
   may be sent, for the config load, the MCP client and the sign-in page alike. The house

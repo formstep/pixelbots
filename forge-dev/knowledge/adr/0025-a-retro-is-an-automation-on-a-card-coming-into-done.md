@@ -35,7 +35,8 @@ description, and no bot tool reads a card's comments or the runs that worked on 
   calls the rules allowed, asked you about or refused), and its comments (the newest 20,
   each cut to 1,000 characters), a bot's fenced as untrusted. A comment now keeps whether
   the run that wrote it had read untrusted content, as a card does, and such a comment
-  taints the run that reads it, whichever run wrote it. The story is the only way a run
+  taints the run that reads it, whichever run wrote it; a bot's comment from before Forge
+  kept this counts as tainted, as its run is unknown. The story is the only way a run
   reads a card's comments; a bot @mentioned in one already reads it with its writer's taint.
   Every card automation gets this, not only a retro: a story is what a card moved anywhere
   has to say. It's read only when an automation is for the event.

@@ -168,10 +168,15 @@ fn load(id: &str) -> Result<Kept, String> {
     Ok(kept)
 }
 
+/// Written whole or not at all: a session killed while saving (forged
+/// killed under it) keeps the conversation it had, as Claude Code's
+/// appended transcript does, instead of an empty file `--resume` can't read.
 fn save(id: &str, kept: &Kept) -> Result<(), String> {
     let path = kept_path(id)?;
     let text = serde_json::to_string(kept).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| e.to_string())
+    let new = path.with_extension("json.new");
+    std::fs::write(&new, text).map_err(|e| e.to_string())?;
+    std::fs::rename(new, path).map_err(|e| e.to_string())
 }
 
 /// Print one event of the output stream.
