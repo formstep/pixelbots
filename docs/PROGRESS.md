@@ -818,7 +818,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     workflow is refused at load, and so is `/remove-bot` of that bot there); the run is told
     it answers there and given the channel's instructions, and the listing says where. A card
     automation's run is given the card's story, its runs in Forge's words and its comments, a
-    bot's fenced; a comment keeps its run's taint (schema 36), and taints the run reading it
+    bot's fenced; a comment keeps its run's taint (schema 36; a bot's comment from before counts
+    as tainted, its run unknown), and taints the run reading it
     (`automations/story.rs`). Tested by `scenarios/retros.rs`, the load test
     `a_bot_s_runs_answer_in_a_channel_it_is_in`,
     `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and
