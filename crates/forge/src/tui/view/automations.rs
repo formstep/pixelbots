@@ -35,7 +35,7 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     // What forged said to what you asked here.
     match tab.said() {
         Some(Said::Did(note)) => rows.extend(said(&clean(note), t.muted)),
-        Some(Said::Failed(why)) => rows.extend(said(&clean(why), t.bad)),
+        Some(Said::Failed(why) | Said::Unlisted(why)) => rows.extend(said(&clean(why), t.bad)),
         None => {}
     }
     let Some(list) = &tab.list else {
@@ -398,17 +398,25 @@ mod tests {
         app.focus = Focus::Within;
         app.runs_tab = RunsTab::Automations;
         let failed = "forge: this factory can't be used: forge.toml is broken";
-        app.update(Msg::Automations(AutomationsMsg::Failed(failed.into())));
+        let unlisted = || AutomationsMsg::Failed(AutomationCall::Load, failed.into());
+        app.update(Msg::Automations(unlisted()));
         let text = screen(&app, 80, 24);
         assert!(text.contains("forge.toml is broken"), "{text}");
         assert!(!text.contains("Loading"), "{text}");
-        // Listed at last, it's no longer said.
-        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
-        assert!(!screen(&app, 80, 24).contains("forge.toml is broken"));
+        // Listed at last, it's no longer said; nor when it fails once
+        // listed, and is listed again.
+        for _ in 0..2 {
+            app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+            assert!(!screen(&app, 80, 24).contains("forge.toml is broken"));
+            app.update(Msg::Automations(unlisted()));
+            assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
+        }
 
         let mut app = on_automations(listed(None));
         let refused = "forge: this Mac isn't the factory's automation host";
-        app.update(Msg::Automations(AutomationsMsg::Failed(refused.into())));
+        let not_run =
+            AutomationsMsg::Failed(AutomationCall::RunNow("review".into()), refused.into());
+        app.update(Msg::Automations(not_run));
         let text = screen(&app, 80, 24);
         assert!(
             text.contains("isn't the factory's automation host"),

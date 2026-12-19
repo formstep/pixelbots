@@ -58,7 +58,7 @@ fn unsent(request: &Request) -> Msg {
             reply: Err(why),
         },
         Request::Board(call) => Msg::Board(board_refused(call, why)),
-        Request::Automations(_) => Msg::Automations(AutomationsMsg::Failed(why)),
+        Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
         _ => Msg::Note(why),
     }
 }
@@ -459,9 +459,10 @@ async fn automations(
     factory: Option<String>,
     call: AutomationCall,
 ) -> AutomationsMsg {
+    let asked = call.clone();
     automation_call(client, factory, call)
         .await
-        .unwrap_or_else(|e| AutomationsMsg::Failed(format!("forge: {e}")))
+        .unwrap_or_else(|e| AutomationsMsg::Failed(asked, format!("forge: {e}")))
 }
 
 async fn automation_call(

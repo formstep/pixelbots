@@ -36,6 +36,8 @@ pub struct AutomationsTab {
 pub enum Said {
     Did(String),
     Failed(String),
+    /// Why the automations couldn't be listed: over once they are.
+    Unlisted(String),
 }
 
 /// What forged said for the tab.
@@ -46,8 +48,8 @@ pub enum AutomationsMsg {
     Happened(String, Vec<AutomationFire>),
     /// It did what you asked, as this note says.
     Did(String),
-    /// It didn't, as this says.
-    Failed(String),
+    /// What was asked wasn't done, as this says.
+    Failed(AutomationCall, String),
 }
 
 /// A call to forged for the tab.
@@ -140,7 +142,7 @@ impl App {
         match msg {
             AutomationsMsg::Listed(list) => {
                 // Why it couldn't be listed is over once it is.
-                if self.automations.list.is_none() {
+                if matches!(self.automations.said, Some(Said::Unlisted(_))) {
                     self.automations.said = None;
                 }
                 self.automations.list = Some(list);
@@ -157,9 +159,12 @@ impl App {
                 self.note(&note);
                 self.automations.said = Some(Said::Did(note));
             }
-            AutomationsMsg::Failed(why) => {
+            AutomationsMsg::Failed(call, why) => {
                 self.note(&why);
-                self.automations.said = Some(Said::Failed(why));
+                self.automations.said = Some(match call {
+                    AutomationCall::Load => Said::Unlisted(why),
+                    _ => Said::Failed(why),
+                });
             }
         }
         Vec::new()
