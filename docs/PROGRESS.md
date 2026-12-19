@@ -673,24 +673,22 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `starter.add` or `factory init --bots` add are recorded as waiting (store migration 35,
     `forge_store::setups`); nothing starts one by itself, not a reload or a restart.
     `setup.start` (`/setup <bot>`, `forge setup <bot>`; a session can't call it) starts the
-    bot's setup run in its chat, `system` authorization, interactive, told to read its
-    setup skill and interview you, refused while another bot's setup is open or its own
-    run hasn't ended (`forged::setups`). The setup stays open across the runs your answers
-    start in the bot's chat: each is told it again (`context::setup_again`) and offered
-    `finish_setup` (`tools/setup.rs`), which closes it as done and offers the next, never
-    starting it; only an interactive run in the bot's own chat that the setup or your
-    message started is part of it (`setups::may_be_part`), and `finish_setup` anywhere else
-    changes nothing. A setup run that fails or is cancelled leaves it open and says how to
-    go on; `setup.later` (`/setup <bot> later`, `forge setup <bot> later`) puts it off.
-    `setup.list` (`/setup`, `forge setup`) says where each is. The notes after adding bots
-    name the setups waiting. Scenarios in `scenarios/setups.rs` (two at once, an ask
-    holding one, cancel, put off, finished by its bot, `finish_setup` from another bot,
-    another channel, a card's run or once put off, restart, a bot that left, one that left
-    mid-setup), the store's, the
-    loader's and `may_be_part`'s tests, the TUI's in `tui/setups.rs`; each refusal shown to
-    fail without it. `starter.add` records waiting
-    setups the same way (`setups::added`), but no test reaches it while no starter bot has
-    a `[setup]`.
+    bot's setup run in its chat, `system` authorization, interactive, told to read its setup
+    skill and interview you, refused while another bot's setup is open or its own run hasn't
+    ended (`forged::setups`). The setup stays open across the runs your answers start in the
+    bot's chat: each is told it again (`context::setup_again`) and offered `finish_setup`
+    (`tools/setup.rs`), which closes it as done and offers the next, never starting it; only an
+    interactive run in the bot's own chat that the setup or your message started is part of it
+    (`setups::may_be_part`), and `finish_setup` anywhere else changes nothing. A setup run that
+    fails or is cancelled leaves it open and says how to go on; `setup.later` (`/setup <bot>
+    later`, `forge setup <bot> later`) puts it off. `setup.list` (`/setup`, `forge setup`) says
+    where each is. The notes after adding bots name the setups waiting. Scenarios in
+    `scenarios/setups.rs` (two at once, an ask holding one, cancel, put off, finished by its
+    bot, `finish_setup` from another bot, another channel, a card's run or once put off,
+    restart, a bot that left, one that left mid-setup), the store's, the loader's and
+    `may_be_part`'s tests, the TUI's in `tui/setups.rs`; each refusal shown to fail without it.
+    `starter.add` records waiting setups the same way (`setups::added`), but no test reaches it
+    while no starter bot has a `[setup]`.
   - None of the starter's bots has a `[setup]` yet (ADR 23 says why): domain-expert's, qa's
     and ops's come with the boxes that give them what their setups need.
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
