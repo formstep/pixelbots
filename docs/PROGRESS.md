@@ -603,6 +603,14 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
   with tests while your checkout stays untouched; killing the daemon in step 3 resumes at step 3
+  - Shown short of the pull request, with the fake model
+    (`build_feature_goes_from_a_card_in_ready_to_its_pull_request`, run 5 times): a card moved
+    into Ready runs developer, qa, a `tests` check, reviewer, a gate you pass and the wording
+    check on its own branch, and stops at `pr`; forged stopped while qa's write waits on you
+    starts again with that same attempt and run waiting, and begins no step again; your
+    checkout's HEAD and files never change. Left, each waiting on Onur: the pull request
+    (pushing, ADR 14), the spec in `knowledge/briefs/` and product-owner's cards in Ready
+    (ADR 15), and the designer gate.
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
