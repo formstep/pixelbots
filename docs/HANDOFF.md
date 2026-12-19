@@ -54,14 +54,14 @@ is under "Follow-ups" in PROGRESS.md.
 
 Next, in order:
 
-1. Fix what the re-read of the wall around forged's own git finds, then a
-   fresh re-read of the whole branch against `main` before it's merged (`git merge --squash`,
-   never auto-merged: it changes the sandbox and the git safety net). Don't patch the scan
-   for your git again: ADR 11 says why.
-2. Merge `main` into `draft/m4-3` first: `main` has M3's squash and the build settings
-   (`debug = false`, see `Cargo.toml`), and `runner.rs`'s tests moved to `runner/tests.rs` on
-   both sides, so that file conflicts.
-3. The rest of M4 in PROGRESS.md.
+1. **Onur merges M4** (`git merge --squash draft/m4-3` into `main`; never auto-merged: it
+   changes the sandbox and the git safety net), and says where M4's leftovers go ("Needs you"
+   in PROGRESS.md). `main` is merged in already. The review of the whole branch (four parts,
+   2026-12-19) found six blockers, each fixed with a test that was shown to fail without the
+   fix; two re-reads of the fixes found no blocker, and what they found is fixed the same way.
+   What's left is under "The M4 review" in PROGRESS.md's follow-ups.
+2. M5 (workflows and build-feature), from `main` once M4 is in: it also brings what M4 left
+   for it (knowing which run made a commit, one worktree per workflow run).
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
@@ -69,8 +69,9 @@ the first two dogfooding gaps. It's for Onur to accept and merge: it changes wha
 Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, and how it merges
 with M4.
 
-**Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
-program's name (§16.2); and the earlier ones listed there.
+**Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; two
+Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
+a kept secret that is a program's name (§16.2); and the earlier ones listed there.
 
 ## 3. How to work here
 

@@ -906,6 +906,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (`844e85b`); the notifier a batch a look behind (`9b7c035`); the automations tab: a late
   answer for another, "may" wrong for one in a project, "recent" off screen at 80x24, times cut,
   refusals said only in the chat (`31a0738`, `c161787`, `8d6fe5e`); `FiredRun` (`847b90a`).
+  A re-read of those fixes found no blocker; fixed from it: the temporary folder itself could
+  move, to another (`e9480e2`); a read-only folder 16 deep kept a worktree for good
+  (`3c8900e`); the tab said a run watching every project might edit (`df32d83`); the notifier
+  read the whole log in one read (`b3f7add`). Two fixes had no test that failed without them
+  (remaking a half-made snapshot, the notifier catching up): `b3f7add` adds both, and the card
+  chain's test now checks the depth (`f45d553`). A re-read of `8576362..2401b40` found no
+  blocker; fixed from it: a bot taking the names Forge moves deep folders up under stopped a
+  removal (`764c5b4`); the folders that must stay were denied having their times set (`touch
+  .`, a `tar` with `./`), now only moving, removing, remaking or remoding (`0582edb`); a failed
+  listing stayed above a good one (`2546a23`). Nits left from both: a test of `beneath` claims a
+  link's own mode is changed without following it, which only a race reaches; the long-log
+  notifier test shows catching up in one look, not that only asks are read; the launchd,
+  wall-network and long-log tests wait a fixed time.
   Not fixed:
   - *Who made a commit:* nothing in Forge records which run made a commit or a push, so commit
     and pull-request events have no author: the own-bot skip and `skip_if_author` don't hold
@@ -952,10 +965,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 ## Needs you
 
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
-  and the git safety net). The gate is clean, and the review's fixes are in (see "The M4 review"
-  under follow-ups). With it, say whether what M4 leaves goes where its boxes propose: knowing
-  which run made a commit (so its own bot's commits and `skip_if_author` are skipped) and one
-  worktree per workflow run to M5; `error_source` events to M7.
+  and the git safety net). The gate is clean at `2401b40` (1398 tests), and the review's fixes
+  are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where
+  its boxes propose: knowing which run made a commit (so its own bot's commits and
+  `skip_if_author` are skipped) and one worktree per workflow run to M5; `error_source` events
+  to M7.
 
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
