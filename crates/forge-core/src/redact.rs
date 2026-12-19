@@ -368,15 +368,51 @@ fn longest_first(values: Vec<String>) -> Vec<String> {
     values
 }
 
-/// `text` with each of `literals` replaced by [`MARK`].
+/// `text` with each of `literals` replaced by [`MARK`]. Every place each
+/// one is found is found in `text` as it is, and places that overlap are
+/// hidden as one: replacing one value after another would let a value a
+/// bot chose (a `.env`'s) cover the start of a kept one and leave its rest
+/// in clear.
 fn replaced<'t>(text: &'t str, literals: &[String]) -> Cow<'t, str> {
-    let mut out = Cow::Borrowed(text);
-    for literal in literals {
-        if out.contains(literal.as_str()) {
-            out = Cow::Owned(out.replace(literal.as_str(), &marks(literal)));
-        }
+    let mut spans: Vec<Range<usize>> = literals
+        .iter()
+        .flat_map(|literal| places(text, literal))
+        .collect();
+    if spans.is_empty() {
+        return Cow::Borrowed(text);
     }
-    out
+    spans.sort_by_key(|span| (span.start, span.end));
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut spans = spans.into_iter().peekable();
+    while let Some(mut span) = spans.next() {
+        while let Some(next) = spans.next_if(|next| next.start < span.end) {
+            span.end = span.end.max(next.end);
+        }
+        out.push_str(&text[copied..span.start]);
+        out.push_str(&marks(&text[span.clone()]));
+        copied = span.end;
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
+/// Where `literal` is in `text`, places that overlap (`abab` twice in
+/// `ababab`) joined into one.
+fn places(text: &str, literal: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text.get(from..).and_then(|rest| rest.find(literal)) {
+        let start = from + at;
+        let end = start + literal.len();
+        match found.last_mut() {
+            Some(last) if start < last.end => last.end = end,
+            _ => found.push(start..end),
+        }
+        // The next place may start inside this one.
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    found
 }
 
 /// `text` with each key-shaped token replaced by [`MARK`].
@@ -693,6 +729,31 @@ mod tests {
         );
     }
 
+    /// A value a bot chose, made of what stands before a kept one and its
+    /// first letter, uncovers none of the kept one: each is hidden where
+    /// it is in the text, not in what hiding another left.
+    #[test]
+    fn a_found_value_overlapping_a_kept_one_uncovers_none_of_it() {
+        let ctx = "password=";
+        let r = Redactor::new(["hunter2secret".to_string()])
+            .and_found([format!("{ctx}h"), "2secret and more".to_string()]);
+        for text in [
+            format!("{ctx}hunter2secret"),
+            "hunter2secret and more".to_string(),
+            format!("{ctx}hunter2secret and more"),
+        ] {
+            let clear = r.redact(&text);
+            assert!(!clear.contains("unter2"), "{text}: {clear}");
+            assert!(!clear.contains("secret"), "{text}: {clear}");
+            assert_eq!(clear, "[redacted]", "{text}");
+        }
+        // A value found where it overlaps itself is hidden whole.
+        let r = Redactor::new(["abababab".to_string()]);
+        assert_eq!(r.redact("x ababababab y"), "x [redacted] y");
+        // Two places side by side stay two.
+        assert_eq!(r.redact("abababab-abababab"), "[redacted]-[redacted]");
+    }
+
     #[test]
     fn a_longer_value_containing_a_shorter_one_goes_whole() {
         let r = Redactor::new(["abcdefgh".to_string(), "abcdefgh-ijklmnop".to_string()]);
@@ -769,11 +830,15 @@ mod tests {
             "Bearer ",
             "[redacted]",
         ];
-        for part in texts {
+        // A value found at every letter, overlapping itself, is one place.
+        let known = Redactor::new(["aaaaaaaa".to_string(), "abababab".to_string()]);
+        for part in texts.iter().chain(&["a", "ab"]) {
             let text = part.repeat((8 << 20) / part.len());
             let (done, is_done) = std::sync::mpsc::channel();
+            let known = known.clone();
             std::thread::spawn(move || {
                 none().redact(&text);
+                known.redact(&text);
                 let _ = done.send(());
             });
             let limit = std::time::Duration::from_secs(20);

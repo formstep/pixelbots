@@ -1010,6 +1010,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction covers tool results, asks, notices and decision records. The model's own words
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
+- A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
+  `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
+  value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
+  first and left the rest of the secret in clear. Each value is now found in the text as it is
+  and overlapping places are hidden as one (`redact::replaced`,
+  `a_found_value_overlapping_a_kept_one_uncovers_none_of_it`, shown to fail without it). Left
+  from the same finding: the work is still the number of values times the text (a `.env` of
+  thousands of values is slow), and only the top `.env` files are read.
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 - Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
