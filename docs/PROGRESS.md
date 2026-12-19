@@ -639,6 +639,18 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
 - [ ] First launch interview and bot suggestions from the `starter` template
+  - On `draft/m6`, as ADR 22 (proposed) says. Built: the `starter` template as files built
+    into forge-core (`crates/forge-core/starter`, the nine bots of `docs/design/Launch.html`,
+    none with an MCP rule, a secret, a command rule, `ready_card` or `propose_brief`);
+    `starter.suggest`, which reads the factory's project (or the folder you're in, when none
+    is linked) only once you say yes, and only a project's folder in a repository, within
+    bounds (names and a few known files, never through a link, past 4 folders down, 5000
+    names or a 256 KB file: `forge_core::launch`), and ticks each bot by Forge's own rules over
+    what it found and the words of your answer, saying why when it doesn't; and `starter.add`,
+    which writes the bots you pick as the factory's own, narrowed by `p` as a template's are,
+    after a trial load, trusted as yours (`rpc/starter.rs`, scenarios in `starting.rs`).
+    `forge factory init` writes no bots now; `--bots <ids>|all` adds them at once.
+  - Left: the TUI's form (Launch.html) in `#all` while the factory has no bots.
 - [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
 - [ ] Setup routines, one bot at a time, postponable
@@ -1368,6 +1380,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   says what counts, and `forge.lock` keeps the template's hashes, so a narrowed bot is your
   first change to it: say if either should differ. The `/install` form has no mockup in
   `docs/design`, so it's built from the spec's words.
+
+- **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
+  accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where
+  the bots you add go, what `factory init` writes now, or which folder is "the repo".
+  Proposed: Forge's own rules, not a model's (no run starts and nothing is spent before you
+  have a team; a model-run interview can replace them later); the factory's linked project
+  is the repo, else the folder `forge` runs in, read only with your yes and within bounds;
+  the bots go to the factory's own `bots/`, not `forge.lock`; `factory init` writes none and
+  takes `--bots`. What the starter grants is yours to check, above all: **developer edits
+  files and commits on its own branch without asking** (it asks before pushing and before
+  every command); product-owner makes cards without asking but asks before editing files;
+  designer and qa ask before editing files and committing; reviewer, domain-expert and
+  architect ask before editing files and never commit; ops and retro-bot only read. No
+  starter bot has a command rule, so each asks before any command until you add one.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

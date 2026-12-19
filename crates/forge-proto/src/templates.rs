@@ -127,14 +127,18 @@ pub struct TemplateInstalled {
 
 /// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
 ///
-/// Ticked by what Forge read in `folder` and what you said (spec §13.1,
-/// ADR 22). Nothing is read unless `folder` is given, which you OK first.
+/// Ticked by what Forge read in your project's folder and what you said
+/// (spec §13.1, ADR 22). Nothing is read unless `read`, which you OK first.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StarterSuggestParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// Your project's folder, to read with your OK.
+    /// Read your project's folder: you said yes.
+    #[serde(default)]
+    pub read: bool,
+    /// The folder you're in: your project's, if the factory has no project
+    /// linked.
     #[serde(default)]
     pub folder: Option<String>,
     /// What you said the bots should help with.
@@ -149,11 +153,15 @@ pub struct StarterSuggestParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StarterSuggestions {
+    /// The folder Forge reads if you say yes: the factory's project's, or
+    /// the one you're in. Said as Forge says a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// What Forge read in the folder, said in Forge's words: "a Rust
     /// project in api/ with cargo test, and CI on GitHub Actions".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<String>,
-    /// Why it read nothing in the folder given.
+    /// Why it read nothing, though you said yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
     pub bots: Vec<StarterBot>,

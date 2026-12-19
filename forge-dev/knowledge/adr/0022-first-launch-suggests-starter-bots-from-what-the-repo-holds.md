@@ -34,8 +34,14 @@ uses yet.
   `package.json`, CI config): a fixed depth and count, no link followed, nothing past a size.
   The repo's folder names reach Forge's sentences as a template's words do: one line,
   closed up, escaped.
-- **"The repo"** is the folder the TUI was started in, unless that's the factory's own
-  folder or holds no repository: then Forge says so and suggests from your answer alone.
+- **"The repo"** is the factory's project, if one is linked (`forge project link`), else
+  the folder the TUI was started in. Forge names it before you say yes. It isn't read if
+  it's your home folder, `/`, in the factory's folder or in no repository: then Forge says
+  so and suggests from your answer alone.
+- **The conversation is the TUI's.** Forge's lines and your answer are a form in `#all`
+  while the factory has no bots, like `/install`'s; they aren't stored as messages, and
+  nothing is kept if you leave: the next `forge` asks again, as nothing was read or
+  written. A message you post in `#all` meanwhile is kept and starts nothing.
 - **The `starter` template is files**, in the §13.2 layout, built into forged. The bots you
   tick are written to the factory's own `bots/<id>/` (with `#retro` for retro-bot), as
   `forge factory init` wrote its bots so far; they aren't a template you installed, so
@@ -48,6 +54,11 @@ uses yet.
   trusts what it wrote, as installing a template does.
 - **`forge factory init` writes no bots**, as §13.1 has it; `--bots <ids>` (or `--bots all`)
   writes those starter bots at once, for scripts, tests and a quick start without the TUI.
+- **What the starter grants.** developer edits files and commits on its own branch without
+  asking, and asks before pushing; product-owner makes cards without asking; designer and qa
+  ask before editing files or committing; reviewer, domain-expert and architect ask before
+  editing files and never commit; ops and retro-bot only read. None has a command rule, so
+  each asks before every command until you give it one.
 
 ## Consequences
 

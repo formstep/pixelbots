@@ -358,7 +358,9 @@ pub struct Suggestion {
     pub why: Option<&'static str>,
 }
 
-/// The files that point a bot's way, or the words in your answer that do.
+/// The files that point a bot's way, or the words in your answer that do:
+/// a word as it is, one ending in `*` as the start of one, a phrase as it
+/// is anywhere.
 struct Rule {
     bot: &'static str,
     repo: fn(&Repo) -> bool,
@@ -371,13 +373,21 @@ const RULES: &[Rule] = &[
     Rule {
         bot: "designer",
         repo: |r| r.signs.screens,
-        words: &["design", "screen", "ui", "ux", "page", "look", "mock"],
+        words: &[
+            "design*",
+            "screen*",
+            "ui",
+            "ux",
+            "page*",
+            "mock*",
+            "frontend*",
+        ],
         why: "no screens found in the repo",
     },
     Rule {
         bot: "qa",
         repo: |r| r.signs.tests,
-        words: &["test", "qa", "quality", "bug", "regress"],
+        words: &["test*", "qa", "quality", "bug*", "regression*"],
         why: "no tests found in the repo",
     },
     Rule {
@@ -386,12 +396,12 @@ const RULES: &[Rule] = &[
         words: &[
             "production",
             "prod",
-            "deploy",
-            "monitor",
-            "error",
+            "deploy*",
+            "monitor*",
+            "error*",
             "uptime",
-            "incident",
-            "outage",
+            "incident*",
+            "outage*",
         ],
         why: "nothing in the repo deploys it yet",
     },
@@ -399,11 +409,11 @@ const RULES: &[Rule] = &[
         bot: "architect",
         repo: |r| r.files >= 2000,
         words: &[
-            "architect",
+            "architect*",
             "structure",
-            "refactor",
+            "refactor*",
             "design system",
-            "module",
+            "module*",
         ],
         why: "add later if the codebase grows",
     },
@@ -419,12 +429,10 @@ pub fn suggest(repo: Option<&Repo>, answer: &str) -> Vec<Suggestion> {
         .filter(|w| !w.is_empty())
         .collect();
     let asked = |keys: &[&str]| {
-        keys.iter().any(|k| {
-            if k.contains(' ') {
-                answer.contains(k)
-            } else {
-                words.iter().any(|w| w.starts_with(k))
-            }
+        keys.iter().any(|k| match k.strip_suffix('*') {
+            _ if k.contains(' ') => answer.contains(k),
+            Some(start) => words.iter().any(|w| w.starts_with(start)),
+            None => words.contains(k),
         })
     };
     starter::BOTS

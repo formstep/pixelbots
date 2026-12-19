@@ -77,12 +77,7 @@ fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<t
         copy_entry(&from, &copy.path().join(name), &meta)?;
     }
     for (rel, text) in files {
-        // The copy's own file, or its link, is replaced; a folder isn't.
-        let there = copy.path().join(rel);
-        if there.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-            std::fs::remove_file(&there)?;
-        }
-        write_in(copy.path(), rel, text)?;
+        put_in(copy.path(), rel, text, Put::Replace)?;
     }
     Ok(copy)
 }
@@ -91,6 +86,21 @@ fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<t
 /// a time: never through a link (the copy keeps the factory's) or `..`,
 /// so only into `top`.
 pub(super) fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
+    put_in(top, rel, text, Put::New)
+}
+
+/// Whether [`put_in`] may replace a file there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Put {
+    New,
+    /// A file there, or a link, is removed first; a folder isn't. Only in
+    /// a copy, which is Forge's own.
+    Replace,
+}
+
+/// [`write_in`], or with `Put::Replace` in place of a file there: removed
+/// only once its folders are known to be `top`'s own, never through a link.
+fn put_in(top: &Path, rel: &str, text: &str, put: Put) -> io::Result<()> {
     let path = Path::new(rel);
     let out = || io::Error::other(format!("{rel} leads out of the factory"));
     if !path
@@ -109,10 +119,14 @@ pub(super) fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
             Err(e) => return Err(e),
         }
     }
+    let there = top.join(path);
+    if put == Put::Replace && there.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&there)?;
+    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(top.join(path))?;
+        .open(there)?;
     io::Write::write_all(&mut file, text.as_bytes())
 }
 
@@ -160,10 +174,14 @@ mod tests {
         forge_testkit::write(factory.path(), "forge.toml", "[factory]\n");
         let templates = factory.path().join(template::FOLDER);
         std::os::unix::fs::symlink(outside.path(), &templates).unwrap();
+        forge_testkit::write(outside.path(), "retro/template.toml", "theirs\n");
         let files = [("templates/retro/template.toml".to_string(), "x".to_string())];
         let refused = copied(factory.path(), tries.path(), &files).unwrap_err();
         assert!(refused.to_string().contains("leads out"), "{refused}");
-        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+        // Nothing removed there either, though a copy replaces its files.
+        let theirs = outside.path().join("retro/template.toml");
+        assert_eq!(std::fs::read_to_string(theirs).unwrap(), "theirs\n");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
     }
 
     /// Nor up and out by a path's `..`, which forged never sends but this

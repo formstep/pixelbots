@@ -91,7 +91,10 @@ Next, in order:
    read in place on this Mac by a walled git), and `template.preview`/`template.install`/
    `template.list`, `forge template preview|install|list` and the TUI's `/install` form with
    `p`, which narrows a bot's permissions before it's installed and nothing else
-   (`forge_core::config::narrowed`). Left of templates: updating one. First launch is next.
+   (`forge_core::config::narrowed`). Left of templates: updating one. First launch (ADR 22,
+   proposed): the `starter` template as files in forge-core, `starter.suggest` (reads your
+   project only with your yes, bounded: `forge_core::launch`) and `starter.add`; its TUI form
+   is next.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),

@@ -34,7 +34,17 @@ pub async fn suggest(
     p: StarterSuggestParams,
 ) -> Result<StarterSuggestions, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let (found, unread) = match p.folder {
+    // The project the factory works on, if one is linked; else yours.
+    let folder = host
+        .local
+        .default_project()
+        .map(|project| project.path.display().to_string())
+        .or(p.folder);
+    let (found, unread) = match folder.clone().filter(|_| p.read) {
+        None if p.read => (
+            None,
+            Some("no project is linked and no folder was given".into()),
+        ),
         None => (None, None),
         Some(folder) => {
             let factory = host.path.clone();
@@ -79,6 +89,7 @@ pub async fn suggest(
         })
         .collect();
     Ok(StarterSuggestions {
+        folder: folder.map(|f| launch::escaped(&f, MOST_PATH)),
         found: found.as_ref().map(launch::said),
         unread,
         bots,
@@ -260,7 +271,7 @@ impl Adding {
     }
 }
 
-/// Write each of `adding` into the factory at `root` as `bots/<id>/`, and
+/// Write each of `adding` into the factory at `root` as `bots/<id>/`, then
 /// `channels` as its `channels.toml` if given. Nothing is written if a
 /// folder of one of their names is there now.
 fn write(root: &Path, adding: &[Adding], channels: Option<&str>) -> Result<(), Failure> {
@@ -275,9 +286,6 @@ fn write(root: &Path, adding: &[Adding], channels: Option<&str>) -> Result<(), F
             "bots/{} is in the factory folder already; nothing was written",
             there.id
         )));
-    }
-    if let Some(text) = channels {
-        replace(root, CHANNELS, text.as_bytes()).map_err(|e| internal(&e))?;
     }
     for a in adding {
         // Made beside its place, then moved there whole: a load sees all of
@@ -297,6 +305,10 @@ fn write(root: &Path, adding: &[Adding], channels: Option<&str>) -> Result<(), F
             return Err(conflict(format!("bots/{} can't be written: {e}", a.id)));
         }
     }
+    // After the bots: #retro never names one that isn't there.
+    if let Some(text) = channels {
+        replace(root, CHANNELS, text.as_bytes()).map_err(|e| internal(&e))?;
+    }
     Ok(())
 }
 
@@ -310,4 +322,24 @@ fn conflict(why: String) -> Failure {
 
 fn internal(e: &io::Error) -> Failure {
     Failure::new(code::INTERNAL, e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Your home folder isn't a project's, though it may be in a
+    /// repository (of your dotfiles).
+    #[test]
+    fn your_home_folder_isnt_read() {
+        let (home, factory) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::create_dir(home.path().join(".git")).unwrap();
+        std::fs::write(home.path().join("Cargo.toml"), "").unwrap();
+        let folder = home.path().display().to_string();
+        let why = read_folder(&folder, factory.path(), Some(home.path())).unwrap_err();
+        assert!(why.contains("isn't a project's folder"), "{why}");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let read = read_folder(&folder, factory.path(), Some(elsewhere.path())).unwrap();
+        assert_eq!(read.projects.len(), 1);
+    }
 }

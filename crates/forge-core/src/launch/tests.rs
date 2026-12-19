@@ -146,11 +146,15 @@ fn bots_you_dont_seem_to_need_start_unticked_with_the_reason() {
             ("architect", "add later if the codebase grows"),
         ]
     );
-    // A word that only holds a key isn't it: "plugin" isn't "ui".
-    assert!(
-        unticked(&suggest(None, "build plugins"))
-            .contains(&("designer", "no screens found in the repo"))
-    );
+    // A short key is a word of its own: "product" isn't "prod", nor
+    // "plugin" "ui".
+    let unrelated = suggest(None, "a product with plugins");
+    let unrelated = unticked(&unrelated);
+    assert!(unrelated.contains(&("ops", "nothing in the repo deploys it yet")));
+    assert!(unrelated.contains(&("designer", "no screens found in the repo")));
+    let prod = suggest(None, "deploys to prod");
+    let prod = unticked(&prod);
+    assert!(prod.iter().all(|(bot, _)| *bot != "ops"), "{prod:?}");
 }
 
 #[test]

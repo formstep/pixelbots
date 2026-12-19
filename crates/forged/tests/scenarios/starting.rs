@@ -2,7 +2,7 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
-use crate::harness::{Daemon, git};
+use crate::harness::{Daemon, git, post};
 use crate::templates::waiting;
 use forge_proto::{
     Ask, BotInfo, ChannelInfo, FactoryParams, RpcError, StarterAddParams, StarterAdded,
@@ -51,6 +51,7 @@ async fn suggest(
     answer: &str,
 ) -> StarterSuggestions {
     let params = StarterSuggestParams {
+        read: folder.is_some(),
         folder: folder.map(|f| f.display().to_string()),
         answer: answer.into(),
         ..Default::default()
@@ -192,8 +193,26 @@ async fn only_a_projects_folder_you_name_is_read() {
     let d = empty().await;
     let client = d.client().await;
     let none = suggest(&client, None, "").await;
-    assert_eq!((none.found, none.unread), (None, None));
+    assert_eq!((none.folder, none.found, none.unread), (None, None, None));
     assert_eq!(none.bots.len(), 9);
+
+    // Named but not OK'd: said, not read.
+    let repo = shop();
+    let named = StarterSuggestParams {
+        folder: Some(repo.path().display().to_string()),
+        ..Default::default()
+    };
+    let named: StarterSuggestions = client.call(method::STARTER_SUGGEST, named).await.unwrap();
+    assert_eq!(named.folder, Some(repo.path().display().to_string()));
+    assert_eq!((named.found, named.unread), (None, None));
+    // OK'd with no folder: nothing to read.
+    let nowhere = StarterSuggestParams {
+        read: true,
+        ..Default::default()
+    };
+    let nowhere: StarterSuggestions = client.call(method::STARTER_SUGGEST, nowhere).await.unwrap();
+    assert_eq!(nowhere.found, None);
+    assert!(nowhere.unread.unwrap().contains("no project is linked"));
 
     let says = |shown: StarterSuggestions| {
         assert_eq!(shown.found, None);
@@ -283,4 +302,33 @@ async fn a_pick_that_cant_be_added_writes_nothing() {
     );
     assert!(!d.factory_path().join("bots/retro-bot").exists());
     assert_eq!(std::fs::read_to_string(&channels).unwrap(), text);
+}
+
+/// The factory's project is the repo read, whichever folder you're in.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_linked_project_is_the_one_read() {
+    let d = empty().await;
+    let repo = shop();
+    d.link(repo.path()).await;
+    let client = d.client().await;
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let shown = suggest(&client, Some(elsewhere.path()), "").await;
+    let linked = repo.path().canonicalize().expect("the repo");
+    assert_eq!(shown.folder, Some(linked.display().to_string()));
+    assert!(
+        shown
+            .found
+            .expect("read")
+            .starts_with("a Rust project in api/")
+    );
+}
+
+/// With no bots yet, what you write in #all is kept and starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_with_no_bots_to_read_it_starts_nothing() {
+    let d = empty().await;
+    let client = d.client().await;
+    let posted = post(&client, "all", "@developer hello?").await;
+    assert!(posted.runs.is_empty(), "{posted:?}");
+    assert_eq!(posted.unknown_mentions, ["developer"]);
 }
