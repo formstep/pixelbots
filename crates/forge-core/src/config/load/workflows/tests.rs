@@ -87,7 +87,7 @@ minutes = 30
 on_regression = "revert"
 "#;
 
-/// A workflow as Appendix B writes one loads, each step as it says, with
+/// A workflow with every kind of step loads, each step as it says, with
 /// the workflow's attempts where a step gives none.
 #[test]
 fn a_workflow_loads_as_its_file_says() {
@@ -147,6 +147,37 @@ fn a_workflow_loads_as_its_file_says() {
             minutes: 30,
             on_regression: OnRegression::Revert
         })
+    );
+}
+
+/// The spec's own example, Appendix B, loads as it's written there.
+#[test]
+fn the_spec_s_example_loads() {
+    let spec = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/spec.md"));
+    let appendix = spec.split("## Appendix B").nth(1).expect("Appendix B");
+    let toml = appendix.split("```toml\n").nth(1).expect("its example");
+    let toml = toml.split("```").next().expect("its end");
+    let dir = forge_testkit::temp_factory();
+    for bot in ["ops", "qa", "reviewer"] {
+        let text = format!("[bot]\nid = \"{bot}\"\nname = \"{bot}\"\n");
+        forge_testkit::write(dir.path(), &format!("bots/{bot}/bot.toml"), &text);
+        forge_testkit::write(dir.path(), &format!("bots/{bot}/system.md"), "Work.");
+    }
+    forge_testkit::write(dir.path(), "workflows/heal-incident.toml", toml);
+    let factory = load_factory(dir.path()).expect("it loads");
+    let w = &factory.workflows["heal-incident"];
+    assert_eq!(
+        (w.input, w.workspace, w.steps.len()),
+        (Input::Incident, Workspace::Branch, 10)
+    );
+    let prove = &w.step("prove").expect("prove").does;
+    assert_eq!(
+        *prove,
+        Does::Check {
+            check: Check::RegressionProof { commands: None },
+            attempts: 3,
+            on_fail: OnFail::Retry(Slug::new("fix").unwrap()),
+        }
     );
 }
 
@@ -248,10 +279,6 @@ fn a_check_step_says_its_check() {
             "run: `lint` isn't one of tests, regression_proof",
         ),
         ("run = \"tests\"", "`tests` needs the commands"),
-        (
-            "run = \"regression_proof\"",
-            "`regression_proof` needs the commands",
-        ),
         (
             "run = \"tests\"\ncommands = []",
             "commands: name each command",

@@ -281,24 +281,19 @@ impl Said<'_> {
             return None;
         };
         let commands = step.commands.clone();
+        if let Some(commands) = &commands
+            && (commands.is_empty() || commands.iter().any(|c| c.trim().is_empty()))
+        {
+            self.push("commands: name each command");
+            return None;
+        }
         let check = match (name, commands) {
-            (CheckName::Tests | CheckName::RegressionProof, None) => {
-                self.push(format!(
-                    "`{run}` needs the commands that run the tests: commands = [\"…\"]"
-                ));
+            (CheckName::Tests, None) => {
+                self.push("`tests` needs the commands that run the tests: commands = [\"…\"]");
                 return None;
             }
-            (CheckName::Tests | CheckName::RegressionProof, Some(commands)) => {
-                if commands.is_empty() || commands.iter().any(|c| c.trim().is_empty()) {
-                    self.push("commands: name each command");
-                    return None;
-                }
-                if name == CheckName::Tests {
-                    Check::Tests { commands }
-                } else {
-                    Check::RegressionProof { commands }
-                }
-            }
+            (CheckName::Tests, Some(commands)) => Check::Tests { commands },
+            (CheckName::RegressionProof, commands) => Check::RegressionProof { commands },
             (_, Some(_)) => {
                 self.push(format!("`commands` isn't for run = \"{run}\""));
                 return None;

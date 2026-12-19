@@ -3,10 +3,10 @@
 //! `config::load::workflows`; this is what it means.
 
 use crate::ids::Slug;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A workflow, as its file says once it's checked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workflow {
     pub id: Slug,
     pub version: u32,
@@ -42,7 +42,7 @@ str_enum!(
     }
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
     pub key: Slug,
     /// The steps whose outputs it reads; each runs before it.
@@ -50,7 +50,7 @@ pub struct Step {
     pub does: Does,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Does {
     /// A bot's run, as many times as `attempts` until it passes.
     Bot {
@@ -68,13 +68,14 @@ pub enum Does {
     System(System),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Check {
     /// The commands pass: each exits 0, run in the worktree, sandboxed.
     Tests { commands: Vec<String> },
     /// The new test fails on the commit before the fix and passes after
-    /// (heal-incident); `commands` run the tests.
-    RegressionProof { commands: Vec<String> },
+    /// (heal-incident). `commands` run it; if the file names none, the
+    /// steps it needs say in their outputs which test is new.
+    RegressionProof { commands: Option<Vec<String>> },
     /// The diff uses no word the glossary says to avoid.
     GlossaryLint,
     /// A change may add permission test cases, never remove or weaken a
@@ -93,7 +94,7 @@ str_enum!(
 );
 
 /// What a check that fails its attempts does.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OnFail {
     /// The workflow pauses and asks you in its channel.
     Pause,
@@ -101,7 +102,7 @@ pub enum OnFail {
     Retry(Slug),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum System {
     /// Push the branch and open its pull request.
     OpenPr,
@@ -175,6 +176,9 @@ str_enum!(
         Running => "running",
         Passed => "passed",
         Failed => "failed",
+        /// You stopped its run: the workflow waits for you, and spends no
+        /// attempt on it.
+        Stopped => "stopped",
     }
 );
 
@@ -197,4 +201,113 @@ impl Workflow {
     pub fn step(&self, key: &str) -> Option<&Step> {
         self.steps.iter().find(|s| s.key.as_str() == key)
     }
+
+    /// The step after `key`, in the order they run.
+    fn after(&self, key: &str) -> Option<&Step> {
+        let at = self.steps.iter().position(|s| s.key.as_str() == key)?;
+        self.steps.get(at + 1)
+    }
 }
+
+impl Step {
+    /// How many times it may fail before the workflow asks you, and the
+    /// step a failure goes back to.
+    fn on_failure(&self) -> (u32, &Slug) {
+        match &self.does {
+            Does::Bot { attempts, .. } => (*attempts, &self.key),
+            Does::Check {
+                attempts, on_fail, ..
+            } => match on_fail {
+                OnFail::Pause => (*attempts, &self.key),
+                OnFail::Retry(back) => (*attempts, back),
+            },
+            Does::System(_) => (1, &self.key),
+        }
+    }
+}
+
+/// One attempt at a step, as far as what comes next goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tried<'a> {
+    pub step: &'a str,
+    /// The round of attempts it was in: each time you resume a paused
+    /// workflow run, its steps get their attempts again.
+    pub round: u32,
+    pub status: AttemptStatus,
+}
+
+/// What a workflow run does next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next<'w> {
+    /// Begin attempt `attempt` at `step`.
+    Start { step: &'w Step, attempt: u32 },
+    /// An attempt is under way: its run goes on, or waits.
+    Wait,
+    /// Ask you, saying why.
+    Pause(String),
+    /// Every step passed.
+    Done,
+}
+
+impl Workflow {
+    /// What comes next for a run of it that `tried` these attempts, in the
+    /// order they began, and is in round `round`. Steps run in order; one
+    /// that fails goes again, or back to the step it names, until it has
+    /// failed its attempts in this round, since it last passed.
+    pub fn next(&self, tried: &[Tried<'_>], round: u32) -> Next<'_> {
+        let start = |step| Next::Start {
+            step,
+            attempt: attempt_at(tried, step.key.as_str()),
+        };
+        let Some(last) = tried.last() else {
+            return self.steps.first().map_or(Next::Done, start);
+        };
+        let Some(step) = self.step(last.step) else {
+            return Next::Pause(format!("the workflow has no step `{}` now", last.step));
+        };
+        match last.status {
+            AttemptStatus::Running => Next::Wait,
+            AttemptStatus::Passed => self.after(last.step).map_or(Next::Done, start),
+            AttemptStatus::Stopped if last.round == round => {
+                Next::Pause(format!("you stopped step `{}`", last.step))
+            }
+            AttemptStatus::Failed | AttemptStatus::Stopped => {
+                let (attempts, back) = step.on_failure();
+                let failed = failed_since_it_passed(tried, last.step, round);
+                if failed >= attempts {
+                    return Next::Pause(format!(
+                        "step `{}` failed {failed} {}",
+                        last.step,
+                        if failed == 1 { "time" } else { "times" }
+                    ));
+                }
+                self.step(back.as_str()).map_or_else(
+                    || Next::Pause(format!("the workflow has no step `{back}` now")),
+                    start,
+                )
+            }
+        }
+    }
+}
+
+/// The number of the next attempt at `step`: one more than it has had.
+fn attempt_at(tried: &[Tried<'_>], step: &str) -> u32 {
+    let had = tried.iter().filter(|t| t.step == step).count();
+    u32::try_from(had).unwrap_or(u32::MAX).saturating_add(1)
+}
+
+/// How many times `step` failed in `round` since it last passed.
+fn failed_since_it_passed(tried: &[Tried<'_>], step: &str, round: u32) -> u32 {
+    let mut failed = 0;
+    for t in tried.iter().rev().filter(|t| t.step == step) {
+        match t.status {
+            AttemptStatus::Passed => break,
+            AttemptStatus::Failed if t.round == round => failed += 1,
+            _ => {}
+        }
+    }
+    failed
+}
+
+#[cfg(test)]
+mod tests;
