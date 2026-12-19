@@ -41,8 +41,10 @@ What the TUI does today (read on `draft/m6`):
 - **Some things never fold.** What you're asked to approve stays whole on its card: the
   command, the folder, the secrets it's given, `as you`, a warning that the run read outside
   content, and the diff of a file that controls bots. Marks that something went wrong stay too:
-  `failed`, `outcome unknown`, `tainted`, `interrupted`. A fold always leaves one line with
-  their count, as the Runs screen's `… N earlier steps · M with outcome unknown` already does.
+  `failed`, `outcome unknown`, `tainted`, `interrupted`. A fold always leaves one line that
+  names them, so you know what to check without opening the details: `12 steps · step 3
+  failed · step 7 outcome unknown`, as `forge run show` names each step whose outcome is
+  unknown.
 
 What moves behind `v`, page by page:
 
@@ -52,7 +54,7 @@ What moves behind `v`, page by page:
 | Approval card, Waiting | All of it (the rule's floor) | Nothing new |
 | Board | Cards with their state in words: `● working`, `asks you`, `waits for #61`, `assign a bot to start it` | Run and workflow run numbers; the model in the confirm line |
 | Card | Column, assignee, priority, labels, due, blocked by, description, comments, the newest activity line | `version`; the whole activity list |
-| Runs | Runs by day, who, how each ended, from where; a run's error; resume or discard; `12 steps · 1 failed · 1 outcome unknown` | The steps one by one; folder, tokens; the taint explanation; the log tab |
+| Runs | Runs by day, who, how each ended, from where; a run's error; resume or discard; `12 steps · step 3 failed · step 7 outcome unknown` | The steps one by one; folder, tokens; the taint explanation; the log tab |
 | Automations | Name, bot, on/off, when it runs next or last, what it does, its recent runs | Its file, the `may` sentence, guards, the `host` hint |
 | Files | Collections, titles, who made each and when, the text | Paths; `not committed yet` |
 | Memory | Each memory's text, newest first; the taint mark | Ids, the run, `used N×`, tags |
@@ -60,12 +62,17 @@ What moves behind `v`, page by page:
 
 **A Settings page** (`/settings`, a header tab), in two parts:
 
-- **This Mac's display, kept by the client:** details on or off for each page, colors (the
-  `NO_COLOR` look), the mouse, the sidebar's width.
-- **The factory's settings, read only, each with where to change it:** the default model and
-  budgets (`forge.toml`), each bot's model and permissions (`bot.toml`), projects and their
-  folders, automations on this Mac (switched with `space`, as today), MCP servers, GitHub
-  connections, and secrets (today's Secrets page moves here).
+- **This Mac's display:** details on or off for each page, colors, the mouse, the sidebar's
+  width. The TUI keeps them in a file of its own, not in forged's `local.toml`, which holds
+  grants and trust records. `NO_COLOR` in the environment still wins over the colors setting.
+- **The factory's settings, read only, each with where to change it.** Those the daemon
+  already gives the TUI: projects and their folders (`project.list`), automations on this Mac
+  (`automation.list`, switched with `space` as today), MCP servers (`mcp.servers`) and
+  secrets (`secret.list`; today's Secrets page moves here). The rest has no call to read it:
+  the default model and budgets (`forge.toml`), each bot's model and permissions (`bot.toml`;
+  `bot.list` gives neither) and GitHub connections. Showing those needs a new `forge-proto`
+  call, which is code that only Onur changes (spec §22.2), so they wait for his word; until
+  then the page names the file to open.
 
 Changing the factory's settings from the page isn't in this proposal: a change to what bots
 may do goes through the trust and approval code (spec §8.6, §22.2), and would be a diff you
@@ -75,10 +82,12 @@ accept, as a bot's proposal is. That can come later.
 
 - The TUI gets simpler without losing anything: the details are one key away, and what
   you approve and what went wrong never hide.
-- The tests that show criteria 6 and 9 (an ask in place with its answers, unknown outcomes
-  shown) still pass with details off; tests for the details view are added beside them.
-- This is client code (`crates/forge/src/tui/`), not code that decides what bots may do, so
-  forge-dev's bots can build it from cards. `app.rs` is at 949 lines: the details state goes in
+- The ask tests for criterion 6 pass unchanged: an approval card never folds. For criterion
+  9, a test shows the folded Runs line naming each step whose outcome is unknown; the Runs
+  screen tests that check step lines one by one turn details on.
+- The rule, the folds and Settings' display part are client code (`crates/forge/src/tui/`),
+  not code that decides what bots may do, so forge-dev's bots can build them from cards. The
+  read-only rows without a call wait for a `forge-proto` change. `app.rs` is at 949 lines: the details state goes in
   a module of its own.
 - Spec §17 gains the rule and the Settings page; the spec edit is Onur's.
 - Not decided here: the insights page (tokens and other metrics). It stays under "after 1.0"
