@@ -307,6 +307,10 @@ fn a_check_step_says_its_check() {
             "run = \"glossary_lint\"\npolicy = \"you\"",
             "`policy` isn't for kind = \"check\"",
         ),
+        (
+            "run = \"tests\"\ncommands = [\"cargo test 'oops\"]",
+            "commands: `cargo test 'oops` can't be run:",
+        ),
     ] {
         refused(&step("check", rest), said);
     }
@@ -387,6 +391,23 @@ fn only_a_workflow_in_a_branch_opens_a_pull_request() {
         let wrong = loaded(&text).expect_err(action);
         let said = format!("`{action}` needs workspace = \"branch\"");
         assert!(wrong.iter().any(|w| w.contains(&said)), "{wrong:?}");
+    }
+}
+
+/// A check checks the work on a run's branch, so only a workflow in a
+/// branch has one.
+#[test]
+fn only_a_workflow_in_a_branch_checks_its_work() {
+    for check in [
+        "run = \"tests\"\ncommands = [\"make test\"]",
+        "run = \"glossary_lint\"",
+    ] {
+        let text = format!(
+            "[workflow]\nid = \"w\"\nversion = 1\n[[step]]\nkey = \"s\"\nkind = \"check\"\n{check}\n"
+        );
+        let wrong = loaded(&text).expect_err(check);
+        let said = "needs workspace = \"branch\"";
+        assert!(wrong.iter().any(|w| w.contains(said)), "{wrong:?}");
     }
 }
 

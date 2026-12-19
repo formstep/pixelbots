@@ -3,6 +3,7 @@
 //! issue isn't loaded.
 
 use super::{Files, Issues, read_toml};
+use crate::command::parse;
 use crate::config::Bot;
 use crate::ids::Slug;
 use crate::workflow::{
@@ -213,7 +214,7 @@ impl Said<'_> {
         };
         match step.kind {
             Kind::Bot => self.bot(step, bots, attempts),
-            Kind::Check => self.check(step, attempts, before),
+            Kind::Check => self.check(step, attempts, workspace, before),
             Kind::System => self.system(step, workspace, before).map(Does::System),
         }
     }
@@ -270,11 +271,22 @@ impl Said<'_> {
         })
     }
 
-    fn check(&mut self, step: &StepToml, attempts: u32, before: &[Step]) -> Option<Does> {
+    fn check(
+        &mut self,
+        step: &StepToml,
+        attempts: u32,
+        workspace: Workspace,
+        before: &[Step],
+    ) -> Option<Does> {
         let Some(run) = step.run.as_deref() else {
             self.push("name what it checks: run = \"…\"");
             return None;
         };
+        // What it checks is the work on the run's branch, never your
+        // checkout.
+        if workspace != Workspace::Branch {
+            self.push(format!("run = \"{run}\" needs workspace = \"branch\""));
+        }
         let Some(name) = CheckName::parse(run) else {
             let all: Vec<_> = CheckName::ALL.iter().map(ToString::to_string).collect();
             self.push(format!("run: `{run}` isn't one of {}", all.join(", ")));
@@ -285,6 +297,14 @@ impl Said<'_> {
             && (commands.is_empty() || commands.iter().any(|c| c.trim().is_empty()))
         {
             self.push("commands: name each command");
+            return None;
+        }
+        let unread = commands
+            .iter()
+            .flatten()
+            .find_map(|c| Some((c, parse(c).err()?)));
+        if let Some((command, e)) = unread {
+            self.push(format!("commands: `{command}` can't be run: {e}"));
             return None;
         }
         let check = match (name, commands) {
