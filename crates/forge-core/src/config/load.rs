@@ -6,6 +6,7 @@
 pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
+pub(super) mod workflows;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
@@ -130,6 +131,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = load_policies(root, files, &bots, &mcp, &mut issues);
     let automations = automations::load(root, files, &bots, &mut issues);
+    let workflows = workflows::load(root, files, &bots, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -150,6 +152,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             policies,
             mcp,
             automations,
+            workflows,
         }),
         _ => Err(issues.0),
     }

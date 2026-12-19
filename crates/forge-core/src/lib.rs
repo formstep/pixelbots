@@ -59,5 +59,6 @@ pub mod schedule;
 pub mod secret;
 pub mod text;
 pub mod trust;
+pub mod workflow;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

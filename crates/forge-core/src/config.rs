@@ -25,6 +25,7 @@ pub use load::automations::{
     ActionToml, AutomationSection, AutomationToml, GuardsToml, On, TriggerToml,
 };
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
+pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
@@ -99,6 +100,8 @@ pub struct Factory {
     pub mcp: BTreeMap<Slug, McpServer>,
     /// `automations/<name>.toml`, by name.
     pub automations: BTreeMap<Slug, Automation>,
+    /// `workflows/<id>.toml`, by id.
+    pub workflows: BTreeMap<Slug, crate::workflow::Workflow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
