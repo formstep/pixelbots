@@ -109,9 +109,9 @@ What Onur should know:
 
 - Bot commits on `draft/m6`: 53f36a3, 878fc2d, 9d0d279, 38c3897, 244d740, ca9e31d, d8f451d,
   870c12c, ee98f55, 36eda02, c8e1542, c282a67, e6765da, 066d69b, a980412, 8279014, 959ecfb,
-  f92e9b4. The bots run the `draft/m6` line plus the unmerged `feat/bot-search-edit` tools.
-  forge-dev's reviewer reviews a developer's commit when the developer asks (one re-review per
-  card); the operator approves those asks.
+  f92e9b4, ddf3d5a. The bots run the `draft/m6` line plus the unmerged `feat/bot-search-edit`
+  tools. forge-dev's reviewer reviews a developer's commit when the developer asks (one
+  re-review per card); the operator approves those asks.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
@@ -131,6 +131,11 @@ What Onur should know:
   forged started is still going: the chaos soak saw two fake `claude`s save one session at
   once (a follow-up in PROGRESS.md). Any fix lands in `sessions.rs` or `runs/claude.rs`, code
   that decides what bots may do: Onur's.
+- Same root, wider: a SIGKILL leaves every command forged started going, and the next forged
+  doesn't reap stale process groups as spec §14.1 says (not built). A cut command writes on
+  after forged marked it unknown, and a cut-off check runs again beside its first run
+  (`workflow_chaos.rs` shows both; a Needs-you entry asks whether I build the reaper in
+  `runner.rs` and `platform/process.rs`).
 - Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
   start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
 - gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`
