@@ -148,8 +148,7 @@ impl Factory {
         if let Some(owner) = bot_of_chat(channel) {
             return owner == bot;
         }
-        self.channel(channel)
-            .is_some_and(|c| c.members.is_empty() || c.members.iter().any(|m| m.as_str() == bot))
+        self.channel(channel).is_some_and(|c| c.has(bot))
     }
 
     /// The bot that answers a message without an @mention in `channel`:

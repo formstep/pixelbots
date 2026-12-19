@@ -25,19 +25,20 @@ description, and no bot tool reads a card's comments or the runs that worked on 
   bot's run, and what the automation tells (that it started, what held it back), to that
   channel instead of the bot's chat; §9.1 already has an automation "post in its channel".
   The run is told it answers there and given the channel's instructions, as a bot asked in
-  it is; the automation's listing says the channel. Refused at load: a channel the factory
-  doesn't have, one its bot isn't in, and a channel for a workflow, whose runs answer in
-  `#all`. Taking that bot out of the channel (`/remove-bot`) is refused, naming the
-  automation, since the factory wouldn't load after it.
+  it is, but not what was said there before; the automation's listing says the channel.
+  Refused at load: a channel the factory doesn't have, one its bot isn't in, and a channel
+  for a workflow, whose runs answer in `#all`. Taking that bot out of the channel
+  (`/remove-bot`) is refused, naming the automation: the factory wouldn't load after it.
 - **A card's automated run is given the card's story.** Besides its title and description:
   the runs that worked on it (the newest 20: the runs its Ready started and its workflow's
   steps), each as Forge says it (how it ended, after how long, its tokens, how many of its
-  calls the rules allowed, asked you about or refused), and its comments (the newest 20, each
-  cut to 1,000 characters), a bot's fenced as untrusted. A comment now keeps whether the run
-  that wrote it had read untrusted content, as a card does, and such a comment taints the run
-  that reads it, whichever run wrote it. Every card automation gets this, not only a retro:
-  a story is what a card moved anywhere has to say. It's read only when an automation is for
-  the event.
+  calls the rules allowed, asked you about or refused), and its comments (the newest 20,
+  each cut to 1,000 characters), a bot's fenced as untrusted. A comment now keeps whether
+  the run that wrote it had read untrusted content, as a card does, and such a comment
+  taints the run that reads it, whichever run wrote it. The story is the only way a run
+  reads a card's comments; a bot @mentioned in one already reads it with its writer's taint.
+  Every card automation gets this, not only a retro: a story is what a card moved anywhere
+  has to say. It's read only when an automation is for the event.
 
 ## Left, and what needs Onur
 
