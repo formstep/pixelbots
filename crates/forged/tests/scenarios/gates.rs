@@ -69,7 +69,7 @@ async fn control(client: &Client, method: &str, number: u64) -> Result<WorkflowR
 }
 
 /// A daemon whose `gated` workflow run #1 waits at its gate.
-async fn at_the_gate(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir, Client) {
+pub async fn at_the_gate(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir, Client) {
     let d = Daemon::start_with(turns, |f| workflow(f, "gated", GATED)).await;
     let dir = project();
     d.link(dir.path()).await;

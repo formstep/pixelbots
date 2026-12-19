@@ -124,3 +124,5 @@ mod workflow_commits;
 mod workflow_control;
 #[path = "scenarios/workflows.rs"]
 mod workflows;
+#[path = "scenarios/worktree_sweep.rs"]
+mod worktree_sweep;

@@ -592,11 +592,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     command. Each safeguard toggled. A retried step now reads "what it found" from a check, as
     the wording check runs no command. forge-dev's own glossary has no `Avoid` column; adding
     one is Onur's, with domain-expert.
+  - A workflow run's worktree is swept a week after the run ends, never while it goes on or
+    waits however old, and its branch stays; a folder no run knows of goes a week after it last
+    changed (`a_workflow_runs_worktree_goes_a_week_after_the_run_ends`, each rule toggled; the
+    run's end moved back in the store, with a restart, stands in for a test clock).
   - Not yet: a Workflows tab or screen (§10.4 gives Runs three tabs and no mockup shows one;
-    under "Needs you"), and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
-    say; it stays where it is, as after a run), the worktree sweep's tests (it keeps a workflow run's
-    worktree until the run is over a week; no sweep test existed, and the daemon has no test
-    clock).
+    under "Needs you"), and where a card goes as its workflow run opens a pull request or ends
+    (§9.3 doesn't say; it stays where it is, as after a run).
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
