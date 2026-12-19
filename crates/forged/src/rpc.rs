@@ -26,6 +26,7 @@ mod workflows;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::workflows::Control;
 use forge_proto::{RpcError, code, method};
 use forge_store::StoreError;
 use serde::Serialize;
@@ -163,7 +164,16 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
 
         method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
-        method::WORKFLOW_GET => ok(workflows::get(daemon, params(p)?).await?),
+        method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),
+        method::WORKFLOW_LIST => ok(workflows::list(daemon, &params(p)?)?),
+        method::WORKFLOW_RUNS => ok(workflows::runs(daemon, params(p)?).await?),
+        method::WORKFLOW_PAUSE => ok(workflows::control(daemon, params(p)?, Control::Pause).await?),
+        method::WORKFLOW_RESUME => {
+            ok(workflows::control(daemon, params(p)?, Control::Resume).await?)
+        }
+        method::WORKFLOW_CANCEL => {
+            ok(workflows::control(daemon, params(p)?, Control::Cancel).await?)
+        }
 
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,

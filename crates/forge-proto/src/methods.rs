@@ -119,7 +119,17 @@ pub mod method {
     /// them. Start one of the factory's workflows.
     pub const WORKFLOW_START: &str = "workflow.start";
     /// One workflow run, with each attempt at its steps.
-    pub const WORKFLOW_GET: &str = "workflow.get";
+    pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
+    /// The factory's workflows, as its files say.
+    pub const WORKFLOW_LIST: &str = "workflow.list";
+    /// The newest workflow runs, newest first.
+    pub const WORKFLOW_RUNS: &str = "workflow.runs";
+    /// A running workflow run starts no step more until you resume it.
+    pub const WORKFLOW_PAUSE: &str = "workflow.pause";
+    /// A paused workflow run goes on, its steps' attempts counted afresh.
+    pub const WORKFLOW_RESUME: &str = "workflow.resume";
+    /// A workflow run ends, and its step's run is stopped.
+    pub const WORKFLOW_CANCEL: &str = "workflow.cancel";
 
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.

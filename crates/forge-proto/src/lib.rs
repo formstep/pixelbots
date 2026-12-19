@@ -68,7 +68,10 @@ pub use status::{
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
-pub use workflows::{WorkflowAttempt, WorkflowRunInfo, WorkflowRunParams, WorkflowStartParams};
+pub use workflows::{
+    WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,
+    WorkflowStartParams,
+};
 
 /// Bumped on any incompatible change to methods, params or notifications.
 pub const PROTOCOL_VERSION: u32 = 16;

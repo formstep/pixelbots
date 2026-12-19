@@ -20,7 +20,7 @@ pub fn workflow(factory: &Path, id: &str, rest: &str) {
 }
 
 /// Two bot steps on a branch: product-owner plans, developer builds.
-const TWO: &str = r#"workspace = "branch"
+pub const TWO: &str = r#"workspace = "branch"
 
 [[step]]
 key = "plan"
@@ -72,9 +72,9 @@ pub async fn get(client: &Client, number: u64) -> WorkflowRunInfo {
         number,
     };
     client
-        .call(method::WORKFLOW_GET, params)
+        .call(method::WORKFLOW_GET_RUN, params)
         .await
-        .expect("workflow.get")
+        .expect("workflow.get_run")
 }
 
 /// Wait for workflow run `number` to be `status`.

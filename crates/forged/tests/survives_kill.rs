@@ -500,9 +500,9 @@ async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
     let done = timeout(WAIT, async {
         loop {
             let run: WorkflowRunInfo = you
-                .call(method::WORKFLOW_GET, get.clone())
+                .call(method::WORKFLOW_GET_RUN, get.clone())
                 .await
-                .expect("workflow.get");
+                .expect("workflow.get_run");
             if run.status != WorkflowStatus::Running {
                 return run;
             }

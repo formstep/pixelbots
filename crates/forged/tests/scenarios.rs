@@ -110,5 +110,7 @@ mod trust;
 mod workflow_checks;
 #[path = "scenarios/workflow_commits.rs"]
 mod workflow_commits;
+#[path = "scenarios/workflow_control.rs"]
+mod workflow_control;
 #[path = "scenarios/workflows.rs"]
 mod workflows;

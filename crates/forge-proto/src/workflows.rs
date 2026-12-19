@@ -27,13 +27,38 @@ pub struct WorkflowStartParams {
     pub card: Option<u64>,
 }
 
-/// `workflow.get`: one workflow run, by its number.
+/// `workflow.get_run`, `workflow.pause`, `workflow.resume` and
+/// `workflow.cancel`: one workflow run, by its number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowRunParams {
     #[serde(default)]
     pub factory: Option<String>,
     pub number: u64,
+}
+
+/// `workflow.runs`: the newest workflow runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowRunsParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    #[serde(default = "crate::methods::default_limit")]
+    pub limit: u32,
+}
+
+/// One of the factory's workflows, from `workflow.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowInfo {
+    pub id: String,
+    pub version: u32,
+    /// What starts it: `card`, `incident` or `none`.
+    pub input: String,
+    /// Where it works: `branch` or `none`.
+    pub workspace: String,
+    /// Its steps' keys, in order.
+    pub steps: Vec<String>,
 }
 
 /// A workflow run, and each attempt at its steps.

@@ -9,7 +9,10 @@
 //! transaction, so no step starts twice.
 
 mod check;
+mod control;
 mod work;
+
+pub use control::{Control, control};
 
 use crate::context::{self, Failed, Place};
 use crate::daemon::Daemon;
