@@ -1502,6 +1502,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Simpler pages** (you, 2026-12-19). [ADR 27](../forge-dev/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md)
+  proposes one rule. Every page shows the work in words, `v` (or `/details` in the chat) shows
+  the details, and what you approve, or what went wrong, never folds. It has a table of what
+  moves on each page, and a Settings page. Say:
+  - whether the rule and its table are right;
+  - whether Settings starts as this Mac's display plus a read-only view of the factory's
+    settings, each with where to change it (with Secrets moving in), or must edit them now;
+  - whether the insights page (tokens per bot and per day) moves into 1.0;
+  - whether the `git` tab hides until Git is built.
+  Once you've decided, I'll card it for forge-dev's bots; it's client code only.
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where
