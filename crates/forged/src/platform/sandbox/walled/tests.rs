@@ -280,3 +280,49 @@ fn a_path_the_wall_cant_name_lets_nothing_be_written() {
         assert_eq!(marked, "-", "{odd:?}");
     }
 }
+
+/// Reading a repository on this Mac that isn't Forge's (ADR 21), walled:
+/// git reads it, reads nothing of Forge's data and writes nothing, not
+/// even in the repository.
+#[test]
+fn reading_writes_nothing_and_reads_nothing_of_forges() {
+    let f = fixture(false);
+    let forge = f.root.parent().unwrap().join("forge-data");
+    std::fs::write(forge.join("secret"), "kept\n").unwrap();
+    std::fs::write(f.root.join("theirs"), "x\n").unwrap();
+    let (_, marked) = super::reading(&forge).expect("a wall");
+    let git = |args: &[&str]| {
+        std::process::Command::new(crate::platform::sandbox::SANDBOX_EXEC)
+            .args(super::args(&marked, Path::new("/usr/bin/git")))
+            .args(args)
+            .current_dir(&f.root)
+            .output()
+            .unwrap()
+    };
+    let theirs = f.root.join("theirs");
+    let theirs = theirs.to_str().unwrap();
+    assert!(git(&["hash-object", theirs]).status.success(), "it reads");
+    assert!(git(&["rev-parse", "HEAD"]).status.success(), "it reads");
+    let secret = forge.join("secret");
+    assert!(
+        !git(&["hash-object", secret.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert!(!git(&["hash-object", "-w", theirs]).status.success());
+    assert!(!git(&["branch", "made"]).status.success());
+    assert!(!git(&["config", "a.b", "c"]).status.success());
+    let out = f.outside.join("new");
+    let elsewhere = ["config", "--file", out.to_str().unwrap(), "a.b", "c"];
+    assert!(!git(&elsewhere).status.success());
+    assert!(!out.exists());
+    sh(&f.root, "test -z \"$(git branch --list made)\"");
+}
+
+/// A path the reading wall can't name in its rules gives no wall.
+#[test]
+fn reading_a_path_the_wall_cant_name_is_refused() {
+    for odd in ["/a\"b", "/a\nb", "/a\\b"] {
+        assert_eq!(super::reading(Path::new(odd)), None, "{odd:?}");
+    }
+}

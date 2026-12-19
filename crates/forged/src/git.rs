@@ -31,6 +31,14 @@ mod restore;
 mod snapshot;
 mod state;
 pub mod step;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "template.install reads with it, in the next change"
+    )
+)]
+pub mod template;
 mod tips;
 pub mod worktree;
 pub use restore::check_restore;

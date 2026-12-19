@@ -11,6 +11,9 @@ use crate::ids::Slug;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod source;
+pub use source::{Source, check_at, check_folder};
+
 /// The folder of the factory installed templates go in.
 pub const FOLDER: &str = "templates";
 /// A template's own file, at its top.

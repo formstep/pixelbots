@@ -27,10 +27,14 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   The URL is `https://` or a local repository (`file://` or a path); not SSH, and no
   credentials: no credential helper, no prompt, never your GitHub token. A private template
   is cloned by you and installed from the local path.
-- **How it's fetched.** Into a folder under Forge's data, never the factory: a bare
-  repository, `git fetch --depth 1` of that one commit, with no hooks, no submodules, no tags,
-  only the `https` and `file` protocols, and a time and size limit. Nothing is checked out:
-  forged reads the commit's tree (`ls-tree`, `cat-file`).
+- **How it's read.** From `https://`: fetched into a new bare repository under Forge's data,
+  never the factory, `git fetch --depth 1` of that one commit, with no hooks, no submodules,
+  no tags, only the `https` protocol, and a time and size limit; the copy is dropped once read.
+  From this Mac: read where it is, not fetched, by a git walled as Forge's own git is walled
+  where a bot wrote (ADR 11), but writing nothing at all. Either way git gets nothing of
+  yours (no `HOME`, global or system config), fetches no object a repository lacks (a
+  promisor's), and nothing is checked out: forged reads the commit's tree (`ls-tree`,
+  `cat-file`).
 - **What it may hold.** Only the layout of §13.2: `template.toml`, `channels.toml`,
   `bots/<id>/bot.toml` and `bots/<id>/system.md`, `skills/<id>/…` and
   `automations/<name>.toml`. Anything else is refused by name, as are links, submodules, a
@@ -78,4 +82,12 @@ through Git, but whether an automation runs is kept per Mac), or what installing
 - An automation you never switched on that you start by hand and that fails, however often,
   stays off rather than switching itself off.
 - A template from an SSH-only or private host needs a local clone first.
+- A local repository isn't fetched because git would start the other end
+  (`git-upload-pack`) through a shell under that repository's own config, which may name any
+  program; reading it in place, walled, leaves git nothing to start but itself. Its
+  `.git/objects/info/alternates` may still point elsewhere on this Mac: Forge's data is
+  walled off, anything else you can read is read as yours.
+- The size limit is checked while git fetches, by the bare repository's size on disk every
+  tenth of a second, and once more when it ends; a fetch over it is stopped with all it
+  started.
 - Until updating is built, a newer version means removing the old one by hand.

@@ -645,7 +645,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
   - On `draft/m6`, as ADR 21 (proposed) says. Built: what a template may hold (the layout of
     §13.2, caps of 500 files, 1 MB a file, 16 MB in all, paths that are names), its
-    `template.toml` (a newer Forge it requires is refused) and `forge.lock`
+    `template.toml` (a newer Forge it requires is refused), `forge.lock`, and which URLs,
+    refs and folders are taken (`template::source`)
     (`forge_core::template`, its tests). A factory loads each installed template from
     `templates/<name>/` (`config/load/templates.rs`): its bots, their skills from the
     template's own `skills/`, its channels and automations, each refused at load when its name
@@ -659,10 +660,19 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     the store's `one_first_off_stays_off_until_its_switched_on` and the scenarios in
     `scenarios/templates.rs`; each refusal and each place that reads the first switch was
     shown to fail without it.
-  - Left: forged fetching a template (a bare repository under Forge's data, `https` and `file`
-    only, no credentials), the preview and `/install` (RPC, CLI, TUI form), writing
-    `forge.lock` and trusting what it writes, and switching its automations off on the Mac
-    that installs it.
+  - forged reads a template's commit (`git/template.rs`): one on `https://` is fetched, one
+    commit deep, into a new bare repository under Forge's data that's dropped once read, with
+    a size limit checked as it grows (the fetch and all it started are stopped) and a time
+    limit; one on this Mac is read where it is by a git walled to write nothing and read
+    nothing of Forge's data (`walled::reading`), since fetching it would start the other end
+    through a shell under that repository's own config. git gets no `HOME`, global or system
+    config, no protocol but `https`, and fetches no object a repository lacks (a promisor's).
+    Links, submodules, files that aren't text and what isn't a template's are refused before
+    any file is read. Tested by `git::template` and the walled tests; each refusal and wall was
+    shown to fail without it. Fetching from `https://` is tested only with `file://` URLs
+    and an ignored `live_` test against GitHub, never run yet.
+  - Left: the preview and `/install` (RPC, CLI, TUI form), writing `forge.lock` and trusting
+    what it writes, and switching its automations off on the Mac that installs it.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
@@ -1286,8 +1296,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   read without a checkout; only §13.2's layout, with size caps and no secrets; names kept and
   clashes refused, so Appendix B's internal `<template>/<bot>` ids aren't built (a `/` in an id
   would reach every place a bot's name is a folder, a branch or a mention); installing trusts
-  what it writes on this Mac; and a template's automations start off on every Mac. Built so
-  far: loading installed templates (see M6).
+  what it writes on this Mac; and a template's automations start off on every Mac. A local
+  repository is read in place, walled, not fetched. Built so far: loading installed
+  templates and reading a template's commit (see M6).
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

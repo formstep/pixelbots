@@ -62,6 +62,17 @@ pub fn mark(top: &Path, forge: &Path) -> (String, String) {
     (MARK.to_string(), text)
 }
 
+/// The environment entry that walls Forge's git reading a repository on
+/// this Mac that isn't Forge's (an installed template's source, ADR 21):
+/// it writes nothing, starts only git, reaches no network and reads
+/// nothing in `forge`, Forge's data.
+/// `None` if the wall can't name `forge`.
+pub fn reading(forge: &Path) -> Option<(String, String)> {
+    let forge = forge.canonicalize().unwrap_or_else(|_| forge.to_path_buf());
+    let forge = forge.to_str().filter(|f| !f.contains(['\n', '"', '\\']))?;
+    Some((MARK.to_string(), format!("n {forge}\n")))
+}
+
 /// The repository the worktree `top` uses: its git folder, and the folder
 /// it shares with its other worktrees if that's another; none if `top`
 /// has no `.git` of its own, or it can't be read.
