@@ -604,7 +604,11 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     test, a test that passes on the base, or one that fails on the head fails the step, saying
     which; a command that timed out, was stopped or couldn't start, no `commands` and no
     `needs` ask you. Each rule toggled. A long suite takes three times as long: `commands`
-    should run the regression tests.
+    should run the regression tests. What a process left by one run plants is taken out against
+    the list Forge kept when it made the worktree, the same for all three runs. A check's
+    commands share that list (`Sandbox::keeping`) as a bot's do; that alone isn't toggled, as
+    each command's own list and the take-out after the last catch all but a plant landing in the
+    moment between two commands, which no scenario can time.
   - A workflow run's worktree is swept a week after the run ends, never while it goes on or
     waits however old, and its branch stays; a folder no run knows of goes a week after it last
     changed (`a_workflow_runs_worktree_goes_a_week_after_the_run_ends`, each rule toggled; the
