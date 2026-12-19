@@ -4,9 +4,8 @@
 //! layout and comments, and the new text must read back as the old
 //! channels with this one changed and nothing else, or nothing is changed.
 
-use super::{Listed, instructions, quoted};
+use super::{Listed, instructions, quoted, read_channels};
 use crate::config::ALL_CHANNEL;
-use crate::config::load::read_channels;
 use crate::config::schema::ChannelToml;
 use crate::config::{Bot, Issue};
 use crate::ids::Slug;
