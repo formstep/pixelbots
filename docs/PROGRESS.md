@@ -912,16 +912,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `before`.
 
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
-  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked on the
-  confirm line (it runs, reading only your message); there's no `forge channel create` for the
-  CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet. From
-  its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs` each turn a `ChannelToml`
-  into a `ChannelInfo` (done, card #25: both call `rpc::channels::info`, which gives a shared
-  channel no default bot, §6.2); `read_channels` and `check_channels` belong in
-  `config/channels.rs` (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
-  it in, with a test that a command is never posted); `channel_made` asks for the channel
-  list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
-  `channels.toml` gets the default mode, not the old file's.
+  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked
+  on the confirm line (done, d8f451d and the cards after it: the line names every bot it starts
+  and marks one not in the channel, at any width); there's no `forge channel create` for the
+  CLI (done, ca9e31d); the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't
+  commands yet (card #27). From its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs`
+  each turn a `ChannelToml` into a `ChannelInfo` (done, card #25: both call
+  `rpc::channels::info`, which gives a shared channel no default bot, §6.2); `read_channels`
+  and `check_channels` belong in `config/channels.rs` (done, card #24); `submit`'s `/` branch
+  is reachable only around the palette (fold it in, with a test that a command is never
+  posted); `channel_made` asks for the channel list that `channel.created` brings anyway (card
+  #28); the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode,
+  not the old file's.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
