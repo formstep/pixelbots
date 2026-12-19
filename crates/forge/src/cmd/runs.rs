@@ -114,17 +114,17 @@ fn shown(d: &RunDetail) -> Vec<String> {
         .filter(|s| s.status == StepStatus::Unknown)
         .map(|s| s.n.to_string())
         .collect();
-    match unknown.as_slice() {
-        [] => {}
-        [n] => lines.push(format!(
-            "  ! outcome unknown for step {n}: forged stopped while it ran; \
-             check whether it took effect"
-        )),
-        many => lines.push(format!(
-            "  ! outcome unknown for steps {}: forged stopped while they ran; \
-             check whether they took effect",
-            many.join(", ")
-        )),
+    // What the model was told of each (spec §7.4), for you.
+    let which = match unknown.as_slice() {
+        [] => None,
+        [n] => Some((format!("step {n}"), "it was")),
+        many => Some((format!("steps {}", many.join(", ")), "they were")),
+    };
+    if let Some((which, it)) = which {
+        lines.push(format!(
+            "  ! outcome unknown for {which}: Forge stopped while {it} running; \
+             check the state before retrying"
+        ));
     }
     if d.run.status == RunStatus::Interrupted {
         lines.push(format!("  resume with `forge run resume {}`", d.run.number));
@@ -135,56 +135,7 @@ fn shown(d: &RunDetail) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn detail(statuses: &[StepStatus]) -> RunDetail {
-        RunDetail {
-            run: RunSummary {
-                status: RunStatus::Interrupted,
-                error: None,
-                ..summary()
-            },
-            steps: (1..)
-                .zip(statuses)
-                .map(|(n, &status)| forge_proto::StepInfo {
-                    n,
-                    kind: forge_proto::StepKind::ToolCall,
-                    tool: Some("run_command".into()),
-                    status,
-                    started_at_ms: 0,
-                    finished_at_ms: None,
-                    summary: Some(format!("run_command step-{n}")),
-                    secrets: Vec::new(),
-                })
-                .collect(),
-            config_snapshot: "a1c4e02".into(),
-            workspace: None,
-        }
-    }
-
-    /// A step a crash cut off is named, with what to do, before the way on.
-    #[test]
-    fn show_names_each_step_whose_outcome_is_unknown() {
-        use StepStatus::{Finished, Unknown};
-        let one = shown(&detail(&[Finished, Unknown]));
-        assert_eq!(
-            one[one.len() - 2..],
-            [
-                "  ! outcome unknown for step 2: forged stopped while it ran; \
-                 check whether it took effect"
-                    .to_string(),
-                "  resume with `forge run resume 4`".to_string(),
-            ],
-            "{one:#?}"
-        );
-        let many = shown(&detail(&[Unknown, Finished, Unknown]));
-        assert!(
-            many.iter()
-                .any(|l| l.starts_with("  ! outcome unknown for steps 1, 3: ")),
-            "{many:#?}"
-        );
-        let none = shown(&detail(&[Finished, Finished]));
-        assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
-    }
+    use forge_proto::{StepInfo, StepKind};
 
     fn summary() -> RunSummary {
         RunSummary {
@@ -206,6 +157,56 @@ mod tests {
             tainted: false,
             taint_sources: Vec::new(),
         }
+    }
+
+    fn detail(statuses: &[StepStatus]) -> RunDetail {
+        RunDetail {
+            run: RunSummary {
+                status: RunStatus::Interrupted,
+                error: None,
+                ..summary()
+            },
+            steps: (1..)
+                .zip(statuses)
+                .map(|(n, &status)| StepInfo {
+                    n,
+                    kind: StepKind::ToolCall,
+                    tool: Some("run_command".into()),
+                    status,
+                    started_at_ms: 0,
+                    finished_at_ms: None,
+                    summary: Some(format!("run_command step-{n}")),
+                    secrets: Vec::new(),
+                })
+                .collect(),
+            config_snapshot: "a1c4e02".into(),
+            workspace: None,
+        }
+    }
+
+    /// A step a crash cut off is named, with what to do, before the way on.
+    #[test]
+    fn show_names_each_step_whose_outcome_is_unknown() {
+        use StepStatus::{Finished, Unknown};
+        let one = shown(&detail(&[Finished, Unknown]));
+        assert_eq!(
+            one[one.len() - 2..],
+            [
+                "  ! outcome unknown for step 2: Forge stopped while it was running; \
+                 check the state before retrying"
+                    .to_string(),
+                "  resume with `forge run resume 4`".to_string(),
+            ],
+            "{one:#?}"
+        );
+        let many = shown(&detail(&[Unknown, Finished, Unknown]));
+        assert!(
+            many.iter()
+                .any(|l| l.starts_with("  ! outcome unknown for steps 1, 3: ")),
+            "{many:#?}"
+        );
+        let none = shown(&detail(&[Finished, Finished]));
+        assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

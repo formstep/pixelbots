@@ -919,13 +919,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     tools refuse the whole factory checkout, `refused_paths_change_nothing`, and its own changes
     go through proposals and trust; a command you allow in an interactive run isn't sandboxed
     and could write there, the accepted risk under Needs you); 9 (a cut-off call is reported,
-    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; an unknown outcome is shown on the
-    Runs screen, even among steps that don't fit,
+    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; an unknown outcome is
+    shown on the Runs screen, even among steps that don't fit,
     `an_unknown_outcome_is_shown_among_steps_that_dont_fit`, and by `forge run show`,
-    `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand,
-    not one a killed forged left; the chaos tests above are GA's, and a command a kill cut goes on, as
-    nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the breaker:
-    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand, not
+    one a killed forged left; the chaos tests above are GA's, and a command a kill cut goes on,
+    as nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the
+    breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
     `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
