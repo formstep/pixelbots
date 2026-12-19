@@ -649,14 +649,19 @@ async fn your_copy_is_read_only_as_plain_files() {
     commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
     let u = shown(&client, &[]).await;
     assert_eq!(sorted(&u), [(SYSTEM, ChangedBy::Theirs, true)]);
-    // A name starting with `.` that the template has is read as any other.
+    // A name starting with `.` that the template has, or now adds, is
+    // read as any other.
     std::fs::write(copy.join(hidden), "Mine.").expect("written");
+    let added = "skills/retro/.added";
+    std::fs::write(copy.join(added), "Mine too.").expect("written");
+    commit(repo.path(), &[(added, "The template's too.")], &[]);
     let u = shown(&client, &[]).await;
     assert_eq!(
         sorted(&u),
         [
             (SYSTEM, ChangedBy::Theirs, true),
-            (hidden, ChangedBy::Yours, false)
+            (added, ChangedBy::Both, false),
+            (hidden, ChangedBy::Yours, false),
         ]
     );
 

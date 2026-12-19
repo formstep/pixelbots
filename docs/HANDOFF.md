@@ -26,7 +26,7 @@ automations and workflows are files in a Git repository called a *factory*.
    [design/concept.md](design/concept.md) (how cards, channels, runs and bots fit; awaiting
    Onur's decision, see PROGRESS "Needs you"). The spec decides behavior where they differ.
 
-## 2. Pick up here (2026-12-18)
+## 2. Pick up here (2026-12-19)
 
 **Done:** M0, M0-verify, M1, M2 and M3 are ticked in PROGRESS.md. M3 was ticked once the
 re-reads of its asks and secrets had no blockers (2e51db5 squashes `m3-fix`); what they left
@@ -91,11 +91,38 @@ Next, in order:
    read in place on this Mac by a walled git), and `template.preview`/`template.install`/
    `template.list`, `forge template preview|install|list` and the TUI's `/install` form with
    `p`, which narrows a bot's permissions before it's installed and nothing else
-   (`forge_core::config::narrowed`). Left of templates: updating one. First launch (ADR 22,
+   (`forge_core::config::narrowed`), and updating one (ADR 26, proposed: `template.update` and
+   `forge template update`, file by file, never merging lines; the TUI has no `/update` yet).
+   First launch (ADR 22,
    proposed): the `starter` template as files in forge-core, `starter.suggest` (reads your
    project only with your yes, bounded: `forge_core::launch`) and `starter.add`, and the TUI's
-   form in `#all` while a factory has no bots (`/starter` opens it again). Next: setup
-   routines, domain-expert's proposals, retro-bot, `template.update`.
+   form in `#all` while a factory has no bots (`/starter` opens it again). Setup routines
+   (ADR 23), domain-expert's proposals (ADR 24) and retros as automations on a card coming
+   into Done (ADR 25) followed; PROGRESS.md's M6 entry says what's left of each.
+
+**Forge building Forge (2026-12-19).** With Onur's OK (no token cap), the forge-dev bots run
+in the real Claude Code on cards from PROGRESS.md's follow-ups, in a Forge apart from his:
+`/Users/onur/git/forge-dogfood` (`env.sh` sets its home, `bin/` holds its build, `forge/` is
+the clone they work in, on the branch `dogfood-run`). Every bot commit is read, gated in the
+clone, then cherry-picked onto `draft/m6`; the author line is Onur's, as the clone's git says.
+What Onur should know:
+
+- Bot commits on `draft/m6`: 53f36a3, 878fc2d, 9d0d279, 38c3897, 244d740, ca9e31d, d8f451d,
+  870c12c, ee98f55, 36eda02 (and #25's, once taken). The bots run the `draft/m6` line plus the
+  unmerged `feat/bot-search-edit` tools.
+- The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
+  its `home` (the database) before putting a newer build in `bin/`.
+- The TUI in Onur's Terminal tab is the client from before the merge of the confirm line.
+- Cards for him: #19 (the redactor blanks `GIT_CONFIG_KEY_n` values in a bot's commands, so
+  two scenarios fail in every bot's run; the bots now report "the two #19 failures" without
+  naming them, so the clone's gate, run without that environment, is the only real check) and
+  #20 (a completed run's card: green or muted), both in Backlog.
+- Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
+  start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
+- gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`
+  (forge-mcp); it passed on every run since.
+- Who moves a finished card to Done on forge-dev: so far the operator, after the review and the
+  gate; moving it starts the next card blocked by it.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
@@ -108,7 +135,8 @@ with M4.
 bot, commits a workflow step's work, and the token for its push); ADR 15 (product-owner's
 cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
 wording check), ADR 19 (a bot's brief as a proposal) and ADR 20 (the regression proof); ADR 21
-(installing a template, M6); six
+(installing a template, M6), ADR 22 (first launch), ADR 23 (setups), ADR 24 (a bot's glossary
+term or decision as a proposal), ADR 25 (retros) and ADR 26 (updating a template); six
 things M5's workflows need that the spec doesn't say (the avoid list, `regression_proof`'s
 test, gates, which workflow a card starts, pushing, a workflow run in the TUI); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;

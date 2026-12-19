@@ -55,9 +55,10 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
   commit trusts them as any other change, and a template's automations are among those files.
   A bot it adds with a `[setup]` waits for its setup, as one installed does (ADR 23).
 - **Your copy is read file by file**: a name starting with `.` is skipped unless the
-  template has a file there (a template may hold `skills/<id>/.something`, but a `.DS_Store`
-  or Forge's own `.….forge-new` isn't yours); a link or a file that isn't plain stops the
-  update, as do more files than a template may hold.
+  template has a file there, at the commit installed or the new one (a template may hold
+  `skills/<id>/.something`, but a `.DS_Store` or Forge's own `.….forge-new` isn't yours); a
+  link or a file that isn't plain stops the update, as do more files than a template may
+  hold.
 - **A copy that has the template's changes already** (written by hand, or by an update a crash
   cut short after the files and before `forge.lock`) has no file to update, but its pin is
   old: the preview says so, and applying writes only `forge.lock`, so the template's next
@@ -82,7 +83,8 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
   updating again pins; after `forge.lock` and before the trust, files nobody trusted, which
   the next load asks you about.
 - An automation not switched off can still run a bot whose skill the update changed: only
-  the bot's own files and the automation's switch it off.
+  the bot's own files and the automation's switch it off. An automation that starts a
+  workflow stays on whatever the update does to its steps' bots.
 - The URL an update fetches from is the one in `forge.lock`, which isn't a guarded file: a
   change to it is shown in the preview's first lines, where it reads from, and nowhere
   else.

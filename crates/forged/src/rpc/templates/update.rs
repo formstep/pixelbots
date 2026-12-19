@@ -161,8 +161,13 @@ async fn planned(
     let root = host.path.clone();
     let top = template::top(Some(&locked.name));
     let folder = top.clone();
-    let locked_paths: BTreeSet<String> = locked.files.keys().cloned().collect();
-    let yours = blocking(&top, move || yours(&root, &folder, &locked_paths)).await?;
+    let theirs: BTreeSet<String> = locked
+        .files
+        .keys()
+        .chain(read.hashes.keys())
+        .cloned()
+        .collect();
+    let yours = blocking(&top, move || yours(&root, &folder, &theirs)).await?;
     let your_hashes = template::hashes(&yours);
     let sorted = sort(&locked.files, &your_hashes, &read.hashes);
     let take: BTreeSet<String> = take.into_iter().collect();
@@ -447,13 +452,14 @@ async fn applied(
 
 /// Your copy of the template, `top` in the factory at `root`: each file by
 /// its path in the template. A name starting with `.` is skipped unless
-/// the template has a file there (`locked`, by path): a template may hold
-/// one, but a `.DS_Store` or Forge's own `.….forge-new` isn't yours. A
-/// link or a file Forge can't read is refused.
+/// the template has a file there, at the commit installed or the new one
+/// (`theirs`, by path): a template may hold one, but a `.DS_Store` or
+/// Forge's own `.….forge-new` isn't yours. A link or a file Forge can't
+/// read is refused.
 fn yours(
     root: &Path,
     top: &str,
-    locked: &BTreeSet<String>,
+    theirs: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let folder = root.join(top);
     inside(root, &folder, top)?;
@@ -470,7 +476,7 @@ fn yours(
             };
             let path = format!("{within}{file}");
             let the_templates = |p: &String| *p == path || p.starts_with(&format!("{path}/"));
-            if file.starts_with('.') && !locked.iter().any(the_templates) {
+            if file.starts_with('.') && !theirs.iter().any(the_templates) {
                 continue;
             }
             let kind = entry.file_type().map_err(|e| internal(&e))?;
