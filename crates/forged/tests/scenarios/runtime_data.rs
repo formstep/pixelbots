@@ -7,7 +7,7 @@
 //! runs the same bots, channels and skills on another Mac. Secrets, the
 //! criterion's other half, are `secrets.rs` and `redaction.rs`.
 
-use crate::automations::with;
+use crate::automations::{looked, with};
 use crate::harness::{
     self, Daemon, MAC, bot_toml, git, last_results, run_answering, run_to_end, stored_asks,
 };
@@ -355,6 +355,7 @@ async fn a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_comm
     .await;
     let project = d.root.path();
     d.link(project).await;
+    looked(&d).await;
     let head = git(project, &["rev-parse", "HEAD"]);
     let before = refs(project);
     let client = d.client().await;
