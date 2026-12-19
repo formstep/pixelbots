@@ -201,6 +201,34 @@ mod tests {
         while app.runs_tab != tab {
             press(&mut app, KeyCode::Tab);
         }
+        if tab == RunsTab::Automations {
+            // One with its file, rules and guards, and no Mac to run it:
+            // what the tab's details fold.
+            use crate::tui::automations::AutomationsMsg;
+            use forge_proto::{AutomationAction, AutomationInfo, AutomationList};
+            let review = AutomationInfo {
+                name: "review".into(),
+                on: forge_proto::TriggerKind::Commit,
+                when: "on a commit to main".into(),
+                project: None,
+                action: AutomationAction::Bot {
+                    bot: "reviewer".into(),
+                },
+                channel: None,
+                instruction: "Review the diff.".into(),
+                guards: vec!["once for each event".into()],
+                switch: forge_proto::AutomationSwitch::On,
+                last: None,
+                next_ms: None,
+            };
+            app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+                host: None,
+                here: false,
+                this_mac: Some("erik-mbp".into()),
+                paused_at_ms: None,
+                automations: vec![review],
+            })));
+        }
         if tab == RunsTab::Log {
             let event = |seq| forge_proto::EventRecord {
                 seq,
