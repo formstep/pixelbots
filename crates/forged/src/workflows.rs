@@ -18,7 +18,7 @@ use crate::context::{self, Failed, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening};
-use crate::worktrees;
+use crate::{git, worktrees};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::config::{Bot, Factory};
@@ -33,6 +33,7 @@ use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowR
 use forge_store::{StoreError, Tx, snapshots};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Go on with every factory's workflow runs, again and again, until forged
@@ -77,90 +78,107 @@ pub enum StartError {
     Store(#[from] StoreError),
 }
 
-/// Start a run of `begin.workflow`, as the factory says it now: in a
-/// worktree on a branch of its own if it works in one, made first.
+/// Start a run of `begin.workflow`, as the factory says it now, from the
+/// commit `begin.commit` names, found now.
 pub async fn start(
     daemon: &Daemon,
     host: &FactoryHost,
-    begin: Begin,
+    mut begin: Begin,
 ) -> Result<WorkflowRun, StartError> {
-    let loaded = host.loaded().map_err(StartError::Refused)?;
-    let factory = &loaded.factory;
-    let id = begin.workflow.as_str();
-    let workflow = factory
-        .workflows
-        .get(&begin.workflow)
-        .ok_or_else(|| StartError::Refused(format!("there's no workflow `{id}` in workflows/")))?;
-    if factory.channel(&begin.channel).is_none() {
-        let channel = &begin.channel;
-        return Err(StartError::Refused(format!(
-            "there's no channel #{channel}"
-        )));
+    let starting = Starting::of(daemon, host).map_err(StartError::Refused)?;
+    let project = begin
+        .project
+        .as_ref()
+        .and_then(|p| runs::linked(host, p.as_str()));
+    if let (Some(commit), Some(project)) = (begin.commit.as_deref(), project) {
+        let env = worktrees::git_env(daemon, &project.path).await;
+        let sha = git::worktree::commit_of(&project.path, &env, commit).await;
+        begin.commit = Some(sha.map_err(StartError::Refused)?);
     }
-    let project = match (&begin.project, workflow.workspace) {
-        (Some(p), _) => Some(
-            runs::linked(host, p.as_str())
-                .ok_or_else(|| StartError::Refused(format!("`{p}` isn't linked on this Mac")))?,
-        ),
-        (None, Workspace::Branch) => {
-            return Err(StartError::Refused(format!(
-                "`{id}` works in a branch of a project: name the project"
-            )));
-        }
-        (None, Workspace::Nothing) => None,
-    };
-    let run_id = daemon.ids.new_uuid().to_string();
-    let number = host.write(daemon.now_ms(), workflow_runs::number).await?;
-    // Made before the run is, so no run is ever without the worktree its
-    // steps need; one a forged stopped while it made is only a folder,
-    // swept as a run's are.
-    let at = worktrees::of_run(daemon, host, &run_id);
-    let branch = format!("forge/{id}-{number}");
-    let base = match (&project, workflow.workspace) {
-        (Some(project), Workspace::Branch) => {
-            let made =
-                worktrees::branch(daemon, &project.path, &at, &branch, begin.commit.as_deref());
-            Some(
-                made.await
-                    .map_err(|e| StartError::Refused(format!("its worktree wasn't made: {e}")))?,
-            )
-        }
-        _ => None,
-    };
-    let path = at.to_string_lossy().into_owned();
-    let budget = workflow
-        .budget_tokens
-        .unwrap_or_else(|| default_budget(factory, workflow));
-    let inputs = json!({ "commit": base, "card": begin.card });
-    let (version, snapshot) = (workflow.version, loaded.snapshot.clone());
     let started = host
-        .write(daemon.now_ms(), move |tx| {
-            workflow_runs::insert(
-                tx,
-                NewWorkflowRun {
-                    id: &run_id,
-                    number,
-                    workflow: begin.workflow.as_str(),
-                    version,
-                    config_snapshot: &snapshot,
-                    inputs: &inputs,
-                    channel: &begin.channel,
-                    project: begin.project.as_ref().map(Slug::as_str),
-                    card: begin.card,
-                    worktree: base.as_deref().map(|base_sha| Worktree {
-                        path: &path,
-                        branch: &branch,
-                        base_sha,
-                    }),
-                    authorization: begin.authorization,
-                    chain: None,
-                    budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
-                },
-            )
-        })
-        .await?;
+        .write(daemon.now_ms(), move |tx| Ok(starting.begin(tx, &begin)))
+        .await??;
     daemon.workflows.notify_one();
     Ok(started)
+}
+
+/// What starting a workflow run reads first, so that a transaction (a
+/// card's, an automation's) can start one.
+pub struct Starting {
+    loaded: Arc<Loaded>,
+    /// The ids of the projects linked on this Mac.
+    linked: Vec<String>,
+    /// Where workflow runs' worktrees go.
+    worktrees: PathBuf,
+    ids: Arc<dyn forge_core::IdGen>,
+}
+
+impl Starting {
+    /// As `host` is now; why not, if its factory can't be read.
+    pub fn of(daemon: &Daemon, host: &FactoryHost) -> Result<Self, String> {
+        let linked = host.local.projects().into_iter();
+        Ok(Self {
+            loaded: host.loaded()?,
+            linked: linked.map(|p| p.id.as_str().to_owned()).collect(),
+            worktrees: worktrees::folder(daemon, host),
+            ids: Arc::clone(&daemon.ids),
+        })
+    }
+
+    /// Start a run of `begin.workflow` in `tx`, or say why not, writing
+    /// nothing. Its worktree, if it works in a branch, is made at the
+    /// first look ([`work::prepare`]), from `begin.commit` or the
+    /// project's newest commit then.
+    pub fn begin(&self, tx: &mut Tx<'_>, begin: &Begin) -> Result<WorkflowRun, StartError> {
+        let factory = &self.loaded.factory;
+        let id = begin.workflow.as_str();
+        let refused = |why: String| Err(StartError::Refused(why));
+        let Some(workflow) = factory.workflows.get(&begin.workflow) else {
+            return refused(format!("there's no workflow `{id}` in workflows/"));
+        };
+        if factory.channel(&begin.channel).is_none() {
+            return refused(format!("there's no channel #{}", begin.channel));
+        }
+        let in_branch = match (&begin.project, workflow.workspace) {
+            (Some(p), _) if !self.linked.iter().any(|l| l == p.as_str()) => {
+                return refused(format!("`{p}` isn't linked on this Mac"));
+            }
+            (None, Workspace::Branch) => {
+                return refused(format!(
+                    "`{id}` works in a branch of a project: name the project"
+                ));
+            }
+            (Some(_), workspace) => workspace == Workspace::Branch,
+            (None, Workspace::Nothing) => false,
+        };
+        let run_id = self.ids.new_uuid().to_string();
+        let number = workflow_runs::number(tx)?;
+        let path = self.worktrees.join(&run_id).to_string_lossy().into_owned();
+        let branch = format!("forge/{id}-{number}");
+        let budget = workflow
+            .budget_tokens
+            .unwrap_or_else(|| default_budget(factory, workflow));
+        let inputs = json!({ "commit": begin.commit, "card": begin.card });
+        let new = NewWorkflowRun {
+            id: &run_id,
+            number,
+            workflow: id,
+            version: workflow.version,
+            config_snapshot: &self.loaded.snapshot,
+            inputs: &inputs,
+            channel: &begin.channel,
+            project: begin.project.as_ref().map(Slug::as_str),
+            card: begin.card,
+            worktree: in_branch.then_some(Worktree {
+                path: &path,
+                branch: &branch,
+            }),
+            authorization: begin.authorization,
+            chain: None,
+            budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
+        };
+        Ok(workflow_runs::insert(tx, new)?)
+    }
 }
 
 /// A workflow's budget when its file gives none: a run's for each step.
@@ -244,6 +262,13 @@ impl Engine {
         };
         if let Some(why) = self.prepared.unlanded.get(&run.id) {
             return self.pause(tx, run, why).map(|()| None);
+        }
+        // No step starts before its worktree is made.
+        if run.worktree_path.is_some() && run.base_sha.is_none() {
+            return match self.prepared.unmade.get(&run.id) {
+                Some(why) => self.pause(tx, run, why).map(|()| None),
+                None => Ok(None),
+            };
         }
         let mut attempts = workflow_runs::attempts(tx.conn(), &run.id)?;
         let settled = match attempts.last() {

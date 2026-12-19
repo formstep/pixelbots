@@ -21,7 +21,6 @@ fn new_workflow<'a>(
         worktree: Some(Worktree {
             path: "/w/wf",
             branch: "forge/build-feature-1",
-            base_sha: "abc",
         }),
         authorization: Authorization::Workflow,
         chain,
@@ -147,4 +146,25 @@ async fn what_has_ended_stays_ended() {
         .await
         .unwrap();
     assert!(running.is_empty());
+}
+
+/// A workflow run's branch starts from a commit once its worktree is
+/// made, and only once: a look that made it again doesn't move it.
+#[tokio::test]
+async fn a_worktree_s_base_is_kept_once() {
+    let (_dir, store) = store().await;
+    let inputs = json!({});
+    let (before, made, again) = store
+        .write(5, move |tx| {
+            let wf = insert(tx, new_workflow("wf", &inputs, None))?;
+            let made = set_base(tx, "wf", "abc")?;
+            let again = set_base(tx, "wf", "def")?;
+            Ok((wf.base_sha, made.base_sha, again.base_sha))
+        })
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(before, None);
+    assert_eq!(made.as_deref(), Some("abc"));
+    assert_eq!(again.as_deref(), Some("abc"));
 }

@@ -124,8 +124,8 @@ async fn a_workflow_runs_its_steps_in_order_on_its_own_branch() {
         .await
         .expect("it starts");
     assert_eq!(started.branch.as_deref(), Some("forge/two-1"));
-    assert_eq!(started.base_sha.as_deref(), Some(head.as_str()));
     let done = until(&client, started.number, WorkflowStatus::Completed).await;
+    assert_eq!(done.base_sha.as_deref(), Some(head.as_str()));
     let passed = AttemptStatus::Passed;
     assert_eq!(tried(&done), [("plan", 1, passed), ("build", 1, passed)]);
     let runs: Vec<_> = done.attempts.iter().map(|a| a.run).collect();
@@ -228,7 +228,10 @@ async fn a_workflow_starts_only_as_its_file_says() {
         ..begin("two", Some("app"))
     };
     let why = refused(from).await;
-    assert!(why.contains("its worktree wasn't made"), "{why}");
+    assert!(
+        why.contains("`no-such-commit` isn't a commit here"),
+        "{why}"
+    );
     let why = refused(begin("Two!", Some("app"))).await;
     assert!(why.contains("workflow:"), "{why}");
     // None of them is a run, and no branch was left behind.
@@ -349,4 +352,92 @@ async fn a_system_step_asks_you_for_now() {
     let why = paused.error.clone().unwrap_or_default();
     assert!(why.contains("forged can't do step `pr` yet"), "{why}");
     assert_eq!(tried(&paused), [("build", 1, AttemptStatus::Passed)]);
+}
+
+/// The worktree a workflow run's first look can't make asks you; once
+/// you've cleared the way and resumed it, the run goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_that_can_t_be_made_asks_you() {
+    let turns = [FakeTurn::text("Planned."), FakeTurn::text("Built.")];
+    let d = Daemon::start_with(turns, |f| workflow(f, "two", TWO)).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    git(dir.path(), &["branch", "forge/two-1"]);
+    let client = d.client().await;
+    let started = start(&client, begin("two", Some("app")))
+        .await
+        .expect("it starts");
+    let paused = until(&client, started.number, WorkflowStatus::Paused).await;
+    let why = paused.error.unwrap_or_default();
+    assert!(why.contains("its worktree wasn't made"), "{why}");
+    assert!(paused.attempts.is_empty(), "no step started");
+
+    git(dir.path(), &["branch", "-D", "forge/two-1"]);
+    let params = forge_proto::WorkflowRunParams {
+        factory: None,
+        number: started.number,
+    };
+    let _: WorkflowRunInfo = client
+        .call(forge_proto::method::WORKFLOW_RESUME, params)
+        .await
+        .expect("resumed");
+    until(&client, started.number, WorkflowStatus::Completed).await;
+}
+
+/// A workflow run whose worktree a stopped forged made, and stopped before
+/// it kept the commit its branch starts from: forged, stopped, and the
+/// project's newest commit.
+async fn made_then_stopped() -> (Daemon, tempfile::TempDir, String) {
+    let first = "workspace = \"branch\"\n\n[[step]]\nkey = \"pr\"\nkind = \"system\"\naction = \"open_pr\"\n";
+    let mut d = Daemon::start_with([], |f| workflow(f, "sys", first)).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let head = git(dir.path(), &["rev-parse", "HEAD"]);
+    let client = d.client().await;
+    let started = start(&client, begin("sys", Some("app")))
+        .await
+        .expect("it starts");
+    until(&client, started.number, WorkflowStatus::Paused).await;
+    d.stop().await;
+    let unkept = |tx: &mut forge_store::Tx<'_>| {
+        let sql = "UPDATE workflow_runs SET base_sha = NULL, status = 'running', error = NULL";
+        tx.conn().execute(sql, [])?;
+        Ok(())
+    };
+    d.store().write(0, unkept).await.expect("unkept");
+    (d, dir, head)
+}
+
+/// A worktree a stopped forged made, before it kept the commit its branch
+/// starts from, is taken as it is when it starts again: no step ran in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_made_before_a_stop_is_taken_as_it_is() {
+    let (mut d, _dir, head) = made_then_stopped().await;
+    d.restart().await;
+    let client = d.client().await;
+    let paused = until(&client, 1, WorkflowStatus::Paused).await;
+    let why = paused.error.unwrap_or_default();
+    assert!(why.contains("forged can't do step `pr` yet"), "{why}");
+    assert_eq!(paused.base_sha.as_deref(), Some(head.as_str()));
+}
+
+/// Such a worktree that isn't on its run's branch any more asks you.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_made_before_a_stop_off_its_branch_asks_you() {
+    let (mut d, dir, _) = made_then_stopped().await;
+    let listed = git(dir.path(), &["worktree", "list", "--porcelain"]);
+    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+    let at = at
+        .find(|p| p.contains("/worktrees/"))
+        .expect("its worktree");
+    git(Path::new(at), &["checkout", "-q", "--detach"]);
+    d.restart().await;
+    let client = d.client().await;
+    let paused = until(&client, 1, WorkflowStatus::Paused).await;
+    let why = paused.error.unwrap_or_default();
+    assert!(
+        why.contains("its worktree wasn't made: the worktree isn't on `refs/heads/forge/sys-1`"),
+        "{why}"
+    );
+    assert_eq!(paused.base_sha, None);
 }

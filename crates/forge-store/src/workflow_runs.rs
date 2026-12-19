@@ -62,12 +62,12 @@ pub struct NewWorkflowRun<'a> {
     pub budget_tokens: i64,
 }
 
-/// Where a workflow run works.
+/// Where a workflow run works: its worktree, made before its first step,
+/// when the commit its branch starts from is known ([`set_base`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Worktree<'a> {
     pub path: &'a str,
     pub branch: &'a str,
-    pub base_sha: &'a str,
 }
 
 /// One attempt at one step.
@@ -183,13 +183,23 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             now,
             tree.map(|t| t.path),
             tree.map(|t| t.branch),
-            tree.map(|t| t.base_sha),
+            None::<&str>,
         ],
     )?;
     let subject = format!("workflow:{number}");
     let data = json!({ "workflow": new.workflow, "run": number, "card": new.card });
     tx.event("workflow.started", &subject, data)?;
     get(tx.conn(), new.id)?.ok_or_else(|| StoreError::NotFound(new.id.into()))
+}
+
+/// The worktree of `id` was made, its branch from the commit `sha`.
+pub fn set_base(tx: &mut Tx<'_>, id: &str, sha: &str) -> Result<WorkflowRun> {
+    let now = tx.now_ms();
+    tx.conn().execute(
+        "UPDATE workflow_runs SET base_sha = ?2, updated_at = ?3 WHERE id = ?1 AND base_sha IS NULL",
+        params![id, sha, now],
+    )?;
+    get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))
 }
 
 pub fn get(conn: &Connection, id: &str) -> Result<Option<WorkflowRun>> {

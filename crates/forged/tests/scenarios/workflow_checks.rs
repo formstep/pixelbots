@@ -161,15 +161,16 @@ fn ignoring() -> tempfile::TempDir {
     dir
 }
 
+/// The worktree of the project's only workflow run, once it's made.
+fn made(project: &Path) -> Option<std::path::PathBuf> {
+    let listed = git(project, &["worktree", "list", "--porcelain"]);
+    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+    at.find(|p| p.contains("/worktrees/")).map(Into::into)
+}
+
 /// The worktree of the project's only workflow run.
 fn worktree(project: &Path) -> std::path::PathBuf {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let at = listed
-        .lines()
-        .filter_map(|l| l.strip_prefix("worktree "))
-        .find(|p| p.contains("/worktrees/"))
-        .expect("its worktree");
-    at.into()
+    made(project).expect("its worktree")
 }
 
 /// Start `w`, and wait until its check's child is there: its pid.
@@ -181,7 +182,8 @@ async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
         .expect("it starts");
     let pid = tokio::time::timeout(harness::WAIT, async {
         loop {
-            if let Ok(pid) = std::fs::read_to_string(worktree(dir).join("ignored/pid"))
+            if let Some(at) = made(dir)
+                && let Ok(pid) = std::fs::read_to_string(at.join("ignored/pid"))
                 && !pid.trim().is_empty()
             {
                 return pid.trim().to_string();

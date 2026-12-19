@@ -19,12 +19,7 @@ pub async fn add(
     branch: Option<&str>,
 ) -> Result<String, String> {
     let path = at.to_string_lossy();
-    // A commit, whatever the text could else mean to git.
-    let commit = format!("{commit}^{{commit}}");
-    let args = ["rev-parse", "--verify", "--quiet", "--end-of-options"];
-    let sha = git(dir, env, &[&args[..], &[&commit]].concat())
-        .await
-        .map_err(|_unknown| format!("`{commit}` isn't a commit here"))?;
+    let sha = commit_of(dir, env, commit).await?;
     // One left half made, by a forged that was killed, is made again; a
     // branch that's there already isn't taken over.
     let mut add = vec!["worktree", "add", "--quiet", "--force"];
@@ -35,6 +30,26 @@ pub async fn add(
     add.extend(["--", &path, &sha]);
     git(dir, env, &add).await?;
     Ok(sha)
+}
+
+/// The commit `commit` names in the repository `dir`, whatever else the
+/// text could mean to git.
+pub async fn commit_of(
+    dir: &Path,
+    env: &[(String, String)],
+    commit: &str,
+) -> Result<String, String> {
+    let named = format!("{commit}^{{commit}}");
+    let args = [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        &named,
+    ];
+    git(dir, env, &args)
+        .await
+        .map_err(|_unknown| format!("`{commit}` isn't a commit here"))
 }
 
 /// Remove the worktree at `at`, changed files and all, and what the

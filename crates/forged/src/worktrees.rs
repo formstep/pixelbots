@@ -85,7 +85,7 @@ pub async fn branch(
 /// The worktree at `at` was just made: what's in it now is the project's,
 /// and what a bot's command adds that git would obey is new, in this run
 /// and any later one here.
-async fn made(daemon: &Daemon, at: &Path) {
+pub async fn made(daemon: &Daemon, at: &Path) {
     if let Some((at, quarantine)) = plants_of(daemon, at) {
         let _ = tokio::task::spawn_blocking(move || Plants::made(&at, &quarantine)).await;
     }

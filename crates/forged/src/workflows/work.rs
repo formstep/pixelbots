@@ -11,6 +11,7 @@ use crate::git::{self, step};
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
+use crate::worktrees;
 use forge_core::permissions::Hooks;
 use forge_core::workflow::AttemptStatus;
 use forge_store::StoreError;
@@ -33,11 +34,13 @@ pub struct Prepared {
     pub written: HashMap<String, Result<Option<Work>, String>>,
     /// Why the commit of the step that last passed isn't on its branch.
     pub unlanded: HashMap<String, String>,
+    /// Why the worktree of a run that has none yet wasn't made.
+    pub unmade: HashMap<String, String>,
 }
 
-/// Before a look at `running`: put on its branch the commit of each step
-/// that last passed, and write the commit of each step whose run has
-/// completed.
+/// Before a look at `running`: make the worktree of each that works in a
+/// branch and has none yet, put on its branch the commit of each step that
+/// last passed, and write the commit of each step whose run has completed.
 pub async fn prepare(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -49,6 +52,20 @@ pub async fn prepare(
         else {
             continue;
         };
+        if run.base_sha.is_none() {
+            match make(daemon, host, run, Path::new(top), branch).await {
+                Ok(sha) => {
+                    let id = run.id.clone();
+                    let made = move |tx: &mut Tx<'_>| workflow_runs::set_base(tx, &id, &sha);
+                    host.write(daemon.now_ms(), made).await?;
+                }
+                Err(e) => {
+                    let why = format!("its worktree wasn't made: {e}");
+                    prepared.unmade.insert(run.id.clone(), why);
+                }
+            }
+            continue;
+        }
         let id = run.id.clone();
         let (attempts, last_run) = host
             .store
@@ -81,6 +98,32 @@ pub async fn prepare(
         }
     }
     Ok(prepared)
+}
+
+/// Make the worktree `top` of `run`, on `branch` from the commit it was
+/// started from, or its project's newest: the commit the branch starts
+/// from. One a stopped forged made before it was kept is taken as it is:
+/// no step has run in it.
+async fn make(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &WorkflowRun,
+    top: &Path,
+    branch: &str,
+) -> Result<String, String> {
+    if top.is_dir() {
+        let env = wall(daemon, top).await;
+        step::on(top, &env, branch).await?;
+        let sha = step::tip(top, &env).await?;
+        worktrees::made(daemon, top).await;
+        return Ok(sha);
+    }
+    let project = run.project.as_deref().unwrap_or_default();
+    let Some(linked) = crate::runs::linked(host, project) else {
+        return Err(format!("`{project}` isn't linked on this Mac"));
+    };
+    let commit = run.inputs.get("commit").and_then(Value::as_str);
+    worktrees::branch(daemon, &linked.path, top, branch, commit).await
 }
 
 /// Record `work` as the move of `step_run`, the step whose work it is: the
