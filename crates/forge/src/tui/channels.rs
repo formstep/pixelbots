@@ -21,12 +21,13 @@ impl App {
         Vec::new()
     }
 
-    /// The channel you made: listed, and open.
+    /// The channel you made: listed, and open. The list itself is asked
+    /// for again by forged's `channel.created` event, not here.
     pub(super) fn channel_made(&mut self, made: ChannelInfo) -> Vec<Effect> {
         if !self.channels.contains(&made.name) {
             self.channels.push(made.name.clone());
         }
-        let mut effects = self.open(&made.name);
+        let effects = self.open(&made.name);
         let purpose = match &made.instructions {
             Some(about) => format!("it's for: {about}"),
             None => "say what it's for with /instructions".to_string(),
@@ -38,7 +39,6 @@ impl App {
             purpose.trim_end_matches('.')
         ));
         self.about.insert(made.name.clone(), made);
-        effects.push(Effect::Request(Request::LoadChannels));
         effects
     }
 
@@ -137,7 +137,7 @@ fn bots(args: &[&str]) -> Option<Vec<String>> {
 mod tests {
     use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::commands::run;
-    use forge_proto::{ChannelChange, ChannelInfo};
+    use forge_proto::{ChannelChange, ChannelInfo, EventRecord};
 
     fn info(name: &str, members: &[&str], about: Option<&str>) -> ChannelInfo {
         ChannelInfo {
@@ -200,10 +200,7 @@ mod tests {
         assert_eq!(app.channels, ["all", "ops"]);
         assert_eq!(
             effects,
-            [
-                Effect::Request(Request::LoadHistory("ops".into())),
-                Effect::Request(Request::LoadChannels)
-            ]
+            [Effect::Request(Request::LoadHistory("ops".into()))]
         );
         assert_eq!(
             app.entries().last().unwrap().text,
@@ -222,6 +219,25 @@ mod tests {
                 .text
                 .starts_with("you made #wins with qa; it's for: Weekly wins. It's in")
         );
+    }
+
+    #[test]
+    fn making_a_channel_asks_for_the_list_once_from_forgeds_event() {
+        let mut app = App::default();
+        let mut effects = app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        effects.extend(app.update(Msg::Event(EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 1,
+            kind: "channel.created".into(),
+            subject: "channel:ops".into(),
+            data: serde_json::json!({ "name": "ops" }),
+        })));
+        let lists = effects
+            .iter()
+            .filter(|e| **e == Effect::Request(Request::LoadChannels))
+            .count();
+        assert_eq!(lists, 1, "{effects:?}");
     }
 
     #[test]
