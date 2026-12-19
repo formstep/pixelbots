@@ -134,8 +134,25 @@ impl Workspace {
     /// folders of yours Forge knows, which stay as they are unless this is
     /// one.
     pub fn sandbox(&self, projects: &[PathBuf]) -> Result<Sandbox, String> {
-        // One that isn't there has nothing in it to keep.
-        let mut yours: Vec<PathBuf> = projects.iter().filter_map(|at| real_dir(at).ok()).collect();
+        let mut yours = Vec::new();
+        for at in projects {
+            match real_dir(at) {
+                Ok(real) => yours.push(real),
+                // One that isn't there has nothing in it to keep.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) => {}
+                // One that can't be read the sandbox can't keep as it is.
+                Err(e) => {
+                    return Err(format!(
+                        "your project folder `{}` can't be read: {e}",
+                        at.display()
+                    ));
+                }
+            }
+        }
         yours.push(self.factory.clone());
         Sandbox::new(&Folders {
             work: &self.root,
@@ -331,6 +348,28 @@ mod tests {
         _dir: tempfile::TempDir,
         root: PathBuf,
         ws: Workspace,
+    }
+
+    /// A project of yours that isn't there is left out of the sandbox; one
+    /// that can't be read, as a folder locked above it leaves it, refuses
+    /// the sandbox: it would no longer be kept as it is.
+    #[test]
+    fn a_project_that_cant_be_read_refuses_the_sandbox() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let base = f.root.parent().expect("its folder").to_path_buf();
+        let (gone, locked) = (base.join("gone/project"), base.join("locked/project"));
+        std::fs::create_dir_all(&locked).unwrap();
+        f.ws.sandbox(&[gone]).expect("a sandbox without it");
+        let mode =
+            |m| std::fs::set_permissions(base.join("locked"), std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        let refused = f.ws.sandbox(std::slice::from_ref(&locked));
+        mode(0o755).unwrap();
+        let Err(why) = refused else {
+            panic!("a sandbox that doesn't keep it");
+        };
+        assert!(why.contains("can't be read"), "{why}");
     }
 
     /// A project with a `.git`, the factory inside it at `factory/` (as
