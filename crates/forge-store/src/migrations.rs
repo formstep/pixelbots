@@ -567,10 +567,16 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX workflow_runs_by_automation ON workflow_runs(automation);
     ALTER TABLE automation_fires ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
     ",
+    // 34: a workflow gate (ADR 17): the workflow run an ask is for, so a
+    // cancelled run closes its ask and a restarted forged finds it.
+    r"
+    ALTER TABLE approvals ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
+    CREATE INDEX approvals_by_workflow_run ON approvals(workflow_run_id);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 33;
+pub const SCHEMA_VERSION: u32 = 34;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

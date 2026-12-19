@@ -567,6 +567,20 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `workflow.*` events, so a run that pauses or ends by itself shows without a key. Driven in
     a pseudo-terminal on a throwaway daemon with the fake `claude`: `/workflow 1 feature`,
     `>` into Ready, `space` (paused), `space` (goes on).
+  - Gates (§9.3 step 3, §7.2's `waiting_gate`; ADR 17, proposed; `gates.rs`,
+    `a_gate_is_a_step_you_approve`, `a_gate_is_asked_for_its_workflow_run_and_closes_with_it`,
+    `a_gate_asks_in_forges_facts_only`, `a_gate_shows_in_waiting_in_forges_words`): a system
+    step `action = "approve"` begins its attempt, asks you in Waiting (kind `gate`, in Forge's
+    words: workflow, run, step, card, the commit its branch is at) and has the run wait
+    (`waiting_gate`), in one transaction. Only your answer moves it: looks, `pause`, `resume`
+    and `space` don't, and `run`, `mac` and `team` answers are refused. `once` passes the step
+    and the run goes on; `deny` fails it and the run pauses ("you stopped it at `approve`"),
+    and resuming asks again. Cancelling the run closes the ask (migration 34,
+    `approvals.workflow_run_id`); an answer whose run no longer waits at that attempt is
+    refused; a restarted forged finds the run waiting and the ask open. The card shows
+    `◆ workflow run #3 asks you`. Each safeguard toggled. Driven in the TUI on a throwaway
+    daemon: the gate in Waiting under `gate`, `y`, the run finished. Not yet: reviewer
+    approving, and "if the card needs design" (ADR 17 leaves both to Onur).
   - Not yet: a Workflows tab or screen (§10.4 gives Runs three tabs and no mockup shows one;
     under "Needs you"), and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
     say; it stays where it is, as after a run), the worktree sweep's tests (it keeps a workflow run's
@@ -1187,8 +1201,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     `commands` run on the fix and on the commit before it (the step's base, kept with the
     attempts); the check passes if they fail there and pass here.
   - *Gates* (§9.3 step 3, M5's checklist line): the spec gives no step syntax for "you or
-    reviewer approve it". *Recommended*: a system step `action = "approve"` that waits for your
-    OK in Waiting, the smallest step that does it; reviewer's approval later.
+    reviewer approve it". Built as recommended (ADR 17, proposed): a system step
+    `action = "approve"` that waits for your OK in Waiting. Say if reviewer may approve one too
+    (*recommended*: not a bot's word for a person's OK; a reviewer step before your gate
+    instead), and if a gate should apply only "if the card needs design" (a label, say).
   - *Which workflow a card in Ready starts* (§9.3 step 2, §10.1): "the workflow for its assigned
     bot". Built as recommended, and easy to change: the one named on the card (Appendix A's
     `cards.workflow_id`, the board's `/workflow`), else the factory's one workflow with

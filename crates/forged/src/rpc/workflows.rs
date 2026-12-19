@@ -156,6 +156,7 @@ pub(super) fn status(s: forge_core::workflow::WorkflowStatus) -> forge_proto::Wo
     use forge_proto::WorkflowStatus as W;
     match s {
         D::Running => W::Running,
+        D::WaitingGate => W::WaitingGate,
         D::Paused => W::Paused,
         D::Completed => W::Completed,
         D::Failed => W::Failed,

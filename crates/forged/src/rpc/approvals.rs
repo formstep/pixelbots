@@ -11,6 +11,7 @@
 //! it.
 
 mod budget;
+mod gate;
 mod mcp_tools;
 mod mention;
 mod permission;
@@ -98,7 +99,8 @@ async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secre
         | Ask::Budget(_)
         | Ask::Proposal(_)
         | Ask::McpTools(_)
-        | Ask::Mention(_) => {}
+        | Ask::Mention(_)
+        | Ask::Gate(_) => {}
     }
 }
 
@@ -143,6 +145,10 @@ pub async fn resolve(
         Ask::McpTools(ask) => {
             let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await
+        }
+        Ask::Gate(ask) => {
+            let yes = yes_no(&p, "gate", "pass it", "stop it there")?;
+            gate::answer(daemon, &host, &approval, ask, yes).await
         }
     }
 }
@@ -301,6 +307,15 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
                     changed: t.changed,
                 })
                 .collect(),
+        }),
+        // Forge's words and facts: nothing in it was written by a bot.
+        Ask::Gate(g) => W::Gate(forge_proto::GateAsk {
+            workflow: named(&g.workflow),
+            run: wire(g.run),
+            step: named(&g.step),
+            attempt: g.attempt,
+            card: g.card.map(wire),
+            commit: g.commit.clone(),
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),

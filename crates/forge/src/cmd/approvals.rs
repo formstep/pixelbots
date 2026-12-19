@@ -268,7 +268,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
-        Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) => {}
+        Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(&a.ask));
     if let Some(answer) = a.answer {

@@ -38,6 +38,8 @@ mod comment_mentions;
 mod env_commands;
 #[path = "scenarios/files.rs"]
 mod files;
+#[path = "scenarios/gates.rs"]
+mod gates;
 #[path = "scenarios/git.rs"]
 mod git;
 #[path = "scenarios/git_files.rs"]

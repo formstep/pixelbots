@@ -28,7 +28,9 @@ automation start `heal-incident` from a Sentry issue.
   anywhere on this Mac but Forge's data and reaches the network (§8.6), so an automation on
   `pull_request` that starts a workflow with one is refused when the file loads. Bot steps
   may run: their commands are ruled and asked about, and a pull request's text taints them.
-  A glossary lint reads the diff and runs nothing.
+  A glossary lint reads the diff and runs nothing. A pull request's commits are fetched as
+  objects under no ref (`refs/pull/N/head` with no destination), so no `commit` trigger,
+  which watches `refs/heads/`, sees them.
 - **No `instruction`.** The workflow's file says what each step does (§9.2); an
   `instruction` beside `workflow` is refused rather than silently unused.
 - **What its steps are told.** Each bot step is told what happened, in Forge's words ("card #3

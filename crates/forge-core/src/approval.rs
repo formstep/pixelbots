@@ -98,6 +98,8 @@ pub enum Ask {
     SkillChange(SkillChangeAsk),
     /// An MCP server's tools to OK before bots are offered them.
     McpTools(McpToolsAsk),
+    /// A workflow run waiting for your OK at a gate.
+    Gate(GateAsk),
 }
 
 impl Ask {
@@ -111,8 +113,28 @@ impl Ask {
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
             Self::McpTools(_) => ApprovalKind::McpTools,
+            Self::Gate(_) => ApprovalKind::Gate,
         }
     }
+}
+
+/// A workflow run at a gate (ADR 17): `once` passes the step, `deny` fails
+/// it. Forge's words and facts only: no step's output is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GateAsk {
+    pub workflow: String,
+    /// The workflow run, by number.
+    pub run: i64,
+    pub step: String,
+    /// The attempt at the step it asks for.
+    pub attempt: u32,
+    /// The card it works on, by number.
+    #[serde(default)]
+    pub card: Option<i64>,
+    /// The commit its branch is at, if it works in one.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// An MCP server's tools that bots aren't offered until you OK them.

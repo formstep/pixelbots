@@ -10,6 +10,7 @@
 
 mod check;
 mod control;
+pub mod gate;
 mod work;
 
 pub use control::{Control, YOU_PAUSED, control};
@@ -25,7 +26,7 @@ use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 use forge_core::workflow::{
-    AttemptStatus, Check, Does, Input, Next, Step, Workflow, WorkflowStatus, Workspace,
+    AttemptStatus, Check, Does, Input, Next, Step, System, Workflow, WorkflowStatus, Workspace,
 };
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
@@ -422,6 +423,10 @@ impl Engine {
                 Ok(run.map(Begun::Run))
             }
             Does::Check { .. } => self.check(tx, run, step, attempt, true),
+            Does::System(System::Approve) => {
+                gate::ask(tx, &*self.ids, run, step.key.as_str(), attempt, attempts)?;
+                Ok(None)
+            }
             Does::System(_) => {
                 let key = &step.key;
                 let why = format!("forged can't do step `{key}` yet: system steps aren't built");

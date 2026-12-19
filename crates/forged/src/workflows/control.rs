@@ -67,6 +67,8 @@ pub async fn control(
                 }
                 Control::Cancel => {
                     step_run = stop_attempt(tx, &run)?;
+                    // A gate's ask can't be answered once its run is over.
+                    forge_store::approvals::expire_for_workflow_run(tx, &run.id)?;
                     let why = "you cancelled it";
                     workflow_runs::set_status(tx, &run.id, WorkflowStatus::Cancelled, Some(why))?;
                     let text =

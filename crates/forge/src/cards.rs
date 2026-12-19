@@ -107,12 +107,12 @@ pub fn workflow_state(run: &forge_proto::CardWorkflowRun) -> State {
 }
 
 /// A workflow run's status as a run's: one you paused is held, as a
-/// suspended run is; one a step paused asks you.
+/// suspended run is; one a step paused, or one at a gate, asks you.
 fn as_run(run: &forge_proto::CardWorkflowRun) -> RunStatus {
     match run.status {
         WorkflowStatus::Running => RunStatus::Running,
         WorkflowStatus::Paused if run.you_paused => RunStatus::Suspended,
-        WorkflowStatus::Paused => RunStatus::Waiting,
+        WorkflowStatus::Paused | WorkflowStatus::WaitingGate => RunStatus::Waiting,
         WorkflowStatus::Completed => RunStatus::Completed,
         WorkflowStatus::Failed => RunStatus::Failed,
         WorkflowStatus::Cancelled => RunStatus::Cancelled,
@@ -369,6 +369,13 @@ mod tests {
         assert_eq!(said(&card).as_deref(), Some("◆ workflow run #3 asks you"));
         card.workflow_run.as_mut().expect("it").you_paused = true;
         assert_eq!(said(&card).as_deref(), Some("■ workflow run #3 paused"));
+        let flow = card.workflow_run.as_mut().expect("it");
+        (flow.status, flow.you_paused) = (WorkflowStatus::WaitingGate, false);
+        assert_eq!(
+            said(&card).as_deref(),
+            Some("◆ workflow run #3 asks you"),
+            "at a gate"
+        );
         card.workflow_run.as_mut().expect("it").status = WorkflowStatus::Completed;
         assert_eq!(said(&card).as_deref(), Some("✓ workflow run #3 completed"));
         // A run of its own that goes, once the workflow run is over.

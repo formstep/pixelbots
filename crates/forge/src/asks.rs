@@ -52,8 +52,27 @@ pub fn what(a: &ApprovalInfo) -> String {
             place(&r.channel),
             first_line(&r.text)
         ),
+        Ask::Gate(g) => gate_words(g),
     };
     clean(&text)
+}
+
+/// A gate in Forge's words: ``workflow `feature` #3 waits for your OK at
+/// `approve-mock`, on card #61, its branch at 1a2b3c4``.
+fn gate_words(g: &forge_proto::GateAsk) -> String {
+    let card = g.card.map(|card| format!(", on card #{card}"));
+    let commit = g.commit.as_ref().map(|commit| {
+        let short: String = commit.chars().take(7).collect();
+        format!(", its branch at {short}")
+    });
+    format!(
+        "workflow `{}` #{} waits for your OK at `{}`{}{}",
+        g.workflow,
+        g.run,
+        g.step,
+        card.unwrap_or_default(),
+        commit.unwrap_or_default()
+    )
 }
 
 /// A command as code on one line; a backquote in it, which would end the
@@ -183,6 +202,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
         Ask::Proposal(_) | Ask::SkillChange(_) => yes_no("accept it".into(), "reject it"),
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
+        Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)
@@ -294,6 +314,48 @@ mod tests {
             answer: None,
             created_at_ms: 0,
         }
+    }
+
+    #[test]
+    fn a_gate_is_said_in_forges_words_and_answered_yes_or_no() {
+        let mut gate = forge_proto::GateAsk {
+            workflow: "feature".into(),
+            run: 3,
+            step: "approve-mock".into(),
+            attempt: 1,
+            card: Some(61),
+            commit: Some("1a2b3c4d5e6f".into()),
+        };
+        let shown = |g: &forge_proto::GateAsk| ApprovalInfo {
+            run: None,
+            requested_by: "forge".into(),
+            ask: Ask::Gate(g.clone()),
+            ..asked(AskTarget::Comment {
+                card: 1,
+                text: String::new(),
+            })
+        };
+        assert_eq!(
+            what(&shown(&gate)),
+            "workflow `feature` #3 waits for your OK at `approve-mock`, on card #61, its branch at 1a2b3c4"
+        );
+        (gate.card, gate.commit) = (None, None);
+        assert_eq!(
+            what(&shown(&gate)),
+            "workflow `feature` #3 waits for your OK at `approve-mock`"
+        );
+        let said: Vec<(String, Act)> = answers(&Ask::Gate(gate))
+            .into_iter()
+            .map(|a| (a.label.to_string(), a.act))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("pass it".to_string(), Act::Answer(GrantScope::Once)),
+                ("stop it there".to_string(), Act::Answer(GrantScope::Deny)),
+            ],
+            "one OK, kept by no rule"
+        );
     }
 
     #[test]

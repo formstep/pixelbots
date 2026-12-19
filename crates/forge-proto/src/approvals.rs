@@ -54,6 +54,8 @@ pub enum Ask {
     /// An MCP server's tools: `once` offers these versions to bots, `deny`
     /// leaves them out.
     McpTools(crate::McpToolsAsk),
+    /// A workflow run at a gate.
+    Gate(GateAsk),
 }
 
 impl Ask {
@@ -67,8 +69,27 @@ impl Ask {
             Self::McpTools(_) => ApprovalKind::McpTools,
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
+            Self::Gate(_) => ApprovalKind::Gate,
         }
     }
+}
+
+/// A workflow run waiting for your OK at a gate (ADR 17): `once` passes the
+/// step and the run goes on, `deny` fails it and the run pauses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GateAsk {
+    pub workflow: String,
+    /// The workflow run, by number.
+    pub run: u64,
+    pub step: String,
+    pub attempt: u32,
+    /// The card it works on, by number.
+    #[serde(default)]
+    pub card: Option<u64>,
+    /// The commit its branch is at, if it works in one.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// A change a bot proposes to a skill it uses (spec §5.2): what it would

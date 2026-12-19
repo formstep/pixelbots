@@ -49,6 +49,11 @@ impl Board {
                         hold: Hold::Resume,
                     });
                 }
+                WorkflowStatus::WaitingGate => {
+                    return Err(format!(
+                        "workflow run #{run} waits for your OK at a gate: answer it in Waiting"
+                    ));
+                }
                 WorkflowStatus::Paused => {
                     return Err(format!(
                         "workflow run #{run} asks you: `!forge workflow show {run}` says why, \

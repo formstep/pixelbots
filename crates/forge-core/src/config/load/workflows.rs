@@ -382,7 +382,7 @@ impl Said<'_> {
         let after = match action {
             Action::WaitChecks | Action::Merge => Some(Action::OpenPr),
             Action::WaitDeploy | Action::Watch | Action::Revert => Some(Action::Merge),
-            Action::OpenPr => None,
+            Action::OpenPr | Action::Approve => None,
         };
         if let Some(first) = after.filter(|first| !had(*first)) {
             self.push(format!("`{action}` needs an `{first}` step before it"));
@@ -420,6 +420,7 @@ impl Said<'_> {
                 }
             }
             Action::Revert => System::Revert,
+            Action::Approve => System::Approve,
         })
     }
 }

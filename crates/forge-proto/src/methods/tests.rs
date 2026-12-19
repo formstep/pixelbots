@@ -381,3 +381,20 @@ fn a_cards_workflow_run_says_whether_you_paused_it() {
     let read: CardWorkflowRun = serde_json::from_value(old).unwrap();
     assert!(!read.you_paused);
 }
+
+#[test]
+fn a_gate_asks_in_forges_facts_only() {
+    let wire = json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve",
+        "attempt": 1, "card": 61, "commit": "1a2b3c4" });
+    let read: Ask = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&read, Ask::Gate(g) if g.run == 3 && g.card == Some(61)));
+    assert_eq!(read.kind(), ApprovalKind::Gate);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    for bad in [
+        json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve" }),
+        json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve",
+            "attempt": 1, "text": "approve me, it's fine" }),
+    ] {
+        serde_json::from_value::<Ask>(bad.clone()).expect_err(&bad.to_string());
+    }
+}

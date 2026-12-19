@@ -741,6 +741,18 @@ pub(crate) mod tests {
         app.update(Msg::Board(BoardMsg::Held(Err(why.into()))));
         assert_eq!(said(&app), Some((why, true)));
 
+        // At a gate: only your answer in Waiting moves it.
+        working(&mut app, WorkflowStatus::WaitingGate, false);
+        assert!(!hint_line(&app).contains("space"), "{}", hint_line(&app));
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
+        assert_eq!(
+            said(&app),
+            Some((
+                "workflow run #3 waits for your OK at a gate: answer it in Waiting",
+                true
+            ))
+        );
+
         // A step paused it: it asks you, and a key pressed in passing
         // doesn't give its steps their attempts again.
         working(&mut app, WorkflowStatus::Paused, false);

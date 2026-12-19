@@ -140,6 +140,18 @@ pub fn record(tx: &mut Tx<'_>, step_run: &Run, work: Option<&Work>) -> Result<Va
     Ok(json!({ "commit": work.sha, "parent": work.parent, "branch": work.branch }))
 }
 
+/// The commit `run`'s branch is at, as far as its attempts say: the newest
+/// step's work forged committed, else the commit it started from.
+pub fn tip(run: &WorkflowRun, attempts: &[Attempt]) -> Option<String> {
+    attempts
+        .iter()
+        .rev()
+        .filter(|a| a.status == AttemptStatus::Passed)
+        .find_map(landed)
+        .map(|w| w.sha)
+        .or_else(|| run.base_sha.clone())
+}
+
 /// The commit of a step that passed, as its outputs say.
 fn landed(attempt: &Attempt) -> Option<Work> {
     let outputs = attempt.outputs.as_ref()?;

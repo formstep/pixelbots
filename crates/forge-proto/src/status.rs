@@ -145,6 +145,8 @@ wire_enum!(
     /// Where a workflow run is (spec §9.2).
     WorkflowStatus {
         Running => "running",
+        /// Waiting for your OK at a gate: only your answer moves it.
+        WaitingGate => "waiting_gate",
         /// Waiting for you: a step failed its attempts, or you stopped one.
         Paused => "paused",
         Completed => "completed",
@@ -526,7 +528,14 @@ mod tests {
     fn workflow_wire_strings_are_pinned() {
         assert_eq!(
             wire_strings(WorkflowStatus::ALL),
-            ["running", "paused", "completed", "failed", "cancelled"]
+            [
+                "running",
+                "waiting_gate",
+                "paused",
+                "completed",
+                "failed",
+                "cancelled"
+            ]
         );
         assert_eq!(
             wire_strings(AttemptStatus::ALL),

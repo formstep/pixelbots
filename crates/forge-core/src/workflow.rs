@@ -119,6 +119,8 @@ pub enum System {
         on_regression: OnRegression,
     },
     Revert,
+    /// Wait for your OK (a gate, ADR 17).
+    Approve,
 }
 
 str_enum!(
@@ -130,6 +132,7 @@ str_enum!(
         WaitDeploy => "wait_deploy",
         Watch => "watch",
         Revert => "revert",
+        Approve => "approve",
     }
 );
 
@@ -155,6 +158,8 @@ str_enum!(
     /// Where a workflow run is.
     WorkflowStatus {
         Running => "running",
+        /// Waiting for your OK at a gate (ADR 17): only your answer moves it.
+        WaitingGate => "waiting_gate",
         /// Waiting for you: a step failed its attempts.
         Paused => "paused",
         Completed => "completed",
@@ -192,6 +197,7 @@ impl System {
             Self::WaitDeploy => Action::WaitDeploy,
             Self::Watch { .. } => Action::Watch,
             Self::Revert => Action::Revert,
+            Self::Approve => Action::Approve,
         }
     }
 }

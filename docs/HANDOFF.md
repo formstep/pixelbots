@@ -73,9 +73,11 @@ Next, in order:
    cards in Ready (ADR 15, proposed; no bot has its rule until Onur accepts), automations
    that start a workflow (ADR 16, proposed; none on `pull_request` may start one whose check
    would run a pull request's code), and the board's workflows in the TUI (`space` pauses a
-   card's workflow run, `/workflow` names a card's). PROGRESS.md's M5 entry says what each is
-   tested by and what's left; what the spec leaves open is under "Needs you". Next there:
-   gates and the checks that wait on Onur's answers.
+   card's workflow run, `/workflow` names a card's), and gates (ADR 17, proposed: a step
+   `action = "approve"` that only your answer in Waiting passes). PROGRESS.md's M5 entry says
+   what each is tested by and what's left; what the spec leaves open is under "Needs you".
+   Next there: the checks and system steps that wait on Onur's answers (glossary lint's avoid
+   list, `regression_proof`, pushing), then build-feature's own pieces.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
@@ -86,7 +88,7 @@ with M4.
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
 bot, commits a workflow step's work, and the token for its push); ADR 15 (product-owner's
-cards in Ready) and ADR 16 (an automation that starts a workflow); six things M5's workflows
+cards in Ready), ADR 16 (an automation that starts a workflow) and ADR 17 (gates); six things M5's workflows
 need that the spec doesn't say (the avoid list, `regression_proof`'s test, gates, which workflow
 a card starts, pushing, a workflow run in the TUI); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;

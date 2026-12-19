@@ -357,6 +357,12 @@ fn built<'t>(
         Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
         Ask::SkillChange(s) => skill_change(&mut card, a, s),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
+        Ask::Gate(_) => {
+            about(&mut card, &forge::asks::what(a), None);
+            let what = "Yes passes the step and the workflow run goes on. No stops it there: \
+                        the run waits for you, and resuming it asks again.";
+            yes_no(&mut card, &[what], &a.ask);
+        }
     }
     card.gap();
     // Blank lines go before words do.

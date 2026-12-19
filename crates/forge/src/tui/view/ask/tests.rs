@@ -512,6 +512,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::McpTools(_) => "n leave them out",
                     Ask::Mention(_) => "n dismiss it",
                     Ask::RunStart(_) => "n start nothing",
+                    Ask::Gate(_) => "n stop it there",
                 };
                 assert!(
                     flat.contains(last) || height == CARD_HEIGHT,
@@ -964,5 +965,41 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
         let above = flat(&lines[first.saturating_sub(2)..first].join("\n"));
         let says = "more lines of this request: `forge approval show 9` shows them";
         assert!(above.contains(says), "{cols}x{rows}:\n{text}");
+    }
+}
+
+/// A gate shows in Waiting under its own kind, in Forge's words, with what
+/// each answer does.
+#[test]
+fn a_gate_shows_in_waiting_in_forges_words() {
+    let mut app = app();
+    let gate = forge_proto::GateAsk {
+        workflow: "feature".into(),
+        run: 3,
+        step: "approve".into(),
+        attempt: 1,
+        card: Some(61),
+        commit: Some("1a2b3c4d".into()),
+    };
+    let asked = ApprovalInfo {
+        run: None,
+        requested_by: "forge".into(),
+        ask: Ask::Gate(gate),
+        ..board_ask(AskTarget::Comment {
+            card: 4,
+            text: String::new(),
+        })
+    };
+    show(&mut app, vec![asked]);
+    app.screen = Screen::Waiting;
+    let text = flat(&screen(&app, 120, 30));
+    for said in [
+        "gate",
+        "workflow `feature` #3 waits for your OK at `approve`, on card #61, its branch at 1a2b3c4",
+        "resuming it asks again",
+        "y pass it",
+        "n stop it there",
+    ] {
+        assert!(text.contains(said), "{said:?} in {text}");
     }
 }

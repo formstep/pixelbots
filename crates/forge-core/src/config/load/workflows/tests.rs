@@ -450,3 +450,31 @@ fn workflows_are_only_the_verified_versions() {
     assert!(matches!(&kept.steps[0].does, Does::Bot { bot, .. } if bot.as_str() == "developer"));
     assert!(!factory.workflows.contains_key("added"));
 }
+
+/// A gate (ADR 17) is a system step that takes nothing but its action, in
+/// a workflow that works in a branch or in none.
+#[test]
+fn a_gate_is_a_step_you_approve() {
+    let gate = step("system", "action = \"approve\"");
+    let w = with_steps(&gate).expect("in a branch");
+    assert_eq!(w.steps[0].does, Does::System(System::Approve));
+    let text = format!("[workflow]\nid = \"w\"\nversion = 1\n{gate}");
+    let w = loaded(&text).expect("in no folder");
+    assert_eq!(w.steps[0].does, Does::System(System::Approve));
+    for (rest, said) in [
+        (
+            "action = \"approve\"\npolicy = \"you\"",
+            "`policy` isn't for action = \"approve\"",
+        ),
+        (
+            "action = \"approve\"\nminutes = 3",
+            "`minutes` isn't for action = \"approve\"",
+        ),
+        (
+            "action = \"approve\"\nattempts = 2",
+            "`attempts` isn't for kind = \"system\"",
+        ),
+    ] {
+        refused(&step("system", rest), said);
+    }
+}
