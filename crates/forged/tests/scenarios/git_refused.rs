@@ -204,7 +204,7 @@ async fn dropping_reflog_entries_is_refused() {
     run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
     let results = last_results(&d);
     assert!(results[4].ends_with("[exit code 0]"), "{}", results[4]);
-    let kept = Command::new("git")
+    let kept = forge_testkit::git::command()
         .current_dir(&root)
         .args(["cat-file", "-e", &x])
         .status()

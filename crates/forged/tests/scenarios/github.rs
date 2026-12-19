@@ -455,7 +455,7 @@ async fn merged_pull(
 
 /// Whether the project at `dir` has commit `head`.
 fn has(dir: &std::path::Path, head: &str) -> bool {
-    std::process::Command::new("git")
+    forge_testkit::git::command()
         .args(["cat-file", "-e", &format!("{head}^{{commit}}")])
         .current_dir(dir)
         .status()
