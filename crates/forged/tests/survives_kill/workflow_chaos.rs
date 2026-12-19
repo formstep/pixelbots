@@ -1,11 +1,12 @@
 //! Chaos for a workflow run (spec §18, §9.2): forged killed at points a
 //! seed picks while four steps on a branch each run a program that leaves
 //! a mark in the run's worktree. Kills land just after a call was
-//! journaled, inside a call (after its mark, before its result), or just as
-//! a step's run completes, before forged has committed its work. After each
-//! restart a step's run cut in a command is resumed. When the workflow is
-//! done, each step had one attempt and its own run, no commit is on the
-//! branch twice, no mark is there twice, and the run said it was done once.
+//! journaled, inside a call (after its mark, before its result), just as a
+//! step's run completes (mostly before the branch has its work), or just
+//! as the branch takes a step's commit. After each restart a step's run cut
+//! in a command is resumed. When the workflow is done, each step had one
+//! attempt and its own run, no commit is on the branch twice, no mark is
+//! there twice, and the run said it was done once.
 
 use super::chaos::{ADD, Seeded, factory_and_program};
 use super::{Forged, WAIT, register_and_link, run_detail, scripted_model, subscribe};
@@ -33,6 +34,8 @@ enum Kill {
     /// Just as the next step's run completes; then how far forged had
     /// got with its work.
     AtEnd(Option<Stage>),
+    /// Just as the branch takes a step's commit, before the next step.
+    AtLand,
 }
 
 /// How far forged had got with a step's work when it was killed.
@@ -149,15 +152,18 @@ async fn point(
     you: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     worktree: &Path,
+    tip: &Path,
     number: u64,
     kill: Kill,
 ) -> Came {
+    let landed = matches!(kill, Kill::AtLand);
+    let from = std::fs::read(tip).ok();
     if matches!(kill, Kill::Inside) {
         std::fs::write(worktree.join("kill-next"), "").expect("kill-next");
     }
     let came = timeout(WAIT, async {
         loop {
-            let tick = tokio::time::sleep(Duration::from_millis(5));
+            let tick = tokio::time::sleep(Duration::from_millis(if landed { 1 } else { 5 }));
             tokio::select! {
                 n = notes.recv() => {
                     let n = n.expect("notification");
@@ -174,6 +180,9 @@ async fn point(
                 }
                 () = tick => {
                     if matches!(kill, Kill::Inside) && worktree.join("held").exists() {
+                        return Came::Point;
+                    }
+                    if landed && std::fs::read(tip).ok() != from {
                         return Came::Point;
                     }
                     let status = workflow(you, number).await.status;
@@ -217,15 +226,19 @@ async fn chaos(seed: u64) -> Vec<Kill> {
         .expect("it starts");
     let number = started.number;
     let worktree = worktree(project.path()).await;
+    let branch = started.branch.as_deref().expect("its branch");
+    let tip = project.path().join(".git/refs/heads").join(branch);
     let mut rng = Seeded(seed);
     let mut kills = Vec::new();
     loop {
-        let kill = match rng.below(3) {
+        let kill = match rng.below(4) {
             0 => Kill::Inside,
             1 => Kill::AtEnd(None),
+            2 => Kill::AtLand,
             _ => Kill::AfterCall,
         };
-        if let Came::Ended(status) = point(&you, &mut notes, &worktree, number, kill).await {
+        let came = point(&you, &mut notes, &worktree, &tip, number, kill).await;
+        if let Came::Ended(status) = came {
             let run = workflow(&you, number).await;
             assert_eq!(
                 status,
@@ -361,14 +374,19 @@ async fn a_workflow_killed_at_seeded_points_does_each_step_once() {
     for seed in [0x5eed_0101, 0x5eed_0102, 0x5eed_0103] {
         kills.extend(chaos(seed).await);
     }
-    let kinds = [Kill::Inside, Kill::AtEnd(None), Kill::AfterCall];
+    let kinds = [
+        Kill::Inside,
+        Kill::AtEnd(None),
+        Kill::AtLand,
+        Kill::AfterCall,
+    ];
     let each = kinds.map(|k| {
         let kind = std::mem::discriminant(&k);
         kills
             .iter()
             .any(|kill| std::mem::discriminant(kill) == kind)
     });
-    assert_eq!(each, [true; 3], "each kind of kill: {kills:?}");
+    assert_eq!(each, [true; 4], "each kind of kill: {kills:?}");
     let early = |k: &Kill| matches!(k, Kill::AtEnd(Some(Stage::Unwritten | Stage::Staged)));
     let before = kills.iter().any(early);
     assert!(
