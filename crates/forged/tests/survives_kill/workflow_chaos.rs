@@ -132,13 +132,17 @@ async fn workflow(you: &Client, number: u64) -> WorkflowRunInfo {
         .expect("workflow.get_run")
 }
 
-/// The run's worktree, once forged has made it.
-async fn worktree(project: &Path) -> PathBuf {
+/// The worktree of `branch`, once forged has made it. Found by its
+/// branch, not its path: git names a folder by its real path, and a
+/// temporary folder's may go through a link (macOS's `/var` does).
+async fn worktree(project: &Path, branch: &str) -> PathBuf {
+    let on = format!("branch refs/heads/{branch}");
     timeout(WAIT, async {
         loop {
             let listed = git(project, &["worktree", "list", "--porcelain"]);
-            let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-            if let Some(at) = at.find(|p| Path::new(p) != project && !project.starts_with(p)) {
+            let mut each = listed.split("\n\n");
+            let found = each.find(|w| w.lines().any(|l| l == on));
+            if let Some(at) = found.and_then(|w| w.lines().next()?.strip_prefix("worktree ")) {
                 return PathBuf::from(at);
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -226,8 +230,8 @@ async fn chaos(seed: u64) -> Vec<Kill> {
         .await
         .expect("it starts");
     let number = started.number;
-    let worktree = worktree(project.path()).await;
     let branch = started.branch.as_deref().expect("its branch");
+    let worktree = worktree(project.path(), branch).await;
     let tip = project.path().join(".git/refs/heads").join(branch);
     let mut rng = Seeded(seed);
     let mut kills = Vec::new();
@@ -282,8 +286,22 @@ async fn chaos(seed: u64) -> Vec<Kill> {
     kills
 }
 
+/// The marks the commit of `step` in `range` added.
+fn made_by(project: &Path, range: &str, step: &str) -> Vec<String> {
+    let subject = format!("--grep=^chain #1: {step}$");
+    let added = git(
+        project,
+        &["log", "-p", &subject, "--format=", range, "--", "marks.txt"],
+    );
+    let lines = added.lines().filter(|l| !l.starts_with("+++"));
+    lines
+        .filter_map(|l| l.strip_prefix('+'))
+        .map(String::from)
+        .collect()
+}
+
 /// After the workflow ended: one attempt and one run per step, no commit
-/// twice, no mark twice and every finished call's on the branch, a call
+/// twice, no mark twice and every finished call's in its step's commit, a call
 /// unknown for each kill inside one, and the run said it was done once.
 async fn checked(you: &Client, project: &Path, base: &str, number: u64, seed: u64, kills: &[Kill]) {
     let run = workflow(you, number).await;
@@ -325,10 +343,11 @@ async fn checked(you: &Client, project: &Path, base: &str, number: u64, seed: u6
         marks.lines().count(),
         "a mark twice: {marks}, {said}"
     );
-    // What each step did is on the branch, and each kill inside a call
-    // left that call unknown.
+    // What each step did is in its own commit, and each kill inside a
+    // call left that call unknown.
     let mut unknown = 0;
-    for step_run in run.attempts.iter().filter_map(|a| a.run) {
+    for attempt in &run.attempts {
+        let step_run = attempt.run.expect("a step's run");
         let detail = run_detail(you, step_run).await;
         unknown += detail
             .steps
@@ -339,11 +358,13 @@ async fn checked(you: &Client, project: &Path, base: &str, number: u64, seed: u6
             .steps
             .iter()
             .filter(|s| s.status == StepStatus::Finished);
+        let made = made_by(project, &range, &attempt.step);
         for summary in finished.filter_map(|s| s.summary.as_deref()) {
             if let Some(mark) = summary.strip_prefix("run_command ./add.sh ") {
                 assert!(
-                    once.contains(&mark),
-                    "{mark} of run #{step_run} lost: {marks}, {said}"
+                    made.iter().any(|m| m == mark),
+                    "{mark} of step {}'s run #{step_run} isn't in its commit: {marks}, {said}",
+                    attempt.step
                 );
             }
         }
@@ -451,7 +472,8 @@ async fn check_cut_off(secs: u64) -> (WorkflowRunInfo, String, Forged) {
         .call(method::WORKFLOW_START, start)
         .await
         .expect("it starts");
-    let worktree = worktree(project.path()).await;
+    let branch = started.branch.as_deref().expect("its branch");
+    let worktree = worktree(project.path(), branch).await;
     let pid = timeout(WAIT, async {
         loop {
             let pid = std::fs::read_to_string(worktree.join("ignored/pid")).unwrap_or_default();

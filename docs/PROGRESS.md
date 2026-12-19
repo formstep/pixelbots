@@ -877,17 +877,20 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     its files not yet committed, or staged for a commit not yet on the branch), and the gated
     seeds have one, and each kind of kill. After each restart a step's run cut in a command is
     interrupted and resumed. At the end each step had one attempt and a run of its own, no
-    commit is on the branch twice, no mark twice, every finished call's mark is on the branch, a
-    call is unknown for each kill inside one, and the run said it was done once. Three seeds in
-    the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if forged runs a journaled
-    call again, doesn't mark a cut call unknown, lets a step's run that ran a command go on by
-    itself, goes on to the next step before the branch has a step's commit, or, after a kill as
-    the branch took one, doesn't see it's there already (each tried). Leaving a step open when
-    its run completed after that look's commits were written guards a race inside one forged
-    (each look after a restart writes its commits afresh): turned off, the test still passes.
-    `a_check_a_kill_cut_off_runs_again_as_the_same_attempt` kills forged while a check's command
-    runs: the check runs again when forged starts, as the same attempt (it fails if a cut-off
-    check starts a new attempt, or isn't run again, which it shows by timing out).
+    commit is on the branch twice, no mark twice, every finished call's mark is in its own
+    step's commit, a call is unknown for each kill inside one, and the run said it was done
+    once. It finds the run's worktree by its branch: by path it found the main checkout wherever
+    the temporary folder's path goes through a link, as macOS's default does (card #30's bot saw
+    that). Three seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if
+    forged runs a journaled call again, doesn't mark a cut call unknown, lets a step's run that
+    ran a command go on by itself, goes on to the next step before the branch has a step's
+    commit, or, after a kill as the branch took one, doesn't see it's there already (each
+    tried). Leaving a step open when its run completed after that look's commits were written
+    guards a race inside one forged (each look after a restart writes its commits afresh):
+    turned off, the test still passes. `a_check_a_kill_cut_off_runs_again_as_the_same_attempt`
+    kills forged while a check's command runs: the check runs again when forged starts, as the
+    same attempt (it fails if a cut-off check starts a new attempt, or isn't run again, which it
+    shows by timing out).
   - A kill doesn't stop the commands forged started: they go on after it, and the next forged
     doesn't reap them, though spec §14.1 says it reaps stale process groups at startup
     (follow-ups; not built). So a call forged marks unknown and doesn't run again still goes on:
@@ -904,39 +907,41 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
     6 (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
-    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3), 16
-    (secrets: `redaction.rs`, `secrets.rs`; a run's memory, note, card, comment, ask and a
-    pinned file leave the factory's folder and its commits as they were, all of it in the data
-    folder, `nothing_kept_at_runtime_is_written_in_the_factorys_folder`; a clone, with no data
-    folder, loads in a second home with the same bots, channels and skills,
-    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`; card #30).
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
   - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
-    watched launchd bring it back after a reboot, and there's no installer yet); 2 (first
-    launch and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a
-    `[setup]`); 4 (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a
-    message without a mention reaching product-owner contradicts your 2026-12-15 call, see
-    Needs you); 5 (every run has its authorization; a mention in backticks still asks, Needs
-    you); 8 (a bot's file tools refuse the whole factory checkout,
-    `refused_paths_change_nothing`, and its own changes go through proposals and trust; a
-    command you allow in an interactive run isn't sandboxed and could write there, the accepted
-    risk under Needs you); 9 (a cut-off call is reported, not repeated,
-    `a_call_cut_off_by_a_crash_is_reported_not_repeated`; no test shows an unknown outcome on
-    screen, and the chaos tests above are GA's); 12 (once per event, the host only, catch-up
-    and the breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    watched launchd bring it back after a reboot, and there's no installer yet); 2 (first launch
+    and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a `[setup]`); 4
+    (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a message without a
+    mention reaching product-owner contradicts your 2026-12-15 call, see Needs you); 5 (every
+    run has its authorization; a mention in backticks still asks, Needs you); 8 (a bot's file
+    tools refuse the whole factory checkout, `refused_paths_change_nothing`, and its own changes
+    go through proposals and trust; a command you allow in an interactive run isn't sandboxed
+    and could write there, the accepted risk under Needs you); 9 (a cut-off call is reported,
+    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; no test shows an unknown
+    outcome on screen, the chaos tests above are GA's, and a command a kill cut goes on, as
+    nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the breaker:
+    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
     `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
     waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
-    forms); 17 (the footer's keys act;
+    forms); 16 (a run's memory, note, card, comment, ask and a pinned file leave the factory's
+    folder and its commits as they were, all of it in the data folder,
+    `nothing_kept_at_runtime_is_written_in_the_factorys_folder`; a clone, with no data folder,
+    loads in a second home with the same bots, channels and skills,
+    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`, card #30; no workflow
+    worktree or automation run is in it; secrets: `redaction.rs`, `secrets.rs`, but a value a
+    bot writes to a `.env` can probe another, Needs you, and how a command line is shown hides
+    by whole words, above); 17 (the footer's keys act;
     `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen, form,
     ask and the palette at 80×24, in color and under `NO_COLOR`, with no panic, no cell with a
     color under `NO_COLOR`, and a footer that starts with how to move and shows only keys valid
-    there, in order; whether what a screen holds fits or is cut at 24 rows isn't tested, and
-    its width check catches only a character wider than counted, the buffer being 80 wide; at
-    80 columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
+    there, in order; whether what a screen holds fits or is cut at 24 rows isn't tested, and its
+    width check catches only a character wider than counted, the buffer being 80 wide; at 80
+    columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
     forge-dev); 18 (forge-dev's bots ship cards, each read and gated before it's taken; nothing
-    has gone through build-feature, which needs M5 merged and ADR 14, and nothing can
-    auto-merge yet).
+    has gone through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge
+    yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
 
 ## Nice to have, after 1.0
