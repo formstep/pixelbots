@@ -2,7 +2,7 @@
 //! worktree on a branch of its own, decides what comes next from the run's
 //! attempts, and asks you in its channel when a step can't go on.
 
-use crate::automations::project;
+use crate::automations::{self, project};
 use crate::harness::{self, Daemon, git, history};
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
@@ -385,4 +385,44 @@ async fn forged_commits_a_step_s_work_on_its_branch() {
     assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
     assert!(!dir.path().join("src/csv.rs").exists());
     assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
+}
+
+/// A commit forged makes for a step is the step's run's (ADR 13): a run an
+/// automation starts on it is that run's child, one deeper, so the cap on
+/// automations starting each other counts a workflow's commits too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_s_commit_leads_on_from_its_run() {
+    let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"product-owner\"\n\
+                     instruction = \"Review it.\"\n";
+    let turns = [
+        FakeTurn::call(
+            "",
+            "write_file",
+            &serde_json::json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
+        ),
+        FakeTurn::text("Built."),
+        FakeTurn::text("Reviewed."),
+    ];
+    let d = Daemon::start_with(turns, |f| {
+        automations::with(harness::MAC, &[("po-review", on_commit)])(f);
+        workflow(f, "one", ONE);
+        harness::file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\"");
+    })
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    automations::seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+
+    start(&client, begin("one", Some("app")))
+        .await
+        .expect("it starts");
+    let review = automations::started(&client, &mut notes, "po-review").await;
+    let all = automations::runs(&client).await;
+    let step = all
+        .iter()
+        .find(|r| r.bot == "developer")
+        .expect("the step's");
+    let (depth, parent) = automations::lineage(&d, review.number).await;
+    assert_eq!((depth, parent.as_deref()), (1, Some(step.id.as_str())));
 }

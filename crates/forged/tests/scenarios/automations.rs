@@ -62,7 +62,7 @@ pub fn commit(dir: &Path, file: &str, text: &str) -> String {
 
 /// Wait until forged has seen the project's branches for the first time:
 /// what it knows of after that is new.
-async fn seen(d: &Daemon) {
+pub async fn seen(d: &Daemon) {
     let db = d.home.path().join("factories/test-factory/forge.db");
     let store = forge_store::Store::open(&db).expect("the store");
     tokio::time::timeout(harness::WAIT, async {
@@ -986,7 +986,7 @@ async fn two_reviewers(line: &str) -> Daemon {
 }
 
 /// The depth and parent of run `number`.
-async fn lineage(d: &Daemon, number: u64) -> (i64, Option<String>) {
+pub async fn lineage(d: &Daemon, number: u64) -> (i64, Option<String>) {
     let number = i64::try_from(number).expect("a number");
     let read = move |c: &forge_store::Connection| {
         let sql = "SELECT depth, parent_id FROM runs WHERE number = ?1";
