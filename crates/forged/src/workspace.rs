@@ -17,7 +17,7 @@
 //! stale-write check are the file tools' job.
 
 use crate::platform::realpath;
-use crate::platform::sandbox::{Folders, Sandbox};
+use crate::platform::sandbox::{Folders, Sandbox, walled};
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -135,9 +135,13 @@ impl Workspace {
     /// one.
     pub fn sandbox(&self, projects: &[PathBuf]) -> Result<Sandbox, String> {
         let mut yours = Vec::new();
+        let mut repositories = Vec::new();
         for at in projects {
             match real_dir(at) {
-                Ok(real) => yours.push(real),
+                Ok(real) => {
+                    repositories.extend(repository_of(&real));
+                    yours.push(real);
+                }
                 // One that isn't there has nothing in it to keep.
                 Err(e)
                     if matches!(
@@ -153,6 +157,13 @@ impl Workspace {
                 }
             }
         }
+        if self.kind == Kind::Worktree {
+            // Its refs, objects and hooks are your repository's.
+            repositories.extend(walled::repository(&self.root));
+        }
+        // What git writes in the run's own `.git` the sandbox decides.
+        repositories.retain(|at| !at.starts_with(&self.root));
+        yours.extend(repositories);
         yours.push(self.factory.clone());
         Sandbox::new(&Folders {
             work: &self.root,
@@ -299,6 +310,20 @@ impl Workspace {
 
 /// Where an existing path really is, as the kernel names it (with the case
 /// stored on disk, which a path string may not have).
+/// The repository whose work tree holds the folder `at`, a project or a
+/// part of one: its top and its git folders, all yours, wherever they are
+/// (a temporary folder the sandbox could otherwise write). A hook or a ref
+/// written there would run, or move, outside the sandbox.
+fn repository_of(at: &Path) -> Vec<PathBuf> {
+    let has_git = |top: &&Path| top.join(".git").symlink_metadata().is_ok();
+    let Some(top) = at.ancestors().find(has_git) else {
+        return Vec::new();
+    };
+    std::iter::once(top.to_path_buf())
+        .chain(walled::repository(top))
+        .collect()
+}
+
 fn real_dir(path: &Path) -> io::Result<PathBuf> {
     realpath::of(&realpath::open_read(&path.canonicalize()?)?)
 }

@@ -65,7 +65,7 @@ pub fn mark(top: &Path, forge: &Path) -> (String, String) {
 /// The repository the worktree `top` uses: its git folder, and the folder
 /// it shares with its other worktrees if that's another; none if `top`
 /// has no `.git` of its own, or it can't be read.
-fn repository(top: &Path) -> Vec<PathBuf> {
+pub fn repository(top: &Path) -> Vec<PathBuf> {
     let dot = top.join(".git");
     let Ok(meta) = std::fs::symlink_metadata(&dot) else {
         return Vec::new();

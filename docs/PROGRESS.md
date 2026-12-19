@@ -963,7 +963,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   listed, and a failed read of one automation's history was said as the list's
   (`AutomationsTab::unlisted`, the history's error under "recent"); the unreadable-project
   test wasn't kept to macOS. Two of its fixes had no test that failed without them (`430f0da`).
-  The gate is clean at `f703175` (1399 tests). Nits left from all four: a test of `beneath` claims a
+  Found while building M5 (`37cfbb4`): a linked project that is part of a larger repository,
+  or whose `.git` names a git folder elsewhere, kept only its own folder from a sandboxed
+  command; the rest of the repository was safe only by lying outside every folder the sandbox
+  writes. In a temporary folder (`/tmp`, your `TMPDIR`) it wasn't: a command wrote a hook into
+  the repository's `.git/hooks`, which your next git there runs, and moved its branches, from
+  a worktree Forge made of it. The sandbox now keeps each linked project's whole repository,
+  and the one a run's worktree names.
+  The gate is clean at `37cfbb4` (1401 tests). Nits left from all four: a test of `beneath` claims a
   link's own mode is changed without following it, which only a race reaches; the long-log
   notifier test shows catching up in one look, not that only asks are read; the launchd,
   wall-network and long-log tests wait a fixed time.
