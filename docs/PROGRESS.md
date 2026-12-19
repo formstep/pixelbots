@@ -445,6 +445,19 @@ the git safety net). Each box names the tests that show it.
 
 ## M5: Workflows and build-feature (spec §9.2, §9.3, Appendix B)
 
+On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once M4 is in.
+
+- [x] Which run moved a ref (ADR 13, proposed, so Onur's to accept): forged lists the refs
+  around every command line and keeps what moved (`run_moves`, migration 30); a commit event
+  is caused by the run that left its branch there, a pull-request event by the run that left
+  any ref at its head; else by a run of the same repository with a command under way, else
+  by one unsettled (a crash in a tool, refs unreadable after). The event's run is that run's
+  child, and its bot's own automations skip it (`a_line_moves_what_it_moves_whatever_its_words`,
+  `a_stuck_plant_keeps_the_snapshot_saved_before`, `a_commit_a_run_made_leads_on_from_it`,
+  `a_commit_seen_while_its_command_runs_is_its_runs`,
+  `a_commit_is_its_runs_seen_from_another_project_of_its_repository`,
+  `a_pull_request_a_runs_commit_heads_is_its_runs`, `automations::movers` tests,
+  `a_run_cut_short_in_a_tool_is_unsettled`, `run_moves` tests; each toggled).
 - [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
@@ -891,6 +904,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   running); refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a
   folder that already holds one); moving out new links that lead outside the folder, dangling
   ones too (closes a link to a repository made in a temporary folder).
+- **A test's fake `git` refused, the real one runs** (`github::fetch` tests): a fake `git` in a
+  folder under `target/` is refused when the checkout itself is in a temporary folder
+  (`git::absolute_path`), and the tests then run the real `git`, which fetches from github.com
+  with the test's made-up token, and fail. Found running the gate in a worktree under
+  `/private/tmp`. The tests should refuse to go on when the fake isn't the `git` that runs.
 - **The M4 review (2026-12-19)**, four reviewers on `git diff main...draft/m4-3` at `8282f9b`.
   Fixed, each with a test toggled: a sandboxed command could rename a folder above Forge's
   data, a linked project or its own (`da23802`); refusals without a test, of launchd jobs, the
@@ -989,6 +1007,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   its boxes propose: knowing which run made a commit (so its own bot's commits and
   `skip_if_author` are skipped) and one worktree per workflow run to M5; `error_source` events
   to M7.
+
+- **ADR 13: which run moved a ref is observed, not read from trailers** (M5, `draft/m5`;
+  accept, or say what to change). It changes the git safety net. Two things in it are yours to
+  say: a bot with `sandbox = "never"` in a workflow can leave a process that moves a ref after
+  forged looks, which then starts a chain as a new root (*recommended*: workflow steps always
+  sandboxed); and a push of a commit to a URL rather than a named remote isn't seen, so a pull
+  request it updates has no cause (*recommended*: leave it, or refuse bots' pushes to a URL).
 
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
