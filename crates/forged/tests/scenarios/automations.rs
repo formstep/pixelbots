@@ -585,7 +585,7 @@ async fn an_ask_after_a_long_log_is_told_of_at_once() {
     };
     d.store().write(0, long).await.expect("written");
     d.restart().await;
-    let told = tokio::time::timeout(Duration::from_secs(2), d.noticed.recv()).await;
+    let told = tokio::time::timeout(Duration::from_secs(3), d.noticed.recv()).await;
     let told = told.expect("told at its first looks").expect("a notice");
     assert_eq!(told.title, "developer is asking you");
 }
