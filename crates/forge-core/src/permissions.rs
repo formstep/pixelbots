@@ -55,6 +55,7 @@ impl Capability {
             Self::Files(FileOp::Delete) => "files.delete",
             Self::Board(BoardAction::CreateCard) => "board.create_card",
             Self::Board(BoardAction::Comment) => "board.comment",
+            Self::Board(BoardAction::ReadyCard) => "board.ready_card",
             Self::Mcp => "mcp",
         }
     }
@@ -222,7 +223,18 @@ impl RuleSet {
     /// Decide an action by its rules (`[permissions.files]`,
     /// `[permissions.board]`).
     pub fn decide(&self, action: Action) -> ActionDecision {
-        ActionDecision::of(&self.modes(action))
+        let modes = self.modes(action);
+        // A card in Ready starts work: with no rule of the bot's or a grant
+        // of yours for it, never (ADR 15). A policy only caps: its `ask`
+        // opens nothing.
+        let ruled = modes.iter().any(|(_, s)| *s != RuleSource::FactoryPolicy);
+        if !ruled && action == Action::Board(BoardAction::ReadyCard) {
+            return ActionDecision {
+                verdict: Verdict::Deny,
+                source: None,
+            };
+        }
+        ActionDecision::of(&modes)
     }
 
     /// The modes of the rules for `action`, with where each came from.
@@ -894,6 +906,53 @@ mod tests {
                 })
                 .collect(),
             ..RuleSet::default()
+        }
+    }
+
+    /// A card in Ready starts work: no rule is never, not ask; a rule for
+    /// another action doesn't reach it; its own rule decides it as any
+    /// other, and a `never` from anywhere beats it (ADR 15).
+    #[test]
+    fn a_card_in_ready_needs_a_rule_of_its_own() {
+        use BoardAction::{CreateCard, ReadyCard};
+        let none = RuleSet::default().decide(Action::Board(ReadyCard));
+        assert_eq!((none.verdict, none.source), (Verdict::Deny, None));
+        // A policy that asks caps a rule; alone it opens nothing.
+        let capped = board(&[(ReadyCard, Mode::Ask, RuleSource::FactoryPolicy)]);
+        assert_eq!(
+            capped.decide(Action::Board(ReadyCard)).verdict,
+            Verdict::Deny
+        );
+        let both = board(&[
+            (ReadyCard, Mode::Always, RuleSource::Bot),
+            (ReadyCard, Mode::Ask, RuleSource::FactoryPolicy),
+        ]);
+        assert_eq!(both.decide(Action::Board(ReadyCard)).verdict, Verdict::Ask);
+        for granted in [RuleSource::PersonalGrant, RuleSource::RunGrant] {
+            let rules = board(&[(ReadyCard, Mode::Always, granted)]);
+            assert_eq!(
+                rules.decide(Action::Board(ReadyCard)).verdict,
+                Verdict::Allow
+            );
+        }
+        let card = board(&[(CreateCard, Mode::Always, RuleSource::Bot)]);
+        assert_eq!(card.decide(Action::Board(ReadyCard)).verdict, Verdict::Deny);
+        let asks = board(&[(ReadyCard, Mode::Ask, RuleSource::Bot)]);
+        assert_eq!(asks.decide(Action::Board(ReadyCard)).verdict, Verdict::Ask);
+        let always = board(&[(ReadyCard, Mode::Always, RuleSource::Bot)]);
+        assert_eq!(
+            always.decide(Action::Board(ReadyCard)).verdict,
+            Verdict::Allow
+        );
+        for &never in RuleSource::ALL {
+            let rules = board(&[
+                (ReadyCard, Mode::Always, RuleSource::Bot),
+                (ReadyCard, Mode::Never, never),
+            ]);
+            assert_eq!(
+                rules.decide(Action::Board(ReadyCard)).verdict,
+                Verdict::Deny
+            );
         }
     }
 

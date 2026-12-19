@@ -41,6 +41,7 @@ pub enum Tool {
     DeleteFile,
     RunCommand,
     CreateCard,
+    CreateReadyCard,
     CommentOnCard,
     ReadSkill,
     ProposeSkillChange,
@@ -68,13 +69,14 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
         Self::DeleteFile,
         Self::RunCommand,
         Self::CreateCard,
+        Self::CreateReadyCard,
         Self::CommentOnCard,
         Self::ReadSkill,
         Self::ProposeSkillChange,
@@ -91,6 +93,7 @@ impl Tool {
             Self::DeleteFile => "delete_file",
             Self::RunCommand => "run_command",
             Self::CreateCard => "create_card",
+            Self::CreateReadyCard => "create_ready_card",
             Self::CommentOnCard => "comment_on_card",
             Self::ReadSkill => "read_skill",
             Self::ProposeSkillChange => "propose_skill_change",
@@ -113,6 +116,7 @@ impl Tool {
                 | Self::DeleteFile
                 | Self::RunCommand
                 | Self::CreateCard
+                | Self::CreateReadyCard
                 | Self::CommentOnCard
                 | Self::ProposeSkillChange
                 | Self::SaveMemory
@@ -128,6 +132,7 @@ impl Tool {
             Self::DeleteFile => Access::Files(FileOp::Delete),
             Self::RunCommand => Access::Command,
             Self::CreateCard => Access::Board(BoardAction::CreateCard),
+            Self::CreateReadyCard => Access::Board(BoardAction::ReadyCard),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
@@ -139,6 +144,7 @@ impl Tool {
     pub fn spec(self) -> ToolSpec {
         let (description, parameters) = match self {
             Self::CreateCard => board::spec(BoardAction::CreateCard),
+            Self::CreateReadyCard => board::spec(BoardAction::ReadyCard),
             Self::CommentOnCard => board::spec(BoardAction::Comment),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
@@ -362,6 +368,9 @@ impl Call {
             Tool::CreateCard => Self::Board(BoardCall::CreateCard(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
+            Tool::CreateReadyCard => Self::Board(BoardCall::ReadyCard(
+                serde_json::from_str(arguments).map_err(bad)?,
+            )),
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
@@ -401,6 +410,7 @@ impl Call {
             Self::File(f) => f.tool(),
             Self::Command(_) => Tool::RunCommand,
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
+            Self::Board(BoardCall::ReadyCard(_)) => Tool::CreateReadyCard,
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,

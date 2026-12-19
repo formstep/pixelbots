@@ -53,6 +53,9 @@ pub struct Starter {
     secrets: Redactor,
     /// What starts a card's workflow.
     flows: Starting,
+    /// The run whose bot made the card, for your request (ADR 15): what
+    /// the card starts is in its chain, one deeper.
+    by: Option<Run>,
 }
 
 impl Starter {
@@ -66,6 +69,27 @@ impl Starter {
             you: daemon.me.handle(),
             secrets,
             flows: Starting::of(daemon, host)?,
+            by: None,
+        })
+    }
+
+    /// Starting a card the run `by`'s bot made in Ready, for your request:
+    /// what it starts carries that run's chain (ADR 15).
+    pub fn for_run(self, by: Run) -> Self {
+        Self {
+            by: Some(by),
+            ..self
+        }
+    }
+
+    /// What a card in Ready on `project`'s board (the factory's own when
+    /// `None`), assigned to `bot`, would start, in words (a workflow, or a
+    /// run of the bot); or why it can't start.
+    pub fn starts(&self, project: Option<&str>, bot: &Slug) -> Result<String, String> {
+        self.place(project, bot)?;
+        Ok(match self.workflow(None, project)? {
+            Some(workflow) => format!("workflow `{workflow}`"),
+            None => format!("a run of {bot}"),
         })
     }
 
@@ -85,9 +109,10 @@ impl Starter {
     ) -> Result<Vec<Run>, StoreError> {
         let mut started = Vec::new();
         for (card, bot) in cards::starting(tx.conn(), before, after)? {
+            let (named, project) = (card.workflow.as_deref(), card.project.as_deref());
             let placed = self
-                .place(&card, &bot)
-                .and_then(|p| Ok((p, self.workflow(&card)?)));
+                .place(project, &bot)
+                .and_then(|p| Ok((p, self.workflow(named, project)?)));
             let worked = match placed {
                 Ok(((bot, project), None)) => {
                     started.push(self.work(tx, &card, bot, project)?);
@@ -118,11 +143,12 @@ impl Starter {
         Ok(started)
     }
 
-    /// The workflow a card in Ready starts, if it starts one, or why it
-    /// can't start.
-    fn workflow(&self, card: &Card) -> Result<Option<&str>, String> {
+    /// The workflow a card in Ready starts, if it starts one: the one
+    /// `named` on it, else the one for cards that fits its board
+    /// (`project`); or why it can't start.
+    fn workflow(&self, named: Option<&str>, project: Option<&str>) -> Result<Option<&str>, String> {
         let all = &self.loaded.factory.workflows;
-        if let Some(named) = card.workflow.as_deref() {
+        if let Some(named) = named {
             let found = all.keys().find(|id| id.as_str() == named);
             return found.map(|id| Some(id.as_str())).ok_or_else(|| {
                 format!("its workflow `{named}` isn't in workflows/; name another with /workflow")
@@ -131,7 +157,7 @@ impl Starter {
         // One that works in a branch needs the card's project: a card on
         // the factory's own board starts its bot instead.
         let fits = |w: &&forge_core::workflow::Workflow| {
-            card.project.is_some() || w.workspace != forge_core::workflow::Workspace::Branch
+            project.is_some() || w.workspace != forge_core::workflow::Workspace::Branch
         };
         let mut for_cards = all.values().filter(|w| w.input == Input::Card).filter(fits);
         match (for_cards.next(), for_cards.next()) {
@@ -163,8 +189,10 @@ impl Starter {
             commit: None,
             channel: ALL.into(),
             card: Some(card.number),
-            // Only you put a card in Ready (spec §7.5).
+            // Only you put a card in Ready (spec §7.5), or a bot for your
+            // own request, in whose chain it is.
             authorization: Authorization::YouConfirmed,
+            chain: self.by.as_ref().map(|r| (r.root_id.clone(), r.depth + 1)),
         };
         let run = match self.flows.begin(tx, &begin) {
             Ok(run) => run,
@@ -188,13 +216,13 @@ impl Starter {
 
     /// The bot a card starts and the linked project it works in (`None`
     /// for the factory's own board), or why it can't start here.
-    fn place(&self, card: &Card, bot: &Slug) -> Result<(&Bot, Option<&Project>), String> {
+    fn place(&self, project: Option<&str>, bot: &Slug) -> Result<(&Bot, Option<&Project>), String> {
         let Some(found) = self.loaded.factory.bots.get(bot.as_str()) else {
             return Err(format!(
                 "its bot `{bot}` isn't in the factory; assign another"
             ));
         };
-        let Some(id) = card.project.as_deref() else {
+        let Some(id) = project else {
             return Ok((found, None));
         };
         match self.projects.iter().find(|linked| linked.id.as_str() == id) {
@@ -248,7 +276,8 @@ impl Starter {
             authorization: Authorization::YouConfirmed,
             mode,
             workspace,
-            parent: None,
+            // A bot's card for your request: in that run's chain.
+            parent: self.by.as_ref(),
             trigger_message: None,
             config_snapshot: &self.loaded.snapshot,
             budget_tokens,

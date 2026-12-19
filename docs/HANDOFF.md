@@ -68,11 +68,12 @@ Next, in order:
    workflow files, the engine that goes on from stored attempts (a killed forged resumes at
    its step), a worktree and branch per workflow run, forged committing each step's work (ADR
    14), `tests` checks in the sandbox, and `workflow.*` (start, list, runs, get_run, pause,
-   resume, cancel). PROGRESS.md's M5 entry says what each is tested by and what's left; five
-   questions the spec leaves open are under "Needs you". Next there: the worktree made by the
-   engine rather than `workflow.start` (so a card's or an automation's transaction can start a
-   run), a card in Ready starting its workflow, product-owner's cards in Ready, then the CLI and
-   TUI.
+   resume, cancel), the worktree made by the engine's first look (so a card's transaction can
+   start a run), a card in Ready starting its workflow, `forge workflow`, and product-owner's
+   cards in Ready (ADR 15, proposed; no bot has its rule until Onur accepts). PROGRESS.md's M5
+   entry says what each is tested by and what's left; what the spec leaves open is under
+   "Needs you". Next there: the TUI, automations' `action.workflow`, then gates and the checks
+   that wait on Onur's answers.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),

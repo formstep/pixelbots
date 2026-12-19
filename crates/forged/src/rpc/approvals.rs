@@ -384,12 +384,17 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             description,
             labels,
             priority,
+            ready,
         } => forge_proto::AskTarget::Card {
             project: project.as_deref().map(named),
             title: one(title),
             description: prose(description),
             labels: many(labels),
             priority: priority.map(board::card_priority),
+            ready: ready.as_ref().map(|r| forge_proto::ReadyAsk {
+                assignee: named(&r.assignee),
+                starts: one(&r.starts),
+            }),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
             card: wire(*card),
@@ -465,6 +470,10 @@ mod tests {
                 description: text(),
                 labels: texts(),
                 priority: None,
+                ready: Some(forge_core::approval::ReadyAsk {
+                    assignee: text(),
+                    starts: text(),
+                }),
             },
             AskTarget::Comment {
                 card: 4,

@@ -504,7 +504,26 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     given the card, fenced by who wrote it; a tainted card taints the step. It never starts
     beside a workflow run it started that still goes, and only you change a Ready card's
     workflow. `workflow.start` takes a card only for a workflow for cards, on the board of the
-    project it works on, and only one that can be worked now.
+    project it works on, and only one that can be worked now. A card shows its workflow run
+    (`● workflow run #3`, `◆ … asks you` when paused) in `forge card` and on the board; `forge
+    workflow list/runs/show/start/pause/resume/cancel` is the CLI.
+  - product-owner's cards in Ready (§9.3, ADR 15, proposed, so Onur's to accept; the code that
+    decides what bots may do, never auto-merged): a `ready_card` board rule of its own (no rule
+    is `never`, so the tool isn't offered) and a `create_ready_card` tool. forged makes the card
+    only for your own request, read from the stored run as it's decided and again as it's
+    written: a message you typed started the run (not shell output, a bot's, a card's or another
+    run's), `you_confirmed`, interactive, no automation or workflow, and not tainted. A card
+    that can't start is refused before any ask; the ask says the assignee and what it starts,
+    and an OK keeps `ready_card`, never `create_card`; if what it starts changed while the ask
+    waited, nothing is written. The card and its start are one savepoint in the run's
+    transaction (`Tx::unless_refused`), and what it starts is in the asking run's chain, one
+    deeper (`ready_cards.rs`, `your_request_s_bot_makes_a_card_in_ready_only_whole`,
+    `a_refused_part_of_a_write_leaves_nothing_behind`, `only_your_own_untainted_request…`,
+    `a_run_is_your_request_only_from…`, `a_card_in_ready_s_ask_reads_back_only_whole`; each
+    toggled; the write-side checks are backstops, as after your answer the gate decides the
+    call again and refuses first: the run's check is unit-tested, a start that changed or
+    can't happen between that decision and the write isn't). A policy only caps
+    `ready_card`. No bot has the rule until ADR 15 is accepted.
   - Not yet: the TUI (`/workflow`, the card's workflow run, `space` pausing a card's workflow
     run) and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
     say; it stays where it is, as after a run),
@@ -1084,6 +1103,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   made). The other ways were letting the bot's sandbox write your repository, or a clone per
   workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
   branch, handed over as for its fetches (ADR 10's answer covered fetching only).
+
+- **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
+  §9.3 lets product-owner make cards directly in Ready from your request, but names no rule
+  for it. Built as the ADR proposes: a `ready_card` rule of its own and a `create_ready_card`
+  tool, refused by forged unless a message you typed started the run, nothing came between
+  and it read nothing untrusted. Once you accept, the default team's product-owner gets
+  `ready_card = "ask"` (no bot has it now, forge-dev's included), and the spec's §4.2 example
+  and §8.1 table name it. Also say: an untainted bot's words in the run (a message, a note, a
+  clean card) don't taint it, so with `always` or a kept OK they could steer it into a card
+  in Ready unseen. *Recommended*: `ready_card` always asks and its OK is never kept.
 
 - **M5's workflows: five things the spec doesn't say** (`draft/m5`; each pauses its workflow
   run and asks until it's answered):

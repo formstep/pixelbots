@@ -76,6 +76,8 @@ mod proposals;
 mod questions;
 #[path = "scenarios/ready.rs"]
 mod ready;
+#[path = "scenarios/ready_cards.rs"]
+mod ready_cards;
 #[path = "scenarios/redaction.rs"]
 mod redaction;
 #[path = "scenarios/ref_names.rs"]

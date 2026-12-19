@@ -324,7 +324,7 @@ impl Agent {
     async fn execute(&self, go: Go, step: i64) -> Outcome {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
-            (Ready::Board(call), _) => return self.board_write(call),
+            (Ready::Board(call, starts), _) => return self.board_write(call, starts),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
@@ -489,12 +489,21 @@ impl Agent {
         let snapshots = outcome.snapshots.clone();
         let moves = outcome.moves.clone();
         let ids = Arc::clone(&self.daemon.ids);
-        let (result, ok, tainted) = self
+        // A card made in Ready starts in the same transaction (ADR 15).
+        let cards = self.card_starter(write.as_ref()).await;
+        let readies = cards.is_some();
+        let ((result, ok, tainted), queued) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
+                let mut queued = Vec::new();
                 // Written with its result, so once or not at all (§16.4).
                 let (said, ok) = match &write {
-                    Some(Write::Board(w)) => tools::board::apply(tx, ids.as_ref(), w, &secrets)?,
+                    Some(Write::Board(w)) => {
+                        let applied =
+                            tools::board::apply(tx, ids.as_ref(), w, &secrets, cards.as_ref())?;
+                        queued = applied.started;
+                        (applied.said, applied.ok)
+                    }
                     Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
@@ -554,9 +563,13 @@ impl Agent {
                 }
                 journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
-                Ok((message, ok, runs::tainted(tx.conn(), &run_id)?))
+                let tainted = runs::tainted(tx.conn(), &run_id)?;
+                Ok(((message, ok, tainted), queued))
             })
             .await?;
+        if readies && ok {
+            crate::board::drive(&self.daemon, &self.host, queued);
+        }
         if tainted {
             // Its browser reaches only this Mac from now, not from its next
             // command on.

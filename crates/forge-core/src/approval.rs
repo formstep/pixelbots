@@ -6,7 +6,7 @@
 
 mod permission;
 
-pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk};
+pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;
 use crate::chat::Trust;

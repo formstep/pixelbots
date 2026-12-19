@@ -68,10 +68,27 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
             format!("{bot} asks to run {}{gives}", code(&all.line))
         }
         AskTarget::File { op, path, .. } => format!("{bot} asks to {op} {}", name(path)),
-        AskTarget::Card { project, title, .. } => format!(
+        AskTarget::Card {
+            project,
+            title,
+            ready: None,
+            ..
+        } => format!(
             "{bot} asks to create the card {} on {}",
             quoted(title, secrets),
             board_name(project.as_deref())
+        ),
+        AskTarget::Card {
+            project,
+            title,
+            ready: Some(ready),
+            ..
+        } => format!(
+            "{bot} asks to create the card {} in Ready on {}, for {}, which starts {}",
+            quoted(title, secrets),
+            board_name(project.as_deref()),
+            name(&ready.assignee),
+            secrets.redact(&ready.starts)
         ),
         AskTarget::Tool {
             server,
@@ -142,7 +159,10 @@ pub fn answered(
         (Some(edited), _) => format!("{} (as you edited it)", command(edited)),
         (None, AskTarget::Command { line, .. }) => command(line),
         (None, AskTarget::File { op, path, .. }) => format!("{op} {}", name(path)),
-        (None, AskTarget::Card { title, .. }) => format!("the card {}", quoted(title, secrets)),
+        (None, AskTarget::Card { title, ready, .. }) => {
+            let ready = if ready.is_some() { " in Ready" } else { "" };
+            format!("the card {}{ready}", quoted(title, secrets))
+        }
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
         (None, AskTarget::Tool { server, tool, .. }) => name(&format!("{server}.{tool}")),
     };
@@ -201,6 +221,7 @@ mod tests {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            ready: None,
         });
         let what = asking("qa", &card, &none());
         assert_eq!(
@@ -360,6 +381,7 @@ mod tests {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            ready: None,
         };
         assert_eq!(
             asking("qa", &spoof, &none()),

@@ -24,7 +24,7 @@ mod workflows;
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     AskedWrite, BudgetAsk, DiffKind, DiffLine, GivenTo, Keep, MentionAsk, PermissionAsk,
-    ProposalAsk, ProposalEditParams, ProposalText, RunStartAsk, SkillChangeAsk, TrustAsk,
+    ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SkillChangeAsk, TrustAsk,
 };
 pub use automations::{
     AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList, AutomationParams,
@@ -77,8 +77,10 @@ pub use workflows::{
 pub const PROTOCOL_VERSION: u32 = 16;
 /// The oldest protocol this build still speaks.
 ///
-/// 16: `workflow.*` is new, which an older forged doesn't serve, and
-/// `card.edit` may name a card's workflow, which an older forged refuses.
+/// 16: `workflow.*` is new, which an older forged doesn't serve;
+/// `card.edit` may name a card's workflow, which an older forged refuses;
+/// and a card a bot asks to make may be in Ready (`ready`), which an older
+/// client would show as one in Backlog.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

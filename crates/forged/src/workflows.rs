@@ -67,6 +67,9 @@ pub struct Begin {
     pub channel: String,
     pub card: Option<i64>,
     pub authorization: Authorization,
+    /// The chain it's in, as its root's id and its depth: a run's, whose
+    /// bot's card started it (ADR 15); its own when `None`.
+    pub chain: Option<(String, i64)>,
 }
 
 /// Why a workflow run didn't start.
@@ -178,7 +181,10 @@ impl Starting {
                 branch: &branch,
             }),
             authorization: begin.authorization,
-            chain: None,
+            chain: begin
+                .chain
+                .as_ref()
+                .map(|(root, depth)| (root.as_str(), *depth)),
             budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
         };
         Ok(workflow_runs::insert(tx, new)?)

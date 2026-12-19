@@ -29,6 +29,7 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
         channel: p.channel.unwrap_or_else(|| ALL_CHANNEL.into()),
         card: p.card.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
         authorization: Authorization::YouConfirmed,
+        chain: None,
     };
     let run = workflows::start(daemon, &host, begin)
         .await

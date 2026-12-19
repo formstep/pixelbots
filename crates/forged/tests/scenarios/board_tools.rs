@@ -48,6 +48,7 @@ fn whole_as_asked() -> AskTarget {
         description: format!("{}[redacted]", "long ".repeat(500)),
         labels: vec!["ci".into(), "x [redacted]".into()],
         priority: Some(CardPriority::Urgent),
+        ready: None,
     }
 }
 
@@ -184,6 +185,7 @@ fn card_in_app(title: &str) -> AskTarget {
         description: String::new(),
         labels: Vec::new(),
         priority: None,
+        ready: None,
     }
 }
 

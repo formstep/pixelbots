@@ -20,7 +20,17 @@ pub fn what(a: &ApprovalInfo) -> String {
                 format!("run {}, given {}", code(line), given_words(line, given))
             }
             AskTarget::File { op, path, .. } => format!("{op} `{path}`"),
-            AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
+            AskTarget::Card {
+                title, ready: None, ..
+            } => format!("create the card \"{title}\""),
+            AskTarget::Card {
+                title,
+                ready: Some(r),
+                ..
+            } => format!(
+                "create the card \"{title}\" in Ready for {}, which starts {}",
+                r.assignee, r.starts
+            ),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
             AskTarget::Tool { server, tool, .. } => format!("call {tool} of MCP server {server}"),
         },
@@ -294,8 +304,24 @@ mod tests {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            ready: None,
         });
         assert_eq!(what(&card), "create the card \"Flaky test\"");
+        let ready = asked(AskTarget::Card {
+            project: Some("shop".into()),
+            title: "Export CSV".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
+            ready: Some(forge_proto::ReadyAsk {
+                assignee: "developer".into(),
+                starts: "workflow \u{1b}[2Jfeature".into(),
+            }),
+        });
+        assert_eq!(
+            what(&ready),
+            "create the card \"Export CSV\" in Ready for developer, which starts workflow feature"
+        );
         let comment = asked(AskTarget::Comment {
             card: 4,
             text: "Fixed".into(),

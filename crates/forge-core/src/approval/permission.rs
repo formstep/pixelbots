@@ -40,14 +40,16 @@ pub enum AskTarget {
         path: String,
         write: Option<AskedWrite>,
     },
-    /// A card the bot would make, in Backlog of `project`'s board (the
-    /// factory's own when `None`), as the ask shows it.
+    /// A card the bot would make on `project`'s board (the factory's own
+    /// when `None`), as the ask shows it: in Backlog, or in Ready when
+    /// `ready` says for whom and what it starts (ADR 15).
     Card {
         project: Option<String>,
         title: String,
         description: String,
         labels: Vec<String>,
         priority: Option<Priority>,
+        ready: Option<ReadyAsk>,
     },
     /// A comment the bot would write on card `card`, as the ask shows it.
     Comment { card: i64, text: String },
@@ -60,11 +62,22 @@ pub enum AskTarget {
     },
 }
 
+/// What a card a bot would make in Ready starts, as its ask shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyAsk {
+    /// The bot responsible for it.
+    pub assignee: String,
+    /// What it starts, in words: `workflow build-feature`, or `a run of
+    /// developer`.
+    pub starts: String,
+}
+
 impl AskTarget {
     /// The board action asked about, if it is one.
     pub fn board_action(&self) -> Option<BoardAction> {
         match self {
-            Self::Card { .. } => Some(BoardAction::CreateCard),
+            Self::Card { ready: None, .. } => Some(BoardAction::CreateCard),
+            Self::Card { ready: Some(_), .. } => Some(BoardAction::ReadyCard),
             Self::Comment { .. } => Some(BoardAction::Comment),
             Self::Command { .. } | Self::File { .. } | Self::Tool { .. } => None,
         }
@@ -136,6 +149,10 @@ struct StoredPermissionAsk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     priority: Option<Priority>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    assignee: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    starts: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     card: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
@@ -158,9 +175,14 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
 
     fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
         let of_a_card = !(s.description.is_empty() && s.labels.is_empty() && s.priority.is_none());
-        if of_a_card && s.board != Some(BoardAction::CreateCard) {
+        let a_card = matches!(
+            s.board,
+            Some(BoardAction::CreateCard | BoardAction::ReadyCard)
+        );
+        if of_a_card && !a_card {
             return Err("only a card's ask has a description, labels or a priority".into());
         }
+        let ready = ready_of(s.board, s.assignee, s.starts)?;
         if s.write.is_some() && s.file_op != Some(FileOp::Write) {
             return Err("only a write's ask says what it would write".into());
         }
@@ -205,13 +227,20 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
                 None,
                 None,
                 None,
-                (Some(BoardAction::CreateCard), project, Some(title), None, None),
+                (
+                    Some(BoardAction::CreateCard | BoardAction::ReadyCard),
+                    project,
+                    Some(title),
+                    None,
+                    None,
+                ),
             ) if only_its_own => AskTarget::Card {
                 project,
                 title,
                 description: s.description,
                 labels: s.labels,
                 priority: s.priority,
+                ready,
             },
             (
                 None,
@@ -239,6 +268,25 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
     }
 }
 
+/// What a stored card ask in Ready starts: only a `ready_card` ask names
+/// its assignee and what it starts, and it names both.
+fn ready_of(
+    board: Option<BoardAction>,
+    assignee: Option<String>,
+    starts: Option<String>,
+) -> Result<Option<ReadyAsk>, String> {
+    match (board, assignee, starts) {
+        (Some(BoardAction::ReadyCard), Some(assignee), Some(starts)) => {
+            Ok(Some(ReadyAsk { assignee, starts }))
+        }
+        (Some(BoardAction::ReadyCard), _, _) => {
+            Err("a card in Ready's ask says for whom and what it starts".into())
+        }
+        (_, None, None) => Ok(None),
+        _ => Err("only a card in Ready's ask names an assignee or what it starts".into()),
+    }
+}
+
 impl From<PermissionAsk> for StoredPermissionAsk {
     fn from(a: PermissionAsk) -> Self {
         let (rules, only_once) = match a.keep {
@@ -260,6 +308,8 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            assignee: None,
+            starts: None,
             card: None,
             text: None,
             server: None,
@@ -288,10 +338,14 @@ impl From<PermissionAsk> for StoredPermissionAsk {
                 description,
                 labels,
                 priority,
+                ready,
             } => {
                 (stored.project, stored.title) = (project, Some(title));
                 (stored.description, stored.labels, stored.priority) =
                     (description, labels, priority);
+                if let Some(ReadyAsk { assignee, starts }) = ready {
+                    (stored.assignee, stored.starts) = (Some(assignee), Some(starts));
+                }
             }
             AskTarget::Comment { card, text } => {
                 (stored.card, stored.text) = (Some(card), Some(text));
@@ -389,6 +443,53 @@ mod tests {
         }
     }
 
+    /// A card in Ready says for whom and what it starts (ADR 15); no
+    /// other ask says either.
+    #[test]
+    fn a_card_in_ready_s_ask_reads_back_only_whole() {
+        use serde_json::json;
+        let ready = PermissionAsk {
+            tool: "create_ready_card".into(),
+            target: AskTarget::Card {
+                project: Some("app".into()),
+                title: "Export CSV".into(),
+                description: String::new(),
+                labels: Vec::new(),
+                priority: None,
+                ready: Some(ReadyAsk {
+                    assignee: "developer".into(),
+                    starts: "workflow feature".into(),
+                }),
+            },
+            reason: None,
+            keep: Keep::Rules(vec!["board.ready_card".into()]),
+        };
+        let stored = json!({ "tool": "create_ready_card", "board": "ready_card",
+            "project": "app", "title": "Export CSV", "assignee": "developer",
+            "starts": "workflow feature", "rules": ["board.ready_card"] });
+        assert_eq!(serde_json::to_value(&ready).unwrap(), stored);
+        assert_eq!(
+            serde_json::from_value::<PermissionAsk>(stored).unwrap(),
+            ready
+        );
+        for bad in [
+            json!({ "tool": "t", "board": "ready_card", "title": "a", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "ready_card", "title": "a", "assignee": "d",
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "ready_card", "title": "a", "starts": "w",
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "create_card", "title": "a", "assignee": "d",
+                "starts": "w", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 3, "text": "hi",
+                "assignee": "d", "rules": ["x"] }),
+            json!({ "tool": "t", "command": "ls", "starts": "w", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "ready_card", "card": 3, "text": "hi",
+                "assignee": "d", "starts": "w", "rules": ["x"] }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
     #[test]
     fn a_board_ask_is_stored_flat_and_reads_back_only_whole() {
         use serde_json::json;
@@ -400,6 +501,7 @@ mod tests {
                 description: "It fails one run in five.".into(),
                 labels: vec!["tests".into()],
                 priority: Some(Priority::High),
+                ready: None,
             },
             reason: Some("found it".into()),
             keep: Keep::Rules(vec!["board.create_card".into()]),

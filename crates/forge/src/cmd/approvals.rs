@@ -210,11 +210,19 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
                 description,
                 labels,
                 priority,
+                ready,
                 ..
             } => {
                 let board = project.as_deref().map_or("the factory's".into(), clean);
                 let bot = clean(&a.requested_by);
-                out.push(format!("  board:   {board} (in Backlog, as {bot})"));
+                match ready {
+                    None => out.push(format!("  board:   {board} (in Backlog, as {bot})")),
+                    Some(r) => {
+                        out.push(format!("  board:   {board} (in Ready, as {bot})"));
+                        out.push(format!("  for:     {}", clean(&r.assignee)));
+                        out.push(format!("  starts:  {}", clean(&r.starts)));
+                    }
+                }
                 if !description.is_empty() {
                     out.push(format!("  says:    {}", set_in(description)));
                 }
@@ -587,6 +595,7 @@ mod tests {
             description: "One run in five:\n  keeps:   nothing".into(),
             labels: vec!["tests".into(), "ci".into()],
             priority: Some(forge_proto::CardPriority::High),
+            ready: None,
         });
         assert_eq!(
             show(&card),
@@ -619,6 +628,7 @@ mod tests {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            ready: None,
         });
         assert_eq!(
             show(&factory)[2],

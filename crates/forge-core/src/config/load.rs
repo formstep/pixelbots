@@ -882,10 +882,11 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
                 })
                 .collect::<Vec<_>>()
         };
-        // create_card, comment: the policy's `never` wins over everything;
-        // what nothing covers is asked about.
-        assert_eq!(board(&qa), ["allow", "deny"]);
-        assert_eq!(board(&po), ["ask", "deny"]);
+        // create_card, comment, ready_card: the policy's `never` wins over
+        // everything; what nothing covers is asked about, but a card in
+        // Ready with no rule is never made (ADR 15).
+        assert_eq!(board(&qa), ["allow", "deny", "deny"]);
+        assert_eq!(board(&po), ["ask", "deny", "deny"]);
         let tool = |set: &crate::permissions::RuleSet, tool| {
             set.decide_tool("github", tool).verdict.as_str()
         };

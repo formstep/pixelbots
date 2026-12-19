@@ -14,7 +14,6 @@ use forge_core::Slug;
 use forge_core::approval::{
     Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
 };
-use forge_core::board::BoardAction;
 use forge_core::command::{CommandLine, parse};
 use forge_core::permissions::{Action, Grant, Mode, RuleSet};
 use forge_core::redact::{MARK, Redactor};
@@ -199,8 +198,13 @@ async fn check_answer(
             ));
         }
         (AskTarget::File { op, .. }, None) => Answering::Action(Action::File(*op)),
-        (AskTarget::Card { .. }, None) => Answering::Action(Action::Board(BoardAction::CreateCard)),
-        (AskTarget::Comment { .. }, None) => Answering::Action(Action::Board(BoardAction::Comment)),
+        // A card in Backlog or in Ready, or a comment: its own action.
+        (AskTarget::Card { .. } | AskTarget::Comment { .. }, None) => {
+            match ask.target.board_action() {
+                Some(action) => Answering::Action(Action::Board(action)),
+                None => return Err(Failure::new(code::INTERNAL, "a board ask names no action")),
+            }
+        }
         (AskTarget::Tool { server, tool, .. }, None) => Answering::Tool { server, tool },
         (AskTarget::Command { line, .. }, Some(edited)) => {
             if let Some(mark) = mark_left_in(edited, line) {
@@ -380,14 +384,17 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
             op: *op,
             mode: Mode::Always,
         }],
-        AskTarget::Card { .. } => vec![Grant::Board {
-            action: BoardAction::CreateCard,
-            mode: Mode::Always,
-        }],
-        AskTarget::Comment { .. } => vec![Grant::Board {
-            action: BoardAction::Comment,
-            mode: Mode::Always,
-        }],
+        // Its own action: a card in Ready's OK keeps `ready_card`, never
+        // `create_card`.
+        AskTarget::Card { .. } | AskTarget::Comment { .. } => ask
+            .target
+            .board_action()
+            .map(|action| Grant::Board {
+                action,
+                mode: Mode::Always,
+            })
+            .into_iter()
+            .collect(),
         AskTarget::Command { .. } => resolution
             .rules
             .iter()

@@ -228,12 +228,34 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         description: "It \u{1b}[8mfails:\none run in five".into(),
         labels: vec!["tests".into(), "ci".into()],
         priority: Some(forge_proto::CardPriority::High),
+        ready: None,
     });
     let comment = board_ask(AskTarget::Comment {
         card: 4,
         text: "Fixed in abc123:\nthe \u{1b}]8;;x\u{7}retry\u{1b}]8;;\u{7} was racing".into(),
     });
+    // It starts work: the ask says so first, for whom, and what it starts.
+    let ready = board_ask(AskTarget::Card {
+        project: Some("shop".into()),
+        title: "Export CSV".into(),
+        description: String::new(),
+        labels: Vec::new(),
+        priority: None,
+        ready: Some(forge_proto::ReadyAsk {
+            assignee: "developer".into(),
+            starts: "workflow \u{1b}[2Jfeature".into(),
+        }),
+    });
     for (asked, says) in [
+        (
+            ready,
+            vec![
+                "qa wants to create a card in Ready, which starts work",
+                "in Ready of project shop's board · for developer · as qa",
+                "card Export CSV",
+                "starts workflow feature",
+            ],
+        ),
         (
             card,
             vec![
@@ -365,6 +387,7 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
                 description: long.into(),
                 labels: Vec::new(),
                 priority: None,
+                ready: None,
             },
         ),
         (

@@ -463,12 +463,9 @@ fn skill_change(card: &mut Card<'_>, a: &ApprovalInfo, s: &SkillChangeAsk) {
     card.answers(&a.ask);
 }
 
-/// A permission ask (spec §8.4): what the bot wants, the exact command,
-/// where and why, and the answers with what each keeps.
-fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
-    let t = card.t;
-    let bot = a.requested_by.as_str();
-    let (title, where_) = match &p.target {
+/// What a permission ask is about, in a line, and where it acts.
+fn headline(bot: &str, target: &AskTarget) -> (String, String) {
+    match target {
         AskTarget::Command { .. } => (
             format!("{bot} wants to run a command it isn't allowed yet"),
             String::new(),
@@ -480,13 +477,23 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
                 None => "in the project".to_string(),
             },
         ),
-        AskTarget::Card { project, .. } => (
-            format!("{bot} wants to create a card it isn't allowed to yet"),
-            match project {
-                Some(project) => format!("in Backlog of project {project}'s board · as {bot}"),
-                None => format!("in Backlog of the factory's board · as {bot}"),
-            },
-        ),
+        AskTarget::Card { project, ready, .. } => {
+            let board = match project {
+                Some(project) => format!("project {project}'s board"),
+                None => "the factory's board".to_string(),
+            };
+            match ready {
+                None => (
+                    format!("{bot} wants to create a card it isn't allowed to yet"),
+                    format!("in Backlog of {board} · as {bot}"),
+                ),
+                // It starts work: say so first.
+                Some(ready) => (
+                    format!("{bot} wants to create a card in Ready, which starts work"),
+                    format!("in Ready of {board} · for {} · as {bot}", ready.assignee),
+                ),
+            }
+        }
         AskTarget::Comment { card, .. } => (
             format!("{bot} wants to comment on card #{card}, which it isn't allowed to yet"),
             format!("as {bot}"),
@@ -495,7 +502,15 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
             format!("{bot} wants to call {tool} of the MCP server {server}"),
             format!("on {server}, as you connected it"),
         ),
-    };
+    }
+}
+
+/// A permission ask (spec §8.4): what the bot wants, the exact command,
+/// where and why, and the answers with what each keeps.
+fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
+    let t = card.t;
+    let bot = a.requested_by.as_str();
+    let (title, where_) = headline(bot, &p.target);
     // An interactive run's commands and files are worked as you, not in a
     // sandbox (spec §8.6); a bot writes on the board as itself.
     let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
@@ -541,9 +556,13 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
             description,
             labels,
             priority,
+            ready,
             ..
         } => {
             card.inset("card ", title);
+            if let Some(ready) = ready {
+                card.inset("starts ", &ready.starts);
+            }
             if !description.is_empty() {
                 card.quote(description);
             }

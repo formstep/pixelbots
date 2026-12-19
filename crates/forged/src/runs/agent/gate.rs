@@ -117,8 +117,9 @@ pub(super) enum Ready {
     /// line.
     Browser(BrowserCall),
     /// A board call, checked against the run's board; it's checked there
-    /// again as it's written.
-    Board(BoardCall),
+    /// again as it's written. Of a card in Ready, what it starts, as
+    /// decided and asked.
+    Board(BoardCall, Option<String>),
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
 }
@@ -472,6 +473,24 @@ impl Agent {
                 AskTarget::Command { cwd, .. },
                 Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }),
             ) => (cwd.clone(), p.cwd.display().to_string()),
+            // A card in Ready starts what you OK'd, or isn't made (ADR 15).
+            (
+                AskTarget::Card {
+                    ready: Some(asked), ..
+                },
+                Ready::Board(_, starts),
+            ) => {
+                let now = starts.as_deref().map(|s| secrets.redact(s.trim()));
+                return (now.as_deref() != Some(asked.starts.as_str())).then(|| {
+                    format!(
+                        "Nothing was written: the card would start {} now, and the person was \
+                         shown that it starts {}. Call create_ready_card again to ask them about \
+                         it.",
+                        now.as_deref().unwrap_or("nothing"),
+                        asked.starts
+                    )
+                });
+            }
             _ => return None,
         };
         (shown != now).then(|| {
@@ -521,8 +540,8 @@ impl Agent {
                 };
                 (target, keep)
             }
-            Ready::Board(b) => (
-                board::ask_target(b, self.run.project.as_deref(), secrets),
+            Ready::Board(b, starts) => (
+                board::ask_target(b, self.run.project.as_deref(), starts.as_deref(), secrets),
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),

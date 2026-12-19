@@ -315,9 +315,10 @@ pub enum AskTarget {
         #[serde(default)]
         write: Option<AskedWrite>,
     },
-    /// A card the bot would make, in Backlog of `project`'s board (the
-    /// factory's own when `None`), as the bot; of a long description, the
-    /// start, saying how long it is.
+    /// A card the bot would make on `project`'s board (the factory's own
+    /// when `None`), as the bot; of a long description, the start, saying
+    /// how long it is. In Backlog, or in Ready when `ready` says for whom
+    /// and what it starts.
     Card {
         #[serde(default)]
         project: Option<String>,
@@ -328,6 +329,9 @@ pub enum AskTarget {
         labels: Vec<String>,
         #[serde(default)]
         priority: Option<CardPriority>,
+        /// Left out for a card in Backlog, as before protocol 16.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ready: Option<ReadyAsk>,
     },
     /// A comment the bot would write on card `card`, as the bot: the start
     /// of a long one, saying how long it is.
@@ -339,6 +343,16 @@ pub enum AskTarget {
         tool: String,
         arguments: String,
     },
+}
+
+/// What a card a bot would make in Ready starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyAsk {
+    /// The bot responsible for it.
+    pub assignee: String,
+    /// What it starts, in words: `workflow build-feature`, or `a run of
+    /// developer`.
+    pub starts: String,
 }
 
 /// What an answer that keeps a rule would keep.
