@@ -331,3 +331,22 @@ async fn a_workflow_run_stops_at_its_budget() {
     assert!(why.starts_with("its steps used "), "{why}");
     assert!(why.ends_with("all of its 10 (`budget_tokens`)"), "{why}");
 }
+
+/// A system step asks you: forged doesn't push or write to GitHub for a
+/// workflow yet (ADR 14).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_system_step_asks_you_for_now() {
+    let pr = "workspace = \"branch\"\n\n[[step]]\nkey = \"build\"\nkind = \"bot\"\nbot = \"developer\"\n\n\
+              [[step]]\nkey = \"pr\"\nkind = \"system\"\naction = \"open_pr\"\nneeds = [\"build\"]\n";
+    let d = Daemon::start_with([FakeTurn::text("Built.")], |f| workflow(f, "pr", pr)).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let client = d.client().await;
+    let started = start(&client, begin("pr", Some("app")))
+        .await
+        .expect("it starts");
+    let paused = until(&client, started.number, WorkflowStatus::Paused).await;
+    let why = paused.error.clone().unwrap_or_default();
+    assert!(why.contains("forged can't do step `pr` yet"), "{why}");
+    assert_eq!(tried(&paused), [("build", 1, AttemptStatus::Passed)]);
+}

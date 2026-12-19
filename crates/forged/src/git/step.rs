@@ -39,11 +39,7 @@ pub async fn commit(
     branch: &str,
     said: Said<'_>,
 ) -> Result<Option<Work>, String> {
-    let branch = format!("refs/heads/{branch}");
-    let checked_out = git(top, env, &["symbolic-ref", "-q", "HEAD"]).await;
-    if checked_out.as_deref() != Ok(branch.as_str()) {
-        return Err(format!("the worktree isn't on `{branch}` any more"));
-    }
+    let branch = on(top, env, branch).await?;
     let parent = git(top, env, &["rev-parse", "--verify", "-q", &branch]).await?;
     git(top, env, &["add", "-A"]).await?;
     let tree = git(top, env, &["write-tree"]).await?;
@@ -88,6 +84,16 @@ pub async fn land(top: &Path, env: &[(String, String)], work: &Work) -> Result<(
     // the step's files to it.
     let to = ["update-ref", &work.branch, &work.sha, &work.parent];
     git(top, env, &to).await.map(drop)
+}
+
+/// The full name of `branch`, if the worktree `top` has it checked out.
+pub async fn on(top: &Path, env: &[(String, String)], branch: &str) -> Result<String, String> {
+    let branch = format!("refs/heads/{branch}");
+    let checked_out = git(top, env, &["symbolic-ref", "-q", "HEAD"]).await;
+    if checked_out.as_deref() != Ok(branch.as_str()) {
+        return Err(format!("the worktree isn't on `{branch}` any more"));
+    }
+    Ok(branch)
 }
 
 /// The commit the worktree `top` is at.

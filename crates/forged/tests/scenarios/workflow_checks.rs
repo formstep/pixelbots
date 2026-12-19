@@ -147,45 +147,146 @@ async fn a_failed_check_sends_the_work_back_and_taints_it() {
     );
 }
 
-/// A check a stopped forged cut off runs again when it starts, as the same
-/// attempt.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_check_cut_off_runs_again_as_the_same_attempt() {
-    let turns = [FakeTurn::text("Built.")];
-    let commands = r#"["test -f go", "||", "sleep 60"]"#.replace(r#"", "||", ""#, " || ");
-    let mut d = Daemon::start_with(turns, |f| built_then_checked(f, &commands, "")).await;
+/// A check that waits in a forked child until `ignored/go` is there,
+/// writing the child's pid to `ignored/pid`; `ignored/` is the project's
+/// ignored folder, which putting the worktree back leaves.
+/// It fails if `stray.txt` is there: it runs on its commit, which has
+/// none.
+const WAITS: &str = r#"["sh -c 'test -f stray.txt && exit 1; test -f ignored/go && exit 0; mkdir -p ignored; sleep 60 & echo $! > ignored/pid; wait'"]"#;
+
+/// A project whose `ignored/` git ignores.
+fn ignoring() -> tempfile::TempDir {
     let dir = project();
-    d.link(dir.path()).await;
+    crate::automations::commit(dir.path(), ".gitignore", "ignored/\n");
+    dir
+}
+
+/// The worktree of the project's only workflow run.
+fn worktree(project: &Path) -> std::path::PathBuf {
+    let listed = git(project, &["worktree", "list", "--porcelain"]);
+    let at = listed
+        .lines()
+        .filter_map(|l| l.strip_prefix("worktree "))
+        .find(|p| p.contains("/worktrees/"))
+        .expect("its worktree");
+    at.into()
+}
+
+/// Start `w`, and wait until its check's child is there: its pid.
+async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
+    d.link(dir).await;
     let client = d.client().await;
     let started = start(&client, begin("w", Some("app")))
         .await
         .expect("it starts");
-    tokio::time::timeout(harness::WAIT, async {
+    let pid = tokio::time::timeout(harness::WAIT, async {
         loop {
-            let run = crate::workflows::get(&client, started.number).await;
-            if run.attempts.iter().any(|a| a.step == "test") {
-                return;
+            if let Ok(pid) = std::fs::read_to_string(worktree(dir).join("ignored/pid"))
+                && !pid.trim().is_empty()
+            {
+                return pid.trim().to_string();
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("the check starts");
+    .expect("the check's child starts");
+    (started.number, pid)
+}
+
+/// Whether process `pid` is gone, within a few seconds.
+async fn gone(pid: &str) -> bool {
+    for _ in 0..100 {
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !alive {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+/// A check a stopped forged cut off runs again when it starts, as the same
+/// attempt, on its commit; what its commands started was stopped with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_cut_off_runs_again_as_the_same_attempt() {
+    let turns = [FakeTurn::text("Built.")];
+    let mut d = Daemon::start_with(turns, |f| built_then_checked(f, WAITS, "")).await;
+    let dir = ignoring();
+    let (n, pid) = checking(&d, dir.path()).await;
 
     d.stop().await;
-    let worktree = git(dir.path(), &["worktree", "list", "--porcelain"]);
-    let at = worktree
-        .lines()
-        .filter_map(|l| l.strip_prefix("worktree "))
-        .find(|p| p.contains("/worktrees/"))
-        .expect("its worktree");
-    std::fs::write(Path::new(at).join("go"), "").expect("go");
+    assert!(gone(&pid).await, "the check's child was stopped");
+    let at = worktree(dir.path());
+    std::fs::write(at.join("stray.txt"), "").expect("a stray file");
+    std::fs::write(at.join("ignored/go"), "").expect("go");
     d.restart().await;
 
     let client = d.client().await;
-    let done = until(&client, started.number, WorkflowStatus::Completed).await;
+    let done = until(&client, n, WorkflowStatus::Completed).await;
     let passed = AttemptStatus::Passed;
     assert_eq!(tried(&done), [("build", 1, passed), ("test", 1, passed)]);
+    assert!(!at.join("stray.txt").exists());
+}
+
+/// A check whose worktree left its run's branch asks you: it would check
+/// something else.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_off_its_branch_asks_you() {
+    let turns = [FakeTurn::text("Built.")];
+    let mut d = Daemon::start_with(turns, |f| built_then_checked(f, WAITS, "")).await;
+    let dir = ignoring();
+    let (n, _) = checking(&d, dir.path()).await;
+    d.stop().await;
+    git(&worktree(dir.path()), &["checkout", "-q", "--detach"]);
+    d.restart().await;
+
+    let client = d.client().await;
+    let paused = until(&client, n, WorkflowStatus::Paused).await;
+    let why = paused.error.unwrap_or_default();
+    assert!(
+        why.contains(
+            "step `test` couldn't be checked: the worktree isn't on `refs/heads/forge/w-1`"
+        ),
+        "{why}"
+    );
+}
+
+/// A cancelled workflow run stops its check, and what its commands
+/// started.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_workflow_run_stops_its_check() {
+    let turns = [FakeTurn::text("Built.")];
+    let d = Daemon::start_with(turns, |f| built_then_checked(f, WAITS, "")).await;
+    let dir = ignoring();
+    let (n, pid) = checking(&d, dir.path()).await;
+    let client = d.client().await;
+    let params = forge_proto::WorkflowRunParams {
+        factory: None,
+        number: n,
+    };
+    let cancelled: WorkflowRunInfo = client
+        .call(forge_proto::method::WORKFLOW_CANCEL, params)
+        .await
+        .expect("cancelled");
+    let (passed, stopped) = (AttemptStatus::Passed, AttemptStatus::Stopped);
+    assert_eq!(
+        tried(&cancelled),
+        [("build", 1, passed), ("test", 1, stopped)]
+    );
+    assert!(gone(&pid).await, "the check's child was stopped");
+    tokio::time::sleep(crate::automations::MANY_LOOKS).await;
+    let after = crate::workflows::get(&client, n).await;
+    assert_eq!(after.status, WorkflowStatus::Cancelled);
+    assert_eq!(
+        tried(&after)[1],
+        ("test", 1, stopped),
+        "its end stays yours"
+    );
 }
 
 /// A check forged can't run asks you, and so does one that drives the

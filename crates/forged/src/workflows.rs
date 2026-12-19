@@ -192,7 +192,7 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
         you: daemon.me.handle(),
         ids: Arc::clone(&daemon.ids),
         prepared,
-        checking: check::under_way(daemon).clone(),
+        checking: check::under_way(daemon).keys().cloned().collect(),
     };
     let begun = host
         .write(daemon.now_ms(), move |tx| {

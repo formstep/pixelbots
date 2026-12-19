@@ -108,10 +108,10 @@ pub struct Daemon {
     pub me: crate::me::Me,
     /// Woken when a workflow run may go on: one started, or a run ended.
     pub workflows: tokio::sync::Notify,
-    /// The workflow runs with a check under way, by id: a check is no run,
-    /// so this is how a look knows one from a check a stopped forged cut
-    /// off.
-    pub checks: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The workflow runs with a check under way, by id, and what stops
+    /// its commands: a check is no run, so this is how a look knows one
+    /// from a check a stopped forged cut off.
+    pub checks: std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>,
     /// Work forged does on its own, that no request waits for (listing an
     /// OK'd server's tools): given up as forged stops, before the servers
     /// it may start are stopped.
@@ -311,6 +311,17 @@ impl Daemon {
         }
         let deadline = tokio::time::Instant::now() + grace;
         while hosts.iter().any(|h| h.active_count() > 0) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // A check's commands are stopped as a run's are, their process
+        // group signalled; then it's given up with the rest.
+        let checks = || {
+            self.checks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        checks().values().for_each(CancellationToken::cancel);
+        while !checks().is_empty() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         // What forged was doing on its own may start a server: it's given

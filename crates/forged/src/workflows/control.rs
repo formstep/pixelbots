@@ -75,6 +75,9 @@ pub async fn control(
             Ok((now, step_run))
         })
         .await?;
+    if what == Control::Cancel {
+        super::check::stop(daemon, &run.id);
+    }
     if let Some(step_run) = step_run {
         crate::runs::cancel(daemon, host, &step_run).await?;
     }

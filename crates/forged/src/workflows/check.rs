@@ -26,7 +26,7 @@ use forge_core::workflow::{Check, WorkflowStatus};
 use forge_store::workflow_runs::{self, Ended, WorkflowRun};
 use forge_store::{StoreError, Tx};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -54,19 +54,51 @@ enum Checked {
     Broken(String),
 }
 
-/// The workflow runs with a check under way.
-pub fn under_way(daemon: &Daemon) -> MutexGuard<'_, HashSet<String>> {
+/// The workflow runs with a check under way, and what stops each.
+pub fn under_way(daemon: &Daemon) -> MutexGuard<'_, HashMap<String, CancellationToken>> {
     daemon.checks.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Stop the check under way in the workflow run `id`, if one is: you
+/// cancelled the run, which ended its attempt.
+pub fn stop(daemon: &Daemon, id: &str) {
+    if let Some(stop) = under_way(daemon).get(id) {
+        stop.cancel();
+    }
+}
+
+/// A check under way, until it's dropped: when its end is kept, or it's
+/// given up.
+struct UnderWay {
+    daemon: Arc<Daemon>,
+    id: String,
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        under_way(&self.daemon).remove(&self.id);
+        self.daemon.workflows.notify_one();
+    }
+}
+
 /// Run `job` beside the looks; its attempt ends when it does, and the run
-/// goes on.
+/// goes on. A check that was stopped ends nothing: its run was cancelled,
+/// which ended the attempt, or forged is stopping, and runs it again when
+/// it starts.
 pub fn spawn(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, job: Job) {
-    under_way(daemon).insert(job.run.id.clone());
+    let (stop, id) = (CancellationToken::new(), job.run.id.clone());
+    under_way(daemon).insert(id.clone(), stop.clone());
     let (d, host) = (Arc::clone(daemon), Arc::clone(host));
     daemon.in_background(async move {
-        let checked = run(&d, &host, &job).await;
-        let id = job.run.id.clone();
+        // A look in between sees it under way until its end is kept.
+        let _under_way = UnderWay {
+            daemon: Arc::clone(&d),
+            id: id.clone(),
+        };
+        let checked = run(&d, &host, &job, &stop).await;
+        if stop.is_cancelled() {
+            return;
+        }
         let ids = Arc::clone(&d.ids);
         let ended = host
             .write(d.now_ms(), move |tx| end(tx, &*ids, &job, &checked))
@@ -74,9 +106,6 @@ pub fn spawn(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, job: Job) {
         if let Err(e) = ended {
             tracing::error!(workflow_run = %id, error = %e, "a check's end wasn't kept");
         }
-        // Once its end is kept: a look in between sees it under way.
-        under_way(&d).remove(&id);
-        d.workflows.notify_one();
     });
 }
 
@@ -110,22 +139,33 @@ fn end(
     }
 }
 
-async fn run(daemon: &Daemon, host: &FactoryHost, job: &Job) -> Checked {
+async fn run(daemon: &Daemon, host: &FactoryHost, job: &Job, stop: &CancellationToken) -> Checked {
     let Check::Tests { commands } = &job.check else {
         return Checked::Broken("forged can't run this check yet".into());
     };
-    let Some(top) = job.run.worktree_path.as_deref().map(Path::new) else {
+    let (Some(top), Some(branch)) = (job.run.worktree_path.as_deref(), job.run.branch.as_deref())
+    else {
         return Checked::Broken("the run has no worktree".into());
     };
+    let top = Path::new(top);
     if !top.is_dir() {
         return Checked::Broken(format!("its worktree `{}` is gone", top.display()));
     }
     let git_env = work::wall(daemon, top).await;
-    let pin = match step::tip(top, &git_env).await {
+    let pin = match step::on(top, &git_env, branch).await {
+        Ok(_) => step::tip(top, &git_env).await,
+        Err(e) => return Checked::Broken(e),
+    };
+    let pin = match pin {
         Ok(pin) => pin,
         Err(e) => return Checked::Broken(format!("its worktree's commit can't be read: {e}")),
     };
-    let ran = tests(daemon, host, job, top, commands).await;
+    // It runs on the commit and nothing else: a check cut off left what
+    // it wrote.
+    if let Err(e) = step::restore(top, &git_env, &pin).await {
+        return Checked::Broken(format!("its worktree can't be put to {pin}: {e}"));
+    }
+    let ran = tests(daemon, host, job, top, commands, stop).await;
     // What the commands planted goes first, then the files are the
     // commit's again.
     let plants = ran.as_ref().ok().map(|(plants, _)| plants);
@@ -151,6 +191,7 @@ async fn tests(
     job: &Job,
     top: &Path,
     commands: &[String],
+    stop: &CancellationToken,
 ) -> Result<(Arc<crate::platform::sandbox::Plants>, Option<Checked>), Checked> {
     let ws = Workspace::worktree(
         top,
@@ -191,7 +232,7 @@ async fn tests(
             env: env.clone(),
             sandbox: Some(sandbox.clone()),
             timeout,
-            stop: CancellationToken::new(),
+            stop: stop.clone(),
             hooks: Hooks::Off,
             snapshot_prefix: format!("{}-{}-{}-{i}", job.run.id, job.key, job.attempt),
             secrets: secrets.clone(),

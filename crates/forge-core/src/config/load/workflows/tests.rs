@@ -311,6 +311,10 @@ fn a_check_step_says_its_check() {
             "run = \"tests\"\ncommands = [\"cargo test 'oops\"]",
             "commands: `cargo test 'oops` can't be run:",
         ),
+        (
+            "run = \"tests\"\ncommands = [\"RUST_LOG=1 cargo test\"]",
+            "commands: `RUST_LOG=1 cargo test` can't be run: nothing sets a variable",
+        ),
     ] {
         refused(&step("check", rest), said);
     }
