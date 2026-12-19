@@ -1,6 +1,8 @@
 # 27. Every page shows the work, and folds the machinery behind one key
 
-Date: 2026-12-19 · Status: proposed; Onur's to accept
+Date: 2026-12-19 · Status: accepted (Onur, 2026-12-19, "do recommended": Settings reads only
+what the daemon reports, the insights page stays after 1.0, the `git` tab hides until Git is
+built)
 
 ## Context
 
@@ -29,14 +31,15 @@ What the TUI does today (read on `draft/m6`):
 - Tokens show only on one run's detail; nothing adds them up (`usage.summary` in spec §14 isn't
   built). An insights page is under "Nice to have, after 1.0" in PROGRESS.
 
-## Decision (proposed)
+## Decision
 
 **One rule for every page: it shows the work in words, and `v` shows the details.**
 
 - **The overview is the default.** Each page says what is happening in words a person reads at
   a glance: who is working on what, what's done, what failed, what waits on you.
-- **`v` shows or hides the details on every page**, the same key everywhere (today only
-  `/install` uses `v`, with this meaning: show every file in full). In the chat, where keys
+- **`v` shows or hides the details on every page**, the same key everywhere. Spec §17.3 gave
+  `v` to "view diff or source"; it now means "view the details", diffs and source among them
+  (today only `/install` uses `v`, with this meaning: show every file in full). In the chat, where keys
   type into the input line, `/details` does it. Whether details show is remembered per page,
   on this Mac, and set in Settings.
 - **Some things never fold.** What you're asked to approve stays whole on its card: the
@@ -90,7 +93,7 @@ accept, as a bot's proposal is. That can come later.
   not code that decides what bots may do, so forge-dev's bots can build them from cards. The
   read-only rows without a call wait for a `forge-proto` change. `app.rs` is at 949 lines: the details state goes in
   a module of its own.
-- Spec §17 gains the rule and the Settings page; the spec edit is Onur's.
+- Spec §17 says the rule, `v`'s new meaning, the Settings page and the hidden `git` tab.
 - Not decided here: the insights page (tokens and other metrics). It stays under "after 1.0"
   unless Onur moves it. A first version could add up the tokens each run already reports, per
   bot and per day, in the client; the spec's `usage.summary` needs a protocol call and a store
