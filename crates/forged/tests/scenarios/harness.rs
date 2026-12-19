@@ -511,7 +511,7 @@ pub fn last_results(d: &Daemon) -> Vec<String> {
 /// Run git as the test, not as a bot: with none of your git
 /// configuration (signing, hooks, templates), as a fixed author.
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
+    let out = forge_testkit::git::command()
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
         .current_dir(dir)

@@ -168,7 +168,7 @@ fn local_refs(dir: &Path) -> BTreeMap<String, String> {
 
 /// The commits in a ref's reflog; none if it has none, or isn't there.
 fn reflog(dir: &Path, name: &str) -> Vec<String> {
-    let out = std::process::Command::new("git")
+    let out = forge_testkit::git::command()
         .args(["log", "-g", "--format=%H", name, "--"])
         .current_dir(dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")

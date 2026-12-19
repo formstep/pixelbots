@@ -4,7 +4,7 @@ const PATH: &str = "/usr/bin:/bin";
 
 /// Run git in `dir` as a person would, failing the test if it fails.
 fn run(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
+    let out = forge_testkit::git::command()
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
         .args([
             "-c",
