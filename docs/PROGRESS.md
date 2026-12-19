@@ -860,10 +860,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     an unknown step. Four seeds (at least 12 kills) in the gate; `chaos_soak` (ignored) runs 200
     more, 800 clean after the one fix it found: the fake `claude` saved its session in place, so
     a kill while saving left an empty file `--resume` couldn't read (now written whole, then
-    renamed). Left: the workflow path (a step's run cut off; a check cut off runs again as the
-    same attempt, by design), a yes given before a kill (neither asked again nor applied twice),
-    and migration tests from every released schema (none is released yet; each migration has
-    its own test in `forge-store/src/migrations.rs`).
+    renamed). It fails if forged doesn't mark a cut step unknown or lets a run that ran a
+    command go on by itself (each tried). The fake `claude` never sends a cut call again, so
+    what these kills can't show is forged refusing a call a model sends again. Left: the
+    workflow path (a step's run cut off; a check cut off runs again as the same attempt, by
+    design), a yes given before a kill (neither asked again nor applied twice, which needs a
+    model that sends the call again), and migration tests from every released schema (none is
+    released yet; each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
