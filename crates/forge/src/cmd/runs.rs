@@ -80,7 +80,7 @@ pub fn line(r: &RunSummary) -> String {
 
 fn status(r: &RunSummary) -> String {
     // A glyph and a word, never color alone (spec §17.1).
-    format!("{} {}", forge::glyphs::run(r.status), r.status)
+    format!("{} {}", forge::glyphs::run(r.status).glyph, r.status)
 }
 
 fn show(d: &RunDetail) {

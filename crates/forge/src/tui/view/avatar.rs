@@ -98,22 +98,19 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
         return vec![Span::styled(" · ", t.muted)];
     };
     let lit = t.bots[look.hue];
-    let still = |mark: char, badge: Style| {
-        vec![
-            Span::styled(format!(" {}", look.center), lit),
-            Span::styled(mark.to_string(), badge),
-        ]
-    };
-    match status {
-        BotStatus::Running => vec![
+    if status == BotStatus::Running {
+        return vec![
             Span::styled("·", lit),
             Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
             Span::styled("·", lit),
-        ],
-        BotStatus::Interrupted => still('■', t.bad),
-        BotStatus::Queued => still('…', t.muted),
-        BotStatus::Idle | BotStatus::Waiting => still(' ', lit),
+        ];
     }
+    let shown = forge::glyphs::bot(status);
+    let badge = match shown.badge {
+        Some(badge) => Span::styled(badge.to_string(), t.tone(shown.tone)),
+        None => Span::styled(" ", lit),
+    };
+    vec![Span::styled(format!(" {}", look.center), lit), badge]
 }
 
 /// A bot's spark in one cell, left of its name over a message it wrote:

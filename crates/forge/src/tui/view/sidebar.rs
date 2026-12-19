@@ -157,13 +157,14 @@ fn status(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
 
 /// What a bot is doing, in words. Nothing for an idle bot.
 fn doing(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
-    Some(match (bot.status, bot.run) {
-        (BotStatus::Running, Some(n)) => (format!("run #{n}"), t.good),
-        (BotStatus::Running, None) => ("working".into(), t.good),
-        (BotStatus::Queued, Some(n)) => (format!("run #{n} queued"), t.muted),
-        (BotStatus::Queued, None) => ("queued".into(), t.muted),
-        (BotStatus::Waiting, _) => ("asking you".into(), t.accent),
-        (BotStatus::Interrupted, _) => ("interrupted".into(), t.bad),
+    let words = match (bot.status, bot.run) {
+        (BotStatus::Running, Some(n)) => format!("run #{n}"),
+        (BotStatus::Running, None) => "working".into(),
+        (BotStatus::Queued, Some(n)) => format!("run #{n} queued"),
+        (BotStatus::Queued, None) => "queued".into(),
+        (BotStatus::Waiting, _) => "asking you".into(),
+        (BotStatus::Interrupted, _) => "interrupted".into(),
         (BotStatus::Idle, _) => return None,
-    })
+    };
+    Some((words, t.tone(forge::glyphs::bot(bot.status).tone)))
 }

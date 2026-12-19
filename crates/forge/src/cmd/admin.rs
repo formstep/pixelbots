@@ -115,7 +115,7 @@ pub async fn doctor(client: &Client) -> anyhow::Result<()> {
     let mut failed = false;
     for c in &checks {
         failed |= c.status == CheckStatus::Fail;
-        let glyph = forge::glyphs::check(c.status);
+        let glyph = forge::glyphs::check(c.status).glyph;
         println!("{glyph} {:<22} {}", c.name, c.detail);
     }
     if failed {
