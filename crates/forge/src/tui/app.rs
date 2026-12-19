@@ -540,7 +540,7 @@ impl App {
     /// What `/doctor` found, a line a check.
     fn doctored(&mut self, checks: &[Check]) -> Vec<Effect> {
         for c in checks {
-            let glyph = forge::glyphs::check(c.status);
+            let glyph = forge::glyphs::check(c.status).glyph;
             self.note(&format!("{glyph} {} · {}", c.name, c.detail));
         }
         Vec::new()

@@ -11,6 +11,7 @@ use crate::tui::app::{App, Connection};
 use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state, workflow_state};
 use forge::columns::wide;
+use forge::glyphs::StatusTone;
 use forge::text::clean;
 use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::Frame;
@@ -345,16 +346,16 @@ fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
         .any(|b| b.id == bot && b.run == Some(run.number))
 }
 
-/// A card's state in the color of its kind: green going or done, amber
-/// when it waits on you, coral when it failed.
+/// A card's state in its run's tone, except that a card whose run is done
+/// is green here, where the runs list mutes it (the mockups mute both).
 pub(super) fn state_style(state: &State, t: &Theme) -> Style {
     match state {
-        State::Run { status, .. } | State::Workflow { status, .. } => match status {
-            RunStatus::Running | RunStatus::Queued | RunStatus::Completed => t.good,
-            RunStatus::Waiting => t.accent,
-            RunStatus::Failed | RunStatus::Interrupted | RunStatus::Suspended => t.bad,
-            RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => t.muted,
-        },
+        State::Run { status, .. } | State::Workflow { status, .. } => {
+            match forge::glyphs::run(*status).tone {
+                StatusTone::Done => t.good,
+                tone => t.tone(tone),
+            }
+        }
         State::WaitsFor(_) => t.muted,
         State::NoBot => t.accent,
     }

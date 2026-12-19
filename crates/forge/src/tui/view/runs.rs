@@ -13,7 +13,6 @@ use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
 
@@ -202,7 +201,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
-    let (glyph, style) = status_look(forge::cards::shown(r.status, r.wait_reason), t);
+    let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
     let time = clock(r.created_at_ms);
     let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
@@ -215,7 +214,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
             if selected { t.accent } else { t.muted },
         ),
         Span::styled(format!("{:<bot$}", tail_cut(&r.bot, bot - 1)), t.strong),
-        Span::styled(format!("{glyph} "), style),
+        Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
         Span::styled(r.status.to_string(), t.text),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
@@ -251,20 +250,6 @@ fn place(channel: &str) -> String {
         Some(bot) => format!("{bot} chat"),
         None => format!("#{channel}"),
     }
-}
-
-/// A status's glyph and the color it has; the word is always beside it
-/// (spec §17.1).
-fn status_look(status: RunStatus, t: &Theme) -> (&'static str, Style) {
-    let style = match status {
-        RunStatus::Running | RunStatus::Queued => t.good,
-        RunStatus::Waiting => t.accent,
-        RunStatus::Interrupted | RunStatus::Suspended | RunStatus::Failed => t.bad,
-        RunStatus::Completed | RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => {
-            t.muted
-        }
-    };
-    (forge::glyphs::run(status), style)
 }
 
 /// The selected run: what became of it, who and when, its steps, and what

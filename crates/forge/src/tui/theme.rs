@@ -5,6 +5,7 @@
 //! `NO_COLOR` turns color off, the background included; status always has a
 //! glyph and a word as well.
 
+use forge::glyphs::StatusTone;
 use ratatui::style::{Color, Modifier, Style};
 
 const CANVAS: Color = Color::Rgb(0x10, 0x11, 0x14);
@@ -81,6 +82,17 @@ impl Theme {
             selected: Style::new().bg(PANEL),
             picked: Style::new().bg(RULE),
             bots: HUES.map(|hue| Style::new().fg(hue)),
+        }
+    }
+
+    /// The style of a status's tone: green going, the accent when it asks
+    /// you, coral when it failed, muted when it's over or quiet.
+    pub fn tone(&self, tone: StatusTone) -> Style {
+        match tone {
+            StatusTone::Good => self.good,
+            StatusTone::Asks => self.accent,
+            StatusTone::Bad => self.bad,
+            StatusTone::Done | StatusTone::Quiet => self.muted,
         }
     }
 

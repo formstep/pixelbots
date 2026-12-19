@@ -30,7 +30,7 @@ impl State {
     pub fn words(&self) -> String {
         match self {
             Self::Run { number, status } => {
-                let glyph = glyphs::run(*status);
+                let glyph = glyphs::run(*status).glyph;
                 match status {
                     RunStatus::Running => format!("{glyph} run #{number}"),
                     RunStatus::Waiting => format!("{glyph} run #{number} asks you"),
@@ -38,7 +38,7 @@ impl State {
                 }
             }
             Self::Workflow { number, status } => {
-                let glyph = glyphs::run(*status);
+                let glyph = glyphs::run(*status).glyph;
                 match status {
                     RunStatus::Running => format!("{glyph} workflow run #{number}"),
                     RunStatus::Waiting => format!("{glyph} workflow run #{number} asks you"),
