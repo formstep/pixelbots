@@ -7,7 +7,7 @@
 //! the branch's commit ([`tip`]), and the worktree is put back to it after
 //! ([`restore`]), so what they left behind is nobody's work.
 
-use super::{git, git_input, git_most};
+use super::{git, git_input, git_most, git_raw};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -130,6 +130,71 @@ pub async fn diff(
 /// The commit the worktree `top` is at.
 pub async fn tip(top: &Path, env: &[(String, String)]) -> Result<String, String> {
     git(top, env, &["rev-parse", "--verify", "-q", "HEAD"]).await
+}
+
+/// The paths that differ between commits `from` and `to` in the repository
+/// of `top`, as git names them: a renamed file is its two paths. A path
+/// that isn't UTF-8 is an error.
+pub async fn changed(
+    top: &Path,
+    env: &[(String, String)],
+    from: &str,
+    to: &str,
+) -> Result<Vec<String>, String> {
+    let args = [
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--end-of-options",
+        from,
+        to,
+        "--",
+    ];
+    let out = git_raw(top, env, &args).await?;
+    out.split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            String::from_utf8(p.to_vec())
+                .map_err(|_not_utf8| format!("a path from {from} to {to} isn't UTF-8"))
+        })
+        .collect()
+}
+
+/// Put the files and index of the worktree `top` at the commit `at`, with
+/// no file git doesn't ignore beside them, and leave its branch where it
+/// is: `HEAD` doesn't move, so a forged stopped meanwhile finds the branch
+/// as it was.
+pub async fn put_files(top: &Path, env: &[(String, String)], at: &str) -> Result<(), String> {
+    git(top, env, &["read-tree", "-u", "--reset", at]).await?;
+    git(top, env, &["clean", "-q", "-f", "-d"]).await.map(drop)
+}
+
+/// Make each of `paths` in the worktree `top` and its index as it is at
+/// the commit `at`: its file if `at` has one, none if not. Each must be a
+/// path `at` or the index has; each is a path, never a pattern. The branch
+/// doesn't move.
+pub async fn bring(
+    top: &Path,
+    env: &[(String, String)],
+    at: &str,
+    paths: &[String],
+) -> Result<(), String> {
+    let source = format!("--source={at}");
+    let args = [
+        "--literal-pathspecs",
+        "restore",
+        &source,
+        "--staged",
+        "--worktree",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+    ];
+    git_input(top, env, &args, &paths.join("\0"))
+        .await
+        .map(drop)
 }
 
 /// Put the worktree `top` back to the commit `at`: its files and index as

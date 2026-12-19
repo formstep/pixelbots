@@ -73,8 +73,8 @@ pub enum Check {
     /// The commands pass: each exits 0, run in the worktree, sandboxed.
     Tests { commands: Vec<String> },
     /// The new test fails on the commit before the fix and passes after
-    /// (heal-incident). `commands` run it; if the file names none, the
-    /// steps it needs say in their outputs which test is new.
+    /// (heal-incident, ADR 20). `commands` run it; the new test is what
+    /// the steps it needs committed. With no `commands`, it can't be done.
     RegressionProof { commands: Option<Vec<String>> },
     /// The diff uses no word the glossary says to avoid.
     GlossaryLint,

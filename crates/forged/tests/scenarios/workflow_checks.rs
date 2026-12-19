@@ -296,7 +296,7 @@ async fn a_cancelled_workflow_run_stops_its_check() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_forged_can_t_run_asks_you() {
     let proof = "workspace = \"branch\"\n\n[[step]]\nkey = \"proof\"\nkind = \"check\"\n\
-                 run = \"regression_proof\"\ncommands = [\"true\"]\n";
+                 run = \"permission_fixtures\"\n";
     let d = Daemon::start_with([], |f| workflow(f, "w", proof)).await;
     let paused = run_it(&d, project().path(), WorkflowStatus::Paused).await;
     let why = paused.error.unwrap_or_default();

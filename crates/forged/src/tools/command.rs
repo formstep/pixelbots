@@ -319,12 +319,29 @@ pub struct Context<'a> {
 
 /// Run a prepared line the rules allowed, and say how it went.
 pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
+    match ran(prepared, cx).await {
+        Ok(ran) => ran.outcome,
+        Err(refused) => refused,
+    }
+}
+
+/// A line that ran: how its last command ended, and what the model is
+/// told of it.
+#[derive(Debug)]
+pub struct Ran {
+    pub ending: Ending,
+    pub outcome: Outcome,
+}
+
+/// Run a prepared line the rules allowed: how it ended, or, if it
+/// couldn't start, what the model is told.
+pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
     let cx_secrets = cx.secrets;
     // What was planted since the last command goes before forged's git
     // reads the folder's config, as `safe_env` does.
     let plants = cx.sandbox.as_ref().map(Sandbox::plants);
     let moved = match runner::take_out(plants.as_ref()).await {
-        Some(Err(told)) => return Outcome::refused(told),
+        Some(Err(told)) => return Err(Outcome::refused(told)),
         Some(Ok(said)) => said,
         None => String::new(),
     };
@@ -361,15 +378,17 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
     .await;
     let finished = match finished {
         Ok(f) => f,
-        Err(RunError::Path(e)) => return Outcome::refused(format!("{e}; nothing was run.")),
-        Err(RunError::Planted(said)) => return Outcome::refused(said.trim_end().to_string()),
+        Err(RunError::Path(e)) => return Err(Outcome::refused(format!("{e}; nothing was run."))),
+        Err(RunError::Planted(said)) => return Err(Outcome::refused(said.trim_end().to_string())),
         Err(RunError::Io(e)) => {
-            return Outcome::refused(format!("The command can't be started: {e}."));
+            return Err(Outcome::refused(format!(
+                "The command can't be started: {e}."
+            )));
         }
         Err(crosses @ RunError::Crosses) => {
-            return Outcome::refused(format!(
+            return Err(Outcome::refused(format!(
                 "The command can't be run: {crosses}. Nothing was run."
-            ));
+            )));
         }
     };
     let mut text = format!(
@@ -395,16 +414,19 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
              settings, and in $TMPDIR]",
         );
     }
-    Outcome {
-        ok,
-        text,
-        change: None,
-        snapshots: finished.snapshots,
-        moves: finished.moves,
-        write: None,
-        taints: Vec::new(),
-        image: None,
-    }
+    Ok(Ran {
+        ending: finished.ending,
+        outcome: Outcome {
+            ok,
+            text,
+            change: None,
+            snapshots: finished.snapshots,
+            moves: finished.moves,
+            write: None,
+            taints: Vec::new(),
+            image: None,
+        },
+    })
 }
 
 fn humanize(d: Duration) -> String {

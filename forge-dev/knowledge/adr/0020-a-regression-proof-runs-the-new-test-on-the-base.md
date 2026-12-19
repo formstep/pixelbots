@@ -22,7 +22,9 @@ for free, and a name filter that matches nothing passes).
 - **The new test is what the steps the check needs committed.** forged commits each step's
   work (ADR 14) and keeps each passed attempt's commit and parent; the new test is every path
   those commits touched, over every passed attempt of each step in `needs` (after a
-  `retry:fix`, the newest attempt alone may not hold the test file).
+  `retry:fix`, the newest attempt alone may not hold the test file), of those the base and the
+  head differ on (a file a later step deleted again is in neither). A check that needs no step
+  has no new test to find: the run pauses and asks you.
 - **Base and head.** The head is the commit the run's branch is at; the base is the commit the
   branch started from (`base_sha`), before every step's work.
 - **Three runs, in the run's worktree, sandboxed as a `tests` check's commands are.**

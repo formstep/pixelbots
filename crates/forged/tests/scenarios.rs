@@ -92,6 +92,8 @@ mod redaction;
 mod ref_names;
 #[path = "scenarios/refs.rs"]
 mod refs;
+#[path = "scenarios/regression_proofs.rs"]
+mod regression_proofs;
 #[path = "scenarios/replies.rs"]
 mod replies;
 #[path = "scenarios/requests.rs"]

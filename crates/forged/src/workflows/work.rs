@@ -153,7 +153,7 @@ pub fn tip(run: &WorkflowRun, attempts: &[Attempt]) -> Option<String> {
 }
 
 /// The commit of a step that passed, as its outputs say.
-fn landed(attempt: &Attempt) -> Option<Work> {
+pub(super) fn landed(attempt: &Attempt) -> Option<Work> {
     let outputs = attempt.outputs.as_ref()?;
     let read = |key: &str| outputs.get("work")?.get(key)?.as_str().map(String::from);
     Some(Work {

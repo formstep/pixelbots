@@ -94,9 +94,9 @@ with M4.
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
 bot, commits a workflow step's work, and the token for its push); ADR 15 (product-owner's
 cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
-wording check) and ADR 19 (a bot's brief as a proposal); six things M5's workflows
-need that the spec doesn't say (the avoid list, `regression_proof`'s test, gates, which workflow
-a card starts, pushing, a workflow run in the TUI); two
+wording check), ADR 19 (a bot's brief as a proposal) and ADR 20 (the regression proof); six
+things M5's workflows need that the spec doesn't say (the avoid list, `regression_proof`'s
+test, gates, which workflow a card starts, pushing, a workflow run in the TUI); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
 a kept secret that is a program's name (§16.2); and the earlier ones listed there.
 

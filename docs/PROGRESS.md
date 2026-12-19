@@ -488,10 +488,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - Check steps: `tests` runs the step's `commands` (the spec doesn't say where "configured test
     commands" live; they're the step's) in the sandbox on the branch's commit, puts the worktree
     back after, sends a failure back to `on_fail`'s step fenced and tainting, and runs again as
-    the same attempt after a stop (`workflow_checks.rs`). `glossary_lint` waits on a format for
-    the glossary's avoid list, which the spec doesn't give; `regression_proof` waits on which
-    test is "the new test" (Appendix B gives it no commands). Both pause and ask, as do
-    `permission_fixtures`.
+    the same attempt after a stop (`workflow_checks.rs`). `glossary_lint` and `regression_proof`
+    are below; `permission_fixtures` pauses and asks.
   - System steps pause and ask: `open_pr`, `merge` and `revert` push or write to GitHub with
     your token, which ADR 14 asks Onur for (the token goes to `git fetch` only, today).
   - `workflow.start`, `list`, `runs`, `get_run`, `pause`, `resume` and `cancel` (protocol 16;
@@ -593,6 +591,20 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     command. Each safeguard toggled. A retried step now reads "what it found" from a check, as
     the wording check runs no command. forge-dev's own glossary has no `Avoid` column; adding
     one is Onur's, with domain-expert.
+  - The regression proof, `regression_proof` (§16.3, Appendix B's heal-incident; ADR 20,
+    proposed; `regression_proofs.rs`): the new test is every path the passed attempts of the
+    steps it `needs` committed, of those the base and the head differ on, so a test written
+    before a `retry:fix` still counts and a file a later step deleted doesn't. forged runs the
+    step's `commands`, sandboxed as a `tests` check's, three times: on the base alone (they
+    must pass, or the run asks you: a base that fails alone would prove any test), on the base
+    with the new test's files as the head has them (they must exit with a code that isn't
+    zero) and on the head (they must pass). The base runs put the worktree's files at the base
+    with `git read-tree` and move no ref, so a forged stopped there finds the branch at the
+    head and runs the same attempt again; the worktree is put back to the head after. No new
+    test, a test that passes on the base, or one that fails on the head fails the step, saying
+    which; a command that timed out, was stopped or couldn't start, no `commands` and no
+    `needs` ask you. Each rule toggled. A long suite takes three times as long: `commands`
+    should run the regression tests.
   - A workflow run's worktree is swept a week after the run ends, never while it goes on or
     waits however old, and its branch stays; a folder no run knows of goes a week after it last
     changed (`a_workflow_runs_worktree_goes_a_week_after_the_run_ends`, each rule toggled; the
@@ -1228,6 +1240,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   board actions are `create_card` and `comment`" names `propose_brief` (with ADR 15's
   `ready_card`), and Appendix A's `proposals(kind …)` gains `brief`.
 
+- **ADR 20: a regression proof runs the new test on the base and on the head** (M5,
+  `draft/m5`; accept, or say what to change). §16.3 says the new test must fail before the fix
+  and pass after, but not which test is new or what runs it, and the test is written after the
+  fix, so the commit before it has none. Built as the ADR proposes: the step's `commands` (the
+  team's, never a bot's) run on the base alone, which must pass; on the base with the files the
+  steps it `needs` committed, which must fail; and on the head, which must pass. Two things to
+  say beside it: a base that fails alone asks you rather than failing the step (*recommended*,
+  as built: no attempt mends the base), and a test in a file the fix also changed brings the
+  fix onto the base, so the proof fails (a false failure, never a false proof; the team puts
+  the regression test in a file of its own). The check takes three times a `tests` check's
+  time.
+
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule
   for it. Built as the ADR proposes: a `ready_card` rule of its own and a `create_ready_card`
@@ -1249,9 +1273,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     prose: Markdown files and comments (*recommended*: every line until a team finds that too
     strict; telling a comment apart per language is guesswork).
   - *`regression_proof`'s new test* (§16.3, Appendix B): Appendix B gives the check no
-    commands, and nothing says which test is "the new test". *Recommended*: the step's
-    `commands` run on the fix and on the commit before it (the step's base, kept with the
-    attempts); the check passes if they fail there and pass here.
+    commands, and nothing says which test is "the new test". Built as ADR 20 (proposed) says,
+    and listed above with it.
   - *Gates* (§9.3 step 3, M5's checklist line): the spec gives no step syntax for "you or
     reviewer approve it". Built as recommended (ADR 17, proposed): a system step
     `action = "approve"` that waits for your OK in Waiting. Say if reviewer may approve one too
