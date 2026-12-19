@@ -139,6 +139,9 @@ pub mod method {
     pub const TEMPLATE_INSTALL: &str = "template.install";
     /// The templates installed, as `forge.lock` pins them.
     pub const TEMPLATE_LIST: &str = "template.list";
+    /// An installed template brought to a newer commit (ADR 26): shown,
+    /// nothing written; or, given the commit and digest it showed, applied.
+    pub const TEMPLATE_UPDATE: &str = "template.update";
     /// First launch (spec §13.1, ADR 22), yours alone like templates: the
     /// built-in `starter` template's bots, ticked or not by what Forge
     /// reads in your project's folder, with your OK, and what you said.

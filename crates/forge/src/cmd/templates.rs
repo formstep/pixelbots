@@ -1,14 +1,16 @@
 //! `forge template`: templates (spec §13.2, ADR 21). `preview` shows all
 //! installing one would write and the command that installs exactly that;
 //! `install` takes the commit and digest the preview showed, and installs
-//! only if the files are still the ones you saw.
+//! only if the files are still the ones you saw. `update` (ADR 26) shows
+//! what a newer commit changes and the command that applies exactly that.
 
 use clap::Subcommand;
 use forge::Client;
-use forge::templates::{GUTTER, Line, Shown, Tone, installed, shown, source};
+use forge::templates::{GUTTER, Line, Shown, Tone, installed, short, shown, source, updated};
+use forge::text::one_line;
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
-    TemplatePreviewParams, method,
+    TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams, method,
 };
 use std::collections::BTreeMap;
 
@@ -41,6 +43,27 @@ pub enum TemplateCommand {
     },
     /// The templates installed, as `forge.lock` pins them.
     List,
+    /// Show what a newer commit of an installed template changes, file by
+    /// file: the template's changes are taken, yours stay. Nothing is
+    /// written unless `--commit` and `--digest` are what it showed.
+    Update {
+        /// The template, by its name in `forge.lock`.
+        name: String,
+        /// A branch, tag or commit of its repository; its default branch
+        /// if none.
+        #[arg(long, conflicts_with = "commit")]
+        at: Option<String>,
+        /// A file you and the template both changed whose template's text
+        /// you take; again for each.
+        #[arg(long)]
+        take: Vec<String>,
+        /// To apply: the commit it showed.
+        #[arg(long, requires = "digest")]
+        commit: Option<String>,
+        /// To apply: the digest it showed.
+        #[arg(long, requires = "commit")]
+        digest: Option<String>,
+    },
 }
 
 pub async fn template(
@@ -88,6 +111,40 @@ pub async fn template(
             let done: TemplateInstalled = client.call(method::TEMPLATE_INSTALL, params).await?;
             println!("{}", installed(&done, "forge setup"));
         }
+        TemplateCommand::Update {
+            name,
+            at,
+            take,
+            commit,
+            digest,
+        } => {
+            let applying = commit.is_some();
+            let params = TemplateUpdateParams {
+                factory,
+                name: name.clone(),
+                at,
+                take: take.clone(),
+                commit,
+                digest,
+            };
+            let u: TemplateUpdate = client.call(method::TEMPLATE_UPDATE, params).await?;
+            if applying {
+                println!("{}", applied(&u));
+                return Ok(());
+            }
+            for l in updated(&u) {
+                println!("{}", text(&l));
+            }
+            if !u.refused.is_empty() {
+                anyhow::bail!("template {} can't be updated as it is", one_line(&u.name));
+            }
+            if u.files.is_empty() {
+                return Ok(());
+            }
+            println!();
+            println!("To apply exactly what's above:");
+            println!("  {}", update_line(&name, &take, &u));
+        }
         TemplateCommand::List => {
             let all: Vec<TemplateInfo> = client
                 .call(method::TEMPLATE_LIST, TemplateListParams { factory })
@@ -125,6 +182,52 @@ fn install_line(url: &str, folder: &str, p: &TemplatePreview) -> String {
         quoted(url),
         p.commit,
         p.digest
+    )
+}
+
+/// The command that applies the update `u` showed, with the files taken.
+fn update_line(name: &str, take: &[String], u: &TemplateUpdate) -> String {
+    let take: Vec<String> = take
+        .iter()
+        .map(|t| format!(" --take {}", quoted(t)))
+        .collect();
+    let take = take.concat();
+    format!(
+        "forge template update {}{take} --commit {} --digest {}",
+        quoted(name),
+        u.to,
+        u.digest
+    )
+}
+
+/// What applying the update did.
+fn applied(u: &TemplateUpdate) -> String {
+    let named = |paths: &[String]| {
+        paths
+            .iter()
+            .map(|p| one_line(p))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let removed = if u.removed.is_empty() {
+        String::new()
+    } else {
+        format!("; removed {}", named(&u.removed))
+    };
+    let off = if u.switched_off.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Switched off on this Mac until you switch them on: {}",
+            named(&u.switched_off)
+        )
+    };
+    format!(
+        "Updated template {} from {} to {}: wrote {}{removed}{off}. Nothing is committed.",
+        one_line(&u.name),
+        short(&u.from),
+        short(&u.to),
+        named(&u.written)
     )
 }
 

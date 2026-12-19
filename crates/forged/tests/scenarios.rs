@@ -132,6 +132,8 @@ mod tainted;
 mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/updating.rs"]
+mod updating;
 #[path = "scenarios/wording_check.rs"]
 mod wording_check;
 #[path = "scenarios/workflow_checks.rs"]

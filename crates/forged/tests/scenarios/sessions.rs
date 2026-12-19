@@ -218,6 +218,7 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
             json!({ "url": "https://example.com/t.git", "commit": "0".repeat(40), "digest": "0".repeat(64) }),
         ),
         (method::TEMPLATE_LIST, Value::Null),
+        (method::TEMPLATE_UPDATE, json!({ "name": "retro" })),
         (method::STARTER_SUGGEST, json!({ "folder": "/" })),
         (method::STARTER_ADD, json!({ "bots": ["developer"] })),
         (method::SETUP_LIST, Value::Null),

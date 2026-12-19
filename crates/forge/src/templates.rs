@@ -6,7 +6,7 @@
 //! as Forge's.
 
 use crate::text::{clean, closed_up, one_line};
-use forge_proto::{TemplateInstalled, TemplatePreview};
+use forge_proto::{ChangedBy, TemplateChange, TemplateInstalled, TemplatePreview, TemplateUpdate};
 use std::path::Path;
 
 /// How a line of a preview reads.
@@ -253,6 +253,148 @@ fn diff<'a>(theirs: &'a str, yours: &'a str) -> Option<Vec<(char, &'a str)>> {
         }
     }
     Some(out)
+}
+
+/// Every line of the update `u` (ADR 26), in order.
+///
+/// What it brings, the bots whose permissions change, the automations it
+/// switches off, each file one of you changed (in full, or as it changes),
+/// then why it can't be applied, if it can't.
+pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
+    let folder = if u.folder.is_empty() {
+        String::new()
+    } else {
+        format!(", folder {}", one_line(&u.folder))
+    };
+    let mut lines = vec![
+        line(
+            0,
+            Tone::Title,
+            format!(
+                "Update template {} from {} to {}",
+                one_line(&u.name),
+                short(&u.from),
+                short(&u.to)
+            ),
+        ),
+        line(
+            0,
+            Tone::Muted,
+            format!("from {}{folder}, commit {}", one_line(&u.url), u.to),
+        ),
+        line(0, Tone::Plain, ""),
+    ];
+    if u.files.is_empty() {
+        lines.push(line(
+            0,
+            Tone::Plain,
+            "Nothing to update: your copy is the template's.",
+        ));
+    }
+    for bot in &u.bots {
+        let said = format!(
+            "{}'s permissions change (− now, + after):",
+            one_line(&bot.id)
+        );
+        lines.push(line(0, Tone::Warn, said));
+        as_changed(&bot.before, &bot.after, 4, &mut lines);
+    }
+    if !u.switched_off.is_empty() {
+        let names: Vec<String> = u.switched_off.iter().map(|a| one_line(a)).collect();
+        let said = format!(
+            "Automations it adds or changes, switched off on this Mac: {} (you switch each on)",
+            names.join(", ")
+        );
+        lines.push(line(0, Tone::Warn, said));
+    }
+    if let Some(why) = &u.base_unread {
+        let said = format!(
+            "The template at {} can't be read ({}): a file you both changed is shown as yours \
+             against the template's",
+            short(&u.from),
+            one_line(why)
+        );
+        lines.push(line(0, Tone::Warn, said));
+    }
+    if !u.files.is_empty() {
+        lines.push(line(0, Tone::Plain, ""));
+        let said = format!(
+            "Files, {} changed (text from outside, not Forge's)",
+            u.files.len()
+        );
+        lines.push(line(0, Tone::Heading, said));
+    }
+    for f in &u.files {
+        changed(f, &mut lines);
+    }
+    if !u.refused.is_empty() {
+        lines.push(line(0, Tone::Plain, ""));
+        lines.push(line(0, Tone::Warn, "It can't be applied as it is:"));
+        for why in &u.refused {
+            lines.push(line(2, Tone::Warn, one_line(why)));
+        }
+    }
+    lines
+}
+
+/// A file one of you changed: what the update does with it, then how.
+fn changed(f: &TemplateChange, lines: &mut Vec<Line>) {
+    let path = one_line(&f.path);
+    let what = match (f.by, f.taken, f.theirs.is_some()) {
+        (ChangedBy::Yours, ..) => "only you changed it: yours stays",
+        (ChangedBy::Theirs, _, true) => "the template changed it: its text is taken",
+        (ChangedBy::Theirs, _, false) => "the template removed it: yours is removed",
+        (ChangedBy::Both, false, _) => {
+            "you both changed it: yours stays (`--take` it for the template's)"
+        }
+        (ChangedBy::Both, true, true) => {
+            "you both changed it: the template's is taken, yours is lost"
+        }
+        (ChangedBy::Both, true, false) => {
+            "you both changed it, and the template removed it: yours is removed"
+        }
+    };
+    lines.push(line(0, Tone::Muted, format!("── {path}: {what}")));
+    let (yours, theirs) = (f.yours.as_deref(), f.theirs.as_deref());
+    match (f.by, &f.base) {
+        (ChangedBy::Yours, _) => {}
+        (ChangedBy::Both, Some(base)) => {
+            lines.push(line(2, Tone::Muted, "yours (− at install, + yours):"));
+            as_changed(base, yours.unwrap_or_default(), 2, lines);
+            lines.push(line(
+                2,
+                Tone::Muted,
+                "the template's (− at install, + the template's):",
+            ));
+            as_changed(base, theirs.unwrap_or_default(), 2, lines);
+        }
+        _ => as_changed(
+            yours.unwrap_or_default(),
+            theirs.unwrap_or_default(),
+            2,
+            lines,
+        ),
+    }
+}
+
+/// `new` against `old`, line by line, each after the gutter at `indent`;
+/// both whole where they're too long to set side by side.
+fn as_changed(old: &str, new: &str, indent: u16, lines: &mut Vec<Line>) {
+    let (old, new) = (clean(old), clean(new));
+    if let Some(diff) = diff(&old, &new) {
+        for (mark, text) in diff {
+            lines.push(line(indent, Tone::File, format!("{mark} {text}")));
+        }
+        return;
+    }
+    lines.extend(
+        old.lines()
+            .map(|l| line(indent, Tone::File, format!("− {l}"))),
+    );
+    lines.extend(
+        new.lines()
+            .map(|l| line(indent, Tone::File, format!("+ {l}"))),
+    );
 }
 
 /// What installing did: the factory's files it wrote, by path.

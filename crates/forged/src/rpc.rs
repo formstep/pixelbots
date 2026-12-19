@@ -180,6 +180,7 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
         method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),
+        method::TEMPLATE_UPDATE => ok(templates::update(daemon, params(p)?).await?),
         method::STARTER_SUGGEST => ok(starter::suggest(daemon, params(p)?).await?),
         method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
         method::SETUP_LIST => ok(setup::list(daemon, params(p)?).await?),
