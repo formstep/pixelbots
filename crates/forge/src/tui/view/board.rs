@@ -349,7 +349,7 @@ fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
 /// when it waits on you, coral when it failed.
 pub(super) fn state_style(state: &State, t: &Theme) -> Style {
     match state {
-        State::Run { status, .. } => match status {
+        State::Run { status, .. } | State::Workflow { status, .. } => match status {
             RunStatus::Running | RunStatus::Queued | RunStatus::Completed => t.good,
             RunStatus::Waiting => t.accent,
             RunStatus::Failed | RunStatus::Interrupted | RunStatus::Suspended => t.bad,

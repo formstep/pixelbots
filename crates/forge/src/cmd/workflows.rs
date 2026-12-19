@@ -188,7 +188,7 @@ fn attempt(a: &WorkflowAttempt) -> String {
     if let Some(why) = &a.error {
         let _ = write!(text, ": {}", clean(why).replace('\n', " "));
     }
-    text
+    text.trim_end().to_string()
 }
 
 #[cfg(test)]

@@ -7,7 +7,9 @@
 
 use crate::glyphs;
 use crate::text::clean;
-use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason};
+use forge_proto::{
+    Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason, WorkflowStatus,
+};
 use std::ops::Range;
 
 /// What shows under a card.
@@ -15,6 +17,8 @@ use std::ops::Range;
 pub enum State {
     /// Its newest run, and how it goes.
     Run { number: u64, status: RunStatus },
+    /// Its newest workflow run, and how it goes, as a run's status says it.
+    Workflow { number: u64, status: RunStatus },
     /// It waits for these cards to be done before it starts.
     WaitsFor(Vec<u64>),
     /// In Ready with nobody or you responsible: there's no bot to start.
@@ -31,6 +35,14 @@ impl State {
                     RunStatus::Running => format!("{glyph} run #{number}"),
                     RunStatus::Waiting => format!("{glyph} run #{number} asks you"),
                     _ => format!("{glyph} run #{number} {status}"),
+                }
+            }
+            Self::Workflow { number, status } => {
+                let glyph = glyphs::run(*status);
+                match status {
+                    RunStatus::Running => format!("{glyph} workflow run #{number}"),
+                    RunStatus::Waiting => format!("{glyph} workflow run #{number} asks you"),
+                    _ => format!("{glyph} workflow run #{number} {status}"),
                 }
             }
             Self::WaitsFor(cards) => {
@@ -59,7 +71,23 @@ pub fn state(card: &CardInfo) -> Option<State> {
         number: r.number,
         status: shown(r.status, r.wait_reason),
     });
-    let live = card.run.as_ref().is_some_and(|r| !ended(r.status));
+    let workflow = card.workflow_run.as_ref().map(|w| State::Workflow {
+        number: w.number,
+        status: as_run(w.status),
+    });
+    let run_live = card.run.as_ref().is_some_and(|r| !ended(r.status));
+    let flow_live = card
+        .workflow_run
+        .as_ref()
+        .is_some_and(|w| !ended(as_run(w.status)));
+    // Its workflow run, whose steps are its runs too, unless a run of its
+    // own goes while the workflow run doesn't.
+    let live = run_live || flow_live;
+    let run = if flow_live || !run_live {
+        workflow.or(run)
+    } else {
+        run
+    };
     let waits = (!card.waits_for.is_empty()).then(|| State::WaitsFor(card.waits_for.clone()));
     match card.column {
         CardColumn::Ready if live => run,
@@ -69,6 +97,17 @@ pub fn state(card: &CardInfo) -> Option<State> {
         }),
         CardColumn::Backlog => waits.or(run),
         CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
+    }
+}
+
+/// A workflow run's status as a run's: paused is waiting for you.
+fn as_run(status: WorkflowStatus) -> RunStatus {
+    match status {
+        WorkflowStatus::Running => RunStatus::Running,
+        WorkflowStatus::Paused => RunStatus::Waiting,
+        WorkflowStatus::Completed => RunStatus::Completed,
+        WorkflowStatus::Failed => RunStatus::Failed,
+        WorkflowStatus::Cancelled => RunStatus::Cancelled,
     }
 }
 
@@ -307,6 +346,23 @@ mod tests {
             numbers("61, next"),
             Err("`next` isn't a card number; write them as #61, #62".into())
         );
+    }
+
+    #[test]
+    fn a_card_shows_its_workflow_run_over_its_steps_runs() {
+        let mut card = with_run(card(CardColumn::InProgress, None), RunStatus::Completed);
+        card.workflow_run = Some(forge_proto::CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status: WorkflowStatus::Paused,
+        });
+        let said = |c: &CardInfo| state(c).map(|s| s.words());
+        assert_eq!(said(&card).as_deref(), Some("◆ workflow run #3 asks you"));
+        card.workflow_run.as_mut().expect("it").status = WorkflowStatus::Completed;
+        assert_eq!(said(&card).as_deref(), Some("✓ workflow run #3 completed"));
+        // A run of its own that goes, once the workflow run is over.
+        let card = with_run(card, RunStatus::Running);
+        assert_eq!(said(&card).as_deref(), Some("● run #152"));
     }
 
     #[test]
