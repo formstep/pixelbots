@@ -12,7 +12,7 @@ mod check;
 mod control;
 mod work;
 
-pub use control::{Control, control};
+pub use control::{Control, YOU_PAUSED, control};
 
 use crate::context::{self, Failed, Place};
 use crate::daemon::Daemon;

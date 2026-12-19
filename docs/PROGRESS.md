@@ -542,12 +542,33 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     nothing. One that can't start is written down as `refused` and said once a day in `#all`;
     by hand, one that starts from a pull request or an incident doesn't start (only an event
     gives a pull request, whose number is stored; Forge opens no incidents until M7, and no
-    `error_source` event exists yet, so that pair only loads). `daily_tokens` counts its steps'
-    runs; `forge automation run` says the workflow run it started; `pause-all` lists the
-    workflow runs still going. Each part toggled. Not yet: nothing trips its circuit breaker
-    (under "Needs you").
-  - Not yet: the TUI (`/workflow`, the card's workflow run, `space` pausing a card's workflow
-    run) and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
+    `error_source` event exists yet, so that pair only loads). No `pull_request` automation
+    starts a workflow with a `tests` or `regression_proof` check, refused at load
+    (`no_pull_request_starts_a_workflow_that_runs_its_code_in_a_check`, toggled): the run's
+    branch starts at the pull request's commit, which may be anyone's, and the check would run
+    it unasked in a sandbox that reads your files and reaches the network. `daily_tokens`
+    counts its steps' runs; `forge automation run` says the workflow run it started;
+    `pause-all` lists the workflow runs still going. Toggled as built, but the pull-request
+    path (the event's number into the run's inputs, its title fenced and tainting a step) has
+    no end-to-end test yet: the GitHub fake gives no pull request to a workflow automation in
+    any scenario. Not yet: nothing trips its circuit breaker (under "Needs you").
+  - The board's workflows in the TUI (§9.3, §10.1, mockup `Palette`; `board/workflows.rs`,
+    `space_pauses_a_cards_workflow_run_and_lets_only_one_you_paused_go_on`,
+    `slash_workflow_names_a_cards_workflow_and_starts_nothing`,
+    `a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you`): `space` on a card pauses
+    its running workflow run and lets one you paused go on, hinted only when it would act; a
+    workflow run a step paused asks you, and `space` only says how to resume it
+    (`!forge workflow resume N`), so no key pressed in passing gives its steps their attempts
+    again. A card's workflow run says whether you paused it (`you_paused`, protocol 16), so the
+    board shows `■ workflow run #3 paused` apart from `◆ … asks you`. `/workflow <card>
+    <workflow|none>` names the workflow a card starts in Ready, offering cards not done and the
+    workflows for cards (loaded with the board and again on `factory.loaded`); it starts
+    nothing. The open card shows its workflow and its workflow run. The board reloads on
+    `workflow.*` events, so a run that pauses or ends by itself shows without a key. Driven in
+    a pseudo-terminal on a throwaway daemon with the fake `claude`: `/workflow 1 feature`,
+    `>` into Ready, `space` (paused), `space` (goes on).
+  - Not yet: a Workflows tab or screen (§10.4 gives Runs three tabs and no mockup shows one;
+    under "Needs you"), and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
     say; it stays where it is, as after a run), the worktree sweep's tests (it keeps a workflow run's
     worktree until the run is over a week; no sweep test existed, and the daemon has no test
     clock).
@@ -1134,6 +1155,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     doesn't fail, it pauses for you (§9.2), so nothing trips it. Say whether a paused workflow
     run counts (*recommended*: yes, once it has waited a day) or not (as built; `daily_tokens`
     and the depth cap still hold it).
+  - A pull request's code: an automation on `pull_request` can't start a workflow with a
+    `tests` or `regression_proof` check (refused at load), as the check would run anyone's
+    code unasked where the sandbox reads your files and reaches the network. Say if a pull
+    request from the repository itself (not a fork) may, or if such a check should ask you
+    first.
   - A workflow automation `on = "card"` starts from any card made, a bot's Backlog card too, so
     a bot can start a workflow run without your request (a shell-started product-owner did, in
     `a_tainted_card_taints_each_step_of_the_workflow_it_starts`). §9.1 allows it, as you trust
@@ -1170,6 +1196,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     something else, such as a workflow named in the bot's `bot.toml`.
   - *Pushing a workflow's branch* (ADR 14's second half): `open_pr`, `merge` and `revert` need
     your GitHub token for forged's `git push` and GitHub's API. Until you say, they pause.
+  - *A workflow run in the TUI*: `space` pauses a card's workflow run and lets one you paused
+    go on; one a step paused (it asks you) is resumed only by `forge workflow resume N`
+    (`!` in the TUI), and there's no screen listing workflow runs (§10.4 names three Runs tabs,
+    none for them). *Recommended*: a fourth Runs tab, `workflows`, with each run's steps and
+    attempts and `r` to resume one that asks you, as `/resume` does a run.
 
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,

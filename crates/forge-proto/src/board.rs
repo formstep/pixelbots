@@ -106,6 +106,9 @@ pub struct CardWorkflowRun {
     pub number: u64,
     pub workflow: String,
     pub status: crate::WorkflowStatus,
+    /// Paused because you paused it, not because a step asks you.
+    #[serde(default)]
+    pub you_paused: bool,
 }
 
 /// A run a card started.

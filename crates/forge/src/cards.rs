@@ -42,6 +42,7 @@ impl State {
                 match status {
                     RunStatus::Running => format!("{glyph} workflow run #{number}"),
                     RunStatus::Waiting => format!("{glyph} workflow run #{number} asks you"),
+                    RunStatus::Suspended => format!("{glyph} workflow run #{number} paused"),
                     _ => format!("{glyph} workflow run #{number} {status}"),
                 }
             }
@@ -71,15 +72,12 @@ pub fn state(card: &CardInfo) -> Option<State> {
         number: r.number,
         status: shown(r.status, r.wait_reason),
     });
-    let workflow = card.workflow_run.as_ref().map(|w| State::Workflow {
-        number: w.number,
-        status: as_run(w.status),
-    });
+    let workflow = card.workflow_run.as_ref().map(workflow_state);
     let run_live = card.run.as_ref().is_some_and(|r| !ended(r.status));
     let flow_live = card
         .workflow_run
         .as_ref()
-        .is_some_and(|w| !ended(as_run(w.status)));
+        .is_some_and(|w| !ended(as_run(w)));
     // Its workflow run, whose steps are its runs too, unless a run of its
     // own goes while the workflow run doesn't.
     let live = run_live || flow_live;
@@ -100,10 +98,20 @@ pub fn state(card: &CardInfo) -> Option<State> {
     }
 }
 
-/// A workflow run's status as a run's: paused is waiting for you.
-fn as_run(status: WorkflowStatus) -> RunStatus {
-    match status {
+/// A card's workflow run as the board says it.
+pub fn workflow_state(run: &forge_proto::CardWorkflowRun) -> State {
+    State::Workflow {
+        number: run.number,
+        status: as_run(run),
+    }
+}
+
+/// A workflow run's status as a run's: one you paused is held, as a
+/// suspended run is; one a step paused asks you.
+fn as_run(run: &forge_proto::CardWorkflowRun) -> RunStatus {
+    match run.status {
         WorkflowStatus::Running => RunStatus::Running,
+        WorkflowStatus::Paused if run.you_paused => RunStatus::Suspended,
         WorkflowStatus::Paused => RunStatus::Waiting,
         WorkflowStatus::Completed => RunStatus::Completed,
         WorkflowStatus::Failed => RunStatus::Failed,
@@ -355,9 +363,12 @@ mod tests {
             number: 3,
             workflow: "feature".into(),
             status: WorkflowStatus::Paused,
+            you_paused: false,
         });
         let said = |c: &CardInfo| state(c).map(|s| s.words());
         assert_eq!(said(&card).as_deref(), Some("◆ workflow run #3 asks you"));
+        card.workflow_run.as_mut().expect("it").you_paused = true;
+        assert_eq!(said(&card).as_deref(), Some("■ workflow run #3 paused"));
         card.workflow_run.as_mut().expect("it").status = WorkflowStatus::Completed;
         assert_eq!(said(&card).as_deref(), Some("✓ workflow run #3 completed"));
         // A run of its own that goes, once the workflow run is over.

@@ -368,3 +368,16 @@ fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
     let read: AutomationFire = serde_json::from_value(fire).unwrap();
     assert_eq!(read.workflow_run, None);
 }
+
+#[test]
+fn a_cards_workflow_run_says_whether_you_paused_it() {
+    let wire =
+        json!({ "number": 3, "workflow": "feature", "status": "paused", "you_paused": true });
+    let read: CardWorkflowRun = serde_json::from_value(wire.clone()).unwrap();
+    assert!(read.you_paused);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    // From forged before protocol 16: a paused one asks you.
+    let old = json!({ "number": 3, "workflow": "feature", "status": "paused" });
+    let read: CardWorkflowRun = serde_json::from_value(old).unwrap();
+    assert!(!read.you_paused);
+}

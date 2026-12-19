@@ -5,7 +5,7 @@
 use super::activity;
 use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
-use super::board::{BoardCall, BoardMsg, Commented};
+use super::board::{BoardCall, BoardMsg, Commented, Hold};
 use super::files::{FilesCall, FilesMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::secrets::{SecretCall, SecretsMsg};
@@ -22,7 +22,7 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
     RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SnapshotInfo, method,
+    SnapshotInfo, WorkflowRunInfo, WorkflowRunParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -74,6 +74,9 @@ fn board_refused(call: &BoardCall, why: String) -> BoardMsg {
         BoardCall::Create { .. } | BoardCall::Edit(_) | BoardCall::Move { .. } => {
             BoardMsg::Changed(Err(why))
         }
+        BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
+        // Offers only: none to offer until it's there.
+        BoardCall::Workflows => BoardMsg::Workflows(Vec::new()),
     }
 }
 
@@ -159,8 +162,32 @@ async fn board(client: &Client, factory: Option<String>, call: BoardCall) -> Boa
                     preview,
                 })
         }
+        BoardCall::Hold { run, hold } => held(client, factory, run, hold).await,
+        BoardCall::Workflows => client
+            .call(method::WORKFLOW_LIST, FactoryParams { factory })
+            .await
+            .map(BoardMsg::Workflows),
     };
     reply.unwrap_or_else(|e| board_refused(&call, e.to_string()))
+}
+
+/// Pause workflow run `run`, or let it go on; what it is now.
+async fn held(
+    client: &Client,
+    factory: Option<String>,
+    run: u64,
+    hold: Hold,
+) -> Result<BoardMsg, forge::ClientError> {
+    let method = match hold {
+        Hold::Pause => method::WORKFLOW_PAUSE,
+        Hold::Resume => method::WORKFLOW_RESUME,
+    };
+    let params = WorkflowRunParams {
+        factory,
+        number: run,
+    };
+    let now: WorkflowRunInfo = client.call(method, params).await?;
+    Ok(BoardMsg::Held(Ok((now.number, now.status))))
 }
 
 fn changed_card(

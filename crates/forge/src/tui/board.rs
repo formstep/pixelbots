@@ -7,13 +7,15 @@
 //! or Ready started it and forged moved it on) the keys go with it.
 
 mod form;
+mod workflows;
 
 pub use form::{Field, Form};
+pub use workflows::{Hold, words as workflow_words};
 
 use forge::text::clean;
 use forge_proto::{
     Actor, BoardInfo, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord, PlannedRun,
-    PostPreview, Set,
+    PostPreview, Set, WorkflowInfo, WorkflowStatus,
 };
 
 /// A comment made: on which card, the runs its `@bot`s started, by bot,
@@ -62,6 +64,13 @@ pub enum BoardCall {
         number: u64,
         text: String,
     },
+    /// Pause a card's workflow run, or let one you paused go on.
+    Hold {
+        run: u64,
+        hold: Hold,
+    },
+    /// The factory's workflows, for `/workflow` to offer.
+    Workflows,
 }
 
 /// forged's answers to the board's calls.
@@ -78,6 +87,11 @@ pub enum BoardMsg {
         text: String,
         preview: PostPreview,
     },
+    /// What became of a workflow run `space` paused or let go on, or why
+    /// not.
+    Held(Result<(u64, WorkflowStatus), String>),
+    /// The factory's workflows.
+    Workflows(Vec<WorkflowInfo>),
     /// The board or a card couldn't be loaded.
     Failed(String),
 }
@@ -163,6 +177,8 @@ pub struct Board {
     /// The board was asked for (on connecting, since the chat names
     /// cards, and on every visit): from then on it's kept current.
     pub visited: bool,
+    /// The factory's workflows, as loaded with the board.
+    pub workflows: Vec<WorkflowInfo>,
 }
 
 impl Prompt {
@@ -188,7 +204,9 @@ impl Board {
     /// the open card with it.
     pub fn visit(&mut self) -> Vec<BoardCall> {
         self.visited = true;
-        self.reload()
+        let mut calls = self.reload();
+        calls.push(BoardCall::Workflows);
+        calls
     }
 
     fn reload(&self) -> Vec<BoardCall> {
@@ -197,10 +215,18 @@ impl Board {
         calls
     }
 
-    /// An event, if it changes what the board shows: a card's, or a run's,
-    /// which may be a card's run.
+    /// An event, if it changes what the board shows: a card's, a run's,
+    /// which may be a card's run, or a workflow run's, which may be a
+    /// card's work. A new version of the factory may change its workflows.
     pub fn heard(&self, e: &EventRecord) -> Vec<BoardCall> {
-        if !self.visited || !(e.kind.starts_with("card.") || e.kind.starts_with("run.")) {
+        if !self.visited {
+            return Vec::new();
+        }
+        if e.kind == "factory.loaded" {
+            return vec![BoardCall::Workflows];
+        }
+        let shown = ["card.", "run.", "workflow."];
+        if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
         }
         if e.kind == "run.queued" {
@@ -222,6 +248,8 @@ impl Board {
                 text,
                 preview,
             } => return self.previewed(number, text, preview),
+            BoardMsg::Held(reply) => self.held(reply),
+            BoardMsg::Workflows(list) => self.workflows = list,
             BoardMsg::Failed(why) => {
                 self.notice = Some(Notice {
                     text: clean(&why),
@@ -614,7 +642,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_board_reloads_on_card_and_run_events_once_visited() {
+    fn the_board_reloads_on_card_run_and_workflow_events_once_visited() {
         let event = |kind: &str| EventRecord {
             seq: 1,
             factory: "acme".into(),
@@ -625,15 +653,23 @@ pub(crate) mod tests {
         };
         let mut b = Board::default();
         assert_eq!(b.heard(&event("card.moved")), [], "never visited");
-        assert_eq!(b.visit(), [BoardCall::Load]);
+        assert_eq!(b.visit(), [BoardCall::Load, BoardCall::Workflows]);
         b.open = Some(61);
         let both = [BoardCall::Load, BoardCall::Open(61)];
         assert_eq!(b.heard(&event("card.commented")), both);
         assert_eq!(b.heard(&event("run.completed")), both, "a card's run ended");
         assert_eq!(b.heard(&event("run.running")), both, "queued no more");
+        assert_eq!(
+            b.heard(&event("workflow.paused")),
+            both,
+            "a card's work held"
+        );
+        assert_eq!(b.heard(&event("workflow.completed")), both);
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
-        assert_eq!(b.visit(), both, "and when forged comes back");
+        assert_eq!(b.heard(&event("factory.loaded")), [BoardCall::Workflows]);
+        let again = [BoardCall::Load, BoardCall::Open(61), BoardCall::Workflows];
+        assert_eq!(b.visit(), again, "and when forged comes back");
     }
 
     #[test]

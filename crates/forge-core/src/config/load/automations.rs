@@ -218,6 +218,7 @@ fn action(
                 ));
                 return None;
             };
+            let before = wrong.len();
             if told {
                 wrong.push(format!(
                     "action.instruction: the workflow's file says what each step does; leave \
@@ -231,7 +232,16 @@ fn action(
                     on.as_str()
                 ));
             }
-            (!told && starts(workflow.input, on)).then_some(Action::Workflow(id))
+            // Its branch starts at the pull request's commit, which may be
+            // anyone's: a check would run their code here, unasked, where
+            // the sandbox reads your files and reaches the network.
+            if on == On::PullRequest && workflow.runs_commands() {
+                wrong.push(format!(
+                    "action.workflow: `{id}` runs commands in a check, which `on = \"pull_request\"` \
+                     would run on anyone's pull request with no ask; start it by hand, or on a commit"
+                ));
+            }
+            (wrong.len() == before).then_some(Action::Workflow(id))
         }
         _ => {
             wrong.push("action: give it a bot or a workflow, not both".into());
@@ -632,11 +642,22 @@ mod tests {
     /// The factory with `workflows/heal.toml`, which starts from `input`,
     /// and `automations/watch.toml` on `trigger` starting it with `rest`.
     fn starting(input: &str, trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
+        let look = "[[step]]\nkey = \"look\"\nkind = \"bot\"\nbot = \"developer\"\n\
+                    instruction = \"Look.\"\n";
+        starting_with(input, look, trigger, rest)
+    }
+
+    fn starting_with(
+        input: &str,
+        steps: &str,
+        trigger: &str,
+        rest: &str,
+    ) -> Result<Automation, Vec<String>> {
         let dir = forge_testkit::temp_factory();
+        let workspace = if input == "none" { "none" } else { "branch" };
         let heal = format!(
             "[workflow]\nid = \"heal\"\nversion = 1\ninput = \"{input}\"\n\
-             [[step]]\nkey = \"look\"\nkind = \"bot\"\nbot = \"developer\"\n\
-             instruction = \"Look.\"\n"
+             workspace = \"{workspace}\"\n{steps}"
         );
         forge_testkit::write(dir.path(), "workflows/heal.toml", &heal);
         let text = format!(
@@ -703,6 +724,34 @@ mod tests {
                 .any(|w| w.contains("the workflow's file says what each step does")),
             "{wrong:?}"
         );
+    }
+
+    /// A pull request's commit may be anyone's: no automation on one starts
+    /// a workflow whose check would run their code unasked. On a commit, or
+    /// with only bots' steps, whose commands are ruled, it starts.
+    #[test]
+    fn no_pull_request_starts_a_workflow_that_runs_its_code_in_a_check() {
+        let tests = "[[step]]\nkey = \"test\"\nkind = \"check\"\nrun = \"tests\"\n\
+                     commands = [\"cargo test\"]\n";
+        let proof = "[[step]]\nkey = \"proof\"\nkind = \"check\"\nrun = \"regression_proof\"\n\
+                     commands = [\"cargo test\"]\n";
+        let lint = "[[step]]\nkey = \"lint\"\nkind = \"check\"\nrun = \"glossary_lint\"\n";
+        for steps in [tests, proof] {
+            for input in ["pull_request", "commit"] {
+                let wrong =
+                    starting_with(input, steps, "on = \"pull_request\"", "").expect_err(steps);
+                assert!(
+                    wrong.iter().any(|w| w.contains(
+                        "runs commands in a check, which `on = \"pull_request\"` would run on \
+                         anyone's pull request with no ask"
+                    )),
+                    "{wrong:?}"
+                );
+            }
+            starting_with("commit", steps, "on = \"commit\"", "").expect("on a commit");
+        }
+        starting_with("pull_request", lint, "on = \"pull_request\"", "")
+            .expect("a lint reads the diff and runs nothing");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use super::rows::{Row, paint};
 use super::text::{tail, tail_cut};
 use crate::tui::app::{App, Connection};
 use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
-use forge::cards::{State, column as column_name, state};
+use forge::cards::{State, column as column_name, state, workflow_state};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
@@ -409,10 +409,27 @@ pub(super) fn facts(
                 state_style(&status, t),
             )],
         ));
-    } else if let Some(s) = state(card) {
+    } else if let Some(s) = state(card).filter(|s| !matches!(s, State::Workflow { .. })) {
         rows.push((
             "run",
             vec![Span::styled(tail_cut(&s.words(), room), state_style(&s, t))],
+        ));
+    }
+    if let Some(w) = &card.workflow_run {
+        let status = workflow_state(w);
+        let words = format!("{} · {}", status.words(), clean(&w.workflow));
+        rows.push((
+            "workflow",
+            vec![Span::styled(
+                tail_cut(&words, room),
+                state_style(&status, t),
+            )],
+        ));
+    } else if let Some(name) = &card.workflow {
+        let words = format!("{}, when it comes into Ready", clean(name));
+        rows.push((
+            "workflow",
+            vec![Span::styled(tail_cut(&words, room), t.text)],
         ));
     }
     let then = then(&app.board, card);

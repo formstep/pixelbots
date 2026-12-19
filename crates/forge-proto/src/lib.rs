@@ -82,7 +82,9 @@ pub const PROTOCOL_VERSION: u32 = 16;
 /// a card a bot asks to make may be in Ready (`ready`), which an older
 /// client would show as one in Backlog; and an automation may start a
 /// workflow (`action`, `workflow_run`, `automation.run_now`'s reply, the
-/// fire outcome `refused`), which an older client can't read.
+/// fire outcome `refused`), which an older client can't read; a card's
+/// workflow run says if you paused it (`you_paused`), which an older
+/// client shows as one that asks you.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

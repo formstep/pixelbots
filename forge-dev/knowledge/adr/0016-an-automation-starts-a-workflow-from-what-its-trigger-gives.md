@@ -22,6 +22,13 @@ automation start `heal-incident` from a Sentry issue.
   workflow start`) has no pull request or incident to give: a workflow that starts from one
   doesn't start, and says why. Forge opens no incidents yet (M7), so an incident's workflow
   starts from nothing yet.
+- **No pull request runs its code in a check.** A run's branch starts at its event's commit,
+  and a pull request's may be anyone's: a fork's, on a public repository. A `tests` or
+  `regression_proof` check runs commands on it with no ask, in a sandbox that reads files
+  anywhere on this Mac but Forge's data and reaches the network (§8.6), so an automation on
+  `pull_request` that starts a workflow with one is refused when the file loads. Bot steps
+  may run: their commands are ruled and asked about, and a pull request's text taints them.
+  A glossary lint reads the diff and runs nothing.
 - **No `instruction`.** The workflow's file says what each step does (§9.2); an
   `instruction` beside `workflow` is refused rather than silently unused.
 - **What its steps are told.** Each bot step is told what happened, in Forge's words ("card #3
@@ -45,6 +52,10 @@ automation start `heal-incident` from a Sentry issue.
   nothing trips it: what counts as a workflow's failure is Onur's to say.
 
 ## Consequences
+
+- A team rule that always allows a command (`cargo test`) lets a bot step run a pull
+  request's code without asking, as it already does for an automation's bot on
+  `pull_request`. The refusal above covers what forged runs itself, not what you allowed.
 
 - A workflow automation on `on = "card"` starts from any card made, a bot's too: a bot's
   card in Backlog can start a workflow run without your request. §9.1 allows it (the

@@ -10,6 +10,10 @@ use forge_store::workflow_runs::{self, Ended, WorkflowRun};
 use forge_store::{StoreError, runs};
 use std::sync::Arc;
 
+/// Why a workflow run you paused is paused, as its `error` says: the
+/// board tells a run you paused from one whose step asks you by it.
+pub const YOU_PAUSED: &str = "you paused it";
+
 /// What you do to a workflow run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -52,7 +56,7 @@ pub async fn control(
                 Control::Cancel if run.status.is_over() => {
                     return Err(refused("running or paused one can be cancelled"));
                 }
-                Control::Pause => pause(tx, &*ids, &run, "you paused it")?,
+                Control::Pause => pause(tx, &*ids, &run, YOU_PAUSED)?,
                 Control::Resume => {
                     workflow_runs::set_status(tx, &run.id, WorkflowStatus::Running, None)?;
                     let text = format!(

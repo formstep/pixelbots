@@ -333,3 +333,57 @@ async fn what_a_bot_wrote_on_a_card_reaches_its_workflow_fenced() {
     assert!(detail.run.tainted, "the tainted card taints the step");
     let _ = get(&client, 1).await;
 }
+
+/// The board tells a card's workflow run you paused, which `space` lets go
+/// on, from one whose step paused it, which asks you.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
+    let turns = [crate::harness::command("ls"), FakeTurn::text("Built.")];
+    let d = Daemon::start_with(turns, |f| {
+        workflow(f, "feature", FEATURE);
+        workflow(f, "waits", WAITS);
+    })
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let name = async |card: &CardInfo, workflow: &str| -> CardInfo {
+        let to = json!({ "number": card.number, "version": card.version, "workflow": { "to": workflow } });
+        call(&client, method::CARD_EDIT, to).await
+    };
+    let held = async |number: u64| {
+        let run = show(&client, number).await.workflow_run.expect("its run");
+        (run.status, run.you_paused)
+    };
+
+    let asks = card(&client, "Open the pull request").await;
+    let asks = name(&asks, "waits").await;
+    move_to(&client, &asks, "ready").await;
+    until(&client, 1, WorkflowStatus::Paused).await;
+    assert_eq!(
+        held(asks.number).await,
+        (forge_proto::WorkflowStatus::Paused, false),
+        "its step paused it"
+    );
+
+    let yours = card(&client, "Export orders as CSV").await;
+    let yours = name(&yours, "feature").await;
+    move_to(&client, &yours, "ready").await;
+    let asked = crate::harness::next_ask(&mut notes).await;
+    let _: forge_proto::WorkflowRunInfo =
+        call(&client, method::WORKFLOW_PAUSE, json!({ "number": 2 })).await;
+    assert_eq!(
+        held(yours.number).await,
+        (forge_proto::WorkflowStatus::Paused, true)
+    );
+    let _: forge_proto::WorkflowRunInfo =
+        call(&client, method::WORKFLOW_RESUME, json!({ "number": 2 })).await;
+    assert_eq!(
+        held(yours.number).await,
+        (forge_proto::WorkflowStatus::Running, false)
+    );
+    crate::harness::resolve(&client, asked, forge_proto::GrantScope::Once, None)
+        .await
+        .expect("allowed once");
+    until(&client, 2, WorkflowStatus::Completed).await;
+}

@@ -180,7 +180,14 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Up] {
+        let keys = [
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Up,
+        ];
+        for key in keys {
             press(&mut app, key);
         }
         assert_eq!(selected(&app), "asks");
@@ -220,7 +227,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..3 {
+        for _ in 0..4 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

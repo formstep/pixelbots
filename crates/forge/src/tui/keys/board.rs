@@ -61,13 +61,16 @@ impl App {
     /// The keys that act on a card, on the board and in an open card
     /// alike; `None` if the key isn't one of them.
     fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
-        let changes = matches!(code, KeyCode::Char('<' | '>' | 'e' | 'c' | '@' | 'a'));
+        let changes = matches!(code, KeyCode::Char('<' | '>' | 'e' | 'c' | '@' | 'a' | ' '));
         if changes && self.board.awaiting.is_some() {
             return Some(Vec::new());
         }
         let card = self.board.current().cloned();
         let effects = match code {
             KeyCode::Char('o') => self.open_run(),
+            // Pauses a card's workflow run, or lets one you paused go on;
+            // never one a step paused, which asks you.
+            KeyCode::Char(' ') => self.hold_card(),
             // Only these: a move into Ready starts a bot, so no key that's
             // pressed in passing moves a card.
             KeyCode::Char('<') => self.move_card(-1),
@@ -312,10 +315,21 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("esc", "screens"),
         ],
     };
-    pairs
+    let mut hints: Vec<Hint> = pairs
         .iter()
         .map(|(k, l)| ((*k).into(), (*l).into()))
-        .collect()
+        .collect();
+    if app.board.prompt.is_none()
+        && let Some(hold) = app.board.hold_hint()
+    {
+        // Beside the move keys, where a narrow footer still shows it.
+        let at = hints
+            .iter()
+            .position(|(k, _)| k == "</>")
+            .map_or(0, |i| i + 1);
+        hints.insert(at, ("space".into(), hold.hint().into()));
+    }
+    hints
 }
 
 #[cfg(test)]
@@ -323,9 +337,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, RunsTab};
     use crate::tui::board::tests::{board as cards, card, running};
-    use crate::tui::board::{BoardMsg, Choice, Commented};
+    use crate::tui::board::{BoardMsg, Choice, Commented, Hold};
     use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
-    use forge_proto::{Actor, CardColumn, PostPreview, RunStatus, Set};
+    use forge_proto::{
+        Actor, CardColumn, CardWorkflowRun, PostPreview, RunStatus, Set, WorkflowInfo,
+        WorkflowStatus,
+    };
 
     /// The app on the board, loaded with the canvas's cards.
     pub(crate) fn on_board() -> App {
@@ -350,7 +367,12 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         let loads = press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
-        assert_eq!(call(&loads), Some(&BoardCall::Load));
+        let wanted =
+            [BoardCall::Load, BoardCall::Workflows].map(|c| Effect::Request(Request::Board(c)));
+        assert_eq!(
+            loads, wanted,
+            "the board, and the workflows `/workflow` offers"
+        );
         assert_eq!(
             hint_line(&app),
             "←/→ screens · ↓ cards · / commands · ! shell · ^q quit"
@@ -650,6 +672,144 @@ pub(crate) mod tests {
             app.board.notice.as_ref().map(|n| n.text.as_str()),
             Some("commented on #64 · started qa as run #152 · asked nobody for @ghost")
         );
+    }
+
+    fn said(app: &App) -> Option<(&str, bool)> {
+        app.board
+            .notice
+            .as_ref()
+            .map(|n| (n.text.as_str(), n.refused))
+    }
+
+    /// #61, at work, with workflow run #3 as `status` says.
+    fn working(app: &mut App, status: WorkflowStatus, you_paused: bool) {
+        let mut board = cards();
+        board.cards[3].workflow_run = Some(CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status,
+            you_paused,
+        });
+        app.update(Msg::Board(BoardMsg::Loaded(board)));
+    }
+
+    #[test]
+    fn space_pauses_a_cards_workflow_run_and_lets_only_one_you_paused_go_on() {
+        let mut app = on_board();
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
+        assert_eq!(said(&app), Some(("nothing goes on #64 to pause", true)));
+        press(&mut app, KeyCode::Char('l'));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), [], "a bot's run");
+        assert_eq!(
+            said(&app),
+            Some(("only a workflow run pauses; ^c stops run #152", true))
+        );
+        assert!(!hint_line(&app).contains("space"), "{}", hint_line(&app));
+
+        working(&mut app, WorkflowStatus::Running, false);
+        assert!(
+            hint_line(&app).contains("</> move · space pause"),
+            "{}",
+            hint_line(&app)
+        );
+        let paused = press(&mut app, KeyCode::Char(' '));
+        let pause = BoardCall::Hold {
+            run: 3,
+            hold: Hold::Pause,
+        };
+        assert_eq!(call(&paused), Some(&pause));
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), [], "one at a time");
+        app.update(Msg::Board(BoardMsg::Held(Ok((3, WorkflowStatus::Paused)))));
+        assert_eq!(
+            said(&app),
+            Some(("workflow run #3 paused: it starts no step more", false))
+        );
+
+        working(&mut app, WorkflowStatus::Paused, true);
+        assert!(
+            hint_line(&app).contains("space go on"),
+            "{}",
+            hint_line(&app)
+        );
+        let resume = BoardCall::Hold {
+            run: 3,
+            hold: Hold::Resume,
+        };
+        assert_eq!(call(&press(&mut app, KeyCode::Char(' '))), Some(&resume));
+        let why = "workflow run #3 is running; only a paused one can be resumed";
+        app.update(Msg::Board(BoardMsg::Held(Err(why.into()))));
+        assert_eq!(said(&app), Some((why, true)));
+
+        // A step paused it: it asks you, and a key pressed in passing
+        // doesn't give its steps their attempts again.
+        working(&mut app, WorkflowStatus::Paused, false);
+        assert!(!hint_line(&app).contains("space"), "{}", hint_line(&app));
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
+        let (text, refused) = said(&app).expect("said why");
+        assert!(text.starts_with("workflow run #3 asks you"), "{text}");
+        assert!(refused);
+    }
+
+    #[test]
+    fn slash_workflow_names_a_cards_workflow_and_starts_nothing() {
+        let mut app = on_board();
+        let workflow = |id: &str, input: &str| WorkflowInfo {
+            id: id.into(),
+            version: 1,
+            input: input.into(),
+            workspace: "branch".into(),
+            steps: vec!["build".into()],
+        };
+        let list = vec![workflow("feature", "card"), workflow("heal", "incident")];
+        app.update(Msg::Board(BoardMsg::Workflows(list)));
+        let labels = |items: Vec<crate::tui::completion::Item>| -> Vec<String> {
+            items.into_iter().map(|i| i.label).collect()
+        };
+        let cards_offered = labels(crate::tui::board::workflow_words(&app, &[]));
+        assert!(
+            cards_offered.contains(&"#64".to_string()),
+            "{cards_offered:?}"
+        );
+        assert!(
+            !cards_offered.contains(&"#58".to_string()),
+            "done: {cards_offered:?}"
+        );
+        assert_eq!(
+            labels(crate::tui::board::workflow_words(&app, &["64"])),
+            ["feature", "none"],
+            "only workflows for cards"
+        );
+
+        press(&mut app, KeyCode::Char('/'));
+        type_text(&mut app, "workflow #64 feature");
+        let named = press(&mut app, KeyCode::Enter);
+        assert_eq!((app.screen, app.board.open), (Screen::Board, Some(64)));
+        let edit = match named.last() {
+            Some(Effect::Request(Request::Board(BoardCall::Edit(edit)))) => edit.clone(),
+            other => panic!("no edit: {other:?}"),
+        };
+        assert_eq!(
+            (edit.number, edit.workflow, edit.assignee),
+            (64, Some(Set::To("feature".into())), None)
+        );
+        assert!(
+            !named
+                .iter()
+                .any(|e| matches!(e, Effect::Request(Request::Board(BoardCall::Move { .. })))),
+            "it moves nothing"
+        );
+
+        press(&mut app, KeyCode::Char('/'));
+        type_text(&mut app, "workflow 64 none");
+        let cleared = press(&mut app, KeyCode::Enter);
+        assert!(matches!(
+            cleared.last(),
+            Some(Effect::Request(Request::Board(BoardCall::Edit(e)))) if e.workflow == Some(Set::Clear)
+        ));
+        press(&mut app, KeyCode::Char('/'));
+        type_text(&mut app, "workflow 99 feature");
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
     }
 
     #[test]

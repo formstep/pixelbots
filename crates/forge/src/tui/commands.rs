@@ -124,6 +124,15 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Some(app.show(Screen::Board, Focus::Within)),
     },
     Command {
+        name: "workflow",
+        also: &[],
+        args: Args::Needs("card workflow"),
+        about: "name the workflow a card starts in Ready; `none` for the factory's",
+        group: Group::Board,
+        offers: Some(crate::tui::board::workflow_words),
+        run: App::name_workflow,
+    },
+    Command {
         name: "runs",
         also: &[],
         args: Args::None,
@@ -448,6 +457,7 @@ mod tests {
                 "add-bot" | "remove-bot" => &["qa"],
                 "connect" => &["github"],
                 "git" => &["restore", "4"],
+                "workflow" => &["7", "feature"],
                 _ => &[],
             };
             app.screen = Screen::Files;

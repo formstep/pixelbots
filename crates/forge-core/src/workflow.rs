@@ -197,6 +197,20 @@ impl System {
 }
 
 impl Workflow {
+    /// Whether a step of it runs commands on its branch's code, with no
+    /// ask: a check that runs tests.
+    pub fn runs_commands(&self) -> bool {
+        self.steps.iter().any(|s| {
+            matches!(
+                &s.does,
+                Does::Check {
+                    check: Check::Tests { .. } | Check::RegressionProof { .. },
+                    ..
+                }
+            )
+        })
+    }
+
     /// The step called `key`.
     pub fn step(&self, key: &str) -> Option<&Step> {
         self.steps.iter().find(|s| s.key.as_str() == key)

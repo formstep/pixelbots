@@ -491,6 +491,8 @@ fn card_info(
             number: wire(w.number),
             workflow: w.workflow.clone(),
             status: super::workflows::status(w.status),
+            you_paused: w.status == forge_core::workflow::WorkflowStatus::Paused
+                && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED),
         }),
     }
 }
