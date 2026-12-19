@@ -120,6 +120,10 @@ What Onur should know:
   two scenarios fail in every bot's run; the bots now report "the two #19 failures" without
   naming them, so the clone's gate, run without that environment, is the only real check) and
   #20 (a completed run's card: green or muted), both in Backlog.
+- Secrets code changed on `draft/m6` (spec §22.2, for Onur's review, never auto-merged):
+  5be082f and the commit after it (`forge-core/src/redact.rs`): a `.env` value a bot writes
+  can no longer uncover or confirm a kept secret. A `.env` value can still probe another
+  `.env` value; that's in PROGRESS.md under Needs you.
 - Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
   start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
 - gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`

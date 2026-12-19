@@ -1026,11 +1026,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
   `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
   value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
-  first and left the rest of the secret in clear. Each value is now found in the text as it is
-  and overlapping places are hidden as one (`redact::replaced`,
-  `a_found_value_overlapping_a_kept_one_uncovers_none_of_it`, shown to fail without it). Left
-  from the same finding: the work is still the number of values times the text (a `.env` of
-  thousands of values is slow), and only the top `.env` files are read.
+  first and left the rest of the secret in clear. Hiding where each value is in the text as it
+  is (5be082f) closed that but left a yes or no: with a right guess what stood before the
+  secret was hidden too, with a wrong one it wasn't, so a bot could still learn the secret a
+  letter at a time. Now (`Redactor::redact`, `words`) a found value's place is hidden only if
+  it misses every place of a kept value, a private key or a key-shaped token, or covers each
+  one it touches whole, so what's shown is the same whatever a bot guessed. Before, a found
+  value could also cut a key-shaped token so the rest no longer had the shape and was shown;
+  the token's place is now found in the text as it is.
+  `a_found_value_overlapping_a_secret_tells_nothing_of_it` checks both sides of a secret, a
+  key-shaped token and a command's words, each shown to fail without its part. Left from the
+  same finding: the work is the number of values times the text (a `.env` of thousands of
+  values is slow), only the top `.env` files are read, and a found value can still probe
+  another found value (under Needs you).
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 - Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
@@ -2049,6 +2057,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from every number it's in, and missed when it's split). `forge secret set` refuses a
     shorter one, and so does the Secrets page. A value of many lines is redacted line by
     line; a line under 8 characters isn't redacted on its own.
+- **A value a bot writes to a `.env` can probe another `.env` value** (secrets, spec §16.2;
+  say how far to go): Forge hides a project's `.env` values in what bots see, and a bot may
+  write a `.env`. A value it adds made of what stands before another `.env` value and a guess
+  at that value's first letter is hidden, with what stood before it, only when the guess is
+  right, so it can learn the other value a letter at a time. Forge can't tell a value a bot
+  wrote from one you did. The values Forge keeps (secrets) are safe from this since
+  2026-12-19 (see "A project's `.env` value could uncover a kept secret"). Ways out: hide only
+  `.env` values from files no bot run has written, hide them by their name's shape instead, or
+  accept it.
 - **`forge-core` depends on `url` now** (9617782; accept or say otherwise): parsing only, no
   network, so one parser (`forge_core::address::keeps_secrets`) decides where a credential
   may be sent, for the config load, the MCP client and the sign-in page alike. The house
