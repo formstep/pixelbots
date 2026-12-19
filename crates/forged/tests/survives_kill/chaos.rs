@@ -26,16 +26,16 @@ const CALLS: usize = 8;
 /// asks you about: it leaves its mark, and when the test asks
 /// for a kill inside a call (`kill-next`), it says so (`held`) after the
 /// mark and waits, so forged is killed before the result is journaled.
-const ADD: &str = "#!/bin/sh\n\
+pub(super) const ADD: &str = "#!/bin/sh\n\
     echo \"$1\" >> marks.txt\n\
     if rm kill-next 2>/dev/null; then : > held; sleep 3; fi\n\
     echo marked \"$1\"\n";
 
 /// A small generator: the same seed, the same kills.
-struct Seeded(u64);
+pub(super) struct Seeded(pub(super) u64);
 
 impl Seeded {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -65,7 +65,7 @@ enum Came {
 
 /// A factory whose developer may run `./add.sh` (and asks to run
 /// `./ask.sh`) and is never stopped by its budget.
-fn factory_and_program() -> tempfile::TempDir {
+pub(super) fn factory_and_program() -> tempfile::TempDir {
     let factory = forge_testkit::temp_factory();
     let bot = factory.path().join("bots/developer/bot.toml");
     let mut toml = std::fs::read_to_string(&bot).expect("bot.toml");
