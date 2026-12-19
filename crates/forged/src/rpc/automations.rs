@@ -31,7 +31,8 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<AutomationList, F
         .read(move |c| {
             let now = |a: Automation| {
                 let name = a.name.as_str();
-                let (state, mut last) = (store::state(c, name)?, store::fires(c, name, 1)?);
+                let state = store::state(c, name, a.first_switch())?;
+                let mut last = store::fires(c, name, 1)?;
                 Ok::<Now, StoreError>((a, state, last.pop()))
             };
             let all = all.into_iter().map(now).collect::<Result<Vec<Now>, _>>()?;

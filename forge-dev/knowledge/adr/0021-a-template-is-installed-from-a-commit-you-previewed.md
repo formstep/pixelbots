@@ -64,6 +64,18 @@ through Git, but whether an automation runs is kept per Mac), or what installing
 ## Consequences
 
 - Templates load from `templates/<name>/` beside the factory's own files: a bot there is a bot
-  like any other, its folder `templates/<name>/bots/<id>/`, its guarded files guarded.
+  like any other, its folder `templates/<name>/bots/<id>/`, its guarded files guarded. A
+  folder there with no `template.toml`, or whose `template.toml` names another folder, doesn't
+  load.
+- What you change for a template's bot goes in your copy: a rule you share with the team in
+  its `bot.toml`, a skill change you accept in its `skills/`, a channel you change in its
+  `channels.toml`. Updating will show those as yours in its three-way diff. `#all` is the
+  factory's: a template can't define it, and a new channel can't take a template's name.
+- Whether an automation runs is kept per Mac by its name. A Mac that still keeps a switch for
+  an automation of the same name the factory once had (one you deleted) starts the template's
+  as that one was. Installing switches each of the template's automations off on the Mac that
+  installs it.
+- An automation you never switched on that you start by hand and that fails, however often,
+  stays off rather than switching itself off.
 - A template from an SSH-only or private host needs a local clone first.
 - Until updating is built, a newer version means removing the old one by hand.

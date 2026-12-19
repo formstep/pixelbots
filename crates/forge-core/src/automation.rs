@@ -26,6 +26,21 @@ pub struct Automation {
     /// what each step does.
     pub instruction: String,
     pub guards: Guards,
+    /// The installed template it's from; the factory's own if none.
+    pub template: Option<Slug>,
+}
+
+impl Automation {
+    /// How it's switched on a Mac that has never switched it: on, or off
+    /// if it's a template's, which you switch on yourself (spec §13.2,
+    /// ADR 21).
+    pub fn first_switch(&self) -> Switch {
+        if self.template.is_some() {
+            Switch::Off
+        } else {
+            Switch::On
+        }
+    }
 }
 
 /// What an automation starts (spec §9.1).
@@ -444,6 +459,7 @@ mod tests {
             action: Action::Bot(slug("reviewer")),
             instruction: "Look at it.".into(),
             guards: Guards::default(),
+            template: None,
         }
     }
 

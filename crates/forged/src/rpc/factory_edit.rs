@@ -95,12 +95,13 @@ pub enum Rewritten {
 pub async fn rewrite_skill(
     daemon: &Daemon,
     host: &FactoryHost,
-    skill: &Slug,
+    (template, skill): (Option<&Slug>, &Slug),
     base: &str,
     text: impl Future<Output = Result<String, Failure>>,
     answering: Answering,
 ) -> Result<Rewritten, Failure> {
-    let rel = format!("skills/{skill}/SKILL.md");
+    let top = forge_core::template::top(template);
+    let rel = format!("{top}skills/{skill}/SKILL.md");
     let rel = rel.as_str();
     debug_assert!(
         !config::is_guarded(rel),

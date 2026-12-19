@@ -245,7 +245,7 @@ impl Look {
     ) -> Result<Option<Started>, StoreError> {
         let name = automation.name.as_str();
         if automations::paused_at(tx.conn())?.is_some()
-            || automations::state(tx.conn(), name)?.switch != Switch::On
+            || automations::state(tx.conn(), name, automation.first_switch())?.switch != Switch::On
             || automations::has_fired(tx.conn(), name, key)?
         {
             return Ok(None);
@@ -521,8 +521,16 @@ impl Look {
         let Some(name) = run.automation.as_deref() else {
             return Ok(());
         };
+        // Started by hand, it may be one that's off; one gone from the
+        // factory since is taken as it was on.
+        let first = self
+            .loaded
+            .factory
+            .automations
+            .get(name)
+            .map_or(Switch::On, Automation::first_switch);
         if run.status != RunStatus::Failed
-            || automations::state(tx.conn(), name)?.switch != Switch::On
+            || automations::state(tx.conn(), name, first)?.switch != Switch::On
             || automations::failures_in_a_row(tx.conn(), name)? < BREAKER
         {
             return Ok(());

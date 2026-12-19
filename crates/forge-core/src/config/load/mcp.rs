@@ -254,8 +254,8 @@ pub(super) fn check_bots_rules(
     servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) {
-    for (id, bot) in bots {
-        let file = format!("bots/{id}/bot.toml");
+    for bot in bots.values() {
+        let file = bot.toml_path();
         check_rules(
             &file,
             "permissions.mcp",

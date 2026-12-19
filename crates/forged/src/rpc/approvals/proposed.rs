@@ -26,18 +26,22 @@ use std::sync::Arc;
 
 /// The factory file a proposed text is for, as its ask names it.
 pub(super) enum File {
-    /// The skill's `SKILL.md`, which must be the version the change was
-    /// made to.
-    Skill(Slug),
+    /// The skill's `SKILL.md`, the factory's or an installed template's,
+    /// which must be the version the change was made to.
+    Skill { template: Option<Slug>, id: Slug },
     /// `knowledge/briefs/<name>.md`, which no file may have yet.
     Brief(Slug),
 }
 
 impl File {
     pub(super) fn skill(ask: &SkillChangeAsk) -> Result<Self, Failure> {
-        Slug::new(&ask.skill)
-            .map(Self::Skill)
-            .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's skill: {e}")))
+        let named = |e| Failure::new(code::INTERNAL, format!("the proposal's skill: {e}"));
+        // Each a name, never a path of its own.
+        let template = ask.template.as_deref().map(Slug::new).transpose();
+        Ok(Self::Skill {
+            template: template.map_err(named)?,
+            id: Slug::new(&ask.skill).map_err(named)?,
+        })
     }
 
     pub(super) fn brief(ask: &BriefAsk) -> Result<Self, Failure> {
@@ -63,7 +67,7 @@ impl File {
 
     fn noun(&self) -> &'static str {
         match self {
-            Self::Skill(_) => "a skill change",
+            Self::Skill { .. } => "a skill change",
             Self::Brief(_) => "a brief",
         }
     }
@@ -71,7 +75,7 @@ impl File {
     /// Why `text` can't be kept for it, if it can't.
     fn check(&self, text: &str, secrets: &Redactor) -> Result<(), String> {
         match self {
-            Self::Skill(skill) => skills::check_text(skill, text, secrets),
+            Self::Skill { id, .. } => skills::check_text(id, text, secrets),
             Self::Brief(_) => briefs::check_text(text, secrets),
         }
     }
@@ -89,7 +93,8 @@ impl File {
     ) -> Result<(), Failure> {
         match self {
             // The skill's own file, whatever the row says.
-            Self::Skill(skill) => {
+            Self::Skill { template, id } => {
+                let skill = (template.as_ref(), id);
                 factory_edit::rewrite_skill(daemon, host, skill, base, text, answering)
                     .await
                     .map(drop)
@@ -231,4 +236,41 @@ pub(super) async fn stored(host: &FactoryHost, id: i64) -> Result<Proposal, Fail
                 format!("approval {id} is a proposal with no text stored"),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stored skill change names its skill and template, each a name:
+    /// one that isn't writes nothing, wherever it would lead.
+    #[test]
+    fn a_skill_change_names_its_file_by_names_alone() {
+        let ask = |template: Option<&str>, skill: &str| SkillChangeAsk {
+            template: template.map(String::from),
+            ..SkillChangeAsk::new("retro-bot", skill, "Better.", false)
+        };
+        let Ok(File::Skill { template, id }) = File::skill(&ask(Some("retro"), "retro")) else {
+            panic!("a template's skill");
+        };
+        assert_eq!(
+            (template.as_ref().map(Slug::as_str), id.as_str()),
+            (Some("retro"), "retro")
+        );
+        for (template, skill) in [
+            (Some("../bots"), "retro"),
+            (Some("retro/skills"), "retro"),
+            (None, "../bots/x"),
+            (Some("retro"), "a/b"),
+        ] {
+            let Err(refused) = File::skill(&ask(template, skill)) else {
+                panic!("{template:?} {skill}");
+            };
+            assert_eq!(
+                refused.into_rpc().code,
+                code::INTERNAL,
+                "{template:?} {skill}"
+            );
+        }
+    }
 }

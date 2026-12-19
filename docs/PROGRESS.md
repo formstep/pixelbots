@@ -643,6 +643,25 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   its own permission; §5.4), shown as a diff and applied only when you accept them
 - [ ] Setup routines, one bot at a time, postponable
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
+  - On `draft/m6`, as ADR 21 (proposed) says. Built: what a template may hold (the layout of
+    §13.2, caps of 500 files, 1 MB a file, 16 MB in all, paths that are names), its
+    `template.toml` (a newer Forge it requires is refused) and `forge.lock`
+    (`forge_core::template`, its tests). A factory loads each installed template from
+    `templates/<name>/` (`config/load/templates.rs`): its bots, their skills from the
+    template's own `skills/`, its channels and automations, each refused at load when its name
+    is the factory's or another template's (with `<template>-<id>` suggested), and a template's
+    `#all`. Its `bot.toml`s, `channels.toml` and automations are guarded. Its automations start
+    off on every Mac (`Automation::first_switch`; the store keeps a switch only once you or
+    forged switches it) and stay off however often one fails by hand; what you accept for its
+    bot (a team rule, a skill change) and a change to its channel go in the template's files,
+    and a new channel can't take its channel's name. Tested by `load::templates` (forge-core),
+    the store's `one_first_off_stays_off_until_its_switched_on` and the scenarios in
+    `scenarios/templates.rs`; each refusal and each place that reads the first switch was
+    shown to fail without it.
+  - Left: forged fetching a template (a bare repository under Forge's data, `https` and `file`
+    only, no credentials), the preview and `/install` (RPC, CLI, TUI form), writing
+    `forge.lock` and trusting what it writes, and switching its automations off on the Mac
+    that installs it.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
@@ -1257,6 +1276,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   counts as the test failing, one that doesn't compile there too, which shows the fix is
   needed but not that the test checks the bug (say this before §9.5's auto-merge leans on the
   proof). The check takes three times a `tests` check's time.
+
+- **ADR 21: a template is installed from a commit you previewed** (M6, `draft/m6`; accept, or
+  say what to change). §13.2 and Appendix B don't say how a template in a repository is named,
+  which URLs and credentials a fetch may use, what keeps a template's automations off on a
+  teammate's Mac, or what installing trusts. Proposed: `https` and local URLs only and never a
+  credential (a private template is installed from your clone); a bare fetch of one commit
+  read without a checkout; only §13.2's layout, with size caps and no secrets; names kept and
+  clashes refused, so Appendix B's internal `<template>/<bot>` ids aren't built (a `/` in an id
+  would reach every place a bot's name is a folder, a branch or a mention); installing trusts
+  what it writes on this Mac; and a template's automations start off on every Mac. Built so
+  far: loading installed templates (see M6).
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

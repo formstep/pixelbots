@@ -6,6 +6,7 @@
 pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
+mod templates;
 pub(super) mod workflows;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
@@ -15,7 +16,7 @@ use super::{ALL_CHANNEL, Bot, Factory, Issue, McpServer, SCHEMA_VERSION, parse_d
 use crate::ids::Slug;
 use crate::permissions::{CommandRule, Mode, RuleSource};
 use serde::de::DeserializeOwned;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 /// The guarded files (see [`super::is_guarded`]) in the versions in force,
@@ -123,15 +124,24 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         check_forge_toml(f, &mut issues);
     }
 
-    let bots = bots::load(root, files, &mut issues);
-    let channels_file: ChannelsToml =
-        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default();
-    let channels = check_channels(channels_file, &bots, &mut issues);
+    let templates = templates::load(root, files, &mut issues);
+    let bots = bots::load(root, files, &templates, &mut issues);
+    let mut channel_files = vec![(
+        None,
+        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default(),
+    )];
+    for template in &templates {
+        let rel = format!("{}channels.toml", crate::template::top(Some(template)));
+        if let Some(file) = read_toml::<ChannelsToml>(root, files, &rel, &mut issues) {
+            channel_files.push((Some(template.clone()), file));
+        }
+    }
+    let channels = check_channels(channel_files, &bots, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = load_policies(root, files, &bots, &mcp, &mut issues);
     let workflows = workflows::load(root, files, &bots, &mut issues);
-    let automations = automations::load(root, files, &bots, &workflows, &mut issues);
+    let automations = automations::load(root, files, &templates, &bots, &workflows, &mut issues);
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -303,7 +313,7 @@ pub(super) fn read_channels(
 ) -> Result<Vec<ChannelToml>, Vec<Issue>> {
     let mut issues = Issues::default();
     let file: ChannelsToml = parse("channels.toml", text, &mut issues).unwrap_or_default();
-    let channels = check_channels(file, bots, &mut issues);
+    let channels = check_channels(vec![(None, file)], bots, &mut issues);
     if issues.0.is_empty() {
         Ok(channels)
     } else {
@@ -311,61 +321,47 @@ pub(super) fn read_channels(
     }
 }
 
+/// The channels of `files`, each a `channels.toml` by the installed
+/// template it's of: the factory's first, then each template's. A channel
+/// a later file names again is refused there (ADR 21), as is a template's
+/// `#all`, which is the factory's.
 fn check_channels(
-    file: ChannelsToml,
+    files: Vec<(Option<Slug>, ChannelsToml)>,
     bots: &BTreeMap<Slug, Bot>,
     issues: &mut Issues,
 ) -> Vec<ChannelToml> {
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeMap::<Slug, String>::new();
     let mut channels = Vec::new();
-    for ch in file.channels {
-        if !seen.insert(ch.name.clone()) {
-            issues.push(
-                "channels.toml",
-                format!("channel `{}` is defined twice", ch.name),
-            );
-            continue;
-        }
-        if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
-            issues.push(
-                "channels.toml",
-                "#all is every bot's: it lists no members; make a channel of its own for fewer",
-            );
-        }
-        for m in &ch.members {
-            if !bots.contains_key(m) {
+    for (template, file) in files {
+        for ch in file.channels {
+            let ch = ChannelToml {
+                template: template.clone(),
+                ..ch
+            };
+            let rel = ch.file();
+            let rel = rel.as_str();
+            if template.is_some() && ch.name.as_str() == ALL_CHANNEL {
                 issues.push(
-                    "channels.toml",
-                    format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
+                    rel,
+                    "#all is the factory's: a template's channels are its own",
                 );
+                continue;
             }
-        }
-        if let Some(d) = &ch.default_bot {
-            if !bots.contains_key(d) {
-                issues.push(
-                    "channels.toml",
-                    format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
-                );
-            } else if !ch.members.is_empty() && !ch.members.contains(d) {
-                issues.push(
-                    "channels.toml",
-                    format!("#{}: default_bot `{d}` must be a member", ch.name),
-                );
+            if let Some(first) = seen.get(&ch.name) {
+                let said = if first == rel {
+                    format!("channel `{}` is defined twice", ch.name)
+                } else {
+                    format!("channel `{}` is also in {first}: rename this one", ch.name)
+                };
+                issues.push(rel, said);
+                continue;
             }
+            seen.insert(ch.name.clone(), rel.to_string());
+            check_channel(rel, &ch, bots, issues);
+            channels.push(ch);
         }
-        if let Some(Err(why)) = ch
-            .instructions
-            .as_deref()
-            .map(super::channels::instructions)
-        {
-            issues.push(
-                "channels.toml",
-                format!("#{}: its instructions {why}", ch.name),
-            );
-        }
-        channels.push(ch);
     }
-    if !seen.iter().any(|n| n.as_str() == ALL_CHANNEL) {
+    if !seen.keys().any(|n| n.as_str() == ALL_CHANNEL) {
         let all = Slug::new(ALL_CHANNEL).expect("`all` is a valid slug");
         channels.insert(
             0,
@@ -374,10 +370,49 @@ fn check_channels(
                 members: Vec::new(),
                 default_bot: None,
                 instructions: None,
+                template: None,
             },
         );
     }
     channels
+}
+
+/// One channel's problems, as `rel` defines it.
+fn check_channel(rel: &str, ch: &ChannelToml, bots: &BTreeMap<Slug, Bot>, issues: &mut Issues) {
+    if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
+        issues.push(
+            rel,
+            "#all is every bot's: it lists no members; make a channel of its own for fewer",
+        );
+    }
+    for m in &ch.members {
+        if !bots.contains_key(m) {
+            issues.push(
+                rel,
+                format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
+            );
+        }
+    }
+    if let Some(d) = &ch.default_bot {
+        if !bots.contains_key(d) {
+            issues.push(
+                rel,
+                format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
+            );
+        } else if !ch.members.is_empty() && !ch.members.contains(d) {
+            issues.push(
+                rel,
+                format!("#{}: default_bot `{d}` must be a member", ch.name),
+            );
+        }
+    }
+    if let Some(Err(why)) = ch
+        .instructions
+        .as_deref()
+        .map(super::channels::instructions)
+    {
+        issues.push(rel, format!("#{}: its instructions {why}", ch.name));
+    }
 }
 
 pub(super) fn read_toml<T: DeserializeOwned>(

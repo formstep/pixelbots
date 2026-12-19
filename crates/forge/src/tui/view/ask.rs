@@ -666,7 +666,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
                 t.muted,
                 &[
                     (label, t.text),
-                    (&format!(" · proposes bots/{bot}/bot.toml"), t.muted),
+                    (&format!(" · proposes {bot}'s bot.toml"), t.muted),
                 ],
             ),
             // Waiting answers it as asked; its command is edited where it

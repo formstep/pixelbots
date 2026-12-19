@@ -302,7 +302,8 @@ impl Look {
             return Ok(false);
         }
         for automation in self.scheduled() {
-            let state = automations::state(conn, automation.name.as_str())?;
+            let state =
+                automations::state(conn, automation.name.as_str(), automation.first_switch())?;
             if state.looked_until_ms.is_none() || self.due(automation, state).is_some() {
                 return Ok(false);
             }
@@ -360,15 +361,15 @@ impl Look {
             }
         }
         for automation in self.scheduled() {
-            let name = automation.name.as_str();
-            let state = automations::state(tx.conn(), name)?;
+            let (name, first) = (automation.name.as_str(), automation.first_switch());
+            let state = automations::state(tx.conn(), name, first)?;
             let due = self.due(automation, state);
             if let Some(at) = &due {
                 let key = format!("schedule:{}", at.timestamp());
                 happened.push((automation, key, Cause::due(self.project(automation), at)));
             }
             if due.is_some() || state.looked_until_ms.is_none() {
-                automations::looked(tx, name, self.now.as_millisecond())?;
+                automations::looked(tx, name, self.now.as_millisecond(), first)?;
             }
         }
         Ok(happened)

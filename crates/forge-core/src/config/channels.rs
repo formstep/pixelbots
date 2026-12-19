@@ -98,6 +98,7 @@ pub fn add_channel(
         name,
         members,
         instructions: about.map(String::from),
+        template: None,
     };
     let text = appended(text, &channel);
     // The file must read back as it was, plus this channel and nothing else.
@@ -206,6 +207,7 @@ mod tests {
                     config,
                     system_prompt: String::new(),
                     skills: Vec::new(),
+                    template: None,
                 };
                 (Slug::new(*id).unwrap(), bot)
             })

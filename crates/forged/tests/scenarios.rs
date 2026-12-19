@@ -118,6 +118,8 @@ mod skill_changes;
 mod skills;
 #[path = "scenarios/tainted.rs"]
 mod tainted;
+#[path = "scenarios/templates.rs"]
+mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
 #[path = "scenarios/wording_check.rs"]

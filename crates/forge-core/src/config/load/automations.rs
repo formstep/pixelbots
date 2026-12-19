@@ -112,15 +112,45 @@ const MAX_INSTRUCTION: usize = 20_000;
 pub(super) fn load(
     root: &Path,
     files: Files<'_>,
+    templates: &[Slug],
     bots: &BTreeMap<Slug, Bot>,
     workflows: &BTreeMap<Slug, Workflow>,
     issues: &mut Issues,
 ) -> BTreeMap<Slug, Automation> {
+    let mut all = BTreeMap::<Slug, (String, Automation)>::new();
+    for template in std::iter::once(None).chain(templates.iter().map(Some)) {
+        let dir = format!("{}automations", crate::template::top(template));
+        for (rel, mut automation) in in_folder(root, files, &dir, bots, workflows, issues) {
+            let name = automation.name.clone();
+            if let Some((first, _)) = all.get(&name) {
+                let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{name}`)"));
+                issues.push(
+                    &rel,
+                    format!("automation `{name}` is also {first}: rename this one{suggest}"),
+                );
+                continue;
+            }
+            automation.template = template.cloned();
+            all.insert(name, (rel, automation));
+        }
+    }
+    all.into_iter().map(|(name, (_, a))| (name, a)).collect()
+}
+
+/// The automations in the folder `dir`, each with its file.
+fn in_folder(
+    root: &Path,
+    files: Files<'_>,
+    dir: &str,
+    bots: &BTreeMap<Slug, Bot>,
+    workflows: &BTreeMap<Slug, Workflow>,
+    issues: &mut Issues,
+) -> Vec<(String, Automation)> {
     files
-        .tomls_in(root, "automations")
+        .tomls_in(root, dir)
         .into_iter()
         .filter_map(|name| {
-            let rel = format!("automations/{name}");
+            let rel = format!("{dir}/{name}");
             let file: AutomationToml = read_toml(root, files, &rel, issues)?;
             let stem = Path::new(&name).file_stem().unwrap_or_default();
             if *stem != *file.automation.name.as_str() {
@@ -134,7 +164,7 @@ pub(super) fn load(
                 return None;
             }
             match check(file, bots, workflows) {
-                Ok(automation) => Some((automation.name.clone(), automation)),
+                Ok(automation) => Some((rel, automation)),
                 Err(found) => {
                     for problem in found {
                         issues.push(&rel, problem);
@@ -186,6 +216,7 @@ fn check(
                 daily_tokens: file.guards.daily_tokens,
                 skip_if_author: file.guards.skip_if_author,
             },
+            template: None,
         }),
         _ => Err(wrong),
     }

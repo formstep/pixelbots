@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// An automation as this Mac keeps it; one never looked at is on.
+/// An automation as this Mac keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct State {
     pub switch: Switch,
@@ -21,7 +21,9 @@ pub struct State {
     pub looked_until_ms: Option<i64>,
 }
 
-pub fn state(conn: &Connection, automation: &str) -> Result<State> {
+/// How this Mac keeps `automation`; one it never switched is `first`
+/// (on, or off for a template's: `Automation::first_switch`).
+pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State> {
     Ok(conn
         .query_row(
             "SELECT switched, switched_at, looked_until FROM automation_state
@@ -37,7 +39,10 @@ pub fn state(conn: &Connection, automation: &str) -> Result<State> {
             },
         )
         .optional()?
-        .unwrap_or_default())
+        .unwrap_or(State {
+            switch: first,
+            ..State::default()
+        }))
 }
 
 /// Switch an automation on or off on this Mac. What was due while it was
@@ -61,12 +66,13 @@ pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
     Ok(())
 }
 
-/// Its schedule was looked at up to `until_ms`.
-pub fn looked(tx: &mut Tx<'_>, automation: &str, until_ms: i64) -> Result<()> {
+/// Its schedule was looked at up to `until_ms`. One this Mac never
+/// switched keeps `first`: looking switches nothing.
+pub fn looked(tx: &mut Tx<'_>, automation: &str, until_ms: i64, first: Switch) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automation_state (automation, looked_until) VALUES (?1, ?2)
+        "INSERT INTO automation_state (automation, switched, looked_until) VALUES (?1, ?3, ?2)
          ON CONFLICT(automation) DO UPDATE SET looked_until = excluded.looked_until",
-        params![automation, until_ms],
+        params![automation, until_ms, first.as_str()],
     )?;
     Ok(())
 }
@@ -243,7 +249,10 @@ pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
 /// other, since it was switched on. One still going doesn't count yet, and
 /// one you cancelled says nothing about it.
 pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
-    let since = state(conn, automation)?.switched_at_ms.unwrap_or(0);
+    // When it was switched, whatever it was first.
+    let since = state(conn, automation, Switch::On)?
+        .switched_at_ms
+        .unwrap_or(0);
     let mut st = conn.prepare_cached(
         "SELECT r.status FROM automation_fires f JOIN runs r ON r.id = f.run_id
          WHERE f.automation = ?1 AND f.fired_at >= ?2 AND r.status IN (?3, ?4)
@@ -364,12 +373,44 @@ mod tests {
         Ok(())
     }
 
+    /// A template's automation is off on a Mac that never switched it
+    /// (ADR 21), and looking at its schedule doesn't switch it on.
+    #[tokio::test]
+    async fn one_first_off_stays_off_until_its_switched_on() {
+        let (_dir, store) = store().await;
+        let retro = |c: &Connection| state(c, "retro", Switch::Off);
+        assert_eq!(store.read(retro).await.unwrap().switch, Switch::Off);
+        store
+            .write(5, |tx| looked(tx, "retro", 5, Switch::Off))
+            .await
+            .unwrap();
+        let looked_at = store.read(retro).await.unwrap();
+        assert_eq!(
+            (looked_at.switch, looked_at.looked_until_ms),
+            (Switch::Off, Some(5))
+        );
+        let as_on = store.read(|c| state(c, "retro", Switch::On)).await.unwrap();
+        assert_eq!(as_on.switch, Switch::Off, "kept, whatever it's read as");
+        store
+            .write(7, |tx| switch(tx, "retro", Switch::On))
+            .await
+            .unwrap();
+        store
+            .write(8, |tx| looked(tx, "retro", 8, Switch::Off))
+            .await
+            .unwrap();
+        assert_eq!(store.read(retro).await.unwrap().switch, Switch::On);
+    }
+
     #[tokio::test]
     async fn an_automation_is_on_until_its_switched() {
         let (_dir, store) = store().await;
-        let nightly = |c: &Connection| state(c, "nightly");
+        let nightly = |c: &Connection| state(c, "nightly", Switch::On);
         assert_eq!(store.read(nightly).await.unwrap(), State::default());
-        store.write(5, |tx| looked(tx, "nightly", 5)).await.unwrap();
+        store
+            .write(5, |tx| looked(tx, "nightly", 5, Switch::On))
+            .await
+            .unwrap();
         store
             .write(7, |tx| switch(tx, "nightly", Switch::Off))
             .await
@@ -380,7 +421,10 @@ mod tests {
             looked_until_ms: Some(7),
         };
         assert_eq!(store.read(nightly).await.unwrap(), off);
-        let other = store.read(|c| state(c, "review")).await.unwrap();
+        let other = store
+            .read(|c| state(c, "review", Switch::On))
+            .await
+            .unwrap();
         assert_eq!(other.switch, Switch::On);
         // One never looked at here, as on a Mac that isn't the host.
         for at in [8, 9] {
@@ -389,7 +433,10 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let review = store.read(|c| state(c, "review")).await.unwrap();
+        let review = store
+            .read(|c| state(c, "review", Switch::On))
+            .await
+            .unwrap();
         assert_eq!(review.looked_until_ms, None);
     }
 
@@ -569,10 +616,16 @@ mod tests {
         store.write(3, pause_all).await.unwrap();
         store.write(4, pause_all).await.unwrap();
         assert_eq!(store.read(paused_at).await.unwrap(), Some(3));
-        store.write(4, |tx| looked(tx, "nightly", 2)).await.unwrap();
+        store
+            .write(4, |tx| looked(tx, "nightly", 2, Switch::On))
+            .await
+            .unwrap();
         store.write(5, resume_all).await.unwrap();
         assert_eq!(store.read(paused_at).await.unwrap(), None);
-        let nightly = store.read(|c| state(c, "nightly")).await.unwrap();
+        let nightly = store
+            .read(|c| state(c, "nightly", Switch::On))
+            .await
+            .unwrap();
         assert_eq!(nightly.looked_until_ms, Some(5), "nothing to catch up with");
     }
 
@@ -607,10 +660,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.read(app).await.unwrap(), Some(then));
-        store.write(3, |tx| looked(tx, "nightly", 3)).await.unwrap();
+        store
+            .write(3, |tx| looked(tx, "nightly", 3, Switch::On))
+            .await
+            .unwrap();
         store.write(4, forget_seen).await.unwrap();
         assert_eq!(store.read(app).await.unwrap(), None);
-        let nightly = store.read(|c| state(c, "nightly")).await.unwrap();
+        let nightly = store
+            .read(|c| state(c, "nightly", Switch::On))
+            .await
+            .unwrap();
         assert_eq!(nightly.looked_until_ms, None);
     }
 }

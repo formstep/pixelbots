@@ -318,6 +318,10 @@ pub struct SkillChangeAsk {
     /// Whether the run that proposed it had read content from outside
     /// (spec §16.1).
     pub tainted: bool,
+    /// The installed template whose skill it is; the factory's own if
+    /// none (ADR 21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// The most of a bot's reason for a skill change that's kept.
@@ -330,12 +334,17 @@ impl SkillChangeAsk {
             skill: skill.into(),
             reason: start(reason, MAX_WHY),
             tainted,
+            template: None,
         }
     }
 
     /// The file it changes, from the factory folder.
     pub fn file(&self) -> String {
-        format!("skills/{}/SKILL.md", self.skill)
+        let top = self
+            .template
+            .as_deref()
+            .map_or_else(String::new, |t| format!("{}/{t}/", crate::template::FOLDER));
+        format!("{top}skills/{}/SKILL.md", self.skill)
     }
 }
 

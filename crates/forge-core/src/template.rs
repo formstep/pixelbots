@@ -18,6 +18,12 @@ pub const TEMPLATE_TOML: &str = "template.toml";
 /// The factory's list of installed templates.
 pub const LOCK: &str = "forge.lock";
 
+/// The folder in the factory a file of the installed template `template`
+/// goes under, with its `/`; the factory's own top for none.
+pub fn top(template: Option<&Slug>) -> String {
+    template.map_or_else(String::new, |t| format!("{FOLDER}/{t}/"))
+}
+
 /// The most files a template may hold.
 pub const MAX_FILES: usize = 500;
 /// The most one of its files may hold.

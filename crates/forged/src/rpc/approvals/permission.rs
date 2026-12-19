@@ -43,7 +43,10 @@ pub(super) async fn answer(
     let proposal = (resolution.answer == GrantScope::Team).then(|| {
         Ask::Proposal(ProposalAsk {
             bot: run.bot.clone(),
-            file: format!("bots/{}/bot.toml", run.bot),
+            file: Slug::new(&run.bot).map_or_else(
+                |_| format!("bots/{}/bot.toml", run.bot),
+                |bot| super::proposal::bot_toml(host, &bot),
+            ),
             rules: resolution.rules.clone(),
             from_approval: approval.id,
         })

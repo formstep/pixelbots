@@ -111,6 +111,23 @@ pub struct Bot {
     pub system_prompt: String,
     /// The skills it lists, in that order.
     pub skills: Vec<Skill>,
+    /// The installed template it's from; the factory's own if none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<Slug>,
+}
+
+impl Bot {
+    /// Its folder in the factory: `bots/<id>`, or
+    /// `templates/<template>/bots/<id>`.
+    pub fn dir(&self) -> String {
+        let top = crate::template::top(self.template.as_ref());
+        format!("{top}bots/{}", self.config.bot.id)
+    }
+
+    /// Its `bot.toml`, by factory path.
+    pub fn toml_path(&self) -> String {
+        format!("{}/bot.toml", self.dir())
+    }
 }
 
 impl Factory {

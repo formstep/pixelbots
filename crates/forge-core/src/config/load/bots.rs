@@ -1,6 +1,6 @@
-//! Loading the bots of a factory: each folder under `bots/`, its
-//! `bot.toml` checked, its skills and system prompt read. Not the rest of
-//! the factory (`load.rs`).
+//! Loading the bots of a factory: each folder under `bots/`, and under each
+//! installed template's `bots/`, its `bot.toml` checked, its skills and
+//! system prompt read. Not the rest of the factory (`load.rs`).
 
 use super::{Files, Issues, check_model, is_contained_relative, read_toml, resolves_inside};
 use crate::config::guarded::MAX_GUARDED;
@@ -13,11 +13,45 @@ use crate::permissions::{CommandRule, Mode, RuleSource};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Every bot folder under `bots/`, by id; a bot with any issue isn't one
-/// (its issues are recorded).
-pub(super) fn load(root: &Path, files: Files<'_>, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
-    let Ok(entries) = std::fs::read_dir(root.join("bots")) else {
-        return BTreeMap::new();
+/// Every bot folder under `bots/` and under each of `templates`' `bots/`,
+/// by id; a bot with any issue isn't one (its issues are recorded), nor is
+/// one whose id another has (ADR 21: a template's names are refused where
+/// they clash).
+pub(super) fn load(
+    root: &Path,
+    files: Files<'_>,
+    templates: &[Slug],
+    issues: &mut Issues,
+) -> BTreeMap<Slug, Bot> {
+    let mut bots = BTreeMap::<Slug, Bot>::new();
+    for template in std::iter::once(None).chain(templates.iter().map(Some)) {
+        let top = crate::template::top(template);
+        for folder in folders(&root.join(format!("{top}bots"))) {
+            let Some(bot) = one(root, files, template, &folder, issues) else {
+                continue;
+            };
+            let id = bot.config.bot.id.clone();
+            if let Some(first) = bots.get(&id) {
+                let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{id}`)"));
+                issues.push(
+                    bot.toml_path(),
+                    format!(
+                        "bot `{id}` is also {}: rename this one{suggest}",
+                        first.dir()
+                    ),
+                );
+                continue;
+            }
+            bots.insert(id, bot);
+        }
+    }
+    bots
+}
+
+/// The folders in `dir` that aren't hidden, sorted.
+fn folders(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
     };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
@@ -26,17 +60,20 @@ pub(super) fn load(root: &Path, files: Files<'_>, issues: &mut Issues) -> BTreeM
         .filter(|n| !n.starts_with('.'))
         .collect();
     names.sort();
-
     names
-        .into_iter()
-        .filter_map(|name| one(root, files, &name, issues))
-        .map(|bot| (bot.config.bot.id.clone(), bot))
-        .collect()
 }
 
-/// Load one bot folder; `None` if it has any issue (all of them recorded).
-fn one(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) -> Option<Bot> {
-    let rel_dir = format!("bots/{folder}");
+/// Load one bot folder, of the installed template `template` or the
+/// factory's own; `None` if it has any issue (all of them recorded).
+fn one(
+    root: &Path,
+    files: Files<'_>,
+    template: Option<&Slug>,
+    folder: &str,
+    issues: &mut Issues,
+) -> Option<Bot> {
+    let top = crate::template::top(template);
+    let rel_dir = format!("{top}bots/{folder}");
     let bot_dir = root.join(&rel_dir);
     if !resolves_inside(root, &bot_dir) {
         issues.push(&rel_dir, "points outside the factory folder");
@@ -55,11 +92,12 @@ fn one(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) -> Opti
     let before = issues.0.len();
     check_bot(folder, &rel, &config, issues);
     let system_prompt = read_system_prompt(root, &rel_dir, &rel, &config, issues);
-    let skills = read_skills(root, &rel, &config, issues);
+    let skills = read_skills(root, template, &rel, &config, issues);
     (issues.0.len() == before).then_some(Bot {
         config,
         system_prompt,
         skills,
+        template: template.cloned(),
     })
 }
 
@@ -188,16 +226,24 @@ fn check_budgets(rel: &str, b: &BotBudgets, issues: &mut Issues) {
     }
 }
 
-/// The skills a bot lists, each from its `skills/<id>/SKILL.md`: a plain
-/// file inside the factory folder, no larger than [`MAX_SKILL`], whose
-/// front matter names it.
-fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) -> Vec<Skill> {
+/// The skills a bot lists, each from its `skills/<id>/SKILL.md`, in its
+/// template's folder if it's a template's: a plain file inside the factory
+/// folder, no larger than [`MAX_SKILL`], whose front matter names it.
+fn read_skills(
+    root: &Path,
+    template: Option<&Slug>,
+    rel: &str,
+    config: &BotToml,
+    issues: &mut Issues,
+) -> Vec<Skill> {
+    let top = crate::template::top(template);
     let mut skills = Vec::new();
     for skill in &config.context.skills {
-        let file_rel = format!("skills/{skill}/SKILL.md");
+        let dir = format!("{top}skills/{skill}");
+        let file_rel = format!("{dir}/SKILL.md");
         let file = root.join(&file_rel);
         let builtin = crate::browser::builtin_skill(skill.as_str());
-        if let (false, Some(text)) = (root.join(format!("skills/{skill}")).exists(), builtin) {
+        if let (false, Some(text)) = (root.join(&dir).exists(), builtin) {
             match read_skill(skill, text) {
                 Ok(read) => skills.push(read),
                 Err(e) => issues.push(rel, format!("Forge's own `{skill}` skill {e}")),
@@ -205,16 +251,13 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
             continue;
         }
         if !file.exists() {
-            issues.push(
-                rel,
-                format!("context.skills: `{skill}` has no skills/{skill}/SKILL.md"),
-            );
+            issues.push(rel, format!("context.skills: `{skill}` has no {file_rel}"));
             continue;
         }
         if !resolves_inside(root, &file) {
             issues.push(
                 rel,
-                format!("context.skills: skills/{skill} points outside the factory folder"),
+                format!("context.skills: {dir} points outside the factory folder"),
             );
             continue;
         }
@@ -226,7 +269,10 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
             }
         };
         match read_skill(skill, &text) {
-            Ok(read) => skills.push(read),
+            Ok(read) => skills.push(Skill {
+                template: template.cloned(),
+                ..read
+            }),
             Err(e) => issues.push(&file_rel, e.to_string()),
         }
     }
@@ -292,6 +338,7 @@ mod tests {
             [Skill {
                 id: Slug::new("grill-me").unwrap(),
                 description: "Ask hard questions about a plan.".into(),
+                template: None,
             }]
         );
 

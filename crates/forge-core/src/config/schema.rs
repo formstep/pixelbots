@@ -382,6 +382,20 @@ pub struct ChannelToml {
     /// given to its bots (spec §6.1).
     #[serde(default)]
     pub instructions: Option<String>,
+    /// The installed template whose `channels.toml` has it; the factory's
+    /// own if none (ADR 21). Not in the file: the folder it's in says.
+    #[serde(skip)]
+    pub template: Option<Slug>,
+}
+
+impl ChannelToml {
+    /// The `channels.toml` it's in, from the factory folder.
+    pub fn file(&self) -> String {
+        format!(
+            "{}channels.toml",
+            crate::template::top(self.template.as_ref())
+        )
+    }
 }
 
 #[cfg(test)]

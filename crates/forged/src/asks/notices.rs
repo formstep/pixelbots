@@ -173,7 +173,7 @@ pub fn answered(
         GrantScope::Mac => format!("You allowed {rules} for {bot} on this Mac, from now on."),
         GrantScope::Team => format!(
             "You allowed {rules} for this run and proposed it for the team \
-             (bots/{bot}/bot.toml); it applies to other runs once you accept the proposal."
+             (in {bot}'s bot.toml); it applies to other runs once you accept the proposal."
         ),
         GrantScope::Deny => format!("You denied {what}; {bot} is told nothing ran."),
     }

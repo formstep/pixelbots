@@ -4,6 +4,10 @@
 //! `channel.update` (`/channel`) changes one that's there the same way:
 //! what it's for, or its bots.
 //!
+//! A channel an installed template has is changed in the template's
+//! `channels.toml`, your copy of it (ADR 21); a new one goes in the
+//! factory's, and never takes a name a template's channel has.
+//!
 //! Only you make and change channels: a bot's session calls its tools and nothing else
 //! (`server`), and no tool makes one. `channels.toml` decides which bots
 //! read a channel, so it's among the files whose changes wait for your trust
@@ -27,6 +31,9 @@ pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<Chan
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let channel = factory_edit::change(daemon, &host, FILE, None, |text, factory| {
+        if factory.channel(&p.name).is_some() {
+            return Err(refused(&NewChannelError::Exists(p.name.clone())));
+        }
         let about = p.instructions.as_deref();
         let added =
             add_channel(text, &factory.bots, &p.name, &p.bots, about).map_err(|e| refused(&e))?;
@@ -44,7 +51,14 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
         forge_proto::ChannelChange::AddBots { bots } => ChannelChange::Add(bots),
         forge_proto::ChannelChange::RemoveBots { bots } => ChannelChange::Remove(bots),
     };
-    let channel = factory_edit::change(daemon, &host, FILE, None, |text, factory| {
+    // The file the channel is in as loaded; one that has moved since is
+    // refused as not there.
+    let file = host
+        .loaded()
+        .ok()
+        .and_then(|l| l.factory.channel(&p.name).map(ChannelToml::file))
+        .unwrap_or_else(|| FILE.to_string());
+    let channel = factory_edit::change(daemon, &host, &file, None, |text, factory| {
         let changed =
             change_channel(text, &factory.bots, &p.name, &wanted).map_err(|e| unchanged(&e))?;
         Ok((changed.text, changed.channel))

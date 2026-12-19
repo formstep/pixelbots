@@ -120,7 +120,7 @@ pub fn propose(
             yours.join(", ")
         ));
     };
-    let rel = format!("skills/{}/{SKILL_MD}", skill.id);
+    let rel = format!("{}/{SKILL_MD}", skill.dir());
     if is_builtin(root, skill) {
         return Outcome::refused(format!(
             "Nothing was proposed: `{0}` is Forge's own skill, which can't be changed here. \
@@ -156,7 +156,10 @@ pub fn propose(
         return Outcome::refused("Nothing was proposed: that's the skill's text as it is.");
     }
     // Marked when it's put in Waiting, as the run is then.
-    let ask = SkillChangeAsk::new(&by.bot, skill.id.as_str(), reason, true);
+    let ask = SkillChangeAsk {
+        template: skill.template.as_ref().map(ToString::to_string),
+        ..SkillChangeAsk::new(&by.bot, skill.id.as_str(), reason, true)
+    };
     let proposed = Proposed::new(
         Proposing::Skill(ask),
         args.content.clone(),
@@ -196,7 +199,7 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
         ));
     };
     let file = args.file.as_deref().unwrap_or(SKILL_MD);
-    let folder = root.join(format!("skills/{}", skill.id));
+    let folder = root.join(skill.dir());
     if let (true, Some(text)) = (
         is_builtin(root, skill),
         forge_core::browser::builtin_skill(skill.id.as_str()),
@@ -215,7 +218,7 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
             "`{file}` must be a path inside the skill's folder, like `references/a.md`."
         ));
     }
-    let rel = format!("skills/{}/{file}", skill.id);
+    let rel = format!("{}/{file}", skill.dir());
     let text = match inside::holds(root, &folder) {
         Ok(true) => inside::read(&folder, file, MAX_SKILL),
         Ok(false) => Err(ReadError::NotPlain),
@@ -231,7 +234,7 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
 /// `root` has no folder for.
 fn is_builtin(root: &Path, skill: &Skill) -> bool {
     forge_core::browser::builtin_skill(skill.id.as_str()).is_some()
-        && !root.join(format!("skills/{}", skill.id)).exists()
+        && !root.join(skill.dir()).exists()
 }
 
 /// A relative path that stays where it starts: no `..`, no root.
@@ -252,6 +255,7 @@ mod tests {
         Skill {
             id: Slug::new(id).unwrap(),
             description: "d".into(),
+            template: None,
         }
     }
 

@@ -555,6 +555,7 @@ mod tests {
                 skill: text(),
                 reason: text(),
                 tainted: false,
+                template: Some(text()),
             }),
             Ask::McpTools(McpToolsAsk {
                 server: text(),
@@ -636,12 +637,16 @@ mod tests {
                     ON_ONE_LINE
                 };
                 if text.contains("rm -rf") {
+                    // A file's path: each name in it shown as a text.
                     let text = text
+                        .replace("templates/", "")
                         .replace("skills/", "")
                         .replace("/SKILL.md", "")
                         .replace("knowledge/briefs/", "")
                         .replace(".md", "");
-                    assert_eq!(text, expected, "{name} of {shown}");
+                    for part in text.split('/') {
+                        assert_eq!(part, expected, "{name} of {shown}");
+                    }
                 }
             }
         }
