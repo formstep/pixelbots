@@ -225,7 +225,9 @@ fn git_reaches_no_network() {
 }
 
 /// In a worktree Forge made, whose `.git` names a folder in your
-/// repository, the wall lets git save a snapshot there too.
+/// repository, the wall lets git save a snapshot there too; the bot's own
+/// git writes nothing there, though the repository is in a temporary
+/// folder it may otherwise write.
 #[tokio::test]
 async fn git_does_its_work_in_a_worktree_forge_made() {
     let dir = tempfile::tempdir().unwrap();
@@ -252,8 +254,13 @@ async fn git_does_its_work_in_a_worktree_forge_made() {
         ws,
     };
     let done = go(&f, "git branch -D side").await;
-    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
-    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+    assert_ne!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert!(
+        done.snapshots.is_empty(),
+        "nothing was lost: {}",
+        done.output
+    );
+    sh(&project, "git rev-parse -q --verify refs/heads/side");
     // One of the files too, with an index of Forge's in the worktree's
     // own folder in your repository.
     std::fs::write(f.root.join("new.txt"), "x").unwrap();

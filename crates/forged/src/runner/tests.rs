@@ -590,3 +590,137 @@ async fn a_sandboxed_bot_runs_git_only_in_the_runs_own_repository() {
     assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
 }
+
+/// A linked project that is part of a repository, or whose git folder is
+/// elsewhere, keeps the whole repository from a sandboxed line, even in a
+/// temporary folder it may otherwise write: no ref, hook or file of it is
+/// written, from a worktree Forge made of it or anywhere else.
+#[tokio::test]
+async fn a_sandboxed_line_cant_write_the_repository_of_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (repo, data) = (base.join("R"), base.join("forge-data"));
+    let worktrees = data.join("worktrees");
+    for folder in [
+        repo.join("api"),
+        repo.join("web"),
+        worktrees.clone(),
+        base.join("factory"),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(repo.join("api/a"), "a\n").unwrap();
+    let git = |at: &Path, args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(at)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "x"]);
+    // A project whose `.git` names its git folder, elsewhere.
+    let (apart, apart_git) = (base.join("S"), base.join("S-git"));
+    std::fs::create_dir_all(&apart).unwrap();
+    let separate = format!("--separate-git-dir={}", apart_git.display());
+    git(&apart, &["init", "-q", &separate]);
+    let root = worktrees.join("r1");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &root.display().to_string(),
+        ],
+    );
+    let ws = Workspace::worktree(&root, &worktrees, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(&[repo.join("api"), apart.clone()])
+        .expect("a sandbox");
+    let refs = || {
+        let out = std::process::Command::new("git")
+            .args(["for-each-ref"])
+            .current_dir(&repo)
+            .output()
+            .expect("git");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let before = refs();
+    let hook = repo.join(".git/hooks/post-checkout");
+    let elsewhere = apart_git.join("hooks/post-checkout");
+    let lines = [
+        "git branch x".to_string(),
+        format!("touch {}", hook.display()),
+        format!("touch {}", repo.join("web/b").display()),
+        format!("touch {}", elsewhere.display()),
+    ];
+    for line in &lines {
+        let done = sandboxed(&ws, &sandbox, &root, line).await;
+        assert_ne!(done.ending, Ending::Exited(0), "{line}: {}", done.output);
+    }
+    // With no project linked, the repository the worktree names is kept.
+    let alone = ws.sandbox(&[]).expect("a sandbox");
+    let done = sandboxed(&ws, &alone, &root, "git branch y").await;
+    assert_ne!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(refs(), before);
+    for written in [hook, repo.join("web/b"), elsewhere] {
+        assert!(!written.exists(), "{}", written.display());
+    }
+    let done = sandboxed(&ws, &sandbox, &root, "touch mine").await;
+    assert_eq!(
+        done.ending,
+        Ending::Exited(0),
+        "its own folder: {}",
+        done.output
+    );
+}
+
+/// A sandboxed line that works in your checkout (a bot sandboxed always)
+/// still commits there: its own repository is what git writes as it works.
+#[tokio::test]
+async fn a_sandboxed_line_commits_in_the_checkout_it_works_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (project, data) = (base.join("app"), base.join("forge-data"));
+    for folder in [&project, &data, &base.join("factory")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let ran = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&project)
+        .status()
+        .expect("git");
+    assert!(ran.success());
+    let ws = Workspace::new(&project, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(std::slice::from_ref(&project))
+        .expect("a sandbox");
+    let line = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m mine";
+    let done = sandboxed(&ws, &sandbox, &project, line).await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+}
+
+/// Run `line` in `sandbox`, from `cwd` in `ws`.
+async fn sandboxed(ws: &Workspace, sandbox: &Sandbox, cwd: &Path, line: &str) -> Finished {
+    let line = parse(line).unwrap();
+    run(Job {
+        line: &line,
+        workspace: ws,
+        cwd: cwd.to_path_buf(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap()
+}
