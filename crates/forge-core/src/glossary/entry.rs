@@ -35,11 +35,14 @@ impl Entry {
     /// holds no `,`, which parts the Avoid cell's words, nor `|`, which the
     /// wording check would read escaped. The term's `*` and the words'
     /// `` ` `` are left out, as the wording check leaves them; a `|` in the
-    /// term or its meaning is written escaped.
+    /// term or its meaning is written escaped. Neither the term nor a word
+    /// holds a `` ` ``, which would end the quote Forge's own lines put
+    /// them in.
     pub fn new(term: &str, meaning: &str, avoid: &[String]) -> Result<Self, String> {
         let term = term.trim().trim_matches('*').trim();
         let meaning = meaning.trim();
         cell("term", term, MAX_TERM)?;
+        unquoted("term", term)?;
         cell("meaning", meaning, MAX_MEANING)?;
         if avoid.len() > MAX_AVOID {
             return Err(format!(
@@ -51,6 +54,7 @@ impl Entry {
         for word in avoid {
             let word = word.trim().trim_matches('`').trim();
             cell("a word it avoids", word, MAX_TERM)?;
+            unquoted("a word it avoids", word)?;
             if let Some(c) = word.chars().find(|c| matches!(c, ',' | '|')) {
                 return Err(format!(
                     "the word it avoids `{word}` holds a `{c}`, which the Avoid cell can't hold"
@@ -293,6 +297,16 @@ fn cell(what: &str, text: &str, most: usize) -> Result<(), String> {
     if text.contains('\\') {
         return Err(format!(
             "the {what} holds a `\\`, which the glossary's table can't hold"
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse a `` ` `` in what Forge quotes in its own lines.
+fn unquoted(what: &str, text: &str) -> Result<(), String> {
+    if text.contains('`') {
+        return Err(format!(
+            "the {what} holds a backtick, which would end the quote Forge shows it in"
         ));
     }
     Ok(())
