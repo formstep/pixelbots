@@ -128,25 +128,23 @@ impl App {
         let [card, workflow] = args else {
             return None;
         };
-        let number: u64 = card.trim_start_matches('#').parse().ok()?;
-        let version = match self.board.seen(number) {
-            Ok(version) => version,
-            Err(why) => {
-                self.note(&why);
-                return Some(Vec::new());
-            }
-        };
+        let number = super::commands::number(card)?;
         let to = match *workflow {
             "none" => Set::Clear,
             name => Set::To(name.to_string()),
         };
-        let edit = CardEditParams {
-            workflow: Some(to),
-            ..form::unchanged(number, version)
+        let call = self.board.seen(number).map(|card| {
+            BoardCall::Edit(CardEditParams {
+                workflow: Some(to),
+                ..form::unchanged(number, card.version)
+            })
+        });
+        // Said on the board it opens, as its keys' answers are.
+        let Some(send) = self.ask_board(call, Awaiting::Move) else {
+            return Some(Vec::new());
         };
         let mut effects = self.open_card(number);
-        self.board.awaiting = Some(Awaiting::Move);
-        effects.push(Effect::Request(Request::Board(BoardCall::Edit(edit))));
+        effects.push(send);
         Some(effects)
     }
 }

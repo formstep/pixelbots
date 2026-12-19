@@ -6,7 +6,7 @@
 //! is on the board. They don't open the board; `/workflow`, which does,
 //! is with the workflows.
 
-use super::{Awaiting, Board, BoardCall, BoardMsg, COLUMNS, Choice};
+use super::{Awaiting, Board, BoardCall, COLUMNS, Choice};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::completion::{Item, Kind};
 use forge::text::clean;
@@ -40,18 +40,8 @@ fn no_column(typed: &str) -> String {
 }
 
 /// The card number `typed` names: `7` or `#7`.
-fn number(typed: &str) -> Option<u64> {
+pub(super) fn number(typed: &str) -> Option<u64> {
     typed.trim_start_matches('#').parse().ok()
-}
-
-impl Board {
-    /// The version of card `number` the board has, which a change to it
-    /// names; else why there's none.
-    pub(crate) fn seen(&self, number: u64) -> Result<u64, String> {
-        self.card(number)
-            .map(|c| c.version)
-            .ok_or_else(|| format!("there's no card #{number} on the board"))
-    }
 }
 
 impl App {
@@ -64,7 +54,11 @@ impl App {
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
-        Some(self.ask_board(Ok(call)))
+        Some(
+            self.ask_board(Ok(call), Awaiting::Chat)
+                .into_iter()
+                .collect(),
+        )
     }
 
     /// `/move <card> <column>`: into Ready, the card starts its bot, as a
@@ -75,14 +69,18 @@ impl App {
         };
         let number = number(card)?;
         let call = column(to).ok_or_else(|| no_column(to)).and_then(|column| {
-            let version = self.board.seen(number)?;
+            let card = self.board.seen(number)?;
+            if card.column == column {
+                let now = forge::cards::column(column);
+                return Err(format!("#{number} is already in {now}"));
+            }
             Ok(BoardCall::Move {
                 number,
-                version,
+                version: card.version,
                 column,
             })
         });
-        Some(self.ask_board(call))
+        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
     }
 
     /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
@@ -100,41 +98,33 @@ impl App {
         let call = self
             .board
             .seen(number)
-            .map(|version| BoardCall::Edit(Board::assign(number, version, &choice)));
-        Some(self.ask_board(call))
+            .map(|card| BoardCall::Edit(Board::assign(number, card.version, &choice)));
+        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
     }
 
-    /// Send `call`, for the chat to say forged's answer; or say why not.
-    /// One change at a time, as on the board.
-    fn ask_board(&mut self, call: Result<BoardCall, String>) -> Vec<Effect> {
-        let call = match call {
-            Ok(call) => call,
+    /// A change a slash command asks for: sent, waiting as `awaiting`
+    /// says; or, saying why in the chat, nothing. One change at a time, as
+    /// on the board, so no answer is taken for another's.
+    pub(super) fn ask_board(
+        &mut self,
+        call: Result<BoardCall, String>,
+        awaiting: Awaiting,
+    ) -> Option<Effect> {
+        let waits = "the board waits for forged's answer to a change; try again once it's in";
+        let call = call.and_then(|call| match self.board.awaiting {
+            Some(_) => Err(waits.to_string()),
+            None => Ok(call),
+        });
+        match call {
+            Ok(call) => {
+                self.board.awaiting = Some(awaiting);
+                Some(Effect::Request(Request::Board(call)))
+            }
             Err(why) => {
                 self.note(&why);
-                return Vec::new();
+                None
             }
-        };
-        if self.board.awaiting.is_some() {
-            self.note("the board waits for forged's answer to a change; try again once it's in");
-            return Vec::new();
         }
-        self.board.awaiting = Some(Awaiting::Chat);
-        vec![Effect::Request(Request::Board(call))]
-    }
-
-    /// forged's answer to a board call: on the board, and in the chat too
-    /// when a command there asked for the change.
-    pub(crate) fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
-        let asked_here =
-            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
-        let calls = self.board.take(msg);
-        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
-            self.note(&said);
-        }
-        calls
-            .into_iter()
-            .map(|call| Effect::Request(Request::Board(call)))
-            .collect()
     }
 }
 
@@ -188,31 +178,23 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
     match before {
         [] => cards(app, |_| true),
         [_] => {
-            let bots: Vec<String> = app.bots.iter().map(|b| b.id.clone()).collect();
-            Board::choices(&bots)
-                .into_iter()
-                .map(|choice| {
-                    let (about, kind) = match &choice {
-                        Choice::Bot(id) => (
-                            app.bots
-                                .iter()
-                                .find(|b| &b.id == id)
-                                .map(|b| clean(&b.description))
-                                .unwrap_or_default(),
-                            Kind::Bot,
-                        ),
-                        Choice::You => ("yourself; starts nothing".into(), Kind::Word),
-                        Choice::Nobody => ("nobody's card".into(), Kind::Word),
-                    };
-                    Item {
-                        from: 0,
-                        insert: choice.name().to_string(),
-                        label: choice.name().to_string(),
-                        about,
-                        kind,
-                    }
-                })
-                .collect()
+            let item = |name: &str, about: String, kind| Item {
+                from: 0,
+                insert: name.to_string(),
+                label: name.to_string(),
+                about,
+                kind,
+            };
+            let bots = app
+                .bots
+                .iter()
+                .map(|b| item(&b.id, clean(&b.description), Kind::Bot));
+            let others = [
+                (Choice::You, "yourself; starts nothing"),
+                (Choice::Nobody, "nobody's card"),
+            ]
+            .map(|(choice, about)| item(choice.name(), about.into(), Kind::Word));
+            bots.chain(others).collect()
         }
         _ => Vec::new(),
     }
@@ -222,6 +204,7 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
 mod tests {
     use super::*;
     use crate::tui::app::{Msg, Screen};
+    use crate::tui::board::BoardMsg;
     use crate::tui::board::tests::{board, card, running};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
@@ -374,6 +357,44 @@ mod tests {
         assert_eq!(last_note(&app), "there's no card #99 on the board");
         assert!(enter(&mut app, "/assign 61").is_empty());
         assert_eq!(last_note(&app), "usage: /assign <card> <who>");
+    }
+
+    #[test]
+    fn move_to_the_column_a_card_is_in_sends_nothing() {
+        let mut app = in_chat();
+        assert!(enter(&mut app, "/move 64 backlog").is_empty());
+        assert_eq!(last_note(&app), "#64 is already in backlog");
+        assert_eq!(app.board.awaiting, None, "nothing waits");
+    }
+
+    #[test]
+    fn workflow_waits_its_turn_behind_a_chat_change_whose_answer_is_still_said() {
+        let mut app = in_chat();
+        assert!(sent(&enter(&mut app, "/move 64 ready")).is_some());
+        assert!(
+            enter(&mut app, "/workflow 61 feature").is_empty(),
+            "one change at a time"
+        );
+        assert!(last_note(&app).starts_with("the board waits"));
+        assert_eq!(
+            (app.screen, app.board.awaiting),
+            (Screen::Chat, Some(Awaiting::Chat)),
+            "the board doesn't open, and the move's answer is still the chat's"
+        );
+        let started = running(
+            card(64, CardColumn::InProgress, "Keys"),
+            153,
+            RunStatus::Queued,
+        );
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(started)))));
+        assert_eq!(last_note(&app), "#64 · in progress · ● run #153 queued");
+        assert!(
+            enter(&mut app, "/workflow 61 feature")
+                .iter()
+                .any(|e| matches!(e, Effect::Request(Request::Board(BoardCall::Edit(_))))),
+            "once it's in, it goes"
+        );
+        assert_eq!(app.board.awaiting, Some(Awaiting::Move));
     }
 
     #[test]

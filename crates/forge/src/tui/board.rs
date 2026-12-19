@@ -281,6 +281,13 @@ impl Board {
             .find(|c| c.number == number)
     }
 
+    /// Card `number` as the board saw it, whose version a change to it
+    /// names; else why there's none.
+    pub fn seen(&self, number: u64) -> Result<&CardInfo, String> {
+        self.card(number)
+            .ok_or_else(|| format!("there's no card #{number} on the board"))
+    }
+
     /// The column the keys are on.
     pub fn current_column(&self) -> CardColumn {
         COLUMNS[self.column.min(COLUMNS.len() - 1)]
