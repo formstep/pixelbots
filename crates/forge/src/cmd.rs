@@ -4,6 +4,7 @@ pub mod admin;
 pub mod approvals;
 pub mod automations;
 pub mod cards;
+pub mod channels;
 pub mod chat;
 pub mod git;
 pub mod github;

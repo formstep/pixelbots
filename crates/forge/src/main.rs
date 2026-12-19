@@ -51,6 +51,9 @@ enum Command {
         #[arg(long)]
         since: Option<i64>,
     },
+    /// The factory's channels: make one.
+    #[command(subcommand)]
+    Channel(cmd::channels::ChannelCommand),
     /// List recent runs.
     Runs {
         #[arg(long, default_value_t = 20)]
@@ -159,6 +162,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                     cmd::chat::say(client, factory, channel, text.join(" ")).await
                 }
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
+                Command::Channel(c) => cmd::channels::channel(&client, factory, c).await,
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
@@ -188,5 +192,35 @@ mod tests {
     fn a_failure_is_said_without_escapes() {
         let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
         assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
+    }
+
+    #[test]
+    fn channel_create_takes_a_name_its_bots_in_order_and_what_it_is_for() {
+        use super::{Cli, Command, cmd::channels::ChannelCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from([
+            "forge",
+            "channel",
+            "create",
+            "ops",
+            "qa",
+            "developer",
+            "--about",
+            "release checks",
+        ])
+        .expect("a name, bots and --about parse");
+        let Some(Command::Channel(made)) = cli.command else {
+            panic!("not a channel command");
+        };
+        assert_eq!(
+            made,
+            ChannelCommand::Create {
+                name: "ops".into(),
+                bots: vec!["qa".into(), "developer".into()],
+                about: Some("release checks".into()),
+            }
+        );
+        let no_bots = Cli::try_parse_from(["forge", "channel", "create", "ops"]);
+        assert!(no_bots.is_err(), "a channel needs one bot at least");
     }
 }
