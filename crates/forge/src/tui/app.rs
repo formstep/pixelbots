@@ -9,6 +9,7 @@ use super::board::{Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
 use super::files::{FilesCall, FilesMsg, FilesTab};
+use super::first_launch::{LaunchForm, StarterCall, StarterMsg};
 use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
@@ -93,6 +94,8 @@ pub enum Editing {
     /// A template's bot's `bot.toml`, in `/install`'s form; what you save
     /// narrows the bot, if forged finds it does (spec §13.2, `p`).
     Template { bot: String, text: String },
+    /// A starter bot's `bot.toml`, in first launch's form; the same.
+    Starter { bot: String, text: String },
 }
 
 /// A call to forged.
@@ -169,6 +172,8 @@ pub enum Request {
     Automations(AutomationCall),
     /// `/install`'s form: a template previewed, or installed.
     Template(TemplateCall),
+    /// First launch's form: starter bots suggested, checked or added.
+    Starter(StarterCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -251,6 +256,8 @@ pub enum Msg {
     Automations(AutomationsMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),
+    /// What forged said for first launch's form.
+    Starter(StarterMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -352,6 +359,10 @@ pub struct App {
     pub files: FilesTab,
     /// `/install`'s form, while it's open.
     pub install: Option<InstallForm>,
+    /// First launch's form, while it's open.
+    pub launch: Option<LaunchForm>,
+    /// First launch's form opened by itself once: it doesn't again.
+    pub launch_offered: bool,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -398,6 +409,8 @@ impl Default for App {
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
             install: None,
+            launch: None,
+            launch_offered: false,
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
@@ -450,6 +463,12 @@ impl App {
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => {
                 self.bots = bots;
+                // A factory with no bots yet opens first launch's form
+                // (spec §13.1), once.
+                if self.bots.is_empty() && !self.launch_offered {
+                    self.launch_offered = true;
+                    return self.open_launch();
+                }
                 Vec::new()
             }
             Msg::Runs(runs) => {
@@ -502,6 +521,7 @@ impl App {
             Msg::Files(msg) => self.files_msg(msg),
             Msg::Automations(msg) => self.automations_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
+            Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
@@ -587,6 +607,14 @@ impl App {
             form.drawn = match form.drawn {
                 Some(since) if shown && ready => Some(since),
                 _ if shown && ready => Some(at),
+                _ => None,
+            };
+        }
+        let shown = room && self.launch_form().is_some() && self.install_form().is_none();
+        if let Some(form) = self.launch.as_mut() {
+            form.drawn = match form.drawn {
+                Some(since) if shown => Some(since),
+                _ if shown => Some(at),
                 _ => None,
             };
         }
@@ -794,7 +822,7 @@ impl App {
     }
 
     /// Whether anything on screen moves: a bot at work, a reply being
-    /// written, or a card or `/install`'s form settling, whose keys the
+    /// written, or a card or a form in the chat settling, whose keys the
     /// footer names once it has. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
@@ -804,7 +832,8 @@ impl App {
             && ((self.card().is_some() && self.live_card().is_none())
                 || self.install_form().is_some_and(|f| {
                     matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
-                }));
+                })
+                || (self.launch_form().is_some() && !self.launch_settled()));
         self.bots.iter().any(working) || self.replies.writing().next().is_some() || settling
     }
 

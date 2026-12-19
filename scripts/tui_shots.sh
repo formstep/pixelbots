@@ -76,6 +76,14 @@ git -C "$work/demo" add .
 git -C "$work/demo" -c user.name=shots -c user.email=shots@example.invalid commit -qm "a failing test"
 
 "$forge" factory init "$work/acme" --bots product-owner,domain-expert,developer,reviewer >/dev/null
+# The story's developer asks before it reads or writes a file, which the
+# starter's doesn't: narrow it, and commit the factory so forged trusts it.
+perl -pi -e 's/^files = .*/files = { read = "ask", write = "ask", delete = "ask" }/' \
+  "$work/acme/bots/developer/bot.toml"
+git -C "$work/acme" init -q
+git -C "$work/acme" add .
+git -C "$work/acme" -c user.name=shots -c user.email=shots@example.invalid commit -qm "the factory"
+"$forge" factory reload >/dev/null
 # Something to read on the Files screen besides the starter glossary.
 mkdir -p "$work/acme/knowledge/adr"
 cat >"$work/acme/knowledge/adr/0001-one-writer.md" <<'MD'

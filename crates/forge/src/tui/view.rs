@@ -10,6 +10,7 @@ mod card;
 mod chat;
 mod chrome;
 mod files;
+mod first_launch;
 mod install;
 mod log;
 mod memory;

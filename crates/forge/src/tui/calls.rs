@@ -7,6 +7,7 @@ use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
 use super::board::{BoardCall, BoardMsg, Commented, Hold};
 use super::files::{FilesCall, FilesMsg};
+use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::secrets::{SecretCall, SecretsMsg};
@@ -23,8 +24,8 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
     RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SnapshotInfo, TemplateInstallParams, TemplatePreviewParams, WorkflowRunInfo, WorkflowRunParams,
-    method,
+    SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
+    TemplatePreviewParams, WorkflowRunInfo, WorkflowRunParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -62,6 +63,7 @@ fn unsent(request: &Request) -> Msg {
         Request::Board(call) => Msg::Board(board_refused(call, why)),
         Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
+        Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         _ => Msg::Note(why),
     }
 }
@@ -238,10 +240,7 @@ async fn call(
         }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
-        Request::LoadMe => {
-            let me: MeInfo = client.call(method::ME_GET, ()).await?;
-            Msg::Me(me.handle)
-        }
+        Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
         Request::LoadActivity => Msg::Activity(
             client
@@ -301,6 +300,7 @@ async fn call(
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
         Request::Automations(call) => Msg::Automations(automations(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
+        Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
     }))
 }
 
@@ -485,6 +485,54 @@ async fn files(
 /// A call for the Runs screen's automations. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
 /// tab, where you asked.
+/// A call for first launch's form. The folder you're in goes with each
+/// suggestion asked for: forged reads it only if no project is linked, and
+/// only with `read`.
+async fn starter(client: &Client, factory: Option<String>, call: StarterCall) -> StarterMsg {
+    let asked = call.clone();
+    let here = std::env::current_dir()
+        .ok()
+        .map(|d| d.display().to_string());
+    let reply = match call {
+        StarterCall::Suggest { read, answer } => {
+            let params = StarterSuggestParams {
+                factory,
+                read,
+                folder: here,
+                answer,
+                narrowed: BTreeMap::new(),
+            };
+            client
+                .call(method::STARTER_SUGGEST, params)
+                .await
+                .map(|s| StarterMsg::Suggested(asked.clone(), Box::new(s)))
+        }
+        StarterCall::Check { ref bot, ref text } => {
+            let params = StarterSuggestParams {
+                factory,
+                narrowed: BTreeMap::from([(bot.clone(), text.clone())]),
+                ..Default::default()
+            };
+            client
+                .call(method::STARTER_SUGGEST, params)
+                .await
+                .map(|s| StarterMsg::Suggested(asked.clone(), Box::new(s)))
+        }
+        StarterCall::Add { bots, narrowed } => {
+            let params = StarterAddParams {
+                factory,
+                bots,
+                narrowed,
+            };
+            client
+                .call(method::STARTER_ADD, params)
+                .await
+                .map(StarterMsg::Added)
+        }
+    };
+    reply.unwrap_or_else(|e| StarterMsg::Failed(asked, format!("forge: {e}")))
+}
+
 /// A call for `/install`'s form. A path on this Mac is made whole from
 /// where the TUI was started; the reply names what you asked, so one for
 /// an earlier `/install` is told apart.

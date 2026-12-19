@@ -1,0 +1,412 @@
+//! First launch (spec §13.1, ADR 22): while the factory has no bots, Forge
+//! asks in `#all`, in a form where an ask's card goes, whether it may read
+//! your project's folder, then what the bots should help with, and
+//! suggests bots from the built-in `starter` template.
+//!
+//! The form is the TUI's: none of it is stored, and nothing is read before
+//! you say yes. In the list, `space` ticks a bot, `p` opens its `bot.toml`
+//! in your editor to narrow what it may do (forged takes only a
+//! narrowing, as `/install`'s `p`), and `⏎` adds the ticked bots. `esc`
+//! leaves it; `/starter` brings it back. Like an ask's card, it takes no
+//! keys until it has been on screen long enough to be seen.
+
+use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
+use forge::text::one_line;
+use forge_proto::{StarterAdded, StarterBot, StarterSuggestions};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// The form's state.
+#[derive(Debug, Clone)]
+pub struct LaunchForm {
+    pub step: Step,
+    /// The factory had no bots when the form opened.
+    pub first: bool,
+    /// The folder forged would read, as it named it.
+    pub folder: Option<String>,
+    /// You said yes to reading it.
+    pub read: bool,
+    /// What forged read there, in its words; or why it read nothing.
+    pub found: Option<String>,
+    pub unread: Option<String>,
+    /// What you're writing, then what you said, the bots should help with.
+    pub answer: String,
+    pub picks: Vec<Pick>,
+    /// The pick selected.
+    pub at: usize,
+    /// What forged last refused, said at the form's top.
+    pub refused: Option<String>,
+    /// When the form, as it is now, was first drawn: it takes keys
+    /// [`CARD_SETTLE`] after.
+    pub drawn: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Asking forged which folder it would read.
+    Opening,
+    /// May Forge read it? `y` or `n`.
+    Asking,
+    Reading,
+    /// What should the bots help with? You write it in the form.
+    Answering,
+    Suggesting,
+    /// The bots, to tick, narrow and add.
+    Picking,
+    /// `⏎` was pressed: forged is writing them.
+    Adding,
+}
+
+/// A starter bot in the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    /// As forged suggested it; its `permissions` and `refused` as forged
+    /// last checked your narrowing.
+    pub bot: StarterBot,
+    pub ticked: bool,
+    /// Its `bot.toml` as you narrowed it.
+    pub narrowed: Option<String>,
+    /// forged is checking your narrowing.
+    pub checking: bool,
+    /// The factory has a bot by its id: it's shown, never added again.
+    pub here: bool,
+}
+
+impl Pick {
+    /// What `p` opens: your narrowing, or the starter's.
+    fn text(&self) -> &str {
+        self.narrowed.as_deref().unwrap_or(&self.bot.bot_toml)
+    }
+}
+
+/// A call to forged for the form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StarterCall {
+    /// The folder forged would read, what it read if `read`, and the bots
+    /// it suggests for `answer`.
+    Suggest { read: bool, answer: String },
+    /// Whether forged takes `text` as `bot`'s narrowed `bot.toml`.
+    Check { bot: String, text: String },
+    Add {
+        bots: Vec<String>,
+        narrowed: BTreeMap<String, String>,
+    },
+}
+
+/// What forged said.
+#[derive(Debug, Clone)]
+pub enum StarterMsg {
+    Suggested(StarterCall, Box<StarterSuggestions>),
+    Added(StarterAdded),
+    Failed(StarterCall, String),
+}
+
+impl LaunchForm {
+    fn new(first: bool) -> Self {
+        Self {
+            step: Step::Opening,
+            first,
+            folder: None,
+            read: false,
+            found: None,
+            unread: None,
+            answer: String::new(),
+            picks: Vec::new(),
+            at: 0,
+            refused: None,
+            drawn: None,
+        }
+    }
+
+    /// On to `step`, to be seen again before it takes keys.
+    fn to(&mut self, step: Step) {
+        self.step = step;
+        self.drawn = None;
+    }
+
+    /// The bots ticked, by id.
+    pub fn ticked(&self) -> impl Iterator<Item = &Pick> {
+        self.picks.iter().filter(|p| p.ticked)
+    }
+
+    /// Why `⏎` doesn't add them now, if it doesn't.
+    pub fn held(&self) -> Option<String> {
+        if self.ticked().next().is_none() {
+            return Some("tick a bot to add".into());
+        }
+        if let Some(p) = self.ticked().find(|p| p.checking) {
+            return Some(format!("checking {}'s permissions", one_line(&p.bot.id)));
+        }
+        let refused = self.ticked().find(|p| !p.bot.refused.is_empty());
+        refused.map(|p| format!("{}'s permissions aren't taken: p", one_line(&p.bot.id)))
+    }
+}
+
+impl App {
+    /// Open the form, unless it's open: forged names the folder it would
+    /// read before anything is.
+    pub(crate) fn open_launch(&mut self) -> Vec<Effect> {
+        if self.launch.is_some() {
+            return Vec::new();
+        }
+        self.launch = Some(LaunchForm::new(self.bots.is_empty()));
+        let call = StarterCall::Suggest {
+            read: false,
+            answer: String::new(),
+        };
+        vec![Effect::Request(Request::Starter(call))]
+    }
+
+    /// The form, if it's on screen: in the chat.
+    pub fn launch_form(&self) -> Option<&LaunchForm> {
+        self.launch
+            .as_ref()
+            .filter(|_| self.screen == crate::tui::app::Screen::Chat)
+    }
+
+    /// Whether the form takes keys: on screen for [`CARD_SETTLE`], or
+    /// taking your answer, which is yours to type at once.
+    pub fn launch_settled(&self) -> bool {
+        self.launch_form().is_some_and(|f| {
+            f.step == Step::Answering || f.drawn.is_some_and(|at| at.elapsed() >= CARD_SETTLE)
+        })
+    }
+
+    /// Whether the form takes what you type as your answer.
+    pub(super) fn launch_writing(&self) -> bool {
+        self.launch_form()
+            .is_some_and(|f| f.step == Step::Answering)
+    }
+
+    pub(crate) fn starter_msg(&mut self, msg: StarterMsg) -> Vec<Effect> {
+        match msg {
+            StarterMsg::Suggested(call, s) => self.suggested(&call, *s),
+            StarterMsg::Added(done) => {
+                if self.launch.as_ref().is_some_and(|f| f.step == Step::Adding) {
+                    self.launch = None;
+                }
+                let n = done.bots.len();
+                self.note(&format!(
+                    "Added {}. {} in the factory's bots/ folder, yours to change.",
+                    done.bots.join(", "),
+                    if n == 1 {
+                        "Its files are"
+                    } else {
+                        "Their files are"
+                    }
+                ));
+                vec![
+                    Effect::Request(Request::LoadBots),
+                    Effect::Request(Request::LoadChannels),
+                ]
+            }
+            StarterMsg::Failed(call, why) => {
+                self.starter_failed(&call, why);
+                Vec::new()
+            }
+        }
+    }
+
+    fn suggested(&mut self, call: &StarterCall, s: StarterSuggestions) -> Vec<Effect> {
+        let Some(form) = self.launch.as_mut() else {
+            return Vec::new();
+        };
+        if let StarterCall::Check { bot, text } = call {
+            // Only the bot you narrowed, and only as you last narrowed it.
+            let pick = form.picks.iter_mut().find(|p| &p.bot.id == bot);
+            let now = s.bots.into_iter().find(|b| &b.id == bot);
+            if let (Some(pick), Some(now)) = (pick, now)
+                && pick.narrowed.as_ref() == Some(text)
+            {
+                pick.bot.permissions = now.permissions;
+                pick.bot.refused = now.refused;
+                pick.checking = false;
+            }
+            return Vec::new();
+        }
+        match form.step {
+            Step::Opening => match s.folder {
+                Some(folder) => {
+                    form.folder = Some(folder);
+                    form.to(Step::Asking);
+                }
+                None => form.to(Step::Answering),
+            },
+            Step::Reading => {
+                form.found = s.found;
+                form.unread = s.unread;
+                form.to(Step::Answering);
+            }
+            Step::Suggesting => {
+                let here: Vec<&str> = self.bots.iter().map(|b| b.id.as_str()).collect();
+                form.picks = s
+                    .bots
+                    .into_iter()
+                    .map(|mut bot| {
+                        let here = here.contains(&bot.id.as_str());
+                        if here {
+                            bot.why = Some("in the factory already".into());
+                        }
+                        Pick {
+                            ticked: bot.ticked && !here,
+                            bot,
+                            narrowed: None,
+                            checking: false,
+                            here,
+                        }
+                    })
+                    .collect();
+                form.at = 0;
+                form.to(Step::Picking);
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    fn starter_failed(&mut self, call: &StarterCall, why: String) {
+        let Some(form) = self.launch.as_mut() else {
+            self.note(&why);
+            return;
+        };
+        match call {
+            StarterCall::Check { bot, text } => {
+                if let Some(pick) = form.picks.iter_mut().find(|p| &p.bot.id == bot)
+                    && pick.narrowed.as_ref() == Some(text)
+                {
+                    pick.checking = false;
+                    pick.bot.refused = vec![why];
+                }
+            }
+            StarterCall::Suggest { .. } => match form.step {
+                Step::Opening => {
+                    self.launch = None;
+                    self.note(&why);
+                }
+                Step::Reading => {
+                    form.unread = Some(why);
+                    form.to(Step::Answering);
+                }
+                Step::Suggesting => {
+                    form.refused = Some(why);
+                    form.to(Step::Answering);
+                }
+                _ => {}
+            },
+            StarterCall::Add { .. } => {
+                if form.step == Step::Adding {
+                    form.refused = Some(why);
+                    form.to(Step::Picking);
+                }
+            }
+        }
+    }
+
+    /// `esc`: leave the form; nothing is added. Not while forged writes.
+    pub(super) fn drop_launch(&mut self) -> Vec<Effect> {
+        if self.launch.as_ref().is_some_and(|f| f.step == Step::Adding) {
+            return Vec::new();
+        }
+        if self.launch.take().is_some() {
+            self.note(
+                "No bots were added. /starter suggests them again; /install adds a template's.",
+            );
+        }
+        Vec::new()
+    }
+
+    /// A key for the form once it has settled.
+    pub(super) fn launch_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let Some(form) = self.launch.as_mut() else {
+            return Vec::new();
+        };
+        match (form.step, key.code) {
+            (Step::Asking, KeyCode::Char('y')) => {
+                form.read = true;
+                form.to(Step::Reading);
+                let call = StarterCall::Suggest {
+                    read: true,
+                    answer: String::new(),
+                };
+                vec![Effect::Request(Request::Starter(call))]
+            }
+            (Step::Asking, KeyCode::Char('n')) => {
+                form.to(Step::Answering);
+                Vec::new()
+            }
+            (Step::Answering, KeyCode::Char(c)) => {
+                form.answer.push(c);
+                Vec::new()
+            }
+            (Step::Answering, KeyCode::Backspace) => {
+                form.answer.pop();
+                Vec::new()
+            }
+            (Step::Answering, KeyCode::Enter) => {
+                form.refused = None;
+                form.to(Step::Suggesting);
+                let call = StarterCall::Suggest {
+                    read: form.read,
+                    answer: form.answer.trim().to_string(),
+                };
+                vec![Effect::Request(Request::Starter(call))]
+            }
+            (Step::Picking, KeyCode::Up) => {
+                form.at = form.at.saturating_sub(1);
+                Vec::new()
+            }
+            (Step::Picking, KeyCode::Down) => {
+                form.at = (form.at + 1).min(form.picks.len().saturating_sub(1));
+                Vec::new()
+            }
+            (Step::Picking, KeyCode::Char(' ')) => {
+                if let Some(pick) = form.picks.get_mut(form.at)
+                    && !pick.here
+                {
+                    pick.ticked = !pick.ticked;
+                }
+                Vec::new()
+            }
+            (Step::Picking, KeyCode::Char('p')) => match form.picks.get(form.at) {
+                Some(pick) if !pick.here => vec![Effect::Edit(Editing::Starter {
+                    bot: pick.bot.id.clone(),
+                    text: pick.text().to_string(),
+                })],
+                _ => Vec::new(),
+            },
+            (Step::Picking, KeyCode::Enter) if form.held().is_none() => {
+                let bots: Vec<String> = form.ticked().map(|p| p.bot.id.clone()).collect();
+                let narrowed = form
+                    .ticked()
+                    .filter_map(|p| Some((p.bot.id.clone(), p.narrowed.clone()?)))
+                    .collect();
+                form.refused = None;
+                form.to(Step::Adding);
+                vec![Effect::Request(Request::Starter(StarterCall::Add {
+                    bots,
+                    narrowed,
+                }))]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What you saved for `bot`'s `bot.toml` with `p`: forged checks it, and
+    /// the list says what it came to. `None` if the form is gone.
+    pub(crate) fn starter_narrowed(&mut self, bot: &str, text: String) -> Option<Request> {
+        let form = self.launch.as_mut()?;
+        let pick = form.picks.iter_mut().find(|p| p.bot.id == bot && !p.here)?;
+        pick.ticked = true;
+        pick.checking = true;
+        pick.narrowed = Some(text.clone());
+        let call = StarterCall::Check {
+            bot: bot.to_string(),
+            text,
+        };
+        Some(Request::Starter(call))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

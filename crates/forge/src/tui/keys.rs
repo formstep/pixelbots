@@ -134,6 +134,14 @@ impl App {
                 _ if settled => self.install_key(key),
                 _ => self.key_in(self.focus_mode(), key),
             },
+            // Its answer is yours to write, `/` and all.
+            KeyMode::Launch { settled } => match key.code {
+                KeyCode::Esc => self.drop_launch(),
+                _ if self.launch_writing() => self.launch_key(key),
+                KeyCode::Char('/') => self.start_command(),
+                _ if settled => self.launch_key(key),
+                _ => Vec::new(),
+            },
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),
             KeyMode::Typing(_) => self.typing(key),
             KeyMode::Navigating(_) => self.navigating(key),

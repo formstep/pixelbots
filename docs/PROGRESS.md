@@ -638,7 +638,7 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
-- [ ] First launch interview and bot suggestions from the `starter` template
+- [x] First launch interview and bot suggestions from the `starter` template
   - On `draft/m6`, as ADR 22 (proposed) says. Built: the `starter` template as files built
     into forge-core (`crates/forge-core/starter`, the nine bots of `docs/design/Launch.html`,
     none with an MCP rule, a secret, a command rule, `ready_card` or `propose_brief`);
@@ -650,7 +650,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     which writes the bots you pick as the factory's own, narrowed by `p` as a template's are,
     after a trial load, trusted as yours (`rpc/starter.rs`, scenarios in `starting.rs`).
     `forge factory init` writes no bots now; `--bots <ids>|all` adds them at once.
-  - Left: the TUI's form (Launch.html) in `#all` while the factory has no bots.
+  - The TUI's form (`tui/first_launch.rs`, `view/first_launch.rs`, as `docs/design/Launch.html`
+    draws it): it opens in `#all` when the factory has no bots, names the folder and asks
+    before anything is read (`y`/`n`, which take keys only once seen), takes your answer,
+    then lists the bots ticked or with why not; `space` ticks, `p` opens a bot's `bot.toml`
+    in your editor and forged checks what you save (the reply changes only that bot's
+    permissions and refusals, and only for what you last saved), `⏎` adds the ticked bots
+    with their narrowings, held while one is checked or refused, and `esc` leaves with
+    nothing added (not while forged writes). `/starter` opens it again; a bot the factory
+    has is shown, never added. Tests in `first_launch/tests.rs` and the footer fixtures;
+    each refusal shown to fail without it. Driven by hand in a throwaway factory: read,
+    answer, a widening refused, a narrowing taken and written, five bots added and `#retro`.
 - [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
 - [ ] Setup routines, one bot at a time, postponable

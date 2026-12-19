@@ -6,6 +6,7 @@ use super::Theme;
 use super::ask::{Room, card};
 use super::avatar;
 use super::chrome::{branch, hrule, vrule};
+use super::first_launch;
 use super::install;
 use super::rows::{Row, paint, window};
 use super::sidebar::sidebar;
@@ -163,9 +164,10 @@ impl Parts {
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
         let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
         let most = usize::from(inner.height.saturating_sub(fixed));
-        let asked = match app.install_form() {
-            Some(form) => install::window(form, body.width, most, t),
-            None => app
+        let asked = match (app.install_form(), app.launch_form()) {
+            (Some(form), _) => install::window(form, body.width, most, t),
+            (None, Some(form)) => first_launch::window(form, body.width, most, t),
+            (None, None) => app
                 .card()
                 .map(|a| card(app, a, t, body.width, room, most))
                 .unwrap_or_default(),

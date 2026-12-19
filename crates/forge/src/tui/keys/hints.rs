@@ -38,6 +38,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys
         }
         KeyMode::Install { settled } => install(app, settled),
+        KeyMode::Launch { settled } => launch(app, settled),
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
         KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
@@ -210,6 +211,45 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
     }
     keys.push(("esc", "cancel"));
     fixed(&keys)
+}
+
+/// First launch's form: `y`/`n` to its question, your answer, then the
+/// list's keys once it has settled; `esc` leaves it until it's sent.
+fn launch(app: &App, settled: bool) -> Vec<Hint> {
+    use crate::tui::first_launch::Step;
+    let Some(form) = app.launch_form() else {
+        return Vec::new();
+    };
+    let keys: Vec<(&str, String)> = match form.step {
+        Step::Adding => return Vec::new(),
+        Step::Answering => vec![("⏎", "send".into()), ("esc", "later".into())],
+        _ if !settled => vec![("esc", "later".into())],
+        Step::Asking => vec![
+            ("y", "read it".into()),
+            ("n", "don't".into()),
+            ("/install", "use a template".into()),
+            ("esc", "later".into()),
+        ],
+        Step::Picking => {
+            let mut keys = vec![
+                ("↑/↓", "bots".into()),
+                ("space", "tick".into()),
+                ("p", "permissions".into()),
+            ];
+            if form.held().is_none() {
+                let n = form.ticked().count();
+                let bots = if n == 1 { "bot" } else { "bots" };
+                keys.push(("⏎", format!("add {n} {bots}")));
+            }
+            keys.push(("/install", "use a template".into()));
+            keys.push(("esc", "later".into()));
+            keys
+        }
+        Step::Opening | Step::Reading | Step::Suggesting => vec![("esc", "later".into())],
+    };
+    keys.into_iter()
+        .map(|(k, w)| (k.into(), w.into()))
+        .collect()
 }
 
 /// In the Files screen's list: `space` pins the selected file or takes its

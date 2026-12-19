@@ -16,6 +16,8 @@ pub enum KeyMode {
     /// `/install`'s form in the chat: like a card, it takes the keys once
     /// its preview has been on screen long enough to be seen.
     Install { settled: bool },
+    /// First launch's form in the chat, the same way.
+    Launch { settled: bool },
     /// Writing in the composer with the completion list open.
     Completing(What),
     /// Writing in the composer.
@@ -47,6 +49,11 @@ impl App {
         if self.install_form().is_some() {
             return KeyMode::Install {
                 settled: self.install_settled(),
+            };
+        }
+        if self.launch_form().is_some() {
+            return KeyMode::Launch {
+                settled: self.launch_settled(),
             };
         }
         // Waiting's selected ask is answered in its list.
@@ -97,6 +104,7 @@ mod tests {
     use crate::tui::completion::What;
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
+    use crate::tui::first_launch::tests::{answering, asking, picking};
     use crate::tui::install::tests::{preview, shown};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show, skill_change_ask};
     use crate::tui::keys::board::tests::on_board;
@@ -125,6 +133,8 @@ mod tests {
             "⇧tab" => (vec![plain(KeyCode::BackTab)], true),
             "space" => (vec![plain(KeyCode::Char(' '))], true),
             "any other key" => (vec![plain(KeyCode::Char('x'))], true),
+            // A command: `/` starts it.
+            _ if hint.starts_with('/') => (vec![plain(KeyCode::Char('/'))], true),
             _ if hint.starts_with('^') => {
                 let c = hint.chars().nth(1).expect("a letter after ^");
                 (
@@ -358,6 +368,14 @@ mod tests {
             press(&mut app, KeyCode::Char('p'));
             app
         }),
+        ("first launch, asking to read", asking),
+        ("first launch, not yet seen", || {
+            let mut app = asking();
+            app.launch.as_mut().unwrap().drawn = Some(Instant::now());
+            app
+        }),
+        ("first launch, your answer", answering),
+        ("first launch, the bots", picking),
         ("a template that can't be installed", || {
             let mut p = preview(1);
             p.refused = vec!["bot `bot-0` is also bots/bot-0".into()];
@@ -410,6 +428,7 @@ mod tests {
             "deleting a secret",
             "editing an ask's command",
             "a permission ask",
+            "first launch, your answer",
         ];
         for (name, fixture) in FIXTURES.iter().filter(|(n, _)| fixtures.contains(n)) {
             for c in ['/', '!'] {
@@ -437,6 +456,8 @@ mod tests {
         assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
+        assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
+        assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));
         assert!(has(|m| matches!(m, KeyMode::Completing(What::Commands))));
         assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
         assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));

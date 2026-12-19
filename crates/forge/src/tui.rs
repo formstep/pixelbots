@@ -16,6 +16,7 @@ mod completion;
 mod composer;
 mod editor;
 mod files;
+mod first_launch;
 mod install;
 mod keys;
 mod log;
@@ -369,6 +370,7 @@ async fn editing(
         Editing::Proposal(id) => edit_proposal(terminal, gate, session, id).await,
         Editing::Memory(memory) => edit_memory(terminal, gate, memory),
         Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
+        Editing::Starter { bot, text } => edit_starter(terminal, gate, app, &bot, &text),
     };
     if app.mouse_captured {
         capture_mouse();
@@ -423,6 +425,27 @@ fn edit_template(
     match app.narrowed(bot, saved) {
         Some(request) => Ok(Some(request)),
         None => anyhow::bail!("the template's form was closed; nothing was sent"),
+    }
+}
+
+/// Open a starter bot's `bot.toml`, as you last narrowed it, in your
+/// editor on your terminal; what you save goes to forged to check, and
+/// first launch's list shows what it came to.
+fn edit_starter(
+    terminal: &mut DefaultTerminal,
+    gate: &KeyGate,
+    app: &mut App,
+    bot: &str,
+    text: &str,
+) -> anyhow::Result<Option<Request>> {
+    let editor = editor::yours();
+    let saved = set_aside(terminal, gate, || editor::edit_with(&editor, text, ".toml"))??;
+    let Some(saved) = saved else {
+        return Ok(None);
+    };
+    match app.starter_narrowed(bot, saved) {
+        Some(request) => Ok(Some(request)),
+        None => anyhow::bail!("first launch's form was closed; nothing was sent"),
     }
 }
 

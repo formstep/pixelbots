@@ -41,7 +41,9 @@ uses yet.
 - **The conversation is the TUI's.** Forge's lines and your answer are a form in `#all`
   while the factory has no bots, like `/install`'s; they aren't stored as messages, and
   nothing is kept if you leave: the next `forge` asks again, as nothing was read or
-  written. A message you post in `#all` meanwhile is kept and starts nothing.
+  written. While it's open the form takes your keys, as
+  `/install`'s does (`/` still opens commands, and `esc` leaves it). `/starter`
+  opens the form again in a factory that has bots; those it has are shown, never added.
 - **The `starter` template is files**, in the §13.2 layout, built into forged. The bots you
   tick are written to the factory's own `bots/<id>/` (with `#retro` for retro-bot), as
   `forge factory init` wrote its bots so far; they aren't a template you installed, so
