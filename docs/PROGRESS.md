@@ -932,11 +932,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand; and
     `forge run show`'s text (`forge::runs::shown`) from runs a crash left, card #37: after a
     restart it names the cut step in §7.4's words and the way on,
-    `a_call_cut_off_by_a_crash_is_reported_not_repeated`, and after each real `kill -9` inside
-    a command, `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`; the Runs
+    `a_call_cut_off_by_a_crash_is_reported_not_repeated`, and after each real `kill -9` inside a
+    command, `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`; the Runs
     screen's line is still only drawn from one built by hand; the chaos tests above are GA's,
-    and a command a kill cut goes on, as nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the
-    breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    and a command a kill cut goes on, as nothing reaps it, spec §14.1); 12 (once per event, the
+    host only, catch-up and the breaker:
+    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
     `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
