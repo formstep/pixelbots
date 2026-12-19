@@ -690,8 +690,15 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     call any of them. Tested by `scenarios/installing.rs` (a 15 MB template is shown whole),
     the sessions scenario and `rpc::templates`; each refusal was shown to fail without it.
     The ignored `live_` test fetched a public repository from GitHub once (2026-12-19).
-  - Left: adjusting a bot's permissions before installing (narrowing), the CLI
-    (`forge install`) and the TUI form (`/install`), and `template.update`.
+  - [x] `forge template preview|install|list`: two steps, the preview's commit and digest in
+    the command it prints; a refused template exits non-zero with no command. Every line of
+    a file is printed after a gutter, so none passes for Forge's. forged refuses a file
+    holding a control character, a bidirectional control or a character drawn as nothing
+    (the tag characters among them). Tried by hand against a throwaway forged (preview,
+    a wrong digest, install, list, installing again); unit tests for the text, the gutter
+    and the paths; each refusal was shown to fail without it.
+  - Left: the TUI form (`/install`), adjusting a bot's permissions before installing
+    (narrowing, which needs forged to know a change narrows; ADR 21), and `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
@@ -1319,7 +1326,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   repository is read in place, walled, not fetched, and its path on your Mac is what
   `forge.lock` records (in a file the team shares). A template whose bot names an MCP server
   the factory lacks is refused, as any bot's rule for one is. Built so far: loading installed
-  templates, reading a template's commit, and `template.preview`/`template.install` (see M6).
+  templates, reading a template's commit, `template.preview`/`template.install` and
+  `forge template` (see M6). To say too: what adjusting a bot's permissions at install may
+  change (ADR 21 proposes narrowing only) and what `forge.lock` hashes then; and the `/install`
+  form has no mockup in `docs/design`, so it's built from the spec's words.
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

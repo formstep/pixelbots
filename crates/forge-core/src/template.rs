@@ -301,23 +301,69 @@ impl ForgeLock {
 
 /// Why the text of the file `path` can't be in a template, if it can't.
 ///
-/// It holds a character that reorders the text around it on screen (a
-/// bidirectional control), so what a preview shows wouldn't be what the
-/// file says.
+/// A preview shows a file's text, and a bot reads it as it is: so a file
+/// holds nothing a screen shows otherwise or not at all. No control
+/// character but a tab, a line break and a carriage return before one
+/// (a terminal acts on the others, and a preview leaves them out); no
+/// character that reorders the text around it (bidirectional controls);
+/// none that's drawn as nothing (format characters such as U+200B, the
+/// tag characters, which can spell text only a model reads, the
+/// supplementary variation selectors and the Hangul fillers). Zero-width
+/// joiners and non-joiners stay: emoji and some scripts need them.
 pub fn check_text(path: &str, text: &str) -> Option<String> {
-    let reorders = |c: char| {
-        matches!(
-            c,
-            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        )
-    };
-    text.chars().find(|c| reorders(*c)).map(|c| {
-        format!(
-            "`{path}` holds U+{:04X}, which reorders text on screen: what you'd read isn't \
-             what it says",
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let why = match c {
+            '\n' | '\t' => continue,
+            '\r' if chars.peek() == Some(&'\n') => continue,
+            '\u{061c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => "which reorders text on screen",
+            c if c.is_control() => "a control character, which a terminal acts on",
+            c if unseen(c) => "which a screen draws as nothing",
+            _ => continue,
+        };
+        return Some(format!(
+            "`{path}` holds U+{:04X}, {why}: what you'd read isn't what it says",
             u32::from(c)
-        )
-    })
+        ));
+    }
+    None
+}
+
+/// Whether `c` is drawn as nothing and isn't a joiner: Unicode's format
+/// characters, the tag characters, the supplementary variation selectors,
+/// the combining grapheme joiner and the Hangul fillers.
+fn unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{06dd}'
+            | '\u{070f}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08e2}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180e}'
+            | '\u{200b}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{206a}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e007f}'
+            | '\u{e0100}'..='\u{e01ef}'
+    )
 }
 
 /// Each file's SHA-256, in hex, by its path in the template: what

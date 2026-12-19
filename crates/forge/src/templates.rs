@@ -22,9 +22,15 @@ pub enum Tone {
     Muted,
     /// What stops it, or wants your attention.
     Warn,
-    /// A line of one of the template's files.
+    /// A line of one of the template's files: shown after [`GUTTER`], as
+    /// no line of Forge's is.
     File,
 }
+
+/// What each line of a template's file is shown after, on every row it
+/// takes: so no line of a file can pass for one of Forge's, such as the
+/// command that installs what you saw.
+pub const GUTTER: &str = "│ ";
 
 /// One line of a preview, at its indent in spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -309,16 +309,23 @@ fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<t
 }
 
 /// Write `text` as the new file `rel` in `top`, making its folders one at
-/// a time: never through a link (the copy keeps the factory's), so only
-/// into `top`.
+/// a time: never through a link (the copy keeps the factory's) or `..`,
+/// so only into `top`.
 fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
     let path = Path::new(rel);
+    let out = || io::Error::other(format!("{rel} leads out of the factory"));
+    if !path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(out());
+    }
     let mut at = top.to_path_buf();
     for part in path.parent().into_iter().flat_map(Path::components) {
         at.push(part);
         match at.symlink_metadata() {
             Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Err(io::Error::other(format!("{rel} leads out of the factory"))),
+            Ok(_) => return Err(out()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
             Err(e) => return Err(e),
         }
@@ -554,5 +561,23 @@ mod tests {
         let refused = copied(factory.path(), tries.path(), &files).unwrap_err();
         assert!(refused.to_string().contains("leads out"), "{refused}");
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    /// Nor up and out by a path's `..`, which forged never sends but this
+    /// mustn't count on.
+    #[test]
+    fn a_write_goes_up_no_folder() {
+        let top = tempfile::tempdir().unwrap();
+        let inner = top.path().join("in");
+        std::fs::create_dir(&inner).unwrap();
+        for rel in ["../out/x.md", "a/../../out/x.md", "./../x.md"] {
+            let refused = write_in(&inner, rel, "x").unwrap_err();
+            assert!(
+                refused.to_string().contains("leads out"),
+                "{rel}: {refused}"
+            );
+        }
+        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&inner).unwrap().count(), 0);
     }
 }

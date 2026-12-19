@@ -89,7 +89,8 @@ Next, in order:
    that loads its installed templates from `templates/<name>/`, their automations off on every
    Mac until switched on; forged reading a template's commit (fetched from `https://`, or
    read in place on this Mac by a walled git), and `template.preview`/`template.install`/
-   `template.list`. The CLI (`forge install`) and the TUI form (`/install`) are next.
+   `template.list`, and `forge template preview|install|list`. The TUI form (`/install`) is
+   next.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),

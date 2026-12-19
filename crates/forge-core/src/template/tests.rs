@@ -280,14 +280,37 @@ fn the_digest_is_of_every_path_and_text() {
     );
 }
 
-/// Text that reorders what's around it on screen can't be shown as it is.
+/// Text a screen shows otherwise, or not at all, can't be shown as it is.
 #[test]
-fn text_that_reorders_itself_is_refused() {
-    assert_eq!(check_text("a.md", "Plain text, é and 日本."), None);
-    for c in [
+fn text_a_screen_wouldnt_show_is_refused() {
+    let fine = "Plain text, é, 日本, 👩\u{200d}💻, می\u{200c}خواهم, ❤\u{fe0f}.\r\n\tdone\n";
+    assert_eq!(check_text("a.md", fine), None);
+    let reorders = [
         '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}',
+    ];
+    let controls = ['\u{1b}', '\u{7}', '\u{0}', '\r', '\u{85}', '\u{9b}'];
+    let unseen = [
+        '\u{200b}',
+        '\u{2060}',
+        '\u{feff}',
+        '\u{00ad}',
+        '\u{e0001}',
+        '\u{e0041}',
+        '\u{e007f}',
+        '\u{e0100}',
+        '\u{3164}',
+        '\u{115f}',
+        '\u{034f}',
+    ];
+    for (all, why) in [
+        (&reorders[..], "reorders text"),
+        (&controls[..], "a control character"),
+        (&unseen[..], "draws as nothing"),
     ] {
-        let said = check_text("a.md", &format!("allow{c} rm")).expect("refused");
-        assert!(said.contains(&format!("U+{:04X}", u32::from(c))), "{said}");
+        for c in all {
+            let said = check_text("a.md", &format!("allow{c} rm")).expect("refused");
+            let code = format!("U+{:04X}", u32::from(*c));
+            assert!(said.contains(&code) && said.contains(why), "{said}");
+        }
     }
 }

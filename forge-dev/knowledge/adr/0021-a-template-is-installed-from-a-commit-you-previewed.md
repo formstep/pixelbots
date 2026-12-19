@@ -40,7 +40,13 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   `automations/<name>.toml`. Anything else is refused by name, as are links, submodules, a
   path that isn't UTF-8, a file over 1 MB, more than 500 files or 16 MB in all. A file that
   holds a secret Forge keeps, or text shaped like a key Forge redacts (`ghp_…`, `sk-…`), is
-  refused (templates never hold secrets).
+  refused (templates never hold secrets). So is a file holding what a screen shows otherwise
+  or not at all, since a preview shows the text and a bot reads it as it is: a control
+  character but a tab, a line break, or a carriage return before one; a bidirectional control;
+  a character drawn as nothing (Unicode's format characters such as U+200B and U+FEFF, the tag
+  characters U+E0000–E007F, which can spell text a model reads and you don't, the supplementary
+  variation selectors, the Hangul fillers). Zero-width joiners and non-joiners stay, as emoji
+  and some scripts need them.
 - **`template.toml`.** `[template]` with `name` (a slug: its folder under `templates/`),
   `author`, `version`, `description`, and `[requires]` with `forge` (the oldest Forge it runs
   on; a newer one is refused) and `mcp` (server names, shown, each with whether the factory
@@ -55,11 +61,18 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   own `[permissions]`, which a factory policy can only narrow, and any grant this Mac kept for
   a bot of its id, which it would have too), the
   channels, skills, automations and MCP needs, and the full text of every file, all as text
-  from outside (fenced, never read as Forge's). Installing takes the preview's commit and file
+  from outside: each line of a file after a gutter (`│`) no line of Forge's has, so none can
+  pass for Forge's own, such as the command that installs. Installing takes the preview's commit and file
   hashes: if the fetched files differ, nothing is written.
 - **Adjusting permissions** edits the bot's `[permissions]` before install; what's written is
   what you saw. You can narrow a rule or remove it; widening is your own edit afterwards, as
-  any change to a bot.
+  any change to a bot. Not built yet: what forged checks to know a change narrows, and whether
+  `forge.lock` then hashes the template's file or the one written (an update's diff needs the
+  first; telling your edit from upstream's needs both).
+- **The CLI** installs in two steps: `forge template preview <url> [<folder>] [--at <ref>]`
+  prints it all and the exact `forge template install … --commit … --digest …` that installs
+  that; a template that can't be installed exits non-zero with no command. A path on this Mac
+  is made absolute and plain in the client.
 - **Installing** writes `templates/<name>/` and `forge.lock` together, uncommitted, and
   trusts the guarded files it wrote on this Mac, as a form you filled in would (§8.6): you
   approved them at install. A teammate who pulls the commit trusts them as any other change.

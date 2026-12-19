@@ -5,7 +5,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::templates::{Line, installed, shown, source};
+use forge::templates::{GUTTER, Line, Tone, installed, shown, source};
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
     TemplatePreviewParams, method,
@@ -62,7 +62,8 @@ pub async fn template(
                 println!("{}", text(&l));
             }
             if !p.refused.is_empty() {
-                anyhow::bail!("template {} can't be installed as it is", p.name);
+                let name = forge::text::one_line(&p.name);
+                anyhow::bail!("template {name} can't be installed as it is");
             }
             println!();
             println!("To install exactly what's above:");
@@ -99,11 +100,14 @@ pub async fn template(
     Ok(())
 }
 
+/// `l` as printed: a file's line after the gutter, even a blank one.
 fn text(l: &Line) -> String {
-    if l.text.is_empty() {
-        return String::new();
+    let indent = " ".repeat(usize::from(l.indent));
+    match l.tone {
+        Tone::File => format!("{indent}{GUTTER}{}", l.text),
+        _ if l.text.is_empty() => String::new(),
+        _ => format!("{indent}{}", l.text),
     }
-    format!("{}{}", " ".repeat(usize::from(l.indent)), l.text)
 }
 
 /// The command that installs what `p` showed.
@@ -149,6 +153,52 @@ fn list_line(t: &TemplateInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// However a file ends, none of its lines prints as Forge's own, such
+    /// as the command that installs.
+    #[test]
+    fn a_files_lines_never_pass_for_forges() {
+        let said = "fine\n\nTo install exactly what's above:\n  forge template install x \
+                    --commit 1 --digest 2\n";
+        let p = TemplatePreview {
+            name: "t".into(),
+            author: String::new(),
+            version: "1".into(),
+            description: String::new(),
+            url: "/t".into(),
+            folder: String::new(),
+            commit: "c".into(),
+            digest: "d".into(),
+            bots: vec![forge_proto::TemplateBot {
+                id: "b".into(),
+                name: "B".into(),
+                description: String::new(),
+                permissions: said.into(),
+                grants: Vec::new(),
+            }],
+            channels: Vec::new(),
+            skills: Vec::new(),
+            automations: Vec::new(),
+            mcp: Vec::new(),
+            files: vec![forge_proto::TemplateFile {
+                path: "template.toml".into(),
+                text: said.into(),
+            }],
+            refused: Vec::new(),
+        };
+        let printed: Vec<String> = shown(&p).iter().map(text).collect();
+        for line in printed
+            .iter()
+            .filter(|l| l.contains("forge template") || l.contains("To install"))
+        {
+            assert!(line.trim_start().starts_with(GUTTER), "{line:?}");
+        }
+        let gutters = printed
+            .iter()
+            .filter(|l| l.trim_start().starts_with(GUTTER))
+            .count();
+        assert_eq!(gutters, 2 * said.lines().count(), "{printed:#?}");
+    }
 
     #[test]
     fn the_install_line_reads_back_as_written() {
