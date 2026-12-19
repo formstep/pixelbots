@@ -1072,6 +1072,26 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
   branch, handed over as for its fetches (ADR 10's answer covered fetching only).
 
+- **M5's workflows: five things the spec doesn't say** (`draft/m5`; each pauses its workflow
+  run and asks until it's answered):
+  - *The glossary's avoid list* (§9.3 step 7, `glossary_lint`): the spec names it, but neither
+    it nor `GLOSSARY.md` has one. *Recommended*: an `Avoid` column in `GLOSSARY.md`'s table
+    (the words not to use for that term), read from the factory as you trust it, never from the
+    run's worktree, where a bot could edit it; the check reads the branch's diff from its base
+    and fails on an added line with an avoided word. It would come as an ADR, like 13 and 14.
+  - *`regression_proof`'s new test* (§16.3, Appendix B): Appendix B gives the check no
+    commands, and nothing says which test is "the new test". *Recommended*: the step's
+    `commands` run on the fix and on the commit before it (the step's base, kept with the
+    attempts); the check passes if they fail there and pass here.
+  - *Gates* (§9.3 step 3, M5's checklist line): the spec gives no step syntax for "you or
+    reviewer approve it". *Recommended*: a system step `action = "approve"` that waits for your
+    OK in Waiting, the smallest step that does it; reviewer's approval later.
+  - *Which workflow a card in Ready starts* (§9.3 step 2, §10.1): "the workflow for its assigned
+    bot". *Recommended*: the factory's one workflow with `input = "card"` (the loader refusing a
+    second); with none, the card starts one run of its bot, as today.
+  - *Pushing a workflow's branch* (ADR 14's second half): `open_pr`, `merge` and `revert` need
+    your GitHub token for forged's `git push` and GitHub's API. Until you say, they pause.
+
 - **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
   or the separate homes of the dogfooding trial, both fire a factory's automations if the same

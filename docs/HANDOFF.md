@@ -64,8 +64,15 @@ Next, in order:
    and a `tar` with a `./` entry in a sandboxed run's folder (b4fa3e8 says why).
 2. M5 (workflows and build-feature), on `draft/m5`, which starts from `draft/m4-3` (stacked:
    a change Onur asks for in M4 is made on `draft/m4-3` and merged forward; once M4 is
-   squashed into `main`, `main` is merged into `draft/m5`). It also brings what M4 left for it
-   (knowing which run made a commit, one worktree per workflow run).
+   squashed into `main`, `main` is merged into `draft/m5`). Built there so far (2026-12-19):
+   workflow files, the engine that goes on from stored attempts (a killed forged resumes at
+   its step), a worktree and branch per workflow run, forged committing each step's work (ADR
+   14), `tests` checks in the sandbox, and `workflow.*` (start, list, runs, get_run, pause,
+   resume, cancel). PROGRESS.md's M5 entry says what each is tested by and what's left; five
+   questions the spec leaves open are under "Needs you". Next there: the worktree made by the
+   engine rather than `workflow.start` (so a card's or an automation's transaction can start a
+   run), a card in Ready starting its workflow, product-owner's cards in Ready, then the CLI and
+   TUI.
 
 **Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
 `.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
@@ -75,7 +82,9 @@ with M4.
 
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
-bot, commits a workflow step's work, and the token for its push); two
+bot, commits a workflow step's work, and the token for its push); five things M5's workflows
+need that the spec doesn't say (the avoid list, `regression_proof`'s test, gates, which workflow
+a card starts, pushing); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
 a kept secret that is a program's name (§16.2); and the earlier ones listed there.
 
