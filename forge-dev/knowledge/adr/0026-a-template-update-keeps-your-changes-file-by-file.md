@@ -35,9 +35,10 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
   takes the commit and a digest of what was shown: the new commit's hashes, your copy's, the
   lock's entry and the files you take. If any of them differs, nothing is written: preview
   it again.
-- **The base's texts** are read from the locked commit only to show a file both changed. If
-  that commit can't be read any more (a branch force-pushed, a local path gone), the update
-  still sorts by the lock's hashes and says the base can't be shown.
+- **The base's texts** are read from the locked commit only to show a file both changed, and
+  shown only if their hashes are the ones `forge.lock` holds. If that commit can't be read
+  any more (a branch force-pushed, a local path gone) or its texts aren't the lock's, the
+  update still sorts by the lock's hashes and says the base can't be shown.
 - **The result is tried as installing tries a template**, with the loader forged runs on: a
   factory that wouldn't load with it (a bot the template removed that a channel still names,
   a rule for a server the factory lacks) gets no update, saying why.
@@ -46,15 +47,17 @@ what becomes of an automation the update changes, or what "as a proposal" asks o
   that waits for your trust (§8.6), as Forge writes nothing over a change it hasn't asked you
   about; and everything installing refuses.
 - **Applying** switches off, on this Mac, every automation of the template that the update
-  adds or changes, or whose bot's `bot.toml` or `system.md` it changes, before it writes
-  anything: an automation runs again, after its bot was rewritten, only when you switch it on. Then it writes and removes the files and `forge.lock` (whose entry now holds
+  adds or changes, and every automation (the factory's own too) whose bot is the template's
+  and has its `bot.toml` or `system.md` rewritten, before it writes anything: an automation
+  runs again, after its bot was rewritten, only when you switch it on. Then it writes and removes the files and `forge.lock` (whose entry now holds
   the new commit and its hashes, so what you kept is still yours at the next update), and
   trusts the guarded files it wrote on this Mac, as installing does. A teammate who pulls the
   commit trusts them as any other change, and a template's automations are among those files.
   A bot it adds with a `[setup]` waits for its setup, as one installed does (ADR 23).
-- **Your copy is read as the loader reads it**: names starting with `.` aren't the
-  template's (a `.DS_Store`, Forge's own `.….forge-new`); a link or a file that isn't plain
-  stops the update, as do more files than a template may hold.
+- **Your copy is read file by file**: a name starting with `.` is skipped unless the
+  template has a file there (a template may hold `skills/<id>/.something`, but a `.DS_Store`
+  or Forge's own `.….forge-new` isn't yours); a link or a file that isn't plain stops the
+  update, as do more files than a template may hold.
 - **A copy that has the template's changes already** (written by hand, or by an update a crash
   cut short after the files and before `forge.lock`) has no file to update, but its pin is
   old: the preview says so, and applying writes only `forge.lock`, so the template's next

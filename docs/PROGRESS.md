@@ -1469,6 +1469,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
 
+- **A mention inside backticks is still a mention** (spec §6.2 says a bot's `@you` puts its
+  message in Waiting and its `@bot` asks you to start that bot; it says nothing of code). On
+  forge-dev a developer's report quoted the composer, ``In #reviews with `@developer @qa`:``,
+  and Forge asked you to start qa (approval 40, denied). Say whether a name in backticks or a
+  code block should start nothing; that's a spec change, not a card.
+
 - **ADR 26: a template update keeps your changes, file by file** (M6, `draft/m6`; accept, or
   say what to change). Appendix B says only that updating "shows a three-way diff (locked
   base, your copy, upstream) as a proposal". Proposed: each file is taken whole from the

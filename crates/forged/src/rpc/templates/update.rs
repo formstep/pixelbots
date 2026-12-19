@@ -161,7 +161,8 @@ async fn planned(
     let root = host.path.clone();
     let top = template::top(Some(&locked.name));
     let folder = top.clone();
-    let yours = blocking(&top, move || yours(&root, &folder)).await?;
+    let locked_paths: BTreeSet<String> = locked.files.keys().cloned().collect();
+    let yours = blocking(&top, move || yours(&root, &folder, &locked_paths)).await?;
     let your_hashes = template::hashes(&yours);
     let sorted = sort(&locked.files, &your_hashes, &read.hashes);
     let take: BTreeSet<String> = take.into_iter().collect();
@@ -274,23 +275,26 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
     Ok(())
 }
 
-/// The template's automations, in `after`, that the update adds or
-/// changes: its file, or its bot's `bot.toml` or `system.md`, written.
+/// The automations, in `after`, that the update adds or changes: the
+/// template's whose file it writes, and any (the factory's own too) whose
+/// bot is the template's and has its `bot.toml` or `system.md` written.
 fn changed_automations(plan: &Plan, after: &Factory) -> Vec<String> {
+    let ours = |template: &Option<forge_core::Slug>| template.as_ref() == Some(&plan.locked.name);
     let written = |path: String| plan.writes.contains_key(&path);
     after
         .automations
         .values()
-        .filter(|a| a.template.as_ref() == Some(&plan.locked.name))
         .filter(|a| {
+            let own = ours(&a.template) && written(format!("automations/{}.toml", a.name));
             let bot = match &a.action {
                 Action::Bot(bot) => {
-                    written(format!("bots/{bot}/bot.toml"))
-                        || written(format!("bots/{bot}/system.md"))
+                    after.bots.get(bot).is_some_and(|b| ours(&b.template))
+                        && (written(format!("bots/{bot}/bot.toml"))
+                            || written(format!("bots/{bot}/system.md")))
                 }
                 Action::Workflow(_) => false,
             };
-            bot || written(format!("automations/{}.toml", a.name))
+            own || bot
         })
         .map(|a| a.name.to_string())
         .collect()
@@ -328,15 +332,39 @@ fn bots_changed(
 }
 
 /// The texts at the locked commit of the files you both changed, or why
-/// they can't be read.
+/// they can't be read: a text is the base only if its hash is the one
+/// `forge.lock` holds for it.
 async fn base_of(daemon: &Daemon, plan: &Plan) -> (BTreeMap<String, String>, Option<String>) {
-    if !plan.sorted.values().any(|c| *c == Changed::Both) {
+    let both: Vec<&String> = plan
+        .sorted
+        .iter()
+        .filter(|(_, c)| **c == Changed::Both)
+        .map(|(path, _)| path)
+        .collect();
+    if both.is_empty() {
         return (BTreeMap::new(), None);
     }
     let locked = &plan.locked;
-    match read(daemon, &locked.url, &locked.folder, Some(&locked.commit)).await {
-        Ok(base) => (base.files, None),
-        Err(e) => (BTreeMap::new(), Some(e.into_rpc().message)),
+    let base = match read(daemon, &locked.url, &locked.folder, Some(&locked.commit)).await {
+        Ok(base) => base,
+        Err(e) => return (BTreeMap::new(), Some(e.into_rpc().message)),
+    };
+    let hashes = template::hashes(&base.files);
+    let differ: Vec<String> = both
+        .iter()
+        .filter(|path| hashes.get(**path) != locked.files.get(**path))
+        .map(|path| path.escape_default().to_string())
+        .collect();
+    if differ.is_empty() {
+        (base.files, None)
+    } else {
+        let said = format!(
+            "{} at {} isn't what forge.lock holds for {}",
+            locked.url,
+            locked.commit,
+            differ.join(", ")
+        );
+        (BTreeMap::new(), Some(said))
     }
 }
 
@@ -418,9 +446,15 @@ async fn applied(
 }
 
 /// Your copy of the template, `top` in the factory at `root`: each file by
-/// its path in the template, but for names starting with `.`; a link or a
-/// file Forge can't read is refused.
-fn yours(root: &Path, top: &str) -> Result<BTreeMap<String, String>, Failure> {
+/// its path in the template. A name starting with `.` is skipped unless
+/// the template has a file there (`locked`, by path): a template may hold
+/// one, but a `.DS_Store` or Forge's own `.….forge-new` isn't yours. A
+/// link or a file Forge can't read is refused.
+fn yours(
+    root: &Path,
+    top: &str,
+    locked: &BTreeSet<String>,
+) -> Result<BTreeMap<String, String>, Failure> {
     let folder = root.join(top);
     inside(root, &folder, top)?;
     let mut files = BTreeMap::new();
@@ -434,12 +468,11 @@ fn yours(root: &Path, top: &str) -> Result<BTreeMap<String, String>, Failure> {
                     "{top}{within}: a name that isn't UTF-8; Forge won't update the template"
                 )));
             };
-            // Forge's own leftovers (`.….forge-new`) and the like, which
-            // the loader doesn't read either.
-            if file.starts_with('.') {
+            let path = format!("{within}{file}");
+            let the_templates = |p: &String| *p == path || p.starts_with(&format!("{path}/"));
+            if file.starts_with('.') && !locked.iter().any(the_templates) {
                 continue;
             }
-            let path = format!("{within}{file}");
             let kind = entry.file_type().map_err(|e| internal(&e))?;
             if kind.is_dir() {
                 folders.push(format!("{path}/"));

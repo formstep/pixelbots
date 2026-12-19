@@ -311,6 +311,26 @@ async fn a_commit_that_cant_be_read_any_more_is_said_not_shown() {
     assert_eq!((file.by, file.base.as_deref()), (ChangedBy::Both, None));
 }
 
+/// The base shown is the text `forge.lock` holds the hash of, or none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_base_that_isnt_what_the_lock_holds_is_said_not_shown() {
+    let repo = tempfile::tempdir().unwrap();
+    let (d, client) = installed(repo.path(), &[]).await;
+    let lock = d.factory_path().join("forge.lock");
+    let text = std::fs::read_to_string(&lock).expect("forge.lock");
+    let held = ForgeLock::parse(&text).expect("a lock");
+    let hash = &held.get("retro").expect("pinned").files[SYSTEM];
+    std::fs::write(&lock, text.replace(hash.as_str(), &"0".repeat(64))).expect("written");
+    commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
+    let u = shown(&client, &[]).await;
+    let [file] = u.files.as_slice() else {
+        panic!("one file: {u:?}");
+    };
+    assert_eq!((file.by, file.base.as_deref()), (ChangedBy::Both, None));
+    let why = u.base_unread.expect("said");
+    assert!(why.contains("isn't what forge.lock holds for"), "{why}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_the_update_widens_shows_its_permissions_before_and_after() {
     let repo = tempfile::tempdir().unwrap();
@@ -507,20 +527,31 @@ async fn a_copy_that_has_the_templates_changes_already_is_pinned() {
 }
 
 /// An automation keeps running only as you switched it on: one whose
-/// bot the update changes is switched off too.
+/// bot the update changes is switched off too, the factory's own as well.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
     let repo = tempfile::tempdir().unwrap();
-    let (_d, client) = installed(repo.path(), &[]).await;
+    let (d, client) = installed(repo.path(), &[]).await;
+    let (client, mut notes) = {
+        drop(client);
+        d.watcher().await
+    };
+    std::fs::create_dir_all(d.factory_path().join("automations")).expect("made");
+    let mine = "[automation]\nname = \"mine\"\n[trigger]\non = \"commit\"\n\
+                [action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
+    let path = d.factory_path().join("automations/mine.toml");
+    crate::secrets::trusted(&client, &mut notes, &path, mine).await;
     let _: AutomationInfo = client
         .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))
         .await
         .expect("switched on");
+    assert_eq!(switched(&client, "mine").await, AutomationSwitch::On);
     commit(repo.path(), &[(SYSTEM, "Run retros, every day.")], &[]);
     let u = shown(&client, &[]).await;
-    assert_eq!(u.switched_off, ["look-back"]);
+    assert_eq!(u.switched_off, ["look-back", "mine"]);
     apply(&client, &u, &[]).await.expect("applied");
     assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "mine").await, AutomationSwitch::Off);
 }
 
 /// A bot the update adds with a setup waits for it, as one installed does.
@@ -561,6 +592,18 @@ async fn an_apply_must_name_the_whole_commit_and_its_digest() {
     let (_d, client) = installed(repo.path(), &[]).await;
     commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
     let u = shown(&client, &[]).await;
+    let e = client
+        .call::<_, TemplateUpdate>(
+            method::TEMPLATE_UPDATE,
+            TemplateUpdateParams {
+                at: Some("--upload-pack=touch".into()),
+                ..params(&[])
+            },
+        )
+        .await
+        .map_err(rpc)
+        .expect_err("an option");
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e:?}");
     let wrong = [
         (
             Some(u.to[..12].to_string()),
@@ -599,12 +642,23 @@ async fn an_apply_must_name_the_whole_commit_and_its_digest() {
 #[tokio::test(flavor = "multi_thread")]
 async fn your_copy_is_read_only_as_plain_files() {
     let repo = tempfile::tempdir().unwrap();
-    let (d, client) = installed(repo.path(), &[]).await;
+    let hidden = "skills/retro/.hidden";
+    let (d, client) = installed(repo.path(), &[(hidden, "The template's.")]).await;
     let copy = d.factory_path().join("templates/retro");
     std::fs::write(copy.join(".DS_Store"), [0xff_u8, 0xfe, 0]).expect("written");
     commit(repo.path(), &[(SYSTEM, "Theirs.")], &[]);
     let u = shown(&client, &[]).await;
     assert_eq!(sorted(&u), [(SYSTEM, ChangedBy::Theirs, true)]);
+    // A name starting with `.` that the template has is read as any other.
+    std::fs::write(copy.join(hidden), "Mine.").expect("written");
+    let u = shown(&client, &[]).await;
+    assert_eq!(
+        sorted(&u),
+        [
+            (SYSTEM, ChangedBy::Theirs, true),
+            (hidden, ChangedBy::Yours, false)
+        ]
+    );
 
     let elsewhere = tempfile::tempdir().unwrap();
     std::fs::write(elsewhere.path().join("notes.md"), "Elsewhere.").expect("written");
