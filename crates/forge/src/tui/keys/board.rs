@@ -636,11 +636,18 @@ pub(crate) mod tests {
             }))
         };
         assert_eq!(preview(&mut app), [], "nothing sent before you confirm");
+        let folded = crate::tui::view::tests::screen(&app, 120, 30);
+        assert!(
+            folded.contains("starts qa, each in its chat · no bot @ghost"),
+            "who it starts, without the model, with details off: {folded}"
+        );
+        app.switch_details();
         let shown = crate::tui::view::tests::screen(&app, 120, 30);
         assert!(
             shown.contains("starts qa (sonnet), each in its chat · no bot @ghost"),
             "{shown}"
         );
+        app.switch_details();
         assert!(hint_line(&app).starts_with("⏎ comment and start"));
         // An edit asks again.
         press(&mut app, KeyCode::Backspace);

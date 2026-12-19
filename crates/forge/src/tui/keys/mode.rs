@@ -263,6 +263,31 @@ mod tests {
         app
     }
 
+    /// A card open on the board with its activity loaded: what the board's
+    /// details fold down to the newest line.
+    fn opened() -> App {
+        use crate::tui::board::BoardMsg;
+        let mut app = on_board();
+        press(&mut app, KeyCode::Enter);
+        let card = app.board.current().cloned().expect("a card on the board");
+        let event = |seq, kind: &str| forge_proto::EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: format!("card:{}", card.number),
+            data: serde_json::json!({ "column": "backlog", "run": 152, "bot": "developer", "by": "you" }),
+        };
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(
+            forge_proto::CardDetail {
+                card: card.clone(),
+                comments: Vec::new(),
+                activity: vec![event(1, "card.created"), event(2, "card.started")],
+            },
+        ))));
+        app
+    }
+
     fn card(asks: Vec<forge_proto::ApprovalInfo>) -> App {
         let mut app = with_bots();
         show(&mut app, asks);
@@ -325,6 +350,25 @@ mod tests {
         ("in an open card", || {
             let mut app = on_board();
             press(&mut app, KeyCode::Enter);
+            app
+        }),
+        ("in an open card with its activity", opened),
+        ("confirming the runs a comment starts", || {
+            use crate::tui::board::BoardMsg;
+            let mut app = on_board();
+            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Char('c'));
+            type_text(&mut app, "@qa check");
+            press(&mut app, KeyCode::Enter);
+            app.update(Msg::Board(BoardMsg::Previewed {
+                number: 64,
+                text: "@qa check".into(),
+                preview: forge_proto::PostPreview {
+                    mentioned: true,
+                    runs: vec![crate::tui::keys::tests::planned("qa")],
+                    unknown_mentions: Vec::new(),
+                },
+            }));
             app
         }),
         ("adding a card", || {

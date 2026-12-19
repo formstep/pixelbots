@@ -1,13 +1,15 @@
 //! The Board screen (spec §10.1, mockup `Board`): the board's name and the
 //! last thing a change said, the five columns side by side with each card
 //! on two lines, and under them the selected card in short, or the prompt
-//! you are writing. An open card is drawn by `card`.
+//! you are writing. With the board's details off (spec §17.1) a card's
+//! state is said in words without run numbers and a comment's confirm line
+//! leaves out the models. An open card is drawn by `card`.
 
 use super::Theme;
 use super::chrome::hrule;
 use super::rows::{Row, paint};
 use super::text::{tail, tail_cut};
-use crate::tui::app::{App, Connection};
+use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state, workflow_state};
 use forge::columns::wide;
@@ -304,7 +306,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span
         spans.push(Span::styled(tail_cut(&name, room), t.muted));
         return spans;
     };
-    let words = state.words();
+    let words = said(app, &state);
     let both = wide(&name) + 3 + wide(&words);
     if both <= room {
         spans.push(Span::styled(format!("{name} · "), t.muted));
@@ -344,6 +346,16 @@ fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
     app.bots
         .iter()
         .any(|b| b.id == bot && b.run == Some(run.number))
+}
+
+/// A card's state as the board says it: in words alone with the board's
+/// details off, with its run's number with them on (spec §17.1).
+fn said(app: &App, state: &State) -> String {
+    if app.details.shows(Screen::Board) {
+        state.words()
+    } else {
+        state.overview()
+    }
 }
 
 /// A card's state in its run's tone, except that a card whose run is done
@@ -402,7 +414,7 @@ pub(super) fn facts(
             number: run.number,
             status: run.status,
         };
-        let words = format!("{} · {}", status.words(), clean(&run.bot));
+        let words = format!("{} · {}", said(app, &status), clean(&run.bot));
         rows.push((
             "run",
             vec![Span::styled(
@@ -413,12 +425,15 @@ pub(super) fn facts(
     } else if let Some(s) = state(card).filter(|s| !matches!(s, State::Workflow { .. })) {
         rows.push((
             "run",
-            vec![Span::styled(tail_cut(&s.words(), room), state_style(&s, t))],
+            vec![Span::styled(
+                tail_cut(&said(app, &s), room),
+                state_style(&s, t),
+            )],
         ));
     }
     if let Some(w) = &card.workflow_run {
         let status = workflow_state(w);
-        let words = format!("{} · {}", status.words(), clean(&w.workflow));
+        let words = format!("{} · {}", said(app, &status), clean(&w.workflow));
         rows.push((
             "workflow",
             vec![Span::styled(
@@ -500,7 +515,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
                     height: 1,
                     ..area
                 };
-                frame.render_widget(confirm_line(t, *number, confirm, width), row);
+                frame.render_widget(confirm_line(app, t, *number, confirm, width), row);
             }
             (label, typed, area.y)
         }
@@ -568,14 +583,26 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
     frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
 }
 
-/// What a comment's `@bot`s would start (spec §6.2): each bot, its model,
-/// and the card if its run would be the card's; who it asks nobody for.
-fn confirm_line(t: &Theme, number: u64, confirm: &Confirm, width: usize) -> Line<'static> {
+/// What a comment's `@bot`s would start (spec §6.2): each bot, its model
+/// with the board's details on (§17.1), and the card if its run would be
+/// the card's; who it asks nobody for.
+fn confirm_line(
+    app: &App,
+    t: &Theme,
+    number: u64,
+    confirm: &Confirm,
+    width: usize,
+) -> Line<'static> {
+    let models = app.details.shows(Screen::Board);
     let who: Vec<String> = confirm
         .runs
         .iter()
         .map(|r| {
-            let model = r.model.as_deref().map(|m| format!(" ({})", clean(m)));
+            let model = r
+                .model
+                .as_deref()
+                .filter(|_| models)
+                .map(|m| format!(" ({})", clean(m)));
             let card = (r.card == Some(number)).then(|| format!(" on #{number} as its run"));
             format!(
                 "{}{}{}",
@@ -646,7 +673,7 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
 pub(super) mod tests {
     use super::super::tests::{app, buffer, screen};
     use super::*;
-    use crate::tui::app::{Msg, Screen};
+    use crate::tui::app::Msg;
     use crate::tui::board::tests::{board as cards, card};
     use crate::tui::board::{BoardMsg, Form};
     use forge_proto::{BoardInfo, CardDetail, CommentInfo, EventRecord, Trust};
@@ -676,6 +703,7 @@ pub(super) mod tests {
     #[test]
     fn the_board_shows_five_columns_with_cards_on_two_lines() {
         let mut app = on_board();
+        app.switch_details();
         let shown = screen(&app, 164, 40);
         let heads = line_with(&shown, "backlog 2");
         let at: Vec<usize> = [
@@ -764,6 +792,76 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn with_details_off_a_card_says_its_state_in_words_without_run_numbers() {
+        let mut app = on_board();
+        let folded = screen(&app, 164, 40);
+        assert!(
+            folded.contains("·✢· developer · ● working"),
+            "lit on the card it's at work on: {folded}"
+        );
+        assert!(folded.contains(" ✢  developer · waits for #61"), "{folded}");
+        assert!(!folded.contains("run #"), "{folded}");
+        let mut asking = cards();
+        for card in &mut asking.cards {
+            if let Some(run) = &mut card.run {
+                run.status = RunStatus::Waiting;
+            }
+        }
+        app.update(Msg::Board(BoardMsg::Loaded(asking)));
+        let folded = screen(&app, 164, 40);
+        assert!(
+            folded.contains("·✢· developer · ◆ asks you"),
+            "what you're asked never folds; the name fits beside it: {folded}"
+        );
+        app.update(Msg::Board(BoardMsg::Loaded(cards())));
+        app.board.column = 2;
+        let folded = screen(&app, 164, 40);
+        assert!(
+            folded.contains("run         ● working · developer"),
+            "the strip under the board in words: {folded}"
+        );
+        assert!(
+            folded.contains("then        #63 starts when #61 is done"),
+            "{folded}"
+        );
+        assert!(!folded.contains("run #"), "{folded}");
+    }
+
+    #[test]
+    fn a_workflow_run_on_the_board_says_its_state_in_words_with_details_off() {
+        let mut app = on_board();
+        let mut board = cards();
+        let at_work = board.cards.iter_mut().find(|c| c.number == 61).unwrap();
+        at_work.workflow_run = Some(forge_proto::CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status: forge_proto::WorkflowStatus::Paused,
+            you_paused: true,
+        });
+        app.update(Msg::Board(BoardMsg::Loaded(board)));
+        app.board.column = 2;
+        let folded = screen(&app, 164, 40);
+        let title = line_with(&folded, "› #61");
+        let under = folded.lines().skip_while(|l| *l != title).nth(1).unwrap();
+        assert!(under.contains("■ workflow paused"), "{folded}");
+        assert!(
+            folded.contains("workflow    ■ workflow paused · feature"),
+            "{folded}"
+        );
+        assert!(!folded.contains("run #"), "{folded}");
+        app.switch_details();
+        let shown = screen(&app, 164, 40);
+        assert!(
+            shown.contains("workflow    ■ workflow run #3 paused · feature"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("run         ● run #152 · developer"),
+            "{shown}"
+        );
+    }
+
+    #[test]
     fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
         let mut app = on_board();
         let shown = screen(&app, 90, 26);
@@ -841,7 +939,22 @@ pub(super) mod tests {
             ],
         }))));
         for (w, h) in [(164, 40), (90, 26)] {
+            let folded = screen(&app, w, h);
+            assert!(
+                folded.contains("developer started on it as run #152"),
+                "the newest line still shows: {folded}"
+            );
+            assert!(
+                folded.contains("activity · the newest; 1 more · v shows them"),
+                "{folded}"
+            );
+            assert!(!folded.contains("you made it in backlog"), "{folded}");
+            assert!(!folded.contains("version"), "{folded}");
+        }
+        app.switch_details();
+        for (w, h) in [(164, 40), (90, 26)] {
             let shown = screen(&app, w, h);
+            assert!(shown.contains("version     1"), "{shown}");
             assert!(shown.contains("#61 Export endpoint"), "cleaned: {shown}");
             assert!(shown.contains("labels      export"), "{shown}");
             assert!(shown.contains("CSV export for orders."), "{shown}");
