@@ -818,7 +818,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     workflow is refused at load, and so is `/remove-bot` of that bot there); the run is told
     it answers there and given the channel's instructions, and the listing says where. A card
     automation's run is given the card's story, its runs in Forge's words and its comments, a
-    bot's fenced; a comment keeps its run's taint (schema 36), and taints the run reading it
+    bot's fenced; a comment keeps its run's taint (schema 36; a bot's comment from before counts
+    as tainted, its run unknown), and taints the run reading it
     (`automations/story.rs`). Tested by `scenarios/retros.rs`, the load test
     `a_bot_s_runs_answer_in_a_channel_it_is_in`,
     `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and
@@ -853,6 +854,30 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [ ] Docs
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
+  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one
+    load reports every problem, a bad reload degrades the factory:
+    `reports_every_problem_at_once`), 6 (`an_ask_shows_in_place_with_its_five_answers`,
+    `never_always_wins`), 7 (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`),
+    10 (M2), 11 (M3), 12 (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`).
+  - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
+    watched launchd bring it back after a reboot, and there's no installer yet); 2 (first
+    launch and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a
+    `[setup]`); 4 (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a
+    message without a mention reaching product-owner contradicts your 2026-12-15 call, see
+    Needs you); 5 (every run has its authorization; a mention in backticks still asks, Needs
+    you); 8 (Forge's own writes go through proposals and trust; a command you allow runs
+    unsandboxed and `skills/`, `knowledge/` aren't guarded, the accepted risk in Needs you); 9
+    (a cut-off call is reported, not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`;
+    no test shows an unknown outcome on screen, and the chaos tests above are GA's); 13
+    (build-feature reaches its `pr` step; pushing waits on ADR 14); 15 (a retro after Done, ADR
+    25; no finished workflow trigger, no proposal forms); 16 (secrets: `redaction.rs`,
+    `secrets.rs`; nothing tests that runtime data stays out of the factory or that a second
+    clone runs the same bots); 17 (the footer's keys act, `NO_COLOR` paints nothing, a narrow
+    terminal keeps the chat; no test walks every screen at 80×24 and under `NO_COLOR`); 18
+    (forge-dev's bots ship cards, each read and gated before it's taken; nothing has gone
+    through build-feature, which needs M5 merged and ADR 14, and nothing can auto-merge yet).
+  - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
 
 ## Nice to have, after 1.0
 
@@ -912,16 +937,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `before`.
 
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
-  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked on the
-  confirm line (it runs, reading only your message); there's no `forge channel create` for the
-  CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet. From
-  its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs` each turn a `ChannelToml`
-  into a `ChannelInfo` (done, card #25: both call `rpc::channels::info`, which gives a shared
-  channel no default bot, §6.2); `read_channels` and `check_channels` belong in
-  `config/channels.rs` (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
-  it in, with a test that a command is never posted); `channel_made` asks for the channel
-  list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
-  `channels.toml` gets the default mode, not the old file's.
+  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked
+  on the confirm line (done, d8f451d and the cards after it: the line names every bot it starts
+  and marks one not in the channel, at any width); there's no `forge channel create` for the
+  CLI (done, ca9e31d); the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't
+  commands yet (card #27). From its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs`
+  each turn a `ChannelToml` into a `ChannelInfo` (done, card #25: both call
+  `rpc::channels::info`, which gives a shared channel no default bot, §6.2); `read_channels`
+  and `check_channels` belong in `config/channels.rs` (done, card #24); `submit`'s `/` branch
+  is reachable only around the palette (fold it in, with a test that a command is never
+  posted); `channel_made` asks for the channel list that `channel.created` brings anyway (card
+  #28); the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode,
+  not the old file's.
 
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
@@ -1482,6 +1509,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
+
+- **§20's fourth criterion says a message without a mention in `#all` reaches product-owner**,
+  which your 2026-12-15 call (channels work like Slack: no mention, no answer) and §6.1 undo;
+  the code follows your call (`at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none`).
+  Say how criterion 4 should read.
+
+- **The spec still has a default bot leaving a channel** (§6.1's `/remove-bot`: "when its
+  default bot leaves, the first one left becomes the default"), while §4.3 says an old
+  `default_bot` answers nothing and §6.2 that only the bots you mention answer in a shared
+  channel, as the code does (no shared channel has a default bot). Found by forge-dev's reviewer
+  on #25. Say whether that clause goes; Forge's bots don't edit the spec.
 
 - **A mention inside backticks is still a mention** (spec §6.2 says a bot's `@you` puts its
   message in Waiting and its `@bot` asks you to start that bot; it says nothing of code). On

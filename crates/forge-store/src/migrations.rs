@@ -585,9 +585,12 @@ const MIGRATIONS: &[&str] = &[
     );
     ",
     // 36: a comment a tainted run wrote taints a run that reads it, as its
-    // card or message would (spec §16.1, ADR 25).
+    // card or message would (spec §16.1, ADR 25). A bot's comment from
+    // before kept no run, so whether its run was tainted is unknown: it
+    // counts as tainted.
     r"
     ALTER TABLE card_comments ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+    UPDATE card_comments SET tainted = 1 WHERE trust = 'bot';
     ",
 ];
 
@@ -822,6 +825,49 @@ mod tests {
         assert_eq!(old[0].reply, None);
         assert_eq!(crate::messages::last_reply(&conn, "r").unwrap(), None);
         assert!(dir.path().join("backups/before-schema-17.db").exists());
+    }
+
+    /// Whether a bot's comment from before came from a tainted run is
+    /// unknown, so it taints a run that reads it.
+    #[test]
+    fn a_bots_comment_from_before_taint_was_kept_counts_as_tainted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..35] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 35).unwrap();
+        conn.execute(
+            "INSERT INTO cards (number, column_key, rank, title, description, priority, labels, \
+             blocked_by, version, created_by, created_at, updated_at) \
+             VALUES (1, 'backlog', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+            [],
+        )
+        .unwrap();
+        for (author, trust) in [("you", "you"), ("bot:qa", "bot"), ("forge", "factory")] {
+            conn.execute(
+                "INSERT INTO card_comments (card, author, body, trust, created_at)
+                 VALUES (1, ?1, 'b', ?2, 1)",
+                rusqlite::params![author, trust],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let tainted: Vec<(String, bool)> = conn
+            .prepare("SELECT author, tainted FROM card_comments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            tainted,
+            [
+                ("you".to_string(), false),
+                ("bot:qa".to_string(), true),
+                ("forge".to_string(), false)
+            ]
+        );
     }
 
     #[test]
