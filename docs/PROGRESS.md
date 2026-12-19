@@ -522,8 +522,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `a_run_is_your_request_only_from…`, `a_card_in_ready_s_ask_reads_back_only_whole`; each
     toggled; the write-side checks are backstops, as after your answer the gate decides the
     call again and refuses first: the run's check is unit-tested, a start that changed or
-    can't happen between that decision and the write isn't). A policy only caps
-    `ready_card`. No bot has the rule until ADR 15 is accepted.
+    can't happen between that decision and the write isn't; `6895bb1`'s message says every
+    refusal is toggled, which overstates those two). A policy only caps `ready_card`. No bot
+    has the rule until ADR 15 is accepted. Its gate (27) had one failure, Chrome not starting
+    within 30s in `what_a_page_reached_is_in_the_result_that_could_carry_it` under the gate's
+    load; it passed 3/3 alone. If it recurs, look into it: the last browser "flake" was a
+    real bug.
   - Not yet: the TUI (`/workflow`, the card's workflow run, `space` pausing a card's workflow
     run) and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
     say; it stays where it is, as after a run),
