@@ -671,8 +671,21 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     any file is read. Tested by `git::template` and the walled tests; each refusal and wall was
     shown to fail without it. Fetching from `https://` is tested only with `file://` URLs
     and an ignored `live_` test against GitHub, never run yet.
-  - Left: the preview and `/install` (RPC, CLI, TUI form), writing `forge.lock` and trusting
-    what it writes, and switching its automations off on the Mac that installs it.
+  - `template.preview`, `template.install` and `template.list` (`rpc/templates.rs`, protocol
+    16): a preview reads the commit, then loads the factory as forged would with the template
+    in it (a copy of what the loader reads, under Forge's data, with the template's guarded
+    files as installing would trust them) and shows its bots, channels, skills, automations,
+    MCP needs and every file in full, with why it can't be installed (a clash, installed
+    already); nothing is written. Installing takes the commit in full and the preview's
+    digest of every file, reads that commit again and refuses if anything differs, writes
+    `templates/<name>/` at once (made beside it and moved in) and its entry in `forge.lock`,
+    trusts its guarded files on this Mac and switches its automations off here, even under a
+    name this Mac kept a switch for. A factory that doesn't load gets no template. Copies a
+    stopped forged left are dropped at start. A bot's session can't call any of them. Tested
+    by `scenarios/installing.rs` and the sessions scenario; each refusal was shown to fail
+    without it.
+  - Left: adjusting a bot's permissions before installing (narrowing), the CLI
+    (`forge install`) and the TUI form (`/install`), and `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with

@@ -186,6 +186,16 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "repo": "acme/shop", "token": "ghp_theirs_0123456789" }),
         ),
         (method::GITHUB_DISCONNECT, Value::Null),
+    ]
+    .into_iter()
+    .chain(starting_and_installing())
+    .collect()
+}
+
+/// More a bot's session is refused: what starts bots without you, and
+/// templates, whose preview fetches from a URL it names.
+fn starting_and_installing() -> Vec<(&'static str, Value)> {
+    vec![
         // What starts bots without you.
         (method::AUTOMATION_LIST, Value::Null),
         (method::AUTOMATION_GET, json!({ "name": "review" })),
@@ -198,6 +208,15 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::AUTOMATION_RUN_NOW, json!({ "name": "review" })),
         (method::AUTOMATION_PAUSE_ALL, Value::Null),
         (method::AUTOMATION_RESUME_ALL, Value::Null),
+        (
+            method::TEMPLATE_PREVIEW,
+            json!({ "url": "https://example.com/t.git" }),
+        ),
+        (
+            method::TEMPLATE_INSTALL,
+            json!({ "url": "https://example.com/t.git", "commit": "0".repeat(40), "digest": "0".repeat(64) }),
+        ),
+        (method::TEMPLATE_LIST, Value::Null),
     ]
 }
 

@@ -131,6 +131,15 @@ pub mod method {
     /// A workflow run ends, and its step's run is stopped.
     pub const WORKFLOW_CANCEL: &str = "workflow.cancel";
 
+    /// Templates (spec §13.2, ADR 21). Yours alone; a bot's session can't
+    /// call them. Read a template's commit and show all installing it
+    /// would write; nothing is written.
+    pub const TEMPLATE_PREVIEW: &str = "template.preview";
+    /// Install the commit you previewed, if its files are the ones you saw.
+    pub const TEMPLATE_INSTALL: &str = "template.install";
+    /// The templates installed, as `forge.lock` pins them.
+    pub const TEMPLATE_LIST: &str = "template.list";
+
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";

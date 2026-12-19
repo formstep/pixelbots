@@ -21,6 +21,7 @@ mod memory;
 mod projects;
 mod runs;
 mod secrets;
+mod templates;
 pub mod tools;
 mod workflows;
 
@@ -33,6 +34,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
+
+pub use templates::{FETCHED as TEMPLATE_FETCHES, TRIED as TEMPLATE_TRIES};
 
 /// A failed request, convertible from the errors handlers meet.
 #[derive(Debug)]
@@ -162,6 +165,10 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
         method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
         method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+
+        method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
+        method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
+        method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),
 
         method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
         method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),

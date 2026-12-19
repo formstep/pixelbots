@@ -250,3 +250,32 @@ fn forge_lock_refuses_what_isn_t_a_pin() {
     let err = ForgeLock::parse("[[template]]\nname = \"r\"\nextra = 1\n").unwrap_err();
     assert!(err.contains("unknown field"), "{err}");
 }
+
+/// The digest changes with any file's path or text, and not with the
+/// order they're given in.
+#[test]
+fn the_digest_is_of_every_path_and_text() {
+    let files = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
+            .collect()
+    };
+    let one = files(&[("template.toml", "a"), ("bots/x/system.md", "b")]);
+    let same = digest(&hashes(&files(&[
+        ("bots/x/system.md", "b"),
+        ("template.toml", "a"),
+    ])));
+    assert_eq!(digest(&hashes(&one)), same);
+    for other in [
+        files(&[("template.toml", "a"), ("bots/x/system.md", "c")]),
+        files(&[("template.toml", "a"), ("bots/y/system.md", "b")]),
+        files(&[("template.toml", "a")]),
+    ] {
+        assert_ne!(digest(&hashes(&other)), same);
+    }
+    assert_eq!(
+        hashes(&one)["template.toml"],
+        crate::digest::sha256_hex(b"a")
+    );
+}

@@ -130,6 +130,11 @@ impl Daemon {
         // Browsers' profiles a forged that stopped without closing them
         // left behind: no browser outlives the forged that started it.
         let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));
+        // What reading a template left (ADR 21): each is dropped once read,
+        // so one here is a forged's that stopped while it read.
+        for left in [crate::rpc::TEMPLATE_FETCHES, crate::rpc::TEMPLATE_TRIES] {
+            let _ = std::fs::remove_dir_all(cfg.data_dir.join(left));
+        }
         // Local MCP servers start in a folder of Forge's, not a project's.
         let _ = std::fs::create_dir_all(cfg.data_dir.join("mcp"));
         let secrets = cfg.secrets.clone();

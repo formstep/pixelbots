@@ -87,6 +87,13 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   program; reading it in place, walled, leaves git nothing to start but itself. Its
   `.git/objects/info/alternates` may still point elsewhere on this Mac: Forge's data is
   walled off, anything else you can read is read as yours.
+- A preview finds what a template would do with the loader forged runs on, not a second
+  set of checks: what the loader reads in the factory is copied under Forge's data with the
+  template in it, and loaded with the versions in force plus the template's guarded files.
+  A factory that doesn't load gets no template.
+- Installing writes the folder, then `forge.lock`, then trusts and switches off in one
+  transaction: a crash between leaves files nobody trusted, which the next load asks you
+  about, never trust in files that aren't there.
 - The size limit is checked while git fetches, by the bare repository's size on disk every
   tenth of a second, and once more when it ends; a fetch over it is stopped with all it
   started.

@@ -16,35 +16,37 @@ use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
 
-/// The `retro` template, installed in `factory`: a bot with its own skill,
-/// a channel, and an automation that starts it on each commit.
-fn install(factory: &Path) {
-    let files = [
-        (
-            "template.toml",
-            "[template]\nname = \"retro\"\nauthor = \"Forge\"\nversion = \"1.0.0\"\n\
+/// The `retro` template: a bot with its own skill, a channel, and an
+/// automation that starts it on each commit.
+pub const RETRO: &[(&str, &str)] = &[
+    (
+        "template.toml",
+        "[template]\nname = \"retro\"\nauthor = \"Forge\"\nversion = \"1.0.0\"\n\
              description = \"Retros.\"\n",
-        ),
-        (
-            "bots/retro-bot/bot.toml",
-            "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n[context]\nskills = [\"retro\"]\n",
-        ),
-        ("bots/retro-bot/system.md", "Run retros, one a week."),
-        (
-            "skills/retro/SKILL.md",
-            "---\nname: retro\ndescription: How a retro goes.\n---\n# Retro\n\nWhat went well.\n",
-        ),
-        (
-            "channels.toml",
-            "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
-        ),
-        (
-            "automations/look-back.toml",
-            "[automation]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
+    ),
+    (
+        "bots/retro-bot/bot.toml",
+        "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n[context]\nskills = [\"retro\"]\n",
+    ),
+    ("bots/retro-bot/system.md", "Run retros, one a week."),
+    (
+        "skills/retro/SKILL.md",
+        "---\nname: retro\ndescription: How a retro goes.\n---\n# Retro\n\nWhat went well.\n",
+    ),
+    (
+        "channels.toml",
+        "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
+    ),
+    (
+        "automations/look-back.toml",
+        "[automation]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
              [action]\nbot = \"retro-bot\"\ninstruction = \"Look back at the commit.\"\n",
-        ),
-    ];
-    for (rel, text) in files {
+    ),
+];
+
+/// The `retro` template, installed in `factory` by hand.
+fn install(factory: &Path) {
+    for (rel, text) in RETRO {
         forge_testkit::write(factory, &format!("templates/retro/{rel}"), text);
     }
 }
@@ -69,7 +71,7 @@ async fn a_templates_bot_has_its_own_prompt_and_reads_its_own_skill() {
 }
 
 /// How the automation `name` is switched, as listed.
-async fn switched(client: &forge::Client, name: &str) -> AutomationSwitch {
+pub async fn switched(client: &forge::Client, name: &str) -> AutomationSwitch {
     let list: AutomationList = client
         .call(method::AUTOMATION_LIST, FactoryParams { factory: None })
         .await
@@ -114,7 +116,7 @@ async fn a_templates_automation_starts_nothing_until_you_switch_it_on() {
     assert!(chat_seen(&d).contains(&sha));
 }
 
-async fn waiting(client: &forge::Client) -> Vec<ApprovalInfo> {
+pub async fn waiting(client: &forge::Client) -> Vec<ApprovalInfo> {
     let params = ApprovalListParams {
         factory: None,
         all: false,

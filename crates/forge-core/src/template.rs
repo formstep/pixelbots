@@ -299,6 +299,30 @@ impl ForgeLock {
     }
 }
 
+/// Each file's SHA-256, in hex, by its path in the template: what
+/// `forge.lock` keeps.
+pub fn hashes(files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    files
+        .iter()
+        .map(|(path, text)| (path.clone(), crate::digest::sha256_hex(text.as_bytes())))
+        .collect()
+}
+
+/// One hash for all of a template's files, by their paths and hashes: what
+/// a preview shows and installing takes back, so what's installed is what
+/// you saw.
+pub fn digest(hashes: &BTreeMap<String, String>) -> String {
+    let mut all = String::new();
+    for (path, hash) in hashes {
+        // A path holds no NUL or newline (`Part::of`).
+        all.push_str(path);
+        all.push('\0');
+        all.push_str(hash);
+        all.push('\n');
+    }
+    crate::digest::sha256_hex(all.as_bytes())
+}
+
 /// Lowercase hex digits only.
 fn is_hex(text: &str) -> bool {
     text.bytes()

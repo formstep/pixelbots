@@ -17,6 +17,7 @@ mod notices;
 pub mod paths;
 mod secrets;
 mod status;
+mod templates;
 mod tools;
 mod wire;
 mod workflows;
@@ -67,6 +68,10 @@ pub use status::{
     RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
     WaitReason, WorkflowStatus,
 };
+pub use templates::{
+    TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
+    TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
+};
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 pub use workflows::{
@@ -78,7 +83,8 @@ pub use workflows::{
 pub const PROTOCOL_VERSION: u32 = 16;
 /// The oldest protocol this build still speaks.
 ///
-/// 16: `workflow.*` is new, which an older forged doesn't serve;
+/// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
+/// serve;
 /// `card.edit` may name a card's workflow, which an older forged refuses;
 /// a card a bot asks to make may be in Ready (`ready`), which an older
 /// client would show as one in Backlog; and an automation may start a

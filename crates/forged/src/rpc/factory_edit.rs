@@ -307,12 +307,12 @@ pub async fn answer(
 }
 
 /// The first of a load's issues, to say why it failed.
-fn first(issues: &[Issue]) -> String {
+pub(super) fn first(issues: &[Issue]) -> String {
     issues.first().map(ToString::to_string).unwrap_or_default()
 }
 
 /// File work off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     rel: &str,
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
@@ -423,7 +423,7 @@ fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> 
 }
 
 /// Refuse a folder that isn't really inside the factory folder.
-fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
+pub(super) fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
     match crate::inside::holds(root, folder) {
         Ok(true) => Ok(()),
         Ok(false) => Err(Failure::new(
@@ -441,7 +441,7 @@ fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
 /// the old file or the new one, never half of one, and a link there is
 /// replaced, never followed. The caller checked the folder is really
 /// inside the factory folder.
-fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
     let path = root.join(rel);
     std::fs::rename(staged(&path, bytes)?, &path)
 }

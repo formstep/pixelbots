@@ -56,6 +56,8 @@ mod github;
 mod harness;
 #[path = "scenarios/held.rs"]
 mod held;
+#[path = "scenarios/installing.rs"]
+mod installing;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]
