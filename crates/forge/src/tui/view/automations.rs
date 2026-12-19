@@ -387,6 +387,19 @@ mod tests {
             workflow_run: None,
             fired_at_ms: now - 3_600_000,
         };
+        // Tomorrow whatever the hour, so the row says `tomorrow …` and is as
+        // long at 23:00 as at 09:00: `now` + 26 hours is two days ahead
+        // from 22:00 on, and `mon 00:03` fits where `tomorrow …` doesn't.
+        let here = jiff::Zoned::now();
+        let tomorrow_noon = here
+            .date()
+            .tomorrow()
+            .expect("tomorrow")
+            .at(12, 0, 0, 0)
+            .to_zoned(here.time_zone().clone())
+            .expect("noon tomorrow here")
+            .timestamp()
+            .as_millisecond();
         let mut list = listed(None);
         for n in 0..5 {
             let name = format!("nightly-{n}");
@@ -397,7 +410,7 @@ mod tests {
             a.last = Some(fire.clone());
             // As forged says: one switched off isn't due.
             if a.switch == AutomationSwitch::On {
-                a.next_ms = Some(now + 26 * 3_600_000);
+                a.next_ms = Some(tomorrow_noon);
             }
             a.guards.push("at most 200000 tokens a day".into());
         }
@@ -416,10 +429,7 @@ mod tests {
             "{text}"
         );
         let text = screen(&app, 120, 30);
-        let next = format!(
-            "next {}",
-            forge::automations::near(now + 26 * 3_600_000, now)
-        );
+        let next = format!("next {}", forge::automations::near(tomorrow_noon, now));
         assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
         let was = format!("last {}", forge::automations::near(now - 3_600_000, now));
         assert!(
