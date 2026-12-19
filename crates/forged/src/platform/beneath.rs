@@ -179,7 +179,7 @@ fn removed_by(parent: BorrowedFd<'_>, name: &OsStr, longest: Duration) -> Result
         let way = Way {
             top: top.as_fd(),
             until,
-            nonce: nonce(),
+            nonce,
         };
         for (inside, _) in names {
             way.emptied(top.as_fd(), &inside, 1, &mut moved)?;
@@ -200,8 +200,9 @@ fn nonce() -> u64 {
 struct Way<'t> {
     top: BorrowedFd<'t>,
     until: Instant,
-    /// In the names of folders moved up: nothing a bot can know.
-    nonce: u64,
+    /// A number for each name a folder is moved up under, drawn anew for
+    /// each: what a bot saw of one tells it nothing of the next.
+    nonce: fn() -> u64,
 }
 
 impl Way<'_> {
@@ -228,7 +229,7 @@ impl Way<'_> {
             drop(to_empty(parent, name)?);
             for _ in 0..8 {
                 *moved += 1;
-                let up = OsString::from(format!(".forge-deep-{:x}-{moved}", self.nonce));
+                let up = OsString::from(format!(".forge-deep-{:x}-{moved}", (self.nonce)()));
                 match renameat(parent, name, self.top, up.as_os_str()) {
                     // Taken, by a folder (`EEXIST`, `ENOTEMPTY`) or by a
                     // file or link (`ENOTDIR`): another.
@@ -332,7 +333,7 @@ mod tests {
         let way = Way {
             top: top.as_fd(),
             until: Instant::now() + LONGEST,
-            nonce: 0x2a,
+            nonce: || 0x2a,
         };
         let parent = folder(&base.join("top/a")).expect("opened");
         let mut moved = 0;
