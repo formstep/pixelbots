@@ -77,53 +77,52 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item
-/// shows: each item's mark, its label and what it is. The last line says
-/// how many are below when they don't all fit.
+/// shows: each item's mark, its label and what it is. When they don't all
+/// fit, a line says how many are above and one how many are below, as
+/// the lines left over allow.
 fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
     let inner = usize::from(width.saturating_sub(PAD * 2));
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
     let widest = list.items.iter().map(|i| wide(&i.label)).max();
     // Labels share a column, at most three fifths of the line.
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
-    let from = (list.selected + 2)
-        .saturating_sub(height)
-        .min(list.items.len().saturating_sub(height));
-    // The line that says what's below takes the place of an item.
-    let hidden = list.items.len().saturating_sub(from + height);
-    let below = hidden + usize::from(hidden > 0);
-    let mut rows: Vec<Row> = list
-        .items
-        .iter()
-        .enumerate()
-        .skip(from)
-        .take(height)
-        .map(|(i, item)| {
-            let picked = i == list.selected;
-            let mut spans = Vec::new();
-            if marks {
-                spans.extend([mark(app, item, t), Span::raw(" ")]);
-            }
-            let room = inner.saturating_sub(label);
-            spans.extend([
-                Span::styled(cell(&item.label, label), t.text),
-                Span::styled(
-                    tail_cut(&item.about, room),
-                    if picked { t.text } else { t.muted },
-                ),
-            ]);
-            let indent = if marks { PAD - MARK } else { PAD };
-            let row = Row::new(indent, spans);
-            if picked {
-                row.fill(0, width, t.picked)
-            } else {
-                row
-            }
-        })
-        .collect();
-    if below > 0
-        && let Some(last) = rows.last_mut()
-    {
-        *last = Row::text(PAD, format!("↓ {below} more"), t.muted);
+    let window = shown(list.items.len(), list.selected, height);
+    let (above, below) = window.hidden(list.items.len(), height);
+    let mut rows = Vec::new();
+    if above > 0 {
+        rows.push(Row::text(PAD, format!("↑ {above} more"), t.muted));
+    }
+    rows.extend(
+        list.items
+            .iter()
+            .enumerate()
+            .skip(window.start)
+            .take(window.end - window.start)
+            .map(|(i, item)| {
+                let picked = i == list.selected;
+                let mut spans = Vec::new();
+                if marks {
+                    spans.extend([mark(app, item, t), Span::raw(" ")]);
+                }
+                let room = inner.saturating_sub(label);
+                spans.extend([
+                    Span::styled(cell(&item.label, label), t.text),
+                    Span::styled(
+                        tail_cut(&item.about, room),
+                        if picked { t.text } else { t.muted },
+                    ),
+                ]);
+                let indent = if marks { PAD - MARK } else { PAD };
+                let row = Row::new(indent, spans);
+                if picked {
+                    row.fill(0, width, t.picked)
+                } else {
+                    row
+                }
+            }),
+    );
+    if below > 0 {
+        rows.push(Row::text(PAD, format!("↓ {below} more"), t.muted));
     }
     rows
 }
@@ -152,17 +151,18 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
     rows.truncate(head);
     let at = picked.map_or(0, |at| at.saturating_sub(head));
     let room = height - head;
-    let Shown { start, end } = shown(body.len(), at, room);
-    let total = body.len();
-    // What's below is said first; what's above, if a line is left for it.
-    let below = end < total && end - start < room;
-    let above = start > 0 && end - start + usize::from(below) < room;
-    if above {
-        rows.push(Row::text(PAD, format!("↑ {start} more lines"), t.muted));
+    let window = shown(body.len(), at, room);
+    let (above, below) = window.hidden(body.len(), room);
+    if above > 0 {
+        rows.push(Row::text(PAD, format!("↑ {above} more lines"), t.muted));
     }
-    rows.extend(body.into_iter().skip(start).take(end - start));
-    if below {
-        let more = format!("↓ {} more lines · ↓ or type to see them", total - end);
+    rows.extend(
+        body.into_iter()
+            .skip(window.start)
+            .take(window.end - window.start),
+    );
+    if below > 0 {
+        let more = format!("↓ {below} more lines · ↓ or type to see them");
         rows.push(Row::text(PAD, more, t.muted));
     }
     rows
@@ -173,6 +173,26 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
 struct Shown {
     start: usize,
     end: usize,
+}
+
+impl Shown {
+    /// How many of `len` lines are hidden above the window and below it,
+    /// each 0 when `room` leaves no line to say so. What's below is said
+    /// first; what's above, if a line is left for it.
+    fn hidden(&self, len: usize, room: usize) -> (usize, usize) {
+        let count = self.end - self.start;
+        let below = if self.end < len && count < room {
+            len - self.end
+        } else {
+            0
+        };
+        let above = if self.start > 0 && count + usize::from(below > 0) < room {
+            self.start
+        } else {
+            0
+        };
+        (above, below)
+    }
 }
 
 /// Which of `len` lines show in `room` lines so line `at` does, sitting
@@ -525,11 +545,43 @@ mod tests {
             crate::tui::keys::tests::press(&mut app, KeyCode::Down);
         }
         let text = screen(&app, 80, 24);
+        assert!(text.contains("command-19"), "{text}");
+        assert!(text.contains("↑ 13 more"), "what's above: {text}");
+        assert_eq!(text.matches(" more").count(), 1, "nothing below: {text}");
+        assert!(text.contains("command-13"), "{text}");
+        assert!(!text.contains("command-12"), "{text}");
+        // Halfway down, a line says what's above and one what's below.
+        for _ in 0..9 {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Up);
+        }
+        let text = screen(&app, 80, 24);
         assert!(
-            text.contains("command-19") && !text.contains("more"),
+            text.contains("↑ 5 more") && text.contains("↓ 9 more"),
             "{text}"
         );
-        assert!(!text.contains("command-11"), "{text}");
+        assert!(text.contains("command-05") && text.contains("command-10"));
+        assert!(!text.contains("command-04") && !text.contains("command-11"));
+    }
+
+    #[test]
+    fn however_short_the_terminal_the_picked_item_shows() {
+        // At 9 rows the panel has one line.
+        for height in 9..=24 {
+            let mut app = app();
+            type_text(&mut app, "ask @");
+            let count = app.completion().unwrap().items.len();
+            assert!(count > 1, "a list to move through");
+            for step in 0..count {
+                let list = app.completion().unwrap();
+                let label = list.items[list.selected].label.clone();
+                let text = screen(&app, 80, height);
+                let shown = text
+                    .lines()
+                    .any(|l| l.split_whitespace().any(|w| w == label));
+                assert!(shown, "no {label} at step {step}, {height} rows:\n{text}");
+                crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+            }
+        }
     }
 
     #[test]
