@@ -279,11 +279,12 @@ pub(crate) mod tests {
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
         );
-        assert!(text.contains("      run #3"), "{text}");
+        assert!(text.contains("      working"), "{text}");
         assert!(text.contains("   ❋  qa"), "idle, without: {text}");
         assert!(!text.contains("idle"), "a still spark says idle: {text}");
         assert!(text.contains("fix the build"));
-        assert!(text.contains("developer  ● writing · run #1"), "{text}");
+        assert!(text.contains("developer  ● writing\n"), "{text}");
+        assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
             text.contains("› Ask for something · @ a bot · / commands"),
@@ -308,6 +309,10 @@ pub(crate) mod tests {
             wide_footer.ends_with("● Forge's background service is running · 1 bot working"),
             "said in full where there's room: {wide_footer}"
         );
+        app.switch_details();
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("      run #3"), "{text}");
+        assert!(text.contains("developer  ● writing · run #1"), "{text}");
     }
 
     #[test]
@@ -380,6 +385,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_sidebar_says_working_or_queued_and_the_run_only_with_details_on() {
+        let mut app = app();
+        app.update(Msg::Bots(vec![
+            bot("developer", BotStatus::Running, Some(3)),
+            bot("qa", BotStatus::Queued, Some(4)),
+        ]));
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("      working "), "{text}");
+        assert!(text.contains("      queued "), "{text}");
+        assert!(!text.contains("run #"), "{text}");
+        app.switch_details();
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("      run #3 "), "{text}");
+        assert!(text.contains("      run #4 queued "), "{text}");
+    }
+
+    #[test]
     fn the_sidebar_counts_a_bots_waiting_notes() {
         let mut app = app();
         let notes = |mut b: BotInfo, n| {
@@ -390,6 +412,9 @@ pub(crate) mod tests {
             notes(bot("developer", BotStatus::Running, Some(3)), 2),
             notes(bot("qa", BotStatus::Idle, None), 1),
         ]));
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("working · 2 notes"), "{text}");
+        app.switch_details();
         let text = screen(&app, 120, 40);
         assert!(text.contains("run #3 · 2 notes"), "{text}");
         assert!(
@@ -412,6 +437,7 @@ pub(crate) mod tests {
             called(1, 20, "r1", "run_command", "cargo test"),
             called(2, 40, "r1", "read_file", "src/lib.rs"),
         ]));
+        app.switch_details();
         let text = screen(&app, 120, 32);
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();

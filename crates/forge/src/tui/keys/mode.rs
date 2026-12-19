@@ -230,6 +230,39 @@ mod tests {
         app
     }
 
+    /// The chat with a bot at work and one queued, and a message of its
+    /// run with what it did, one call failed: what the chat's details fold.
+    fn worked() -> App {
+        use crate::tui::activity::tests::{call, event};
+        use crate::tui::app::tests::{message, posted};
+        use forge_proto::{BotInfo, BotStatus, StepStatus};
+        let mut app = with_bots();
+        let bot = |id: &str, status, run| BotInfo {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            status,
+            run: Some(run),
+            notes: 0,
+        };
+        app.update(Msg::Bots(vec![
+            bot("product-owner", BotStatus::Queued, 2),
+            bot("developer", BotStatus::Running, 1),
+        ]));
+        app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
+        let mut said = message(10, "all", "developer", "bot", "I'll run the tests.");
+        said.run_id = Some("r1".into());
+        app.update(posted(10, &said));
+        let mut failed = call("r1", "run_command", "cargo test --workspace --locked");
+        failed.status = StepStatus::Failed;
+        let read = call("r1", "read_file", "crates/forge/src/tui/view/chat.rs");
+        app.update(Msg::Activity(vec![
+            event(1, 20, &failed),
+            event(2, 30, &read),
+        ]));
+        app
+    }
+
     fn card(asks: Vec<forge_proto::ApprovalInfo>) -> App {
         let mut app = with_bots();
         show(&mut app, asks);
@@ -253,6 +286,20 @@ mod tests {
         ("typing, a shell line", || {
             let mut app = with_bots();
             type_text(&mut app, "!ls");
+            app
+        }),
+        ("typing, a bot's steps above", || {
+            let mut app = worked();
+            type_text(&mut app, "thanks");
+            app
+        }),
+        ("confirming the runs a message starts", || {
+            let mut app = worked();
+            type_text(&mut app, "@developer @product-owner look");
+            app.composer.confirm(vec![
+                crate::tui::keys::tests::planned("developer"),
+                crate::tui::keys::tests::planned("product-owner"),
+            ]);
             app
         }),
         ("completing a command", || {

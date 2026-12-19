@@ -1,6 +1,10 @@
 //! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the sidebar,
 //! then the open channel: what it is, its messages with what bots did and
-//! are writing, an ask in place, and the composer.
+//! are writing, an ask in place, and the composer. With the chat's details
+//! off (spec §17.1) a message's run number and its calls fold away.
+
+mod confirm;
+mod steps;
 
 use super::Theme;
 use super::ask::{Room, card};
@@ -12,12 +16,11 @@ use super::rows::{Row, paint, window};
 use super::sidebar::sidebar;
 use super::text::{clock, tail, tail_cut, wrap};
 use crate::replies::Stream;
-use crate::tui::app::{App, Author, ComposerMode, Entry, Focus};
+use crate::tui::app::{App, Author, ComposerMode, Entry, Focus, Screen};
 use crate::tui::cards;
 use crate::tui::panes::sidebar_width;
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge_proto::StepStatus;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -32,8 +35,6 @@ const HANG: u16 = 2;
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
 const MEASURE: u16 = 100;
-/// The column of what a tool did, after the tool's verb.
-const VERB: usize = 9;
 
 /// The sidebar, the divider and the open channel, side by side in `area`.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
@@ -263,7 +264,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         super::palette::palette(frame, app, &list, t, over_chat);
     }
     let confirm_area = in_body(confirm_area);
-    if let Some(line) = confirm_line(app, t, usize::from(confirm_area.width)) {
+    if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
         frame.render_widget(line, confirm_area);
     }
     compose(frame, app, t, composer);
@@ -322,99 +323,6 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         .into_iter()
         .map(|line| Row::text(0, line, t.text))
         .collect()
-}
-
-/// How much a confirm line says beyond each bot's id and its mark when
-/// it isn't in the channel. What gives way as the room shrinks, in order:
-/// why the mark matters, then each bot's model, then the keys.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Detail {
-    Full,
-    NoWhy,
-    NoModels,
-    IdsOnly,
-}
-
-impl Detail {
-    /// From the most to the least; the first that fits is shown.
-    const ORDER: [Self; 4] = [Self::Full, Self::NoWhy, Self::NoModels, Self::IdsOnly];
-
-    /// Says why being outside the channel matters: it reads only your message.
-    fn why(self) -> bool {
-        self == Self::Full
-    }
-
-    fn models(self) -> bool {
-        matches!(self, Self::Full | Self::NoWhy)
-    }
-
-    /// Shows the keys that act on the line.
-    fn keys(self) -> bool {
-        self != Self::IdsOnly
-    }
-}
-
-/// The runs a message with @mentions would start, to confirm. A bot that
-/// isn't in the open channel is marked: it reads only your message. The
-/// line drops detail to fit `width` columns (see [`Detail::ORDER`]); only
-/// when even ids and marks don't fit is it cut, ending with `…`.
-fn confirm_line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
-    let here = app.members_here();
-    let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
-    let place = match app.current.strip_prefix('@') {
-        Some(bot) => format!("your chat with {}", clean(bot)),
-        None => format!("#{}", clean(&app.current)),
-    };
-    let runs = app.composer.runs()?;
-    let who = |d: Detail| -> String {
-        let named: Vec<String> = runs
-            .iter()
-            .map(|r| {
-                let mut notes: Vec<String> = Vec::new();
-                if d.models() {
-                    notes.extend(r.model.iter().cloned());
-                }
-                if outside(&r.bot) {
-                    notes.push(if d.why() {
-                        format!("not in {place}: reads only your message")
-                    } else {
-                        format!("not in {place}")
-                    });
-                }
-                match notes.as_slice() {
-                    [] => r.bot.clone(),
-                    _ => format!("{} ({})", r.bot, notes.join("; ")),
-                }
-            })
-            .collect();
-        named.join(", ")
-    };
-    let keys = [
-        Span::styled(" · ", t.muted),
-        Span::styled("⏎", t.strong),
-        Span::styled(" start · ", t.muted),
-        Span::styled("esc", t.strong),
-        Span::styled(" edit", t.muted),
-    ];
-    let starts = Span::styled("starts ", t.muted);
-    let keys_wide: usize = keys.iter().map(|s| wide(&s.content)).sum();
-    let room = |d: Detail| {
-        let keys = if d.keys() { keys_wide } else { 0 };
-        width.saturating_sub(wide(&starts.content) + keys)
-    };
-    let fits = Detail::ORDER
-        .into_iter()
-        .map(|d| (d, who(d)))
-        .find(|(d, text)| wide(text) <= room(*d));
-    let (detail, text) = fits.unwrap_or_else(|| {
-        let least = Detail::IdsOnly;
-        (least, tail_cut(&who(least), room(least)))
-    });
-    let mut spans = vec![starts, Span::styled(text, t.accent)];
-    if detail.keys() {
-        spans.extend(keys);
-    }
-    Some(Line::from(spans))
 }
 
 /// The composer: what you're writing, or what you could write.
@@ -606,23 +514,19 @@ impl Page<'_> {
             Span::styled(e.author.clone(), self.name(&e.author)),
             Span::styled(format!(" {}", clock(e.ts_ms)), t.muted),
         ];
-        if let Some(n) = run.and_then(|id| self.app.run_number(id)) {
+        let number = run.and_then(|id| self.app.run_number(id));
+        if let Some(n) = number.filter(|_| self.details()) {
             head.push(Span::styled(format!(" · run #{n}"), t.muted));
         }
         let mut rows = vec![Row::new(0, head)];
         self.body(&e.text, &mut rows);
         if let Some(run) = run {
             let (from, until) = span_of(self.app.entries(), index, run);
-            for call in self.app.activity.between(run, from, until) {
-                let room = self.width.saturating_sub(VERB);
-                let mut spans = vec![
-                    Span::styled(format!("{:<VERB$}", call.verb), t.muted),
-                    Span::styled(tail_cut(&call.target, room.saturating_sub(9)), t.text),
-                ];
-                if call.status == StepStatus::Failed {
-                    spans.push(Span::styled(" · failed", t.bad));
-                }
-                rows.push(Row::new(HANG, spans));
+            let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
+            if self.details() {
+                rows.extend(steps::each(&calls, t, self.width));
+            } else {
+                rows.extend(steps::folded(&calls, t));
             }
         }
         rows
@@ -630,16 +534,23 @@ impl Page<'_> {
 
     /// A reply being written: its bot's spark spins, as in the sidebar.
     fn stream(&self, s: &Stream) -> Vec<Row> {
-        let head = vec![
+        let mut head = vec![
             avatar::mark_writing(self.app, self.t, &s.bot),
             Span::raw(" "),
             Span::styled(s.bot.clone(), self.name(&s.bot)),
             Span::styled("  ● writing", self.t.good),
-            Span::styled(format!(" · run #{}", s.run), self.t.muted),
         ];
+        if self.details() {
+            head.push(Span::styled(format!(" · run #{}", s.run), self.t.muted));
+        }
         let mut rows = vec![Row::new(0, head)];
         self.body(&format!("{}▍", s.text()), &mut rows);
         rows
+    }
+
+    /// Whether the chat shows its details: each call and run numbers.
+    fn details(&self) -> bool {
+        self.app.details.shows(Screen::Chat)
     }
 
     /// A bot's name: bold, in the bot's hue.
@@ -889,88 +800,6 @@ mod tests {
                 .unwrap();
             assert!(widest <= 110, "{width}: a line of {widest} columns");
         }
-    }
-
-    #[test]
-    fn the_confirm_line_marks_a_bot_that_isnt_in_the_channel() {
-        use crate::tui::app::Msg;
-        use crate::tui::keys::tests::planned;
-        use forge_proto::ChannelInfo;
-        let mut app = app();
-        let channel = |name: &str, members: &[&str]| ChannelInfo {
-            name: name.into(),
-            members: members.iter().map(ToString::to_string).collect(),
-            default_bot: None,
-            instructions: None,
-        };
-        app.update(Msg::Channels(vec![
-            channel("all", &[]),
-            channel("reviews", &["qa"]),
-        ]));
-        app.open("reviews");
-        app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains(
-                "starts developer (sonnet; not in #reviews: reads only your message) \
-                 · ⏎ start · esc edit"
-            ),
-            "{text}"
-        );
-
-        app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains(
-                "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit"
-            ),
-            "the why gives way first: {text}"
-        );
-
-        app.open("all");
-        app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains("starts developer (sonnet) · ⏎ start"),
-            "{text}"
-        );
-        assert!(!text.contains("not in"), "every bot is in #all: {text}");
-    }
-
-    #[test]
-    fn at_80_by_24_the_confirm_line_names_every_bot_and_marks_the_outsider() {
-        use crate::tui::app::Msg;
-        use crate::tui::keys::tests::planned;
-        use forge_proto::ChannelInfo;
-        let mut app = app();
-        app.update(Msg::Channels(vec![ChannelInfo {
-            name: "reviews".into(),
-            members: vec!["qa".into()],
-            default_bot: None,
-            instructions: None,
-        }]));
-        app.open("reviews");
-        app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
-        let text = screen(&app, 80, 24);
-        let line = text
-            .lines()
-            .find(|l| l.contains("starts developer"))
-            .unwrap_or_else(|| panic!("no confirm line in\n{text}"));
-        assert!(
-            line.contains("starts developer (not in #reviews), qa"),
-            "both ids and developer's mark show: {line}"
-        );
-        assert!(
-            !line.contains("sonnet"),
-            "the models give way before the ids: {line}"
-        );
-        assert!(!line.contains('…'), "nothing is cut: {line}");
     }
 
     #[test]
