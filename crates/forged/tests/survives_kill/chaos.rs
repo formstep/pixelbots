@@ -4,8 +4,8 @@
 //! just after calls were journaled, inside a call (after its mark, before
 //! its result), or just after a yes. After the run ends, no mark is there
 //! twice, a call that finished left its mark once, a call a kill cut is
-//! shown unknown and never run again by forged, and no call was asked
-//! about twice.
+//! shown unknown (`forge run show` names its step) and never run again by
+//! forged, and no call was asked about twice.
 
 use super::{Forged, WAIT, post, register_and_link, run_detail, scripted_model};
 use forge::Client;
@@ -224,6 +224,9 @@ async fn chaos(seed: u64) -> Vec<Kill> {
         let asked = || async { !waiting_asks(&you).await.is_empty() };
         match status {
             RunStatus::Completed => break,
+            RunStatus::Interrupted if matches!(kill, Kill::Inside) => {
+                shows_the_cut_step(&you, project.path(), run, &said).await;
+            }
             RunStatus::Interrupted => {}
             _ if matches!(kill, Kill::Inside) => panic!("{status:?} after a cut command: {said}"),
             RunStatus::Waiting | RunStatus::Queued | RunStatus::Running if yes || asked().await => {
@@ -239,6 +242,53 @@ async fn chaos(seed: u64) -> Vec<Kill> {
     }
     checked(&you, project.path(), run, seed, &kills).await;
     kills
+}
+
+/// After a kill inside a call, `forge run show` names that call's step as
+/// one whose outcome is unknown, in the words the model is told (spec §7.4,
+/// §20 criterion 9).
+async fn shows_the_cut_step(you: &Client, project: &Path, run: u64, said: &str) {
+    let marks = std::fs::read_to_string(project.join("marks.txt")).expect("the marks");
+    let cut = marks.lines().last().expect("the cut call's mark");
+    let detail = run_detail(you, run).await;
+    let step = detail
+        .steps
+        .iter()
+        .rev()
+        .find(|s| {
+            s.summary
+                .as_deref()
+                .is_some_and(|t| t.split_whitespace().any(|w| w == cut))
+        })
+        .unwrap_or_else(|| panic!("the step of {cut}: {said}"));
+    let shown = forge::runs::shown(&detail);
+    let named = shown
+        .iter()
+        .find_map(|l| l.strip_prefix("  ! outcome unknown for "))
+        .unwrap_or_else(|| panic!("no unknown outcome shown: {shown:#?}, {said}"));
+    let (steps, why) = named.split_once(": ").expect("the steps, then why");
+    let n = step.n.to_string();
+    let listed = steps
+        .strip_prefix("steps ")
+        .or_else(|| steps.strip_prefix("step "))
+        .unwrap_or_else(|| panic!("{named:?}: {said}"));
+    assert!(
+        listed.split(", ").any(|s| s == n),
+        "step {n} ({cut}) named in {named:?}: {said}"
+    );
+    assert!(
+        [
+            "Forge stopped while this was running; check the state before retrying",
+            "Forge stopped while these were running; check the state before retrying",
+        ]
+        .contains(&why),
+        "{named:?}: {said}"
+    );
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some(format!("  resume with `forge run resume {run}`").as_str()),
+        "{said}"
+    );
 }
 
 /// After the run ended: no mark twice, a finished call's mark once, no call
