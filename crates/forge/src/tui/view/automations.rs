@@ -403,8 +403,10 @@ mod tests {
         let text = screen(&app, 80, 24);
         assert!(text.contains("forge.toml is broken"), "{text}");
         assert!(!text.contains("Loading"), "{text}");
-        // Listed at last, it's no longer said; nor when it fails once
-        // listed, and is listed again.
+        // A key doesn't end it; being listed at last does, and when it
+        // fails once listed, being listed again.
+        press(&mut app, KeyCode::Down);
+        assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
         for _ in 0..2 {
             app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
             assert!(!screen(&app, 80, 24).contains("forge.toml is broken"));

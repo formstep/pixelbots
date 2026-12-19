@@ -162,7 +162,7 @@ impl App {
             AutomationsMsg::Failed(call, why) => {
                 self.note(&why);
                 self.automations.said = Some(match call {
-                    AutomationCall::Load => Said::Unlisted(why),
+                    AutomationCall::Load | AutomationCall::LoadHappened(_) => Said::Unlisted(why),
                     _ => Said::Failed(why),
                 });
             }
@@ -181,8 +181,11 @@ impl App {
     }
 
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        // What forged said stays until you do something next.
-        self.automations.said = None;
+        // What forged said stays until you do something next; why the
+        // automations couldn't be listed, until they are.
+        if !matches!(self.automations.said, Some(Said::Unlisted(_))) {
+            self.automations.said = None;
+        }
         let (at, last) = (
             self.automations.at(),
             self.automations.shown().len().saturating_sub(1),
