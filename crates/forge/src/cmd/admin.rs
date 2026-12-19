@@ -170,7 +170,11 @@ pub async fn factory(
                 };
                 let added: forge_proto::StarterAdded =
                     client.call(method::STARTER_ADD, params).await?;
-                println!("added {}", added.bots.join(", "));
+                println!(
+                    "added {}.{}",
+                    added.bots.join(", "),
+                    forge::setups::waiting(&added.setups, "forge setup")
+                );
             }
             println!(
                 "next: link the folder with your code, `forge project link <name> <folder>`, \

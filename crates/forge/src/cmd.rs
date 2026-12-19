@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod memory;
 pub mod projects;
 pub mod runs;
+pub mod setups;
 pub mod templates;
 pub mod workflows;
 

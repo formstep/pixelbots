@@ -573,10 +573,21 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE approvals ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
     CREATE INDEX approvals_by_workflow_run ON approvals(workflow_run_id);
     ",
+    // 35: bots waiting for their setup (ADR 23), and the run that set each
+    // up.
+    r"
+    CREATE TABLE setups (
+        bot TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'started', 'done')),
+        run_id TEXT REFERENCES runs(id),
+        added_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 34;
+pub const SCHEMA_VERSION: u32 = 35;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

@@ -16,6 +16,7 @@ mod methods;
 mod notices;
 pub mod paths;
 mod secrets;
+mod setups;
 mod status;
 mod templates;
 mod tools;
@@ -62,6 +63,9 @@ pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInf
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
+pub use setups::{
+    SetupInfo, SetupList, SetupListParams, SetupStartParams, SetupStarted, SetupState,
+};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,
     CardColumn, CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope,

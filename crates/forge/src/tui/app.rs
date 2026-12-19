@@ -16,6 +16,7 @@ use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
+use super::setups::{SetupCall, SetupMsg};
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
 use forge::text::clean;
@@ -174,6 +175,8 @@ pub enum Request {
     Template(TemplateCall),
     /// First launch's form: starter bots suggested, checked or added.
     Starter(StarterCall),
+    /// `/setup`: bots' setups listed, or one started.
+    Setup(SetupCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -258,6 +261,8 @@ pub enum Msg {
     Template(TemplateMsg),
     /// What forged said for first launch's form.
     Starter(StarterMsg),
+    /// What forged said for `/setup`.
+    Setup(SetupMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -513,6 +518,7 @@ impl App {
             Msg::Automations(msg) => self.automations_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
+            Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {

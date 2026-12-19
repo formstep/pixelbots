@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A repository with `files` committed in its folder `retro`; its commit.
-fn repository(dir: &Path, files: &[(&str, &str)]) -> String {
+pub fn repository(dir: &Path, files: &[(&str, &str)]) -> String {
     if !dir.join(".git").exists() {
         git(dir, &["init", "-q"]);
     }
@@ -26,7 +26,7 @@ fn repository(dir: &Path, files: &[(&str, &str)]) -> String {
     git(dir, &["rev-parse", "HEAD"])
 }
 
-async fn preview(client: &forge::Client, repo: &Path) -> TemplatePreview {
+pub async fn preview(client: &forge::Client, repo: &Path) -> TemplatePreview {
     client
         .call(method::TEMPLATE_PREVIEW, params(repo))
         .await
@@ -43,7 +43,7 @@ fn params(repo: &Path) -> TemplatePreviewParams {
     }
 }
 
-fn install(repo: &Path, shown: &TemplatePreview) -> TemplateInstallParams {
+pub fn install(repo: &Path, shown: &TemplatePreview) -> TemplateInstallParams {
     TemplateInstallParams {
         factory: None,
         url: repo.display().to_string(),
@@ -64,7 +64,7 @@ fn nothing_left(d: &Daemon) {
 }
 
 /// forged's refusal, which a failed call must be.
-fn rpc(e: forge::ClientError) -> forge_proto::RpcError {
+pub fn rpc(e: forge::ClientError) -> forge_proto::RpcError {
     match e {
         forge::ClientError::Rpc(e) => e,
         other => panic!("not refused by forged: {other}"),

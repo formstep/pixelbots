@@ -146,6 +146,11 @@ pub mod method {
     /// Write bots of the built-in `starter` template into the factory as
     /// its own.
     pub const STARTER_ADD: &str = "starter.add";
+    /// Setup runs (spec §6.3, ADR 23), yours alone: every bot with a setup
+    /// and where it is.
+    pub const SETUP_LIST: &str = "setup.list";
+    /// Start a bot's setup run; nothing else starts one.
+    pub const SETUP_START: &str = "setup.start";
 
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.

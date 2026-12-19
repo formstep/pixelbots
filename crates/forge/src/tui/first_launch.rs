@@ -217,13 +217,14 @@ impl App {
                 }
                 let n = done.bots.len();
                 self.note(&format!(
-                    "Added {}. {} in the factory's bots/ folder, yours to change.",
+                    "Added {}. {} in the factory's bots/ folder, yours to change.{}",
                     done.bots.join(", "),
                     if n == 1 {
                         "Its files are"
                     } else {
                         "Their files are"
-                    }
+                    },
+                    forge::setups::waiting(&done.setups, "/setup")
                 ));
                 vec![
                     Effect::Request(Request::LoadBots),

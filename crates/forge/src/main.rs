@@ -98,6 +98,12 @@ enum Command {
     /// Templates: see all one would write, install it, list those installed.
     #[command(subcommand)]
     Template(cmd::templates::TemplateCommand),
+    /// Bots' setups: which have one and where each is, or start one bot's,
+    /// which interviews you in its chat.
+    Setup {
+        /// The bot whose setup to start; without it, list them.
+        bot: Option<String>,
+    },
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -164,6 +170,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Template(c) => cmd::templates::template(&client, factory, c).await,
+                Command::Setup { bot } => cmd::setups::setup(&client, factory, bot).await,
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }

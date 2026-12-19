@@ -11,6 +11,7 @@ use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::secrets::{SecretCall, SecretsMsg};
+use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
 use forge::Client;
 use forge_proto::{
@@ -24,8 +25,9 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
     RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
-    TemplatePreviewParams, WorkflowRunInfo, WorkflowRunParams, method,
+    SetupListParams, SetupStartParams, SetupStarted, SnapshotInfo, StarterAddParams,
+    StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, WorkflowRunInfo,
+    WorkflowRunParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -64,6 +66,7 @@ fn unsent(request: &Request) -> Msg {
         Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
+        Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         _ => Msg::Note(why),
     }
 }
@@ -301,6 +304,7 @@ async fn call(
         Request::Automations(call) => Msg::Automations(automations(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
+        Request::Setup(call) => Msg::Setup(setup(client, factory, call).await),
     }))
 }
 
@@ -486,6 +490,21 @@ async fn files(
 /// suggestion asked for, for forged to name the one it would read; once
 /// you've said yes, the folder you said yes to goes instead, and only that
 /// one is read.
+/// A call for `/setup`; what forged refused is said as it said it.
+async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
+    let reply = match call {
+        SetupCall::List => client
+            .call(method::SETUP_LIST, SetupListParams { factory })
+            .await
+            .map(SetupMsg::Listed),
+        SetupCall::Start(bot) => client
+            .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
+            .await
+            .map(|s| SetupMsg::Started(s.run.bot)),
+    };
+    reply.unwrap_or_else(|e| SetupMsg::Failed(forge::text::clean(&e.to_string())))
+}
+
 async fn starter(client: &Client, factory: Option<String>, call: StarterCall) -> StarterMsg {
     let asked = call.clone();
     let here = std::env::current_dir()

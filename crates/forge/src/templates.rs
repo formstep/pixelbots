@@ -256,7 +256,7 @@ fn diff<'a>(theirs: &'a str, yours: &'a str) -> Option<Vec<(char, &'a str)>> {
 }
 
 /// What installing did: the factory's files it wrote, by path.
-pub fn installed(done: &TemplateInstalled) -> String {
+pub fn installed(done: &TemplateInstalled, how: &str) -> String {
     let off = if done.switched_off.is_empty() {
         String::new()
     } else {
@@ -268,10 +268,11 @@ pub fn installed(done: &TemplateInstalled) -> String {
     };
     let files: Vec<String> = done.files.iter().map(|f| one_line(f)).collect();
     closed_up(&format!(
-        "Installed template {} at {}, writing {}.{off}",
+        "Installed template {} at {}, writing {}.{off}{}",
         one_line(&done.name),
         short(&done.commit),
-        files.join(", ")
+        files.join(", "),
+        crate::setups::waiting(&done.setups, how)
     ))
 }
 

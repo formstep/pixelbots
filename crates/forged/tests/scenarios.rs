@@ -110,6 +110,8 @@ mod secret_asks;
 mod secrets;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
+#[path = "scenarios/setups.rs"]
+mod setups;
 #[path = "scenarios/shell.rs"]
 mod shell;
 #[path = "scenarios/shown.rs"]

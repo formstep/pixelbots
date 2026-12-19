@@ -111,6 +111,18 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     if config.bot.name.trim().is_empty() {
         issues.push(rel, "bot.name can't be empty");
     }
+    // Its setup run reads the skill as it reads any of its skills (ADR 23).
+    if let Some(setup) = &config.setup
+        && !config.context.skills.contains(&setup.skill)
+    {
+        issues.push(
+            rel,
+            format!(
+                "setup.skill `{}` must be one of its context.skills",
+                setup.skill
+            ),
+        );
+    }
     for (n, r) in config.permissions.commands.iter().enumerate() {
         if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::Bot) {
             issues.push(rel, format!("permissions.commands[{n}]: {e}"));
@@ -412,6 +424,43 @@ mod tests {
 
     /// The factory whose bots develop Forge (spec §22) loads, its skills
     /// with their descriptions.
+    /// A setup's skill is one of the bot's own skills, read as they are.
+    #[test]
+    fn a_setup_skill_is_one_of_the_bots_skills() {
+        let skill = "---\nname: qa-setup\ndescription: Interview them.\n---\n# Setup\n";
+        let without = || {
+            let toml =
+                "[bot]\nid = \"product-owner\"\nname = \"PO\"\n[setup]\nskill = \"qa-setup\"\n";
+            let dir = factory(&[
+                ("forge.toml", FORGE),
+                ("bots/product-owner/bot.toml", toml),
+                (
+                    "bots/product-owner/system.md",
+                    "You turn requests into cards.",
+                ),
+                ("skills/qa-setup/SKILL.md", skill),
+            ]);
+            messages(&dir).join("\n")
+        };
+        let msgs = without();
+        assert!(
+            msgs.contains("setup.skill `qa-setup` must be one of its context.skills"),
+            "{msgs}"
+        );
+        let toml = "[bot]\nid = \"product-owner\"\nname = \"PO\"\n[context]\n\
+                    skills = [\"qa-setup\"]\n[setup]\nskill = \"qa-setup\"\n";
+        let ok = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/product-owner/bot.toml", toml),
+            (
+                "bots/product-owner/system.md",
+                "You turn requests into cards.",
+            ),
+            ("skills/qa-setup/SKILL.md", skill),
+        ]);
+        load_factory(ok.path()).expect("it loads");
+    }
+
     #[test]
     fn budgets_must_be_usable() {
         let dir = factory(&[

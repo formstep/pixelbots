@@ -220,6 +220,8 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::TEMPLATE_LIST, Value::Null),
         (method::STARTER_SUGGEST, json!({ "folder": "/" })),
         (method::STARTER_ADD, json!({ "bots": ["developer"] })),
+        (method::SETUP_LIST, Value::Null),
+        (method::SETUP_START, json!({ "bot": "developer" })),
     ]
 }
 

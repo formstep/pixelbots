@@ -12,6 +12,7 @@
 use super::factory_edit::{blocking, first, in_force, inside, read, replace};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
+use crate::setups;
 use forge_core::config::{BotToml, Factory, is_guarded, narrowing_taken};
 use forge_core::launch;
 use forge_core::starter;
@@ -201,7 +202,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
         channels_now = Some(text);
     }
 
-    let (refused, _) = trial::tried(daemon, &host, files.clone()).await?;
+    let (refused, tried) = trial::tried(daemon, &host, files.clone()).await?;
     if !refused.is_empty() {
         return Err(conflict(format!(
             "the factory wouldn't load with them; nothing was written:\n{}",
@@ -220,9 +221,16 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
         .collect();
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
+    let waiting = tried
+        .map(|after| setups::added(&loaded.factory, &after))
+        .unwrap_or_default();
+    let wait = waiting.clone();
     host.write(daemon.now_ms(), move |tx| {
         for (rel, bytes) in guarded {
             factory_files::trust(tx, &rel, &Version::new(bytes), TrustSource::You)?;
+        }
+        for bot in &wait {
+            forge_store::setups::wait_for(tx, bot)?;
         }
         Ok(())
     })
@@ -236,6 +244,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
     Ok(StarterAdded {
         bots: p.bots,
         files: files.into_iter().map(|(rel, _)| rel).collect(),
+        setups: waiting,
     })
 }
 

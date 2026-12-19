@@ -303,7 +303,7 @@ impl App {
                 ) {
                     self.install = None;
                 }
-                self.note(&installed(&done));
+                self.note(&installed(&done, "/setup"));
                 vec![
                     Effect::Request(Request::LoadBots),
                     Effect::Request(Request::LoadChannels),

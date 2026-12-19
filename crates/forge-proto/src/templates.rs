@@ -123,6 +123,9 @@ pub struct TemplateInstalled {
     pub files: Vec<String>,
     /// Its automations, switched off on this Mac.
     pub switched_off: Vec<String>,
+    /// Its bots that have a setup, which waits for you (ADR 23).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<String>,
 }
 
 /// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
@@ -209,6 +212,9 @@ pub struct StarterAdded {
     pub bots: Vec<String>,
     /// The factory's files written, by path.
     pub files: Vec<String>,
+    /// The bots added that have a setup, which waits for you (ADR 23).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<String>,
 }
 
 /// `template.list`: the templates installed in the factory.

@@ -132,6 +132,7 @@ fn enter_installs_what_was_shown_once_seen() {
         commit: "a".repeat(40),
         files: vec!["forge.lock".into()],
         switched_off: Vec::new(),
+        setups: Vec::new(),
     })));
     assert!(app.install.is_none());
 }

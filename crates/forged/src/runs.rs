@@ -458,6 +458,9 @@ pub async fn run_ended(
     if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
         daemon.workflows.notify_one();
     }
+    if let Some(run) = &run {
+        crate::setups::run_ended(daemon, host, run).await?;
+    }
     // Last: a run that answered its question worked there too.
     if let Some(project) = run.and_then(|run| project_of(host, &run)) {
         let at = worktrees::of_run(daemon, host, run_id);

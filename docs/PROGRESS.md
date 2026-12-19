@@ -667,7 +667,24 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     template installed over the form.
 - [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
   its own permission; §5.4), shown as a diff and applied only when you accept them
-- [ ] Setup routines, one bot at a time, postponable
+- [x] Setup routines, one bot at a time, postponable
+  - On `draft/m6`, as ADR 23 (proposed) says. A `[setup]`'s skill must be one of the bot's
+    `context.skills` (load refuses it otherwise). Bots with a setup that `/install`,
+    `starter.add` or `factory init --bots` add are recorded as waiting (store migration 35,
+    `forge_store::setups`); nothing starts one by itself, not a reload or a restart.
+    `setup.start` (`/setup <bot>`, `forge setup <bot>`; a session can't call it) starts the
+    bot's setup run in its chat, `system` authorization, interactive, told to read its
+    setup skill and interview you, refused while another setup run hasn't ended
+    (`forged::setups`); when one ends it's done (completed) or waiting again (failed,
+    cancelled), and its chat is told which setup is next, never started. `setup.list`
+    (`/setup`, `forge setup`) says where each is. The notes after adding bots name the
+    setups waiting. Scenarios in `scenarios/setups.rs` (two at once, an ask holding one,
+    cancel, restart, a bot that left), the store's and the loader's tests, the TUI's in
+    `tui/setups.rs`; each refusal shown to fail without it. `starter.add` records waiting
+    setups the same way (`setups::added`), but no test reaches it while no starter bot has
+    a `[setup]`.
+  - None of the starter's bots has a `[setup]` yet (ADR 23 says why): domain-expert's, qa's
+    and ops's come with the boxes that give them what their setups need.
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
   - On `draft/m6`, as ADR 21 (proposed) says. Built: what a template may hold (the layout of
     §13.2, caps of 500 files, 1 MB a file, 16 MB in all, paths that are names), its
@@ -1394,6 +1411,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   says what counts, and `forge.lock` keeps the template's hashes, so a narrowed bot is your
   first change to it: say if either should differ. The `/install` form has no mockup in
   `docs/design`, so it's built from the spec's words.
+
+- **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
+  what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how
+  the bot asks you or where "once" is kept. Proposed: nothing starts one; bots added through
+  Forge wait, and `/setup <bot>` starts each, one at a time, as a `system` run in its chat
+  that may do no more than a chat run; done once its run completes, kept per Mac.
+  **Say whether a setup should span its runs**: the bot asks in chat, so its first run ends
+  at its first question, the setup counts as done then and the next is offered while you
+  still answer; your answers start plain chat runs. Keeping it open until the bot says it's
+  done needs a tool for that (`finish_setup`) or the instruction told again in later runs.
 
 - **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
   accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where

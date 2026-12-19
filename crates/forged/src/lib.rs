@@ -31,6 +31,7 @@ mod runner;
 mod runs;
 mod server;
 mod sessions;
+mod setups;
 mod starter;
 mod tools;
 mod trust;

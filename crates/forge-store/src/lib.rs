@@ -34,6 +34,7 @@ pub mod run_grants;
 pub mod run_messages;
 pub mod run_moves;
 pub mod runs;
+pub mod setups;
 pub mod snapshots;
 pub mod steps;
 pub mod workflow_runs;

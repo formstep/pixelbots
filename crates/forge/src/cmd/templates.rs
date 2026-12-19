@@ -86,7 +86,7 @@ pub async fn template(
                 narrowed: BTreeMap::new(),
             };
             let done: TemplateInstalled = client.call(method::TEMPLATE_INSTALL, params).await?;
-            println!("{}", installed(&done));
+            println!("{}", installed(&done, "forge setup"));
         }
         TemplateCommand::List => {
             let all: Vec<TemplateInfo> = client

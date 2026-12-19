@@ -143,7 +143,7 @@ impl Daemon {
         d
     }
 
-    async fn boot(&mut self) {
+    pub async fn boot(&mut self) {
         let model = self.home.path().join("model.sock");
         let cfg = if self.real_claude {
             forged::DaemonConfig {

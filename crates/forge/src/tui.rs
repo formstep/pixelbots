@@ -26,6 +26,7 @@ mod notices;
 mod panes;
 mod screens;
 mod secrets;
+mod setups;
 mod shell;
 mod theme;
 mod view;

@@ -14,6 +14,7 @@ use crate::git::template as git;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::platform::login_env;
+use crate::setups;
 use forge_core::Slug;
 use forge_core::automation::Switch;
 use forge_core::config::{BotToml, Factory, is_guarded, narrowing_taken};
@@ -105,6 +106,7 @@ pub async fn install(
     let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
         return Err(Failure::new(code::CONFLICT, refused.join("\n")));
     };
+    let waiting = setups::added(&super::loaded(&host)?.factory, &loaded);
     let written = write(&host, &read).await?;
     let switched_off: Vec<String> = ours(&loaded.automations, &read)
         .map(ToString::to_string)
@@ -117,7 +119,7 @@ pub async fn install(
             Some((rel.clone(), read.files.get(path)?.clone().into_bytes()))
         })
         .collect();
-    let off = switched_off.clone();
+    let (off, wait) = (switched_off.clone(), waiting.clone());
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
     host.write(daemon.now_ms(), move |tx| {
@@ -127,6 +129,9 @@ pub async fn install(
         // On this Mac even where it kept a switch for one of that name.
         for name in &off {
             automations::switch(tx, name, Switch::Off)?;
+        }
+        for bot in &wait {
+            forge_store::setups::wait_for(tx, bot)?;
         }
         Ok(())
     })
@@ -146,6 +151,7 @@ pub async fn install(
         commit: read.commit,
         files: written,
         switched_off,
+        setups: waiting,
     })
 }
 

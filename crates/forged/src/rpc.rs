@@ -21,6 +21,7 @@ mod memory;
 mod projects;
 mod runs;
 mod secrets;
+mod setup;
 mod starter;
 mod templates;
 pub mod tools;
@@ -181,6 +182,8 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),
         method::STARTER_SUGGEST => ok(starter::suggest(daemon, params(p)?).await?),
         method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
+        method::SETUP_LIST => ok(setup::list(daemon, params(p)?).await?),
+        method::SETUP_START => ok(setup::start(daemon, params(p)?).await?),
 
         method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
         method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),

@@ -142,6 +142,19 @@ pub fn automated(automation: &Automation, told: &str, given: Option<&str>) -> St
     text
 }
 
+/// What a bot's setup run is asked (spec §6.3, ADR 23): to follow its
+/// setup skill and interview you. Each answer of yours starts its next
+/// run, which reads its chat but not this, so it says where it stands.
+pub fn setup(skill: &forge_core::Slug) -> String {
+    format!(
+        "forge: Your setup starts now: you were added to this factory, and the person who added \
+         you started your setup. Read your `{skill}` skill with read_skill and follow it. Ask \
+         them one question at a time, here in your chat, and end your reply with the question. \
+         Each answer starts your next run, which reads this chat but not this message: say in \
+         each reply what you've learned and what's left, and say when your setup is done."
+    )
+}
+
 /// What a workflow step's run is asked (spec §9.2): which step of which
 /// run it is, what the steps it needs said (outputs, never whole
 /// conversations), why its last attempt failed, and the workflow file's
