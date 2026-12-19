@@ -283,7 +283,13 @@ fn automations(app: &App) -> Vec<Hint> {
         });
         keys.push(("r", "run now"));
     }
-    keys.extend([("tab", "log"), ("esc", "screens")]);
+    // The log tab shows only with details on.
+    let next = if app.details.shows(Screen::Runs) {
+        "log"
+    } else {
+        "runs"
+    };
+    keys.extend([("tab", next), ("esc", "screens")]);
     fixed(&keys)
 }
 

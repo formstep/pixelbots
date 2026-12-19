@@ -184,11 +184,20 @@ mod tests {
 
     fn runs(tab: RunsTab) -> App {
         let mut app = with_bots();
+        let mut running = run(1, "all", RunStatus::Running);
+        running.tainted = true;
         app.update(Msg::Runs(vec![
-            run(1, "all", RunStatus::Running),
+            running.clone(),
             run(2, "all", RunStatus::Completed),
         ]));
         app.show(Screen::Runs, Focus::Within);
+        // Its steps, a failed one and one whose outcome is unknown too.
+        let detail = crate::tui::view::tests::detail(&running);
+        app.update(Msg::Run(Box::new(detail)));
+        if tab == RunsTab::Log {
+            // Its tab shows with the details.
+            press(&mut app, KeyCode::Char('v'));
+        }
         while app.runs_tab != tab {
             press(&mut app, KeyCode::Tab);
         }
@@ -459,8 +468,18 @@ mod tests {
                     a million orders gets its CSV without waiting; see \
                     crates/shop/src/orders/export/streaming_writer_for_large_tables.rs";
         let mut wrong = Vec::new();
-        for (name, fixture) in FIXTURES {
-            let mut app = fixture();
+        // Each as made, then with its screen's details switched.
+        let apps = FIXTURES.iter().flat_map(|(name, fixture)| {
+            let mut switched = fixture();
+            switched.switch_details();
+            [(*name, fixture()), (*name, switched)]
+        });
+        for (name, mut app) in apps {
+            let details = if app.details.shows(app.screen) {
+                "details on"
+            } else {
+                "details off"
+            };
             app.update(posted(90, &message(90, "all", "developer", "bot", long)));
             let footer: Vec<String> = hints::hints(&app)
                 .iter()
@@ -473,9 +492,8 @@ mod tests {
                     .chunks(usize::from(width))
                     .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
                     .collect();
-                let at = format!("{name}, {colors}");
-                if *name == "typing, empty" && !flat(&rows.join("\n")).contains("export/streaming")
-                {
+                let at = format!("{name}, {details}, {colors}");
+                if name == "typing, empty" && !flat(&rows.join("\n")).contains("export/streaming") {
                     wrong.push(format!("{at}: the message isn't shown"));
                 }
                 for row in rows.iter().filter(|r| wide(r) > usize::from(width)) {
