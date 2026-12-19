@@ -870,15 +870,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     the `claude` a killed forged started can still be going when the next forged resumes its
     session; whether real Claude Code minds is under follow-ups).
   - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
-    runs four of the developer's steps on a branch, each running a program that leaves a mark in
-    the run's worktree, and kills forged just after a call is journaled, inside a call, just as
-    a step's run completes, or just as the branch takes a step's commit. Kills at a run's
-    completion land before the branch has the step's work (in the gate and one soak, all 139:
-    its files not yet committed, or staged for a commit not yet on the branch), and the gated
-    seeds have one, and each kind of kill. After each restart a step's run cut in a command is
-    interrupted and resumed. At the end each step had one attempt and a run of its own, no
-    commit is on the branch twice, no mark twice, every finished call's mark is in its own
-    step's commit, a call is unknown for each kill inside one, and the run said it was done
+    runs four of the developer's steps on a branch, each meant to run a program that leaves a
+    mark in the run's worktree (in about one seed in ten a step makes its neighbour's call too
+    and the last makes none: the killed forged's fake `claude` took a turn of the shared script,
+    follow-ups; the checks hold either way), and kills forged just after a call is journaled,
+    inside a call, just as a step's run completes, or just as the branch takes a step's commit.
+    Kills at a run's completion land before the branch has the step's work (in the gate and one
+    soak, all 139: its files not yet committed, or staged for a commit not yet on the branch),
+    and the gated seeds have one, and each kind of kill. After each restart a step's run cut in
+    a command is interrupted and resumed. At the end each step had one attempt and a run of its
+    own, no commit is on the branch twice, no mark twice, every finished call's mark is in its
+    own step's commit, a call is unknown for each kill inside one, and the run said it was done
     once. It finds the run's worktree by its branch: by path it found the main checkout wherever
     the temporary folder's path goes through a link, as macOS's default does (card #30's bot saw
     that). Three seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if
@@ -917,13 +919,13 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     tools refuse the whole factory checkout, `refused_paths_change_nothing`, and its own changes
     go through proposals and trust; a command you allow in an interactive run isn't sandboxed
     and could write there, the accepted risk under Needs you); 9 (a cut-off call is reported,
-    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; an unknown outcome is shown on the
-    Runs screen, even among steps that don't fit,
+    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; an unknown outcome is
+    shown on the Runs screen, even among steps that don't fit,
     `an_unknown_outcome_is_shown_among_steps_that_dont_fit`, and by `forge run show`,
-    `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand,
-    not one a killed forged left; the chaos tests above are GA's, and a command a kill cut goes on, as
-    nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the breaker:
-    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+    `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand, not
+    one a killed forged left; the chaos tests above are GA's, and a command a kill cut goes on,
+    as nothing reaps it, spec §14.1); 12 (once per event, the host only, catch-up and the
+    breaker: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
     `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
     two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
     of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
@@ -1080,11 +1082,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
 - After a kill, forged can resume a run's Claude Code session while the `claude` the killed
-  forged started is still going (it ends once it sees its bridge gone): the chaos soak saw two
-  fake `claude`s save one session at once. Real Claude Code appends to the session's
-  transcript; whether a late write from the old process can spoil the resumed one isn't known.
-  Keeping each session's `claude` pid and waiting for it to end before resuming would rule it
-  out.
+  forged started is still going (it ends once it sees its bridge gone, after asking its model
+  once more: in the workflow chaos soak about one seed in ten has it take a turn of the shared
+  script): the chaos soak saw two fake `claude`s save one session at once. Real Claude Code
+  appends to the session's transcript; whether a late write from the old process can spoil the
+  resumed one isn't known. Keeping each session's `claude` pid and waiting for it to end before
+  resuming would rule it out.
 - A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
   `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
   value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
@@ -1193,22 +1196,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
   changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
   and verbs for tools besides run, read, write and delete.
-- **A bot's `.env` can uncover a kept secret** (found 2026-12-18; not fixed). `Redactor::redact`
-  replaces values longest first, the bot's `.env` values among them, one after another. A
-  `.env` value made of the text a bot sees before a kept secret plus one guessed letter is
-  longer than the secret, so it's replaced first when the guess is right, and the rest of the
-  secret is left in clear: `Redactor::new(["hunter2secret"]).and_found([ctx + "h"])` turns
-  `ctx + "hunter2secret"` into `[redacted]unter2secret`. About 62 tries a secret, through
-  anything redacted (`read_file`, command output). The fix: find every value's place in the
-  text first and hide the union, so no value can cover another's start. Two more for the same
-  fix (ADR 12): redaction's work is the number of values times the text, and a bot's `.env`
-  can hold thousands (20,000 values made 8 MB take 303 s), so find them all in one pass
-  (Aho-Corasick) and cap how many are found; and only the top `.env` files are read, so a
-  nested `.env`'s values show to `read_file` and `search_files`.
 - From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
-  had no search tool, so every grep asked you (8 times in one run), and no edit tool, so a bot
-  rewrote whole files and twice truncated one: `search_files` and `edit_file` are built on
-  `feat/bot-search-edit` (ADR 12; not merged, see "Needs you"). Budgets count cached input, so a 400k run
+  have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
+  rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
   budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
   "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
   `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask (see "Needs you"). (A card
@@ -2013,17 +2003,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   project not linked here is listed with its counts and refused by `board.show` ("link it
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
-- **Bots search and edit files** (ADR 12, branch `feat/bot-search-edit`, off `main`; accept
-  or say otherwise, and merge it yourself: it changes what bots may do). `search_files` is a
-  `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
-  pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
-  is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
-  an edit that touches a line holding a secret. It adds the `regex` crate to `forged`. Not yet
-  tried by a bot on real Claude Code. A search that asks shows the folder it reads
-  ("developer asks to read `src`"), not its pattern: your OK covers reading that folder, more
-  than the lines the bot gets. Say if you want the pattern shown too (a field added to the ask).
-  It also changes `write_file`: an OK'd write whose file went while the ask waited isn't made
-  again in its place; the bot asks again.
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
@@ -2148,10 +2127,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     line; a line under 8 characters isn't redacted on its own.
 - **Commands outlive a killed forged** (spec §14.1, follow-ups): it says forged reaps stale
   process groups at startup, matching pid and start time; that isn't built, and a SIGKILL leaves
-  a bot's cut command or a check's going while the next forged goes on. The fix is in the
-  command runner and `platform/process.rs`, which you review: say if I should build it on
-  `draft/m6` with a test for each group it must leave alone (a reused pid, another start time,
-  not Forge's), or if you'll take it.
+  a bot's cut command or a check's going while the next forged goes on. Nothing records a
+  group's pid or start time today, so the fix is a store migration (where groups are kept) as
+  well as the command runner and `platform/process.rs`, which you review; the same could wait
+  for a killed forged's `claude` before resuming its session (follow-ups): say if I should build
+  it on `draft/m6` with a test for each group it must leave alone (a reused pid, another start
+  time, not Forge's), or if you'll take it.
 - **At 80×24 the footer drops `esc` and other keys** (spec §17.1, §20 criterion 17; say how):
   card #29's test found that a footer too narrow keeps the first hints and drops the rest, and
   `esc` is usually last, on most lists, forms and asks. Put `esc` right after how to move
