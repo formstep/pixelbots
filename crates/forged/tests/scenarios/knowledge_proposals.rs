@@ -468,6 +468,13 @@ async fn decisions_are_numbered_as_they_are_accepted() {
             "0003-store-events.md"
         ]
     );
+    let Ask::Decision(e) = shown(&client, *events).await.ask else {
+        panic!("a decision");
+    };
+    assert_eq!(
+        e.file, "knowledge/adr/0003-store-events.md",
+        "the file it made"
+    );
     assert_eq!(
         std::fs::read_to_string(d.factory_path().join("knowledge/adr/0003-store-events.md"))
             .unwrap(),
@@ -572,5 +579,110 @@ async fn accepting_and_rejecting_a_term_at_once_leave_the_glossary_as_the_winner
         );
         let row = format!("| {name} | A number. |");
         assert_eq!(glossary(&d).contains(&row), accepted.is_ok(), "{name}");
+    }
+}
+
+/// A run that answers another bot's question only reads (spec §5.5): it
+/// proposes nothing, whatever its rules.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_answering_a_question_proposes_nothing() {
+    let d = daemon(
+        vec![
+            FakeTurn::call(
+                "",
+                "ask_bot",
+                &json!({ "bot": "product-owner", "question": "What's an order?" }),
+            ),
+            term("Order", "What a customer buys.", &[]),
+            adr("orders", ADR),
+            FakeTurn::text("What a customer buys."),
+            FakeTurn::text("OK."),
+        ],
+        &[],
+    )
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(
+        &client,
+        &mut notes,
+        "@developer what's an order?",
+        "completed",
+    )
+    .await;
+    // The answering run's last request holds what both calls were told.
+    let refused: Vec<String> = tool_results(&d.fake.requests()[3].messages)
+        .into_iter()
+        .filter(|t| t.starts_with("Not run: you're answering another bot's question"))
+        .collect();
+    assert_eq!(refused.len(), 2, "{:?}", told(&d));
+    assert!(approvals(&client).await.is_empty());
+    assert!(!d.factory_path().join("knowledge").exists());
+}
+
+/// A decision's text is yours to edit, checked as the bot's was, and
+/// checked again as it's written: a secret the run's project knows by then
+/// is never written to the factory.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decision_s_text_is_checked_when_edited_and_written() {
+    const VALUE: &str = "tok-4f9a2c7e1b";
+    let d = daemon(
+        vec![adr("store-events", ADR), FakeTurn::text("Proposed.")],
+        &[],
+    )
+    .await;
+    let project = tempfile::tempdir().expect("a project");
+    d.link(project.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+    let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
+    for (bad, says) in [("", "the text is empty"), ("a\u{202E}b", "U+202E")] {
+        refused(
+            &edit(&client, id, bad).await.unwrap_err(),
+            code::INVALID_PARAMS,
+            says,
+        );
+    }
+    let mine = format!("{ADR}Call it with {VALUE}.\n");
+    edit(&client, id, &mine).await.expect("no secret known yet");
+    std::fs::write(project.path().join(".env"), format!("API_TOKEN={VALUE}\n")).unwrap();
+    let e = resolve(&client, id, GrantScope::Once, None)
+        .await
+        .unwrap_err();
+    refused(&e, code::CONFLICT, "looks like a secret");
+    assert!(adr_files(&d).is_empty());
+    edit(&client, id, ADR).await.expect("yours");
+    resolve(&client, id, GrantScope::Once, None).await.unwrap();
+    assert_eq!(adr_files(&d), ["0001-store-events.md"]);
+}
+
+/// An accept and a reject of a decision at once: one wins, and the
+/// decision is made only if it's the accept.
+#[tokio::test(flavor = "multi_thread")]
+async fn accepting_and_rejecting_a_decision_at_once_make_it_only_for_the_accept() {
+    const NAMES: [&str; 5] = ["one", "two", "three", "four", "five"];
+    let turns: Vec<FakeTurn> = NAMES
+        .iter()
+        .flat_map(|n| [adr(n, ADR), FakeTurn::text("Proposed.")])
+        .collect();
+    let d = daemon(turns, &[]).await;
+    let (client, mut notes) = d.watcher().await;
+    let other = d.client().await;
+    for (later, name) in (0u64..).zip(NAMES) {
+        run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+        let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
+        let (accepted, rejected) =
+            tokio::join!(resolve(&client, id, GrantScope::Once, None), async {
+                tokio::time::sleep(std::time::Duration::from_micros(later * 700)).await;
+                resolve(&other, id, GrantScope::Deny, None).await
+            });
+        assert_ne!(
+            accepted.is_ok(),
+            rejected.is_ok(),
+            "{accepted:?} {rejected:?}"
+        );
+        let made = adr_files(&d)
+            .iter()
+            .any(|f| f.ends_with(&format!("-{name}.md")));
+        assert_eq!(made, accepted.is_ok(), "{name}");
     }
 }

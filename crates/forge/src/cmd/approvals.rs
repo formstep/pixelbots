@@ -957,8 +957,8 @@ mod tests {
         assert_eq!(
             show(&term),
             [
-                "   8  pending   domain-expert (run #4): ! proposes the glossary term Order, \
-                 avoiding purchase, buy (knowledge/GLOSSARY.md)",
+                "   8  pending   domain-expert (run #4): ! proposes the glossary term `Order`, \
+                 avoiding `purchase`, `buy` (knowledge/GLOSSARY.md)",
                 "  file:    knowledge/GLOSSARY.md (from a run that read content from outside)",
                 "  reason:  the team says order",
                 "  diff:",

@@ -75,14 +75,15 @@ impl Entry {
     /// this doesn't say, or after its last row. With no such table, a new
     /// one is added at the end. Refused: a table without a Meaning column,
     /// words to avoid where it has no Avoid column, two rows for the term,
-    /// a table the avoid list can't be read from, and a row at odds with
-    /// another ([`Self::clash`]).
+    /// a glossary the avoid list can't be read from or with two such
+    /// tables, a row of another width, and a row at odds with another
+    /// ([`Self::clash`]).
     pub fn into_glossary(&self, glossary: &str) -> Result<String, String> {
         avoid_list(glossary).map_err(|why| format!("the glossary can't be read: {why}"))?;
         let mut lines: Vec<&str> = glossary.lines().collect();
-        let written = if let Some(table) = Table::find(&lines) {
+        let written = if let Some(table) = Table::find(&lines)? {
             let line = table.row_for(self, &lines)?;
-            match table.rows_of(&self.term, &lines)?.as_slice() {
+            match table.rows_of(&self.term, &lines).as_slice() {
                 [] => lines.insert(table.end, &line),
                 [at] => lines[*at] = &line,
                 _ => return Err(format!("the glossary has two rows for `{}`", self.term)),
@@ -99,7 +100,9 @@ impl Entry {
         let avoided =
             avoid_list(&written).map_err(|why| format!("its row can't be read back: {why}"))?;
         let lines: Vec<&str> = written.lines().collect();
-        let terms = Table::find(&lines).map_or_else(Vec::new, |t| t.terms(&lines));
+        let table =
+            Table::find(&lines).map_err(|why| format!("its row can't be read back: {why}"))?;
+        let terms = table.map_or_else(Vec::new, |t| t.terms(&lines));
         match self.clash(&avoided, &terms) {
             Some(why) => Err(why),
             None => Ok(written),
@@ -163,26 +166,59 @@ struct Table {
 }
 
 impl Table {
-    /// The first table whose header has a Term column, as the avoid list
-    /// reads one: its header, the rule under it, and its rows up to the
-    /// first empty line.
-    fn find(lines: &[&str]) -> Option<Self> {
-        (0..lines.len()).find_map(|at| {
-            let header = row(lines[at])?;
-            let column = |name: &str| header.iter().position(|c| c.eq_ignore_ascii_case(name));
-            let term = column("term")?;
-            if !lines.get(at + 1).is_some_and(|l| is_rule(l)) {
-                return None;
+    /// The table whose header has a Term column, as the avoid list reads
+    /// one: its header, the rule under it, and its rows up to the first
+    /// empty line; none if no table has one. Refused: a second such table,
+    /// which a term could be written to or read from, and a row whose
+    /// cells aren't its header's, which would put a cell under another
+    /// column.
+    fn find(lines: &[&str]) -> Result<Option<Self>, String> {
+        let mut found: Option<Self> = None;
+        let mut at = 0;
+        while at < lines.len() {
+            let Some(table) = Self::at(lines, at) else {
+                at += 1;
+                continue;
+            };
+            if found.is_some() {
+                return Err(format!(
+                    "line {}: a second table with a Term column; Forge writes a term only into \
+                     a glossary with one",
+                    at + 1
+                ));
             }
-            let rows = lines[at + 2..].iter().take_while(|l| !l.trim().is_empty());
-            Some(Self {
-                header: at,
-                width: header.len(),
-                term,
-                meaning: column("meaning"),
-                avoid: column("avoid"),
-                end: at + 2 + rows.count(),
-            })
+            for (row_at, line) in lines.iter().enumerate().take(table.end).skip(at + 2) {
+                let cells = row(line).map_or(0, |cells| cells.len());
+                if cells != table.width {
+                    return Err(format!(
+                        "line {}: its row has {cells} cells where its table's header has {}",
+                        row_at + 1,
+                        table.width
+                    ));
+                }
+            }
+            at = table.end;
+            found = Some(table);
+        }
+        Ok(found)
+    }
+
+    /// The table whose header is line `at`, if it has a Term column.
+    fn at(lines: &[&str], at: usize) -> Option<Self> {
+        let header = row(lines[at])?;
+        let column = |name: &str| header.iter().position(|c| c.eq_ignore_ascii_case(name));
+        let term = column("term")?;
+        if !lines.get(at + 1).is_some_and(|l| is_rule(l)) {
+            return None;
+        }
+        let rows = lines[at + 2..].iter().take_while(|l| !l.trim().is_empty());
+        Some(Self {
+            header: at,
+            width: header.len(),
+            term,
+            meaning: column("meaning"),
+            avoid: column("avoid"),
+            end: at + 2 + rows.count(),
         })
     }
 
@@ -196,19 +232,17 @@ impl Table {
     }
 
     /// The lines of the rows for `term`, whatever their case.
-    fn rows_of(&self, term: &str, lines: &[&str]) -> Result<Vec<usize>, String> {
-        let mut found = Vec::new();
+    fn rows_of(&self, term: &str, lines: &[&str]) -> Vec<usize> {
         let first = self.header + 2;
-        for (at, line) in lines.iter().enumerate().take(self.end).skip(first) {
-            let cells = row(line).unwrap_or_default();
-            let Some(cell) = cells.get(self.term) else {
-                return Err(format!("line {}: its row has too few cells", at + 1));
-            };
-            if unescaped(cell.trim_matches('*').trim()).eq_ignore_ascii_case(term) {
-                found.push(at);
-            }
-        }
-        Ok(found)
+        (first..self.end)
+            .filter(|&at| {
+                row(lines[at])
+                    .and_then(|cells| cells.get(self.term).cloned())
+                    .is_some_and(|cell| {
+                        unescaped(cell.trim_matches('*').trim()).eq_ignore_ascii_case(term)
+                    })
+            })
+            .collect()
     }
 
     /// The entry's row for this table: the term's own row with its cells
@@ -223,7 +257,7 @@ impl Table {
             );
         }
         let new = entry.row(self.width, self.term, meaning, self.avoid);
-        let Some(&at) = self.rows_of(&entry.term, lines)?.first() else {
+        let Some(&at) = self.rows_of(&entry.term, lines).first() else {
             return Ok(new);
         };
         let mut cells = row(lines[at]).unwrap_or_default();
@@ -232,7 +266,9 @@ impl Table {
             .into_iter()
             .flatten()
         {
-            cells[column].clone_from(&mine[column]);
+            if let (Some(cell), Some(said)) = (cells.get_mut(column), mine.get(column)) {
+                cell.clone_from(said);
+            }
         }
         Ok(format!("| {} |", cells.join(" | ")))
     }

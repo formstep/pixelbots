@@ -45,7 +45,7 @@ pub fn what(a: &ApprovalInfo) -> String {
             b.file
         ),
         Ask::Term(t) => format!(
-            "{}proposes the glossary term {}{} ({})",
+            "{}proposes the glossary term `{}`{} ({})",
             mark(t.tainted),
             t.term,
             avoiding(&t.avoid),
@@ -186,7 +186,7 @@ impl Proposed<'_> {
             }
             ProposedKind::Brief => format!("{} proposes the brief {}", self.bot, self.name),
             ProposedKind::Term => format!(
-                "{} proposes the glossary term {}{}",
+                "{} proposes the glossary term `{}`{}",
                 self.bot,
                 self.name,
                 avoiding(self.avoid)
@@ -198,13 +198,14 @@ impl Proposed<'_> {
     }
 }
 
-/// The words a term avoids, as its title says them: `, avoiding purchase,
-/// buy`; nothing for none.
+/// The words a term avoids, as its title says them: ``, avoiding
+/// `purchase`, `buy` ``; nothing for none.
 fn avoiding(words: &[String]) -> String {
     if words.is_empty() {
         return String::new();
     }
-    format!(", avoiding {}", words.join(", "))
+    let quoted: Vec<String> = words.iter().map(|w| format!("`{w}`")).collect();
+    format!(", avoiding {}", quoted.join(", "))
 }
 
 impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {

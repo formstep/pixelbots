@@ -169,3 +169,43 @@ fn a_row_that_doesnt_read_back_is_refused() {
     let refused = unchecked.into_glossary(TEAM).expect_err("refused");
     assert!(refused.contains("its row can't be read back"), "{refused}");
 }
+
+/// A table that can't say which cell is which, or a second table a term
+/// could go in, is refused, whatever its columns: a short row would put
+/// the term's meaning under another column.
+#[test]
+fn a_table_that_cant_be_read_cell_by_cell_is_refused() {
+    let short = "| Term | Meaning | In code |\n|---|---|---|\n| Bot |\n";
+    for term in ["Bot", "Run"] {
+        let refused = entry(term, "x", &[])
+            .into_glossary(short)
+            .expect_err("refused");
+        assert!(
+            refused.contains("line 3: its row has 1 cells where its table's header has 3"),
+            "{refused}"
+        );
+    }
+    let two = format!("{TEAM}\n| Term | Meaning |\n|---|---|\n| Bot | A worker. |\n");
+    let refused = entry("Run", "x", &[])
+        .into_glossary(&two)
+        .expect_err("refused");
+    assert!(
+        refused.contains("a second table with a Term column"),
+        "{refused}"
+    );
+}
+
+/// forge-dev's own glossary, a Term, Meaning and In code table, takes a
+/// term: its domain-expert proposes into it.
+#[test]
+fn forge_dev_s_glossary_takes_a_term() {
+    let ours = include_str!("../../../../../forge-dev/knowledge/GLOSSARY.md");
+    let written = entry("Widget", "A thing on a screen.", &[])
+        .into_glossary(ours)
+        .expect("written");
+    assert!(
+        written.contains("| Widget | A thing on a screen. |  |"),
+        "{written}"
+    );
+    assert_eq!(written.lines().count(), ours.lines().count() + 1);
+}

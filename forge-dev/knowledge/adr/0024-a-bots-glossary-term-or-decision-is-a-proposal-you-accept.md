@@ -21,12 +21,13 @@ its number.
   or a grant of yours, never, and the tool isn't offered; a policy only caps. `ask` and
   `always` both let the bot propose, as the proposal is the ask. A call that can't be proposed
   is refused before its rule decides it, and nothing of it is journaled.
-- **A term is a row.** The glossary is the first Markdown table in `knowledge/GLOSSARY.md`
-  with a Term column, as the wording check reads it (ADR 18). A term's row is put in place of
+- **A term is a row.** The glossary is the Markdown table in `knowledge/GLOSSARY.md` with a
+  Term column, as the wording check reads it (ADR 18). A term's row is put in place of
   the term's row (whatever its case), keeping the cells it doesn't say, such as an In code
   column, or after the table's last row; with no file or no table, a Term, Meaning and Avoid
-  table is made. Refused, when it's proposed and when it's accepted: a table with no Meaning
-  column, words to avoid where it has no Avoid column, two rows for the term, a cell on more
+  table is made. Refused, when it's proposed and when it's accepted: a second table with a
+  Term column, a row whose cells aren't its header's, a table with no Meaning column, words to
+  avoid where it has no Avoid column, two rows for the term, a cell on more
   than one line, with no letter or digit, with a `\` or with something a person wouldn't see,
   a word to avoid with a `,` or a `|`, a word that's another row's term or is avoided for
   another, a term that's avoided for another, what looks like a secret, and a glossary that

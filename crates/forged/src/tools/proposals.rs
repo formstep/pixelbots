@@ -143,7 +143,7 @@ impl Proposing {
         match self {
             Self::Skill(a) => format!("{} proposes a change to the skill {}", a.bot, a.skill),
             Self::Brief(a) => format!("{} proposes the brief {}", a.bot, a.name),
-            Self::Term(a) => format!("{} proposes the glossary term {}", a.bot, a.term),
+            Self::Term(a) => format!("{} proposes the glossary term `{}`", a.bot, a.term),
             Self::Decision(a) => format!("{} proposes the decision {}", a.bot, a.name),
         }
     }

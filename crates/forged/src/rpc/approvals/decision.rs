@@ -31,9 +31,10 @@ pub(super) fn info(d: &DecisionAsk, secrets: &Redactor) -> forge_proto::Decision
     }
 }
 
-/// What a pending decision would write: its text, as lines added, in the
-/// file it would make now, and whether a decision has its name now (one
-/// with its text already is it, written before its answer was).
+/// What a decision would write: the file it makes, by the number it would
+/// get now or has; while it's pending, its text, as lines added, and
+/// whether a decision has its name now (one with its text already is it,
+/// written before its answer was).
 pub(super) async fn describe(
     host: &FactoryHost,
     shown: &mut ApprovalInfo,
@@ -43,9 +44,7 @@ pub(super) async fn describe(
     let forge_proto::Ask::Decision(ask) = &mut shown.ask else {
         return;
     };
-    if shown.status != forge_proto::ApprovalStatus::Pending {
-        return;
-    }
+    let pending = shown.status == forge_proto::ApprovalStatus::Pending;
     let id = crate::rpc::stored(shown.id);
     let (Ok(proposal), Ok(name)) = (stored(host, id).await, Slug::new(&asked.name)) else {
         return;
@@ -59,19 +58,23 @@ pub(super) async fn describe(
                 let taken = !written(&root, &file, text);
                 (Some(file), taken)
             }
-            Ok(None) => (
+            Ok(None) if pending => (
                 next(&root).ok().map(|n| decision_file(n, name.as_str())),
                 false,
             ),
+            Ok(None) => (None, false),
             Err(_) => (None, true),
         };
         (file, taken, Change::between("", text, &hidden))
     })
     .await;
-    if let Ok((file, taken, change)) = described {
-        if let Some(file) = file {
-            ask.file = super::name_shown(&file, secrets);
-        }
+    let Ok((file, taken, change)) = described else {
+        return;
+    };
+    if let Some(file) = file {
+        ask.file = super::name_shown(&file, secrets);
+    }
+    if pending {
         (ask.stale, ask.diff, ask.more) = (taken, diff_lines(&change), change.more());
     }
 }

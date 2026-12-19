@@ -102,9 +102,15 @@ fn a_mode_only_moves_toward_never() {
 
 #[test]
 fn a_board_action_the_template_left_out_stays_out() {
-    // Ready and briefs are never with no rule of the bot's (ADR 15, 19):
-    // even an `ask` for them would open what was shut.
-    for action in ["ready_card", "propose_brief"] {
+    // Ready, briefs, terms and decisions are never with no rule of the
+    // bot's (ADR 15, 19, 24): even an `ask` for them would open what was
+    // shut.
+    for action in [
+        "ready_card",
+        "propose_brief",
+        "propose_glossary_term",
+        "propose_adr",
+    ] {
         let why = refused(
             r#"board = { comment = "always""#,
             &format!(r#"board = {{ {action} = "ask", comment = "always""#),
