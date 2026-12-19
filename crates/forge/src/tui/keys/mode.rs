@@ -97,7 +97,8 @@ impl App {
 mod tests {
     //! The footer never names a key that does nothing: for an app in each
     //! mode, every key a hint names is pressed on a fresh copy, and it
-    //! must ask forged for something or change what the app holds.
+    //! must ask forged for something or change what the app holds. The same
+    //! apps, drawn at 80×24, show those keys and fit, with color or without.
 
     use super::KeyMode;
     use crate::tui::app::{App, ComposerMode, Focus, Msg, RunsTab, Screen};
@@ -415,6 +416,88 @@ mod tests {
             idle.is_empty(),
             "hinted keys that do nothing:\n{}",
             idle.join("\n")
+        );
+    }
+
+    /// Whether a drawn footer row shows `hints` as spec §17.1 has it: the
+    /// first (how to move) always, then some of the rest in their order,
+    /// nothing else, and then the service's state.
+    fn footer_shows(row: &str, hints: &[String]) -> Result<(), String> {
+        let Some(first) = hints.first() else {
+            return Ok(());
+        };
+        let mut rest = row.strip_prefix("  ").ok_or("no margin before the keys")?;
+        rest = rest
+            .strip_prefix(first.as_str())
+            .ok_or_else(|| format!("doesn't start with {first}"))?;
+        for hint in &hints[1..] {
+            if let Some(after) = rest.strip_prefix(&format!("   {hint}")) {
+                rest = after;
+            }
+        }
+        match rest.trim_start().chars().next() {
+            Some('●' | '○' | '×') => Ok(()),
+            _ => Err("something not a key valid here before the state".into()),
+        }
+    }
+
+    /// Spec §20 criterion 17: every screen, form and overlay above, with a
+    /// message too long for one line in #all, drawn at 80×24 in color and
+    /// with color off. No row is wider than the terminal, the footer shows
+    /// the keys valid there with how to move first, and with color off no
+    /// cell has a color.
+    #[test]
+    fn every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off() {
+        use crate::tui::app::tests::{message, posted};
+        use crate::tui::theme::Theme;
+        use crate::tui::view::tests::{buffer, flat};
+        use forge::columns::wide;
+        use ratatui::style::Color;
+
+        let (width, height) = (80, 24);
+        let long = "The export now streams rows as it reads them, so a shop with \
+                    a million orders gets its CSV without waiting; see \
+                    crates/shop/src/orders/export/streaming_writer_for_large_tables.rs";
+        let mut wrong = Vec::new();
+        for (name, fixture) in FIXTURES {
+            let mut app = fixture();
+            app.update(posted(90, &message(90, "all", "developer", "bot", long)));
+            let footer: Vec<String> = hints::hints(&app)
+                .iter()
+                .map(|(key, label)| format!("{key} {label}"))
+                .collect();
+            for (theme, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
+                let drawn = buffer(&app, &theme, width, height);
+                let rows: Vec<String> = drawn
+                    .content()
+                    .chunks(usize::from(width))
+                    .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+                    .collect();
+                let at = format!("{name}, {colors}");
+                if *name == "typing, empty" && !flat(&rows.join("\n")).contains("export/streaming")
+                {
+                    wrong.push(format!("{at}: the message isn't shown"));
+                }
+                for row in rows.iter().filter(|r| wide(r) > usize::from(width)) {
+                    wrong.push(format!("{at}: a row {} wide: {row}", wide(row)));
+                }
+                let last = rows.last().expect("24 rows");
+                if let Err(why) = footer_shows(last, &footer) {
+                    wrong.push(format!("{at}: {why}: {last}"));
+                }
+                let colored = drawn
+                    .content()
+                    .iter()
+                    .any(|c| c.fg != Color::Reset || c.bg != Color::Reset);
+                if colors == "NO_COLOR" && colored {
+                    wrong.push(format!("{at}: a cell has a color"));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "at {width}×{height}:\n{}",
+            wrong.join("\n")
         );
     }
 
