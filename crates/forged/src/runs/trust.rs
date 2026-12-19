@@ -133,6 +133,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             tainted,
+            workflow: None,
         };
         assert_eq!(
             of_cards(&[card(61, false), card(62, true)]),

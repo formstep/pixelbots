@@ -25,12 +25,12 @@ use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 use forge_core::workflow::{
-    AttemptStatus, Check, Does, Next, Step, Workflow, WorkflowStatus, Workspace,
+    AttemptStatus, Check, Does, Input, Next, Step, Workflow, WorkflowStatus, Workspace,
 };
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
-use forge_store::{StoreError, Tx, snapshots};
+use forge_store::{StoreError, Tx, cards, snapshots};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -104,6 +104,7 @@ pub async fn start(
 
 /// What starting a workflow run reads first, so that a transaction (a
 /// card's, an automation's) can start one.
+#[derive(Debug)]
 pub struct Starting {
     loaded: Arc<Loaded>,
     /// The ids of the projects linked on this Mac.
@@ -138,6 +139,9 @@ impl Starting {
         };
         if factory.channel(&begin.channel).is_none() {
             return refused(format!("there's no channel #{}", begin.channel));
+        }
+        if let Some(why) = card_refused(tx.conn(), workflow, begin)? {
+            return refused(why);
         }
         let in_branch = match (&begin.project, workflow.workspace) {
             (Some(p), _) if !self.linked.iter().any(|l| l == p.as_str()) => {
@@ -179,6 +183,40 @@ impl Starting {
         };
         Ok(workflow_runs::insert(tx, new)?)
     }
+}
+
+/// Why `begin` can't start `workflow` with the card it names, or without
+/// one: a workflow for cards starts from one card, on the board of the
+/// project it works on, that can be worked now; any other starts from
+/// none.
+fn card_refused(
+    conn: &forge_store::Connection,
+    workflow: &Workflow,
+    begin: &Begin,
+) -> Result<Option<String>, StoreError> {
+    let id = workflow.id.as_str();
+    let number = match (workflow.input == Input::Card, begin.card) {
+        (true, Some(number)) => number,
+        (false, None) => return Ok(None),
+        (true, None) => return Ok(Some(format!("`{id}` starts from a card: name one"))),
+        (false, Some(_)) => return Ok(Some(format!("`{id}` doesn't start from a card"))),
+    };
+    let Some(card) = cards::get(conn, number)? else {
+        return Ok(Some(format!("there's no card #{number}")));
+    };
+    let board = |project: Option<&str>| {
+        project.map_or_else(
+            || "the factory's own board".into(),
+            |p| format!("`{p}`'s board"),
+        )
+    };
+    let on = begin.project.as_ref().map(Slug::as_str);
+    if card.project.as_deref() != on {
+        let (is, not) = (board(card.project.as_deref()), board(on));
+        return Ok(Some(format!("card #{number} is on {is}, not {not}")));
+    }
+    let why = cards::not_workable(conn, &card)?;
+    Ok(why.map(|why| format!("card #{number} can't be worked now: {why}")))
 }
 
 /// A workflow's budget when its file gives none: a run's for each step.
@@ -505,13 +543,27 @@ impl Engine {
                 format!("what the check `{key}`'s commands said, which the bots' code wrote");
             opening.read(vec![read]);
         }
+        // The card as it is now, each field fenced by who wrote it.
+        let card = run
+            .card
+            .map(|n| cards::get(tx.conn(), n))
+            .transpose()?
+            .flatten();
+        let given = match &card {
+            Some(card) => {
+                opening.read(runs::trust::of_cards([card]));
+                let authors = cards::authors(tx.conn(), card.number)?;
+                Some((card.number, context::card_given(card, &authors)))
+            }
+            None => None,
+        };
         let told = context::Step {
             workflow: &run.workflow,
             number: run.number,
             key: step.key.as_str(),
             attempt,
             channel: &run.channel,
-            card: run.card,
+            card: given.as_ref().map(|(n, text)| (*n, text.as_str())),
             before: &before.said,
             failed,
             instruction: ready.instruction,

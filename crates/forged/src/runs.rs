@@ -283,7 +283,11 @@ impl Planned {
             Some(CardWork::Works(card, _)) => {
                 let slug = forge_core::Slug::new(bot.as_str())
                     .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
-                cards::started(tx, &card, run.number, &slug)?;
+                let what = cards::Started::Run {
+                    number: run.number,
+                    bot: &slug,
+                };
+                cards::started(tx, &card, what)?;
             }
             Some(CardWork::Cannot(number, why)) => {
                 let text = format!(

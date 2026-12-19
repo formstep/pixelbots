@@ -494,10 +494,23 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - System steps pause and ask: `open_pr`, `merge` and `revert` push or write to GitHub with
     your token, which ADR 14 asks Onur for (the token goes to `git fetch` only, today).
   - `workflow.start`, `list`, `runs`, `get_run`, `pause`, `resume` and `cancel` (protocol 16;
-    `workflow_control.rs`).
-  - Not yet: the TUI and CLI for workflows, automations' `action.workflow`, a card in Ready
-    starting its workflow, the worktree sweep's tests (it keeps a workflow run's worktree until
-    the run is over a week; no sweep test existed, and the daemon has no test clock).
+    `workflow_control.rs`). A run's worktree is made by its first look, not by `start`, so a
+    card's or an automation's transaction can start one; one that can't be made asks you.
+  - A card in Ready starts its workflow (`card_workflows.rs`): the one named on it
+    (`cards.workflow`, migration 32, Appendix A's `workflow_id`; `forge card edit --workflow`),
+    else the factory's one workflow with `input = "card"`, else one run of its bot as before.
+    Two such workflows and none named: it can't start, and says so; a card on the factory's own
+    board starts its bot rather than a default workflow that works in a branch. Each step is
+    given the card, fenced by who wrote it; a tainted card taints the step. It never starts
+    beside a workflow run it started that still goes, and only you change a Ready card's
+    workflow. `workflow.start` takes a card only for a workflow for cards, on the board of the
+    project it works on, and only one that can be worked now.
+  - Not yet: the TUI (`/workflow`, the card's workflow run, `space` pausing a card's workflow
+    run) and where a card goes as its workflow run opens a pull request or ends (§9.3 doesn't
+    say; it stays where it is, as after a run),
+    automations' `action.workflow`, the worktree sweep's tests (it keeps a workflow run's
+    worktree until the run is over a week; no sweep test existed, and the daemon has no test
+    clock).
 - [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
   worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
@@ -1087,8 +1100,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     reviewer approve it". *Recommended*: a system step `action = "approve"` that waits for your
     OK in Waiting, the smallest step that does it; reviewer's approval later.
   - *Which workflow a card in Ready starts* (§9.3 step 2, §10.1): "the workflow for its assigned
-    bot". *Recommended*: the factory's one workflow with `input = "card"` (the loader refusing a
-    second); with none, the card starts one run of its bot, as today.
+    bot". Built as recommended, and easy to change: the one named on the card (Appendix A's
+    `cards.workflow_id`, the board's `/workflow`), else the factory's one workflow with
+    `input = "card"`, else one run of its bot, as before M5. Say if "for its assigned bot" meant
+    something else, such as a workflow named in the bot's `bot.toml`.
   - *Pushing a workflow's branch* (ADR 14's second half): `open_pr`, `merge` and `revert` need
     your GitHub token for forged's `git push` and GitHub's API. Until you say, they pause.
 

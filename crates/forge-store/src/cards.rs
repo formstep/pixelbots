@@ -18,7 +18,7 @@ mod boards;
 mod ready;
 
 pub use boards::{Count, Scope, counts, search};
-pub use ready::{Authors, authors, not_workable, started, starting, starts, waiting_for};
+pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
 
 use crate::{Result, StoreError, Tx, counters, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
@@ -49,6 +49,8 @@ pub struct Card {
     /// Made by a run that had read untrusted content by then (spec
     /// §16.1): a run that reads it is tainted too.
     pub tainted: bool,
+    /// The workflow it starts in Ready, if you named one (spec §10.1).
+    pub workflow: Option<String>,
 }
 
 /// A card to make.
@@ -95,6 +97,7 @@ pub struct Edit {
     pub assignee: Option<Set<Who>>,
     pub due: Option<Set<Due>>,
     pub blocked_by: Option<Vec<i64>>,
+    pub workflow: Option<Set<String>>,
 }
 
 /// A comment on a card.
@@ -109,7 +112,7 @@ pub struct Comment {
 }
 
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
-    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted";
+    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow";
 
 fn who(text: &str) -> rusqlite::Result<Who> {
     Who::parse(text).ok_or_else(|| unknown("actor", text))
@@ -144,6 +147,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
         tainted: r.get(14)?,
+        workflow: r.get(15)?,
     })
 }
 
@@ -283,6 +287,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     let card = current(tx.conn(), number, version)?;
     let assignee = Set::applied(e.assignee.as_ref(), card.assignee.as_ref());
     let due = Set::applied(e.due.as_ref(), card.due.as_ref());
+    let workflow = Set::applied(e.workflow.as_ref(), card.workflow.as_ref());
     let title = differs(e.title.as_ref(), &card.title);
     let description = differs(e.description.as_ref(), &card.description);
     let blocked_by = differs(e.blocked_by.as_ref(), &card.blocked_by);
@@ -294,6 +299,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
         ("assignee", assignee != card.assignee),
         ("due", due != card.due),
         ("blocked_by", blocked_by),
+        ("workflow", workflow != card.workflow),
     ]
     .into_iter()
     .filter_map(|(field, changed)| changed.then_some(field))
@@ -301,7 +307,11 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     if changed.is_empty() {
         return Ok(card);
     }
-    let defines_work = title || description || blocked_by || assignee != card.assignee;
+    let defines_work = title
+        || description
+        || blocked_by
+        || assignee != card.assignee
+        || workflow != card.workflow;
     check(
         by,
         Change::Edit {
@@ -314,7 +324,8 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     }
     tx.conn().execute(
         "UPDATE cards SET title = ?2, description = ?3, priority = ?4, labels = ?5,
-             assignee = ?6, blocked_by = ?7, due = ?8, version = version + 1, updated_at = ?9
+             assignee = ?6, blocked_by = ?7, due = ?8, workflow = ?10, version = version + 1,
+             updated_at = ?9
          WHERE number = ?1",
         params![
             number,
@@ -326,6 +337,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
             json!(e.blocked_by.as_ref().unwrap_or(&card.blocked_by)).to_string(),
             due.map(|d| d.to_string()),
             tx.now_ms(),
+            workflow,
         ],
     )?;
     tx.event(
@@ -609,6 +621,10 @@ mod tests {
                 blocked_by: Some(vec![backlog]),
                 ..Edit::default()
             },
+            Edit {
+                workflow: Some(Set::To("build-feature".into())),
+                ..Edit::default()
+            },
         ];
         for change in work {
             let shown = format!("{change:?}");
@@ -750,7 +766,12 @@ mod tests {
                 let run = crate::testing::insert_run(tx, "r1")?;
                 tx.conn()
                     .execute("UPDATE runs SET card = ?1", [card.number])?;
-                let card = started(tx, &card, run.number, &Slug::new("developer").unwrap())?;
+                let bot = Slug::new("developer").unwrap();
+                let what = Started::Run {
+                    number: run.number,
+                    bot: &bot,
+                };
+                let card = started(tx, &card, what)?;
                 assert_eq!(card.column, Column::InProgress);
                 // You move it back to Ready while its run goes on.
                 let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;

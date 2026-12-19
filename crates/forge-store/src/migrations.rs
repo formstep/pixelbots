@@ -554,10 +554,16 @@ const MIGRATIONS: &[&str] = &[
     -- The workflow run a run is a step of, or the run that led to it is.
     ALTER TABLE runs ADD COLUMN workflow_run TEXT REFERENCES workflow_runs(id);
     ",
+    // 32: the workflow a card in Ready starts (spec §10.1), and a card's
+    // workflow runs.
+    r"
+    ALTER TABLE cards ADD COLUMN workflow TEXT;
+    CREATE INDEX workflow_runs_by_card ON workflow_runs(card);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 31;
+pub const SCHEMA_VERSION: u32 = 32;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {

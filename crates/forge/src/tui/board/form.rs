@@ -140,6 +140,7 @@ pub fn unchanged(number: u64, version: u64) -> CardEditParams {
         assignee: None,
         due: None,
         blocked_by: None,
+        workflow: None,
     }
 }
 

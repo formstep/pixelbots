@@ -148,7 +148,7 @@ fn info(c: &forge_store::Connection, id: &str) -> Result<WorkflowRunInfo, StoreE
 
 /// The wire form of a workflow run's status. Exhaustive, so a new state
 /// can't reach the wire unmapped.
-fn status(s: forge_core::workflow::WorkflowStatus) -> forge_proto::WorkflowStatus {
+pub(super) fn status(s: forge_core::workflow::WorkflowStatus) -> forge_proto::WorkflowStatus {
     use forge_core::workflow::WorkflowStatus as D;
     use forge_proto::WorkflowStatus as W;
     match s {

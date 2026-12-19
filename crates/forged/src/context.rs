@@ -153,7 +153,9 @@ pub struct Step<'a> {
     pub key: &'a str,
     pub attempt: u32,
     pub channel: &'a str,
-    pub card: Option<i64>,
+    /// The card it works on, and its title and description as
+    /// [`card_given`] says them.
+    pub card: Option<(i64, &'a str)>,
     /// What the steps it needs said, by key.
     pub before: &'a [(String, String)],
     /// Why the last attempt failed, if it did.
@@ -186,8 +188,8 @@ impl Step<'_> {
              {attempt}. Nobody is at the keyboard: what you say is read later, in #{channel}. \
              Forge checks what the step must pass, not what you say of it."
         );
-        if let Some(card) = self.card {
-            let _ = write!(text, "\n\nIt works on card #{card}.");
+        if let Some((card, given)) = self.card {
+            let _ = write!(text, "\n\nIt works on card #{card}.\n\n{given}");
         }
         for (key, said) in self.before {
             let _ = write!(text, "\n\nStep `{key}` said:\n{said}");
@@ -661,6 +663,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             tainted: false,
+            workflow: None,
         }
     }
 

@@ -1,5 +1,5 @@
 //! What the board does by itself (spec §10.1, §9.3): a card that comes
-//! into Ready starts its bot.
+//! into Ready starts its workflow, or its bot.
 //!
 //! A change to a card and what it starts are one transaction: the store
 //! decides which cards start ([`cards::starting`]), and their runs are
@@ -9,17 +9,25 @@
 //!
 //! When a run ends, its card stays where it is and shows how the run
 //! ended; the spec moves cards on only through workflows (M5).
+//!
+//! Which workflow: the one you named on the card (`/workflow`), else the
+//! factory's one workflow whose `input` is `card` and that can work where
+//! the card is (one in a branch needs the card's project); with none, one
+//! run of its bot. The spec says only "the workflow for its assigned bot"
+//! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
 use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::runs::{self, opening::Opening};
+use crate::workflows::{Begin, StartError, Starting};
 use forge_core::authz::Authorization;
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, WorkspaceKind};
+use forge_core::workflow::Input;
 use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
@@ -43,6 +51,8 @@ pub struct Starter {
     you: Option<Slug>,
     /// What to remove from the memories a run starts with.
     secrets: Redactor,
+    /// What starts a card's workflow.
+    flows: Starting,
 }
 
 impl Starter {
@@ -55,6 +65,7 @@ impl Starter {
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
             secrets,
+            flows: Starting::of(daemon, host)?,
         })
     }
 
@@ -74,8 +85,19 @@ impl Starter {
     ) -> Result<Vec<Run>, StoreError> {
         let mut started = Vec::new();
         for (card, bot) in cards::starting(tx.conn(), before, after)? {
-            match self.place(&card, &bot) {
-                Ok((bot, project)) => started.push(self.work(tx, &card, bot, project)?),
+            let placed = self
+                .place(&card, &bot)
+                .and_then(|p| Ok((p, self.workflow(&card)?)));
+            let worked = match placed {
+                Ok(((bot, project), None)) => {
+                    started.push(self.work(tx, &card, bot, project)?);
+                    Ok(())
+                }
+                Ok((_, Some(workflow))) => self.flow(tx, &card, workflow)?,
+                Err(why) => Err(why),
+            };
+            match worked {
+                Ok(()) => {}
                 Err(why) if card.number == after.number => {
                     return Err(StoreError::Conflict(format!(
                         "card #{} can't start: {why}",
@@ -94,6 +116,74 @@ impl Starter {
             }
         }
         Ok(started)
+    }
+
+    /// The workflow a card in Ready starts, if it starts one, or why it
+    /// can't start.
+    fn workflow(&self, card: &Card) -> Result<Option<&str>, String> {
+        let all = &self.loaded.factory.workflows;
+        if let Some(named) = card.workflow.as_deref() {
+            let found = all.keys().find(|id| id.as_str() == named);
+            return found.map(|id| Some(id.as_str())).ok_or_else(|| {
+                format!("its workflow `{named}` isn't in workflows/; name another with /workflow")
+            });
+        }
+        // One that works in a branch needs the card's project: a card on
+        // the factory's own board starts its bot instead.
+        let fits = |w: &&forge_core::workflow::Workflow| {
+            card.project.is_some() || w.workspace != forge_core::workflow::Workspace::Branch
+        };
+        let mut for_cards = all.values().filter(|w| w.input == Input::Card).filter(fits);
+        match (for_cards.next(), for_cards.next()) {
+            (None, _) => Ok(None),
+            (Some(only), None) => Ok(Some(only.id.as_str())),
+            (Some(_), Some(_)) => Err(
+                "the factory has more than one workflow for cards; name one with /workflow".into(),
+            ),
+        }
+    }
+
+    /// Start `workflow` on a card in Ready, which moves to In progress; or
+    /// why it can't start.
+    fn flow(
+        &self,
+        tx: &mut Tx<'_>,
+        card: &Card,
+        workflow: &str,
+    ) -> Result<Result<(), String>, StoreError> {
+        let begin = Begin {
+            workflow: Slug::new(workflow).map_err(|e| StoreError::Corrupt(e.to_string()))?,
+            project: card
+                .project
+                .as_deref()
+                .map(Slug::new)
+                .transpose()
+                .ok()
+                .flatten(),
+            commit: None,
+            channel: ALL.into(),
+            card: Some(card.number),
+            // Only you put a card in Ready (spec §7.5).
+            authorization: Authorization::YouConfirmed,
+        };
+        let run = match self.flows.begin(tx, &begin) {
+            Ok(run) => run,
+            Err(StartError::Refused(why)) => return Ok(Err(why)),
+            Err(StartError::Store(e)) => return Err(e),
+        };
+        let what = cards::Started::Workflow {
+            number: run.number,
+            workflow,
+        };
+        cards::started(tx, card, what)?;
+        let text = format!(
+            "card #{} came into Ready: workflow `{workflow}` works on it as workflow run #{}.",
+            card.number, run.number
+        );
+        let id = self.ids.new_uuid().to_string();
+        post_notice(tx, &id, ALL, &text, None)?;
+        tracing::info!(card = card.number, workflow_run = run.number, %workflow, "a card started its workflow");
+        Ok(Ok(()))
     }
 
     /// The bot a card starts and the linked project it works in (`None`
@@ -172,7 +262,11 @@ impl Starter {
         };
         let run = runs::queue(tx, new, opening.messages())?;
         opening.opened(tx, &run.id, run.number)?;
-        cards::started(tx, card, run.number, &bot.config.bot.id)?;
+        let what = cards::Started::Run {
+            number: run.number,
+            bot: &bot.config.bot.id,
+        };
+        cards::started(tx, card, what)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",
             card.number, run.number
@@ -188,9 +282,11 @@ impl Starter {
     }
 }
 
-/// Drive the runs a change started, now that it's stored.
+/// Drive the runs a change started, now that it's stored, and the
+/// workflow runs: a look goes on with any it started.
 pub fn drive(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, started: Vec<Run>) {
     for run in started {
         runs::spawn(Arc::clone(daemon), Arc::clone(host), run);
     }
+    daemon.workflows.notify_one();
 }

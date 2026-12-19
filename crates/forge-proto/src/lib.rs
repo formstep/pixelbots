@@ -32,8 +32,8 @@ pub use automations::{
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, ColumnCounts,
-    CommentInfo, CommentResult, Set,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
+    CardWorkflowRun, ColumnCounts, CommentInfo, CommentResult, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
@@ -77,7 +77,8 @@ pub use workflows::{
 pub const PROTOCOL_VERSION: u32 = 16;
 /// The oldest protocol this build still speaks.
 ///
-/// 16: `workflow.*` is new, which an older forged doesn't serve.
+/// 16: `workflow.*` is new, which an older forged doesn't serve, and
+/// `card.edit` may name a card's workflow, which an older forged refuses.
 /// 15: `automation.*` and `github.*` are new, which an older forged doesn't
 /// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,

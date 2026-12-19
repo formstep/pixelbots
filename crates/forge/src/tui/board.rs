@@ -494,6 +494,8 @@ pub(crate) mod tests {
             updated_at_ms: 0,
             run: None,
             waits_for: Vec::new(),
+            workflow: None,
+            workflow_run: None,
         }
     }
 

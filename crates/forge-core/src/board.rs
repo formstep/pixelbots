@@ -208,8 +208,8 @@ pub enum Change {
     /// The card moves from one column to another.
     Move { from: Column, to: Column },
     /// The card's fields change while it's in `column`. `defines_work`:
-    /// its title, description, assignee or blockers change, which is what a
-    /// card in Ready starts.
+    /// its title, description, assignee, blockers or workflow change, which
+    /// is what a card in Ready starts.
     Edit { column: Column, defines_work: bool },
 }
 

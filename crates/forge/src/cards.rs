@@ -207,8 +207,13 @@ pub fn activity(e: &EventRecord) -> String {
             format!("{by} mentioned it in {}", crate::text::place(channel))
         }
         "card.started" => {
-            let bot = e.data["bot"].as_str().unwrap_or("its bot");
-            format!("{bot} started on it as run #{run}")
+            if let Some(n) = e.data["workflow_run"].as_u64() {
+                let workflow = e.data["workflow"].as_str().unwrap_or("its workflow");
+                format!("workflow {workflow} started on it as workflow run #{n}")
+            } else {
+                let bot = e.data["bot"].as_str().unwrap_or("its bot");
+                format!("{bot} started on it as run #{run}")
+            }
         }
         kind => match kind.strip_prefix("run.") {
             Some(status) => format!("run #{run} {status}"),
@@ -242,6 +247,8 @@ mod tests {
             updated_at_ms: 0,
             run: None,
             waits_for: Vec::new(),
+            workflow: None,
+            workflow_run: None,
         }
     }
 
@@ -327,6 +334,10 @@ mod tests {
                 json!({ "run": 152, "bot": "developer", "by": "forge" }),
             ),
             event("run.completed", json!({ "run": 152 })),
+            event(
+                "card.started",
+                json!({ "workflow_run": 3, "workflow": "build-feature", "by": "forge" }),
+            ),
             event("card.commented", json!({ "by": "you\u{1b}[2J" })),
             event(
                 "card.mentioned",
@@ -348,6 +359,7 @@ mod tests {
                 "qa changed its title, blocked by",
                 "developer started on it as run #152",
                 "run #152 completed",
+                "workflow build-feature started on it as workflow run #3",
                 "you commented",
                 "you mentioned it in #all",
                 "developer mentioned it in @developer",

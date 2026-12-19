@@ -213,6 +213,26 @@ pub fn by_number(conn: &Connection, number: i64) -> Result<Option<WorkflowRun>> 
 }
 
 /// The workflow runs in `status`, oldest first.
+/// The workflow runs `card` started, oldest first.
+pub fn of_card(conn: &Connection, card: i64) -> Result<Vec<WorkflowRun>> {
+    let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE card = ?1 ORDER BY number");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([card], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The newest workflow run each card started, by card.
+pub fn newest_by_card(conn: &Connection) -> Result<std::collections::HashMap<i64, WorkflowRun>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM workflow_runs WHERE number IN
+             (SELECT MAX(number) FROM workflow_runs WHERE card IS NOT NULL GROUP BY card)"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], from_row)?;
+    let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(all.into_iter().filter_map(|w| Some((w.card?, w))).collect())
+}
+
 pub fn with_status(conn: &Connection, status: WorkflowStatus) -> Result<Vec<WorkflowRun>> {
     let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE status = ?1 ORDER BY number");
     let mut stmt = conn.prepare(&sql)?;

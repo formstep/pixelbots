@@ -22,6 +22,8 @@ mod browser;
 mod budgets;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
+#[path = "scenarios/card_workflows.rs"]
+mod card_workflows;
 #[path = "scenarios/channel_changes.rs"]
 mod channel_changes;
 #[path = "scenarios/channels.rs"]

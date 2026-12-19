@@ -90,6 +90,22 @@ pub struct CardInfo {
     /// once they are.
     #[serde(default)]
     pub waits_for: Vec<u64>,
+    /// The workflow it starts in Ready, if you named one; else the
+    /// factory's workflow for cards, or one run of its bot (spec §10.1).
+    #[serde(default)]
+    pub workflow: Option<String>,
+    /// The newest workflow run it started, if any: while it goes, the card
+    /// doesn't start another.
+    #[serde(default)]
+    pub workflow_run: Option<CardWorkflowRun>,
+}
+
+/// A workflow run a card started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardWorkflowRun {
+    pub number: u64,
+    pub workflow: String,
+    pub status: crate::WorkflowStatus,
 }
 
 /// A run a card started.
@@ -189,6 +205,9 @@ pub struct CardEditParams {
     pub due: Option<Set<String>>,
     #[serde(default)]
     pub blocked_by: Option<Vec<u64>>,
+    /// The workflow it starts in Ready: one whose `input` is `card`.
+    #[serde(default)]
+    pub workflow: Option<Set<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
