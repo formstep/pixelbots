@@ -236,7 +236,7 @@ impl App {
     }
 
     /// The bots in the open channel; `None` when every bot is.
-    fn members_here(&self) -> Option<Vec<String>> {
+    pub(super) fn members_here(&self) -> Option<Vec<String>> {
         if let Some(bot) = self.current.strip_prefix('@') {
             return Some(vec![bot.to_string()]);
         }

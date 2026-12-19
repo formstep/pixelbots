@@ -323,15 +323,28 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         .collect()
 }
 
-/// The runs a message with @mentions would start, to confirm.
+/// The runs a message with @mentions would start, to confirm. A bot that
+/// isn't in the open channel is marked: it reads only your message.
 fn confirm_line(app: &App, t: &Theme) -> Option<Line<'static>> {
+    let here = app.members_here();
+    let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
+    let place = match app.current.strip_prefix('@') {
+        Some(bot) => format!("your chat with {}", clean(bot)),
+        None => format!("#{}", clean(&app.current)),
+    };
     let who: Vec<String> = app
         .composer
         .runs()?
         .iter()
-        .map(|r| match &r.model {
-            Some(model) => format!("{} ({model})", r.bot),
-            None => r.bot.clone(),
+        .map(|r| {
+            let mut notes: Vec<String> = r.model.iter().cloned().collect();
+            if outside(&r.bot) {
+                notes.push(format!("not in {place}: reads only your message"));
+            }
+            match notes.as_slice() {
+                [] => r.bot.clone(),
+                _ => format!("{} ({})", r.bot, notes.join("; ")),
+            }
         })
         .collect();
     Some(Line::from(vec![
@@ -817,6 +830,46 @@ mod tests {
                 .unwrap();
             assert!(widest <= 110, "{width}: a line of {widest} columns");
         }
+    }
+
+    #[test]
+    fn the_confirm_line_marks_a_bot_that_isnt_in_the_channel() {
+        use crate::tui::app::Msg;
+        use crate::tui::keys::tests::planned;
+        use forge_proto::ChannelInfo;
+        let mut app = app();
+        let channel = |name: &str, members: &[&str]| ChannelInfo {
+            name: name.into(),
+            members: members.iter().map(ToString::to_string).collect(),
+            default_bot: None,
+            instructions: None,
+        };
+        app.update(Msg::Channels(vec![
+            channel("all", &[]),
+            channel("reviews", &["qa"]),
+        ]));
+        app.open("reviews");
+        app.composer = "@developer @qa look".into();
+        app.composer
+            .confirm(vec![planned("developer"), planned("qa")]);
+        let text = screen(&app, 140, 24);
+        assert!(
+            text.contains(
+                "starts developer (sonnet; not in #reviews: reads only your message), \
+                 qa (sonnet) · ⏎ start"
+            ),
+            "{text}"
+        );
+
+        app.open("all");
+        app.composer = "@developer look".into();
+        app.composer.confirm(vec![planned("developer")]);
+        let text = screen(&app, 140, 24);
+        assert!(
+            text.contains("starts developer (sonnet) · ⏎ start"),
+            "{text}"
+        );
+        assert!(!text.contains("not in"), "every bot is in #all: {text}");
     }
 
     #[test]
