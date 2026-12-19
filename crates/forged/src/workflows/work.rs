@@ -1,8 +1,10 @@
 //! A step's work on its workflow run's branch, committed by forged (ADR
 //! 14). The commit is written before a look, outside the store's
 //! transaction, as git is; the look records it as the step's run's move
-//! with the attempt that passed; then the branch moves. A forged stopped
-//! before the branch moved moves it on its next look.
+//! with the attempt that passed; the branch takes it before the next look,
+//! which goes on from there. So the branch never holds a commit Forge
+//! doesn't know as a run's, and a forged stopped in between moves it all
+//! the same.
 
 use crate::daemon::Daemon;
 use crate::git::{self, step};
@@ -18,23 +20,30 @@ use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, Attempt, WorkflowRun};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use step::Work;
 
-/// The commits written for the steps whose runs completed, by workflow
-/// run: none if nothing changed, or why it couldn't be written.
-pub type Written = HashMap<String, Result<Option<Work>, String>>;
+/// What was done in the worktrees of the running workflow runs before a
+/// look, by workflow run.
+#[derive(Debug, Default)]
+pub struct Prepared {
+    /// The commits written for the steps whose runs completed: none if
+    /// nothing changed, or why it couldn't be written.
+    pub written: HashMap<String, Result<Option<Work>, String>>,
+    /// Why the commit of the step that last passed isn't on its branch.
+    pub unlanded: HashMap<String, String>,
+}
 
-/// Before a look at `running`: move each branch a stopped forged left
-/// behind the step that last passed, and write the commit of each step
-/// whose run has completed.
+/// Before a look at `running`: put on its branch the commit of each step
+/// that last passed, and write the commit of each step whose run has
+/// completed.
 pub async fn prepare(
     daemon: &Daemon,
     host: &FactoryHost,
     running: &[WorkflowRun],
-) -> Result<Written, StoreError> {
-    let mut written = Written::new();
+) -> Result<Prepared, StoreError> {
+    let mut prepared = Prepared::default();
     for run in running {
         let (Some(top), Some(branch)) = (run.worktree_path.as_deref(), run.branch.as_deref())
         else {
@@ -51,8 +60,12 @@ pub async fn prepare(
             })
             .await?;
         let (top, env) = (Path::new(top), wall(daemon, Path::new(top)).await);
-        if let Some(work) = attempts.last().and_then(landed) {
-            land(top, &env, &work).await;
+        if let Some((attempt, work)) = attempts.last().and_then(|a| Some((a, landed(a)?)))
+            && let Err(e) = step::land(top, &env, &work).await
+        {
+            let why = format!("step `{}`'s commit isn't on `{branch}`: {e}", attempt.step);
+            prepared.unlanded.insert(run.id.clone(), why);
+            continue;
         }
         let completed = attempts.last().zip(last_run).filter(|(a, r)| {
             a.status == AttemptStatus::Running && r.status == forge_core::run::RunStatus::Completed
@@ -63,10 +76,11 @@ pub async fn prepare(
                 bot: &step_run.bot,
                 message: &message,
             };
-            written.insert(run.id.clone(), step::commit(top, &env, branch, said).await);
+            let commit = step::commit(top, &env, branch, said).await;
+            prepared.written.insert(run.id.clone(), commit);
         }
     }
-    Ok(written)
+    Ok(prepared)
 }
 
 /// Record `work` as the move of `step_run`, the step whose work it is: the
@@ -83,20 +97,6 @@ pub fn record(tx: &mut Tx<'_>, step_run: &Run, work: Option<&Work>) -> Result<Va
     Ok(json!({ "commit": work.sha, "parent": work.parent, "branch": work.branch }))
 }
 
-/// Move the branches of what a look recorded.
-pub async fn land_all(daemon: &Daemon, landing: Vec<(PathBuf, Work)>) {
-    for (top, work) in landing {
-        let env = wall(daemon, &top).await;
-        land(&top, &env, &work).await;
-    }
-}
-
-async fn land(top: &Path, env: &[(String, String)], work: &Work) {
-    if let Err(e) = step::land(top, env, work).await {
-        tracing::error!(worktree = %top.display(), commit = %work.sha, error = %e, "a step's commit isn't on its branch");
-    }
-}
-
 /// The commit of a step that passed, as its outputs say.
 fn landed(attempt: &Attempt) -> Option<Work> {
     let outputs = attempt.outputs.as_ref()?;
@@ -108,8 +108,8 @@ fn landed(attempt: &Attempt) -> Option<Work> {
     })
 }
 
-/// What a step's commit says: which step of which run, and what its bot
-/// said last, for people (never trusted: ADR 13).
+/// What a step's commit says: which step of which workflow run, and which
+/// run and bot did it, for people (never trusted: ADR 13).
 fn message(run: &WorkflowRun, attempt: &Attempt, step_run: &Run) -> String {
     format!(
         "{} #{}: {}\n\nForge-Workflow: {} #{}\nForge-Step: {} (attempt {})\nForge-Run: {}\nForge-Bot: {}",

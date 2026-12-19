@@ -26,7 +26,6 @@ use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, snapshots};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Go on with every factory's workflow runs, again and again, until forged
@@ -177,27 +176,26 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
     let Ok(loaded) = host.loaded() else {
         return Ok(());
     };
-    let written = work::prepare(daemon, host, &running).await?;
+    let prepared = work::prepare(daemon, host, &running).await?;
+    // A commit this look records lands at the next, which comes at once.
+    let again = !prepared.written.is_empty();
     let engine = Engine {
         loaded,
         secrets: crate::redaction::for_factory(daemon, host).await,
         you: daemon.me.handle(),
         ids: Arc::clone(&daemon.ids),
-        written,
+        prepared,
     };
-    let (started, landing) = host
+    let started = host
         .write(daemon.now_ms(), move |tx| {
-            let (mut started, mut landing) = (Vec::new(), Vec::new());
+            let mut started = Vec::new();
             for run in workflow_runs::with_status(tx.conn(), WorkflowStatus::Running)? {
-                started.extend(engine.step(tx, &run, &mut landing)?);
+                started.extend(engine.step(tx, &run)?);
             }
-            Ok((started, landing))
+            Ok(started)
         })
         .await?;
-    // The runs whose step's work landed go on at once.
-    let landed = !landing.is_empty();
-    work::land_all(daemon, landing).await;
-    if landed {
+    if again {
         daemon.workflows.notify_one();
     }
     for run in started {
@@ -212,25 +210,21 @@ struct Engine {
     secrets: Redactor,
     you: Option<Slug>,
     ids: Arc<dyn forge_core::IdGen>,
-    /// The commits of the steps whose runs completed.
-    written: work::Written,
+    /// What was done in the runs' worktrees before the look.
+    prepared: work::Prepared,
 }
 
 impl Engine {
     /// Take `run` a step on, if it can go one: the run of the step it
     /// starts, if it starts one.
-    /// What the look recorded and the branch still has to take is added
-    /// to `landing`.
-    fn step(
-        &self,
-        tx: &mut Tx<'_>,
-        run: &WorkflowRun,
-        landing: &mut Vec<(PathBuf, work::Work)>,
-    ) -> Result<Option<Run>, StoreError> {
+    fn step(&self, tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<Option<Run>, StoreError> {
         let workflow = match definition(tx.conn(), run)? {
             Ok(workflow) => workflow,
             Err(why) => return self.pause(tx, run, &why).map(|()| None),
         };
+        if let Some(why) = self.prepared.unlanded.get(&run.id) {
+            return self.pause(tx, run, why).map(|()| None);
+        }
         let mut attempts = workflow_runs::attempts(tx.conn(), &run.id)?;
         let settled = match attempts.last() {
             Some(last) => self.settle(tx, run, last)?,
@@ -239,12 +233,10 @@ impl Engine {
         match settled {
             Settled::Open => {}
             Settled::Ended => attempts = workflow_runs::attempts(tx.conn(), &run.id)?,
-            // Its branch takes the commit before the run goes on, which
-            // the next look does.
-            Settled::Committed(top, work) => {
-                landing.push((top, work));
-                return Ok(None);
-            }
+            // Its branch takes the commit before the run goes on: at the
+            // next look, the same way as after a stopped forged.
+            Settled::Committed => return Ok(None),
+            Settled::Unwritten(why) => return self.pause(tx, run, &why).map(|()| None),
         }
         let tried: Vec<_> = attempts.iter().map(Attempt::tried).collect();
         match workflow.next(&tried, run.round) {
@@ -454,22 +446,23 @@ impl Engine {
         let n = ended.number;
         let (outputs, why);
         let mut settled = Settled::Ended;
-        let written = self.written.get(&run.id);
+        let written = self.prepared.written.get(&run.id);
         let how = match (ended.status, written, &run.worktree_path) {
             // It completed after the commits were written: the next look's.
             (RunStatus::Completed, None, Some(_)) => return Ok(Settled::Open),
             (RunStatus::Completed, Some(Err(e)), _) => {
-                why = format!("its work couldn't be committed: {e}");
+                why = format!("forged couldn't commit step `{}`'s work: {e}", last.step);
+                settled = Settled::Unwritten(why.clone());
                 Ended::Failed(&why)
             }
-            (RunStatus::Completed, written, top) => {
+            (RunStatus::Completed, written, _) => {
                 let said = runs::last_words(tx.conn(), &ended.id)?;
                 let work = written
                     .and_then(|w| w.as_ref().ok())
                     .and_then(Option::as_ref);
                 let recorded = work::record(tx, &ended, work)?;
-                if let (Some(work), Some(top)) = (work, top) {
-                    settled = Settled::Committed(PathBuf::from(top), work.clone());
+                if work.is_some() {
+                    settled = Settled::Committed;
                 }
                 outputs = json!({ "summary": said, "run": n, "work": recorded });
                 Ended::Passed(&outputs)
@@ -495,7 +488,10 @@ enum Settled {
     Ended,
     /// It passed, and its commit, written in its worktree, goes on its
     /// branch.
-    Committed(PathBuf, work::Work),
+    Committed,
+    /// It failed: its work couldn't be committed, which is no attempt's
+    /// to mend, so the run waits for you.
+    Unwritten(String),
 }
 
 /// What the steps a step needs said when they last passed.

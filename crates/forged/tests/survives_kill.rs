@@ -444,9 +444,10 @@ async fn a_result_held_at_the_budget_survives_a_killed_daemon() {
     assert!(told, "the call's result reached the resumed session");
 }
 
-/// M5's "usable when" (spec §19): a workflow run whose forged is killed in
-/// its third step goes on at its third step: that step's run, cut off as
-/// it only spoke, goes on by itself (spec §7.4), and no step starts again.
+/// M5's "usable when" (spec §19): a workflow run on its own branch whose
+/// forged is killed in its third step goes on at its third step: that
+/// step's run, cut off as it only spoke, goes on by itself (spec §7.4), and
+/// no step starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
     use forge_proto::WorkflowStatus;
@@ -455,24 +456,27 @@ async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
     let factory = forge_testkit::temp_factory();
     let step = |key| format!("\n[[step]]\nkey = \"{key}\"\nkind = \"bot\"\nbot = \"developer\"\n");
     let steps = ["one", "two", "three", "four"].map(step).concat();
-    let steps = format!("[workflow]\nid = \"four\"\nversion = 1\n{steps}");
+    let steps = format!("[workflow]\nid = \"four\"\nversion = 1\nworkspace = \"branch\"\n{steps}");
     forge_testkit::write(factory.path(), "workflows/four.toml", &steps);
     let forged = Forged::start(home.path()).await;
     let mut you = forged.client().await;
-    let _: serde_json::Value = you
-        .call(
-            method::FACTORY_REGISTER,
-            PathParams {
-                path: factory.path().display().to_string(),
-            },
-        )
-        .await
-        .expect("register");
+    let project = register_and_link(&you, factory.path()).await;
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(project.path())
+            .status()
+            .expect("git");
+        assert!(done.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
     let mut notes = subscribe(&mut you).await;
     let start = WorkflowStartParams {
         factory: None,
         workflow: "four".into(),
-        project: None,
+        project: Some("app".into()),
         commit: None,
         channel: None,
         card: None,
@@ -481,6 +485,7 @@ async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
         .call(method::WORKFLOW_START, start)
         .await
         .expect("it starts");
+    assert_eq!(started.branch.as_deref(), Some("forge/four-1"));
 
     // Kill it as step three's run speaks.
     deltas(&mut notes, 3, 2).await;

@@ -2,7 +2,7 @@
 //! worktree on a branch of its own, decides what comes next from the run's
 //! attempts, and asks you in its channel when a step can't go on.
 
-use crate::automations::{self, project};
+use crate::automations::project;
 use crate::harness::{self, Daemon, git, history};
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
@@ -14,7 +14,7 @@ use std::path::Path;
 use std::time::Duration;
 
 /// Write `workflows/<id>.toml`: `rest` after its id and version.
-fn workflow(factory: &Path, id: &str, rest: &str) {
+pub fn workflow(factory: &Path, id: &str, rest: &str) {
     let text = format!("[workflow]\nid = \"{id}\"\nversion = 1\n{rest}");
     forge_testkit::write(factory, &format!("workflows/{id}.toml"), &text);
 }
@@ -37,7 +37,7 @@ instruction = "Build it."
 "#;
 
 /// One bot step on a branch that may fail twice.
-const ONE: &str = r#"workspace = "branch"
+pub const ONE: &str = r#"workspace = "branch"
 attempts = 2
 
 [[step]]
@@ -47,7 +47,7 @@ bot = "developer"
 instruction = "Build it."
 "#;
 
-fn begin(workflow: &str, project: Option<&str>) -> WorkflowStartParams {
+pub fn begin(workflow: &str, project: Option<&str>) -> WorkflowStartParams {
     WorkflowStartParams {
         factory: None,
         workflow: workflow.into(),
@@ -58,7 +58,10 @@ fn begin(workflow: &str, project: Option<&str>) -> WorkflowStartParams {
     }
 }
 
-async fn start(client: &Client, params: WorkflowStartParams) -> Result<WorkflowRunInfo, String> {
+pub async fn start(
+    client: &Client,
+    params: WorkflowStartParams,
+) -> Result<WorkflowRunInfo, String> {
     let started = client.call(method::WORKFLOW_START, params).await;
     started.map_err(|e| e.to_string())
 }
@@ -75,7 +78,7 @@ async fn get(client: &Client, number: u64) -> WorkflowRunInfo {
 }
 
 /// Wait for workflow run `number` to be `status`.
-async fn until(client: &Client, number: u64, status: WorkflowStatus) -> WorkflowRunInfo {
+pub async fn until(client: &Client, number: u64, status: WorkflowStatus) -> WorkflowRunInfo {
     let waited = tokio::time::timeout(harness::WAIT, async {
         loop {
             let run = get(client, number).await;
@@ -96,7 +99,7 @@ async fn until(client: &Client, number: u64, status: WorkflowStatus) -> Workflow
 }
 
 /// Each attempt, as (step, attempt, status).
-fn tried(run: &WorkflowRunInfo) -> Vec<(&str, u32, AttemptStatus)> {
+pub fn tried(run: &WorkflowRunInfo) -> Vec<(&str, u32, AttemptStatus)> {
     let all = run.attempts.iter();
     all.map(|a| (a.step.as_str(), a.attempt, a.status))
         .collect()
@@ -327,102 +330,4 @@ async fn a_workflow_run_stops_at_its_budget() {
     let why = paused.error.unwrap_or_default();
     assert!(why.starts_with("its steps used "), "{why}");
     assert!(why.ends_with("all of its 10 (`budget_tokens`)"), "{why}");
-}
-
-/// A step's bot changes files on the run's branch and moves no ref there:
-/// forged commits its work when its run completes, as the step's run's
-/// (ADR 14), and your checkout stays as it was.
-#[tokio::test(flavor = "multi_thread")]
-async fn forged_commits_a_step_s_work_on_its_branch() {
-    let turns = [
-        harness::command("git commit -am mine"),
-        FakeTurn::call(
-            "",
-            "write_file",
-            &serde_json::json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
-        ),
-        FakeTurn::text("Built a CSV button."),
-    ];
-    let d = Daemon::start_with(turns, |f| {
-        workflow(f, "one", ONE);
-        let commit = "[permissions]\ncommands = [{ rule = \"git commit …\", mode = \"always\" }]";
-        harness::bot_toml(f, "developer", commit);
-        harness::file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\"");
-    })
-    .await;
-    let dir = project();
-    d.link(dir.path()).await;
-    let head = git(dir.path(), &["rev-parse", "HEAD"]);
-    let client = d.client().await;
-
-    let started = start(&client, begin("one", Some("app")))
-        .await
-        .expect("it starts");
-    let done = until(&client, started.number, WorkflowStatus::Completed).await;
-
-    let refused = &harness::tool_results(&d.fake.requests()[1].messages)[0];
-    assert!(
-        refused.contains("forged commits each step's work"),
-        "{refused}"
-    );
-    let tip = git(dir.path(), &["rev-parse", "forge/one-1"]);
-    assert_ne!(tip, head);
-    assert_eq!(git(dir.path(), &["rev-parse", "forge/one-1^"]), head);
-    let shown = git(dir.path(), &["show", "forge/one-1:src/csv.rs"]);
-    assert_eq!(shown, "pub fn csv() {}");
-    let by = git(dir.path(), &["log", "-1", "--format=%an", "forge/one-1"]);
-    assert_eq!(by, "developer");
-    let work = done.attempts[0].run.expect("its run");
-    let name = "refs/heads/forge/one-1";
-    let store = d.store();
-    let moved = store
-        .read(move |c| forge_store::run_moves::left(c, name, &tip))
-        .await
-        .expect("read")
-        .expect("the move is the step's run's");
-    assert_eq!(moved.number, i64::try_from(work).unwrap());
-    // Yours is as it was.
-    assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
-    assert!(!dir.path().join("src/csv.rs").exists());
-    assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
-}
-
-/// A commit forged makes for a step is the step's run's (ADR 13): a run an
-/// automation starts on it is that run's child, one deeper, so the cap on
-/// automations starting each other counts a workflow's commits too.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_step_s_commit_leads_on_from_its_run() {
-    let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"product-owner\"\n\
-                     instruction = \"Review it.\"\n";
-    let turns = [
-        FakeTurn::call(
-            "",
-            "write_file",
-            &serde_json::json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
-        ),
-        FakeTurn::text("Built."),
-        FakeTurn::text("Reviewed."),
-    ];
-    let d = Daemon::start_with(turns, |f| {
-        automations::with(harness::MAC, &[("po-review", on_commit)])(f);
-        workflow(f, "one", ONE);
-        harness::file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\"");
-    })
-    .await;
-    let dir = project();
-    d.link(dir.path()).await;
-    automations::seen(&d).await;
-    let (client, mut notes) = d.watcher().await;
-
-    start(&client, begin("one", Some("app")))
-        .await
-        .expect("it starts");
-    let review = automations::started(&client, &mut notes, "po-review").await;
-    let all = automations::runs(&client).await;
-    let step = all
-        .iter()
-        .find(|r| r.bot == "developer")
-        .expect("the step's");
-    let (depth, parent) = automations::lineage(&d, review.number).await;
-    assert_eq!((depth, parent.as_deref()), (1, Some(step.id.as_str())));
 }

@@ -76,6 +76,12 @@ pub async fn land(top: &Path, env: &[(String, String)], work: &Work) -> Result<(
     if now == work.sha {
         return Ok(());
     }
+    if now != work.parent {
+        return Err(format!(
+            "it moved to {now}, from {} where the commit was made",
+            work.parent
+        ));
+    }
     // The worktree's index is the commit's tree already: `commit` added
     // the step's files to it.
     let to = ["update-ref", &work.branch, &work.sha, &work.parent];
