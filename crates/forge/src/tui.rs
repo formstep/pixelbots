@@ -27,6 +27,7 @@ mod notices;
 mod panes;
 mod screens;
 mod secrets;
+mod settings;
 mod setups;
 mod shell;
 mod theme;
@@ -188,13 +189,7 @@ async fn event_loop(
         warmed.get_or_init(shell::complete::Sources::load);
     });
 
-    let mut app = App::default();
-    let size = terminal.size()?;
-    app.update(Msg::Resized {
-        width: size.width,
-        height: size.height,
-    });
-    capture_mouse();
+    let (mut app, mut kept) = opened(terminal)?;
     // Calls to forged: dropped (cancelled) with the TUI; nobody needs
     // their answers then.
     let mut calls = JoinSet::new();
@@ -233,7 +228,10 @@ async fn event_loop(
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
             for effect in effects {
                 match effect {
-                    Effect::Quit => return finish_recording(&mut records).await,
+                    Effect::Quit => {
+                        keep_display(&mut app, &mut kept);
+                        return finish_recording(&mut records).await;
+                    }
                     Effect::Shell { channel, command } => {
                         let folder = shell_folder(&session).await;
                         // Your command gets the terminal as it was: no mouse
@@ -280,6 +278,38 @@ async fn event_loop(
                 }
             }
         }
+        keep_display(&mut app, &mut kept);
+    }
+}
+
+/// The app as it opens: this Mac's display, read once (and written again
+/// whenever it changes), at the terminal's size, with the mouse if the
+/// display takes it.
+fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
+    let (kept, display) = settings::Kept::read(forge_proto::paths::data_dir().join(settings::FILE));
+    let mut app = App::with_display(display, settings::no_color_set(), kept.path().to_path_buf());
+    let size = terminal.size()?;
+    app.update(Msg::Resized {
+        width: size.width,
+        height: size.height,
+    });
+    if app.mouse_captured {
+        capture_mouse();
+    }
+    Ok((app, kept))
+}
+
+/// Write the app's display to `tui.toml` if it changed: at once, so a
+/// crash keeps it, but not in the middle of a drag; what went wrong is a
+/// note.
+fn keep_display(app: &mut App, kept: &mut settings::Kept) {
+    let now = app.display();
+    if app.panes.dragging || !kept.differs(&now) {
+        return;
+    }
+    // A small file, but a write all the same: off the async threads.
+    if let Err(e) = tokio::task::block_in_place(|| kept.keep(now)) {
+        app.note(&format!("the display settings weren't saved: {e:#}"));
     }
 }
 

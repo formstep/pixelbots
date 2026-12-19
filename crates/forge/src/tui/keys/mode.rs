@@ -88,7 +88,9 @@ impl App {
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
             Screen::Memory => self.memory.deleting.is_some(),
             Screen::Secrets => self.secrets.entering(),
-            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Files => false,
+            Screen::Chat | Screen::Git | Screen::Settings | Screen::Waiting | Screen::Files => {
+                false
+            }
         }
     }
 }
@@ -113,6 +115,8 @@ mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::secrets::tests::on_secrets;
+    use crate::tui::settings::Setting;
+    use crate::tui::settings::tests::{on_settings, select};
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::time::Instant;
@@ -383,6 +387,9 @@ mod tests {
         ("navigating files", || files(Focus::Navigating)),
         ("navigating git", || on(Screen::Git, Focus::Navigating)),
         ("navigating runs", || on(Screen::Runs, Focus::Navigating)),
+        ("navigating settings", || {
+            on(Screen::Settings, Focus::Navigating)
+        }),
         ("in the board's cards", on_board),
         ("in an open card", || {
             let mut app = on_board();
@@ -446,6 +453,19 @@ mod tests {
             let mut app = on_secrets();
             press(&mut app, KeyCode::Down);
             press(&mut app, KeyCode::Char('d'));
+            app
+        }),
+        ("in the settings", on_settings),
+        ("in the settings, on the sidebar's width", || {
+            let mut app = on_settings();
+            app.panes.wanted = Some(40);
+            select(&mut app, Setting::Sidebar);
+            app
+        }),
+        ("in the settings, NO_COLOR set", || {
+            let mut app = on_settings();
+            app.settings.no_color = true;
+            select(&mut app, Setting::Colors);
             app
         }),
         ("a permission ask", permission),
@@ -698,6 +718,7 @@ mod tests {
             Screen::Board,
             Screen::Files,
             Screen::Runs,
+            Screen::Settings,
             Screen::Waiting,
             Screen::Memory,
             Screen::Secrets,

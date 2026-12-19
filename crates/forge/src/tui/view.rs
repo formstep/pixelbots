@@ -18,6 +18,7 @@ mod palette;
 mod rows;
 mod runs;
 mod secrets;
+mod settings;
 mod sidebar;
 mod text;
 mod waiting;
@@ -62,7 +63,7 @@ fn parts(area: Rect) -> [Rect; 5] {
 }
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    draw_in(frame, app, &Theme::from_env());
+    draw_in(frame, app, &Theme::shown(app.settings.colored()));
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
@@ -81,6 +82,7 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Waiting => waiting::waiting(frame, app, t, body),
         Screen::Memory => memory::memory(frame, app, t, body),
         Screen::Secrets => secrets::secrets(frame, app, t, body),
+        Screen::Settings => settings::settings(frame, app, t, body),
     }
 }
 

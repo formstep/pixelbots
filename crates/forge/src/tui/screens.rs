@@ -11,6 +11,8 @@ pub enum Screen {
     /// Arrives with its milestone; until then it says so.
     Git,
     Runs,
+    /// This Mac's display, which the TUI keeps (spec §17.2).
+    Settings,
     /// Everything waiting on you: not in the header's order, but opened
     /// from the chat's sidebar (spec §17.2).
     Waiting,
@@ -22,7 +24,14 @@ pub enum Screen {
 
 impl Screen {
     /// Every screen, as the header lists them and ←/→ walk them.
-    pub const ALL: [Self; 5] = [Self::Chat, Self::Board, Self::Files, Self::Git, Self::Runs];
+    pub const ALL: [Self; 6] = [
+        Self::Chat,
+        Self::Board,
+        Self::Files,
+        Self::Git,
+        Self::Runs,
+        Self::Settings,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -31,6 +40,7 @@ impl Screen {
             Self::Files => "files",
             Self::Git => "git",
             Self::Runs => "runs",
+            Self::Settings => "settings",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
             Self::Secrets => "secrets",
@@ -47,18 +57,26 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Files | Self::Runs | Self::Waiting | Self::Memory | Self::Secrets
+            Self::Board
+                | Self::Files
+                | Self::Runs
+                | Self::Settings
+                | Self::Waiting
+                | Self::Memory
+                | Self::Secrets
         )
     }
 
     /// The focus this screen can have that is nearest to `wanted`: only the
-    /// chat has a composer to type in, only the board, files and runs a
-    /// list of their own, and Waiting and Memory are only lists.
+    /// chat has a composer to type in, only the board, files, runs and
+    /// settings a list of their own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) | (Self::Git, _) => Focus::Navigating,
             (Self::Waiting | Self::Memory | Self::Secrets, _)
-            | (Self::Board | Self::Files | Self::Runs, Focus::Typing) => Focus::Within,
+            | (Self::Board | Self::Files | Self::Runs | Self::Settings, Focus::Typing) => {
+                Focus::Within
+            }
             (_, wanted) => wanted,
         }
     }

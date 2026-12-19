@@ -17,6 +17,7 @@ use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
+use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
@@ -385,6 +386,8 @@ pub struct App {
     /// Whether the TUI has the mouse (to drag the divider and scroll);
     /// `/mouse` gives it back to the terminal, to select text as usual.
     pub mouse_captured: bool,
+    /// The Settings screen, and the colors it switches.
+    pub settings: Settings,
 }
 
 impl Default for App {
@@ -426,6 +429,7 @@ impl Default for App {
             frame: 0,
             panes: Panes::default(),
             mouse_captured: true,
+            settings: Settings::default(),
         }
     }
 }
@@ -741,6 +745,7 @@ impl App {
             | Screen::Board
             | Screen::Runs
             | Screen::Git
+            | Screen::Settings
             | Screen::Waiting
             | Screen::Files
             | Screen::Memory

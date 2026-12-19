@@ -24,18 +24,24 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Span::raw("   "),
     ];
     let before = MARGIN + "forge".len() + 3;
-    let (mut tabs, underline) = tabs(&names, app.screen.index(), t);
+    let width = usize::from(line.width);
+    // What waits on you always shows: in a narrow terminal the tabs stand
+    // a column closer to leave it room.
+    let mut right = waiting(app, t);
+    let words: usize = names.iter().map(|n| wide(n)).sum();
+    let waits: usize = right.iter().map(Span::width).sum();
+    let roomy = |apart: usize| before + words + apart * (names.len() - 1) + 2 + waits + MARGIN;
+    let apart = if roomy(TAB_GAP) <= width { TAB_GAP } else { 1 };
+    let (mut tabs, underline) = spaced(&names, app.screen.index(), t, apart);
     if app.focus == Focus::Navigating {
         // The spaces around the current tab are its marks' places.
         spans.pop();
         spans.push(Span::raw("  "));
-        tabs = marked(tabs, app.screen.index(), t);
+        tabs = marked(tabs, app.screen.index(), t, apart);
     }
     spans.extend(tabs);
-    let width = usize::from(line.width);
     let left: usize = spans.iter().map(Span::width).sum();
-    // What waits on you always shows; the factory only if there's room.
-    let mut right = waiting(app, t);
+    // The factory shows only if there's room.
     let place = place(app);
     let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
     if !place.is_empty() && used(&right) + 3 + wide(&place) + 3 <= width {
@@ -55,10 +61,11 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     );
 }
 
-/// `tabs` with `‹` and `›` around the current one, in the last column of
-/// the gap before it and the first of the gap after, so nothing moves.
-/// The caller leaves one column less before the first tab.
-fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme) -> Vec<Span<'static>> {
+/// `tabs`, set `gap` columns apart, with `‹` and `›` around the current
+/// one, in the last column of the gap before it and the first of the gap
+/// after, so nothing moves. The caller leaves one column less before the
+/// first tab.
+fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme, gap: usize) -> Vec<Span<'static>> {
     let mut out = Vec::with_capacity(tabs.len() + 2);
     // `tabs` is name, gap, name, gap, …: the current name is at 2 × current.
     let at = current * 2;
@@ -68,7 +75,7 @@ fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme) -> Vec<Span<'stat
             out.push(span.style(t.picked.patch(t.strong)));
             out.push(Span::styled("›", t.accent));
         } else if i + 1 == at || i == at + 1 {
-            out.push(Span::raw(" "));
+            out.push(Span::raw(" ".repeat(gap.saturating_sub(1))));
         } else {
             out.push(span);
         }
@@ -88,6 +95,7 @@ pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         | Screen::Board
         | Screen::Files
         | Screen::Runs
+        | Screen::Settings
         | Screen::Waiting
         | Screen::Memory
         | Screen::Secrets => return,
@@ -108,6 +116,9 @@ pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
+/// The columns between two tabs, where there's room.
+const TAB_GAP: usize = 2;
+
 /// Tabs side by side: the current one in the text color, the others muted.
 /// Also where the current one starts and how wide it is, for its underline.
 pub(super) fn tabs(
@@ -115,13 +126,23 @@ pub(super) fn tabs(
     current: usize,
     t: &Theme,
 ) -> (Vec<Span<'static>>, (usize, u16)) {
+    spaced(names, current, t, TAB_GAP)
+}
+
+/// [`tabs`], `gap` columns apart.
+fn spaced(
+    names: &[&str],
+    current: usize,
+    t: &Theme,
+    gap: usize,
+) -> (Vec<Span<'static>>, (usize, u16)) {
     let mut spans = Vec::new();
     let mut underline = (0, 0);
     let mut at = 0;
     for (i, name) in names.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::raw("  "));
-            at += 2;
+            spans.push(Span::raw(" ".repeat(gap)));
+            at += gap;
         }
         if i == current {
             underline = (at, u16::try_from(wide(name)).unwrap_or(0));
