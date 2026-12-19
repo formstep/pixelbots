@@ -97,11 +97,14 @@ Next, in order:
    form in `#all` while a factory has no bots (`/starter` opens it again). Next: setup
    routines, domain-expert's proposals, retro-bot, `template.update`.
 
-**Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
-`.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
-the first two dogfooding gaps. It's for Onur to accept and merge: it changes what bots may do.
-Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, and how it merges
-with M4.
+**Also waiting, apart from M4:** `feat/bot-search-edit` (worktree `.claude/worktrees/bot-tools`,
+off `main`) gives bots `search_files` and `edit_file` (ADR 12), the first two of the dogfooding
+gaps in PROGRESS.md's follow-ups. It's for Onur to accept and merge: it changes what bots may
+do. A trial merge with `draft/m4-3` (2026-12-18) conflicts only
+in `Cargo.lock` and `crates/forged/Cargo.toml`, where each adds a dependency, beside what M4
+already conflicts in with `main` (`runner.rs`, `runner/tests.rs`, PROGRESS.md); `runs/agent.rs`,
+`tools/command.rs`, `tools/questions.rs` and `workspace.rs` merge cleanly. Both add ADRs (M4
+has 10 and 11, this 12).
 
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's

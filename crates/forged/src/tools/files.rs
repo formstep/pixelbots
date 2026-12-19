@@ -1,11 +1,16 @@
-//! `read_file`, `list_files`, `write_file` and `delete_file` (spec §7.1).
+//! `read_file`, `list_files`, `write_file`, `edit_file` and `delete_file`
+//! (spec §7.1).
 //!
 //! Interactive runs work in your checkout without a lock, so a write is
 //! refused if the file changed since the bot last saw it: the bot reads it
 //! again and redoes its change. What it saw is the SHA-256 of the whole file
 //! as it read or wrote it, even when only a part was shown.
 
-use super::{ListArgs, Outcome, ReadArgs, WriteArgs};
+pub(crate) mod edit;
+pub(crate) mod read;
+pub(crate) mod search;
+
+use super::{ListArgs, Outcome, WriteArgs};
 use crate::workspace::{PathError, Workspace};
 use forge_core::approval::AskedWrite;
 use forge_core::diff::Change;
@@ -19,14 +24,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// The most of a file shown at once: its first and last 16 KB (spec §7.4).
-const SHOWN_HEAD: usize = 16 * 1024;
-const SHOWN_TAIL: usize = 16 * 1024;
 /// Files larger than this aren't read at all.
 const MAX_READ: u64 = 8 * 1024 * 1024;
-/// The largest image shown to the model, in bytes: its base64 stays under
-/// the 5 MB an image may be.
-pub(crate) const MAX_IMAGE: usize = 3_750_000;
 /// The most entries `list_files` returns.
 const MAX_ENTRIES: usize = 1000;
 
@@ -66,85 +65,7 @@ fn key(real: &Path) -> String {
     real.to_string_lossy().into_owned()
 }
 
-/// Read a file. Secrets are removed from the whole text before the part
-/// asked for is cut from it, so a key split across lines can't slip out
-/// (spec §16.2).
-pub fn read(ws: &Workspace, args: &ReadArgs, secrets: &Redactor) -> Outcome {
-    let (file, real) = match ws.open_read(&args.path) {
-        Ok(opened) => opened,
-        Err(e) => return refused(&e),
-    };
-    let shown = ws.relative(&real);
-    let bytes = match read_all(&file, &shown) {
-        Ok(bytes) => bytes,
-        Err(why) => return Outcome::refused(why),
-    };
-    let change = FileChange {
-        path: key(&real),
-        op: FileOp::Read,
-        before: None,
-        after: Some(sha256_hex(&bytes)),
-    };
-    if let Some(kind) = image_kind(&bytes) {
-        return image(&shown, &bytes, kind, change);
-    }
-    let Ok(text) = std::str::from_utf8(&bytes) else {
-        let why = format!(
-            "`{shown}` isn't text ({} bytes); it can't be shown.",
-            bytes.len()
-        );
-        return Outcome::done(why, Some(change));
-    };
-    Outcome::done(excerpt(&secrets.redact(text), args), Some(change))
-}
-
-/// A PNG or a JPEG, told by its first bytes, never by its name.
-pub(crate) fn image_kind(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else {
-        None
-    }
-}
-
-/// An image the model sees with the result. The text, which is what's
-/// journaled, says what it is; the pixels are never kept, and Forge can't
-/// look in them for secrets.
-fn image(shown: &str, bytes: &[u8], mime_type: &str, change: FileChange) -> Outcome {
-    use base64::Engine as _;
-    if bytes.len() > MAX_IMAGE {
-        let why = format!(
-            "`{shown}` is an image of {} bytes; images over {MAX_IMAGE} bytes aren't shown.",
-            bytes.len()
-        );
-        return Outcome::done(why, Some(change));
-    }
-    // A PNG's size is in its header.
-    let size = if mime_type == "image/png" && bytes.len() >= 24 {
-        let edge = |at: usize| {
-            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-        };
-        format!("{}x{}, ", edge(16), edge(20))
-    } else {
-        String::new()
-    };
-    let hash = change.after.clone().unwrap_or_default();
-    let text = format!(
-        "`{shown}` is an image ({mime_type}, {size}{} bytes, sha256 {}); it's shown with this \
-         result.",
-        bytes.len(),
-        hash.get(..12).unwrap_or(&hash)
-    );
-    let mut outcome = Outcome::done(text, Some(change));
-    outcome.image = Some(forge_proto::ToolImage {
-        mime_type: mime_type.into(),
-        data: base64::engine::general_purpose::STANDARD.encode(bytes),
-    });
-    outcome
-}
-
+/// A file's bytes, if it's a file Forge reads whole.
 fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
     let meta = file
         .metadata()
@@ -163,48 +84,6 @@ fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("`{shown}` can't be read: {e}"))?;
     Ok(bytes)
-}
-
-/// The lines asked for, shortened in the middle if they're long.
-fn excerpt(text: &str, args: &ReadArgs) -> String {
-    if args.offset.is_none() && args.limit.is_none() {
-        return shorten(text);
-    }
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let first = args.offset.unwrap_or(1).max(1);
-    if first > lines.len() {
-        return format!("[the file has {} lines]", lines.len());
-    }
-    let last = args
-        .limit
-        .map_or(lines.len(), |n| (first + n.max(1) - 1).min(lines.len()));
-    let part: String = lines[first - 1..last].concat();
-    format!(
-        "[lines {first}–{last} of {}]\n{}",
-        lines.len(),
-        shorten(&part)
-    )
-}
-
-/// The first and last 16 KB of a long text, cut at line ends where possible.
-pub(super) fn shorten(text: &str) -> String {
-    if text.len() <= SHOWN_HEAD + SHOWN_TAIL {
-        return text.to_string();
-    }
-    let mut head_end = floor_boundary(text, SHOWN_HEAD);
-    if let Some(nl) = text[..head_end].rfind('\n') {
-        head_end = nl + 1;
-    }
-    let mut tail_start = ceil_boundary(text, text.len() - SHOWN_TAIL);
-    if let Some(nl) = text[tail_start..].find('\n') {
-        tail_start += nl + 1;
-    }
-    let hidden = text[head_end..tail_start].matches('\n').count();
-    format!(
-        "{}[… {hidden} lines not shown; read them with offset and limit …]\n{}",
-        &text[..head_end],
-        &text[tail_start..]
-    )
 }
 
 pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
@@ -318,28 +197,82 @@ struct Put {
 /// (or it's new). The error is what the bot is told.
 fn put(ws: &Workspace, memory: &FileMemory, path: &str, bytes: &[u8]) -> Result<Put, String> {
     let opened = ws.open_write(path).map_err(|e| format!("{e}."))?;
-    let shown = ws.relative(&opened.real);
-    let mut file = opened.file;
-    let before = if opened.created {
-        None
+    let held = if opened.created {
+        Held::made(ws, opened.file, opened.real)
     } else {
-        Some(sha256_hex(&read_all(&file, &shown)?))
+        Held::seen(ws, memory, opened.file, opened.real)?
     };
-    unchanged(memory.get(&opened.real), before.as_deref(), &shown)?;
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(bytes))
-        .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
-    Ok(Put {
-        shown,
-        created: opened.created,
-        change: FileChange {
-            path: key(&opened.real),
-            op: FileOp::Write,
-            before,
-            after: Some(sha256_hex(bytes)),
-        },
-    })
+    held.replace(bytes)
+}
+
+/// A file opened to be changed, as the bot last saw it, or new.
+struct Held {
+    file: File,
+    real: PathBuf,
+    shown: String,
+    /// What it holds.
+    old: Vec<u8>,
+    /// Whether it was made a moment ago.
+    made: bool,
+}
+
+impl Held {
+    /// A file just made.
+    fn made(ws: &Workspace, file: File, real: PathBuf) -> Self {
+        let shown = ws.relative(&real);
+        Self {
+            file,
+            real,
+            shown,
+            old: Vec::new(),
+            made: true,
+        }
+    }
+
+    /// A file that was there: read, and refused unless it's as the bot
+    /// last saw it.
+    fn seen(
+        ws: &Workspace,
+        memory: &FileMemory,
+        file: File,
+        real: PathBuf,
+    ) -> Result<Self, String> {
+        let shown = ws.relative(&real);
+        let old = read_all(&file, &shown)?;
+        unchanged(memory.get(&real), Some(&sha256_hex(&old)), &shown)?;
+        Ok(Self {
+            file,
+            real,
+            shown,
+            old,
+            made: false,
+        })
+    }
+
+    /// Replace what it holds with `bytes`.
+    fn replace(self, bytes: &[u8]) -> Result<Put, String> {
+        let Self {
+            mut file,
+            real,
+            shown,
+            old,
+            made,
+        } = self;
+        file.set_len(0)
+            .and_then(|()| file.seek(SeekFrom::Start(0)))
+            .and_then(|_| file.write_all(bytes))
+            .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
+        Ok(Put {
+            created: made,
+            change: FileChange {
+                path: key(&real),
+                op: FileOp::Write,
+                before: (!made).then(|| sha256_hex(&old)),
+                after: Some(sha256_hex(bytes)),
+            },
+            shown,
+        })
+    }
 }
 
 pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
@@ -377,20 +310,44 @@ pub fn check_read(ws: &Workspace, path: &str) -> Result<(), String> {
 /// Whether a write could go ahead, changing nothing: the path checks and
 /// the stale-write check, so a write refused anyway is never asked about.
 pub fn check_write(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
-    match ws.open_read(path) {
-        Ok((file, real)) => {
-            let shown = ws.relative(&real);
-            if file.metadata().is_ok_and(|m| m.is_dir()) {
-                return Err(format!("{}.", PathError::Folder(shown)));
-            }
-            let hash = sha256_hex(&read_all(&file, &shown)?);
-            unchanged(memory.get(&real), Some(&hash), &shown)
-        }
-        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            ws.resolve_new(path).map(drop).map_err(|e| format!("{e}."))
-        }
-        Err(e) => Err(format!("{e}.")),
+    match current(ws, path)? {
+        Some(now) => now.unchanged(memory),
+        None => ws.resolve_new(path).map(drop).map_err(|e| format!("{e}.")),
     }
+}
+
+/// A file as it is now, read whole.
+struct Current {
+    bytes: Vec<u8>,
+    real: PathBuf,
+    shown: String,
+}
+
+impl Current {
+    /// The stale-write check of it.
+    fn unchanged(&self, memory: &FileMemory) -> Result<(), String> {
+        unchanged(
+            memory.get(&self.real),
+            Some(&sha256_hex(&self.bytes)),
+            &self.shown,
+        )
+    }
+}
+
+/// What's at `path` now, changing nothing; `None` if nothing is. The error
+/// is what the bot is told.
+fn current(ws: &Workspace, path: &str) -> Result<Option<Current>, String> {
+    let (file, real) = match ws.open_read(path) {
+        Ok(opened) => opened,
+        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{e}.")),
+    };
+    let shown = ws.relative(&real);
+    if file.metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(format!("{}.", PathError::Folder(shown)));
+    }
+    let bytes = read_all(&file, &shown)?;
+    Ok(Some(Current { bytes, real, shown }))
 }
 
 /// The file a write or a delete of `path` would act on, as it's shown:
@@ -411,17 +368,49 @@ pub fn asked_write(
     new: &str,
     secrets: &Redactor,
 ) -> Option<AskedWrite> {
-    let old = match ws.open_read(path) {
-        Ok((file, real)) => Some(read_all(&file, &ws.relative(&real)).ok()?),
-        Err(PathError::Io(_, e)) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return None,
-    };
-    let (was, is) = before_and_after(old.as_deref().unwrap_or_default(), new.as_bytes());
-    Some(AskedWrite {
+    let old = current(ws, path).ok()?;
+    Some(asked_change(
+        old.as_ref().map(|c| c.bytes.as_slice()),
+        new,
+        secrets,
+    ))
+}
+
+/// Why a write or an edit you OK'd doesn't go ahead, if what it would make
+/// of `path` isn't what its ask `shown`: a file is there that wasn't, or
+/// what's hidden in it moved what an edit finds. The bot is told to make
+/// the call again, which asks about what it would do now. The lines shown
+/// changing aren't compared, as a diff past its time can come out
+/// otherwise; that the file is as the bot last saw it is checked as it's
+/// written.
+pub fn drift(path: &str, shown: Option<&AskedWrite>, now: Option<&AskedWrite>) -> Option<String> {
+    let made = |w: &AskedWrite| (w.new, w.text.clone());
+    if shown.map(made) == now.map(made) {
+        return None;
+    }
+    let appeared = shown.is_some_and(|s| s.new) && now.is_some_and(|n| !n.new);
+    Some(if appeared {
+        format!(
+            "Nothing was done: there's a file at `{path}` now, and the person was shown a new \
+             one. Read it, then make the call again to ask them about it."
+        )
+    } else {
+        format!(
+            "Nothing was done: it would change `{path}` otherwise than the person was shown. \
+             Read it, then make the call again to ask them about it."
+        )
+    })
+}
+
+/// What a file that holds `old` (`None` for no file) would change to hold
+/// `new`, without `secrets`.
+fn asked_change(old: Option<&[u8]>, new: &str, secrets: &Redactor) -> AskedWrite {
+    let (was, is) = before_and_after(old.unwrap_or_default(), new.as_bytes());
+    AskedWrite {
         new: old.is_none(),
         change: Change::between(&was, &is, secrets),
         text: secrets.redact(new).into_owned(),
-    })
+    }
 }
 
 /// Whether a delete could go ahead, changing nothing.
@@ -453,36 +442,23 @@ fn refused(e: &PathError) -> Outcome {
     Outcome::refused(format!("{e}."))
 }
 
-/// The largest char boundary at or before `i`.
-fn floor_boundary(text: &str, mut i: usize) -> usize {
-    while !text.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-/// The smallest char boundary at or after `i`.
-fn ceil_boundary(text: &str, mut i: usize) -> usize {
-    while !text.is_char_boundary(i) {
-        i += 1;
-    }
-    i
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::tools::ReadArgs;
 
-    struct Fixture {
+    /// A project, its workspace and what a run saw of its files; the
+    /// other file tools' tests use it too.
+    pub(crate) struct Fixture {
         _dir: tempfile::TempDir,
-        root: PathBuf,
-        ws: Workspace,
-        memory: FileMemory,
+        pub(crate) root: PathBuf,
+        pub(crate) ws: Workspace,
+        pub(crate) memory: FileMemory,
     }
 
     impl Fixture {
-        fn read(&mut self, path: &str) -> Outcome {
-            let out = read(
+        pub(crate) fn read(&mut self, path: &str) -> Outcome {
+            let out = read::run(
                 &self.ws,
                 &ReadArgs {
                     path: path.into(),
@@ -495,7 +471,7 @@ mod tests {
             out
         }
 
-        fn write(&mut self, path: &str, content: &str) -> Outcome {
+        pub(crate) fn write(&mut self, path: &str, content: &str) -> Outcome {
             let out = write(
                 &self.ws,
                 &self.memory,
@@ -524,20 +500,20 @@ mod tests {
             )
         }
 
-        fn remember(&mut self, out: &Outcome) {
+        pub(crate) fn remember(&mut self, out: &Outcome) {
             if let Some(change) = &out.change {
                 self.memory.remember(change);
             }
         }
 
-        fn on_disk(&self, rel: &str) -> String {
+        pub(crate) fn on_disk(&self, rel: &str) -> String {
             std::fs::read_to_string(self.root.join(rel)).unwrap()
         }
     }
 
     /// A project with a `.git`, the factory inside it at `factory/`, and a
     /// folder next to it.
-    fn fixture() -> Fixture {
+    pub(crate) fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().canonicalize().unwrap();
         let root = base.join("project");
@@ -562,30 +538,6 @@ mod tests {
             ws,
             memory: FileMemory::default(),
         }
-    }
-
-    #[test]
-    fn a_key_read_in_part_is_still_removed() {
-        let mut f = fixture();
-        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n\
-                   QyNTUxOQAAACD0000000000\n-----END OPENSSH PRIVATE KEY-----\nafter\n";
-        std::fs::write(f.root.join("id_ed25519"), key).unwrap();
-        let part = read(
-            &f.ws,
-            &ReadArgs {
-                path: "id_ed25519".into(),
-                offset: Some(2),
-                limit: Some(2),
-            },
-            &Redactor::default(),
-        );
-        assert_eq!(part.text, "[lines 2–3 of 5]\n[redacted]\n[redacted]\n");
-        let whole = f.read("id_ed25519");
-        assert!(
-            whole.text.ends_with("[redacted]\nafter\n"),
-            "{}",
-            whole.text
-        );
     }
 
     #[test]
@@ -615,6 +567,12 @@ mod tests {
     #[test]
     fn an_existing_file_must_be_read_first() {
         let mut f = fixture();
+        // Refused before it's asked about, too.
+        assert_eq!(
+            check_write(&f.ws, &f.memory, "src/lib.rs"),
+            Err("`src/lib.rs` exists and you haven't read it; read it first.".into())
+        );
+        assert_eq!(check_write(&f.ws, &f.memory, "src/new.rs"), Ok(()));
         let out = f.write("src/lib.rs", "clobbered");
         assert!(!out.ok);
         assert_eq!(
@@ -756,105 +714,38 @@ mod tests {
         assert!(f.root.join("src/lib.rs").exists());
     }
 
+    /// An OK covers what its ask showed: a file there now where a new one
+    /// was shown, or any other change, isn't made.
     #[test]
-    fn binary_files_are_described_not_shown() {
-        let mut f = fixture();
-        std::fs::write(f.root.join("logo.png"), [0x89, b'P', 0xff, 0xfe]).unwrap();
-        let out = f.read("logo.png");
-        assert!(out.ok);
-        assert_eq!(
-            out.text,
-            "`logo.png` isn't text (4 bytes); it can't be shown."
-        );
-        assert!(out.change.is_some(), "a read binary file may be replaced");
-        assert!(out.image.is_none(), "a name isn't what makes an image");
-    }
-
-    /// A PNG or a JPEG goes to the model as an image; what's kept, the
-    /// text, only says what it was.
-    #[test]
-    fn an_image_is_shown_to_the_model_and_described_in_the_text() {
-        use base64::Engine as _;
-        let mut f = fixture();
-        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        png.extend([0, 0, 1, 0x77, 0, 0, 0, 0xC8, 8, 6, 0, 0, 0]);
-        std::fs::write(f.root.join("shot.png"), &png).unwrap();
-        let out = f.read("shot.png");
-        assert!(out.ok);
-        assert!(
-            out.text
-                .starts_with("`shot.png` is an image (image/png, 375x200, 29 bytes, sha256 "),
-            "{}",
-            out.text
-        );
-        let image = out.image.unwrap();
-        assert_eq!(image.mime_type, "image/png");
-        let sent = base64::engine::general_purpose::STANDARD
-            .decode(image.data)
-            .unwrap();
-        assert_eq!(sent, png);
-
-        std::fs::write(f.root.join("photo"), [0xFF, 0xD8, 0xFF, 0xE0, 1, 2]).unwrap();
-        assert_eq!(f.read("photo").image.unwrap().mime_type, "image/jpeg");
-
-        let mut big = png.clone();
-        big.resize(MAX_IMAGE + 1, 0);
-        std::fs::write(f.root.join("big.png"), &big).unwrap();
-        let out = f.read("big.png");
-        assert!(out.image.is_none());
-        assert!(
-            out.text.contains("images over 3750000 bytes aren't shown"),
-            "{}",
-            out.text
-        );
-    }
-
-    #[test]
-    fn long_files_show_their_ends_and_parts_on_request() {
-        let mut f = fixture();
-        let text = (1..=5000).fold(String::new(), |mut text, n| {
-            let _ = writeln!(text, "line {n}");
-            text
-        });
-        std::fs::write(f.root.join("big.txt"), &text).unwrap();
-        let out = f.read("big.txt");
-        assert!(out.text.starts_with("line 1\nline 2\n"));
-        assert!(out.text.ends_with("line 5000\n"));
-        assert!(
-            out.text
-                .contains("lines not shown; read them with offset and limit")
-        );
-        assert!(out.text.len() < 33 * 1024);
-        assert_eq!(out.change.unwrap().after, Some(sha256_hex(text.as_bytes())));
-
-        let part = read(
-            &f.ws,
-            &ReadArgs {
-                path: "big.txt".into(),
-                offset: Some(10),
-                limit: Some(2),
-            },
-            &Redactor::default(),
-        );
-        assert_eq!(part.text, "[lines 10–11 of 5000]\nline 10\nline 11\n");
-        let beyond = read(
-            &f.ws,
-            &ReadArgs {
-                path: "big.txt".into(),
-                offset: Some(9000),
-                limit: None,
-            },
-            &Redactor::default(),
-        );
-        assert_eq!(beyond.text, "[the file has 5000 lines]");
-    }
-
-    #[test]
-    fn shortening_respects_characters() {
-        let text = "é".repeat(20_000);
-        let short = shorten(&text);
-        assert!(short.starts_with('é') && short.ends_with('é'));
-        assert!(short.contains("not shown"));
+    fn an_ok_covers_only_what_its_ask_showed() {
+        let none = Redactor::default();
+        let new = asked_change(None, "a\n", &none);
+        let over = asked_change(Some(b"b\n"), "a\n", &none);
+        let other = asked_change(Some(b"b\n"), "c\n", &none);
+        assert_eq!(drift("x", Some(&new), Some(&new)), None);
+        assert_eq!(drift("x", None, None), None);
+        // The lines shown changing aren't compared: past its time a diff can
+        // come out otherwise. The file the bot saw is checked as it's
+        // written.
+        let elsewise = AskedWrite {
+            change: asked_change(Some(b"z\n"), "a\n", &none).change,
+            ..over.clone()
+        };
+        assert_eq!(drift("x", Some(&over), Some(&elsewise)), None);
+        let appeared = drift("x", Some(&new), Some(&over)).expect("refused");
+        assert!(appeared.starts_with("Nothing was done: there's a file at `x` now"));
+        for (shown, now) in [
+            (Some(&over), Some(&other)),
+            (Some(&over), None),
+            (None, Some(&over)),
+            (Some(&over), Some(&new)),
+        ] {
+            let moved = drift("x", shown, now).expect("refused");
+            assert!(
+                moved.starts_with("Nothing was done: it would change `x` otherwise"),
+                "{moved}"
+            );
+        }
     }
 
     #[test]

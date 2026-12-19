@@ -77,6 +77,18 @@ pub fn open_rw(path: &Path) -> io::Result<File> {
     )
 }
 
+/// Open a file that's there for reading and writing, never making one.
+/// Otherwise as [`open_rw`].
+pub fn open_existing_rw(path: &Path) -> io::Result<File> {
+    plain(
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(flags())
+            .open(path)?,
+    )
+}
+
 /// Make every write to `file` go to its end (`O_APPEND`), as `>>` does.
 pub fn set_append(file: &File) -> io::Result<()> {
     use nix::fcntl::{FcntlArg, OFlag, fcntl};

@@ -2,11 +2,14 @@
 //! results back to the model, and what happens to a call cut off by a crash.
 
 use crate::harness::{
-    Daemon, event, events, file_permissions, post, resolve, resume_note, run_answering, run_detail,
-    run_to_end, tool_results,
+    Daemon, approval_notices, event, events, file_permissions, next_ask_of, permission, post,
+    resolve, resume_note, run_answering, run_detail, run_to_end, tool_results,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, RunParams, RunSummary, StepKind, StepStatus, method};
+use forge_proto::{
+    ApprovalKind, ApprovalNotice, AskTarget, AskedWrite, DiffKind, FileOp, GrantScope, RunParams,
+    RunSummary, StepKind, StepStatus, method,
+};
 use serde_json::json;
 use std::path::Path;
 
@@ -86,7 +89,9 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
         [
             "read_file",
             "list_files",
+            "search_files",
             "write_file",
+            "edit_file",
             "delete_file",
             "run_command",
             "create_card",
@@ -113,6 +118,303 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
     assert_eq!(
         written.data["path"],
         real.join("src/lib.rs").display().to_string()
+    );
+}
+
+/// A bot finds code with `search_files` and changes a line with
+/// `edit_file`, no command to ask about; each edit asks as a write does,
+/// showing the lines that change, and a second edit needs no read between.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_finds_code_and_edits_it_in_place() {
+    let edit = |old: &str, new: &str| {
+        FakeTurn::call(
+            "",
+            "edit_file",
+            &json!({ "path": "src/lib.rs", "old_string": old, "new_string": new }),
+        )
+    };
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "Where is it?",
+                "search_files",
+                &json!({ "pattern": r"fn \w+\(", "name": "*.rs" }),
+            ),
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            edit("broken", "fixed"),
+            edit("{}", "{ 1 }"),
+            // One that can't be made is refused, not asked about.
+            edit("not in the file", "x"),
+            FakeTurn::text("Fixed it."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    forge_testkit::write(dir.path(), ".git/hooks/x.rs", "fn hidden() {}\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer fix lib.rs").await;
+    for (old, new) in [
+        ("fn broken() {}", "fn fixed() {}"),
+        ("fn fixed() {}", "fn fixed() { 1 }"),
+    ] {
+        let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+        let AskTarget::File { op, path, write } = &permission(&asked).target else {
+            panic!("a file ask: {asked:?}");
+        };
+        assert_eq!((*op, path.as_str()), (FileOp::Write, "src/lib.rs"));
+        let write = write.as_ref().expect("the lines it changes");
+        assert!(!write.new);
+        assert_eq!(
+            changed(write),
+            [(DiffKind::Removed, old), (DiffKind::Added, new)]
+        );
+        resolve(&client, asked.id, GrantScope::Once, None)
+            .await
+            .expect("OK'd");
+    }
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let run = run_detail(&client, number).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        "fn fixed() { 1 }\n"
+    );
+    let summaries: Vec<&str> = run
+        .steps
+        .iter()
+        .filter_map(|s| s.summary.as_deref())
+        .collect();
+    assert!(
+        summaries.contains(&r"search_files fn \w+\( in .")
+            && summaries.contains(&"edit_file src/lib.rs"),
+        "{summaries:?}"
+    );
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert_eq!(
+        results,
+        [
+            "src/lib.rs:1: fn broken() {}",
+            "fn broken() {}\n",
+            "Edited `src/lib.rs` at line 1.",
+            "Edited `src/lib.rs` at line 1.",
+            "`old_string` isn't in `src/lib.rs`. Give it exactly as the file has it, spaces and \
+             line ends too; read the file again if you're not sure.",
+        ]
+    );
+}
+
+/// A search that needs your OK asks to read its folder: what the OK
+/// covers, which is more than the lines the bot is then shown. One that
+/// can't run isn't asked about.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_asks_to_read_its_folder() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call(
+                "",
+                "search_files",
+                &json!({ "pattern": "fn (", "path": "." }),
+            ),
+            FakeTurn::call(
+                "",
+                "search_files",
+                &json!({ "pattern": "fn", "path": "src" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let posted = post(&client, "all", "@developer find functions").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let ask = permission(&asked);
+    assert_eq!(ask.tool, "search_files");
+    assert_eq!(
+        ask.target,
+        AskTarget::File {
+            op: FileOp::Read,
+            path: "src".into(),
+            write: None
+        }
+    );
+    let notices = approval_notices(&client, "all").await;
+    assert!(
+        matches!(&*notices, [ApprovalNotice::Asks { what, .. }] if what == "developer asks to read `src`"),
+        "{notices:?}"
+    );
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert!(
+        results[0].starts_with("`pattern` isn't a regular expression Forge can use"),
+        "{results:?}"
+    );
+    assert_eq!(results[1], "src/lib.rs:1: fn broken() {}");
+}
+
+/// The lines an ask to write shows going and coming.
+fn changed(write: &AskedWrite) -> Vec<(DiffKind, &str)> {
+    write
+        .diff
+        .iter()
+        .filter(|l| l.kind != DiffKind::Kept)
+        .map(|l| (l.kind, l.text.as_str()))
+        .collect()
+}
+
+/// An OK covers the edit its ask showed. Where the text is found depends
+/// on what's hidden: a `.env` changed while the ask waits can hide the
+/// place shown and show another, and the edit then isn't made.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_edits_only_the_place_its_ask_showed() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            FakeTurn::call(
+                "",
+                "edit_file",
+                &json!({ "path": "src/lib.rs", "old_string": "let a = 1;", "new_string": "let a = 2;" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    let lib = "let a = 1; // one\ntoken = let a = 1; // two\n";
+    forge_testkit::write(dir.path(), "src/lib.rs", lib);
+    forge_testkit::write(dir.path(), ".env", "T=\"let a = 1; // two\"\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer bump a").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let AskTarget::File { write, .. } = &permission(&asked).target else {
+        panic!("a file ask: {asked:?}");
+    };
+    assert_eq!(
+        changed(write.as_ref().expect("the lines it changes")),
+        [
+            (DiffKind::Removed, "let a = 1; // one"),
+            (DiffKind::Added, "let a = 2; // one")
+        ]
+    );
+    // Now the first line is hidden and the second shown.
+    forge_testkit::write(dir.path(), ".env", "T=\"let a = 1; // one\"\n");
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/lib.rs")).unwrap(),
+        lib
+    );
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert!(
+        results[1].starts_with("Nothing was done: it would change `src/lib.rs` otherwise"),
+        "{results:?}"
+    );
+}
+
+/// An OK covers the write its ask showed: a file that went while the ask
+/// waited isn't made again in its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_writes_only_what_its_ask_showed() {
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/lib.rs" })),
+            FakeTurn::call(
+                "",
+                "write_file",
+                &json!({ "path": "src/lib.rs", "content": "fn fixed() {}\n" }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer fix lib.rs").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    std::fs::remove_file(dir.path().join("src/lib.rs")).unwrap();
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert!(!dir.path().join("src/lib.rs").exists());
+    let requests = d.fake.requests();
+    let results = tool_results(&requests[requests.len() - 1].messages);
+    assert!(
+        results[1].starts_with("Nothing was done: it would change `src/lib.rs` otherwise"),
+        "{results:?}"
+    );
+}
+
+/// An OK'd write of a long change goes ahead: what the ask stored, the
+/// diff cut short, is what it would change still.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_writes_a_long_change_its_ask_showed() {
+    let lines = |name: &str| -> String {
+        (0..400)
+            .map(|n| format!("let {name}{n} = {n};\n"))
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    let (old, new) = (lines("a"), lines("b"));
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("", "read_file", &json!({ "path": "src/long.rs" })),
+            FakeTurn::call(
+                "",
+                "write_file",
+                &json!({ "path": "src/long.rs", "content": new }),
+            ),
+            FakeTurn::text("Done."),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"ask\""),
+    )
+    .await;
+    let dir = project();
+    forge_testkit::write(dir.path(), "src/long.rs", &old);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let posted = post(&client, "all", "@developer rename them").await;
+    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
+    let AskTarget::File { write, .. } = &permission(&asked).target else {
+        panic!("a file ask: {asked:?}");
+    };
+    assert!(write.as_ref().is_some_and(|w| w.more > 0), "{write:?}");
+    resolve(&client, asked.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+    let number = posted.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("src/long.rs")).unwrap(),
+        new
     );
 }
 
