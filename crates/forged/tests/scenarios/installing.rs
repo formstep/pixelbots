@@ -104,6 +104,8 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
     none_written(d.factory_path());
     nothing_left(&d);
 
+    // What a crash left while it wrote is gone, not installed.
+    forge_testkit::write(d.factory_path(), "templates/.retro.forge-new/junk.md", "x");
     let installed: TemplateInstalled = client
         .call(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
         .await
@@ -115,6 +117,8 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
         let written = std::fs::read_to_string(factory.join("templates/retro").join(rel));
         assert_eq!(written.expect("written"), *text, "{rel}");
     }
+    assert!(!factory.join("templates/.retro.forge-new").exists());
+    assert!(!factory.join("templates/retro/junk.md").exists());
     let lock = std::fs::read_to_string(factory.join("forge.lock")).unwrap();
     let lock = ForgeLock::parse(&lock).expect("a lock");
     let pinned = lock.get("retro").expect("pinned");
@@ -388,4 +392,179 @@ async fn what_a_stopped_forged_left_is_dropped() {
     for left in ["template-fetches", "template-tries"] {
         assert!(!data.join(left).exists(), "{left} is left");
     }
+}
+
+/// What isn't installed as it is: a factory whose `templates/` leads out
+/// of it, a `forge.lock` that doesn't read, and a template half there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_with_a_template_half_there_or_a_way_out_is_refused() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    let factory = d.factory_path();
+    let install = || {
+        client.call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+    };
+
+    // `templates/` a link out of the factory: nothing is written there.
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), factory.join("templates")).unwrap();
+    let refused = install().await.map_err(rpc).expect_err("a way out");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+    assert!(refused.message.contains("templates"), "{}", refused.message);
+    assert_eq!(
+        std::fs::read_dir(outside.path()).unwrap().count(),
+        0,
+        "written outside"
+    );
+    assert!(!factory.join("forge.lock").exists());
+    std::fs::remove_file(factory.join("templates")).unwrap();
+
+    // A `forge.lock` that doesn't read: nothing is written over it.
+    std::fs::write(factory.join("forge.lock"), "[[template]]\nname = 3\n").unwrap();
+    let refused = install()
+        .await
+        .map_err(rpc)
+        .expect_err("a lock that doesn't read");
+    assert!(
+        refused.message.contains("forge.lock"),
+        "{}",
+        refused.message
+    );
+    assert!(!factory.join("templates/retro").exists());
+
+    // Its folder there, but not in `forge.lock`; then in it, with no folder.
+    std::fs::remove_file(factory.join("forge.lock")).unwrap();
+    let by_hand = "[template]\nname = \"retro\"\nauthor = \"you\"\nversion = \"0.1.0\"\n\
+                   description = \"Yours.\"\n";
+    forge_testkit::write(factory, "templates/retro/template.toml", by_hand);
+    let refused = install().await.map_err(rpc).expect_err("its folder there");
+    assert!(
+        refused.message.contains("installed already"),
+        "{}",
+        refused.message
+    );
+    std::fs::remove_dir_all(factory.join("templates/retro")).unwrap();
+    let pinned = format!(
+        "[[template]]\nname = \"retro\"\nurl = \"x\"\ncommit = \"{}\"\n[template.files]\n",
+        shown.commit
+    );
+    std::fs::write(factory.join("forge.lock"), &pinned).unwrap();
+    let refused = install().await.map_err(rpc).expect_err("pinned already");
+    assert!(
+        refused.message.contains("installed already"),
+        "{}",
+        refused.message
+    );
+    assert!(!factory.join("templates/retro").exists());
+    assert_eq!(
+        std::fs::read_to_string(factory.join("forge.lock")).unwrap(),
+        pinned
+    );
+}
+
+/// Templates never hold secrets: one that looks like it does is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_that_holds_a_secret_is_refused() {
+    let repo = tempfile::tempdir().unwrap();
+    let mut files: Vec<(&str, &str)> = RETRO.to_vec();
+    files.push((
+        "skills/retro/token.md",
+        "Use ghp_0123456789abcdefghijABCDEFGHIJ012345 to push.",
+    ));
+    repository(repo.path(), &files);
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    let all = shown.refused.join("\n");
+    assert!(
+        all.contains("`skills/retro/token.md` holds what looks like a secret"),
+        "{all}"
+    );
+    let refused = client
+        .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+        .await
+        .map_err(rpc)
+        .expect_err("a secret");
+    assert!(refused.message.contains("a secret"), "{}", refused.message);
+    none_written(d.factory_path());
+}
+
+/// An MCP server a template needs that the factory doesn't have is shown,
+/// and stops nothing; a bot's rule for it is refused, as any bot's is.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mcp_server_the_factory_lacks_is_shown() {
+    let repo = tempfile::tempdir().unwrap();
+    let mut files: Vec<(&str, &str)> = RETRO.to_vec();
+    let needs = "[template]\nname = \"retro\"\nauthor = \"Forge\"\nversion = \"1.0.0\"\n\
+                 description = \"Retros.\"\n[requires]\nmcp = [\"tracker\"]\n";
+    files.retain(|(p, _)| *p != "template.toml");
+    files.push(("template.toml", needs));
+    repository(repo.path(), &files);
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    assert_eq!(shown.refused, Vec::<String>::new());
+    assert_eq!(shown.mcp.len(), 1);
+    assert_eq!(
+        (shown.mcp[0].server.as_str(), shown.mcp[0].in_factory),
+        ("tracker", false)
+    );
+
+    let ruled = "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n[context]\nskills = [\"retro\"]\n\
+                 [permissions]\nmcp = [{ server = \"tracker\", mode = \"always\" }]\n";
+    repository(repo.path(), &[("bots/retro-bot/bot.toml", ruled)]);
+    let shown = preview(&client, repo.path()).await;
+    let all = shown.refused.join("\n");
+    assert!(
+        all.contains("`tracker` isn't a server in mcp/servers.toml"),
+        "{all}"
+    );
+}
+
+/// A grant this Mac kept for a bot of the template's bot's id is shown with
+/// its permissions: it would have it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_kept_for_its_bots_id_is_shown() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let mut d = Daemon::start([]).await;
+    d.stop().await;
+    let local = d
+        .socket()
+        .parent()
+        .unwrap()
+        .join("factories/test-factory/local.toml");
+    let kept = "[[grants.retro-bot]]\nkind = \"command\"\nrule = \"git push\"\nmode = \"always\"\n";
+    let text = std::fs::read_to_string(&local).unwrap_or_default();
+    std::fs::write(&local, format!("{text}\n{kept}")).unwrap();
+    d.restart().await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    let grants = &shown.bots[0].grants;
+    assert_eq!(grants.len(), 1, "{grants:?}");
+    assert!(grants[0].contains("git push"), "{grants:?}");
+}
+
+/// A template as big as one may be is shown, all of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_as_big_as_one_may_be_is_shown() {
+    let repo = tempfile::tempdir().unwrap();
+    let line = "What went well, and what didn't.\n";
+    let part = line.repeat((1 << 20) / line.len() - 1);
+    let names: Vec<String> = (0..15)
+        .map(|n| format!("skills/retro/part-{n:02}.md"))
+        .collect();
+    let mut files: Vec<(&str, &str)> = RETRO.to_vec();
+    files.extend(names.iter().map(|n| (n.as_str(), part.as_str())));
+    repository(repo.path(), &files);
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    assert_eq!(shown.refused, Vec::<String>::new());
+    assert_eq!(shown.files.len(), files.len());
+    let total: usize = shown.files.iter().map(|f| f.text.len()).sum();
+    assert!(total > 15 * ((1 << 20) - 64), "{total}");
 }

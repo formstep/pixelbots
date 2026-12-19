@@ -3,8 +3,9 @@
 //!
 //! git is given nothing of yours: no `HOME`, no global or system config
 //! (so no credential helper, no `url.*.insteadOf`, no extra header or
-//! cookie file), no prompt, the `https` protocol alone, and no fetch of an
-//! object it lacks (a promisor's, which a repository's own config names).
+//! cookie file), no prompt, the `https` protocol alone, no fetch of an
+//! object it lacks (a promisor's, which a repository's own config names)
+//! and no replacement of one object by another (`refs/replace`).
 //! A repository on `https://` is fetched into a new bare repository of
 //! Forge's own under its data, one commit deep, dropped once read; a fetch
 //! that grows it past its limit, or takes too long, is stopped. A
@@ -137,6 +138,9 @@ fn env(path: &str, wall: Option<(String, String)>) -> Vec<(String, String)> {
         ("GCM_INTERACTIVE", "never"),
         ("GIT_ALLOW_PROTOCOL", "https"),
         ("GIT_NO_LAZY_FETCH", "1"),
+        // A repository's `refs/replace` would make a commit name other
+        // files than the ones pinned.
+        ("GIT_NO_REPLACE_OBJECTS", "1"),
     ]
     .iter()
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

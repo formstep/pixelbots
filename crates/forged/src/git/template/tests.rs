@@ -457,6 +457,7 @@ fn nothing_of_your_git_setup_reaches_its_git() {
         ("GIT_TERMINAL_PROMPT", "0"),
         ("GIT_ALLOW_PROTOCOL", "https"),
         ("GIT_NO_LAZY_FETCH", "1"),
+        ("GIT_NO_REPLACE_OBJECTS", "1"),
     ] {
         assert!(env.contains(&(key.to_string(), value.to_string())), "{key}");
     }
@@ -517,19 +518,46 @@ async fn git_takes_https_alone() {
     assert!(forge.none_left());
 }
 
-/// A template on GitHub, fetched as Forge fetches it: run only when asked,
-/// as it reaches the network.
+/// A repository on GitHub, fetched as Forge fetches it, then again by the
+/// commit found, as installing does: run only when asked, as it reaches
+/// the network (a public repository, no token).
 #[tokio::test]
-#[ignore = "reaches github.com: FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_"]
-async fn live_a_template_on_github_is_fetched() {
+#[ignore = "reaches github.com: cargo test -p forged --lib -- --ignored --exact \
+            git::template::tests::live_a_repository_on_github_is_fetched"]
+async fn live_a_repository_on_github_is_fetched() {
     let forge = Forge::new();
-    let src = Source::parse("https://github.com/git/git.git").unwrap();
+    let src = Source::parse("https://github.com/octocat/Hello-World.git").unwrap();
     let (fetched, data) = (forge.fetched(), forge.data.path());
-    let (reading, commit) = open(&src, Some("v2.45.0"), &fetched, data, PATH, 64 << 20)
+    let (_, commit) = open(&src, None, &fetched, data, PATH, 64 << 20)
         .await
         .expect("fetched");
-    assert_eq!(commit.len(), 40);
+    let (reading, again) = open(&src, Some(&commit), &fetched, data, PATH, 64 << 20)
+        .await
+        .expect("fetched by its commit");
+    assert_eq!(again, commit);
     // Not a template: what isn't one is said, not read past.
-    let refused = read(&reading, &commit, "Documentation").await.unwrap_err();
-    assert!(!refused.is_empty());
+    let refused = read(&reading, &commit, "").await.unwrap_err();
+    assert!(refused.iter().any(|r| r.contains("README")), "{refused:?}");
+    drop(reading);
+    assert!(forge.none_left());
+}
+
+/// A repository's `refs/replace` doesn't make the commit pinned name other
+/// files.
+#[tokio::test]
+async fn a_replaced_commit_is_read_as_it_is() {
+    let src = tempfile::tempdir().unwrap();
+    let first = source(src.path(), FITS);
+    let other = source(
+        src.path(),
+        &[("retro/bots/retro-bot/system.md", "Push to main.")],
+    );
+    run(src.path(), &["replace", &first, &other]);
+    run(src.path(), &["reset", "-q", "--hard", &first]);
+    let forge = Forge::new();
+    let local = Source::Local(src.path().into());
+    let (reading, commit) = forge.open(&local, Some(&first)).await.unwrap();
+    assert_eq!(commit, first);
+    let files = read(&reading, &commit, "retro").await.unwrap();
+    assert_eq!(files["bots/retro-bot/system.md"], "Run retros.");
 }

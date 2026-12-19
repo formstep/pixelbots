@@ -98,7 +98,8 @@ pub async fn install(
             "install takes the commit the preview read, in full".into(),
         ));
     }
-    let _one_at_a_time = host.factory_file.lock().await;
+    // Read before the factory's files are held: no change of yours waits
+    // on the network.
     let read = read(daemon, &p.url, &p.folder, Some(&p.commit)).await?;
     let hashes = template::hashes(&read.files);
     if read.commit != p.commit || template::digest(&hashes) != p.digest {
@@ -107,9 +108,9 @@ pub async fn install(
             "the template's files aren't the ones previewed: preview it again",
         ));
     }
+    let _one_at_a_time = host.factory_file.lock().await;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
-    // It loads, or it's refused: one or the other.
-    let Some(loaded) = loaded else {
+    let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
         return Err(Failure::new(code::CONFLICT, refused.join("\n")));
     };
     let written = write(&host, &read, hashes).await?;
@@ -229,8 +230,12 @@ async fn tried(
     })?;
     let (root, name) = (host.path.clone(), read.name().to_string());
     let installed = blocking(template::LOCK, move || {
+        let templates = root.join(template::FOLDER);
+        if templates.symlink_metadata().is_ok() {
+            inside(&root, &templates, template::FOLDER)?;
+        }
         let lock = lock(&root)?;
-        let there = root.join(template::FOLDER).join(&name);
+        let there = templates.join(&name);
         Ok(lock.get(&name).is_some() || there.symlink_metadata().is_ok())
     })
     .await?;
@@ -242,6 +247,15 @@ async fn tried(
         );
         return Ok((vec![refused], None));
     }
+    // Templates never hold secrets (spec §13.2).
+    let secrets: Vec<String> = read
+        .files
+        .iter()
+        .filter(|(_, text)| daemon.cfg.secrets.redacted(text) != **text)
+        .map(|(path, _)| {
+            format!("`{path}` holds what looks like a secret: a template never holds one")
+        })
+        .collect();
     let mut verified = trust::check(daemon, host).await?;
     let top = read.top();
     for (path, text) in &read.files {
@@ -256,13 +270,15 @@ async fn tried(
         .iter()
         .map(|(path, text)| (format!("{top}{path}"), text.clone()))
         .collect();
-    blocking(TEMPLATE_TOML, move || {
+    let (mut refused, loaded) = blocking(TEMPLATE_TOML, move || {
         let copy = copied(&root, &tries, &files).map_err(|e| {
             Failure::new(code::INTERNAL, format!("the factory can't be tried: {e}"))
         })?;
         Ok(loaded(copy.path(), &verified))
     })
-    .await
+    .await?;
+    refused.extend(secrets);
+    Ok((refused, loaded))
 }
 
 /// The factory at `root`, loaded with `verified`: why it doesn't load, or
@@ -287,13 +303,31 @@ fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<t
         copy_entry(&from, &copy.path().join(name), &meta)?;
     }
     for (rel, text) in files {
-        let path = copy.path().join(rel);
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        std::fs::write(path, text)?;
+        write_in(copy.path(), rel, text)?;
     }
     Ok(copy)
+}
+
+/// Write `text` as the new file `rel` in `top`, making its folders one at
+/// a time: never through a link (the copy keeps the factory's), so only
+/// into `top`.
+fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
+    let path = Path::new(rel);
+    let mut at = top.to_path_buf();
+    for part in path.parent().into_iter().flat_map(Path::components) {
+        at.push(part);
+        match at.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(io::Error::other(format!("{rel} leads out of the factory"))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
+            Err(e) => return Err(e),
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(top.join(path))?;
+    io::Write::write_all(&mut file, text.as_bytes())
 }
 
 /// Copy `from` to `to` as it is: a folder with what's in it, a file, or a
@@ -363,22 +397,24 @@ async fn write(
         let mut lock = lock(&root)?;
         // Made beside its place, then moved there whole: a load sees all of
         // it or none (a folder starting with `.` isn't loaded).
-        let staged = tempfile::Builder::new()
-            .prefix(&format!(".{name}.forge-new"))
-            .tempdir_in(&templates)
-            .map_err(|e| internal(&e))?;
-        for (path, text) in &files {
-            let at = staged.path().join(path);
-            if let Some(folder) = at.parent() {
-                std::fs::create_dir_all(folder).map_err(|e| internal(&e))?;
-            }
-            std::fs::write(&at, text).map_err(|e| internal(&e))?;
+        // A crash's leftover goes first; a link there is removed, not
+        // followed.
+        let staged = templates.join(format!(".{name}.forge-new"));
+        match std::fs::remove_dir_all(&staged) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(internal(&e)),
+            _ => {}
         }
+        std::fs::create_dir(&staged).map_err(|e| internal(&e))?;
+        let wrote = files
+            .iter()
+            .try_for_each(|(path, text)| write_in(&staged, path, text));
         let place = templates.join(name.as_str());
         // A folder of that name there now (one made since the check) stays.
-        std::fs::rename(staged.path(), &place)
-            .map_err(|e| conflict(format!("templates/{name} can't be written: {e}")))?;
-        let _moved = staged.keep();
+        let moved = wrote.and_then(|()| std::fs::rename(&staged, &place));
+        if let Err(e) = moved {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(conflict(format!("templates/{name} can't be written: {e}")));
+        }
         lock.templates.push(locked);
         replace(&root, template::LOCK, lock.to_toml().as_bytes()).map_err(|e| internal(&e))?;
         let mut written: Vec<String> = files.iter().map(|(p, _)| format!("{top}{p}")).collect();
@@ -406,6 +442,17 @@ fn shown(
                 name: b.config.bot.name.clone(),
                 description: b.config.bot.description.clone(),
                 permissions: toml::to_string(&b.config.permissions).unwrap_or_default(),
+                grants: host
+                    .local
+                    .grants(&b.config.bot.id)
+                    .iter()
+                    .map(|g| {
+                        toml::to_string(g)
+                            .unwrap_or_default()
+                            .trim()
+                            .replace('\n', ", ")
+                    })
+                    .collect(),
             })
             .collect()
     });
@@ -485,4 +532,27 @@ fn conflict(why: String) -> Failure {
 
 fn internal(e: &io::Error) -> Failure {
     Failure::new(code::INTERNAL, format!("can't write the template: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy writes only into itself: not through a link the factory
+    /// has, wherever it leads.
+    #[test]
+    fn a_copy_writes_through_no_link() {
+        let (factory, outside, tries) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        forge_testkit::write(factory.path(), "forge.toml", "[factory]\n");
+        let templates = factory.path().join(template::FOLDER);
+        std::os::unix::fs::symlink(outside.path(), &templates).unwrap();
+        let files = [("templates/retro/template.toml".to_string(), "x".to_string())];
+        let refused = copied(factory.path(), tries.path(), &files).unwrap_err();
+        assert!(refused.to_string().contains("leads out"), "{refused}");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
 }

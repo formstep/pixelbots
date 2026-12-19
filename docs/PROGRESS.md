@@ -667,10 +667,11 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     nothing of Forge's data (`walled::reading`), since fetching it would start the other end
     through a shell under that repository's own config. git gets no `HOME`, global or system
     config, no protocol but `https`, and fetches no object a repository lacks (a promisor's).
-    Links, submodules, files that aren't text and what isn't a template's are refused before
-    any file is read. Tested by `git::template` and the walled tests; each refusal and wall was
-    shown to fail without it. Fetching from `https://` is tested only with `file://` URLs
-    and an ignored `live_` test against GitHub, never run yet.
+    A repository's `refs/replace` doesn't change what a commit names. Links, submodules, files
+    that aren't text and what isn't a template's are refused before any file is read. Tested
+    by `git::template` and the walled tests; each refusal and wall was shown to fail without
+    it. Fetching from `https://` is tested with `file://` URLs, and by an ignored `live_` test
+    against a public GitHub repository.
   - `template.preview`, `template.install` and `template.list` (`rpc/templates.rs`, protocol
     16): a preview reads the commit, then loads the factory as forged would with the template
     in it (a copy of what the loader reads, under Forge's data, with the template's guarded
@@ -680,10 +681,15 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     digest of every file, reads that commit again and refuses if anything differs, writes
     `templates/<name>/` at once (made beside it and moved in) and its entry in `forge.lock`,
     trusts its guarded files on this Mac and switches its automations off here, even under a
-    name this Mac kept a switch for. A factory that doesn't load gets no template. Copies a
-    stopped forged left are dropped at start. A bot's session can't call any of them. Tested
-    by `scenarios/installing.rs` and the sessions scenario; each refusal was shown to fail
-    without it.
+    name this Mac kept a switch for. A factory that doesn't load gets no template, nor one
+    whose `templates/` leads out of it or whose `forge.lock` doesn't read; a template half
+    there (its folder or its pin) counts as installed. A file that holds a secret, or text
+    shaped like a key, is refused. A grant this Mac kept for a bot of the template's bot's id
+    is shown with its permissions. The copy and the install write folder by folder, never
+    through a link. Copies a stopped forged left are dropped at start. A bot's session can't
+    call any of them. Tested by `scenarios/installing.rs` (a 15 MB template is shown whole),
+    the sessions scenario and `rpc::templates`; each refusal was shown to fail without it.
+    The ignored `live_` test fetched a public repository from GitHub once (2026-12-19).
   - Left: adjusting a bot's permissions before installing (narrowing), the CLI
     (`forge install`) and the TUI form (`/install`), and `template.update`.
 - [ ] retro-bot retros and proposals that open the right form
@@ -1310,8 +1316,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   clashes refused, so Appendix B's internal `<template>/<bot>` ids aren't built (a `/` in an id
   would reach every place a bot's name is a folder, a branch or a mention); installing trusts
   what it writes on this Mac; and a template's automations start off on every Mac. A local
-  repository is read in place, walled, not fetched. Built so far: loading installed
-  templates and reading a template's commit (see M6).
+  repository is read in place, walled, not fetched, and its path on your Mac is what
+  `forge.lock` records (in a file the team shares). A template whose bot names an MCP server
+  the factory lacks is refused, as any bot's rule for one is. Built so far: loading installed
+  templates, reading a template's commit, and `template.preview`/`template.install` (see M6).
 
 - **ADR 15: product-owner's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets product-owner make cards directly in Ready from your request, but names no rule

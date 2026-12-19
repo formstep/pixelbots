@@ -33,23 +33,27 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   From this Mac: read where it is, not fetched, by a git walled as Forge's own git is walled
   where a bot wrote (ADR 11), but writing nothing at all. Either way git gets nothing of
   yours (no `HOME`, global or system config), fetches no object a repository lacks (a
-  promisor's), and nothing is checked out: forged reads the commit's tree (`ls-tree`,
-  `cat-file`).
+  promisor's), replaces no object (`refs/replace`), and nothing is checked out: forged reads
+  the commit's tree (`ls-tree`, `cat-file`).
 - **What it may hold.** Only the layout of §13.2: `template.toml`, `channels.toml`,
   `bots/<id>/bot.toml` and `bots/<id>/system.md`, `skills/<id>/…` and
   `automations/<name>.toml`. Anything else is refused by name, as are links, submodules, a
   path that isn't UTF-8, a file over 1 MB, more than 500 files or 16 MB in all. A file that
-  holds a secret Forge keeps is refused (templates never hold secrets).
+  holds a secret Forge keeps, or text shaped like a key Forge redacts (`ghp_…`, `sk-…`), is
+  refused (templates never hold secrets).
 - **`template.toml`.** `[template]` with `name` (a slug: its folder under `templates/`),
   `author`, `version`, `description`, and `[requires]` with `forge` (the oldest Forge it runs
-  on; a newer one is refused) and `mcp` (server names, shown; one the factory lacks is shown
-  as needing `/connect`, and doesn't stop the install).
+  on; a newer one is refused) and `mcp` (server names, shown, each with whether the factory
+  has it; one it lacks doesn't stop the install, but a template bot's rule that names it is
+  refused at preview as any bot's rule for a server not in `mcp/servers.toml` is).
 - **Names.** A template's bot, skill, channel and automation keep their ids. One that clashes
   with the factory's or another template's is refused at preview and at load, naming the other
   and suggesting `<template>-<id>`. The internal `<template>/<bot>` ids of Appendix B aren't
   built: with clashes refused, every short name is unique, and an id with a `/` would reach
   every place a bot's name is a folder, a branch or a mention.
-- **The preview** shows the commit, every bot with its permissions as they'd be in force, the
+- **The preview** shows the commit, every bot with its permissions as they'd be in force (its
+  own `[permissions]`, which a factory policy can only narrow, and any grant this Mac kept for
+  a bot of its id, which it would have too), the
   channels, skills, automations and MCP needs, and the full text of every file, all as text
   from outside (fenced, never read as Forge's). Installing takes the preview's commit and file
   hashes: if the fetched files differ, nothing is written.
@@ -81,7 +85,8 @@ through Git, but whether an automation runs is kept per Mac), or what installing
   installs it.
 - An automation you never switched on that you start by hand and that fails, however often,
   stays off rather than switching itself off.
-- A template from an SSH-only or private host needs a local clone first.
+- A template from an SSH-only or private host needs a local clone first. Its path on this Mac
+  is what `forge.lock` records as its URL, in a file the team shares.
 - A local repository isn't fetched because git would start the other end
   (`git-upload-pack`) through a shell under that repository's own config, which may name any
   program; reading it in place, walled, leaves git nothing to start but itself. Its

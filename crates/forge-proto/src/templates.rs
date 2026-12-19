@@ -57,8 +57,12 @@ pub struct TemplateBot {
     pub name: String,
     pub description: String,
     /// Its `[permissions]`, as they'd be in its `bot.toml`; the factory's
-    /// policies apply too.
+    /// policies can only narrow them.
     pub permissions: String,
+    /// Your grants on this Mac for a bot of its id (one the factory had
+    /// once), which it would have too.
+    #[serde(default)]
+    pub grants: Vec<String>,
 }
 
 /// An MCP server a template's bots use.
