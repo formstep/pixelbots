@@ -15,6 +15,7 @@ pub mod memory;
 pub mod notes;
 pub mod proposals;
 pub mod questions;
+pub mod setup;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
@@ -52,6 +53,7 @@ pub enum Tool {
     SaveMemory,
     LeaveNote,
     AskBot,
+    FinishSetup,
 }
 
 /// The permission a call needs.
@@ -70,10 +72,13 @@ pub enum Access {
     Own,
     /// None: a question to another bot, within depth (§5.5).
     Ask,
+    /// None: offered only to a run that's part of its bot's open setup
+    /// (ADR 23).
+    Setup,
 }
 
 impl Tool {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::WriteFile,
@@ -88,6 +93,7 @@ impl Tool {
         Self::SaveMemory,
         Self::LeaveNote,
         Self::AskBot,
+        Self::FinishSetup,
     ];
 
     pub fn name(self) -> &'static str {
@@ -105,6 +111,7 @@ impl Tool {
             Self::ProposeBrief => "propose_brief",
             Self::SaveMemory => "save_memory",
             Self::LeaveNote => "leave_note",
+            Self::FinishSetup => "finish_setup",
             Self::AskBot => "ask_bot",
         }
     }
@@ -129,6 +136,7 @@ impl Tool {
                 | Self::SaveMemory
                 | Self::LeaveNote
                 | Self::AskBot
+                | Self::FinishSetup
         )
     }
 
@@ -146,6 +154,7 @@ impl Tool {
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
             Self::AskBot => Access::Ask,
+            Self::FinishSetup => Access::Setup,
         }
     }
 
@@ -161,6 +170,7 @@ impl Tool {
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
+            Self::FinishSetup => setup::spec(),
             Self::ReadFile => (
                 "Read a text file in the project. Long files are shortened in the middle; \
                  read a part with `offset` (first line, from 1) and `limit` (number of lines).",
@@ -259,6 +269,7 @@ pub enum OwnCall {
     Skill(SkillCall),
     SaveMemory(SaveMemoryArgs),
     LeaveNote(LeaveNoteArgs),
+    FinishSetup,
 }
 
 /// A call of one of the file tools.
@@ -400,6 +411,14 @@ impl Call {
                 serde_json::from_str(arguments).map_err(bad)?,
             )),
             Tool::AskBot => Self::Ask(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::FinishSetup => {
+                let given: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(arguments).map_err(bad)?;
+                if let Some(name) = given.keys().next() {
+                    return Err(format!("finish_setup takes no arguments, not `{name}`"));
+                }
+                Self::Own(OwnCall::FinishSetup)
+            }
         })
     }
 
@@ -430,6 +449,7 @@ impl Call {
             Self::Brief(_) => Tool::ProposeBrief,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
+            Self::Own(OwnCall::FinishSetup) => Tool::FinishSetup,
             Self::Ask(_) => Tool::AskBot,
             Self::Mcp(_) => return None,
         })
@@ -466,6 +486,7 @@ impl Call {
             Self::Brief(b) => Cow::Owned(brief_file(b.name.trim())),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
+            Self::Own(OwnCall::FinishSetup) => Cow::Borrowed(""),
             Self::Ask(q) => Cow::Owned(format!(
                 "{}: {}",
                 q.bot.trim().trim_start_matches('@'),
@@ -528,6 +549,8 @@ pub enum Write {
     Note(NoteSend),
     /// The answer to a question, from the run (its id) it started.
     Answer(String),
+    /// A bot's setup said done; boxed, as it carries the bots to offer.
+    Setup(Box<crate::setups::Finished>),
 }
 
 impl Outcome {
@@ -724,6 +747,14 @@ mod tests {
             unknown.contains("no tool `rm`") && unknown.contains("write_file"),
             "{unknown}"
         );
+        for none in ["", "{}"] {
+            assert!(matches!(
+                Call::parse("finish_setup", none),
+                Ok(Call::Own(OwnCall::FinishSetup))
+            ));
+        }
+        let extra = Call::parse("finish_setup", r#"{"done":true}"#).unwrap_err();
+        assert!(extra.contains("takes no arguments, not `done`"), "{extra}");
         let missing = Call::parse("write_file", r#"{"path":"a"}"#).unwrap_err();
         assert!(missing.contains("`write_file` aren't valid"), "{missing}");
         Call::parse("delete_file", r#"{"path":"a","force":true}"#).unwrap_err();

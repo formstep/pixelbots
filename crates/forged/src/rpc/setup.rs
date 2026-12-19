@@ -8,7 +8,8 @@ use crate::daemon::Daemon;
 use crate::setups::{self, Starting};
 use crate::{redaction, runs};
 use forge_proto::{
-    SetupInfo, SetupList, SetupListParams, SetupStartParams, SetupStarted, SetupState, code,
+    SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
+    SetupState, code,
 };
 use forge_store::setups::State;
 use std::collections::HashMap;
@@ -101,4 +102,18 @@ pub async fn start(daemon: &Arc<Daemon>, p: SetupStartParams) -> Result<SetupSta
     let summary = run_summary(&run);
     runs::spawn(Arc::clone(daemon), Arc::clone(&host), run);
     Ok(SetupStarted { run: summary })
+}
+
+/// `setup.later`: `bot`'s open setup put off; every setup, as they stand
+/// now.
+pub async fn later(daemon: &Daemon, p: SetupLaterParams) -> Result<SetupList, Failure> {
+    let host = host(daemon, p.factory.as_deref())?;
+    let have = setups::with_setup(&loaded(&host)?.factory);
+    let bot = p.bot.trim_start_matches('@').to_string();
+    let notice = daemon.ids.new_uuid().to_string();
+    host.write(daemon.now_ms(), move |tx| {
+        setups::put_off(tx, &bot, &have, &notice)
+    })
+    .await?;
+    list(daemon, SetupListParams { factory: p.factory }).await
 }

@@ -64,7 +64,8 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
-    SetupInfo, SetupList, SetupListParams, SetupStartParams, SetupStarted, SetupState,
+    SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
+    SetupState,
 };
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,

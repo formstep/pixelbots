@@ -305,8 +305,8 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "setup",
         also: &[],
-        args: Args::May("bot"),
-        about: "bots' setups: where each is, or start one bot's, which interviews you",
+        args: Args::May("bot [later]"),
+        about: "bots' setups: where each is, start one bot's, which interviews you, or put it off",
         group: Group::Forge,
         offers: Some(completion::a_bot),
         run: super::setups::command,

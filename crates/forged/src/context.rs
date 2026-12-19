@@ -143,15 +143,25 @@ pub fn automated(automation: &Automation, told: &str, given: Option<&str>) -> St
 }
 
 /// What a bot's setup run is asked (spec §6.3, ADR 23): to follow its
-/// setup skill and interview you. Each answer of yours starts its next
-/// run, which reads its chat but not this, so it says where it stands.
+/// setup skill and interview you, one question at a time, and to say with
+/// `finish_setup` when it's done.
 pub fn setup(skill: &forge_core::Slug) -> String {
     format!(
         "forge: Your setup starts now: you were added to this factory, and the person who added \
          you started your setup. Read your `{skill}` skill with read_skill and follow it. Ask \
-         them one question at a time, here in your chat, and end your reply with the question. \
-         Each answer starts your next run, which reads this chat but not this message: say in \
-         each reply what you've learned and what's left, and say when your setup is done."
+         them one question at a time, here in your chat, and end your reply with the question; \
+         each answer starts your next run here. When you've learned what the skill asks, call \
+         finish_setup and tell them what you learned."
+    )
+}
+
+/// What a run your answer started in a bot's chat is told while its setup
+/// is open: it's still interviewing you.
+pub fn setup_again(skill: &forge_core::Slug) -> String {
+    format!(
+        "forge: Your setup is still open, and this is their answer. Go on as your `{skill}` \
+         skill says (read_skill reads it again): ask your next question, one at a time, or, \
+         once you've learned what it asks, call finish_setup and tell them what you learned."
     )
 }
 

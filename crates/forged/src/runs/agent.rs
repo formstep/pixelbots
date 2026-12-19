@@ -508,6 +508,7 @@ impl Agent {
                     Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
+                    Some(Write::Setup(f)) => crate::setups::finish(tx, f)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
                         (said, worked)
@@ -604,6 +605,7 @@ impl Agent {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let in_setup = self.in_setup().await?;
         let mut specs: Vec<ToolSpec> = Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
@@ -613,6 +615,7 @@ impl Agent {
                 Access::Skills => has_skills,
                 Access::Own => true,
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
+                Access::Setup => in_setup,
             })
             // A run that answers a question only reads (spec §5.5).
             .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
@@ -631,6 +634,16 @@ impl Agent {
         Ok(specs)
     }
 
+    /// Whether this run is part of its bot's open setup (ADR 23), which
+    /// offers it `finish_setup`.
+    async fn in_setup(&self) -> Result<bool, StoreError> {
+        let run = self.run.clone();
+        self.host
+            .store
+            .read(move |c| crate::setups::open_for(c, &run))
+            .await
+    }
+
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, or save a
     /// memory.
@@ -640,6 +653,16 @@ impl Agent {
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
+            }
+            OwnCall::FinishSetup => {
+                return tools::setup::finish(crate::setups::Finished {
+                    bot: self.run.bot.clone(),
+                    run_id: self.run.id.clone(),
+                    run_number: self.run.number,
+                    may_be_part: crate::setups::may_be_part(&self.run),
+                    have: crate::setups::with_setup(&self.loaded.factory),
+                    notice_id: self.daemon.ids.new_uuid().to_string(),
+                });
             }
             OwnCall::LeaveNote(args) => {
                 let secrets = self.secrets().await;

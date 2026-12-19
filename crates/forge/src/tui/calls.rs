@@ -25,9 +25,9 @@ use forge_proto::{
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
     RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SetupListParams, SetupStartParams, SetupStarted, SnapshotInfo, StarterAddParams,
-    StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, WorkflowRunInfo,
-    WorkflowRunParams, method,
+    SetupLaterParams, SetupListParams, SetupStartParams, SetupStarted, SnapshotInfo,
+    StarterAddParams, StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams,
+    WorkflowRunInfo, WorkflowRunParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -501,6 +501,10 @@ async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> Set
             .call::<_, SetupStarted>(method::SETUP_START, SetupStartParams { factory, bot })
             .await
             .map(|s| SetupMsg::Started(s.run.bot)),
+        SetupCall::Later(bot) => client
+            .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
+            .await
+            .map(SetupMsg::Listed),
     };
     reply.unwrap_or_else(|e| SetupMsg::Failed(forge::text::clean(&e.to_string())))
 }

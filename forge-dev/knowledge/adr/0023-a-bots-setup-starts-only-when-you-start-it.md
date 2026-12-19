@@ -1,7 +1,8 @@
 # 23. A bot's setup starts only when you start it
 
 Date: 2026-12-19 · Status: proposed (M6); fills in what spec §6.3 leaves open, and adds a way
-for forged to start a run, so Onur's to accept or change
+for forged to start a run and a tool, so Onur's to accept or change. Onur chose, on
+2026-12-19, that a setup spans its runs until the bot says it's done (`finish_setup`).
 
 ## Context
 
@@ -29,36 +30,47 @@ so the next can begin, how the bot asks you, or where "once" is kept.
   interactive, so it has the same sandbox, permissions and budgets as a run you start in
   chat: `system` grants nothing more. A bot's session can't ask for it. After bots are
   added, Forge says which have a setup waiting and how to start the first.
-- **How it asks you.** As every bot does in chat: it asks in its reply, and your answer in
-  its chat is your message to it, which starts its next run with the conversation so far.
-  No new tool and no new kind of wait.
-- **One at a time.** forged refuses to start a setup while a setup run hasn't ended:
-  running, waiting for your answer, suspended or interrupted (resume or discard it, as any
-  run). When a setup run ends, Forge says in that chat which setup is next
-  (`/setup <bot>`), so you finish the interview you're in and move on when you choose:
-  the end of one only offers the next, and never starts it.
-- **Once.** A setup counts as done once its run completes; one that failed or was cancelled
-  is waiting again (offered, never restarted by itself). `/setup` lists them all;
-  `/setup <bot>` runs a bot's setup again at any time. What's waiting and what's done is
-  kept per Mac, in forged's store: the setup interviews you, and what it decides (a
-  glossary, automations, memories) reaches the team through the factory as usual. A bot
-  that left the factory isn't listed or offered.
-- **Postponing** is not starting it: it stays waiting, and `/setup` names it.
+- **How it asks you.** As every bot does in chat: it asks in its reply, one question at a
+  time, and your answer in its chat is your message to it, which starts its next run with
+  the conversation so far. No new kind of wait.
+- **It's open until the bot says it's done.** A started setup stays open across the runs
+  your answers start in the bot's chat. Each of them is told again that its setup is open
+  and which skill it follows, and is offered `finish_setup`, which the bot calls once it has
+  learned what the skill asks. A run is part of the setup only if it's in the bot's own
+  chat, interactive, and started by the setup or by your message there (`system` or
+  `you_confirmed`), on no card and for no automation: automations, questions from other
+  bots, workflow steps, a card's work and runs in other channels are never told the setup
+  or offered the tool, and `finish_setup` from any
+  of them, or once the setup isn't open, changes nothing and says so. A setup run that
+  fails or is cancelled leaves the setup open, and its chat says how to go on: answer,
+  `/setup <bot>` to start it again, or `/setup <bot> later`.
+- **One at a time.** forged refuses to start a setup while another bot's is open, and a
+  bot's own while its run hasn't ended (running, waiting for your answer, suspended or
+  interrupted: resume, cancel or discard it, as any run). When a setup is over, Forge says
+  in that chat which setup is next (`/setup <bot>`): the end of one only offers the next,
+  and never starts it.
+- **Postponing.** `/setup <bot> later` (`forge setup <bot> later`) puts an open setup off:
+  it waits again, and `/setup` names it.
+- **Once.** A setup is done when the bot says so. `/setup` lists them all; `/setup <bot>`
+  runs a bot's setup again at any time. What's waiting, open and done is kept per Mac, in
+  forged's store: the setup interviews you, and what it decides (a glossary, automations,
+  memories) reaches the team through the factory as usual. A bot that left the factory
+  isn't listed or offered.
 
-## What this leaves open
+## Alternatives considered
 
-Asking as chat does means **a setup is "done" once its first run completes**, which is
-when the bot has asked its first question. The next setup is offered then, while you're
-still being interviewed, and each of your answers starts a plain chat run that reads the
-chat (the bot's questions and your answers) but not the instruction that started the
-setup. The instruction asks the bot to say in each reply what it has learned, what's left,
-and when it's done, so the chat carries the interview. If a setup should span its runs
-until the bot says it's done, that needs a way for the bot to say so (a tool such as
-`finish_setup`) or for its later runs in that chat to be told again; Onur's call.
+- **Done once its first run completes**, with no new tool: the next setup was offered while
+  you were still being interviewed, and your answers started plain chat runs that weren't
+  told the setup. Onur chose the open setup instead.
+- **A setup run that waits for your answer** (a new kind of wait): a run would hold its
+  session across your answers, however long you take, where a run per answer reads the
+  chat and costs nothing while you think.
 
 ## Consequences
 
 - No run starts that you didn't start: adding many bots costs nothing until you set each up.
+- A setup you leave open blocks the next until you answer, put it off, or the bot finishes;
+  `/setup` and the refusal say which and how.
 - A teammate who pulls a bot isn't interviewed by it unless they ask.
 - The starter bots carry no `[setup]` yet: domain-expert's needs its proposals (§5.4), qa's a
   way to propose automations, ops's an MCP rule the starter doesn't have. Each gets one with

@@ -1,6 +1,7 @@
 //! `/setup` (spec §6.3, ADR 23): without a bot, which bots have a setup
 //! and where each is; with one, forged starts its setup run, and you're
-//! taken to its chat, where it asks you.
+//! taken to its chat, where it asks you; `/setup <bot> later` puts its open
+//! setup off.
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use forge::setups::listed;
@@ -13,6 +14,7 @@ const HOW: &str = "/setup";
 pub enum SetupCall {
     List,
     Start(String),
+    Later(String),
 }
 
 /// What forged said of it.
@@ -29,6 +31,7 @@ pub(crate) fn command(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     let call = match args {
         [] => SetupCall::List,
         [bot] => SetupCall::Start(bot.trim_start_matches('@').to_string()),
+        [bot, "later"] => SetupCall::Later(bot.trim_start_matches('@').to_string()),
         _ => return None,
     };
     Some(vec![Effect::Request(Request::Setup(call))])
@@ -90,6 +93,10 @@ mod tests {
         assert_eq!(
             called(&typed(&mut app, "/setup @developer")),
             [SetupCall::Start("developer".into())]
+        );
+        assert_eq!(
+            called(&typed(&mut app, "/setup developer later")),
+            [SetupCall::Later("developer".into())]
         );
         assert!(called(&typed(&mut app, "/setup developer qa")).is_empty());
     }
