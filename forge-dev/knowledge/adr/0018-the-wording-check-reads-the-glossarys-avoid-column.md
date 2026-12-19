@@ -47,6 +47,9 @@ checked, or what counts as using a word.
   so the check passes and says the glossary has no avoid list.
 - Plurals and other forms are words of their own: a team that avoids `task` and `tasks` lists
   both.
+- Binary files are read as text too, their bytes that aren't UTF-8 as U+FFFD: a word in an
+  image's bytes fails the check, and a branch that adds large binaries reaches the size forged
+  reads sooner, which makes the check one that can't be done (it asks you).
 - forge-dev's own `GLOSSARY.md` has no `Avoid` column yet; adding one (and its words) is
   Onur's, with domain-expert.
 - The check runs no command, so an automation on `pull_request` may start a workflow with it

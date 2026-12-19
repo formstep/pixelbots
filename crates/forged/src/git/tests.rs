@@ -442,6 +442,7 @@ async fn a_diff_shows_every_added_line_as_text() {
     std::fs::write(top.join("README.md"), "we file a ticket\n").unwrap();
     std::fs::write(top.join("notes.txt"), "a ticket\n").unwrap();
     std::fs::write(top.join("nul.rs"), "a\0b ticket\n").unwrap();
+    std::fs::write(top.join("image.png"), b"\x89PNG\xff\xfe ticket\n").unwrap();
     run_git(top, &["add", "-A"]);
     run_git(top, &[&commit[..], &["-m", "change"]].concat());
     let tip = head().await.unwrap();
@@ -449,7 +450,14 @@ async fn a_diff_shows_every_added_line_as_text() {
     let diff = step::diff(top, &env, &base, &tip, 1 << 20).await;
     let diff = diff.expect("read").expect("whole");
     assert!(!diff.contains("Binary files"), "{diff}");
-    for line in ["+we file a ticket\n", "+a ticket\n", "+a\0b ticket\n"] {
+    // Bytes that aren't UTF-8 are read as U+FFFD, the rest of the line kept.
+    let image = "+\u{FFFD}PNG\u{FFFD}\u{FFFD} ticket\n";
+    for line in [
+        "+we file a ticket\n",
+        "+a ticket\n",
+        "+a\0b ticket\n",
+        image,
+    ] {
         assert!(diff.contains(line), "{line:?} in {diff}");
     }
 }
