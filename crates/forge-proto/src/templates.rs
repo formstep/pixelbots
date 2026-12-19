@@ -128,6 +128,114 @@ pub struct TemplateInstalled {
     pub setups: Vec<String>,
 }
 
+/// `template.update`: an installed template brought to a newer commit.
+///
+/// A newer commit of its repository (ADR 26). Without `commit` it's shown
+/// and nothing is written; with the commit and digest it showed, it's
+/// applied as shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateUpdateParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// The template, by its name in `forge.lock`.
+    pub name: String,
+    /// A branch, tag or commit of its repository; its default branch if
+    /// none. Not with `commit`.
+    #[serde(default)]
+    pub at: Option<String>,
+    /// Files you and the template both changed whose template's text you
+    /// take, by path in the template; every other keeps yours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub take: Vec<String>,
+    /// To apply: the commit the preview read, in full.
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// To apply: the preview's digest.
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// What updating a template does, or did once `applied`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateUpdate {
+    pub name: String,
+    pub url: String,
+    pub folder: String,
+    /// The commit installed until now, as `forge.lock` pins it.
+    pub from: String,
+    /// The commit read, which applying takes.
+    pub to: String,
+    /// What was shown in one hash, which applying takes back.
+    pub digest: String,
+    /// Each file one of you changed; the others stay as they are.
+    pub files: Vec<TemplateChange>,
+    /// Its bots whose `[permissions]` the update changes.
+    pub bots: Vec<TemplateBotChange>,
+    /// Its automations the update adds or changes, or whose bot's
+    /// `bot.toml` or `system.md` it changes: switched off on this Mac.
+    pub switched_off: Vec<String>,
+    /// Bots it adds that have a setup, which waits for you (ADR 23).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<String>,
+    /// Why the texts at `from` aren't shown, if they can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_unread: Option<String>,
+    /// Why it can't be applied as it is; empty if it can.
+    pub refused: Vec<String>,
+    /// Whether it was applied; if so, the factory's files written and
+    /// removed, for you to commit.
+    pub applied: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub written: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
+}
+
+/// A file of a template that you, the template or both changed, with its
+/// texts: each `None` where that side has no such file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateChange {
+    /// Its path in the template.
+    pub path: String,
+    pub by: ChangedBy,
+    /// Whether the update takes the template's (writes it, or removes the
+    /// file it removed); if not, yours stays.
+    pub taken: bool,
+    /// At the commit installed until now; only for a file both changed,
+    /// and only if it could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yours: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theirs: Option<String>,
+}
+
+/// Who changed a file since the template was installed or last updated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangedBy {
+    /// The template: its file is taken.
+    Theirs,
+    /// You: yours stays.
+    Yours,
+    /// Both, differently: yours stays unless you take the template's.
+    Both,
+}
+
+/// A bot whose `[permissions]` an update changes, before and after, as
+/// they'd be in its `bot.toml`; empty for a bot that isn't there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateBotChange {
+    pub id: String,
+    pub before: String,
+    pub after: String,
+}
+
 /// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
 ///
 /// Ticked by what Forge read in your project's folder and what you said

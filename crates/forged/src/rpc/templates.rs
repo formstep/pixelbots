@@ -31,6 +31,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+mod update;
+pub use update::update;
+
 /// Under Forge's data: templates fetched, each in a folder of its own
 /// dropped once read.
 pub const FETCHED: &str = "template-fetches";
@@ -279,8 +282,8 @@ async fn tried(
     if installed {
         let name = read.name();
         let refused = format!(
-            "template `{name}` is installed already; Forge doesn't update one yet: \
-             remove templates/{name} and its entry in forge.lock to install it again"
+            "template `{name}` is installed already: `forge template update {name}` brings it \
+             to a newer commit"
         );
         return Ok((vec![refused], None));
     }

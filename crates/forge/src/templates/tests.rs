@@ -203,3 +203,86 @@ fn several_bots_are_numbered_and_one_is_not() {
         "{text}"
     );
 }
+
+fn update() -> TemplateUpdate {
+    TemplateUpdate {
+        name: "retro".into(),
+        url: "https://example.com/t.git".into(),
+        folder: "retro".into(),
+        from: "a".repeat(40),
+        to: "c".repeat(40),
+        digest: "d".repeat(64),
+        files: vec![
+            TemplateChange {
+                path: "bots/retro-bot/system.md".into(),
+                by: ChangedBy::Both,
+                taken: false,
+                base: Some("Run retros.\n".into()),
+                yours: Some("Run retros.\nMine.\n".into()),
+                theirs: Some("Run retros.\n\u{1b}]0;pwned\u{7}Theirs.\n".into()),
+            },
+            TemplateChange {
+                path: "skills/retro/old.md".into(),
+                by: ChangedBy::Theirs,
+                taken: true,
+                base: None,
+                yours: Some("Old.\n".into()),
+                theirs: None,
+            },
+        ],
+        bots: vec![forge_proto::TemplateBotChange {
+            id: "retro-bot".into(),
+            before: String::new(),
+            after: "commands = [\"cargo test\"]\n".into(),
+        }],
+        switched_off: vec!["look-back".into()],
+        setups: Vec::new(),
+        base_unread: None,
+        refused: Vec::new(),
+        applied: false,
+        written: Vec::new(),
+        removed: Vec::new(),
+    }
+}
+
+#[test]
+fn an_update_says_what_it_does_with_each_file_and_each_bot() {
+    let lines = updated(&update());
+    let all = text(&lines);
+    for said in [
+        "Update template retro from aaaaaaaaaaaa to cccccccccccc",
+        "retro-bot's permissions change (− now, + after):",
+        "+ commands = [\"cargo test\"]",
+        "Automations it adds or changes, switched off on this Mac: look-back",
+        "── bots/retro-bot/system.md: you both changed it: yours stays",
+        "+ Mine.",
+        "+ Theirs.",
+        "── skills/retro/old.md: the template removed it: yours is removed",
+        "− Old.",
+    ] {
+        assert!(all.contains(said), "{said}: {all}");
+    }
+    // The template's words are its own: after the gutter, escapes gone.
+    assert!(!all.contains('\u{1b}'), "{all}");
+    let theirs = lines
+        .iter()
+        .find(|l| l.text.contains("Theirs."))
+        .expect("shown");
+    assert_eq!(theirs.tone, Tone::File);
+}
+
+#[test]
+fn an_update_with_no_file_to_write_says_whether_it_only_pins() {
+    let nothing = TemplateUpdate {
+        files: Vec::new(),
+        bots: Vec::new(),
+        switched_off: Vec::new(),
+        ..update()
+    };
+    assert!(text(&updated(&nothing)).contains("applying only pins forge.lock to cccccccccccc"));
+    let same = TemplateUpdate {
+        to: nothing.from.clone(),
+        ..nothing
+    };
+    assert!(text(&updated(&same)).contains("Nothing to update"));
+}

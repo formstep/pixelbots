@@ -74,9 +74,10 @@ pub use status::{
     WaitReason, WorkflowStatus,
 };
 pub use templates::{
-    StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
-    TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
-    TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
+    ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
+    StarterSuggestions, TemplateBot, TemplateBotChange, TemplateChange, TemplateFile, TemplateInfo,
+    TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplateMcp, TemplatePreview,
+    TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};

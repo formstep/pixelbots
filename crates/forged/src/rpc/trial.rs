@@ -38,15 +38,30 @@ pub(super) async fn tried(
     host: &FactoryHost,
     files: Vec<(String, String)>,
 ) -> Result<(Vec<String>, Option<Factory>), Failure> {
+    tried_without(daemon, host, files, Vec::new()).await
+}
+
+/// [`tried`] with the files `removed` (paths) gone too.
+pub(super) async fn tried_without(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    files: Vec<(String, String)>,
+    removed: Vec<String>,
+) -> Result<(Vec<String>, Option<Factory>), Failure> {
     let mut verified = trust::check(daemon, host).await?;
     for (rel, text) in &files {
         if is_guarded(rel) {
             verified.insert(rel.clone(), text.clone().into_bytes());
         }
     }
+    // A guarded file is there for the loader while a version of it is in
+    // force, even deleted from disk: one removed is in force no more.
+    for rel in &removed {
+        verified.remove(rel);
+    }
     let (root, tries) = (host.path.clone(), daemon.cfg.data_dir.join(TRIED));
     blocking("the factory", move || {
-        let copy = copied(&root, &tries, &files).map_err(|e| {
+        let copy = copied(&root, &tries, &files, &removed).map_err(|e| {
             Failure::new(code::INTERNAL, format!("the factory can't be tried: {e}"))
         })?;
         Ok(loaded(copy.path(), &verified))
@@ -64,9 +79,14 @@ fn loaded(root: &Path, verified: &Verified) -> (Vec<String>, Option<Factory>) {
 }
 
 /// A copy, in `tries`, of what the loader reads in the factory at `root`,
-/// with `files` written into it by path, in place of a file there; dropped
-/// with what it returns.
-fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<tempfile::TempDir> {
+/// with `files` written into it by path, in place of a file there, and the
+/// files `removed` gone; dropped with what it returns.
+fn copied(
+    root: &Path,
+    tries: &Path,
+    files: &[(String, String)],
+    removed: &[String],
+) -> io::Result<tempfile::TempDir> {
     std::fs::create_dir_all(tries)?;
     let copy = tempfile::tempdir_in(tries)?;
     for name in LOADED {
@@ -78,6 +98,9 @@ fn copied(root: &Path, tries: &Path, files: &[(String, String)]) -> io::Result<t
     }
     for (rel, text) in files {
         put_in(copy.path(), rel, text, Put::Replace)?;
+    }
+    for rel in removed {
+        remove_in(copy.path(), rel)?;
     }
     Ok(copy)
 }
@@ -101,6 +124,21 @@ enum Put {
 /// [`write_in`], or with `Put::Replace` in place of a file there: removed
 /// only once its folders are known to be `top`'s own, never through a link.
 fn put_in(top: &Path, rel: &str, text: &str, put: Put) -> io::Result<()> {
+    folders_in(top, rel)?;
+    let there = top.join(rel);
+    if put == Put::Replace && there.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&there)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(there)?;
+    io::Write::write_all(&mut file, text.as_bytes())
+}
+
+/// Make `rel`'s folders in `top` one at a time, any that aren't there:
+/// never through a link or `..`, so only in `top`.
+pub(super) fn folders_in(top: &Path, rel: &str) -> io::Result<()> {
     let path = Path::new(rel);
     let out = || io::Error::other(format!("{rel} leads out of the factory"));
     if !path
@@ -119,15 +157,40 @@ fn put_in(top: &Path, rel: &str, text: &str, put: Put) -> io::Result<()> {
             Err(e) => return Err(e),
         }
     }
-    let there = top.join(path);
-    if put == Put::Replace && there.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-        std::fs::remove_file(&there)?;
+    Ok(())
+}
+
+/// Remove the file `rel` in `top`, if it's there, then each of its folders
+/// it leaves empty: never through a link or `..`.
+pub(super) fn remove_in(top: &Path, rel: &str) -> io::Result<()> {
+    let path = Path::new(rel);
+    let out = || io::Error::other(format!("{rel} leads out of the factory"));
+    if !path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(out());
     }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(there)?;
-    io::Write::write_all(&mut file, text.as_bytes())
+    let mut folders = Vec::new();
+    let mut at = top.to_path_buf();
+    for part in path.parent().into_iter().flat_map(Path::components) {
+        at.push(part);
+        match at.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => folders.push(at.clone()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            _ => return Err(out()),
+        }
+    }
+    match std::fs::remove_file(top.join(path)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    for folder in folders.iter().rev() {
+        if std::fs::remove_dir(folder).is_err() {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Copy `from` to `to` as it is: a folder with what's in it, a file, or a
@@ -176,7 +239,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), &templates).unwrap();
         forge_testkit::write(outside.path(), "retro/template.toml", "theirs\n");
         let files = [("templates/retro/template.toml".to_string(), "x".to_string())];
-        let refused = copied(factory.path(), tries.path(), &files).unwrap_err();
+        let refused = copied(factory.path(), tries.path(), &files, &[]).unwrap_err();
         assert!(refused.to_string().contains("leads out"), "{refused}");
         // Nothing removed there either, though a copy replaces its files.
         let theirs = outside.path().join("retro/template.toml");
@@ -216,7 +279,7 @@ mod tests {
         let theirs = outside.path().join("channels.toml");
         std::os::unix::fs::symlink(&theirs, factory.path().join("channels.toml")).unwrap();
         let files = [("channels.toml".to_string(), "mine\n".to_string())];
-        let copy = copied(factory.path(), tries.path(), &files).unwrap();
+        let copy = copied(factory.path(), tries.path(), &files, &[]).unwrap();
         let there = copy.path().join("channels.toml");
         assert!(!there.symlink_metadata().unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(there).unwrap(), "mine\n");

@@ -794,7 +794,23 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     they're written (`"\u202e"` is ASCII in the file), keys too, and under `[permissions]`
     no string holds a line break or a tab, which could start a line that reads as another
     rule (`template::check_toml`); a narrowed `bot.toml` is checked the same way.
-  - Left: `template.update`.
+  - Updating, as ADR 26 (proposed) says: `template.update` (`forge template update <name>
+    [--at <ref>] [--take <file>]…`) sorts each of the template's files by three hashes (the
+    lock's, your copy's, the new commit's): the template's change is taken, yours stays, and a
+    file you both changed stays yours unless you take the template's by name; lines are never
+    merged. It shows every file it writes or removes, a file you both changed with its text at
+    the commit installed (or why that commit can't be read), the bots whose permissions change
+    (`−`/`+`), the automations it switches off and the bots it adds with a setup; applying
+    takes the commit and a digest of all that, your copy and the lock included. Refused: a
+    template not installed, a commit naming another template, a file taken that you didn't
+    both change, a guarded file waiting for your trust, a secret, a result the factory
+    wouldn't load, a link or too many files in your copy, and an apply without the whole
+    commit and its digest. Applying switches off what it adds or changes (an automation whose
+    bot it rewrites too) first, then writes and removes files (and the folders it empties) and
+    `forge.lock`, then trusts or forgets the guarded files; a copy that has the template's
+    changes already is only pinned. Tested by `scenarios/updating.rs`, `template::update`'s
+    tests and `templates::tests`; each refusal and step was shown to fail without its code.
+  - Left: `/update` in the TUI (the CLI's only for now).
 - [ ] retro-bot retros and proposals that open the right form
   - On `draft/m6`, as ADR 25 (proposed) says. Built: a retro is an automation on a card coming
     into Done (`once_per = "card"`, so once a card), whose `[action] channel` sends its run and
@@ -1466,6 +1482,21 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
+
+- **A mention inside backticks is still a mention** (spec §6.2 says a bot's `@you` puts its
+  message in Waiting and its `@bot` asks you to start that bot; it says nothing of code). On
+  forge-dev a developer's report quoted the composer, ``In #reviews with `@developer @qa`:``,
+  and Forge asked you to start qa (approval 40, denied). Say whether a name in backticks or a
+  code block should start nothing; that's a spec change, not a card.
+
+- **ADR 26: a template update keeps your changes, file by file** (M6, `draft/m6`; accept, or
+  say what to change). Appendix B says only that updating "shows a three-way diff (locked
+  base, your copy, upstream) as a proposal". Proposed: each file is taken whole from the
+  template where only it changed, kept where only you did, and kept where you both did unless
+  you take the template's by name; lines are never merged, as a `[permissions]` merged from two
+  would be rules nobody wrote. "As a proposal" is read as a preview you apply, as installing
+  is, not a row in Asks; an automation the update adds or changes ends switched off. Say if a
+  proposal should wait in Asks instead, or if lines should merge where they can.
 
 - **ADR 25: a retro is an automation on a card coming into Done** (M6, `draft/m6`; accept, or
   say what to change). §5.4 doesn't say how a retro starts or what retro-bot reads. Proposed:

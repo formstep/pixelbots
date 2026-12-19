@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod source;
+pub mod update;
 pub use source::{Source, check_at, check_folder};
 
 /// The folder of the factory installed templates go in.
