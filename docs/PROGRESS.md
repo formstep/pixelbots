@@ -916,8 +916,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   confirm line (it runs, reading only your message); there's no `forge channel create` for the
   CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet. From
   its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs` each turn a `ChannelToml`
-  into a `ChannelInfo` (done, card #25: both call `rpc::channels::info`); `read_channels` and `check_channels` belong in `config/channels.rs`
-  (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
+  into a `ChannelInfo` (done, card #25: both call `rpc::channels::info`, which gives a shared
+  channel no default bot, §6.2); `read_channels` and `check_channels` belong in
+  `config/channels.rs` (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
   it in, with a test that a command is never posted); `channel_made` asks for the channel
   list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
   `channels.toml` gets the default mode, not the old file's.

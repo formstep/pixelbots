@@ -33,10 +33,7 @@ pub fn channels(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ChannelInfo>, 
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
-    let shared = f
-        .channels
-        .iter()
-        .map(|c| super::channels::info(c, f.default_bot_for(c.name.as_str())));
+    let shared = f.channels.iter().map(super::channels::info);
     let bot_chats = f.bots.keys().map(|b| ChannelInfo {
         name: bot_chat(b.as_str()),
         members: vec![b.to_string()],

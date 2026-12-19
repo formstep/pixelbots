@@ -22,7 +22,6 @@
 
 use super::{Failure, admitting, factory_edit, host};
 use crate::daemon::Daemon;
-use forge_core::Slug;
 use forge_core::automation::{Action, Automation};
 use forge_core::config::Factory;
 use forge_core::config::{
@@ -47,7 +46,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<Chan
         Ok((added.text, added.channel))
     })
     .await?;
-    Ok(info(&channel, channel.default_bot.as_ref()))
+    Ok(info(&channel))
 }
 
 pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<ChannelInfo, Failure> {
@@ -72,12 +71,7 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
         Ok((changed.text, changed.channel))
     })
     .await?;
-    // As `channel.list` says it: `#all`'s default bot may be the factory's.
-    let default_bot = host
-        .loaded()
-        .ok()
-        .and_then(|l| l.factory.default_bot_for(channel.name.as_str()).cloned());
-    Ok(info(&channel, default_bot.as_ref()))
+    Ok(info(&channel))
 }
 
 /// Refuse `channel` as it would be if a bot an automation sends to it
@@ -101,13 +95,14 @@ fn kept_for_automations(factory: &Factory, channel: &ChannelToml) -> Result<(), 
     }
 }
 
-/// A shared channel as clients get it, with the bot that answers in it
-/// without an @mention, which the caller decides.
-pub(super) fn info(channel: &ChannelToml, default_bot: Option<&Slug>) -> ChannelInfo {
+/// A shared channel as clients get it. It has no default bot: in a shared
+/// channel no bot answers without an @mention (spec §6.2), whatever an old
+/// `default_bot` in its file says.
+pub(super) fn info(channel: &ChannelToml) -> ChannelInfo {
     ChannelInfo {
         name: channel.name.to_string(),
         members: channel.members.iter().map(ToString::to_string).collect(),
-        default_bot: default_bot.map(ToString::to_string),
+        default_bot: None,
         instructions: channel.instructions.clone(),
     }
 }
