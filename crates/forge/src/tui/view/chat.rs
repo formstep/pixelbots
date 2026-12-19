@@ -262,8 +262,9 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         };
         super::palette::palette(frame, app, &list, t, over_chat);
     }
-    if let Some(line) = confirm_line(app, t) {
-        frame.render_widget(line, in_body(confirm_area));
+    let confirm_area = in_body(confirm_area);
+    if let Some(line) = confirm_line(app, t, usize::from(confirm_area.width)) {
+        frame.render_widget(line, confirm_area);
     }
     compose(frame, app, t, composer);
     over
@@ -324,8 +325,10 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 }
 
 /// The runs a message with @mentions would start, to confirm. A bot that
-/// isn't in the open channel is marked: it reads only your message.
-fn confirm_line(app: &App, t: &Theme) -> Option<Line<'static>> {
+/// isn't in the open channel is marked: it reads only your message. The
+/// keys always show whole in `width` columns; the list of bots is cut,
+/// ending with `…`, to leave room for them.
+fn confirm_line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
     let place = match app.current.strip_prefix('@') {
@@ -347,15 +350,19 @@ fn confirm_line(app: &App, t: &Theme) -> Option<Line<'static>> {
             }
         })
         .collect();
-    Some(Line::from(vec![
-        Span::styled("starts ", t.muted),
-        Span::styled(who.join(", "), t.accent),
+    let keys = [
         Span::styled(" · ", t.muted),
         Span::styled("⏎", t.strong),
         Span::styled(" start · ", t.muted),
         Span::styled("esc", t.strong),
         Span::styled(" edit", t.muted),
-    ]))
+    ];
+    let starts = Span::styled("starts ", t.muted);
+    let fixed: usize = keys.iter().chain([&starts]).map(|s| wide(&s.content)).sum();
+    let who = tail_cut(&who.join(", "), width.saturating_sub(fixed));
+    let mut spans = vec![starts, Span::styled(who, t.accent)];
+    spans.extend(keys);
+    Some(Line::from(spans))
 }
 
 /// The composer: what you're writing, or what you could write.
@@ -846,17 +853,17 @@ mod tests {
         };
         app.update(Msg::Channels(vec![
             channel("all", &[]),
-            channel("reviews", &["qa"]),
+            channel("ops", &["qa"]),
         ]));
-        app.open("reviews");
+        app.open("ops");
         app.composer = "@developer @qa look".into();
         app.composer
             .confirm(vec![planned("developer"), planned("qa")]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
-                "starts developer (sonnet; not in #reviews: reads only your message), \
-                 qa (sonnet) · ⏎ start"
+                "starts developer (sonnet; not in #ops: reads only your message), \
+                 qa (sonnet) · ⏎ start · esc edit"
             ),
             "{text}"
         );
@@ -870,6 +877,35 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("not in"), "every bot is in #all: {text}");
+    }
+
+    #[test]
+    fn at_80_by_24_the_confirm_line_cuts_its_bots_and_keeps_its_keys() {
+        use crate::tui::app::Msg;
+        use crate::tui::keys::tests::planned;
+        use forge_proto::ChannelInfo;
+        let mut app = app();
+        app.update(Msg::Channels(vec![ChannelInfo {
+            name: "reviews".into(),
+            members: vec!["qa".into()],
+            default_bot: None,
+            instructions: None,
+        }]));
+        app.open("reviews");
+        for bots in [vec!["developer"], vec!["developer", "qa"]] {
+            app.composer = "@developer @qa look".into();
+            app.composer
+                .confirm(bots.iter().map(|b| planned(b)).collect());
+            let text = screen(&app, 80, 24);
+            let line = text
+                .lines()
+                .find(|l| l.contains("starts developer"))
+                .unwrap_or_else(|| panic!("{bots:?}: no confirm line in\n{text}"));
+            assert!(
+                line.trim_end().ends_with("… · ⏎ start · esc edit"),
+                "{bots:?}: the list ends with … and the keys show whole: {line}"
+            );
+        }
     }
 
     #[test]
