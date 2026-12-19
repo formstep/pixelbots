@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn typing_narrows_it_and_the_picked_one_is_lit() {
         let mut app = app();
-        type_text(&mut app, "/new");
+        type_text(&mut app, "/new-ch");
         let text = screen(&app, 164, 40);
         assert!(text.contains("1 command"), "{text}");
         assert!(text.contains("/new-channel"), "{text}");
@@ -484,7 +484,7 @@ mod tests {
 
         type_text(&mut app, "z");
         let text = screen(&app, 164, 40);
-        assert!(text.contains("no command starts with /newz"), "{text}");
+        assert!(text.contains("no command starts with /new-chz"), "{text}");
     }
 
     #[test]

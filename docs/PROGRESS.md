@@ -961,7 +961,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   on the confirm line (done, d8f451d and the cards after it: the line names every bot it starts
   and marks one not in the channel, at any width); there's no `forge channel create` for the
   CLI (done, ca9e31d); the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't
-  commands yet (card #27). From its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs`
+  commands yet (done, card #27: they run from the chat through the board's own requests and
+  say forged's answer there). From its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs`
   each turn a `ChannelToml` into a `ChannelInfo` (done, card #25: both call
   `rpc::channels::info`, which gives a shared channel no default bot, §6.2); `read_channels`
   and `check_channels` belong in `config/channels.rs` (done, card #24); `submit`'s `/` branch

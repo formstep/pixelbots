@@ -456,7 +456,7 @@ impl App {
                 effects.extend(self.event(e));
                 effects
             }
-            Msg::Board(m) => board(self.board.take(m)),
+            Msg::Board(m) => self.board_answered(m),
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);

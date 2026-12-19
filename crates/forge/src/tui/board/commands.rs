@@ -1,0 +1,471 @@
+//! The board's slash commands (spec §6.4): `/new-card`, `/move` and
+//! `/assign` do from the chat what the Board screen's `a`, `<`/`>` and `@`
+//! do, through the same calls, and the chat says forged's answer as the
+//! board's title line does. A card is named from the board the TUI has,
+//! with the version it saw there, so a card changed since is refused as it
+//! is on the board. They don't open the board; `/workflow`, which does,
+//! is with the workflows.
+
+use super::{Awaiting, Board, BoardCall, BoardMsg, COLUMNS, Choice};
+use crate::tui::app::{App, Effect, Request};
+use crate::tui::completion::{Item, Kind};
+use forge::text::clean;
+use forge_proto::{CardColumn, CardInfo};
+
+/// A column as `/move` takes it, as `forge card move` does: `in-progress`.
+fn word(column: CardColumn) -> &'static str {
+    match column {
+        CardColumn::InProgress => "in-progress",
+        other => other.as_str(),
+    }
+}
+
+/// The column `typed` names: as `/move` takes it, or as on the wire.
+fn column(typed: &str) -> Option<CardColumn> {
+    let typed = typed.to_lowercase();
+    COLUMNS
+        .iter()
+        .copied()
+        .find(|c| word(*c) == typed || c.as_str() == typed)
+}
+
+/// What `/move` says to a column that isn't one.
+fn no_column(typed: &str) -> String {
+    let all: Vec<&str> = COLUMNS.iter().map(|c| word(*c)).collect();
+    format!(
+        "there's no column `{}`; the columns are {}",
+        clean(typed),
+        all.join(", ")
+    )
+}
+
+/// The card number `typed` names: `7` or `#7`.
+fn number(typed: &str) -> Option<u64> {
+    typed.trim_start_matches('#').parse().ok()
+}
+
+impl Board {
+    /// The version of card `number` the board has, which a change to it
+    /// names; else why there's none.
+    pub(crate) fn seen(&self, number: u64) -> Result<u64, String> {
+        self.card(number)
+            .map(|c| c.version)
+            .ok_or_else(|| format!("there's no card #{number} on the board"))
+    }
+}
+
+impl App {
+    /// `/new-card <title>`: a card in Backlog.
+    pub(crate) fn new_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+        if args.is_empty() {
+            return None;
+        }
+        let call = BoardCall::Create {
+            column: CardColumn::Backlog,
+            title: args.join(" "),
+        };
+        Some(self.ask_board(Ok(call)))
+    }
+
+    /// `/move <card> <column>`: into Ready, the card starts its bot, as a
+    /// move on the board does.
+    pub(crate) fn move_card_to(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+        let [card, to] = args else {
+            return None;
+        };
+        let number = number(card)?;
+        let call = column(to).ok_or_else(|| no_column(to)).and_then(|column| {
+            let version = self.board.seen(number)?;
+            Ok(BoardCall::Move {
+                number,
+                version,
+                column,
+            })
+        });
+        Some(self.ask_board(call))
+    }
+
+    /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
+    /// there's no such bot.
+    pub(crate) fn assign_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+        let [card, who] = args else {
+            return None;
+        };
+        let number = number(card)?;
+        let choice = match who.trim_start_matches('@') {
+            "you" => Choice::You,
+            "nobody" => Choice::Nobody,
+            bot => Choice::Bot(bot.to_string()),
+        };
+        let call = self
+            .board
+            .seen(number)
+            .map(|version| BoardCall::Edit(Board::assign(number, version, &choice)));
+        Some(self.ask_board(call))
+    }
+
+    /// Send `call`, for the chat to say forged's answer; or say why not.
+    /// One change at a time, as on the board.
+    fn ask_board(&mut self, call: Result<BoardCall, String>) -> Vec<Effect> {
+        let call = match call {
+            Ok(call) => call,
+            Err(why) => {
+                self.note(&why);
+                return Vec::new();
+            }
+        };
+        if self.board.awaiting.is_some() {
+            self.note("the board waits for forged's answer to a change; try again once it's in");
+            return Vec::new();
+        }
+        self.board.awaiting = Some(Awaiting::Chat);
+        vec![Effect::Request(Request::Board(call))]
+    }
+
+    /// forged's answer to a board call: on the board, and in the chat too
+    /// when a command there asked for the change.
+    pub(crate) fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
+        let asked_here =
+            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
+        let calls = self.board.take(msg);
+        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
+            self.note(&said);
+        }
+        calls
+            .into_iter()
+            .map(|call| Effect::Request(Request::Board(call)))
+            .collect()
+    }
+}
+
+/// The board's cards that `keep` keeps, in its order: `12`, shown `#12`.
+pub(super) fn cards(app: &App, keep: impl Fn(&CardInfo) -> bool) -> Vec<Item> {
+    app.board
+        .info
+        .iter()
+        .flat_map(|b| &b.cards)
+        .filter(|c| keep(c))
+        .map(|c| Item {
+            from: 0,
+            insert: format!("{} ", c.number),
+            label: format!("#{}", c.number),
+            about: clean(&c.title),
+            kind: Kind::Word,
+        })
+        .collect()
+}
+
+/// What `/move` takes: a card, then a column it isn't in.
+pub fn move_words(app: &App, before: &[&str]) -> Vec<Item> {
+    match before {
+        [] => cards(app, |_| true),
+        [card] => {
+            let now = number(card)
+                .and_then(|n| app.board.card(n))
+                .map(|c| c.column);
+            COLUMNS
+                .iter()
+                .filter(|c| Some(**c) != now)
+                .map(|c| Item {
+                    from: 0,
+                    insert: word(*c).to_string(),
+                    label: word(*c).to_string(),
+                    about: match c {
+                        CardColumn::Ready => "starts its bot or workflow".into(),
+                        _ => String::new(),
+                    },
+                    kind: Kind::Word,
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What `/assign` takes: a card, then one of the factory's bots, you or
+/// nobody.
+pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
+    match before {
+        [] => cards(app, |_| true),
+        [_] => {
+            let bots: Vec<String> = app.bots.iter().map(|b| b.id.clone()).collect();
+            Board::choices(&bots)
+                .into_iter()
+                .map(|choice| {
+                    let (about, kind) = match &choice {
+                        Choice::Bot(id) => (
+                            app.bots
+                                .iter()
+                                .find(|b| &b.id == id)
+                                .map(|b| clean(&b.description))
+                                .unwrap_or_default(),
+                            Kind::Bot,
+                        ),
+                        Choice::You => ("yourself; starts nothing".into(), Kind::Word),
+                        Choice::Nobody => ("nobody's card".into(), Kind::Word),
+                    };
+                    Item {
+                        from: 0,
+                        insert: choice.name().to_string(),
+                        label: choice.name().to_string(),
+                        about,
+                        kind,
+                    }
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::{Msg, Screen};
+    use crate::tui::board::tests::{board, card, running};
+    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::view::tests::{flat, screen};
+    use forge_proto::{Actor, RunStatus, Set};
+    use ratatui::crossterm::event::KeyCode;
+
+    /// In the chat, with the canvas's board loaded.
+    fn in_chat() -> App {
+        let mut app = with_bots();
+        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        app
+    }
+
+    /// Type `typed` in the composer and press ⏎.
+    fn enter(app: &mut App, typed: &str) -> Vec<Effect> {
+        app.composer = typed.into();
+        press(app, KeyCode::Enter)
+    }
+
+    fn sent(effects: &[Effect]) -> Option<&BoardCall> {
+        match effects {
+            [Effect::Request(Request::Board(call))] => Some(call),
+            _ => None,
+        }
+    }
+
+    fn last_note(app: &App) -> String {
+        app.entries()
+            .last()
+            .map(|e| e.text.clone())
+            .unwrap_or_default()
+    }
+
+    fn labels(app: &App) -> Vec<String> {
+        app.completion()
+            .map(|l| l.items.into_iter().map(|i| i.label).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn new_card_makes_one_in_backlog_and_the_chat_says_what_came_of_it() {
+        let mut app = in_chat();
+        let made = enter(&mut app, "/new-card Rotate the  API keys");
+        assert_eq!(
+            sent(&made),
+            Some(&BoardCall::Create {
+                column: CardColumn::Backlog,
+                title: "Rotate the API keys".into()
+            })
+        );
+        assert_eq!(app.screen, Screen::Chat, "the board doesn't open");
+        assert!(
+            enter(&mut app, "/new-card Another").is_empty(),
+            "one change at a time"
+        );
+        assert!(last_note(&app).starts_with("the board waits"));
+        let answer = card(66, CardColumn::Backlog, "Rotate the API keys");
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(answer)))));
+        assert_eq!(last_note(&app), "#66 · backlog");
+        assert_eq!(app.board.awaiting, None);
+
+        assert!(crate::tui::commands::run(&mut app, "new-card").is_empty());
+        assert_eq!(last_note(&app), "usage: /new-card <title>");
+    }
+
+    #[test]
+    fn move_names_the_version_seen_and_ready_says_the_run_it_started() {
+        let mut app = in_chat();
+        let moved = enter(&mut app, "/move #64 ready");
+        assert_eq!(
+            sent(&moved),
+            Some(&BoardCall::Move {
+                number: 64,
+                version: 1,
+                column: CardColumn::Ready
+            })
+        );
+        let started = running(
+            card(64, CardColumn::InProgress, "Keys"),
+            153,
+            RunStatus::Queued,
+        );
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(started)))));
+        assert_eq!(last_note(&app), "#64 · in progress · ● run #153 queued");
+
+        let moved = enter(&mut app, "/move 65 In_Progress");
+        assert!(
+            matches!(
+                sent(&moved),
+                Some(BoardCall::Move {
+                    column: CardColumn::InProgress,
+                    ..
+                })
+            ),
+            "{moved:?}"
+        );
+        // forged refused: its words, in the chat as on the board.
+        let why = "card #65 changed since you saw it; look again";
+        app.update(Msg::Board(BoardMsg::Changed(Err(why.into()))));
+        assert_eq!(last_note(&app), why);
+        assert!(app.board.notice.as_ref().is_some_and(|n| n.refused));
+    }
+
+    #[test]
+    fn move_refuses_a_card_or_a_column_that_isnt_one_and_sends_nothing() {
+        let mut app = in_chat();
+        assert!(enter(&mut app, "/move 99 ready").is_empty());
+        assert_eq!(last_note(&app), "there's no card #99 on the board");
+        assert!(enter(&mut app, "/move 64 doing").is_empty());
+        assert_eq!(
+            last_note(&app),
+            "there's no column `doing`; the columns are backlog, ready, in-progress, review, done"
+        );
+        assert_eq!(app.board.awaiting, None, "nothing waits");
+        for typed in ["/move 64", "/move x ready", "/move 64 ready now"] {
+            assert!(enter(&mut app, typed).is_empty(), "{typed}");
+            assert_eq!(last_note(&app), "usage: /move <card> <column>", "{typed}");
+        }
+    }
+
+    #[test]
+    fn assign_gives_a_card_to_a_bot_you_or_nobody_and_forged_judges_the_bot() {
+        let mut app = in_chat();
+        let cases = [
+            (
+                "/assign 61 @developer",
+                Set::To(Actor::Bot("developer".into())),
+            ),
+            ("/assign #61 you", Set::To(Actor::You)),
+            ("/assign 61 nobody", Set::Clear),
+        ];
+        for (typed, to) in cases {
+            let Some(BoardCall::Edit(edit)) = sent(&enter(&mut app, typed)).cloned() else {
+                panic!("{typed}: no edit");
+            };
+            assert_eq!(
+                (edit.number, edit.version, edit.assignee, edit.title),
+                (61, 1, Some(to), None),
+                "{typed}"
+            );
+            let answer = card(61, CardColumn::InProgress, "Export");
+            app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(answer)))));
+        }
+        assert!(sent(&enter(&mut app, "/assign 61 ghost")).is_some());
+        app.update(Msg::Board(BoardMsg::Changed(Err(
+            "there's no bot `ghost`".into()
+        ))));
+        assert_eq!(last_note(&app), "there's no bot `ghost`");
+        assert!(enter(&mut app, "/assign 99 you").is_empty());
+        assert_eq!(last_note(&app), "there's no card #99 on the board");
+        assert!(enter(&mut app, "/assign 61").is_empty());
+        assert_eq!(last_note(&app), "usage: /assign <card> <who>");
+    }
+
+    #[test]
+    fn an_answer_to_the_boards_own_keys_isnt_said_in_the_chat() {
+        let mut app = in_chat();
+        app.board.awaiting = Some(Awaiting::Move);
+        let before = app.entries().len();
+        let answer = card(64, CardColumn::Ready, "Keys");
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(answer)))));
+        assert_eq!(app.entries().len(), before);
+        assert!(app.board.notice.is_some(), "the board says it");
+    }
+
+    #[test]
+    fn their_arguments_complete_from_the_board_and_the_team() {
+        let mut app = in_chat();
+        type_text(&mut app, "/move ");
+        assert_eq!(labels(&app), ["#64", "#65", "#63", "#61", "#58"]);
+        type_text(&mut app, "64 ");
+        assert_eq!(
+            labels(&app),
+            ["ready", "in-progress", "review", "done"],
+            "not the column it's in"
+        );
+        type_text(&mut app, "in");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "/move 64 in-progress");
+
+        app.composer = "/assign #6".into();
+        assert_eq!(labels(&app), ["#64", "#65", "#63", "#61"]);
+        app.composer = "/assign 64 ".into();
+        assert_eq!(
+            labels(&app),
+            ["product-owner", "developer", "you", "nobody"]
+        );
+        app.composer = "/assign 64 @d".into();
+        assert_eq!(labels(&app), ["developer"]);
+        app.composer = "/assign 64 you ".into();
+        assert!(
+            labels(&app).iter().all(|l| l.starts_with('/')),
+            "nothing more"
+        );
+        app.composer = "/new-card ".into();
+        assert!(
+            labels(&app).iter().all(|l| l.starts_with('/')),
+            "a title is yours"
+        );
+    }
+
+    #[test]
+    fn what_they_add_fits_at_80x24_and_wide() {
+        for (width, height) in [(80, 24), (164, 40)] {
+            let mut app = in_chat();
+            type_text(&mut app, "/");
+            let text = screen(&app, width, height);
+            for want in ["/new-card title", "/move card column", "/assign card who"] {
+                assert!(
+                    text.contains(want),
+                    "no {want:?} at {width}x{height}:\n{text}"
+                );
+            }
+            assert!(text.contains("add one to Backlog"), "whole: {text}");
+            if width > 80 {
+                // At 80 the sidebar leaves the words a few columns, cut as
+                // every command's are; wide, they're whole.
+                for want in [
+                    "move a card; Ready starts its bot",
+                    "give it to a bot, you or nobody",
+                ] {
+                    assert!(text.contains(want), "no {want:?}:\n{text}");
+                }
+            }
+
+            app.composer = "/move 64 ".into();
+            let text = screen(&app, width, height);
+            let ready = text
+                .lines()
+                .find(|l| l.contains("starts its bot or workflow"));
+            assert!(ready.is_some_and(|l| l.contains("ready")), "{text}");
+
+            enter(&mut app, "/move 64 ready");
+            let started = running(
+                card(64, CardColumn::InProgress, "Keys"),
+                153,
+                RunStatus::Queued,
+            );
+            app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(started)))));
+            let text = screen(&app, width, height);
+            assert!(
+                flat(&text).contains("#64 · in progress · ● run #153 queued"),
+                "{width}x{height}:\n{text}"
+            );
+        }
+    }
+}
