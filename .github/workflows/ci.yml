@@ -1,22 +1,25 @@
+# GitHub Actions are turned off for this repository: check.sh is run by hand
+# on the commit that goes into main (AGENTS.md). Turned on, this runs the same.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
 
 jobs:
-  fmt:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo fmt --all --check
-
-  lint-and-test:
+  ci:
     strategy:
       fail-fast: false
       matrix:
@@ -26,28 +29,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-
-  msrv:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.89 --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo +1.89 check --workspace --locked
-
-  dependencies:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-
-  file-size:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: No Rust file over 1000 lines (forge-rust-style)
-        run: |
-          big=$(find crates -name '*.rs' -exec wc -l {} + | awk '$2 != "total" && $1 > 1000')
-          if [ -n "$big" ]; then echo "$big"; exit 1; fi
+      - run: command -v cargo-deny || cargo install --locked cargo-deny
+      - run: bash scripts/check.sh
