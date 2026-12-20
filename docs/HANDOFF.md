@@ -116,7 +116,8 @@ What Onur should know:
   card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed),
   f3e28ff (card #48: the user guide), d76ba26 (the operator's correction to it; its body wrongly says
   that a bot with no `ready_card` rule asks: it's refused, and the guide says it right), 64e1a45
-  (card #51: the chat and the approval card, sketched and checked by designer), 57f31de (the operator's
+  (card #51: the chat and the approval card, sketched and checked by
+  designer; the reviewer bot didn't review it, the operator read it whole), 57f31de (the operator's
   test for it: an ask is never drawn as markup).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the

@@ -2232,10 +2232,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   bot's message therefore starts with a muted `│`, with color and without. Designer asks whether the
   spec should say so, at the end of §17.2's chat item: "Every row of a bot's message starts with a
   muted `│` in the marks' columns, with color and without, and nothing of Forge's or yours has one
-  there, so a bot's words never pass for either. In a bot's message bold, lists and code blocks are
-  drawn; any other markup stays as written, and an ask is never read for markup." (Without color an
-  ask's box has a `│` there too: it holds the command, the folder and the reason.) *Recommended:*
-  yes, once card #54 has drawn the rest of Markdown, with that in the second sentence.
+  there, so a bot's words never pass for either. In a bot's message Markdown is drawn, a link always
+  with its address; what isn't drawn stays as written, and an ask is never read for markup."
+  (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
+  *Recommended:* yes, once card #54 has drawn the rest of Markdown.
+- **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
+  (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
+  something in bold and it never reached Waiting, while `@qa` in its sample text asked for a run.
+  *Recommended:* yes: code never mentions anyone, and bold doesn't hide a mention.
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel

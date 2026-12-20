@@ -32,9 +32,13 @@ at who a card is for. Cards have labels, and a bot may set them on a card it mak
 - **`f` on the board searches** what's on it by title, label, number and who it's for, as you
   type. A label picker at the top shows only the cards with one label.
 
-The parser is a new dependency of the `forge` crate: `pulldown-cmark` (0.13, MIT, with its default
-features off; it brings `bitflags`, `memchr` and `unicase`). It says where in the source each piece
-came from, so what isn't drawn as a style can be shown as written, and card links keep their place.
+Forge reads Markdown itself, in the small line reader card #51 wrote (`tui/markup.rs`), with no new
+dependency. `pulldown-cmark` was the first choice here. Designer's sketch (card #53) then settled
+what the chat shows wherever CommonMark reads text otherwise, and the reader's rule won nearly every
+time: lines never join, four spaces of indent stay text, `---` never makes a heading of the line
+above, tags and `&amp;` show as written, `__init__` is a name. The crate can't switch those off, so
+it would have been left with little more than splitting a table's cells. Each line is kept unless a
+mark in it became a style, so nothing a bot wrote can disappear.
 
 Onur asked about `streamdown-parser` (0.1.4, MIT), which is made for text that's still being
 written. From its source it isn't used: each `*` and `**` switches a style on or off wherever it
