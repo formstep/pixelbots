@@ -2190,6 +2190,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `esc` is usually last, on most lists, forms and asks. Put `esc` right after how to move
   everywhere, use shorter labels when narrow, or accept it and reword §17.1. A card for it is
   in forge-dev's Backlog.
+- **What a screen cut at 24 rows should say** (spec §20 criterion 17; fix or accept each): card
+  #47's test compares each screen at 80×24 with the same one drawn tall. Four things scroll out
+  with nothing said, though nothing is lost. The chat's older rows: `pgup` and the wheel bring
+  them back, and the footer names neither (*recommended*: a muted `↑ n earlier · pgup` row at
+  the top). The settings above a secret while you type its value or confirm its delete
+  (*recommended*: accept, `esc` brings them back). The empty chat's hint under first launch's
+  form (accept). Waiting's heading under 30 rows, which says they're oldest first (accept; the
+  count is in the header). What can't be reached at all is a defect, not a choice, and has
+  cards on forge-dev: a bot below the sidebar's foot, the Settings text between lines you can
+  select, and Files' empty groups. The spec could add to criterion 17: "what doesn't fit says
+  so, or a key the footer shows reaches it".
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
