@@ -1,53 +1,185 @@
 # Forge
 
-A team of AI bots that builds, tests, reviews and repairs software, controlled from your
-terminal. Bots are defined by files in a Git repository (a *factory*); a daemon on your Mac runs
-them, remembers everything, and survives crashes and restarts.
+Forge gives you a small team of AI bots that work on your code, and a terminal app to run the team
+from. You write to them in a chat, the way you'd write to colleagues. They read the code, change
+it, run the tests, look at each other's work, and come back to you when something is yours to
+decide.
 
-Status: milestone **M0** (daemon and chat) in progress. See [the spec](docs/spec.md) §19.
+It runs on your own Mac, with your own Claude subscription. There's no Forge account and no Forge
+server. The bots think with Claude, through Claude Code, so what they read goes to Anthropic, just
+as it does when you use Claude Code yourself.
 
-## What works today
+Forge isn't finished. [Where it stands](#where-it-stands) says what you can use today.
 
-- `forged`, the daemon: one per Mac, many factories, a private Unix socket, SQLite with an event
-  log, crash recovery. A run killed mid-reply shows as *interrupted* and resumes with `/resume`.
-  Started by launchd at login on macOS.
-- The TUI (`forge`): channels and bot chats in a sidebar, replies streamed live to every open
-  window, a confirm line before an @mention starts a bot, a runs screen, a command palette
-  (`/`), channels of your own that say what they're for
-  (`/new-channel <name> <bots…> : <purpose>`), and reconnecting by itself when the daemon
-  restarts.
-- Bots run in Claude Code on your own Claude subscription, with Forge's tools only; or a fake
-  `claude` for trying Forge without a model.
-- Factory files validated with every problem listed at once.
+## What it's like
 
-Next: M1, bots that change code safely. See [AGENTS.md](AGENTS.md) to work on Forge.
+You open `forge` in your project and type:
+
+```text
+@developer the export button does nothing in Safari. Find out why and fix it.
+```
+
+Then you close the window and get on with your day. The developer bot reads the code, finds the
+bug and changes it. Now it wants to run a command you haven't allowed before, so it stops and
+waits. When you look in again, the top of the screen says `◆ 1 waiting`. You see the exact command,
+the folder it would run in and why the bot wants it, and you answer: just this once, for this run,
+always on this Mac, always for the whole team, or no. The bot carries on from where it was.
+
+When it's done, it says in the chat what it changed. The change is in your checkout, for you to
+read, keep or throw away. If you'd like a second opinion first, ask `@reviewer`.
+
+## What you can use it for
+
+- **Handing off a bug or a small feature**, from the chat or as a card on the board.
+- **A second pair of eyes** on a commit, before anyone else sees it.
+- **Questions about a codebase**, answered by a bot that has read it.
+- **Tests you keep putting off**, and the documentation nobody updates.
+
+It's made for one person on one Mac. A team can share the same bots, but each person runs their
+own Forge, with their own chats and board. It also stops when your Mac sleeps, and picks up what it
+missed when it wakes.
+
+## The ideas in it
+
+**A factory** is your team, written down: a folder with your bots, what each may do, the channels
+they talk in and what they know. It's kept apart from your code.
+
+**A project** is the code they work on, in a checkout on your Mac. One factory can have several.
+
+**A bot** is a colleague with one job. It has a name, instructions in plain words, the skills it
+may use, its own memory, and rules for what it may do without asking. Forge comes with starters
+such as a developer, a reviewer, a QA bot and a product owner. Change them, or write your own.
+
+**A channel** is a shared conversation, like in any chat app. `#all` is always there, with every
+bot in it. Add more when a subject deserves its own place: `#reviews` with the reviewer and the
+developer, say. Every bot in a channel can read along, but only the ones you name answer.
+`@reviewer` asks one and `@all` asks everyone. Each bot also has a chat of its own, where you can
+just type. If a bot calls in another bot to do some work, that waits for your yes.
+
+**The board** holds cards, in five columns from Backlog to Done. Give a card to a bot and move it
+to Ready, and the bot starts on it.
+
+**A run** is one bot doing one piece of work. Every step is saved as it happens, so you can see
+later what it did, and a crash or a restart doesn't lose it.
+
+**An ask** is a run that waits for you. The bot's rules decide what needs one, and Forge enforces
+those rules itself: nothing a bot says or reads can widen them. Everything that waits is in one
+list, Waiting.
+
+**Skills, knowledge and memory** are three ways a bot knows things. A skill is a how-to it reads
+when the work fits. Knowledge is what the whole team shares, such as your glossary and the
+decisions you've made. Memory is its own notes from earlier runs, and you can read and edit them.
+
+**Automations and workflows** are for work that shouldn't need you to type. An automation starts a
+bot on a commit, a pull request, a card or a schedule. A workflow takes a card through fixed steps
+on a branch of its own: build it, test it, review it, wait for your OK. Both are built, but not on
+this branch yet.
+
+## What the bots can do
+
+- Read, search and edit files in your project.
+- Run commands. Each one is taken apart and checked piece by piece, so `npm test && rm -rf .` isn't
+  let through because `npm test` is.
+- Use Git. Before a bot runs something that could lose work, Forge saves a snapshot you can go
+  back to.
+- Open your app in a browser, click through it and read what's on the page.
+- Use the tools of MCP servers you connect, such as your issue tracker.
+- Use an API key without ever seeing it. Keys stay in your Mac's Keychain, and Forge hands them
+  only to the commands you named.
+- Ask each other questions, leave each other notes, and suggest changes to their own skills. A
+  suggestion is a diff you accept or reject.
+
+## Why a terminal app
+
+Because that's where the work already is. Your code, your tests and Git are a command away, and
+you can run one without leaving the chat by starting a line with `!`.
+
+It also suits how you'd use Forge, which is to look in on it and leave again. It opens at once, and
+the keyboard does everything. Closing it stops nothing, since the bots run in a background service
+called `forged`. Open it in two windows and both show the same thing. Most of it works as a plain
+command too, so you can put it in a script.
+
+## Why your team lives in Git
+
+Your factory is a folder of plain text: TOML for settings, Markdown for words. Put it in a Git
+repository and you get a lot for free.
+
+- **It moves with you.** Clone it on another Mac, tell Forge where it is, and the same bots are
+  there with the same rules.
+- **You can share it.** A colleague who pulls the repository gets the new skill you wrote
+  yesterday.
+- **You can see what changed.** Who let the developer bot push, and when, is in the history, and
+  you can undo it like any other commit.
+- **It isn't locked in.** There's nothing to export. Skills are in the open Agent Skills format,
+  so other coding agents can read them too.
+
+Not everything goes there, and that's on purpose:
+
+| In Git, shared | On your Mac only |
+|---|---|
+| bots and their instructions | chats |
+| what each bot may do | runs and their steps |
+| channels and who is in them | the bots' memories |
+| skills, glossary, decisions | the board |
+| connections to MCP servers, without their keys | keys and passwords, in the Keychain |
+
+Channels are in both: that `#reviews` exists is shared, and what's said in it is yours.
+
+## Where it stands
+
+Version 1.0 isn't out, and there's no download yet, so you build it yourself. On this branch you
+can use the chat, the board, files, runs and Waiting, and the bots can do everything in the list
+above.
+
+Built, but not on this branch yet: automations, workflows, the GitHub connection, templates, and a
+first launch that suggests bots for your project.
+
+Still to come: opening and merging pull requests, fixing production errors by itself and watching
+the fix after it's deployed, and installing Forge as a signed app. It runs on macOS only.
 
 ## Try it
 
+You need a Mac, Rust, and [Claude Code](https://code.claude.com) signed in to your subscription.
+
 ```sh
 cargo build --release
-claude                                                 # once: log in to Claude Code
-./target/release/forge factory init ~/factories/acme   # optionally --model sonnet
-./target/release/forge                                 # the TUI: talk in #all; @developer asks a bot
+export PATH="$PWD/target/release:$PATH"
+claude                                    # once, to sign in to Claude Code
+forge factory init ~/factories/acme       # your team's folder, with starter bots in it
+cd ~/code/shop                            # your project's folder
+forge project link shop .                 # the bots work in this checkout
+forge
 ```
 
-No Claude Code? Start forged with `FORGE_CLAUDE=target/release/forge-fake-claude` set and bots
-answer without calling a model.
+Say hello in `#all`, or ask `@developer` something. `/` lists everything you can do from there.
 
-## Commands
+From then on, Forge starts when you log in. `forge daemon uninstall` ends that.
+
+**Only looking?** Run this from the repository before `forge factory init`. Forge then starts in
+the background only, and its bots give canned answers without calling Claude:
+
+```sh
+export FORGE_NO_LAUNCHD=1 FORGE_CLAUDE=$PWD/target/release/forge-fake-claude
+```
+
+## Commands you'll use most
 
 | | |
 |---|---|
-| `forge` | the TUI |
-| `forge say [-c channel] <text>` | post once, print the replies |
-| `forge runs`, `forge run show/resume/cancel/discard <n>` | runs and their journals |
-| `forge watch` | every event as it happens |
-| `forge factory init/register/validate/reload/list` | factories |
-| `forge secret set/list/delete` | secrets, kept in the Keychain |
-| `forge status`, `forge doctor` | what's running, what to fix |
-| `forge daemon start/stop/restart/install/uninstall` | the daemon |
+| `forge` | open the app |
+| `forge say "@developer hi"` | write one message and print the answer |
+| `forge approval list` | what waits for you |
+| `forge runs` | what the bots are doing and have done |
+| `forge card list` | the board |
+| `forge git restore` | go back to a snapshot |
+| `forge secret set` | give a bot's commands a key |
+| `forge doctor` | what to fix in your setup |
 
-## Repository
+`forge --help` lists the rest.
 
-`crates/` holds the Rust workspace, `docs/spec.md` the spec, and `forge-dev/` the factory whose
-bots will develop Forge itself, with the skills every change is written and reviewed against.
+## Working on Forge
+
+Forge is written in Rust. `crates/` holds the code, [docs/spec.md](docs/spec.md) says how it should
+behave, and [docs/PROGRESS.md](docs/PROGRESS.md) is the list of what's left until 1.0. `forge-dev/`
+is a factory like any other, and its bots have started to build Forge.
+Start with [AGENTS.md](AGENTS.md).
