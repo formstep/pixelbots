@@ -592,10 +592,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE card_comments ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
     UPDATE card_comments SET tainted = 1 WHERE trust = 'bot';
     ",
+    // 37: the Claude Code session a run goes on with, once it got going
+    // (spec §7.3). Of a session started before this was kept, how far it
+    // got is unknown: it's resumed, by the run's id, which it had.
+    r"
+    ALTER TABLE runs ADD COLUMN session TEXT;
+    UPDATE runs SET session = id WHERE EXISTS
+        (SELECT 1 FROM run_steps WHERE run_id = runs.id AND kind = 'model_call');
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 36;
+pub const SCHEMA_VERSION: u32 = 37;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
@@ -868,6 +876,39 @@ mod tests {
                 ("forge".to_string(), false)
             ]
         );
+    }
+
+    /// How far a session from before got is unknown, so it's resumed.
+    #[test]
+    fn a_run_whose_session_was_started_before_goes_on_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..36] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 36).unwrap();
+        // Bare runs, without the channel and config they belong to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for (number, id) in [(1, "started"), (2, "queued")] {
+            conn.execute(
+                "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                     workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at)
+                 VALUES (?1, ?2, 'qa', 'all', 'suspended', 'you_confirmed', 'interactive',
+                     'none', ?1, 's', 1, 1, 1)",
+                rusqlite::params![id, number],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO run_steps (run_id, n, kind, status, started_at)
+             VALUES ('started', 1, 'model_call', 'failed', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let session = |id| crate::runs::session(&conn, id).unwrap();
+        assert_eq!(session("started").as_deref(), Some("started"));
+        assert_eq!(session("queued"), None);
     }
 
     #[test]

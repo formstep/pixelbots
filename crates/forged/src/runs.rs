@@ -558,12 +558,13 @@ async fn prepare(
 
     let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
     let run_id = run.id.clone();
-    let (seen, tool_calls, sessions, last_reply, asked_tokens) = host
+    let (seen, tool_calls, going, started, last_reply, asked_tokens) = host
         .store
         .read(move |c| {
             Ok((
                 file_changes::last_seen(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ToolCall)?,
+                runs::session(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ModelCall)?,
                 messages::last_reply(c, &run_id)?,
                 forge_store::questions::tokens(c, &run_id)?,
@@ -578,7 +579,7 @@ async fn prepare(
         control: Arc::clone(control),
         loaded,
         claude,
-        resumes: sessions > 0,
+        start: next_session(daemon, run, going, started),
         replies: replies::Numbering::after(last_reply),
         workspace,
         conversation,
@@ -594,6 +595,20 @@ async fn prepare(
         drive_started: std::time::Instant::now(),
         plants: std::sync::OnceLock::new(),
     }))
+}
+
+/// How `run`'s next session starts: again, if one got `going`, or anew.
+///
+/// A session Forge heard nothing from did none of the run's work, since
+/// its calls are taken only after its first event, so a new one takes its
+/// place. Claude Code may have saved it all the same and refuses an id
+/// it knows, so once any was `started`, a new one gets an id of its own.
+fn next_session(daemon: &Daemon, run: &Run, going: Option<String>, started: u32) -> claude::Start {
+    match going {
+        Some(session) => claude::Start::Resume(session),
+        None if started == 0 => claude::Start::New(run.id.clone()),
+        None => claude::Start::New(daemon.ids.new_uuid().to_string()),
+    }
 }
 
 /// The folder `run` works in, if any, or why it can't be used: your
