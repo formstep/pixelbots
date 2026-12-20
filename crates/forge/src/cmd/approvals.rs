@@ -9,6 +9,7 @@ use forge::asks::{
     Act, Proposed, ProposedKind, answers, given_words, what, whole_text, write_words,
 };
 use forge::columns::hung;
+use forge::runs::{interrupted, waiting_line};
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
@@ -22,7 +23,8 @@ use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub enum ApprovalCommand {
-    /// List what waits on you (`--all` for answered ones too).
+    /// List what waits on you: asks (`--all` for answered ones too), then
+    /// interrupted runs.
     List {
         #[arg(long)]
         all: bool,
@@ -84,20 +86,7 @@ pub async fn approval(
 ) -> anyhow::Result<()> {
     match command {
         ApprovalCommand::List { all } => {
-            let found: Vec<ApprovalInfo> = client
-                .call(
-                    method::APPROVAL_LIST,
-                    ApprovalListParams {
-                        factory,
-                        all,
-                        limit: 100,
-                    },
-                )
-                .await?;
-            if found.is_empty() {
-                println!("nothing waits on you");
-            }
-            print(&found.iter().map(line).collect::<Vec<_>>());
+            print(&waiting(&client, factory, all).await?);
         }
         ApprovalCommand::Show { id } => {
             let a: ApprovalInfo = client
@@ -147,6 +136,32 @@ pub async fn approval(
         }
     }
     Ok(())
+}
+
+/// How many of the newest runs are looked through for interrupted ones: the
+/// most forged gives.
+const RUNS: u32 = 500;
+
+/// What waits on you, a line each: the asks (`all`: answered ones too),
+/// then the interrupted runs.
+async fn waiting(
+    client: &Client,
+    factory: Option<String>,
+    all: bool,
+) -> anyhow::Result<Vec<String>> {
+    let params = ApprovalListParams {
+        factory: factory.clone(),
+        all,
+        limit: 100,
+    };
+    let asks: Vec<ApprovalInfo> = client.call(method::APPROVAL_LIST, params).await?;
+    let runs = super::runs::fetch(client, factory, RUNS).await?;
+    let mut lines: Vec<String> = asks.iter().map(line).collect();
+    lines.extend(interrupted(&runs).into_iter().map(waiting_line));
+    if lines.is_empty() {
+        lines.push("nothing waits on you".into());
+    }
+    Ok(lines)
 }
 
 /// Answer an ask, then print what the run that waited does, as `say`
@@ -442,14 +457,13 @@ fn diff(lines: &[DiffLine], more: u32, where_: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::fake_forged::{self, ok};
     use crate::replies::tests::{piece, reply};
     use forge_proto::{
         ApprovalStatus, BriefAsk, Budget, BudgetAsk, EventRecord, MessageInfo, Notification,
-        PROTOCOL_VERSION, Request, Response, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
+        Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
     };
     use serde_json::{Value, json};
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::UnixListener;
 
     fn event(seq: i64, kind: &str, data: impl serde::Serialize) -> Notification {
         let record = EventRecord {
@@ -463,15 +477,14 @@ mod tests {
         Notification::new(notify::EVENT, record)
     }
 
-    /// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
-    /// waited on approval 7.
-    fn answer(method: &str) -> Value {
-        let run = RunSummary {
-            number: 1,
-            id: "run-1".into(),
+    /// developer's run `number` in `channel`.
+    fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
+        RunSummary {
+            number,
+            id: format!("run-{number}"),
             bot: "developer".into(),
-            channel: "all".into(),
-            status: RunStatus::Queued,
+            channel: channel.into(),
+            status,
             wait_reason: None,
             authorization: "you_confirmed".into(),
             mode: "chat".into(),
@@ -484,10 +497,13 @@ mod tests {
             card: None,
             tainted: false,
             taint_sources: Vec::new(),
-        };
+        }
+    }
+
+    /// forged's answer to `method`, for run #1 (`run-1`) in `all`, which
+    /// waited on approval 7.
+    fn answer(method: &str) -> Value {
         match method {
-            method::HELLO => json!({ "daemon_version": "test", "protocol": PROTOCOL_VERSION,
-                "min_protocol": PROTOCOL_VERSION }),
             method::SUBSCRIBE => json!({ "factory": "acme", "last_seq": 1 }),
             method::APPROVAL_RESOLVE => serde_json::to_value(ApprovalInfo {
                 id: 7,
@@ -505,7 +521,7 @@ mod tests {
             })
             .expect("json"),
             method::RUN_GET => serde_json::to_value(RunDetail {
-                run,
+                run: run(1, "all", RunStatus::Queued),
                 steps: Vec::new(),
                 config_snapshot: String::new(),
                 workspace: None,
@@ -515,50 +531,81 @@ mod tests {
         }
     }
 
-    /// A forged that answers each call, and once the ask is answered sends
-    /// what the run does next; returns the methods called, in order.
-    async fn forged(listener: UnixListener) -> Vec<String> {
-        let (stream, _) = listener.accept().await.expect("a client");
-        let (read, mut write) = stream.into_split();
-        let mut lines = BufReader::new(read).lines();
-        let mut called = Vec::new();
-        while let Some(line) = lines.next_line().await.expect("a line") {
-            let call: Request = serde_json::from_str(&line).expect("a request");
-            let mut out = encode(&Response::ok(call.id, answer(&call.method)));
-            if call.method == method::APPROVAL_RESOLVE {
-                let stored = MessageInfo {
-                    reply: Some(0),
-                    ..reply("run-1", Some(1), "Done.")
-                };
-                let other = MessageInfo {
-                    channel: "elsewhere".into(),
-                    ..reply("run-9", Some(0), "Not this.")
-                };
-                let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
-                    "channel": "all", "status": "completed", "authorization": "you_confirmed" });
-                for n in [
-                    Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
-                    event(2, "message.posted", other),
-                    event(3, "message.posted", stored),
-                    event(4, "run.completed", ended),
-                ] {
-                    out.push_str(&encode(&n));
-                }
+    /// forged's answer to a call; once the ask is answered, with what the
+    /// run does next.
+    fn answered(call: &Request) -> String {
+        let mut out = ok(call, answer(&call.method));
+        if call.method == method::APPROVAL_RESOLVE {
+            let stored = MessageInfo {
+                reply: Some(0),
+                ..reply("run-1", Some(1), "Done.")
+            };
+            let other = MessageInfo {
+                channel: "elsewhere".into(),
+                ..reply("run-9", Some(0), "Not this.")
+            };
+            let ended = json!({ "run": 1, "id": "run-1", "bot": "developer",
+                "channel": "all", "status": "completed", "authorization": "you_confirmed" });
+            for n in [
+                Notification::new(notify::RUN_DELTA, piece("run-1", 0, "Do")),
+                event(2, "message.posted", other),
+                event(3, "message.posted", stored),
+                event(4, "run.completed", ended),
+            ] {
+                out.push_str(&encode(&n));
             }
-            write.write_all(out.as_bytes()).await.expect("written");
-            called.push(call.method);
         }
-        called
+        out
+    }
+
+    /// What `forge approval list` prints with these asks and runs.
+    async fn listed(asks: Vec<ApprovalInfo>, runs: Vec<RunSummary>) -> Vec<String> {
+        let (client, _forged) = fake_forged::start(move |call| match call.method.as_str() {
+            method::APPROVAL_LIST => ok(call, &asks),
+            method::RUN_LIST => ok(call, &runs),
+            other => panic!("not expected: {other}"),
+        })
+        .await;
+        waiting(&client, None, false).await.expect("listed")
+    }
+
+    /// Card #58: it said nothing waits on you while an interrupted run did.
+    #[tokio::test]
+    async fn interrupted_runs_are_listed_after_the_asks_with_what_answers_them() {
+        use RunStatus::{Completed, Interrupted, Suspended};
+        let ask = board_ask(AskTarget::Comment {
+            card: 4,
+            text: "x".into(),
+        });
+        // Newest first, as forged lists them.
+        let runs = vec![
+            run(14, "all", Completed),
+            run(13, "@developer", Interrupted),
+            run(12, "all", Interrupted),
+            run(11, "all", Suspended),
+        ];
+        let twelve = "      interrupted  developer (run #12) in #all: \
+                      forge run resume 12 · forge run discard 12";
+        let thirteen = "      interrupted  developer (run #13) in @developer: \
+                        forge run resume 13 · forge run discard 13";
+        assert_eq!(
+            listed(vec![ask], runs.clone()).await,
+            [
+                "   9  pending   qa (run #3): comment on card #4",
+                twelve,
+                thirteen
+            ]
+        );
+        assert_eq!(listed(Vec::new(), runs).await, [twelve, thirteen]);
+        let done = vec![run(14, "all", Completed)];
+        assert_eq!(listed(Vec::new(), done).await, ["nothing waits on you"]);
     }
 
     /// Card #13 of the trial: `approval resolve` printed only that the ask
     /// was answered, and nothing of the run that went on.
     #[tokio::test]
     async fn resolve_prints_the_run_it_let_go_on_until_it_ends() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let socket = dir.path().join("forged.sock");
-        let server = tokio::spawn(forged(UnixListener::bind(&socket).expect("bound")));
-        let mut client = Client::connect(&socket).await.expect("connected");
+        let (mut client, forged) = fake_forged::start(answered).await;
         let mut out = Vec::new();
         let answer = ApprovalResolveParams {
             factory: None,
@@ -577,8 +624,9 @@ mod tests {
             String::from_utf8(out).expect("text"),
             "approval 7 is approved\ndeveloper › Done.\n"
         );
+        let called: Vec<String> = forged.calls().await.into_iter().map(|c| c.method).collect();
         assert_eq!(
-            server.await.expect("served"),
+            called,
             [
                 method::HELLO,
                 method::SUBSCRIBE,

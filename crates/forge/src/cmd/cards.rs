@@ -229,7 +229,11 @@ pub async fn card(
     Ok(())
 }
 
-async fn show(client: &Client, factory: Option<String>, number: u64) -> anyhow::Result<CardDetail> {
+pub async fn show(
+    client: &Client,
+    factory: Option<String>,
+    number: u64,
+) -> anyhow::Result<CardDetail> {
     Ok(client
         .call(method::CARD_SHOW, CardParams { factory, number })
         .await?)

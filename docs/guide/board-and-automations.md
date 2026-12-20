@@ -160,10 +160,10 @@ a run pauses there. When a run is done, merge its branch yourself.
 
 A card in Ready that has a bot starts the workflow named on it (`forge card edit 41 --workflow
 feature`), else the factory's one workflow with `input = "card"`, else one run of its bot. Or
-start one, naming the project whose board the card is on:
+start one yourself; it works on the project whose board the card is on:
 
 ```sh
-forge workflow start feature --card 41 --project shop
+forge workflow start feature --card 41
 forge workflow show 1
 forge workflow resume 1
 ```

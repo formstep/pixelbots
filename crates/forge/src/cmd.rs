@@ -6,6 +6,8 @@ pub mod automations;
 pub mod cards;
 pub mod channels;
 pub mod chat;
+#[cfg(test)]
+mod fake_forged;
 pub mod git;
 pub mod github;
 pub mod mcp;
