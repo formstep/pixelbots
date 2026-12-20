@@ -386,6 +386,27 @@ pub(crate) mod tests {
         }
     }
 
+    /// Settings' own keys (`v`, `s`, `d`, `space`, `j`, `k`) and the ones that
+    /// start a command or the shell are a value's characters like any other.
+    #[test]
+    fn every_character_of_a_value_is_kept_and_acts_on_nothing_else() {
+        let mut app = on_secrets();
+        let line = app.settings_line();
+        press(&mut app, KeyCode::Char('s'));
+        for c in "v jk/sd!vY@#".chars() {
+            assert_eq!(press(&mut app, KeyCode::Char(c)), [], "{c:?}");
+        }
+        assert!(!app.details.shows(Screen::Settings), "v switched nothing");
+        assert_eq!(app.settings_line(), line);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::Secrets(SecretCall::Set {
+                name: "DATABASE_URL".into(),
+                value: Hidden("v jk/sd!vY@#".into()),
+            }))]
+        );
+    }
+
     #[test]
     fn a_value_is_typed_hidden_and_sent_only_on_enter() {
         let mut app = on_secrets();
