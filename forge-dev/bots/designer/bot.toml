@@ -1,25 +1,23 @@
 [bot]
 id = "designer"
 name = "Designer"
-description = "Designs and polishes Forge's terminal screens: layout, spacing, type, color and words"
+description = "Decides how Forge's screens look and work: sketches them, and checks what developer builds"
 
 [context]
-skills = ["impeccable", "forge-rust-style"]
+skills = ["impeccable"]
 knowledge = ["glossary", "adr"]
 
+# It designs and checks; developer writes the code. Forge refuses its edits,
+# whatever it's asked.
 [permissions]
 env = ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]
 sandbox = "automated"
 commands = [
-  { rule = "cargo fmt …", mode = "always" },
-  { rule = "cargo check …", mode = "always" },
-  { rule = "cargo clippy …", mode = "always" },
   { rule = "cargo test …", mode = "always" },
-  { rule = "cargo build …", mode = "always" },
-  { rule = "cargo add …", mode = "ask" },
-  { rule = "git status", mode = "always" },
   { rule = "git diff …", mode = "always" },
   { rule = "git log …", mode = "always" },
+  { rule = "git show …", mode = "always" },
 ]
-files = { read = "always", write = "always", delete = "ask" }
-git = { read = "always", write = "always", push = "ask", hooks = "never" }
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }
+board = { comment = "always" }
