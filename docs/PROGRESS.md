@@ -1550,6 +1550,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
   file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
+- A run that is just starting when forged stops can fail instead of being suspended (seen once on
+  2026-12-20, following the guide with the fake `claude`): `forge daemon stop` right after a
+  workflow started left its step's run `failed`, "Claude Code can't be started: Broken pipe". The
+  workflow made a new attempt after the restart, so a step lost one attempt; a run from chat would
+  have stayed failed. Not looked into.
 
 ## Needs you
 
