@@ -106,7 +106,11 @@ fn answered(call: &Request) -> String {
 async fn listed(asks: Vec<ApprovalInfo>, runs: Vec<RunSummary>) -> Vec<String> {
     let (client, _forged) = fake_forged::start(move |call| match call.method.as_str() {
         method::APPROVAL_LIST => ok(call, &asks),
-        method::RUN_LIST => ok(call, &runs),
+        method::RUN_LIST => {
+            // An older one is missed, so as many as forged gives.
+            assert_eq!(call.params["limit"], 500);
+            ok(call, &runs)
+        }
         other => panic!("not expected: {other}"),
     })
     .await;
