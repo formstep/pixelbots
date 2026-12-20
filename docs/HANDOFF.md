@@ -113,9 +113,9 @@ What Onur should know:
   (its review fixes), ff9c1a5 (its scenario raced the automations' first look: e39b534),
   be33502, 4e706f5, 1a45a2b (ADR 27's first card), d2b56fd, 0f43346, 19af458 (board tests moved
   out of a file past 1000 lines), 3a3b1c4, 9f314dd, 666ec15, 9cc978c, e830096 (ADR 27's last
-  card and its fix). The bots run the `draft/m6` line plus the unmerged `feat/bot-search-edit`
-  tools. forge-dev's reviewer reviews a developer's commit when the developer asks (one
-  re-review per card); the operator approves those asks.
+  card and its fix), 847ddb3. The bots run the `draft/m6` line plus the unmerged
+  `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
+  developer asks (one re-review per card); the operator approves those asks.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
