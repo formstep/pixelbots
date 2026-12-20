@@ -1608,6 +1608,21 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
   the HTTP client's connections, over TLS.
 
+- **A descriptor forged is given when it starts reaches every program it starts** (found
+  2026-12-20 in the dogfood; say whether I build the fix). ADR 34's lock covers what forged
+  opens, not what it inherits. `forge` starts forged (`spawn_detached` in
+  `crates/forge/src/launch.rs`) with every descriptor the client holds that isn't close-on-exec,
+  and nothing in forged closes or marks them, so each command a bot runs gets them too. In the
+  dogfood the TUI, running in the Claude app's terminal, started forged again after a restart;
+  that terminal's shell holds a pipe as fd 11, so every bot command had it, and forged's
+  `descriptors` test failed inside run #103 (all 800 programs saw `/dev/fd/11`). It passes in
+  `check.sh`. A forged that launchd starts as a login item most likely gets none, so this is a
+  forged that `forge` starts: with `FORGE_NO_LAUNCHD`, or the next `forge` after
+  `forge daemon stop`. The fix changes how forged starts and so what bots' commands get
+  (§22.2): forged marks every descriptor above 2 close-on-exec before anything else, and `forge`
+  starts it with 0–2 only; a test starts forged with an extra pipe and shows a bot's command
+  doesn't get it.
+
 - **Settings, redesigned on card #73 and built on card #71** (spec §17; say yes or reword).
   You asked for `⏎` in place of `space`, a page you can understand, and one layout. Designer's
   sketch: `⏎` acts on every row you can pick and the footer says what it does (`space` and `s`
