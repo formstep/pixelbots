@@ -125,7 +125,9 @@ What Onur should know:
   sidebar too low for the counts still draws the open chat), a20dabe (card
   #50: Settings and Files reach every row at 80×24) ca79e8e (the operator's: the last file by
   folder hides no row) and 4b7fb2e (the operator's tests for card #50), 5f3886c (card #55: scrolling
-  up loads a chat's older messages) and e533759 (the operator's tests for it).
+  up loads a chat's older messages) and e533759 (the operator's
+  tests for it), 064b985 (card #56: a letter with thousands of marks is measured in time with its
+  length) and 9b47880 (its time limit; both still to pass the full tests and reach the bots).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card
