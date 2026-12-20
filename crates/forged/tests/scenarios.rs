@@ -42,6 +42,8 @@ mod channels;
 mod commands;
 #[path = "scenarios/comment_mentions.rs"]
 mod comment_mentions;
+#[path = "scenarios/cut_short.rs"]
+mod cut_short;
 #[path = "scenarios/env_commands.rs"]
 mod env_commands;
 #[path = "scenarios/files.rs"]

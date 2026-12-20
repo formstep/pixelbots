@@ -181,6 +181,22 @@ fn save(id: &str, kept: &Kept) -> Result<(), String> {
     std::fs::rename(new, path).map_err(|e| e.to_string())
 }
 
+/// Stop at `point` if `FORGE_FAKE_HOLD` names it, for a test to end the
+/// session there: `unsaved` and `saved` (before and after it's first kept,
+/// both before its first event), `spoke` (after the first words of a
+/// reply), `called` (after a turn's calls). Its pid is in
+/// `fake-claude.held` once it's there. It gives up after a minute, so a
+/// test that failed leaves none behind.
+async fn hold(point: &str) -> Result<(), String> {
+    if std::env::var("FORGE_FAKE_HOLD").as_deref() != Ok(point) {
+        return Ok(());
+    }
+    std::fs::write("fake-claude.held", format!("{}\n", std::process::id()))
+        .map_err(|e| format!("can't write fake-claude.held: {e}"))?;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    Err(format!("held at `{point}` and never ended"))
+}
+
 /// Print one event of the output stream.
 fn emit(event: &Value) {
     let mut out = std::io::stdout().lock();
@@ -206,6 +222,10 @@ struct Session {
 
 async fn session(args: Args) -> Result<(), String> {
     let (id, mut kept) = match (args.get("--session-id"), args.get("--resume")) {
+        // As Claude Code refuses it.
+        (Some(id), _) if kept_path(id)?.exists() => {
+            return Err(format!("Session ID {id} is already in use."));
+        }
         (Some(id), _) => (id.to_string(), Kept::default()),
         (_, Some(id)) => (id.to_string(), load(id)?),
         _ => unreachable!("parse checks one is given"),
@@ -216,7 +236,9 @@ async fn session(args: Args) -> Result<(), String> {
     for line in input.lines().filter(|l| !l.trim().is_empty()) {
         kept.messages.push(ChatMessage::user(user_text(line)?));
     }
+    hold("unsaved").await?;
     save(&id, &kept)?;
+    hold("saved").await?;
     // So a test can kill it, as a crash would.
     std::fs::write("fake-claude.pid", std::process::id().to_string())
         .map_err(|e| format!("can't write fake-claude.pid: {e}"))?;
@@ -335,9 +357,12 @@ impl Session {
                         },
                     }));
                 }
+                hold("spoke").await?;
             }
+            Ok::<(), String>(())
         };
-        let (reply, ()) = tokio::join!(self.model.stream(request, tx), streaming);
+        let (reply, streamed) = tokio::join!(self.model.stream(request, tx), streaming);
+        streamed?;
         let completion = match reply {
             Ok(c) => c,
             Err(e) => return Err(self.failed(&e, turn)),
@@ -396,6 +421,7 @@ impl Session {
             return Ok(true);
         }
         self.call_tools(completion.tool_calls).await?;
+        hold("called").await?;
         Ok(false)
     }
 

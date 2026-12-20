@@ -432,6 +432,23 @@ pub fn add_running_ms(tx: &mut Tx<'_>, id: &str, ms: i64) -> Result<()> {
     Ok(())
 }
 
+/// The Claude Code session the run goes on with; `None` while none got
+/// going: the run has none yet, or Forge heard nothing from those it
+/// started.
+pub fn session(conn: &Connection, id: &str) -> Result<Option<String>> {
+    let session = "SELECT session FROM runs WHERE id = ?1";
+    Ok(conn.query_row(session, [id], |r| r.get(0))?)
+}
+
+/// The run's session `session` got going: the run goes on with it.
+pub fn session_got_going(tx: &mut Tx<'_>, id: &str, session: &str) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE runs SET session = ?2 WHERE id = ?1",
+        params![id, session],
+    )?;
+    Ok(())
+}
+
 /// After an unclean stop: runs that were going become `interrupted`.
 ///
 /// That is every run that was running, or waiting on something only a live

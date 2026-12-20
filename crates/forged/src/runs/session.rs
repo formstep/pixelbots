@@ -142,19 +142,20 @@ impl Agent {
 
     /// Start or resume the run's session and follow it to its end.
     async fn session(&mut self) -> Result<Ended, StoreError> {
-        let (start, message) = if self.resumes {
-            let note = resume_note(&self.unseen_results());
-            self.journal(ChatMessage::user(note.clone())).await?;
-            (Start::Resume(self.run.id.clone()), note)
-        } else {
-            (Start::New(self.run.id.clone()), self.seed_message())
+        let start = self.start.clone();
+        let message = match &start {
+            Start::Resume(_) => {
+                let note = resume_note(&self.unseen_results());
+                self.journal(ChatMessage::user(note.clone())).await?;
+                note
+            }
+            Start::New(_) => self.seed_message(),
         };
         let model = self.model();
         let mut seen = Seen {
             turn: Some(self.start_turn().await?),
             ..Seen::default()
         };
-        self.resumes = true;
 
         let (sender, mut calls) = mpsc::unbounded_channel();
         let open = self
@@ -552,7 +553,24 @@ impl Agent {
         Ok(())
     }
 
+    /// The session told something: from now on the run goes on with it and
+    /// never starts another. Journaled before what it told is acted on, so
+    /// no words or calls of a session are known without it.
+    async fn got_going(&mut self) -> Result<(), StoreError> {
+        let Start::New(session) = &self.start else {
+            return Ok(());
+        };
+        let (run_id, session) = (self.run.id.clone(), session.clone());
+        self.start = Start::Resume(session.clone());
+        self.host
+            .write(self.daemon.now_ms(), move |tx| {
+                runs::session_got_going(tx, &run_id, &session)
+            })
+            .await
+    }
+
     async fn on_event(&mut self, event: Event, seen: &mut Seen) -> Result<Option<End>, StoreError> {
+        self.got_going().await?;
         match event {
             Event::Init {
                 tools,

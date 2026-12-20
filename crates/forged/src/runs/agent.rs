@@ -107,8 +107,8 @@ pub struct Agent {
     pub loaded: Arc<Loaded>,
     /// `claude`, or a stand-in for it.
     pub claude: PathBuf,
-    /// Whether the run's session was started before, so it's resumed.
-    pub resumes: bool,
+    /// How the run's next session starts: again, once one got going.
+    pub start: super::claude::Start,
     /// The number of the reply the run is writing.
     pub replies: super::replies::Numbering,
     /// Where the tools work; without one, no tools are offered.
