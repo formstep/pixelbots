@@ -4,9 +4,10 @@
 //! whether each that needs connecting is connected here; under them, the
 //! selected line's bots and commands, or what connecting its server takes.
 //! A value being typed shows a dot for each character, never the
-//! character. The bots and commands a secret is given to, and why a
-//! server last failed, never fold; a server's command line or address,
-//! how it runs and its tools show with details on.
+//! character. The bots and commands a secret is given to, why a server
+//! last failed, and the address of a server that needs connecting (where
+//! its token or sign-in goes) never fold; the address of one that needs
+//! nothing, how it runs and its tools show with details on.
 
 use super::Theme;
 use super::rows::Row;
@@ -164,8 +165,9 @@ fn detail(app: &App, t: &Theme, s: &SecretInfo, width: usize) -> Vec<Row> {
     rows
 }
 
-/// The selected server: what connecting it takes, why it last failed, and
-/// with details on, where it is, how it runs and its tools; then the
+/// The selected server: what connecting it takes, why it last failed,
+/// where it is if it needs connecting (or with details on), and with
+/// details on, how it runs and its tools; then the
 /// value being typed for it, as dots.
 fn server_detail(app: &App, t: &Theme, s: &McpServerInfo, width: usize) -> Vec<Row> {
     let fit = |text: String| tail_cut(&text, width.saturating_sub(2));
@@ -180,13 +182,18 @@ fn server_detail(app: &App, t: &Theme, s: &McpServerInfo, width: usize) -> Vec<R
         let failed = format!("× it failed: {}", clean(why));
         rows.extend(super::settings::said(&failed, UNDER, width, t.bad));
     }
-    if app.details.shows(Screen::Settings) {
+    let details = app.details.shows(Screen::Settings);
+    // `s` gives a connectable server a credential: where it goes is
+    // what you approve, so it never folds (ADR 27).
+    if details || connectable(s) {
+        rows.push(Row::text(UNDER, fit(clean(&s.reach)), t.text));
+    }
+    if details {
         let tools = s.tools.map_or_else(
             || "tools not listed yet".to_string(),
             |n| format!("{n} tools"),
         );
         let running = if s.running { "running" } else { "not running" };
-        rows.push(Row::text(UNDER, fit(clean(&s.reach)), t.text));
         rows.push(Row::text(
             UNDER,
             fit(format!("{} · {running} · {tools}", clean(&s.instances))),

@@ -467,8 +467,14 @@ mod tests {
         );
         assert!(text.contains("needs nothing"), "{text}");
         assert!(
+            text.contains("https://github.example/mcp"),
+            "where its token goes never folds: {text}"
+        );
+        assert!(!text.contains("not running"), "how it runs folds: {text}");
+        let text = drawn_on(&mut app, &Line::Server("files".into()));
+        assert!(
             !text.contains("https://"),
-            "where it is is a detail: {text}"
+            "where a server that needs nothing is, is a detail: {text}"
         );
 
         let text = drawn_on(&mut app, &Line::Bot("developer".into()));
