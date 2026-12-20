@@ -1554,7 +1554,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #44).
   - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
     a file in your own app; search on the board and a label picker. *Recommended:* yes; the
-    bots can build it from cards as soon as you say so.
+    bots can build it from cards as soon as you say so. The chat's messages are under way, since
+    you asked for those on 2026-12-20.
   - **ADR 29, the board is the bots':** you ask a bot for changes, and archive. It turns around
     §10.1 (only you move cards) and touches §7.5 (moving a card to Ready is your OK to start a
     run), so it keeps starting work yours. *Recommended:* yes, with Done staying yours at first.
@@ -2225,7 +2226,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   checks and never edits a file, as you said; a bot's `files` rule is for the whole project, so
   developer also writes designer's changes to these two. Impeccable is in whole and unchanged; its
   launcher downloads a program and runs it, and no bot has a rule for that, so Forge asks you
-  first.
+  first. Designer has since changed both files with the chat's polish (card #51).
+- **The `│` before a bot's words** (§17.2; say yes or reword): the chat draws a bot's bold, code and
+  lists now, so a bot could write a line that looks like your name or an approval. Every row of a
+  bot's message therefore starts with a muted `│`, with color and without. Designer asks whether the
+  spec should say so, at the end of §17.2's chat item: "Every row of a bot's message starts with a
+  muted `│` in the marks' columns, with color and without, and nothing of Forge's or yours has one
+  there, so a bot's words never pass for either. In a bot's message bold, lists and code blocks are
+  drawn; any other markup stays as written, and an ask is never read for markup." (Without color an
+  ask's box has a `│` there too: it holds the command, the folder and the reason.) *Recommended:*
+  yes, once card #54 has drawn the rest of Markdown, with that in the second sentence.
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
