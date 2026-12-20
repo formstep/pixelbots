@@ -19,10 +19,9 @@ const LOAD: u32 = 500;
 pub struct ToolCall {
     seq: i64,
     pub ts_ms: i64,
-    /// What it did in a word: `run`, `read`, `write`, `delete`, or the
-    /// tool's own name.
+    /// What it did in a word: `run`, `read`, `propose`; see [`words`].
     pub verb: String,
-    /// The command or the path.
+    /// What it acted on: the command, the path, `card` and its title.
     pub target: String,
     pub status: StepStatus,
 }
@@ -93,23 +92,47 @@ impl Activity {
     }
 }
 
-/// A tool and its journal line (`read_file src/lib.rs`) as a verb and a
-/// target, cleaned of terminal escapes: both come from a bot.
+/// A tool and its journal line (`read_file src/lib.rs`) as a verb and what
+/// it acted on, cleaned of terminal escapes: both come from a bot. No name
+/// Forge has for a tool inside shows; one it doesn't know is said as it is.
 pub fn words(tool: &str, summary: &str) -> (String, String) {
+    let tool = clean(tool).replace('\n', " ");
     let summary = clean(summary).replace('\n', " ");
-    let target = summary
-        .strip_prefix(tool)
-        .map_or(summary.as_str(), str::trim_start)
-        .to_string();
-    let verb = match tool {
-        "run_command" => "run",
-        "read_file" => "read",
-        "write_file" => "write",
-        "delete_file" => "delete",
-        "ask_bot" => "asked",
-        other => other,
+    let on = summary
+        .strip_prefix(tool.as_str())
+        .map_or(summary.as_str(), str::trim_start);
+    let (verb, target) = match tool.as_str() {
+        // An event from before its tool was kept apart says it all itself.
+        "" => ("", on.to_string()),
+        "read_file" => ("read", on.to_string()),
+        "list_files" => ("list", on.to_string()),
+        "search_files" => ("search", on.to_string()),
+        "write_file" => ("write", on.to_string()),
+        "edit_file" => ("edit", on.to_string()),
+        "delete_file" => ("delete", on.to_string()),
+        "run_command" => ("run", on.to_string()),
+        "create_card" => ("create", format!("card {on}")),
+        "create_ready_card" => ("create", format!("Ready card {on}")),
+        "comment_on_card" => ("comment", format!("on {on}")),
+        "read_skill" => ("read", format!("skill {on}")),
+        "propose_skill_change" => ("propose", format!("change to skill {on}")),
+        "propose_brief" => ("propose", format!("brief {on}")),
+        // The journal has the glossary's path before the term.
+        "propose_glossary_term" => {
+            let term = on.split_once(": ").map_or(on, |(_, term)| term);
+            ("propose", format!("term {term}"))
+        }
+        "propose_adr" => ("propose", format!("decision {on}")),
+        "save_memory" => ("save", format!("memory: {on}")),
+        "leave_note" => ("leave", format!("note {on}")),
+        "ask_bot" => ("ask", on.to_string()),
+        "finish_setup" => ("finish", "setup".to_string()),
+        other => match other.split_once("__") {
+            Some((server, tool)) => ("call", format!("{server} {tool} {on}")),
+            None => ("use", format!("{other} {on}")),
+        },
     };
-    (clean(verb), target)
+    (verb.to_string(), target.trim_end().to_string())
 }
 
 #[cfg(test)]
@@ -189,8 +212,66 @@ pub(crate) mod tests {
         assert_eq!(call.target, "cargo test");
         assert_eq!(
             words("mcp_tool", "mcp_tool x"),
-            ("mcp_tool".into(), "x".into())
+            ("use".into(), "mcp_tool x".into())
         );
+    }
+
+    #[test]
+    fn a_call_reads_as_a_verb_and_what_it_acted_on() {
+        for (tool, on, says) in [
+            ("list_files", ".", "list ."),
+            ("create_card", "Flaky test", "create card Flaky test"),
+            ("create_ready_card", "Export", "create Ready card Export"),
+            ("comment_on_card", "#12", "comment on #12"),
+            ("read_skill", "tests/SKILL.md", "read skill tests/SKILL.md"),
+            (
+                "propose_glossary_term",
+                "knowledge/GLOSSARY.md: Order: a purchase",
+                "propose term Order: a purchase",
+            ),
+            ("save_memory", "uses SQLite", "save memory: uses SQLite"),
+            ("leave_note", "for qa: look", "leave note for qa: look"),
+            ("ask_bot", "qa: is it done?", "ask qa: is it done?"),
+            ("finish_setup", "", "finish setup"),
+            (
+                "github__create__issue",
+                r#"{"title":"x"}"#,
+                r#"call github create__issue {"title":"x"}"#,
+            ),
+            ("odd\u{1b}[2J", "x", "use odd x"),
+        ] {
+            let (verb, target) = words(tool, &format!("{tool} {on}"));
+            assert_eq!(format!("{verb} {target}"), says, "{tool}");
+        }
+    }
+
+    /// The names of Forge's tools are forged's, which this crate can't use:
+    /// they're read from its source, so a new tool needs a verb here.
+    #[test]
+    fn each_of_forges_tools_has_a_short_verb_and_never_shows_its_name() {
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools.rs");
+        let source = std::fs::read_to_string(source).expect("forged's tools");
+        let many: usize = source
+            .split_once("pub const ALL: [Self; ")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .and_then(|(many, _)| many.parse().ok())
+            .expect("how many tools there are");
+        let (_, names) = source
+            .split_once("pub fn name(self)")
+            .expect("the tools' names");
+        let (names, _) = names.split_once("pub fn ").expect("the next function");
+        let names: Vec<&str> = names
+            .lines()
+            .filter_map(|line| line.split_once("=> \"")?.1.split_once('"'))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names.len(), many, "{names:?}");
+        for name in names {
+            let (verb, target) = words(name, &format!("{name} x"));
+            assert!((1..=7).contains(&verb.len()), "{name}: {verb}");
+            assert_ne!(verb, "use", "{name} has no verb of its own");
+            assert!(!format!("{verb} {target}").contains(name), "{name}");
+        }
     }
 
     #[test]

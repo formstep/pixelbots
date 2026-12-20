@@ -9,6 +9,8 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+#[cfg(test)]
+mod drawn;
 mod files;
 mod first_launch;
 mod install;
@@ -211,7 +213,7 @@ pub(crate) mod tests {
                 "3 always allow `npx playwright test …` for developer, on this Mac",
                 "4 always allow, and share with the team · proposes developer's bot.toml",
                 "n deny",
-                "you can edit the command first · e edit",
+                "e edit the command first",
             ] {
                 assert!(
                     flat.contains(answer),
@@ -442,7 +444,7 @@ pub(crate) mod tests {
         let rows: Vec<&str> = text.lines().collect();
         let at = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
         assert!(text.contains("│   ✢ developer "), "{text}");
-        assert!(text.contains("│     I'll run the tests."), "{text}");
+        assert!(text.contains("│   │ I'll run the tests."), "{text}");
         assert!(text.contains(" · run #1"), "{text}");
         assert!(text.contains("│     run      cargo test"), "{text}");
         assert!(

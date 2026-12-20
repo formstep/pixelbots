@@ -45,8 +45,8 @@ person read machinery to find the work.
   asked for (`v`), and folded otherwise.
 - **A control room.** Panels on every side, meters, borders around everything, color for its own
   sake.
-- **A chatbot in a terminal.** Raw `**markup**`, a wall of text, no difference between what a bot
-  says, what it did and what Forge says.
+- **A chatbot in a terminal.** Raw `**bold**` and code fences, a wall of text, no difference between
+  what a bot says, what it did and what Forge says.
 - **A prompt you learn to wave through.** An approval that looks the same whatever it asks, or that
   hides a part of it.
 
@@ -55,7 +55,8 @@ person read machinery to find the work.
 1. **The work first, the machinery behind one key.** A screen says in words who is doing what; `v`
    shows the rest. What went wrong never folds away.
 2. **An approval is the most careful thing on screen.** The exact command, where it runs and what
-   each answer keeps, whole. What a bot says never passes for what Forge says.
+   each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
+   color or without.
 3. **One glance, one answer.** The eye lands first on what needs the person, and the next key is
    in the footer.
 4. **Same thing, same look.** A status, a bot, a card number and a command look alike on every
