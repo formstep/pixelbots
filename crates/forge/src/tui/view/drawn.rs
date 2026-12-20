@@ -396,6 +396,39 @@ mod the_chat_screens_as_drawn {
         }
     }
 
+    /// Card #55: what the top of a channel says of its older messages. The
+    /// chat's pane starts on the screen's row 4 at 80×24, 5 at 108×50.
+    #[test]
+    fn older_messages() {
+        use crate::tui::messages::tests::{older, opened, page, to_the_top};
+        for (size, top) in [(SMALL_SIZE, 4), (BIG, 5)] {
+            let above = |name: &str, app: &App, held: [&str; 3]| {
+                for drawn in print(name, app, size) {
+                    let rows = held.map(|row| format!("│{row}").trim_end().to_string());
+                    assert_eq!(drawn[top..top + 3], rows, "{name}, {size:?}");
+                    assert_eq!(drawn[top + 3], "│", "one blank row, {name}");
+                }
+            };
+            let mut app = opened(450, size);
+            to_the_top(&mut app);
+            let loading = "     ⋯ loading older messages…";
+            above("loading older messages", &app, ["", "", loading]);
+            older(&mut app, Err("forged closed the connection".into()));
+            print("they didn't load", &app, size);
+            press(&mut app, KeyCode::PageUp);
+            above("trying again", &app, ["", "", loading]);
+            older(&mut app, Err("the disk is full ".repeat(12).trim().into()));
+            print("a long reason", &app, size);
+            press(&mut app, KeyCode::PageUp);
+            print("a long reason, after pgup", &app, size);
+
+            let mut app = opened(201, size);
+            to_the_top(&mut app);
+            older(&mut app, Ok(page("all", 201, Some(2))));
+            print("the first of 201 messages", &app, size);
+        }
+    }
+
     /// Card #50: This Mac's last line brings into view the text that the
     /// line after it has no room for.
     #[test]
@@ -673,23 +706,25 @@ fn said(said: &str) -> App {
 }
 
 /// What a draw of a long channel takes, as each reads every message again:
-/// 500 messages, all marked up and then all plain.
+/// 200 and 2000 messages, all marked up and then all plain.
 #[test]
 #[ignore = "a measure, not a check: run it by its name, with --nocapture"]
 fn the_time_a_long_channel_takes_to_draw() {
     const DRAWS: u32 = 20;
     let prose = "I read the test again and the retry races the timer. ".repeat(12);
     for (what, said) in [("marked up", MARKED), ("plain", prose.trim())] {
-        let mut app = app();
-        for n in 1..=500 {
-            app.update(posted(n, &message(n, "all", "developer", "bot", said)));
+        for count in [200, 2000] {
+            let mut app = app();
+            for n in 1..=count {
+                app.update(posted(n, &message(n, "all", "developer", "bot", said)));
+            }
+            let start = std::time::Instant::now();
+            for _ in 0..DRAWS {
+                buffer(&app, &Theme::color(), 108, 50);
+            }
+            let each = start.elapsed() / DRAWS;
+            println!("{count} messages, {what}: {each:?} a draw");
         }
-        assert_eq!(app.entries().len(), 500);
-        let start = std::time::Instant::now();
-        for _ in 0..DRAWS {
-            buffer(&app, &Theme::color(), 108, 50);
-        }
-        println!("500 messages, {what}: {:?} a draw", start.elapsed() / DRAWS);
     }
 }
 

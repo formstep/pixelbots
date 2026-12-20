@@ -26,6 +26,7 @@ mod text;
 mod waiting;
 
 use super::app::{App, Screen};
+use super::messages::Place;
 use super::theme::Theme;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -40,6 +41,20 @@ pub fn card_at(app: &App, column: u16, row: u16) -> Option<u64> {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     chat::card_at(app, body, column, row)
+}
+
+/// Where scrolling the chat `by` rows ends up, as it's laid out now.
+pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
+    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
+    let [_, _, body, _, _] = parts(all);
+    chat::scrolled(app, body, by)
+}
+
+/// The chat's place without blank rows above its first one, if it has any.
+pub fn without_blanks(app: &App) -> Option<Place> {
+    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
+    let [_, _, body, _, _] = parts(all);
+    chat::without_blanks(app, body)
 }
 
 /// `/install`'s form as the chat shows it now: all its rows, and how many

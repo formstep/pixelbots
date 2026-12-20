@@ -1,0 +1,176 @@
+//! The open channel's rows from its oldest loaded message to its newest,
+//! where each message starts in them, and which of them a pane shows. A
+//! place is kept by the message it's at, so rows that come above or below
+//! it move nothing on screen. What a message's own rows say is the chat's.
+
+use super::{HANG, Theme};
+use crate::tui::messages::{Older, Place, Spot};
+use crate::tui::view::rows::Row;
+use crate::tui::view::text::wrap;
+use forge::text::clean;
+use ratatui::layout::Rect;
+
+/// The rows held for what's said of older messages. Two are blank while it
+/// takes one: that's room for a reason to grow up into without moving the
+/// messages or losing its first row, not a gap to tidy away.
+const OLDER_ROOM: usize = 3;
+
+/// A message's rows among the chat's.
+struct Block {
+    spot: Spot,
+    start: usize,
+    /// How many; none for a notice that another says already.
+    rows: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Flow {
+    rows: Vec<Row>,
+    blocks: Vec<Block>,
+    /// The first row with words about older messages.
+    older_from: usize,
+}
+
+/// Where a scroll ends up.
+pub(in crate::tui) struct Scrolled {
+    pub place: Place,
+    /// The oldest loaded message's first row is in view, or above it.
+    pub at_oldest: bool,
+    /// What's said of older messages showed from its first row before.
+    pub read_older: bool,
+}
+
+/// A count of rows as a distance.
+fn signed(rows: usize) -> isize {
+    isize::try_from(rows).unwrap_or(isize::MAX)
+}
+
+impl Flow {
+    /// The start of a channel whose messages before the loaded ones are
+    /// `older`.
+    pub fn new(older: &Older, t: &Theme, width: usize) -> Self {
+        let said = match older {
+            Older::None => return Self::default(),
+            Older::Unloaded => "⋯ older messages · pgup".to_string(),
+            Older::Loading => "⋯ loading older messages…".to_string(),
+            Older::Failed(why) => {
+                let why = clean(why);
+                format!("⋯ older messages didn't load: {why} · pgup tries again")
+            }
+        };
+        let said = wrap(&said, width);
+        let older_from = OLDER_ROOM.saturating_sub(said.len());
+        let mut rows = vec![Row::blank(); older_from];
+        rows.extend(said.into_iter().map(|l| Row::text(HANG, l, t.muted)));
+        Self {
+            rows,
+            blocks: Vec::new(),
+            older_from,
+        }
+    }
+
+    /// Rows of their own, with no message to find them by.
+    pub fn of(rows: Vec<Row>) -> Self {
+        Self {
+            rows,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn gap(&mut self) {
+        self.rows.push(Row::blank());
+    }
+
+    pub fn push(&mut self, spot: Option<Spot>, rows: Vec<Row>) {
+        if let Some(spot) = spot {
+            self.blocks.push(Block {
+                spot,
+                start: self.rows.len(),
+                rows: rows.len(),
+            });
+        }
+        self.rows.extend(rows);
+    }
+
+    /// The top row of a pane `height` rows tall at the newest message.
+    fn last(&self, height: usize) -> isize {
+        signed(self.rows.len().saturating_sub(height))
+    }
+
+    /// The top row at `place`; negative for blank rows above the first. A
+    /// place whose message is gone is the newest.
+    fn top(&self, place: &Place, height: usize) -> isize {
+        let last = self.last(height);
+        let Place::At { spot, lines } = place else {
+            return last;
+        };
+        let start = match spot {
+            None => Some(0),
+            Some(spot) => {
+                let block = self.blocks.iter().find(|b| b.spot == *spot);
+                block.map(|b| signed(b.start))
+            }
+        };
+        start.map_or(last, |start| start.saturating_add(*lines).min(last))
+    }
+
+    fn drawn(&self) -> impl DoubleEndedIterator<Item = &Block> {
+        self.blocks.iter().filter(|b| b.rows > 0)
+    }
+
+    /// The place whose top row is `top`: by the message there, or by the
+    /// first one when only what's above it is.
+    fn place(&self, top: isize, height: usize) -> Place {
+        if top >= self.last(height) {
+            return Place::Newest;
+        }
+        let here = self.drawn().rfind(|b| signed(b.start) <= top);
+        let block = here.or_else(|| self.drawn().next());
+        Place::At {
+            spot: block.map(|b| b.spot.clone()),
+            lines: top - block.map_or(0, |b| signed(b.start)),
+        }
+    }
+
+    /// `place` scrolled `by` rows down, or up when negative. Blank rows
+    /// above the first one go as they scroll out, and never come back.
+    pub fn scrolled(&self, place: &Place, height: usize, by: isize) -> Scrolled {
+        let from = self.top(place, height);
+        let to = from
+            .saturating_add(by)
+            .min(self.last(height))
+            .max(from.min(0));
+        let first = self.drawn().next().map(|b| signed(b.start));
+        Scrolled {
+            place: self.place(to, height),
+            at_oldest: first.is_none_or(|first| to <= first),
+            read_older: from <= signed(self.older_from),
+        }
+    }
+
+    /// The place without blank rows above the first one, if `place` has
+    /// any.
+    pub fn without_blanks(&self, place: &Place, height: usize) -> Option<Place> {
+        (self.top(place, height) < 0).then(|| self.place(0, height))
+    }
+
+    /// The rows `area` shows at `place`, and the part of it they're in.
+    pub fn shown(&self, place: &Place, area: Rect) -> (Rect, &[Row]) {
+        let height = usize::from(area.height);
+        let top = self.top(place, height);
+        let blank = u16::try_from(top.saturating_neg().max(0)).unwrap_or(u16::MAX);
+        let blank = blank.min(area.height);
+        let part = Rect {
+            y: area.y + blank,
+            height: area.height - blank,
+            ..area
+        };
+        let from = usize::try_from(top).unwrap_or(0);
+        let until = (from + usize::from(part.height)).min(self.rows.len());
+        (part, &self.rows[from..until])
+    }
+}

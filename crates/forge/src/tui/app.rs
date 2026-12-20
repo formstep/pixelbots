@@ -14,6 +14,7 @@ use super::first_launch::{LaunchForm, StarterCall, StarterMsg};
 use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
+use super::messages::{ChannelLog, Page, Place};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
@@ -21,14 +22,13 @@ use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
-use forge::text::clean;
 use forge_proto::{
-    ApprovalInfo, ApprovalNotice, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord,
-    GrantScope, MemoryList, MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail,
-    RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, GrantScope, MemoryList,
+    MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
+    ToolCalled,
 };
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -114,6 +114,12 @@ pub enum Request {
         text: String,
     },
     LoadHistory(String),
+    /// Load the page of a channel's messages before the one numbered
+    /// `before`.
+    LoadOlder {
+        channel: String,
+        before: i64,
+    },
     LoadChannels,
     LoadBots,
     LoadRuns,
@@ -197,9 +203,16 @@ pub enum Msg {
     Refused(String),
     Event(EventRecord),
     Delta(RunDelta),
+    /// A channel's newest messages.
     History {
         channel: String,
-        messages: Vec<MessageInfo>,
+        page: Page,
+    },
+    /// The messages of a channel before the loaded ones, or why they
+    /// didn't load.
+    Older {
+        channel: String,
+        answer: Result<Page, String>,
     },
     Channels(Vec<ChannelInfo>),
     /// forged made the channel you asked for.
@@ -279,51 +292,6 @@ pub const CARD_SETTLE: Duration = Duration::from_millis(400);
 /// leaves something out: in a shorter one it takes no keys.
 pub const CARD_HEIGHT: u16 = 14;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Author {
-    You,
-    /// A command you ran with `!`, and what it printed.
-    Shell,
-    Bot,
-    Forge,
-    /// Written by this TUI, not stored anywhere.
-    Local,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    pub id: Option<String>,
-    pub author: String,
-    pub kind: Author,
-    pub text: String,
-    pub ts_ms: i64,
-    /// The run that wrote it, for bot replies and run notices.
-    pub run_id: Option<String>,
-    /// Hidden from bots until you share it (spec §6.5).
-    pub hidden: bool,
-    /// For a notice from Forge about an approval: the one it asks or
-    /// answers.
-    pub approval: Option<ApprovalNotice>,
-}
-
-#[derive(Debug, Default)]
-pub struct ChannelLog {
-    pub entries: Vec<Entry>,
-    ids: HashSet<String>,
-    pub loaded: bool,
-}
-
-impl ChannelLog {
-    fn push(&mut self, entry: Entry) {
-        if let Some(id) = &entry.id
-            && !self.ids.insert(id.clone())
-        {
-            return;
-        }
-        self.entries.push(entry);
-    }
-}
-
 #[derive(Debug)]
 pub struct App {
     pub screen: Screen,
@@ -355,8 +323,8 @@ pub struct App {
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
-    /// Lines scrolled up from the newest message.
-    pub scroll: usize,
+    /// Where the open chat is scrolled to.
+    pub place: Place,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
@@ -417,7 +385,7 @@ impl Default for App {
             automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
-            scroll: 0,
+            place: Place::default(),
             last_seq: 0,
             asks: Asks::default(),
             waiting_at: Selection::default(),
@@ -440,17 +408,6 @@ impl Default for App {
 }
 
 impl App {
-    /// A channel's messages, loaded: in time order with what's there.
-    fn history(&mut self, channel: String, messages: Vec<MessageInfo>) -> Vec<Effect> {
-        let log = self.logs.entry(channel).or_default();
-        log.loaded = true;
-        for m in messages {
-            log.push(entry(m));
-        }
-        log.entries.sort_by_key(|e| e.ts_ms);
-        Vec::new()
-    }
-
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
@@ -475,7 +432,8 @@ impl App {
                 self.replies.piece(d);
                 Vec::new()
             }
-            Msg::History { channel, messages } => self.history(channel, messages),
+            Msg::History { channel, page } => self.history(channel, page),
+            Msg::Older { channel, answer } => self.older_came(channel, answer),
             Msg::Channels(list) => self.take_channels(list),
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
@@ -546,12 +504,23 @@ impl App {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
-            Msg::Resized { width, height } => {
-                (self.panes.width, self.panes.height) = (width, height);
-                Vec::new()
-            }
+            Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// The terminal's size now. Another one wraps the chat anew, so blank
+    /// rows that kept its messages in place go.
+    fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
+        let was = (self.panes.width, self.panes.height);
+        (self.panes.width, self.panes.height) = (width, height);
+        if was != (width, height)
+            && self.place != Place::Newest
+            && let Some(place) = super::view::without_blanks(self)
+        {
+            self.place = place;
+        }
+        Vec::new()
     }
 
     /// What `/doctor` found, a line a check.
@@ -658,7 +627,7 @@ impl App {
     /// Post the composer's text to the open channel.
     pub fn send(&mut self) -> Vec<Effect> {
         let text = self.composer.take().trim().to_string();
-        self.scroll = 0;
+        self.place = Place::Newest;
         vec![Effect::Request(Request::Post {
             channel: self.current.clone(),
             text,
@@ -682,8 +651,8 @@ impl App {
                     {
                         self.replies.stored(run, m.reply);
                     }
-                    let channel = m.channel.clone();
-                    self.logs.entry(channel).or_default().push(entry(m));
+                    let log = self.logs.entry(m.channel.clone()).or_default();
+                    log.posted(m);
                 }
                 Vec::new()
             }
@@ -756,36 +725,6 @@ impl App {
         }
     }
 
-    /// A line from the TUI itself in the open channel.
-    pub fn note(&mut self, text: &str) {
-        self.logs
-            .entry(self.current.clone())
-            .or_default()
-            .push(Entry {
-                id: None,
-                author: "forge".into(),
-                kind: Author::Local,
-                text: text.to_string(),
-                ts_ms: jiff::Timestamp::now().as_millisecond(),
-                run_id: None,
-                hidden: false,
-                approval: None,
-            });
-    }
-
-    /// Open a channel or bot chat, loading its history the first time.
-    pub fn open(&mut self, channel: &str) -> Vec<Effect> {
-        self.current = channel.to_string();
-        self.scroll = 0;
-        self.composer.unconfirm();
-        let loaded = self.logs.get(channel).is_some_and(|l| l.loaded);
-        if loaded {
-            Vec::new()
-        } else {
-            vec![Effect::Request(Request::LoadHistory(channel.to_string()))]
-        }
-    }
-
     /// Sidebar rows: shared channels, then each bot's chat (`@id`).
     pub fn sidebar_rows(&self) -> Vec<String> {
         self.channels
@@ -793,10 +732,6 @@ impl App {
             .cloned()
             .chain(self.bots.iter().map(|b| format!("@{}", b.id)))
             .collect()
-    }
-
-    pub fn entries(&self) -> &[Entry] {
-        self.logs.get(&self.current).map_or(&[], |l| &l.entries)
     }
 
     /// The replies being written in the open channel.
@@ -934,26 +869,6 @@ fn lists_changed(e: &EventRecord) -> bool {
         "factory.loaded" => true,
         "channel.created" => e.data.get("snapshot").is_none(),
         _ => false,
-    }
-}
-
-fn entry(m: MessageInfo) -> Entry {
-    let hidden = m.hidden();
-    let kind = match m.author_kind.as_str() {
-        "you" => Author::You,
-        "shell" => Author::Shell,
-        "forge" => Author::Forge,
-        _ => Author::Bot,
-    };
-    Entry {
-        id: Some(m.id),
-        author: m.author,
-        kind,
-        text: clean(&m.text),
-        ts_ms: m.ts_ms,
-        run_id: m.run_id,
-        hidden,
-        approval: m.approval.map(super::notices::taken),
     }
 }
 

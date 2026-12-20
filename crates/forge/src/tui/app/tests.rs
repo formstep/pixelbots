@@ -3,6 +3,8 @@
 use super::*;
 use crate::replies::tests::Got::{self, Note, Piece, Stored};
 use crate::replies::tests::{every_review_10, piece, reply};
+use crate::tui::messages::Author;
+use forge::text::clean;
 use serde_json::json;
 
 pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
@@ -236,7 +238,7 @@ fn history_and_events_never_show_a_message_twice() {
     app.update(posted(1, &m));
     app.update(Msg::History {
         channel: "all".into(),
-        messages: vec![m],
+        page: Page::new(vec![m]),
     });
     assert_eq!(app.entries().len(), 1);
 }
@@ -379,7 +381,7 @@ fn opening_a_channel_loads_its_history_once() {
     );
     app.update(Msg::History {
         channel: "@developer".into(),
-        messages: Vec::new(),
+        page: Page::new(Vec::new()),
     });
     app.open("all");
     assert!(app.open("@developer").is_empty());
