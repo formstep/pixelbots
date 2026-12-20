@@ -20,7 +20,7 @@ use forge_proto::{
     AutomationParams, AutomationStarted, AutomationsPaused, BoardParams, CardCommentParams,
     CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
     ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
-    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, McpConnect,
+    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams,
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
     MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
@@ -67,6 +67,7 @@ fn unsent(request: &Request) -> Msg {
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
+        Request::LoadProjects => Msg::Projects(Err(why)),
         _ => Msg::Note(why),
     }
 }
@@ -243,6 +244,7 @@ async fn call(
         }
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
+        Request::LoadProjects => projects(client, factory).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
         Request::LoadActivity => Msg::Activity(
@@ -358,7 +360,8 @@ async fn memory(
     Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
 }
 
-/// A call for the Secrets page. A value goes to forged and nowhere else.
+/// A call for the secrets and servers. A value goes to forged and nowhere
+/// else.
 async fn secrets(
     client: &Client,
     factory: Option<String>,
@@ -377,10 +380,6 @@ async fn secrets(
             let servers: Vec<McpServerInfo> = client
                 .call(method::MCP_SERVERS, FactoryParams { factory })
                 .await?;
-            let servers = servers
-                .into_iter()
-                .filter(|s| s.connect != McpConnect::Nothing)
-                .collect();
             Msg::Secrets(SecretsMsg::Listed(secrets, servers))
         }
         SecretCall::Set { name, value } => {
@@ -731,6 +730,15 @@ async fn project(client: &Client, factory: Option<String>) -> Result<Msg, forge:
         .await?;
     let default = projects.into_iter().find(|p| p.default);
     Ok(Msg::Project(default.map(|p| p.id)))
+}
+
+/// The factory's projects and their folders, for Settings; why forged
+/// couldn't list them is said there.
+async fn projects(client: &Client, factory: Option<String>) -> Msg {
+    let listed = client
+        .call(method::PROJECT_LIST, FactoryParams { factory })
+        .await;
+    Msg::Projects(listed.map_err(|e| forge::text::clean(&e.to_string())))
 }
 
 /// The newest page of the log matching `search` (spec §10.4).

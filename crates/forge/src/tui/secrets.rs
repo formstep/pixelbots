@@ -1,8 +1,9 @@
-//! The Secrets page (spec §16.2, `/secrets`): every secret the factory's
-//! bots are granted, by name, with the bots and commands that are given it,
-//! whether it's set on this Mac and when a command was last given it; then
-//! the MCP servers that `/connect` gives something (spec §11, ADR 9), and
-//! whether each is connected here.
+//! The Settings screen's secrets and MCP servers (spec §16.2, §17.2,
+//! `/secrets`): every secret the factory's bots are granted, by name, with
+//! the bots and commands that are given it, whether it's set on this Mac
+//! and when a command was last given it; then the factory's MCP servers
+//! (spec §11, ADR 9), and whether each that `/connect` gives something is
+//! connected here. Which line is selected is the Settings screen's.
 //!
 //! `s` sets or replaces the selected secret's value, typed on one line that
 //! shows a dot for each character; `⏎` keeps it and `esc` drops it. On a
@@ -13,6 +14,7 @@
 //! your editor, which would write it to a file).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -42,16 +44,13 @@ impl std::fmt::Debug for Hidden {
     }
 }
 
-/// The Secrets page's state.
+/// The secrets' and servers' state.
 #[derive(Debug, Clone, Default)]
 pub struct SecretsPage {
     /// What forged listed, once it has.
     pub list: Option<Vec<SecretInfo>>,
-    /// The servers `/connect` gives something.
+    /// The factory's MCP servers, listed with the secrets.
     pub servers: Vec<McpServerInfo>,
-    /// The line selected: a secret's name or a server's id (a secret's
-    /// name is in capitals, a server's id isn't, so they never meet).
-    pub selected: Option<String>,
     /// A value being typed for a secret or a server.
     pub entering: Option<Entry>,
     /// What `d` asked: deleting a secret's value or disconnecting a
@@ -61,20 +60,16 @@ pub struct SecretsPage {
     pub connecting: Option<String>,
 }
 
-/// A line of the page.
+/// A secret or a server, as listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item<'a> {
     Secret(&'a SecretInfo),
     Server(&'a McpServerInfo),
 }
 
-impl<'a> Item<'a> {
-    fn key(self) -> &'a str {
-        match self {
-            Self::Secret(s) => &s.name,
-            Self::Server(s) => &s.id,
-        }
-    }
+/// Whether `/connect` gives `server` something to connect it.
+pub fn connectable(server: &McpServerInfo) -> bool {
+    server.connect != McpConnect::Nothing
 }
 
 /// A value being typed: for the secret `name`, or, with `server`, the
@@ -132,29 +127,16 @@ impl SecretsPage {
         self.list.as_deref().unwrap_or_default()
     }
 
-    /// Every line: the secrets, then the servers.
-    pub fn items(&self) -> Vec<Item<'_>> {
-        let secrets = self.secrets().iter().map(Item::Secret);
-        secrets
-            .chain(self.servers.iter().map(Item::Server))
-            .collect()
-    }
-
-    /// The selected line: the one picked if it's still listed, else the
-    /// first.
-    pub fn picked(&self) -> Option<Item<'_>> {
-        let all = self.items();
-        self.selected
-            .as_ref()
-            .and_then(|key| all.iter().copied().find(|i| i.key() == key))
-            .or_else(|| all.first().copied())
-    }
-
-    /// The selected secret, if a secret is selected.
-    pub fn current(&self) -> Option<&SecretInfo> {
-        match self.picked()? {
-            Item::Secret(s) => Some(s),
-            Item::Server(_) => None,
+    /// The secret or server `line` names, if it's listed.
+    pub fn find(&self, line: &Line) -> Option<Item<'_>> {
+        match line {
+            Line::Secret(name) => self
+                .secrets()
+                .iter()
+                .find(|s| s.name == *name)
+                .map(Item::Secret),
+            Line::Server(id) => self.servers.iter().find(|s| s.id == *id).map(Item::Server),
+            _ => None,
         }
     }
 
@@ -170,18 +152,6 @@ impl SecretsPage {
             entry.value.0.push_str(text);
         }
     }
-
-    fn pick(&mut self, by: isize) {
-        let all = self.items();
-        let at = self
-            .picked()
-            .and_then(|c| all.iter().position(|i| i.key() == c.key()))
-            .unwrap_or(0);
-        let to = at
-            .saturating_add_signed(by)
-            .min(all.len().saturating_sub(1));
-        self.selected = all.get(to).map(|i| i.key().to_string());
-    }
 }
 
 fn load() -> Effect {
@@ -189,17 +159,17 @@ fn load() -> Effect {
 }
 
 impl App {
-    /// Open the Secrets page; its list loads.
+    /// `/secrets`: the Settings screen, on its secrets once they're listed;
+    /// what it shows loads.
     pub(crate) fn open_secrets(&mut self) -> Vec<Effect> {
-        self.secrets.entering = None;
-        self.secrets.deleting = None;
-        let mut effects = self.show(Screen::Secrets, Focus::Within);
-        effects.push(load());
+        let effects = self.show(Screen::Settings, Focus::Within);
+        self.settings.to_secrets = true;
+        self.land_on_secrets();
         effects
     }
 
-    /// `/connect <server>`: open the Secrets page, and connect the server
-    /// once it's listed.
+    /// `/connect <server>`: open the secrets, and connect the server once
+    /// it's listed.
     pub(crate) fn connect_server(&mut self, server: &str) -> Vec<Effect> {
         let effects = self.open_secrets();
         self.secrets.connecting = Some(server.to_string());
@@ -213,16 +183,19 @@ impl App {
             SecretsMsg::Listed(list, servers) => {
                 self.secrets.list = Some(list);
                 self.secrets.servers = servers;
+                self.land_on_secrets();
                 let Some(id) = self.secrets.connecting.take() else {
                     return Vec::new();
                 };
-                let Some(server) = self.secrets.servers.iter().find(|s| s.id == id).cloned() else {
+                let servers = &self.secrets.servers;
+                let found = servers.iter().find(|s| s.id == id && connectable(s));
+                let Some(server) = found.cloned() else {
                     self.note(&format!(
                         "no server `{id}` in mcp/servers.toml needs connecting"
                     ));
                     return Vec::new();
                 };
-                self.secrets.selected = Some(id);
+                self.settings.selected = Line::Server(id);
                 self.connect(&server)
             }
             SecretsMsg::Changed(note) => {
@@ -263,43 +236,41 @@ impl App {
         Vec::new()
     }
 
-    /// A key on the Secrets page.
-    pub(super) fn secrets_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+    /// A key while a value is typed or a delete waits for `y`, which takes
+    /// it whatever it is; `None` while neither does.
+    pub(in crate::tui) fn secrets_entering_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
         if let Some(entry) = self.secrets.entering.take() {
-            return self.entry_key(entry, key);
+            return Some(self.entry_key(entry, key));
         }
-        if let Some(call) = self.secrets.deleting.take() {
-            if key.code == KeyCode::Char('y') {
-                return vec![Effect::Request(Request::Secrets(call))];
+        let call = self.secrets.deleting.take()?;
+        if key.code == KeyCode::Char('y') {
+            return Some(vec![Effect::Request(Request::Secrets(call))]);
+        }
+        Some(Vec::new())
+    }
+
+    /// `s` or `d` on the secret or server `line` names: type a secret's
+    /// value or connect a server; ask to delete a value set here, or to
+    /// disconnect a server connected here.
+    pub(in crate::tui) fn secret_key(&mut self, line: &Line, key: KeyEvent) -> Vec<Effect> {
+        let item = self.secrets.find(line);
+        match (key.code, item) {
+            (KeyCode::Char('s'), Some(Item::Secret(s))) => {
+                self.secrets.entering = Some(Entry {
+                    name: s.name.clone(),
+                    value: Hidden::default(),
+                    server: None,
+                });
             }
-            return Vec::new();
-        }
-        match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.secrets.pick(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.secrets.pick(1),
-            KeyCode::Esc => return self.show(Screen::Chat, Focus::Navigating),
-            KeyCode::Char('s') => match self.secrets.picked() {
-                Some(Item::Secret(s)) => {
-                    self.secrets.entering = Some(Entry {
-                        name: s.name.clone(),
-                        value: Hidden::default(),
-                        server: None,
-                    });
-                }
-                Some(Item::Server(s)) => {
-                    let server = s.clone();
-                    return self.connect(&server);
-                }
-                None => {}
-            },
-            KeyCode::Char('d') => {
-                self.secrets.deleting = match self.secrets.picked() {
-                    Some(Item::Secret(s)) if s.set => Some(SecretCall::Delete(s.name.clone())),
-                    Some(Item::Server(s)) if s.connected => {
-                        Some(SecretCall::Disconnect(s.id.clone()))
-                    }
-                    _ => None,
-                };
+            (KeyCode::Char('s'), Some(Item::Server(s))) => {
+                let server = s.clone();
+                return self.connect(&server);
+            }
+            (KeyCode::Char('d'), Some(Item::Secret(s))) if s.set => {
+                self.secrets.deleting = Some(SecretCall::Delete(s.name.clone()));
+            }
+            (KeyCode::Char('d'), Some(Item::Server(s))) if s.connected && connectable(s) => {
+                self.secrets.deleting = Some(SecretCall::Disconnect(s.id.clone()));
             }
             _ => {}
         }
@@ -358,7 +329,7 @@ impl App {
 pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
-    use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::screen;
     use forge_proto::SecretUse;
 
@@ -375,7 +346,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// An app on the Secrets page, with two secrets listed.
+    /// An app on the Settings screen's secrets, with two secrets and two
+    /// servers listed.
     pub(crate) fn on_secrets() -> App {
         let mut app = with_bots();
         app.open_secrets();
@@ -395,7 +367,7 @@ pub(crate) mod tests {
         app
     }
 
-    fn server(id: &str, connect: McpConnect) -> McpServerInfo {
+    pub(crate) fn server(id: &str, connect: McpConnect) -> McpServerInfo {
         McpServerInfo {
             id: id.into(),
             reach: format!("https://{id}.example/mcp"),
@@ -417,7 +389,7 @@ pub(crate) mod tests {
     #[test]
     fn a_value_is_typed_hidden_and_sent_only_on_enter() {
         let mut app = on_secrets();
-        assert_eq!(app.secrets.current().unwrap().name, "DATABASE_URL");
+        assert_eq!(app.settings_line(), Line::Secret("DATABASE_URL".into()));
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('s'));
         typed(&mut app, "sk_test_1yd");
@@ -481,7 +453,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(app.paste("dy!ls\n").is_empty());
         assert!(app.secrets.deleting.is_none() && app.secrets.entering.is_none());
-        assert_eq!(app.screen, Screen::Secrets);
+        assert_eq!(app.screen, Screen::Settings);
         assert!(app.composer.is_empty());
         // In the composer it's text, on one line, sent only on ⏎.
         let mut app = with_bots();
@@ -499,9 +471,9 @@ pub(crate) mod tests {
         assert!(press(&mut app, KeyCode::Esc).is_empty());
         assert!(app.secrets.entering.is_none());
         assert_eq!(
-            app.screen,
-            Screen::Secrets,
-            "esc left the value, not the page"
+            (app.screen, app.focus),
+            (Screen::Settings, Focus::Within),
+            "esc left the value, not the secrets"
         );
     }
 
@@ -530,8 +502,11 @@ pub(crate) mod tests {
         let mut app = on_secrets();
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Down);
-        assert!(matches!(app.secrets.picked(), Some(Item::Server(s)) if s.id == "db"));
-        assert!(app.secrets.current().is_none(), "a server isn't a secret");
+        assert_eq!(app.settings_line(), Line::Server("db".into()));
+        assert!(
+            matches!(app.secrets.find(&app.settings_line()), Some(Item::Server(s)) if s.id == "db"),
+            "a server isn't a secret"
+        );
         press(&mut app, KeyCode::Char('s'));
         typed(&mut app, "alice");
         assert!(
@@ -601,6 +576,79 @@ pub(crate) mod tests {
         assert_eq!(
             noted,
             "no server `jira` in mcp/servers.toml needs connecting"
+        );
+
+        // Settings lists a server that needs nothing; it isn't connected.
+        app.connect_server("files");
+        let listed = SecretsMsg::Listed(Vec::new(), vec![server("files", McpConnect::Nothing)]);
+        assert!(app.update(Msg::Secrets(listed)).is_empty());
+        assert!(app.secrets.entering.is_none());
+        let noted = &app.logs[&app.current].entries.last().unwrap().text;
+        assert_eq!(
+            noted,
+            "no server `files` in mcp/servers.toml needs connecting"
+        );
+        // Nor do its keys connect or disconnect it.
+        assert_eq!(app.settings_line(), Line::Server("files".into()));
+        assert!(press(&mut app, KeyCode::Char('s')).is_empty());
+        press(&mut app, KeyCode::Char('d'));
+        assert!(
+            !app.secrets.entering(),
+            "nothing to type, nothing to delete"
+        );
+    }
+
+    #[test]
+    fn slash_secrets_opens_settings_on_the_secrets() {
+        let mut app = with_bots();
+        type_text(&mut app, "/secrets");
+        let effects = press(&mut app, KeyCode::Enter);
+        assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
+        assert!(effects.contains(&load()), "{effects:?}");
+        assert_eq!(
+            app.settings_line(),
+            Line::default(),
+            "nothing listed yet: the first line"
+        );
+        app.update(Msg::Secrets(SecretsMsg::Listed(
+            vec![secret("DATABASE_URL", false)],
+            Vec::new(),
+        )));
+        assert_eq!(
+            app.settings_line(),
+            Line::Secret("DATABASE_URL".into()),
+            "on the secrets once they're listed"
+        );
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("Secrets"), "{shown}");
+        assert!(shown.contains("› DATABASE_URL"), "{shown}");
+        assert!(shown.contains("not set here"), "{shown}");
+
+        // Listed already, it lands at once; without secrets, on what's next.
+        type_text(&mut app, "/secrets");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.settings_line(), Line::Secret("DATABASE_URL".into()));
+        let mut app = with_bots();
+        type_text(&mut app, "/secrets");
+        press(&mut app, KeyCode::Enter);
+        app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
+        assert_eq!(app.settings_line(), Line::Defaults);
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("No bot is granted a secret."), "{shown}");
+    }
+
+    #[test]
+    fn a_move_before_the_secrets_are_listed_keeps_its_line() {
+        let mut app = with_bots();
+        app.open_secrets();
+        press(&mut app, KeyCode::Down);
+        app.update(Msg::Secrets(SecretsMsg::Listed(
+            vec![secret("DATABASE_URL", false)],
+            Vec::new(),
+        )));
+        assert_eq!(
+            app.settings_line(),
+            Line::Mac(crate::tui::settings::Setting::Details(Screen::Board))
         );
     }
 

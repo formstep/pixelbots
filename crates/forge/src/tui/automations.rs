@@ -1,7 +1,8 @@
 //! The automations tab of the Runs screen (spec §10.4): every automation
 //! under what starts it, and the selected one's guards and what last
 //! happened to it. `space` switches it on or off on this Mac, `r` starts
-//! its bot now; `/automate pause-all` is the kill switch.
+//! its bot now; `/automate pause-all` is the kill switch. The Settings
+//! screen lists the same automations and switches them the same way.
 
 use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::screens::{Focus, RunsTab};
@@ -121,6 +122,21 @@ impl AutomationsTab {
         self.load_happened()
     }
 
+    /// `space` on the one named `name`: switch it off on this Mac if it's
+    /// on, else on. What forged said before is forgotten.
+    pub fn switch(&mut self, name: &str) -> Vec<Effect> {
+        self.said = None;
+        let shown = self.shown();
+        let Some(found) = shown.iter().find(|a| a.name == name) else {
+            return Vec::new();
+        };
+        let name = found.name.clone();
+        vec![call(match found.switch {
+            AutomationSwitch::On => AutomationCall::SwitchOff(name),
+            AutomationSwitch::Off | AutomationSwitch::Tripped => AutomationCall::SwitchOn(name),
+        })]
+    }
+
     fn load_happened(&self) -> Vec<Effect> {
         let current = self.current().map(|a| a.name.clone());
         current
@@ -194,10 +210,7 @@ impl App {
             self.automations.at(),
             self.automations.shown().len().saturating_sub(1),
         );
-        let current = self
-            .automations
-            .current()
-            .map(|a| (a.name.clone(), a.switch));
+        let current = self.automations.current().map(|a| a.name.clone());
         match (key.code, current) {
             (KeyCode::Esc, _) => self.step_out(),
             // Up from the first one is the header again.
@@ -206,16 +219,8 @@ impl App {
             (KeyCode::Char('j') | KeyCode::Down, _) => {
                 return self.automations.select((at + 1).min(last));
             }
-            (KeyCode::Char(' '), Some((name, AutomationSwitch::On))) => {
-                return vec![call(AutomationCall::SwitchOff(name))];
-            }
-            (
-                KeyCode::Char(' '),
-                Some((name, AutomationSwitch::Off | AutomationSwitch::Tripped)),
-            ) => {
-                return vec![call(AutomationCall::SwitchOn(name))];
-            }
-            (KeyCode::Char('r'), Some((name, _))) => {
+            (KeyCode::Char(' '), Some(name)) => return self.automations.switch(&name),
+            (KeyCode::Char('r'), Some(name)) => {
                 return vec![call(AutomationCall::RunNow(name))];
             }
             _ => {}

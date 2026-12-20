@@ -8,27 +8,24 @@ pub enum Screen {
     Board,
     /// What there is to read (spec §10.2).
     Files,
-    /// Arrives with its milestone; until then it says so.
-    Git,
     Runs,
-    /// This Mac's display, which the TUI keeps (spec §17.2).
+    /// This Mac's display, which the TUI keeps, and the factory's settings
+    /// that forged reports, the secrets among them (spec §17.2).
     Settings,
     /// Everything waiting on you: not in the header's order, but opened
     /// from the chat's sidebar (spec §17.2).
     Waiting,
     /// A bot's memories: its page's Memory tab, opened from its chat.
     Memory,
-    /// The secrets bots' commands are given (`/secrets`, spec §16.2).
-    Secrets,
 }
 
 impl Screen {
-    /// Every screen, as the header lists them and ←/→ walk them.
-    pub const ALL: [Self; 6] = [
+    /// Every screen, as the header lists them and ←/→ walk them. Git's
+    /// tab shows once Git is built (spec §17.2).
+    pub const ALL: [Self; 5] = [
         Self::Chat,
         Self::Board,
         Self::Files,
-        Self::Git,
         Self::Runs,
         Self::Settings,
     ];
@@ -38,12 +35,10 @@ impl Screen {
             Self::Chat => "chat",
             Self::Board => "board",
             Self::Files => "files",
-            Self::Git => "git",
             Self::Runs => "runs",
             Self::Settings => "settings",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
-            Self::Secrets => "secrets",
         }
     }
 
@@ -57,13 +52,7 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board
-                | Self::Files
-                | Self::Runs
-                | Self::Settings
-                | Self::Waiting
-                | Self::Memory
-                | Self::Secrets
+            Self::Board | Self::Files | Self::Runs | Self::Settings | Self::Waiting | Self::Memory
         )
     }
 
@@ -72,8 +61,8 @@ impl Screen {
     /// settings a list of their own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
-            (Self::Chat, Focus::Within) | (Self::Git, _) => Focus::Navigating,
-            (Self::Waiting | Self::Memory | Self::Secrets, _)
+            (Self::Chat, Focus::Within) => Focus::Navigating,
+            (Self::Waiting | Self::Memory, _)
             | (Self::Board | Self::Files | Self::Runs | Self::Settings, Focus::Typing) => {
                 Focus::Within
             }

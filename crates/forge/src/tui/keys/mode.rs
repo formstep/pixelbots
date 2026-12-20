@@ -87,10 +87,8 @@ impl App {
             Screen::Board => self.board.prompt.is_some(),
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
             Screen::Memory => self.memory.deleting.is_some(),
-            Screen::Secrets => self.secrets.entering(),
-            Screen::Chat | Screen::Git | Screen::Settings | Screen::Waiting | Screen::Files => {
-                false
-            }
+            Screen::Settings => self.secrets.entering(),
+            Screen::Chat | Screen::Waiting | Screen::Files => false,
         }
     }
 }
@@ -116,6 +114,8 @@ mod tests {
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
+    use crate::tui::settings::lines::Line;
+    use crate::tui::settings::lines::tests::{on_factory, select as select_line};
     use crate::tui::settings::tests::{on_settings, select};
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -385,7 +385,6 @@ mod tests {
             on(Screen::Board, Focus::Navigating)
         }),
         ("navigating files", || files(Focus::Navigating)),
-        ("navigating git", || on(Screen::Git, Focus::Navigating)),
         ("navigating runs", || on(Screen::Runs, Focus::Navigating)),
         ("navigating settings", || {
             on(Screen::Settings, Focus::Navigating)
@@ -437,7 +436,7 @@ mod tests {
             press(&mut app, KeyCode::Char('d'));
             app
         }),
-        ("on the secrets page", on_secrets),
+        ("on the settings' secrets", on_secrets),
         ("on a secret set here", || {
             let mut app = on_secrets();
             press(&mut app, KeyCode::Down);
@@ -467,6 +466,24 @@ mod tests {
             app.settings.no_color = true;
             select(&mut app, Setting::Colors);
             app
+        }),
+        ("in the settings, on the default project", || {
+            on_factory_line(&Line::Project("shop".into()))
+        }),
+        ("in the settings, on an automation", || {
+            on_factory_line(&Line::Automation("review-on-commit".into()))
+        }),
+        ("in the settings, on one off after failing", || {
+            on_factory_line(&Line::Automation("heal-incident".into()))
+        }),
+        ("in the settings, on a server that failed", || {
+            on_factory_line(&Line::Server("github".into()))
+        }),
+        ("in the settings, on a server that needs nothing", || {
+            on_factory_line(&Line::Server("files".into()))
+        }),
+        ("in the settings, on a bot's file", || {
+            on_factory_line(&Line::Bot("developer".into()))
         }),
         ("a permission ask", permission),
         ("a permission ask no rule can keep", || {
@@ -543,6 +560,13 @@ mod tests {
 
     fn installing(bots: usize) -> App {
         shown(preview(bots))
+    }
+
+    /// Settings with the factory's parts listed, on `line`.
+    fn on_factory_line(line: &Line) -> App {
+        let mut app = on_factory();
+        select_line(&mut app, line);
+        app
     }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
@@ -721,11 +745,15 @@ mod tests {
             Screen::Settings,
             Screen::Waiting,
             Screen::Memory,
-            Screen::Secrets,
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [Screen::Board, Screen::Runs, Screen::Memory, Screen::Secrets] {
+        for screen in [
+            Screen::Board,
+            Screen::Runs,
+            Screen::Memory,
+            Screen::Settings,
+        ] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

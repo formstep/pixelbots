@@ -22,7 +22,7 @@ impl App {
     /// composer and a screen's prompt take it on one line, and nothing is
     /// sent until you press ⏎. Anywhere else it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
-        if self.screen == Screen::Secrets && self.secrets.entering.is_some() {
+        if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
         }
@@ -165,7 +165,6 @@ impl App {
                 Screen::Board => self.board_key(key),
                 Screen::Runs => self.runs_key(key),
                 Screen::Memory => self.memory_key(key),
-                Screen::Secrets => self.secrets_key(key),
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
                 // Its selected ask's keys are its card's.
@@ -177,7 +176,7 @@ impl App {
                     },
                 },
                 // No other screen has a list to be in.
-                Screen::Chat | Screen::Git => {
+                Screen::Chat => {
                     self.step_out();
                     Vec::new()
                 }
@@ -299,12 +298,7 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files
-            | Screen::Git
-            | Screen::Settings
-            | Screen::Waiting
-            | Screen::Memory
-            | Screen::Secrets => None,
+            Screen::Files | Screen::Settings | Screen::Waiting | Screen::Memory => None,
         };
         run.map(|r| r.number)
     }
@@ -586,7 +580,7 @@ pub(crate) mod tests {
         );
 
         let mut seen = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..5 {
             press(&mut app, KeyCode::Right);
             seen.push(app.screen);
         }
@@ -595,15 +589,14 @@ pub(crate) mod tests {
             [
                 Screen::Board,
                 Screen::Files,
-                Screen::Git,
                 Screen::Runs,
                 Screen::Settings,
                 Screen::Settings
             ],
-            "right walks the header and stops at its end"
+            "right walks the header, past no git until it's built, and stops at its end"
         );
         assert_eq!(app.focus, Focus::Navigating);
-        for _ in 0..6 {
+        for _ in 0..5 {
             press(&mut app, KeyCode::Left);
         }
         assert_eq!(app.screen, Screen::Chat);
@@ -638,7 +631,7 @@ pub(crate) mod tests {
             run(1, "all", RunStatus::Completed),
         ]));
         press(&mut app, KeyCode::Esc);
-        for _ in 0..4 {
+        for _ in 0..3 {
             press(&mut app, KeyCode::Right);
         }
         assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));

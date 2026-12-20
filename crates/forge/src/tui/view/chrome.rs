@@ -87,35 +87,6 @@ fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme, gap: usize) -> Ve
     out
 }
 
-/// A screen that isn't built yet says so, and how to leave (spec §17.4).
-pub(super) fn soon(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let what = match app.screen {
-        Screen::Git => "Git (branches, pull requests, commits, diffs) isn't in this version yet.",
-        Screen::Chat
-        | Screen::Board
-        | Screen::Files
-        | Screen::Runs
-        | Screen::Settings
-        | Screen::Waiting
-        | Screen::Memory
-        | Screen::Secrets => return,
-    };
-    let lines = [
-        Line::from(Span::styled(what, t.text)),
-        Line::from(Span::styled(
-            "←/→ go to another screen · / lists what you can do today",
-            t.muted,
-        )),
-    ];
-    for (line, y) in lines
-        .into_iter()
-        .zip(area.y.saturating_add(1)..area.bottom())
-    {
-        let row = Rect::new(area.x + 2, y, area.width.saturating_sub(4), 1);
-        frame.render_widget(line, row);
-    }
-}
-
 /// The columns between two tabs, where there's room.
 const TAB_GAP: usize = 2;
 

@@ -75,7 +75,7 @@ pub fn switched_by_v(screen: Screen) -> bool {
         | Screen::Waiting
         | Screen::Files
         | Screen::Memory => true,
-        Screen::Chat | Screen::Git | Screen::Secrets => false,
+        Screen::Chat => false,
     }
 }
 

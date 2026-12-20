@@ -311,7 +311,7 @@ pub const COMMANDS: &[Command] = &[
         name: "secrets",
         also: &[],
         args: Args::None,
-        about: "the secrets bots' commands are given: set or delete this Mac's values",
+        about: "Settings, on the secrets bots' commands are given: set or delete this Mac's values",
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(app.open_secrets()),
@@ -381,7 +381,7 @@ pub const COMMANDS: &[Command] = &[
         name: "settings",
         also: &[],
         args: Args::None,
-        about: "this Mac's display settings",
+        about: "this Mac's display, and the factory's settings and where to change them",
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(app.show(Screen::Settings, Focus::Within)),
@@ -422,7 +422,7 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 6] = [
-    "esc, then ←/→ change the screen (chat, board, files, git, runs, settings) and ↑/↓ the \
+    "esc, then ←/→ change the screen (chat, board, files, runs, settings) and ↑/↓ the \
      channel or bot; \
      ⏎ or typing writes again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
