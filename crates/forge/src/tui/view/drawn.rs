@@ -1,5 +1,6 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
-//! from (DESIGN.md). To look at them, all or one by its test's name:
+//! from (DESIGN.md), and Settings and Files where they scroll. To look at
+//! them, all or one by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
@@ -12,11 +13,18 @@ use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::board;
+use crate::tui::files::FilesMsg;
+use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{crowded, press, run};
+use crate::tui::settings::Setting;
+use crate::tui::settings::lines::Line;
+use crate::tui::settings::lines::tests::{on_factory, select};
+use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep, RunStatus,
+    ApprovalInfo, ArtifactKind, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep,
+    RunStatus,
 };
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
@@ -373,6 +381,70 @@ mod the_chat_screens_as_drawn {
         }
         for drawn in print_whole("no sidebar", &app, (60, 20)) {
             assert!(!drawn.iter().any(|row| row.contains(" more")));
+        }
+    }
+
+    /// Whether `drawn` holds each of `words`, in this order.
+    fn assert_in_order(drawn: &[String], words: &[&str]) {
+        let mut rows = drawn.iter();
+        for word in words {
+            assert!(
+                rows.any(|row| row.contains(word)),
+                "no {word:?} in its place:\n{}",
+                drawn.join("\n")
+            );
+        }
+    }
+
+    /// Card #50: This Mac's last line brings into view the text that the
+    /// line after it has no room for.
+    #[test]
+    fn settings_while_it_loads() {
+        let mut app = on_settings();
+        select(&mut app, &Line::Mac(Setting::Sidebar));
+        for size in [SMALL_SIZE, (164, 40)] {
+            for drawn in print_whole("settings, This Mac's last line", &app, size) {
+                assert_in_order(&drawn, &["› the sidebar's width", "Loading the projects…"]);
+            }
+        }
+        select(&mut app, &Line::Defaults);
+        for size in [SMALL_SIZE, (164, 40)] {
+            for drawn in print_whole("settings, the line after", &app, size) {
+                let words = ["Loading the secrets…", "› the default model"];
+                assert_in_order(&drawn, &words);
+            }
+        }
+    }
+
+    #[test]
+    fn settings_once_loaded() {
+        let mut app = on_factory();
+        select(&mut app, &Line::Project("docs".into()));
+        for size in [SMALL_SIZE, (164, 40)] {
+            for drawn in print_whole("settings, the last project", &app, size) {
+                assert_in_order(&drawn, &["Projects", "shop", "› docs"]);
+            }
+        }
+    }
+
+    /// Card #50: the last file brings the empty groups below it into view.
+    #[test]
+    fn files_on_the_last_one() {
+        let mut app = app();
+        app.show(Screen::Files, Focus::Within);
+        let named = |id| {
+            let title = format!("file {id}");
+            file(id, ArtifactKind::Brief, &title, "knowledge/briefs/f.md")
+        };
+        app.update(Msg::Files(FilesMsg::Listed((10..50).map(named).collect())));
+        for _ in 10..50 {
+            press(&mut app, KeyCode::Down);
+        }
+        for size in [SMALL_SIZE, (164, 40)] {
+            for drawn in print_whole("files, the last one", &app, size) {
+                let foot = ["› file 49", "Made by runs", "none yet", "Brought in"];
+                assert_in_order(&drawn, &[&foot[..], &["none yet"]].concat());
+            }
         }
     }
 

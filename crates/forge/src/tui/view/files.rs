@@ -105,11 +105,16 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
     )
 }
 
-/// The list's rows that fit `area`, keeping the selected file in sight.
+/// The list's rows that fit `area`, keeping the selected file in sight,
+/// and after the last file the empty groups below it, which no key stops on.
 fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let (rows, at) = list_rows(tab, t, area.width, level);
     let height = usize::from(area.height);
-    let start = at.map_or(0, |at| (at + 2).saturating_sub(height));
+    let last = tab.ordered().last().map(|a| a.id) == tab.current().map(|a| a.id);
+    let start = at.map_or(0, |at| {
+        let end = if last { rows.len().max(at + 2) } else { at + 2 };
+        end.saturating_sub(height).min(at)
+    });
     rows.into_iter().skip(start).take(height).collect()
 }
 
