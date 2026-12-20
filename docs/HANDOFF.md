@@ -113,7 +113,8 @@ What Onur should know:
   (its review fixes), ff9c1a5 (its scenario raced the automations' first look: e39b534),
   be33502, 4e706f5, 1a45a2b (ADR 27's first card), d2b56fd, 0f43346, 19af458 (board tests moved
   out of a file past 1000 lines), 3a3b1c4, 9f314dd, 666ec15, 9cc978c, e830096 (ADR 27's last
-  card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed).
+  card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed),
+  f3e28ff (card #48: the user guide).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks.
