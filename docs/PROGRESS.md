@@ -1600,7 +1600,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
 
 - **ADR 34: no program gets a connection that isn't its own: built, for your review**
-  (`038bd50` on `draft/m6`, one commit to revert whole; it changes the command runner, `server.rs`,
+  (`28e129e` on `draft/m6`, one commit to revert whole; it changes the command runner, `server.rs`,
   `runs/claude.rs`, git's start and the MCP client). A program a bot starts could, rarely,
   inherit a connection Forge was just accepting: from yours it could read what you send, a secret
   you set included, and answer in Forge's place. You said yes to building it on 2026-12-20; the
