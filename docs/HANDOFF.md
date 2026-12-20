@@ -119,8 +119,8 @@ What Onur should know:
   (card #51: the chat and the approval card, sketched and checked by
   designer; the reviewer bot didn't review it, the operator read it whole), 57f31de (the operator's
   test for it: an ask is never drawn as markup), af268b1 and 4667ba0 (card #54: the rest of Markdown
-  in the chat, sketched by designer, and what reviewer found in it), 10104e3 (the operator's test for it:
-  a line set in on purpose is no heading).
+  in the chat, sketched by designer, and what reviewer found in it), 10104e3 and 1aa43ab (the operator's
+  tests for it: a line set in on purpose is no heading, and a table ends a stray comment).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks.
