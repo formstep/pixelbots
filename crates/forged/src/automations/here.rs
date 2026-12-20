@@ -1,5 +1,6 @@
 //! This Mac, as automations see it: its name, its clock and where it is.
 
+use crate::platform::process;
 use forge_core::{Clock, SystemClock};
 use jiff::tz::TimeZone;
 use std::sync::Arc;
@@ -50,9 +51,8 @@ fn plain(name: &str) -> String {
 /// and the Sharing settings show it. The other one, `hostname`, changes
 /// with the network.
 fn name() -> Option<String> {
-    let said = std::process::Command::new("/usr/sbin/scutil")
-        .args(["--get", "LocalHostName"])
-        .output()
+    let mut cmd = std::process::Command::new("/usr/sbin/scutil");
+    let said = process::output_blocking(cmd.args(["--get", "LocalHostName"]))
         .ok()
         .filter(|out| out.status.success())?;
     let name = String::from_utf8_lossy(&said.stdout).trim().to_string();

@@ -130,7 +130,8 @@ What Onur should know:
   length) and 9b47880 (its time limit), b43b061 (card #57: a test's wait that runs out lists what
   came instead; the card stays open), 2a753c2 (card #58: a shell lists interrupted runs and starts a
   workflow on its card's project) and 3943025 (the operator's test for it), edb2ca5 (card #59: an
-  empty group of files says so on its heading's row).
+  empty group of files says so on its heading's row), cbdd9fa (card #60: a run stopped before its
+  session said anything starts it afresh).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card

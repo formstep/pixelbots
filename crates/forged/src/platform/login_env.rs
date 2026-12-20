@@ -4,6 +4,7 @@
 //! get the variables their bot lists, taken from the environment a login
 //! shell of yours sets up: the same `PATH` your terminal has.
 
+use super::process;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -68,14 +69,9 @@ pub fn default_shell() -> std::path::PathBuf {
 /// reading its output while it runs (an environment can be bigger than a
 /// pipe holds).
 async fn run_env(program: &Path, args: &[&str]) -> io::Result<Env> {
-    let output = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(CAPTURE_TIMEOUT, output)
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null()).kill_on_drop(true);
+    let output = tokio::time::timeout(CAPTURE_TIMEOUT, process::output(&mut cmd))
         .await
         .map_err(|_slow| {
             io::Error::new(

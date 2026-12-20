@@ -12,10 +12,11 @@
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
-use crate::platform::process::signal_group;
+use crate::platform::process::{self, signal_group};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
+use forge_core::descriptors::unshared;
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
@@ -141,7 +142,7 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     if shown.crosses {
         return Err(RunError::Crosses);
     }
-    let (reader, writer) = std::io::pipe()?;
+    let (reader, writer) = unshared(std::io::pipe)?;
     let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
     let captured = Arc::new(Mutex::new(Captured::default()));
     let reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
@@ -622,7 +623,7 @@ fn spawn(
     let mut out = if last {
         Target::Pipe(capture.try_clone().map_err(io)?)
     } else {
-        let (r, w) = std::io::pipe().map_err(io)?;
+        let (r, w) = unshared(std::io::pipe).map_err(io)?;
         next = Some(r);
         Target::Pipe(w)
     };
@@ -671,7 +672,7 @@ fn spawn(
         .stderr(Stdio::from(err))
         .process_group(0)
         .kill_on_drop(true);
-    let child = cmd.spawn().map_err(|e| {
+    let child = process::spawn(&mut cmd).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             not_found(program)
         } else {

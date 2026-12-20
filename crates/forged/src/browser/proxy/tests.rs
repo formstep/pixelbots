@@ -42,12 +42,10 @@ async fn ask(proxy: &Proxy, host: &str, port: u16) -> (u8, TcpStream) {
 
 /// A proxy whose page `gate` decides for, with two names outside this Mac
 /// served on it.
-async fn proxy(gate: &Arc<Gate>) -> Proxy {
+fn proxy(gate: &Arc<Gate>) -> Proxy {
     let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let resolve = vec![("evil.test".into(), loopback), ("ok.test".into(), loopback)];
-    Proxy::start(Arc::clone(gate), resolve)
-        .await
-        .expect("it listens")
+    Proxy::start(Arc::clone(gate), resolve).expect("it listens")
 }
 
 /// A site on this Mac that says back what it's sent, on every connection.
@@ -99,7 +97,7 @@ async fn settle(gate: &Gate) {
 async fn a_closed_browser_reaches_only_this_mac_and_the_page_you_allowed() {
     let port = echo().await;
     let gate = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     // Clean: anywhere, and what's outside this Mac is noted.
     assert_eq!(ask(&proxy, "evil.test", port).await.0, SUCCEEDED);
     assert_eq!(ask(&proxy, "localhost", port).await.0, SUCCEEDED);
@@ -132,7 +130,7 @@ async fn a_closed_browser_reaches_only_this_mac_and_the_page_you_allowed() {
 #[tokio::test]
 async fn bytes_go_both_ways_once_connected() {
     let port = echo().await;
-    let proxy = proxy(&Arc::default()).await;
+    let proxy = proxy(&Arc::default());
     let (code, mut s) = ask(&proxy, "localhost", port).await;
     assert_eq!(code, SUCCEEDED);
     assert!(carries(&mut s).await);
@@ -142,7 +140,7 @@ async fn bytes_go_both_ways_once_connected() {
 async fn a_page_that_reached_outside_closes_the_gate_as_it_is_read() {
     let port = echo().await;
     let gate = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     ask(&proxy, "localhost", port).await;
     assert!(gate.read().is_empty(), "this Mac is no one else's");
     assert_eq!(ask(&proxy, "evil.test", port).await.0, SUCCEEDED);
@@ -155,7 +153,7 @@ async fn a_page_that_reached_outside_closes_the_gate_as_it_is_read() {
 async fn an_address_outside_this_mac_is_refused_once_closed() {
     let port = echo().await;
     let gate = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     gate.close();
     for outside in ["10.0.0.1", "169.254.169.254", "::ffff:127.0.0.1", "fe80::1"] {
         let ip: IpAddr = outside.parse().expect("an address");
@@ -173,7 +171,7 @@ async fn an_address_outside_this_mac_is_refused_once_closed() {
 async fn only_a_socks5_connect_of_a_name_or_an_address_is_taken() {
     let port = echo().await;
     let gate = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     for _ in 0..20 {
         // BIND and UDP ASSOCIATE.
         for command in [2, 3] {
@@ -200,7 +198,7 @@ async fn only_a_socks5_connect_of_a_name_or_an_address_is_taken() {
 async fn chromes_own_connections_are_all_refused() {
     let port = echo().await;
     let gate = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     for host in ["clients2.google.com", "accounts.google.com", "localhost"] {
         let (code, _) = raw(proxy.own_port(), &named(1, host, port)).await;
         assert_eq!(code, Some(NOT_ALLOWED), "{host}");
@@ -212,7 +210,7 @@ async fn chromes_own_connections_are_all_refused() {
 async fn what_was_open_is_cut_once_the_run_is_tainted_or_the_page_has_loaded() {
     let port = echo().await;
     let gate: Arc<Gate> = Arc::default();
-    let proxy = proxy(&gate).await;
+    let proxy = proxy(&gate);
     let (_, mut outside) = ask(&proxy, "evil.test", port).await;
     let (_, mut here) = ask(&proxy, "localhost", port).await;
     assert!(carries(&mut outside).await && carries(&mut here).await);
@@ -244,7 +242,7 @@ async fn what_was_open_is_cut_once_the_run_is_tainted_or_the_page_has_loaded() {
 async fn a_runs_next_browser_waits_on_nothing_the_last_had_open() {
     let port = echo().await;
     let gate: Arc<Gate> = Arc::default();
-    let first = proxy(&gate).await;
+    let first = proxy(&gate);
     let (_, _open) = ask(&first, "evil.test", port).await;
     drop(first);
     gate.close();

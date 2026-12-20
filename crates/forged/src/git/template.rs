@@ -17,7 +17,7 @@
 //! read whole.
 
 use super::{FORCED, Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
-use crate::platform::process::signal_group;
+use crate::platform::process::{self, signal_group};
 use crate::platform::sandbox::walled;
 use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text, check_toml};
 use nix::sys::signal::Signal;
@@ -195,9 +195,7 @@ async fn fetch(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .process_group(0);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("git can't be started: {e}"))?;
+    let mut child = process::spawn(&mut cmd).map_err(|e| format!("git can't be started: {e}"))?;
     let stderr = child.stderr.take();
     let said = tokio::spawn(async move {
         use tokio::io::AsyncReadExt;

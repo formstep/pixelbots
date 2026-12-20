@@ -244,7 +244,6 @@ impl Browser {
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("its profile folder can't be made: {e}"))?;
         let proxy = proxy::Proxy::start(Arc::clone(&gate), cfg.resolve.clone())
-            .await
             .map_err(|e| format!("its proxy can't listen: {e}"))?;
         let started = chrome::start(&chrome, &profile, proxy.own_port())
             .map_err(|e| format!("`{}` didn't start: {e}", chrome.display()))?;

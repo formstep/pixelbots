@@ -9,6 +9,7 @@
 //! checked for anything else.
 
 use crate::bridge;
+use crate::platform::process;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
@@ -163,13 +164,13 @@ pub async fn auth_status(
     program: &Path,
     login: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let run = Command::new(program)
-        .args(["auth", "status", "--json"])
+    let mut cmd = Command::new(program);
+    cmd.args(["auth", "status", "--json"])
         .env_clear()
         .envs(env(login))
         .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    let run = process::output(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(20), run)
         .await
         .map_err(|_elapsed| "`claude auth status` didn't answer".to_string())?
@@ -217,8 +218,8 @@ impl Session {
         std::io::Write::write_all(&mut file, text.as_bytes())?;
         drop(file);
 
-        let mut child = Command::new(launch.program)
-            .args(args(launch, &config))
+        let mut cmd = Command::new(launch.program);
+        cmd.args(args(launch, &config))
             .env_clear()
             .envs(env(launch.login))
             .envs(launch.extra_env.iter().cloned())
@@ -227,8 +228,8 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
-            .spawn()?;
+            .kill_on_drop(true);
+        let mut child = process::spawn(&mut cmd)?;
         let group = child
             .id()
             .and_then(|id| i32::try_from(id).ok())

@@ -19,12 +19,13 @@
 //! connections still open anywhere else are cut.
 
 use forge_core::browser::is_local_host;
+use forge_core::descriptors::{polled, unshared};
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -216,19 +217,18 @@ impl Drop for Proxy {
 
 impl Proxy {
     /// Listen for a browser whose page `gate` decides for.
-    pub async fn start(gate: Arc<Gate>, resolve: Resolve) -> std::io::Result<Self> {
-        let own = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let page = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    pub fn start(gate: Arc<Gate>, resolve: Resolve) -> std::io::Result<Self> {
+        let (own, page) = (listen()?, listen()?);
         let (own_port, page_port) = (own.local_addr()?.port(), page.local_addr()?.port());
         let (deciding, resolve) = (Arc::clone(&gate), Arc::new(resolve));
         let listening = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
-                    Ok((stream, _)) = own.accept() => {
+                    Ok((stream, _)) = polled(|cx| own.poll_accept(cx)) => {
                         connections.spawn(refuse(stream));
                     }
-                    Ok((stream, _)) = page.accept() => {
+                    Ok((stream, _)) = polled(|cx| page.poll_accept(cx)) => {
                         let (gate, resolve) = (Arc::clone(&deciding), Arc::clone(&resolve));
                         connections.spawn(async move { serve(stream, &gate, &resolve).await });
                     }
@@ -376,11 +376,27 @@ async fn connect(host: &str, port: u16, resolve: &Resolve) -> Option<TcpStream> 
             .collect()
     };
     for address in addresses {
-        if let Ok(Ok(stream)) = tokio::time::timeout(CONNECT, TcpStream::connect(address)).await {
+        if let Ok(Ok(stream)) = tokio::time::timeout(CONNECT, connect_to(address)).await {
             return Some(stream);
         }
     }
     None
+}
+
+/// Connect to `address`, its socket made under the lock.
+async fn connect_to(address: SocketAddr) -> std::io::Result<TcpStream> {
+    let socket = unshared(|| match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4(),
+        SocketAddr::V6(_) => TcpSocket::new_v6(),
+    })?;
+    socket.connect(address).await
+}
+
+/// Listen on a free port of this Mac's own.
+fn listen() -> std::io::Result<TcpListener> {
+    let listener = unshared(|| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
+    listener.set_nonblocking(true)?;
+    TcpListener::from_std(listener)
 }
 
 #[cfg(test)]

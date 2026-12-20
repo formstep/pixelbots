@@ -9,6 +9,7 @@
 //! Forge's git is given the wall through its environment ([`MARK`]), as it
 //! is given its forced settings, and `git::command` starts it in it.
 
+use crate::platform::process;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -239,13 +240,13 @@ fn programs(git: &Path) -> Vec<(PathBuf, bool)> {
     let mut programs = vec![(git.to_path_buf(), false)];
     programs.extend(git.canonicalize().ok().map(|real| (real, false)));
     // Started with nothing of a repository's: from `/`, with no config.
-    let exec_path = std::process::Command::new(git)
-        .arg("--exec-path")
+    let mut cmd = std::process::Command::new(git);
+    cmd.arg("--exec-path")
         .current_dir("/")
         .env_clear()
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let exec_path = process::output_blocking(&mut cmd)
         .ok()
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
