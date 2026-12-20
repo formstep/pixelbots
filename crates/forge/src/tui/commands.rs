@@ -256,10 +256,11 @@ pub const COMMANDS: &[Command] = &[
         name: "new-channel",
         also: &[],
         args: Args::Needs("name bots…"),
-        about: "add a channel; after ` : ` say what it's for",
+        // 18 columns, all the words a row has at 80×24.
+        about: "e.g. ops qa : logs",
         group: Group::Forge,
         offers: Some(completion::bots_for_a_channel),
-        run: channels::create,
+        run: |app, args| Some(channels::create(app, args)),
     },
     Command {
         name: "instructions",
@@ -568,11 +569,6 @@ mod tests {
         let mut app = App::default();
         assert!(run(&mut app, "resume soon").is_empty());
         assert_eq!(app.entries().last().unwrap().text, "usage: /resume [run]");
-        assert!(run(&mut app, "new-channel").is_empty());
-        assert_eq!(
-            app.entries().last().unwrap().text,
-            "usage: /new-channel <name> <bots…>"
-        );
         assert!(run(&mut app, "cancel soon").is_empty());
         assert_eq!(app.entries().last().unwrap().text, "usage: /cancel <run>");
         assert!(run(&mut app, "git undo 3").is_empty());

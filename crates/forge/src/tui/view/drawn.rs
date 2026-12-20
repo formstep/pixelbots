@@ -449,6 +449,31 @@ mod the_chat_screens_as_drawn {
         }
     }
 
+    /// Card #65: the `/` menu, all of it and narrowed to `/new-channel`,
+    /// which `/new` shows unpicked and `/new-ch` picked.
+    #[test]
+    fn the_command_palette() {
+        for typed in ["/", "/new", "/new-ch"] {
+            let mut app = app();
+            crate::tui::keys::tests::type_text(&mut app, typed);
+            for size in [SMALL_SIZE, (130, 50)] {
+                for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
+                    let shown = drawn.iter().any(|row| row.contains("/new-channel"));
+                    let example = "/new-channel name bots…  e.g. ops qa : logs";
+                    let whole = drawn.iter().any(|row| row.contains(example));
+                    assert_eq!(shown, whole, "{typed} at {size:?}");
+                }
+            }
+        }
+        let mut app = app();
+        crate::tui::commands::run(&mut app, "new-channel ops");
+        for size in [SMALL_SIZE, (130, 50)] {
+            for drawn in print_whole("/new-channel ops, sent", &app, size) {
+                assert_in_order(&drawn, &["/new-channel needs a name and", "deploys and"]);
+            }
+        }
+    }
+
     #[test]
     fn settings_once_loaded() {
         let mut app = on_factory();
