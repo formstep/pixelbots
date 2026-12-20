@@ -572,12 +572,14 @@ pub async fn run_answering(
     run_detail(client, number).await
 }
 
-/// Wait for the next event `wanted` picks; `what` names it if none comes.
+/// Wait for the next event `wanted` picks; `what` names it if none comes,
+/// with the events that came instead.
 pub async fn next_event(
     notes: &mut UnboundedReceiver<Notification>,
     what: &str,
     wanted: impl Fn(&EventRecord) -> bool,
 ) -> EventRecord {
+    let mut others = Vec::new();
     timeout(WAIT, async {
         loop {
             let n = notes.recv().await.expect("notification");
@@ -586,11 +588,12 @@ pub async fn next_event(
                 if wanted(&e) {
                     return e;
                 }
+                others.push(format!("{} {} {}", e.kind, e.subject, e.data));
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("no {what}"))
+    .unwrap_or_else(|_| panic!("no {what}; what came instead:\n{}", others.join("\n")))
 }
 
 /// Wait for the next ask of `kind`; returns its approval id.
