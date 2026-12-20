@@ -132,7 +132,7 @@ What Onur should know:
   workflow on its card's project) and 3943025 (the operator's test for it), edb2ca5 (card #59: an
   empty group of files says so on its heading's row), cbdd9fa (card #60: a run stopped before its
   session said anything starts it afresh), 7be04d3 and 285a60c (card #65: `/new-channel`
-  shows an example to copy).
+  shows an example to copy), 4939e00 and 7b28798 (card #63: a call to Chrome has a time limit).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card

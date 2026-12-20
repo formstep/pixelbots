@@ -1043,8 +1043,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 - `browser::a_clean_answer_leaves_the_askers_browser_open` failed once (2026-12-20, card #57) and
   then passed 1,078 times; its cause isn't known. Since b43b061 a wait that runs out lists the
-  events that came instead, which will show where it stopped. Calls to Chrome have no time limit
-  of their own (card #63).
+  events that came instead, which will show where it stopped. Since card #63 (4939e00) a call to
+  Chrome ends at its time and names the call that got no reply.
 
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
