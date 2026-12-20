@@ -639,6 +639,30 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
     );
 }
 
+/// A Chrome that never answers fails to start once `START` is up, saying
+/// which call got no reply.
+#[tokio::test(start_paused = true)]
+async fn a_chrome_that_never_answers_fails_to_start_in_its_time() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let silent = dir.path().join("chrome");
+    std::fs::write(&silent, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&silent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = BrowserConfig {
+        chrome: Some(silent),
+        resolve: Vec::new(),
+    };
+    let started = Instant::now();
+    let failed = Browser::start(&cfg, &dir.path().join("profile"), Arc::default())
+        .await
+        .err();
+    assert_eq!(
+        failed.as_deref(),
+        Some("Chrome gave no reply to Browser.getVersion in 30s as it started")
+    );
+    assert!(started.elapsed() < START + Duration::from_secs(1));
+}
+
 /// A `goto` you allowed that runs out of time says which call to Chrome
 /// got no reply, and leaves its host closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

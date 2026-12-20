@@ -59,7 +59,7 @@ What moves behind `v`, page by page:
 | Approval card, Waiting | All of it (the rule's floor) | Nothing new |
 | Board | Cards with their state in words: `● working`, `asks you`, `waits for #61`, `assign a bot to start it` | Run and workflow run numbers; the model in the confirm line |
 | Card | Column, assignee, priority, labels, due, blocked by, description, comments, the newest activity line | `version`; the whole activity list |
-| Runs | Runs by day, who, how each ended, from where; a run's error; resume or discard; `12 steps · step 3 failed · step 7 outcome unknown` | The steps one by one; folder, tokens; the taint explanation; the log tab |
+| Runs | Everything: runs by day, who, how each ended, from where; a run's error; resume or discard; `12 steps · step 3 failed · step 7 outcome unknown`; the steps one by one; folder, tokens; the taint explanation; the log tab | Nothing: Onur, 2026-12-20, "there is no reason to hide details on this page" |
 | Automations | Name, bot, on/off, when it runs next or last, what it does, its recent runs | Its file, the `may` sentence, guards, the `host` hint |
 | Files | Collections, titles, who made each and when, the text | Paths; `not committed yet` |
 | Memory | Each memory's text, newest first; the taint mark | Ids, the run, `used N×`, tags |
