@@ -92,7 +92,9 @@ Space is counted in cells across and rows down.
   `#`, `›`) hang in the 2 cells before it.
 - **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message,
   what was done, Forge's notices, the ask. Nothing inside a block is spaced but a fenced block, a
-  table's rows where one wraps, and what a bot spaced itself.
+  table's rows where one wraps, and what a bot spaced itself. Above the oldest loaded message, 3
+  rows are held for what's said of older ones, its words at the bottom: a longer reason grows up
+  into them, so the messages never move.
 - **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
   3 cells, and what the answer does wraps beside it, not under the key.

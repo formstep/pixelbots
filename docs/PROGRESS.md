@@ -942,10 +942,12 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     and shell commands in order, a card's run, a commit and a card into Done starting bots, a
     workflow through its gate, a run cut off by `kill -9` and resumed. It left out what a new
     user trips on, now in it: `factory init` makes no Git repository, no automation starts until
-    `forge.toml` names a host, a workflow's card needs a bot and its start the project. Two
-    faults in Forge have cards (forge-dev's board). Not walked: the TUI's keys and
-    commands, GitHub, MCP servers and their sign-ins, the login item (`forge daemon install`), the browser, restoring a git snapshot,
-    and the answers besides `once` (their own tests cover them).
+    `forge.toml` names a host, a workflow's card needs a bot and its start the project. Three
+    faults in Forge have cards on forge-dev: `forge approval list` hides interrupted runs, and a
+    workflow start ignores its card's project (#58), and a run suspended before its session was
+    saved fails on resume (#60). Not walked: the TUI's keys and commands, GitHub, MCP servers and
+    their sign-ins, the login item (`forge daemon install`), the browser, restoring a git
+    snapshot, and the answers besides `once` (their own tests cover them).
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
@@ -994,8 +996,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `at_80_by_24_no_screen_hides_something_without_saying_so` lets a row only the tall one
     has be said (`12 more`, `· pgdn`, `⋯`) or reached with a movement key the footer shows,
     and lists what's hidden unsaid today, failing once an entry no longer holds: the chat's
-    older rows, settings' text between selectable lines and above a secret
-    being set, files' empty groups, Waiting's heading under 30 rows, and the empty chat's
+    older rows, settings' text above a secret being set, Waiting's heading under 30 rows, and
+    the empty chat's
     hint under first launch; a `more` line covers its whole pane, and no count is checked;
     the width check catches only a character wider than counted, the buffer being 80 wide; at
     80 columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
@@ -2227,9 +2229,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (*recommended*: accept, `esc` brings them back). The empty chat's hint under first launch's
   form (accept). Waiting's heading under 30 rows, which says they're oldest first (accept; the
   count is in the header). What can't be reached at all is a defect, not a choice, and has
-  cards on forge-dev: the Settings text between lines you can select, and Files' empty groups
-  (a bot below the sidebar's foot was one until card #49). The spec could add to criterion 17:
-  "what doesn't fit says so, or a key the footer shows reaches it".
+  cards on forge-dev: Files' last `none yet` with every file pinned is left, which the 80×24 test
+  has no case for (card #59). A bot below the sidebar's foot, the Settings text between lines you
+  can select and Files' other empty groups can be reached since cards #49 and #50. The spec could
+  add to criterion 17: "what doesn't fit says so, or a key the footer shows reaches it".
 - **What Forge is and how it looks, in two drafts** (read them, change what's wrong): you asked for
   a `designer` bot that works with impeccable as FormStep does, and that skill starts from a
   `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
@@ -2247,6 +2250,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with its address; what isn't drawn stays as written, and an ask is never read for markup."
   (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
   *Recommended:* yes; card #54 has drawn the rest of Markdown, so the sentence is true now.
+- **Older messages in the chat** (§17.2; say yes or reword): scrolling up loads a channel's older
+  messages since card #55; until then all but the newest 200 couldn't be reached. Designer asks
+  whether the spec should promise it: "Scrolling up to the oldest loaded message loads the ones
+  before it, up to the channel's first. What you're reading stays where it is when messages arrive
+  above or below it." *Recommended:* yes, it's built and tested.
 - **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
   (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
   something in bold and it never reached Waiting, while `@qa` in its sample text asked for a run.

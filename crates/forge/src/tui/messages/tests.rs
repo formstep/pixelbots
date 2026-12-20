@@ -337,6 +337,44 @@ fn no_message_shows_twice_or_out_of_order_whatever_comes_meanwhile() {
 }
 
 #[test]
+fn a_line_written_before_the_messages_load_stands_after_those_from_before_it() {
+    let mut app = with_bots();
+    app.note("a line of the TUI's own");
+    read(&mut app, 450);
+    let own = app.entries().iter().position(|e| e.seq.is_none());
+    assert_eq!(own, Some(200), "the page's messages are all older");
+}
+
+#[test]
+fn a_place_whose_message_is_gone_is_the_newest() {
+    for size in SIZES {
+        let mut app = opened(450, size);
+        let newest = rows(&app, size);
+        press(&mut app, KeyCode::PageUp);
+        assert_ne!(rows(&app, size), newest);
+        // A reply that was being written and never got stored.
+        app.place = Place::At {
+            spot: Some(Spot::Message(9999)),
+            lines: 0,
+        };
+        assert_eq!(rows(&app, size), newest, "{size:?}");
+    }
+}
+
+#[test]
+fn reading_again_after_a_reconnect_knows_the_channels_start_was_reached() {
+    let mut app = opened(450, SIZES[0]);
+    for before in [251, 51] {
+        assert_eq!(to_the_top(&mut app), asks(before));
+        older(&mut app, Ok(page("all", 450, Some(before))));
+    }
+    assert_eq!(*app.older(), Older::None);
+    // The newest page alone has messages before it.
+    read(&mut app, 450);
+    assert_eq!(*app.older(), Older::None);
+}
+
+#[test]
 fn reading_again_after_a_reconnect_keeps_your_place_and_the_order() {
     for size in SIZES {
         let mut app = opened(450, size);
