@@ -123,7 +123,9 @@ What Onur should know:
   tests for it: a line set in on purpose is no heading, and a table ends a stray comment).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
-  developer asks (one re-review per card); the operator approves those asks.
+  developer asks (one re-review per card); the operator approves those asks. In a card
+  comment the operator writes a bot's name without `@`: a mention from you starts that bot at once
+  (spec §6.2), beside whatever runs in the same checkout.
 - forge-dev has a `designer` (Onur, 2026-12-20): it decides how the TUI's screens look and work,
   with the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root. It never edits files
   (`write = "never"`): it sketches, `developer` builds, it checks. A card about a screen goes as
