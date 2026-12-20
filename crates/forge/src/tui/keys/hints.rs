@@ -5,6 +5,8 @@ use super::board;
 use super::mode::KeyMode;
 use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
 use crate::tui::completion::What;
+use crate::tui::secrets::{Item as SecretItem, connectable};
+use crate::tui::settings::lines::Line;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
 use forge_proto::{Ask, AutomationSwitch, GrantScope};
@@ -46,11 +48,10 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Board => board::hints(app),
             Screen::Runs => runs(app),
             Screen::Memory => memory(app),
-            Screen::Secrets => secrets(app),
             Screen::Settings => settings(app),
             Screen::Files => files(app),
             Screen::Waiting => waiting(app),
-            Screen::Chat | Screen::Git => Vec::new(),
+            Screen::Chat => Vec::new(),
         },
     };
     if mode.commands_and_shell() {
@@ -124,7 +125,7 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
         Screen::Runs => keys.push(("↓", "runs")),
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
-        Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {}
+        Screen::Waiting | Screen::Memory => {}
     }
     if screen == Screen::Chat && bot_chat {
         keys.push(("tab", "memory"));
@@ -150,8 +151,11 @@ fn memory(app: &App) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On the Secrets page: a value is typed hidden, a delete waits for `y`.
-fn secrets(app: &App) -> Vec<Hint> {
+/// On the Settings screen: `space` changes the selected setting of this
+/// Mac's, except the sidebar's width, which is dragged, or switches an
+/// automation; `s` and `d` set or delete a secret's value, or connect or
+/// disconnect a server. A value is typed hidden, a delete waits for `y`.
+fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
@@ -159,22 +163,33 @@ fn secrets(app: &App) -> Vec<Hint> {
     if page.deleting.is_some() {
         return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
     }
-    let mut keys = vec![("↑/↓", "secrets")];
-    match page.current() {
-        Some(s) if s.set => keys.extend([("s", "replace"), ("d", "delete")]),
-        Some(_) => keys.push(("s", "set")),
-        None => {}
-    }
-    keys.push(("esc", "back"));
-    fixed(&keys)
-}
-
-/// On the Settings screen: `space` changes the selected setting, except
-/// the sidebar's width, which is dragged.
-fn settings(app: &App) -> Vec<Hint> {
     let mut keys = vec![("↑/↓", "setting")];
-    if app.settings.current().switches() {
-        keys.push(("space", "switch"));
+    let line = app.settings_line();
+    match (&line, page.find(&line)) {
+        (Line::Mac(setting), _) if setting.switches() => keys.push(("space", "switch")),
+        (Line::Automation(name), _) => {
+            let on = app
+                .automations
+                .shown()
+                .into_iter()
+                .find(|a| a.name == *name);
+            match on.map(|a| a.switch) {
+                Some(AutomationSwitch::On) => keys.push(("space", "switch off")),
+                Some(_) => keys.push(("space", "switch on")),
+                None => {}
+            }
+        }
+        (_, Some(SecretItem::Secret(s))) if s.set => {
+            keys.extend([("s", "replace"), ("d", "delete")]);
+        }
+        (_, Some(SecretItem::Secret(_))) => keys.push(("s", "set")),
+        (_, Some(SecretItem::Server(s))) if connectable(s) => {
+            keys.push(("s", "connect"));
+            if s.connected {
+                keys.push(("d", "disconnect"));
+            }
+        }
+        _ => {}
     }
     keys.push(("esc", "screens"));
     fixed(&keys)

@@ -4,14 +4,21 @@
 //! folder, never in forged's `local.toml`: it's read once when the TUI
 //! starts and handed to the app, and the runtime writes it again whenever
 //! it changes. A missing or broken file is the defaults. `NO_COLOR` still
-//! wins over colors on. The Settings screen's list and its keys are here;
-//! how it's drawn is `view::settings`'s. The factory's settings that
-//! forged reports aren't here.
+//! wins over colors on. The Settings screen's state and its keys are here;
+//! its parts and lines are `lines`', and how it's drawn is
+//! `view::settings`'s. The factory's settings that forged reports are read
+//! only here, beyond what their own modules do: switching an automation on
+//! this Mac (`automations`) and a secret's value or a server's connection
+//! (`secrets`).
+
+pub mod lines;
 
 use super::app::{App, Effect, Screen};
 use super::details::Details;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use anyhow::Context;
+use forge_proto::ProjectInfo;
+use lines::Line;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -205,8 +212,14 @@ pub struct Settings {
     pub no_color: bool,
     /// Where the display is kept, once the runtime said: a detail.
     pub file: Option<PathBuf>,
-    /// The selected line, in [`Setting::ALL`].
-    pub at: usize,
+    /// The line selected; `App::settings_line` is the one the keys are on.
+    pub selected: Line,
+    /// The factory's projects and their folders, once forged listed them,
+    /// or why it couldn't.
+    pub projects: Option<Result<Vec<ProjectInfo>, String>>,
+    /// Whether `/secrets` opened the screen, to land on the secrets once
+    /// they're listed.
+    pub to_secrets: bool,
 }
 
 impl Default for Settings {
@@ -215,7 +228,9 @@ impl Default for Settings {
             colors: Display::default().colors,
             no_color: false,
             file: None,
-            at: 0,
+            selected: Line::default(),
+            projects: None,
+            to_secrets: false,
         }
     }
 }
@@ -227,9 +242,12 @@ impl Settings {
         self.colors && !self.no_color
     }
 
-    /// The selected line.
-    pub fn current(&self) -> Setting {
-        Setting::ALL[self.at.min(Setting::ALL.len() - 1)]
+    /// The projects as listed; none until they are.
+    pub fn listed_projects(&self) -> &[ProjectInfo] {
+        match &self.projects {
+            Some(Ok(list)) => list,
+            _ => &[],
+        }
     }
 }
 
@@ -245,7 +263,7 @@ impl App {
             colors: display.colors,
             no_color,
             file: Some(file),
-            at: 0,
+            ..Settings::default()
         };
         app
     }
@@ -271,26 +289,40 @@ impl App {
         }
     }
 
-    /// A key in the Settings screen's list.
+    /// A key in the Settings screen's list: a value being typed or a
+    /// delete waiting for `y` takes it first; then the arrows move, and
+    /// the selected line's part acts on the rest.
     pub(in crate::tui) fn settings_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let at = self.settings.at;
-        match key.code {
-            KeyCode::Esc => self.step_out(),
+        if let Some(effects) = self.secrets_entering_key(key) {
+            return effects;
+        }
+        // You've moved on: a late list doesn't take you to the secrets.
+        self.settings.to_secrets = false;
+        let line = self.settings_line();
+        match (key.code, &line) {
+            (KeyCode::Esc, _) => self.step_out(),
             // Up from the first line is the header again.
-            KeyCode::Up | KeyCode::Char('k') if at == 0 => self.step_out(),
-            KeyCode::Up | KeyCode::Char('k') => self.settings.at = at - 1,
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.settings.at = (at + 1).min(Setting::ALL.len() - 1);
+            (KeyCode::Up | KeyCode::Char('k'), _) => {
+                if !self.settings_step(-1) {
+                    self.step_out();
+                }
             }
-            KeyCode::Char(' ') => return self.switch_setting(),
+            (KeyCode::Down | KeyCode::Char('j'), _) => {
+                self.settings_step(1);
+            }
+            (KeyCode::Char(' '), Line::Mac(setting)) => return self.switch_setting(*setting),
+            (KeyCode::Char(' '), Line::Automation(name)) => return self.automations.switch(name),
+            (KeyCode::Char('s' | 'd'), Line::Secret(_) | Line::Server(_)) => {
+                return self.secret_key(&line, key);
+            }
             _ => {}
         }
         Vec::new()
     }
 
-    /// `space`: change the selected setting.
-    fn switch_setting(&mut self) -> Vec<Effect> {
-        match self.settings.current() {
+    /// `space`: change `setting`.
+    fn switch_setting(&mut self, setting: Setting) -> Vec<Effect> {
+        match setting {
             Setting::Details(screen) => self.switch_details_of(screen),
             Setting::Colors => {
                 self.settings.colors = !self.settings.colors;
@@ -409,7 +441,7 @@ pub(crate) mod tests {
 
     /// Down to `setting`'s line.
     pub(crate) fn select(app: &mut App, setting: Setting) {
-        while app.settings.current() != setting {
+        while app.settings_line() != Line::Mac(setting) {
             press(app, KeyCode::Down);
         }
     }
@@ -418,7 +450,10 @@ pub(crate) mod tests {
     fn space_changes_the_selected_setting_and_the_sidebar_only_shows() {
         let mut app = on_settings();
         assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
-        assert_eq!(app.settings.current(), Setting::Details(Screen::Chat));
+        assert_eq!(
+            app.settings_line(),
+            Line::Mac(Setting::Details(Screen::Chat))
+        );
         press(&mut app, KeyCode::Char(' '));
         assert!(app.details.shows(Screen::Chat));
         select(&mut app, Setting::Details(Screen::Board));
@@ -449,9 +484,22 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
         assert_eq!(app.display(), before, "dragged, not switched");
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.settings.current(), Setting::Sidebar, "the last line");
+        assert_eq!(
+            app.settings_line(),
+            Line::Defaults,
+            "This Mac's last line, then the factory's, here only its files"
+        );
+        for _ in 0..app.settings_lines().len() {
+            press(&mut app, KeyCode::Down);
+        }
+        assert_eq!(
+            app.settings_line(),
+            Line::Bot("developer".into()),
+            "the last line"
+        );
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), [], "read only");
 
-        while app.settings.at > 0 {
+        while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
         press(&mut app, KeyCode::Up);

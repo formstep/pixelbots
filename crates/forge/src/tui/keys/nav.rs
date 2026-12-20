@@ -21,12 +21,8 @@ impl App {
             }
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
             Screen::Files => vec![Self::load_files()],
-            Screen::Chat
-            | Screen::Git
-            | Screen::Settings
-            | Screen::Waiting
-            | Screen::Memory
-            | Screen::Secrets => Vec::new(),
+            Screen::Settings => self.load_settings(),
+            Screen::Chat | Screen::Waiting | Screen::Memory => Vec::new(),
         }
     }
 

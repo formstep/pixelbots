@@ -78,10 +78,8 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
         Screen::Board => board::board(frame, app, t, body),
         Screen::Runs => runs::runs(frame, app, t, body),
         Screen::Files => files::files(frame, app, t, body),
-        Screen::Git => chrome::soon(frame, app, t, body),
         Screen::Waiting => waiting::waiting(frame, app, t, body),
         Screen::Memory => memory::memory(frame, app, t, body),
-        Screen::Secrets => secrets::secrets(frame, app, t, body),
         Screen::Settings => settings::settings(frame, app, t, body),
     }
 }
@@ -258,7 +256,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("  forge   chat  board  files  git  runs"),
+            rows[0].starts_with("  forge   chat  board  files  runs  settings"),
             "{}",
             rows[0]
         );
@@ -529,13 +527,13 @@ pub(crate) mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("  forge   chat  board  files  git  runs"),
+            typing.starts_with("  forge   chat  board  files  runs"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge  ‹chat› board  files  git  runs"),
+            text.starts_with("  forge  ‹chat› board  files  runs"),
             "{text}"
         );
         assert!(text.contains("› # all"), "the open chat is marked: {text}");
@@ -549,36 +547,39 @@ pub(crate) mod tests {
         app.screen = Screen::Runs;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge   chat  board  files  git ‹runs›"),
+            text.starts_with("  forge   chat  board  files ‹runs›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(35, 0)]
+            plain[(30, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
         );
     }
 
+    /// Spec §17.2: the git tab shows once Git is built; until then `/git`
+    /// still lists the snapshots and puts one back.
     #[test]
-    fn a_screen_not_built_yet_says_so_and_how_to_leave() {
+    fn the_header_hides_git_until_it_is_built() {
+        use crate::tui::app::{Effect, Request};
+        use crate::tui::keys::tests::{press, type_text};
+        use ratatui::crossterm::event::KeyCode;
         let mut app = app();
-        app.focus = Focus::Navigating;
-        app.screen = Screen::Git;
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.contains("Git (branches, pull requests, commits, diffs)"),
-            "{text}"
-        );
-        assert!(text.contains("←/→ go to another screen"), "{text}");
-        assert!(
-            text.lines()
-                .last()
-                .unwrap()
-                .starts_with("  ←/→ screens   / commands   ! shell   ^q quit"),
-            "{text}"
+        for focus in [Focus::Typing, Focus::Navigating] {
+            app.focus = focus;
+            let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
+            assert!(!header.contains("git"), "{header}");
+            assert!(header.contains("files  runs"), "{header}");
+        }
+        assert!(!Screen::ALL.iter().any(|s| s.name() == "git"));
+        app.focus = Focus::Typing;
+        type_text(&mut app, "/git");
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::GitSnapshots)]
         );
     }
 

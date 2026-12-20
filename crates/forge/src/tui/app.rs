@@ -24,8 +24,8 @@ use crate::replies::{Replies, Stream};
 use forge::text::clean;
 use forge_proto::{
     ApprovalInfo, ApprovalNotice, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord,
-    GrantScope, MemoryList, MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus,
-    RunSummary, ToolCalled,
+    GrantScope, MemoryList, MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail,
+    RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -121,6 +121,8 @@ pub enum Request {
     LoadRun(u64),
     /// Load the project interactive runs work on, for the header.
     LoadProject,
+    /// Load the factory's projects and their folders, for Settings.
+    LoadProjects,
     /// Load your handle, to complete `@` with.
     LoadMe,
     /// Load the folder your `!` commands run in, to complete paths from.
@@ -165,8 +167,8 @@ pub enum Request {
     LoadLog(String),
     /// A bot's memories, for its Memory tab.
     Memory(MemoryCall),
-    /// The Secrets page's list, a value set or deleted, or a server
-    /// connected.
+    /// The secrets and servers Settings lists, a value set or deleted, or
+    /// a server connected.
     Secrets(SecretCall),
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
@@ -212,6 +214,9 @@ pub enum Msg {
     Run(Box<RunDetail>),
     /// The factory's default project, if it has one.
     Project(Option<String>),
+    /// The factory's projects and their folders, or why forged couldn't
+    /// list them.
+    Projects(Result<Vec<ProjectInfo>, String>),
     /// The folder your `!` commands run in.
     ShellFolder(PathBuf),
     /// Your handle on this Mac, if you set one (spec §6.2).
@@ -235,7 +240,7 @@ pub enum Msg {
         bot: String,
         list: MemoryList,
     },
-    /// What forged said for the Secrets page.
+    /// What forged said of the secrets and servers.
     Secrets(SecretsMsg),
     Preview {
         text: String,
@@ -362,7 +367,7 @@ pub struct App {
     pub board: Board,
     /// The Memory tab of a bot.
     pub memory: MemoryTab,
-    /// The Secrets page.
+    /// The Settings screen's secrets and servers.
     pub secrets: SecretsPage,
     /// The Files screen.
     pub files: FilesTab,
@@ -492,6 +497,10 @@ impl App {
             }
             Msg::Project(project) => {
                 self.project = project;
+                Vec::new()
+            }
+            Msg::Projects(listed) => {
+                self.settings.projects = Some(listed);
                 Vec::new()
             }
             Msg::ShellFolder(folder) => {
@@ -728,10 +737,7 @@ impl App {
                 vec![Self::load_files()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
-            // A bot.toml may grant another secret, or none.
-            Screen::Secrets if kind == "factory.loaded" => {
-                vec![Effect::Request(Request::Secrets(SecretCall::Load))]
-            }
+            Screen::Settings => Self::settings_heard(kind),
             // A run that ends changes what's said of the one that started it.
             Screen::Runs
                 if self.runs_tab == RunsTab::Automations
@@ -744,12 +750,9 @@ impl App {
             Screen::Chat
             | Screen::Board
             | Screen::Runs
-            | Screen::Git
-            | Screen::Settings
             | Screen::Waiting
             | Screen::Files
-            | Screen::Memory
-            | Screen::Secrets => Vec::new(),
+            | Screen::Memory => Vec::new(),
         }
     }
 
