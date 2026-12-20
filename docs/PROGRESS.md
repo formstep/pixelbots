@@ -906,11 +906,17 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - Left: reaping (above), and migration tests from every released schema (none is released yet;
     each migration has its own test in `forge-store/src/migrations.rs`).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
-- [ ] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
+- [x] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
   work in words and `v` (`/details` in the chat) shows the details, remembered per screen on
   this Mac; what you approve and what went wrong never fold; a Settings page (this Mac's
   display, the factory's settings forged reports, read only); the `git` tab hidden until Git is
   built. Built by forge-dev's bots from cards, each read and gated before it's taken.
+  - Built (cards #38 to #44; 1a45a2b, d2b56fd, 0f43346, 3a3b1c4, 9f314dd, 666ec15, 9cc978c,
+    e830096): each fold has a test that fails without it, and the 80×24 test draws every changed
+    screen with details off and on. The last review found one thing that mustn't fold and did: a
+    server's address, right where you type its token. It shows now. `scripts/tui_shots.sh`
+    shoots the chat, board, card and runs both ways, and Settings.
+  - Left: the Files screen's "Code" group still names the Git screen that isn't there yet.
 - [ ] Docs
   - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
     a throwaway home with the fake `claude` (factory init, project link, `forge say` with
@@ -1522,7 +1528,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   meant. Nothing below is built or in the spec until you say so.
   - *Built already, from ADR 27:* one line for a bot's tool calls in place of the list, with
     what failed still named; run numbers off the board and the chat; details kept behind `v`
-    (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #43).
+    (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #44).
   - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
     a file in your own app; search on the board and a label picker. *Recommended:* yes; the
     bots can build it from cards as soon as you say so.
