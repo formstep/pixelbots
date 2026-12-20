@@ -916,7 +916,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     screen with details off and on. The last review found one thing that mustn't fold and did: a
     server's address, right where you type its token. It shows now. `scripts/tui_shots.sh`
     shoots the chat, board, card and runs both ways, and Settings.
-  - Left: the Files screen's "Code" group still names the Git screen that isn't there yet.
+    Card #46 (847ddb3) then took out a details switch that changed nothing (Waiting's: what waits
+    on you never folds) and a line on Files about the Git screen that isn't there yet.
 - [ ] Docs
   - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
     a throwaway home with the fake `claude` (factory init, project link, `forge say` with
