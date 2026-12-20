@@ -9,6 +9,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// The most columns of a piece: wide letters and emoji take two.
 const WIDEST: usize = 2;
+/// The characters before one that can change the columns it adds: more than
+/// the longest sequence drawn as one has between two it joins.
+const NEAR: usize = 16;
 
 /// `text` in the pieces that are drawn, each with the columns it takes: at
 /// most [`WIDEST`].
@@ -42,13 +45,23 @@ fn width(piece: &str) -> usize {
 /// A piece too wide to be one, parted where it would grow past [`WIDEST`]:
 /// any number of some marks (`ﾞ`) join the letter before them, and each
 /// takes columns of its own.
+///
+/// What a character adds depends on those just before it (an emoji joined
+/// to another adds nothing), so it's measured with [`NEAR`] of them, not
+/// with all of its part: a bot can write a part of any length.
 fn parted(piece: &str) -> Vec<&str> {
     let mut parts = Vec::new();
-    let mut start = 0;
+    let (mut start, mut used) = (0, 0);
     for (at, c) in piece.char_indices() {
-        if at > start && width(&piece[start..at + c.len_utf8()]) > WIDEST {
+        let end = at + c.len_utf8();
+        let before = piece[start..at].char_indices().rev().take(NEAR).last();
+        let near = start + before.map_or(0, |(from, _)| from);
+        let grown = (used + width(&piece[near..end])).saturating_sub(width(&piece[near..at]));
+        if at > start && grown > WIDEST {
             parts.push(&piece[start..at]);
-            start = at;
+            (start, used) = (at, width(&piece[at..end]));
+        } else {
+            used = grown;
         }
     }
     parts.push(&piece[start..]);
@@ -180,6 +193,105 @@ mod tests {
             let back: String = drawn(&text).map(|(piece, _)| piece).collect();
             assert_eq!(back, text);
         }
+    }
+
+    /// Every message is measured again for each draw. In time with the square
+    /// of their length, these would take minutes.
+    #[test]
+    fn a_letter_with_thousands_of_marks_is_measured_in_time_with_its_length() {
+        let sizes = |text: &str| -> Vec<(usize, usize)> {
+            let size = |(part, width): (&str, usize)| (part.chars().count(), width);
+            drawn(text).map(size).collect()
+        };
+        let own = "\u{FF9E}".repeat(3);
+        let marks = format!("a{}{own}", "\u{301}".repeat(50_000));
+        assert_eq!(sizes(&marks), [(50_001, 1), (1, 2), (1, 2), (1, 2)]);
+        let joined = format!("👩{}{own}", "\u{200D}👩".repeat(25_000));
+        assert_eq!(sizes(&joined), [(50_001, 2), (1, 2), (1, 2), (1, 2)]);
+        // More columns than 16 bits count.
+        let all_own = format!("a{}", "\u{FF9E}".repeat(32_768));
+        assert_eq!(wide(&all_own), 65_537);
+    }
+
+    /// [`parted`] with each part measured from its start for each character:
+    /// what it must give, in time with the square of the length.
+    fn parted_from_the_start(piece: &str) -> Vec<&str> {
+        let mut parts = Vec::new();
+        let mut start = 0;
+        for (at, c) in piece.char_indices() {
+            if at > start && width(&piece[start..at + c.len_utf8()]) > WIDEST {
+                parts.push(&piece[start..at]);
+                start = at;
+            }
+        }
+        parts.push(&piece[start..]);
+        parts
+    }
+
+    /// Pieces of all that joins or changes what's before it, in runs
+    /// shorter and longer than [`NEAR`].
+    #[test]
+    fn a_piece_is_parted_as_if_measured_from_its_start() {
+        const JOINING: [&str; 32] = [
+            "a",
+            "1",
+            "\u{301}",
+            "\u{302}",
+            "\u{3099}",
+            "\u{FF9E}",
+            "\u{FF9F}",
+            "\u{FE0E}",
+            "\u{FE0F}",
+            "\u{200D}",
+            "\u{200C}",
+            "\u{20E3}",
+            "⚠",
+            "❤",
+            "👩",
+            "\u{200D}👩",
+            "\u{200D}❤\u{FE0F}",
+            "🏽",
+            "🇳",
+            "🇴",
+            "🏴",
+            "\u{E0067}",
+            "\u{E007F}",
+            "\u{600}",
+            "\u{644}",
+            "\u{627}",
+            "क",
+            "\u{94D}",
+            "\u{94D}ष",
+            "\u{1112}",
+            "\u{1161}",
+            "\u{E33}",
+        ];
+        // A fixed sequence of numbers that look random.
+        let mut state: u32 = 1;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            usize::try_from(state >> 16).unwrap() % below
+        };
+        let (mut wide_ones, mut long_ones) = (0, 0);
+        for _ in 0..20_000 {
+            let mut text = String::new();
+            for _ in 0..=next(10) {
+                let times = if next(4) == 0 { next(3 * NEAR) } else { 1 };
+                text.push_str(&JOINING[next(JOINING.len())].repeat(times));
+            }
+            text.push_str(&"\u{FF9E}".repeat(next(4)));
+            for piece in text.graphemes(true).filter(|piece| width(piece) > WIDEST) {
+                let parts = parted(piece);
+                assert_eq!(parts, parted_from_the_start(piece), "{piece:?}");
+                assert!(parts.iter().all(|part| width(part) <= WIDEST), "{piece:?}");
+                wide_ones += 1;
+                long_ones += usize::from(parts.iter().any(|p| p.chars().count() > 2 * NEAR));
+            }
+        }
+        assert!(
+            wide_ones > 1_000 && long_ones > 100,
+            "{wide_ones}, {long_ones}"
+        );
     }
 
     #[test]

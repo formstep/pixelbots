@@ -705,6 +705,18 @@ fn said(said: &str) -> App {
     app
 }
 
+/// Drawn in time with the square of its length, this would take minutes.
+#[test]
+fn a_letter_with_thousands_of_marks_is_drawn_whole() {
+    let letter = format!("a{}{}", "\u{301}".repeat(50_000), "\u{FF9E}".repeat(3));
+    let app = said(&format!("{letter} end"));
+    let drawn = buffer(&app, &Theme::color(), 108, 50);
+    assert!(drawn.content.iter().any(|cell| cell.symbol() == letter));
+    let symbols = drawn.content.iter().map(ratatui::buffer::Cell::symbol);
+    let shown: String = symbols.collect();
+    assert!(shown.contains(" end"), "what follows it is drawn too");
+}
+
 /// What a draw of a long channel takes, as each reads every message again:
 /// 200 and 2000 messages, all marked up and then all plain.
 #[test]
