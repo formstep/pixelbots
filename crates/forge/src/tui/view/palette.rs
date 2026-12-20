@@ -381,7 +381,6 @@ mod tests {
             "resume a stopped run",
             "forge",
             "/new-channel name bots…",
-            "add a channel",
             "/git [restore snapshot]",
             "↑/↓ select",
             "tab fill in",
@@ -485,6 +484,29 @@ mod tests {
         type_text(&mut app, "z");
         let text = screen(&app, 164, 40);
         assert!(text.contains("no command starts with /new-chz"), "{text}");
+    }
+
+    /// Card #65: `/new-channel` shows an example, whole, picked or not, in
+    /// the smallest terminal and a wide one.
+    #[test]
+    fn new_channel_shows_a_whole_example() {
+        let row = "/new-channel name bots…  e.g. ops qa : logs";
+        for (typed, size) in [
+            ("/new-ch", (80, 24)),
+            ("/new", (80, 24)),
+            ("/new-ch", (130, 50)),
+            ("/", (130, 50)),
+        ] {
+            let mut app = app();
+            type_text(&mut app, typed);
+            let text = screen(&app, size.0, size.1);
+            let line = text.lines().find(|l| l.contains("/new-channel"));
+            let line = line.unwrap_or_else(|| panic!("{typed} at {size:?}:\n{text}"));
+            assert!(
+                line.trim_end().ends_with(row),
+                "{typed} at {size:?}:\n{text}"
+            );
+        }
     }
 
     #[test]
