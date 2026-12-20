@@ -187,7 +187,8 @@ bot, commits a workflow step's work, and the token for its push); ADR 15 (produc
 cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
 wording check), ADR 19 (a bot's brief as a proposal) and ADR 20 (the regression proof); ADR 21
 (installing a template, M6), ADR 22 (first launch), ADR 23 (setups), ADR 24 (a bot's glossary
-term or decision as a proposal), ADR 25 (retros) and ADR 26 (updating a template); six
+term or decision as a proposal), ADR 25 (retros), ADR 26 (updating a template) and ADR 34 (a
+lock, so no program inherits a connection Forge is accepting); six
 things M5's workflows need that the spec doesn't say (the avoid list, `regression_proof`'s
 test, gates, which workflow a card starts, pushing, a workflow run in the TUI); two
 Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
@@ -216,6 +217,9 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    ```
    `bash scripts/check.sh` runs these and the rest (file size, the oldest Rust, cargo-deny), sets the
    two variables itself, and is what a commit for `main` has to pass.
+   Never test in a worktree under `/tmp` or `/private/tmp`: Forge starts no program from a
+   temporary folder, so tests with a stand-in `git` run the real one, which asks github.com with
+   a made-up token. After moving a worktree, `cargo clean`: built tests keep its old path.
    The workspace takes several minutes. Run it in the background, and don't edit crates while
    it builds.
 4. **Toggle every refusal:**
