@@ -295,6 +295,7 @@ fn about(app: &App, setting: Setting) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::scrolled;
     use crate::tui::app::{App, Focus, Msg, Screen};
     use crate::tui::automations::{AutomationCall, AutomationsMsg};
     use crate::tui::keys::tests::press;
@@ -302,6 +303,7 @@ mod tests {
     use crate::tui::settings::lines::tests::{on_factory, select as select_line};
     use crate::tui::settings::tests::{on_settings, select};
     use crate::tui::settings::{Display, Setting};
+    use crate::tui::theme::Theme;
     use crate::tui::view::tests::{flat, screen};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -312,6 +314,34 @@ mod tests {
     /// what it is now.
     fn line(mark: &str, name: &str, value: &str) -> String {
         format!("{mark} {name:<26}{value}")
+    }
+
+    #[test]
+    fn each_row_between_two_lines_shows_with_one_of_them_at_any_height() {
+        let t = Theme::plain();
+        for app in [on_settings(), on_factory()] {
+            let lines = app.settings_lines();
+            for height in 10..60 {
+                for pair in lines.windows(2) {
+                    let (page, top) = scrolled(&app, &t, &pair[0], (74, height));
+                    let (start, end) = page.picked.expect("the selected line");
+                    let Some(text) = page.text_after(start, end) else {
+                        continue;
+                    };
+                    let (after, next_top) = scrolled(&app, &t, &pair[1], (74, height));
+                    let (next, _) = after.picked.expect("the selected line");
+                    let below = (top + height).saturating_sub(end);
+                    let shown = below + (next - next_top);
+                    // With the line on the top row, no more can show.
+                    assert!(
+                        shown >= text.len() || top == start,
+                        "{height} rows, after {:?}: {shown} of {}",
+                        pair[0],
+                        text.len()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

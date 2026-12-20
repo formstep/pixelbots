@@ -112,7 +112,7 @@ fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let height = usize::from(area.height);
     let last = tab.ordered().last().map(|a| a.id) == tab.current().map(|a| a.id);
     let start = at.map_or(0, |at| {
-        let end = if last { rows.len().max(at + 2) } else { at + 2 };
+        let end = if last { rows.len() } else { at + 2 };
         end.saturating_sub(height).min(at)
     });
     rows.into_iter().skip(start).take(height).collect()
@@ -351,6 +351,45 @@ mod tests {
         let mut app = with_bots();
         app.show(Screen::Files, Focus::Navigating);
         app
+    }
+
+    #[test]
+    fn the_last_file_by_folder_hides_no_row_of_a_list_that_fits() {
+        let mut app = on_files();
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('t'));
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
+        // Under 110 columns the list gets as many rows as it has.
+        let shot = screen(&app, 80, 24);
+        let rows: Vec<&str> = shot.lines().map(str::trim).collect();
+        let first = rows.iter().position(|row| *row == "knowledge/");
+        let picked = rows.iter().position(|row| row.starts_with("› "));
+        assert!(first.is_some() && first < picked, "{shot}");
+        // The last file is the list's last row: no file follows it.
+        let next = rows[picked.expect("a selected file") + 1];
+        assert!(next.starts_with('─'), "{next}:\n{shot}");
+    }
+
+    #[test]
+    fn the_last_file_stays_in_view_above_as_many_rows_as_the_list_has() {
+        let mut app = on_files();
+        let mut listed = knowledge();
+        for file in &mut listed {
+            file.pinned = true;
+        }
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Down);
+        }
+        // The other groups are empty: nine rows, all the list has at 80×24.
+        let shot = screen(&app, 80, 24);
+        assert!(
+            shot.lines().any(|row| row.trim().starts_with("› ")),
+            "{shot}"
+        );
     }
 
     #[test]

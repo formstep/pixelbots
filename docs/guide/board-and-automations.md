@@ -83,7 +83,22 @@ instruction = "Look back at this card's runs. Propose one change that would have
 once_per = "card"
 ```
 
-An automation starts once for each event; a schedule missed while your Mac slept runs once
+Automations run on one Mac, the host, so your teammates' Macs don't start the same ones. Until
+`forge.toml` names it, none starts; `forge automation list` then says this Mac's name:
+
+```toml
+# forge.toml
+[factory]
+id = "acme"
+name = "ACME"
+schema_version = 2
+
+[automations]
+host = "my-mac"
+```
+
+What's there when Forge first looks, up to 5 seconds later, starts nothing: a commit trigger
+goes by the commits after that. An automation starts once for each event; a schedule missed while your Mac slept runs once
 when it wakes. Its runs' commands run in the macOS sandbox, and their asks come as
 notifications. After 5 failures in a row it switches itself off. Switching is per Mac:
 
@@ -143,11 +158,12 @@ sends a failure back to that step; with no attempts left, the run pauses and ask
 The other system steps (`open_pr`, `wait_checks`, `merge` and the like) load but aren't built:
 a run pauses there. When a run is done, merge its branch yourself.
 
-A card in Ready starts the workflow named on it (`forge card edit 41 --workflow feature`), else
-the factory's one workflow with `input = "card"`, else one run of its bot. Or start one:
+A card in Ready that has a bot starts the workflow named on it (`forge card edit 41 --workflow
+feature`), else the factory's one workflow with `input = "card"`, else one run of its bot. Or
+start one, naming the project whose board the card is on:
 
 ```sh
-forge workflow start feature --card 41
+forge workflow start feature --card 41 --project shop
 forge workflow show 1
 forge workflow resume 1
 ```
