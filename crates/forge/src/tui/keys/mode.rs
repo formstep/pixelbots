@@ -94,6 +94,9 @@ impl App {
 }
 
 #[cfg(test)]
+mod fit;
+
+#[cfg(test)]
 mod tests {
     //! The footer never names a key that does nothing: for an app in each
     //! mode, every key a hint names is pressed on a fresh copy, and it
@@ -123,7 +126,7 @@ mod tests {
 
     /// The keys a hint names. `↑/↓` and its kind name two keys, either of
     /// which acts (one may be at an end); `1–4` names keys that each act.
-    fn keys(hint: &str) -> (Vec<KeyEvent>, bool) {
+    pub(super) fn keys(hint: &str) -> (Vec<KeyEvent>, bool) {
         let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
         let either = |a, b| (vec![plain(a), plain(b)], false);
         match hint {
@@ -170,7 +173,7 @@ mod tests {
         !effects.is_empty() || format!("{app:?}") != before
     }
 
-    fn on(screen: Screen, focus: Focus) -> App {
+    pub(super) fn on(screen: Screen, focus: Focus) -> App {
         let mut app = with_bots();
         app.show(screen, focus);
         app
@@ -186,7 +189,7 @@ mod tests {
         app
     }
 
-    fn runs(tab: RunsTab) -> App {
+    pub(super) fn runs(tab: RunsTab) -> App {
         let mut app = with_bots();
         let mut running = run(1, "all", RunStatus::Running);
         running.tainted = true;
@@ -330,10 +333,10 @@ mod tests {
         card(vec![ask(7, "all", "cargo test", &["cargo test"])])
     }
 
-    type Fixture = (&'static str, fn() -> App);
+    pub(super) type Fixture = (&'static str, fn() -> App);
 
     /// An app in every mode the keys can be in, and on every screen.
-    const FIXTURES: &[Fixture] = &[
+    pub(super) const FIXTURES: &[Fixture] = &[
         ("typing, empty", with_bots),
         ("typing, a message", || {
             let mut app = with_bots();

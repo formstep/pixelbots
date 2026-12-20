@@ -967,12 +967,19 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws
     every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`, with no
     panic, no cell with a color under `NO_COLOR`, and a footer that starts with how to move and
-    shows only keys valid there, in order; whether what a screen holds fits or is cut at 24 rows
-    isn't tested, and its width check catches only a character wider than counted, the buffer
-    being 80 wide; at 80 columns the footer drops keys from its end, `esc` on most lists and
-    asks, card #32 on forge-dev); 18 (forge-dev's bots ship cards, each read and gated before
-    it's taken; nothing has gone through build-feature, which needs M5 merged and ADR 14, and
-    nothing can auto-merge yet).
+    shows only keys valid there, in order; what a screen holds at 24 rows is compared with the
+    same app 400 rows tall, details off and on, for those and 14 fuller fixtures, card #47:
+    `at_80_by_24_no_screen_hides_something_without_saying_so` lets a row only the tall one
+    has be said (`12 more`, `· pgdn`, `⋯`) or reached with a movement key the footer shows,
+    and lists what's hidden unsaid today, failing once an entry no longer holds: the chat's
+    older rows, the sidebar's foot, settings' text between selectable lines and above a secret
+    being set, files' empty groups, Waiting's heading under 30 rows, and the empty chat's
+    hint under first launch; a `more` line covers its whole pane, and no count is checked;
+    the width check catches only a character wider than counted, the buffer being 80 wide; at
+    80 columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
+    forge-dev); 18 (forge-dev's bots ship cards, each read and gated before it's taken;
+    nothing has gone through build-feature, which needs M5 merged and ADR 14, and nothing can
+    auto-merge yet).
   - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
 
 ## Nice to have, after 1.0
