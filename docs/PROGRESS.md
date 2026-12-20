@@ -1608,6 +1608,24 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
   the HTTP client's connections, over TLS.
 
+- **Settings, redesigned on card #73 and built on card #71** (spec §17; say yes or reword).
+  You asked for `⏎` in place of `space`, a page you can understand, and one layout. Designer's
+  sketch: `⏎` acts on every row you can pick and the footer says what it does (`space` and `s`
+  still work); a row Settings can't change (a project, the factory's files, a server that needs
+  nothing) can't be picked, and its section says where it's changed; every section opens with
+  one plain sentence; one left edge and one value column; the sidebar's width is set with `⏎`
+  and `←`/`→`. Proposed spec words:
+  - §17.2, settings: "…each with where to change it: projects and which is the default,
+    automations on this Mac, MCP servers and secrets. `⏎` acts on the selected line and the
+    footer says how; a line Settings can't change can't be selected, and its part says where
+    it's changed."
+  - §17.1: after "You can drag the line between the sidebar and the chat with the mouse", add
+    "or set it on Settings with `⏎` and `←`/`→`".
+  - §17.3's table: "toggle, pin, pause | `space` (`⏎` on Settings)".
+  Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
+  in Forge (card #72, needs a new forged request), and changing the default project from Forge
+  (today the first project you link stays the default unless `local.toml` is edited).
+
 - **product-owner is now `lead`** (your call, 2026-12-20; nothing to decide): the starter's
   bot, forge-dev's own, the spec (§2, §3, §9.3, §10.1, §15, §20), the tests, scripts and design
   notes. Its job is unchanged: briefs and cards. A factory made before keeps its
