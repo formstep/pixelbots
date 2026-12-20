@@ -2250,11 +2250,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with its address; what isn't drawn stays as written, and an ask is never read for markup."
   (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
   *Recommended:* yes; card #54 has drawn the rest of Markdown, so the sentence is true now.
-- **Older messages in the chat** (§17.2; say yes or reword): scrolling up loads a channel's older
-  messages since card #55; until then all but the newest 200 couldn't be reached. Designer asks
-  whether the spec should promise it: "Scrolling up to the oldest loaded message loads the ones
-  before it, up to the channel's first. What you're reading stays where it is when messages arrive
-  above or below it." *Recommended:* yes, it's built and tested.
 - **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
   (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
   something in bold and it never reached Waiting, while `@qa` in its sample text asked for a run.

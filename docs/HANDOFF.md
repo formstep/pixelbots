@@ -125,7 +125,9 @@ What Onur should know:
   sidebar too low for the counts still draws the open chat), a20dabe (card
   #50: Settings and Files reach every row at 80×24) ca79e8e (the operator's: the last file by
   folder hides no row) and 4b7fb2e (the operator's tests for card #50), 5f3886c (card #55: scrolling
-  up loads a chat's older messages) and e533759 (the operator's tests for it).
+  up loads a chat's older messages) and e533759 (the operator's
+  tests for it), 064b985 (card #56: a letter with thousands of marks is measured in time with its
+  length) and 9b47880 (its time limit).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card
@@ -406,8 +408,9 @@ Don't decide these; ask, and until answered build the spec's defaults behind a s
 
 Also ask before:
 
-- pushing anywhere;
-- creating a GitHub repo;
+- pushing anywhere. The repo is github.com/formstep/forge, private: Onur chose the account and had only
+  `main` uploaded on 2026-12-20; the drafts stay here. GitHub Actions are off there, as `ci.yml` runs on
+  every push to `main`, on macOS machines too, and those minutes cost: turning them on is his;
 - spending on model APIs;
 - adding a dependency with a non-permissive license;
 - changing the spec's behavior.
