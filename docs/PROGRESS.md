@@ -944,8 +944,8 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     user trips on, now in it: `factory init` makes no Git repository, no automation starts until
     `forge.toml` names a host, a workflow's card needs a bot. It also found three faults in
     Forge. Fixed on card #58 (2a753c2): `forge approval list` hid interrupted runs, and a
-    workflow start ignored its card's project. Open, card #60: a run suspended before its
-    session was saved fails on resume. Not walked: the TUI's keys and commands, GitHub, MCP servers and
+    workflow start ignored its card's project. Fixed on card #60 (cbdd9fa): a run suspended
+    before its session was saved failed on resume. Not walked: the TUI's keys and commands, GitHub, MCP servers and
     their sign-ins, the login item (`forge daemon install`), the browser, restoring a git
     snapshot, and the answers besides `once` (their own tests cover them).
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
@@ -1565,10 +1565,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
   file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
-- A run suspended just as its first Claude Code session starts fails after the restart instead of
-  going on (seen on 2026-12-20, following the guide with the fake `claude`): `claude --resume`
-  finds no session, as none was saved yet. A workflow's step loses an attempt, a run from chat
-  stays failed. Card #60 on forge-dev's board.
+- A run suspended just as its first Claude Code session starts failed after the restart instead
+  of going on (seen on 2026-12-20, following the guide with the fake `claude`). Fixed on card #60
+  (cbdd9fa): the first event Forge reads from a session journals it (`runs.session`, schema 37);
+  a run with none starts a new session with its first message, under an id of its own. Not shown
+  with the real Claude Code: if it sends its first event before it saves the session, a stop
+  in between still fails as before. M7's migration 37 (incidents) becomes 38 when M6 is merged
+  into it.
 
 ## Needs you
 
@@ -1596,11 +1599,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     header now, the rest after M6 is merged.
   - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
 
-- **ADR 34: no program gets a connection that isn't its own** (command runner, `server.rs`,
-  `runs/claude.rs`; accept, or say what to change). A program a bot starts can, rarely, inherit a
-  connection Forge is just accepting: from yours it could read what you send, a secret you set
-  included, and answer in Forge's place. It can't send requests as you. *Recommended:* yes, the
-  lock; the bots don't touch those files, so it's written here and yours to review.
+- **ADR 34: no program gets a connection that isn't its own: built, for your review**
+  (`038bd50` on `draft/m6`, one commit to revert whole; it changes the command runner, `server.rs`,
+  `runs/claude.rs`, git's start and the MCP client). A program a bot starts could, rarely,
+  inherit a connection Forge was just accepting: from yours it could read what you send, a secret
+  you set included, and answer in Forge's place. You said yes to building it on 2026-12-20; the
+  ADR stays proposed until you've read the change. Beyond the ADR as first written, the lock
+  covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
+  the HTTP client's connections, over TLS.
 
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
