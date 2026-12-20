@@ -1608,6 +1608,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
   the HTTP client's connections, over TLS.
 
+- **Card #60 against the real Claude Code** (one short run, on your subscription): whether it
+  sends its first event before or after it saves a session. Forge now resumes a session once it
+  heard from it and starts afresh otherwise; if the real one says something before it saves, a
+  stop in that gap still fails as before. Only the fake `claude` has been tried. *Recommended:*
+  try it with the next live test you allow.
+
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where
