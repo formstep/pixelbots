@@ -1033,20 +1033,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
-- A connection Forge has just accepted can reach a program it starts (2026-12-20): macOS has no
-  `accept4`, so mio accepts and then marks the connection close-on-exec in a second call. A
-  program started by another thread in between keeps a copy for as long as it lives, so closing
-  it in forged doesn't hang up, and a bot's command could hold a connection that isn't its own
-  (one from the `forge` client, or from its browser to the proxy). Seen once in some 140 full
-  runs: `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waited
-  5 s for a hang-up in `check.sh`'s first run on `main`, then passed 25 times alone, 15 times with
-  its neighbours and in the next full run. A probe points the same way: of 4,000 closes beside
-  some 11,000 programs a round that live 50 ms, one took 54 ms; of 4,000 without programs, none
-  took 20. That the failed run had this cause is likely, not shown. Pipes and sockets std or mio
-  makes on macOS are marked the same way, after they're made. The workspace forbids `unsafe`, so
-  starting programs with `POSIX_SPAWN_CLOEXEC_DEFAULT` needs a crate that wraps it; the other way
-  out is a lock that keeps forged from accepting while it starts a program. Either changes the
-  command runner, which is never merged without Onur (AGENTS.md).
+- A connection Forge has just accepted can reach a program it starts (2026-12-20): macOS marks it
+  close-on-exec in a second call, and a program started in between keeps a copy. Shown with a
+  probe: 54 of 6,000 programs got one while connections came as fast as they could, 0 of 6,000
+  with a lock around accepting and starting. Rare in real use. It's the likely cause of the one
+  time `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waited 5 s
+  for a hang-up, in `check.sh`'s first run on `main` (then 25 passes alone and 15 with its
+  neighbours). The fix is ADR 34 (proposed, under "Needs you"), as it changes the command runner.
 
 - `browser::a_clean_answer_leaves_the_askers_browser_open` failed once (2026-12-20, card #57) and
   then passed 1,078 times; its cause isn't known. Since b43b061 a wait that runs out lists the
@@ -1602,6 +1595,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     §7.5 says bots never can, and so is email, which the spec has in 1.1. *Recommended:* the
     header now, the rest after M6 is merged.
   - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
+
+- **ADR 34: no program gets a connection that isn't its own** (command runner, `server.rs`,
+  `runs/claude.rs`; accept, or say what to change). A program a bot starts can, rarely, inherit a
+  connection Forge is just accepting: from yours it could read what you send, a secret you set
+  included, and answer in Forge's place. It can't send requests as you. *Recommended:* yes, the
+  lock; the bots don't touch those files, so it's written here and yours to review.
 
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
