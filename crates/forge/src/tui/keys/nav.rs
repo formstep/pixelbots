@@ -68,8 +68,8 @@ impl App {
     }
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
-    /// on (down) or back (up): the file on the Files screen, else the
-    /// chat.
+    /// on (down) or back (up): the file on the Files screen, the selected
+    /// run's steps a page at a time on the Runs tab, else the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
@@ -77,6 +77,9 @@ impl App {
         }
         match self.screen {
             Screen::Files => self.read_on(by),
+            Screen::Runs if crate::tui::view::steps_scroll(self) => {
+                self.steps_from = crate::tui::view::steps_paged(self, by > 0);
+            }
             _ => return self.scroll_chat(by),
         }
         Vec::new()

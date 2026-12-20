@@ -122,7 +122,8 @@ impl App {
             && !ctrl
             && super::details::switched_by_v(screen)
         {
-            return self.switch_details();
+            self.switch_details();
+            return Vec::new();
         }
         match mode {
             KeyMode::AskEdit(id) => self.editing_key(key, id),

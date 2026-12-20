@@ -355,7 +355,7 @@ mod tests {
         assert!(text.contains("This Mac"), "{text}");
         for (mark, name, value) in [
             ("›", "details on the chat", "off"),
-            (" ", "details on runs", "off"),
+            (" ", "details on files", "off"),
             (" ", "details on a bot's memory", "off"),
             (" ", "colors", "on"),
             (" ", "the mouse", "forge takes it"),

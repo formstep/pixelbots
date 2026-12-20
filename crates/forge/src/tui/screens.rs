@@ -81,8 +81,7 @@ pub enum RunsTab {
 }
 
 impl RunsTab {
-    /// The tabs in the order they stand on screen; the log's shows only
-    /// with details on (`App::runs_tabs`).
+    /// The tabs in the order they stand on screen.
     pub const ALL: [Self; 3] = [Self::Runs, Self::Automations, Self::Log];
 
     pub fn name(self) -> &'static str {
@@ -93,15 +92,11 @@ impl RunsTab {
         }
     }
 
-    /// The tab `by` places after this one among `tabs`, the ones showing,
-    /// around the end; the first, if this one isn't among them.
+    /// The tab `by` places after this one, around the end.
     #[must_use]
-    pub fn step(self, tabs: &[Self], by: usize) -> Self {
-        let next = match tabs.iter().position(|tab| *tab == self) {
-            Some(at) => tabs.get((at + by) % tabs.len()),
-            None => tabs.first(),
-        };
-        next.copied().unwrap_or(self)
+    pub fn step(self, by: usize) -> Self {
+        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
+        Self::ALL[(at + by) % Self::ALL.len()]
     }
 }
 

@@ -1,5 +1,6 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
-//! from (DESIGN.md), and Settings and Files where they scroll. To look at
+//! from (DESIGN.md), and Settings, Files and a run's steps where they
+//! scroll. To look at
 //! them, all or one by its test's name:
 //!
 //! ```sh
@@ -481,6 +482,61 @@ mod the_chat_screens_as_drawn {
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("settings, the last project", &app, size) {
                 assert_in_order(&drawn, &["Projects", "shop", "› docs"]);
+            }
+        }
+    }
+
+    /// Card #70: a run of 107 steps, six of them failed, at its newest,
+    /// paged back once, and at its first step; always with its details.
+    #[test]
+    fn runs_a_run_of_107_steps() {
+        use crate::tui::view::tests::{detail, step};
+        use forge_proto::{StepKind, StepStatus};
+        let mut app = app();
+        let mut failed = run(41, "all", RunStatus::Failed);
+        failed.tokens_in = 1_200_000;
+        failed.tokens_out = 48_000;
+        failed.error = Some("cargo test exited 101".into());
+        app.update(Msg::Runs(vec![
+            failed.clone(),
+            run(40, "all", RunStatus::Completed),
+            run(39, "@developer", RunStatus::Completed),
+        ]));
+        app.show(Screen::Runs, Focus::Within);
+        let mut d = detail(&failed);
+        d.steps = (1..=107)
+            .map(|n| {
+                let status = match n {
+                    58 | 83 | 85 | 86 | 87 | 97 => StepStatus::Failed,
+                    _ => StepStatus::Finished,
+                };
+                let what = format!("run_command cargo test --test t{n}");
+                step(n, StepKind::ToolCall, Some("run_command"), &what, status)
+            })
+            .collect();
+        app.update(Msg::Run(Box::new(d)));
+        let summary = "steps 58, 83, 85, 86, 87, 97 failed";
+        for size in [SMALL_SIZE, (130, 50)] {
+            app.update(Msg::Resized {
+                width: size.0,
+                height: size.1,
+            });
+            app.steps_from = None;
+            for drawn in print_whole("runs, 107 steps at the newest", &app, size) {
+                let words = ["107 steps, saved as they ran", summary, "earlier steps · "];
+                assert_in_order(&drawn, &[&words[..], &["107 "]].concat());
+                assert!(!drawn.iter().any(|row| row.contains("later steps")));
+            }
+            press(&mut app, KeyCode::PageUp);
+            for drawn in print_whole("runs, 107 steps, a page back", &app, size) {
+                assert_in_order(&drawn, &[summary, "earlier steps", "later steps"]);
+            }
+            for _ in 0..107 {
+                press(&mut app, KeyCode::PageUp);
+            }
+            for drawn in print_whole("runs, 107 steps from the first", &app, size) {
+                assert_in_order(&drawn, &[summary, "1   run", "later steps · 6 failed"]);
+                assert!(!drawn.iter().any(|row| row.contains("earlier steps")));
             }
         }
     }

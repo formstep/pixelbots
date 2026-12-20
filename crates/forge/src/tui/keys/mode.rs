@@ -201,16 +201,11 @@ mod tests {
         // Its steps, a failed one and one whose outcome is unknown too.
         let detail = crate::tui::view::tests::detail(&running);
         app.update(Msg::Run(Box::new(detail)));
-        if tab == RunsTab::Log {
-            // Its tab shows with the details.
-            press(&mut app, KeyCode::Char('v'));
-        }
         while app.runs_tab != tab {
             press(&mut app, KeyCode::Tab);
         }
         if tab == RunsTab::Automations {
-            // One with its file, rules and guards, and no Mac to run it:
-            // what the tab's details fold.
+            // One with its file, rules and guards, and no Mac to run it.
             use crate::tui::automations::AutomationsMsg;
             use forge_proto::{AutomationAction, AutomationInfo, AutomationList};
             let review = AutomationInfo {
@@ -425,6 +420,15 @@ mod tests {
         }),
         ("in files", || files(Focus::Within)),
         ("in the runs", || runs(RunsTab::Runs)),
+        ("in the runs, a run of 40 steps", || {
+            let mut app = runs(RunsTab::Runs);
+            let mut d = app.detail.clone().expect("its steps");
+            let first = d.steps[0].clone();
+            let numbered = |n| forge_proto::StepInfo { n, ..first.clone() };
+            d.steps = (1..=40).map(numbered).collect();
+            app.update(Msg::Run(Box::new(d)));
+            app
+        }),
         ("in the automations", || runs(RunsTab::Automations)),
         ("in the log", || runs(RunsTab::Log)),
         ("searching the log", || {
