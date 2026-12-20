@@ -1554,8 +1554,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #44).
   - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
     a file in your own app; search on the board and a label picker. *Recommended:* yes; the
-    bots can build it from cards as soon as you say so. The chat's messages are under way, since
-    you asked for those on 2026-12-20.
+    bots can build it from cards as soon as you say so. The chat's messages are
+    done, since you asked for those on 2026-12-20 (cards #51 to #54).
   - **ADR 29, the board is the bots':** you ask a bot for changes, and archive. It turns around
     §10.1 (only you move cards) and touches §7.5 (moving a card to Ready is your OK to start a
     run), so it keeps starting work yours. *Recommended:* yes, with Done staying yours at first.
@@ -2235,7 +2235,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   there, so a bot's words never pass for either. In a bot's message Markdown is drawn, a link always
   with its address; what isn't drawn stays as written, and an ask is never read for markup."
   (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
-  *Recommended:* yes, once card #54 has drawn the rest of Markdown.
+  *Recommended:* yes; card #54 has drawn the rest of Markdown, so the sentence is true now.
 - **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
   (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
   something in bold and it never reached Waiting, while `@qa` in its sample text asked for a run.
