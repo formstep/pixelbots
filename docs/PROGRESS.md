@@ -2201,6 +2201,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   cards on forge-dev: a bot below the sidebar's foot, the Settings text between lines you can
   select, and Files' empty groups. The spec could add to criterion 17: "what doesn't fit says
   so, or a key the footer shows reaches it".
+- **What Forge is and how it looks, in two drafts** (read them, change what's wrong): you asked for
+  a `designer` bot that works with impeccable as FormStep does, and that skill starts from a
+  `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
+  §17), ADR 27, `theme.rs` and the mockups, with nothing from ADRs 28–32. The bot has the
+  developer's permissions, word for word. Impeccable's launcher, which downloads a program and runs
+  it, is left out.
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel

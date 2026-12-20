@@ -117,6 +117,9 @@ What Onur should know:
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks.
+- forge-dev has a `designer` (Onur, 2026-12-20): it designs and builds the TUI's screens with the
+  impeccable skill, from `PRODUCT.md` and `DESIGN.md` at the root, with the developer's
+  permissions. Cards about how a screen looks go to it.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its

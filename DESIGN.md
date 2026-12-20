@@ -1,0 +1,119 @@
+---
+name: Forge
+description: A calm terminal interface. One monospace size, two weights, one accent; green and coral for status and diffs only.
+colors:
+  canvas: "#101114"
+  panel: "#1B1D22"
+  rule: "#24272D"
+  text: "#D9DBE0"
+  muted: "#8E929B"
+  accent: "#D9A55B"
+  good: "#86C79A"
+  bad: "#E39187"
+  bot-sky: "#7FB4E0"
+  bot-violet: "#B79BE8"
+  bot-teal: "#6FC7C1"
+  bot-rose: "#E59BC0"
+  bot-lime: "#B5C86A"
+  bot-orchid: "#D97FD9"
+typography:
+  body:
+    fontFamily: "the terminal's own monospace font"
+    fontWeight: 400
+  strong:
+    fontFamily: "the terminal's own monospace font"
+    fontWeight: 700
+spacing:
+  mark: "2 cells"
+  margin: "3 cells"
+  card-pad: "2 cells"
+  answer-key: "3 cells"
+  measure: "100 cells"
+---
+
+# Design System: Forge
+
+How Forge's terminal screens look today, for whoever changes them. A draft taken from the code, the
+spec ([docs/spec.md](docs/spec.md) §17) and the [mockups](docs/design/README.md). The spec decides
+how screens behave, and `crates/forge/src/tui/theme.rs` holds the colors: change them there first,
+then here.
+
+## Overview
+
+Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
+is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
+lines do elsewhere: a panel behind a block is rare, and means "this is one thing, and it needs you"
+or "this is output".
+
+## Colors
+
+- **Text** and **muted** carry nearly everything. Muted is for what helps but isn't the point:
+  times, hints, Forge's own notices, a label before a value.
+- **Accent** is the person's: "you", the selection, a question waiting on them, the answer Forge
+  recommends, a card number that opens. Never decoration.
+- **Good** and **bad** are for status and diffs only, always with a glyph or a word.
+- **Bots' hues** color a bot's spark and its name, nothing else. None is near the accent, green or
+  coral.
+- **Canvas, panel, rule** are the three backgrounds and lines: the screen, a card or the selected
+  row, the thin dividers.
+
+With `NO_COLOR` there is no color at all, backgrounds included. Every difference must survive that:
+bold, a glyph, a word, a `│` edge or reversed video carries it.
+
+## Typography
+
+One font and one size, the terminal's. Two weights:
+
+- **Bold** for a name, a title, and what the person must not miss in a sentence.
+- **Regular** for the rest. Underline marks only what can be opened.
+
+A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
+keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
+
+## Layout
+
+Space is counted in cells across and rows down.
+
+- **One left edge.** Text in a pane starts on one column. Marks (a bot's spark, `#`, `›`) hang in the
+  2 cells before it.
+- **The chat** has a margin of 3 cells on each side. One blank row stands between messages; Forge's
+  notices are a row each and stand together.
+- **A card** has 2 cells inside each side. An answer's key has a column of 3 cells, and what the
+  answer does wraps beside it, not under the key.
+- **Blank rows around a screen's parts** appear from 30 rows up. Below that, words come before
+  space.
+- **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
+  a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
+
+## Elevation & Depth
+
+Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
+color. The box holds words that aren't Forge's: the exact command, the folder, a bot's reason.
+
+## Components
+
+- **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
+- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing.
+- **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
+- **Tool call:** a muted verb in a column of its own, then what it acted on. Folded, one line:
+  `· 4 steps · 1 failed`.
+- **Ask card:** what the bot wants, in bold; the box with the exact command and folder; what's
+  true of it (`as you`); the answers, each by its key.
+- **Status:** a glyph and a word, the same pair everywhere.
+- **Spark:** made from the bot's id; spins while it works, still otherwise.
+
+## Do's and Don'ts
+
+**Do**
+
+- Show what a person approves whole, and say when a row is left out and what shows it.
+- Keep a bot's words in the box or under its name, so they can't pass for Forge's.
+- Give things of one kind the same space around them on every screen.
+- Leave at least one blank cell between two columns, whatever is in the first.
+
+**Don't**
+
+- Don't draw a border where a blank row will do.
+- Don't use the accent for anything the person can't act on or that isn't theirs.
+- Don't show a tool's internal name, an id or a path where a word says it; those are details.
+- Don't add a color, a glyph or a key for one screen.
