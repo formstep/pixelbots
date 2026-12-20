@@ -55,6 +55,9 @@ forge                                     # the TUI: pick your bots, then talk i
 The first time it opens, Forge suggests bots for your project, reading its folder if you say
 so; or pass `--bots all` to `factory init`.
 
+Then read [the user guide](docs/guide/README.md): bots, asks, the board and automations,
+connections, and what to do when something goes wrong.
+
 No Claude Code? Before `forge factory init`, run
 `export FORGE_NO_LAUNCHD=1 FORGE_CLAUDE=$PWD/target/release/forge-fake-claude` from the
 repository: forged then starts in the background instead of as a login item, and its bots

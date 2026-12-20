@@ -23,6 +23,7 @@ unicode-segmentation.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "process", "signal"] }
 
 [dev-dependencies]
+forge-testkit.workspace = true
 unicode-width.workspace = true
 
 [lints]

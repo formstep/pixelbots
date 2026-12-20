@@ -922,8 +922,23 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
   - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
     a throwaway home with the fake `claude` (factory init, project link, `forge say` with
     `--bots all`), each command in its table matches `forge <command> --help`, and it says which
-    parts rest on proposed ADRs. Left: user docs beyond the README (spec §19 names docs for GA
-    and doesn't say which), and the README again once M4 to M6 are merged.
+    parts rest on proposed ADRs.
+  - A user guide in `docs/guide/` (card #48), for someone who has done the README's Try-it
+    steps: bots (the factory's folder, `bot.toml`, `system.md`, skills, asking in a channel and
+    a bot's chat, memories, models and budgets), asks (rules, the five answers, `never` and
+    policies, factory-file trust, snapshots and `forge git restore`), the board and automations
+    (cards and Ready, each trigger, switching them off and `pause-all`, workflows and their
+    steps), connections (projects, GitHub, MCP servers, secrets, the browser) and trouble
+    (`forge doctor`, the daemon, waiting, failed and interrupted runs, where data and logs are).
+    It says what's built; what isn't (pull requests opened or merged, system steps other than
+    `approve`, error sources, stopping a killed forged's commands) is a line each. Its examples
+    are checked: every `toml` block loads as the factory file its first line names
+    (`crates/forge-core/tests/guide.rs`), every `forge …` line of a `sh` block parses with the
+    CLI's own clap definition (`every_forge_command_in_the_guide_parses` in
+    `crates/forge/src/main.rs`).
+  - Left: whether these are the docs 1.0 needs (yours to say); templates and setups have no
+    page yet; the guide was written from the code and `--help`, since a bot can't run forged,
+    so nobody has followed it end to end; the README again once M4 to M6 are merged.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
