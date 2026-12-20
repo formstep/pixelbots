@@ -2223,8 +2223,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
   §17), ADR 27, `theme.rs` and the mockups, with nothing from ADRs 28–32. The bot designs and
   checks and never edits a file, as you said; a bot's `files` rule is for the whole project, so
-  developer also writes designer's changes to these two. Impeccable's launcher, which downloads a
-  program and runs it, is left out.
+  developer also writes designer's changes to these two. Impeccable is in whole and unchanged; its
+  launcher downloads a program and runs it, and no bot has a rule for that, so Forge asks you
+  first.
 - **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
