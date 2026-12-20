@@ -531,6 +531,33 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
     asks
 }
 
+/// What you approve shows exactly as it is: the chat draws a bot's marks in
+/// its messages, a card never does, whoever's words they are.
+#[test]
+fn a_card_shows_marks_as_written_and_never_in_bold() {
+    let marked = "**all** `x` - [a](b) __y__ src/**/*.rs";
+    let mut asks = asks_saying(marked);
+    asks.push(("a command, its folder and its secrets", saying(marked)));
+    for (kind, asked) in asks {
+        for theme in [Theme::color(), Theme::plain()] {
+            let rows = super::super::card(&app(), &asked, &theme, 102, Room::Roomy, usize::MAX);
+            let words = |row: &Row| row.line.to_string();
+            let drawn: Vec<String> = rows.iter().map(words).collect();
+            let shown = rows.iter().filter(|row| words(row).contains(marked));
+            let shown: Vec<&Row> = shown.collect();
+            assert!(!shown.is_empty(), "{kind}:\n{}", drawn.join("\n"));
+            for row in shown {
+                let bold = |s: &ratatui::text::Span<'_>| {
+                    s.style
+                        .add_modifier
+                        .contains(ratatui::style::Modifier::BOLD)
+                };
+                assert!(!row.line.spans.iter().any(bold), "{kind}: {}", words(row));
+            }
+        }
+    }
+}
+
 /// A key never answers a card there was no room to draw.
 #[test]
 fn a_card_takes_no_keys_in_a_terminal_too_short_for_it() {
