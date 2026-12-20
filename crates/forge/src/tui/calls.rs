@@ -10,6 +10,7 @@ use super::files::{FilesCall, FilesMsg};
 use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
+use super::messages::Page;
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
@@ -68,6 +69,10 @@ fn unsent(request: &Request) -> Msg {
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
+        Request::LoadOlder { channel, .. } => Msg::Older {
+            channel: channel.clone(),
+            answer: Err(why),
+        },
         _ => Msg::Note(why),
     }
 }
@@ -225,6 +230,7 @@ async fn call(
         }
         Request::Preview { channel, text } => preview(client, factory, channel, text).await?,
         Request::LoadHistory(channel) => history(client, factory, channel).await?,
+        Request::LoadOlder { channel, before } => older(client, factory, channel, before).await,
         Request::LoadChannels => Msg::Channels(
             client
                 .call(method::CHANNEL_LIST, FactoryParams { factory })
@@ -235,13 +241,7 @@ async fn call(
                 .call(method::BOT_LIST, FactoryParams { factory })
                 .await?,
         ),
-        Request::LoadRuns => {
-            let params = RunListParams {
-                factory,
-                limit: 200,
-            };
-            Msg::Runs(client.call(method::RUN_LIST, params).await?)
-        }
+        Request::LoadRuns => runs(client, factory).await?,
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
@@ -707,20 +707,50 @@ async fn change_channel(
     Ok(Msg::ChannelChanged { now, change })
 }
 
+/// The newest runs.
+async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
+    let params = RunListParams {
+        factory,
+        limit: 200,
+    };
+    Ok(Msg::Runs(client.call(method::RUN_LIST, params).await?))
+}
+
 /// The newest messages of a channel.
 async fn history(
     client: &Client,
     factory: Option<String>,
     channel: String,
 ) -> Result<Msg, forge::ClientError> {
+    let page = messages(client, factory, channel.clone(), None).await?;
+    Ok(Msg::History { channel, page })
+}
+
+/// The messages of a channel before the one numbered `before`; the chat
+/// says why when they don't load.
+async fn older(client: &Client, factory: Option<String>, channel: String, before: i64) -> Msg {
+    let answer = messages(client, factory, channel.clone(), Some(before)).await;
+    Msg::Older {
+        channel,
+        answer: answer.map_err(|e| e.to_string()),
+    }
+}
+
+/// The last page of a channel's messages before the one numbered `before`.
+async fn messages(
+    client: &Client,
+    factory: Option<String>,
+    channel: String,
+    before: Option<i64>,
+) -> Result<Page, forge::ClientError> {
     let params = HistoryParams {
         factory,
-        channel: channel.clone(),
-        before: None,
-        limit: 200,
+        channel,
+        before,
+        limit: Page::ASK,
     };
-    let messages: Vec<MessageInfo> = client.call(method::CHANNEL_HISTORY, params).await?;
-    Ok(Msg::History { channel, messages })
+    let found = client.call(method::CHANNEL_HISTORY, params).await?;
+    Ok(Page::new(found))
 }
 
 /// The project interactive runs work on, if the factory has one.

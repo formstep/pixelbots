@@ -70,12 +70,3 @@ pub(super) fn paint(frame: &mut Frame<'_>, area: Rect, rows: &[Row]) {
         frame.render_widget(&row.line, Rect::new(area.x, y, area.width, 1));
     }
 }
-
-/// The rows of `all` that show in `height` lines when `scroll` lines are
-/// scrolled up from the newest.
-pub(super) fn window(all: &[Row], height: usize, scroll: usize) -> &[Row] {
-    let end = all
-        .len()
-        .saturating_sub(scroll.min(all.len().saturating_sub(height)));
-    &all[end.saturating_sub(height)..end]
-}

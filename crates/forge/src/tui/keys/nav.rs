@@ -77,8 +77,7 @@ impl App {
         }
         match self.screen {
             Screen::Files => self.read_on(by),
-            // The chat's scroll counts lines up from the newest message.
-            _ => self.scroll = self.scroll.saturating_add_signed(-by),
+            _ => return self.scroll_chat(by),
         }
         Vec::new()
     }
@@ -133,25 +132,28 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::tui::app::Screen;
-    use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::keys::tests::press;
+    use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
 
     #[test]
     fn page_keys_move_the_files_file_on_its_screen_and_the_chat_anywhere_else() {
-        let mut app = with_bots();
+        let mut app = opened(100, (80, 24));
         press(&mut app, KeyCode::PageUp);
+        let up = app.place.clone();
+        assert_ne!(up, Place::Newest, "up, back in the chat");
         press(&mut app, KeyCode::PageUp);
-        assert_eq!(app.scroll, 20, "up, back in the chat");
+        assert_ne!(app.place, up);
         press(&mut app, KeyCode::PageDown);
-        assert_eq!(app.scroll, 10);
+        assert_eq!(app.place, up);
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageDown);
-        assert_eq!(app.scroll, 0, "never past the newest message");
+        assert_eq!(app.place, Place::Newest, "never past the newest message");
 
         app.screen = Screen::Board;
         press(&mut app, KeyCode::PageUp);
         assert_eq!(
-            app.scroll, 10,
+            app.place, up,
             "a screen with no text of its own pages the chat"
         );
 
@@ -159,6 +161,6 @@ mod tests {
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageUp);
-        assert_eq!((app.files.scroll, app.scroll), (10, 10));
+        assert_eq!((app.files.scroll, app.place), (10, up));
     }
 }

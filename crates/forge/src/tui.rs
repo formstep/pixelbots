@@ -23,6 +23,7 @@ mod keys;
 mod log;
 mod markup;
 mod memory;
+mod messages;
 mod mouse;
 mod notices;
 mod panes;

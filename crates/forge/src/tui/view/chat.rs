@@ -5,6 +5,7 @@
 //! `!` command's long output folds to its end.
 
 mod confirm;
+mod flow;
 mod shell;
 mod steps;
 mod words;
@@ -15,14 +16,17 @@ use super::avatar;
 use super::chrome::{branch, hrule, vrule};
 use super::first_launch;
 use super::install;
-use super::rows::{Row, paint, window};
+use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{clock, tail, tail_cut, wrap};
 use crate::replies::Stream;
-use crate::tui::app::{App, Author, ComposerMode, Entry, Focus, Screen};
+use crate::tui::app::{App, ComposerMode, Focus, Screen};
 use crate::tui::cards;
 use crate::tui::markup::Reply;
+use crate::tui::messages::{Author, Entry, Older, Place, Spot};
 use crate::tui::panes::sidebar_width;
+use flow::Flow;
+pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
 use forge::text::{clean, one_line};
 use ratatui::Frame;
@@ -67,9 +71,9 @@ pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> O
     if !messages.contains(ratatui::layout::Position::new(column, row)) {
         return None;
     }
-    let rows = message_rows(app, &t, parts.body.width);
-    let shown = window(&rows, usize::from(messages.height), app.scroll);
-    let line = &shown.get(usize::from(row - messages.y))?.line;
+    let flow = message_rows(app, &t, parts.body.width);
+    let (part, shown) = flow.shown(&app.place, messages);
+    let line = &shown.get(usize::from(row.checked_sub(part.y)?))?.line;
     let mut left = usize::from(column - messages.x);
     for span in &line.spans {
         let width = wide(&span.content);
@@ -80,6 +84,28 @@ pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> O
         left -= width;
     }
     None
+}
+
+/// The open channel's rows in a chat screen whose body is `area`, and how
+/// many of them show.
+fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
+    let t = Theme::plain();
+    let [_, _, main] = panes(app, area);
+    let parts = Parts::of(app, &t, main);
+    let flow = message_rows(app, &t, parts.body.width);
+    (flow, usize::from(parts.messages.height))
+}
+
+/// Where scrolling `by` rows ends up in a chat screen whose body is `area`.
+pub(in crate::tui) fn scrolled(app: &App, area: Rect, by: isize) -> Scrolled {
+    let (flow, height) = flow_in(app, area);
+    flow.scrolled(&app.place, height, by)
+}
+
+/// The chat's place without blank rows above its first one, if it has any.
+pub(in crate::tui) fn without_blanks(app: &App, area: Rect) -> Option<Place> {
+    let (flow, height) = flow_in(app, area);
+    flow.without_blanks(&app.place, height)
 }
 
 /// `/install`'s form in a chat screen whose body is `area`: all its rows,
@@ -264,9 +290,9 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     };
     frame.render_widget(title_of(app, t, usize::from(inner.width)), title_line);
     paint(frame, purpose_area, &purpose);
-    let rows = message_rows(app, t, body.width);
-    let shown = window(&rows, usize::from(messages.height), app.scroll);
-    paint(frame, messages, shown);
+    let flow = message_rows(app, t, body.width);
+    let (part, shown) = flow.shown(&app.place, messages);
+    paint(frame, part, shown);
     paint(frame, card_area, &asked);
     if let Some(list) = app.completion() {
         // The panel reaches two columns past the text on each side, so
@@ -374,21 +400,16 @@ fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 
 /// Every message of the open channel as rows of text `width` wide, after
 /// the columns marks hang in.
-fn message_rows(app: &App, t: &Theme, width: u16) -> Vec<Row> {
+fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     let entries = app.entries();
+    let width = usize::from(width).max(10);
     if entries.is_empty() && app.streams_here().next().is_none() {
         let empty = "Nothing here yet. Write a message; @bot asks a bot.";
-        return wrap(empty, usize::from(width).max(10))
-            .into_iter()
-            .map(|line| Row::text(HANG, line, t.muted))
-            .collect();
+        let lines = wrap(empty, width).into_iter();
+        return Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect());
     }
-    let page = Page {
-        app,
-        t,
-        width: usize::from(width).max(10),
-    };
-    let mut rows = Vec::new();
+    let page = Page { app, t, width };
+    let mut flow = Flow::new(app.older(), t, width);
     // Notices are one line each and stand together; messages stand apart.
     let mut after_notice = false;
     for (i, e) in entries.iter().enumerate() {
@@ -399,23 +420,22 @@ fn message_rows(app: &App, t: &Theme, width: u16) -> Vec<Row> {
             Author::Shell => shell::block(e, t, page.width, app.details.level(Screen::Chat)),
             Author::Bot => page.reply(i, e),
         };
-        if block.is_empty() {
-            continue;
+        if !block.is_empty() {
+            let together = notice && after_notice;
+            if !flow.is_empty() && !together {
+                flow.gap();
+            }
+            after_notice = notice;
         }
-        let together = notice && after_notice;
-        if !rows.is_empty() && !together {
-            rows.push(Row::blank());
-        }
-        after_notice = notice;
-        rows.extend(block);
+        flow.push(e.spot(), block);
     }
     for s in app.streams_here() {
-        if !rows.is_empty() {
-            rows.push(Row::blank());
+        if !flow.is_empty() {
+            flow.gap();
         }
-        rows.extend(page.stream(s));
+        flow.push(Some(Spot::Reply(s.reply.clone())), page.stream(s));
     }
-    rows
+    flow
 }
 
 /// What the messages are laid out on.
@@ -496,7 +516,7 @@ impl Page<'_> {
             rows.extend(self.words(&e.text).bots(Reply::Whole));
         }
         if let Some(run) = run {
-            let (from, until) = span_of(self.app.entries(), index, run);
+            let (from, until) = span_of(self.app, index, run);
             let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
             if says && !calls.is_empty() {
                 rows.push(Row::blank());
@@ -539,10 +559,14 @@ impl Page<'_> {
 
 /// The time from a bot's message at `index` to its run's next message
 /// here: what the run did in between belongs under this one. The run's
-/// first message also takes what it did before writing anything.
-fn span_of(entries: &[Entry], index: usize, run: &str) -> (i64, Option<i64>) {
+/// first message also takes what it did before writing anything; with older
+/// messages not loaded, only its number tells that it's the first, so the
+/// message keeps its rows when they come.
+fn span_of(app: &App, index: usize, run: &str) -> (i64, Option<i64>) {
+    let entries = app.entries();
     let same = |e: &&Entry| e.kind == Author::Bot && e.run_id.as_deref() == Some(run);
-    let first = !entries[..index].iter().any(|e| same(&e));
+    let all_here = *app.older() == Older::None || entries[index].reply == Some(0);
+    let first = all_here && !entries[..index].iter().any(|e| same(&e));
     let from = if first {
         i64::MIN
     } else {
