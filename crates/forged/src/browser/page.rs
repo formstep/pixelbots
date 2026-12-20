@@ -1,7 +1,7 @@
 //! What each `forge browser` command does to the page (spec §11).
 
 use super::cdp::CdpError;
-use super::{Browser, Done, Order, seen};
+use super::{Browser, Done, Order, out_of_time, seen};
 use base64::Engine as _;
 use forge_core::browser::{BrowserCommand, ElementRef, Key, PageUrl};
 use forge_core::text::hides;
@@ -28,30 +28,51 @@ pub(super) async fn run(b: &Browser, order: &Order<'_>) -> Done {
         BrowserCommand::Fill { target, text } => fill(b, *target, text).await,
         BrowserCommand::Press(key) => press(b, key).await,
         BrowserCommand::Viewport { width, height } => viewport(b, *width, *height).await,
-        BrowserCommand::Screenshot(_) => return screenshot(b).await,
+        BrowserCommand::Screenshot(_) => return screenshot(b, order.limit).await,
         BrowserCommand::Console => Ok(console(b)),
         BrowserCommand::Eval(js) => eval(b, js).await,
     };
     match result {
         Ok(text) => Done::said(true, shown(&text, order.secrets)),
-        Err(Failed(text)) => Done::said(false, shown(&text, order.secrets)),
+        Err(failed) => Done::said(false, shown(&failed.told(order.limit), order.secrets)),
     }
 }
 
-/// Why a command didn't do what it was asked: what the bot is told.
-struct Failed(String);
+/// Why a command didn't do what it was asked.
+enum Failed {
+    /// What the bot is told.
+    Said(String),
+    /// What Chrome answered, or that it didn't.
+    Chrome(CdpError),
+}
+
+impl Failed {
+    /// What the bot is told, when its command had `limit`.
+    fn told(self, limit: Duration) -> String {
+        match self {
+            Self::Said(text) => text,
+            // A call to the page waits until the command's time is up.
+            Self::Chrome(e @ CdpError::NoReply { .. }) => format!("{} {e}.", out_of_time(limit)),
+            Self::Chrome(e) => format!("The browser refused: {e}."),
+        }
+    }
+}
 
 impl From<CdpError> for Failed {
     fn from(e: CdpError) -> Self {
-        Self(format!("The browser refused: {e}."))
+        Self::Chrome(e)
     }
 }
 
 type Said = Result<String, Failed>;
 
 impl Browser {
+    /// Every call to the page waits until the command's time is up: see
+    /// [`Browser::until`].
     async fn call(&self, method: &str, params: Value) -> Result<Value, CdpError> {
-        self.cdp.call(Some(&self.page), method, params).await
+        self.cdp
+            .call(Some(&self.page), method, params, self.until)
+            .await
     }
 
     /// A value the page's own JavaScript gives.
@@ -143,7 +164,9 @@ async fn goto(b: &Browser, url: &PageUrl, tainted: bool) -> Said {
         .await;
     let outcome = match navigated {
         Ok(v) => match v["errorText"].as_str() {
-            Some(error) if !error.is_empty() => Err(Failed(format!("{url} didn't open: {error}."))),
+            Some(error) if !error.is_empty() => {
+                Err(Failed::Said(format!("{url} didn't open: {error}.")))
+            }
             _ => b.loaded().await.map_err(Failed::from),
         },
         Err(e) => Err(e.into()),
@@ -163,7 +186,7 @@ async fn snapshot(b: &Browser) -> Said {
         )
         .await?;
     if let Some(e) = out["exceptionDetails"]["text"].as_str() {
-        return Err(Failed(format!("The page couldn't be read: {e}.")));
+        return Err(Failed::Said(format!("The page couldn't be read: {e}.")));
     }
     Ok(out["result"]["value"]
         .as_str()
@@ -183,7 +206,7 @@ async fn reach(b: &Browser, element: ElementRef) -> Result<(f64, f64), Failed> {
         n = element.0
     );
     let Some(at) = b.in_world(&script).await? else {
-        return Err(Failed(
+        return Err(Failed::Said(
             "This page has no snapshot yet: run `forge browser snapshot` for its refs.".into(),
         ));
     };
@@ -193,10 +216,10 @@ async fn reach(b: &Browser, element: ElementRef) -> Result<(f64, f64), Failed> {
         ((Some(left), Some(top)), (Some(width), Some(height))) if width > 0.0 && height > 0.0 => {
             Ok((left, top))
         }
-        ((Some(_), _), _) => Err(Failed(format!(
+        ((Some(_), _), _) => Err(Failed::Said(format!(
             "{element} takes no room on the page; it can't be clicked."
         ))),
-        _ => Err(Failed(format!(
+        _ => Err(Failed::Said(format!(
             "{element} isn't on the page anymore: take a new snapshot."
         ))),
     }
@@ -236,12 +259,14 @@ async fn fill(b: &Browser, r: ElementRef, text: &str) -> Said {
     let how = b.in_world(&script).await?.unwrap_or_default();
     match how.as_str() {
         Some("selected") => Ok(format!("Chose {} in {r}.", json!(text))),
-        Some("none") => Err(Failed(format!("{r} has no option {}.", json!(text)))),
+        Some("none") => Err(Failed::Said(format!("{r} has no option {}.", json!(text)))),
         Some("typed") => {
             b.call("Input.insertText", json!({ "text": text })).await?;
             Ok(format!("Filled {r}."))
         }
-        _ => Err(Failed(format!("{r} doesn't take text; click it instead."))),
+        _ => Err(Failed::Said(format!(
+            "{r} doesn't take text; click it instead."
+        ))),
     }
 }
 
@@ -314,13 +339,13 @@ async fn viewport(b: &Browser, width: u32, height: u32) -> Said {
     Ok(format!("The viewport is {width}x{height}."))
 }
 
-async fn screenshot(b: &Browser) -> Done {
+async fn screenshot(b: &Browser, limit: Duration) -> Done {
     let shot = match b
         .call("Page.captureScreenshot", json!({ "format": "png" }))
         .await
     {
         Ok(shot) => shot,
-        Err(e) => return Done::said(false, Failed::from(e).0),
+        Err(e) => return Done::said(false, Failed::from(e).told(limit)),
     };
     let decoded = shot["data"]
         .as_str()
@@ -369,7 +394,7 @@ async fn eval(b: &Browser, js: &str) -> Said {
             .as_str()
             .or_else(|| details["text"].as_str())
             .unwrap_or("an error");
-        return Err(Failed(format!("It threw: {why}")));
+        return Err(Failed::Said(format!("It threw: {why}")));
     }
     let result = &out["result"];
     Ok(match &result["value"] {
