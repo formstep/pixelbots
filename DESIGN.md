@@ -72,10 +72,14 @@ One font and one size, the terminal's. Two weights:
 - **Bold** for a name, a title, and what the person must not miss in a sentence.
 - **Regular** for the rest. Underline marks only what can be opened.
 
-In a bot's message, `**bold**` is bold in the text color, a list item's rows hang under its first
-word, and a fenced block is a panel with its spaces kept. Code keeps its backticks, muted, as in
-Forge's own sentences. Anything else, and any mark that doesn't close, stays as written. An ask is
-never read for markup.
+In a bot's message, marks are drawn as what they mean. `**bold**` is bold in the text color and
+`*italic*` is italic. A first heading is bold with a muted rule under it, as wide as its words; a
+second is bold; the rest are bold italic. A list item's rows hang under its first word, and a fenced
+block is a panel with its spaces kept. Code keeps its backticks, struck words their `~~`, a quote
+its `>` on every row and a task its box, all muted. A link is its words, then its address in
+parentheses, muted and whole, never underlined: only a card's number opens. Each line the bot wrote
+stays a line. Anything else, and any mark that doesn't close, stays as written. An ask is never read
+for markup.
 
 A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
 keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
@@ -87,8 +91,8 @@ Space is counted in cells across and rows down.
 - **One left edge.** Text in a pane starts on one column, an ask's text too. Marks (a bot's spark,
   `#`, `›`) hang in the 2 cells before it.
 - **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message,
-  what was done, Forge's notices, the ask. Nothing inside a block is spaced but a fenced block and
-  what a bot spaced itself.
+  what was done, Forge's notices, the ask. Nothing inside a block is spaced but a fenced block, a
+  table's rows where one wraps, and what a bot spaced itself.
 - **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
   3 cells, and what the answer does wraps beside it, not under the key.
@@ -109,6 +113,9 @@ about the box stands outside it.
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
+- **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
+  columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
+  label, then its value.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one line: `· 4 steps · 1 failed`.
 - **Ask card:** the head, in bold; the box with the exact command and folder; the facts (`as you`);

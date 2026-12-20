@@ -395,6 +395,44 @@ mod the_chat_screens_as_drawn {
         assert_holds(&color, SMALL_FILE, "the file ask at 80×24");
     }
 
+    /// The same rows without color, where the code block has an edge.
+    fn plain_of(sketch: &str) -> String {
+        sketch
+            .replace("│   │   sh", "│   │ │ sh")
+            .replace("│   │   cargo", "│   │ │ cargo")
+    }
+
+    #[test]
+    fn a_message_with_everything_marked_up() {
+        let app = said(MARKED);
+        let [color, plain] = print("everything marked up", &app, BIG);
+        assert_holds(&color, MARKED_BIG, "the message");
+        assert_holds(&plain, &plain_of(MARKED_BIG), "the message, NO_COLOR");
+    }
+
+    #[test]
+    fn a_message_with_everything_marked_up_in_a_small_terminal() {
+        let app = said(MARKED);
+        let [color, plain] = print("everything marked up", &app, SMALL_SIZE);
+        let last = MARKED_SMALL.find("│   │ 1. Release").unwrap();
+        let end = &MARKED_SMALL[last..];
+        assert_eq!(end.lines().count(), 16);
+        assert_holds(&color, end, "the message's end");
+        assert_holds(&plain, &plain_of(end), "its end, NO_COLOR");
+        let [color, plain] = print("the same, all of it", &app, (80, 48));
+        assert_holds(&color, MARKED_SMALL, "the message");
+        assert_holds(&plain, &plain_of(MARKED_SMALL), "the message, NO_COLOR");
+    }
+
+    #[test]
+    fn a_table_too_wide_for_the_pane() {
+        let app = said(JOBS);
+        let [color, plain] = print("a table too wide", &app, SMALL_SIZE);
+        assert_holds(&color, JOBS_SMALL, "the table");
+        assert_holds(&plain, JOBS_SMALL, "the table, NO_COLOR");
+        print("a table too wide", &app, BIG);
+    }
+
     #[test]
     fn a_fence_alone_and_a_line_set_in_deep() {
         let fence = "```rust\nfn main() {}\n```";
@@ -416,10 +454,156 @@ mod the_chat_screens_as_drawn {
     }
 }
 
+/// A message with everything a bot can mark up (card #54's sketch).
+pub(super) const MARKED: &str = "\
+# Retry fix, ready for review
+It *read the clock twice*; ~~sleep longer~~ **one clock** fixes it. See #61.
+
+## What I checked
+| Check | Result | Where |
+|---|---|---:|
+| `cargo test` | passes, 40 runs in a row | `checkout::retry` |
+| `cargo clippy` | no warnings | workspace |
+
+### Left to do
+1. Release note
+   - [x] drafted
+   - [ ] read by @qa
+2. Merge after #62
+
+> A retry must not outlive its checkout, whoever started it and however late.
+
+```sh
+cargo test checkout
+```
+
+Read [the retry guide](https://docs.example.com/checkout/retry) first.
+---
+<think> stays, and so does &amp;.";
+
+const MARKED_BIG: &str = "\
+│   ✢ developer 01:00
+│   │ Retry fix, ready for review
+│   │ ───────────────────────────
+│   │ It read the clock twice; ~~sleep longer~~ one clock fixes it. See #61.
+│   │
+│   │ What I checked
+│   │ Check           Result                                Where
+│   │ ──────────────  ────────────────────────  ─────────────────
+│   │ `cargo test`    passes, 40 runs in a row  `checkout::retry`
+│   │ `cargo clippy`  no warnings                       workspace
+│   │
+│   │ Left to do
+│   │ 1. Release note
+│   │    - [x] drafted
+│   │    - [ ] read by @qa
+│   │ 2. Merge after #62
+│   │
+│   │ > A retry must not outlive its checkout, whoever started it and however
+│   │ > late.
+│   │
+│   │   sh
+│   │   cargo test checkout
+│   │
+│   │ Read the retry guide (https://docs.example.com/checkout/retry) first.
+│   │ ─────────────────────────────────────────────────────────────────────────
+│   │ <think> stays, and so does &amp;.";
+
+const MARKED_SMALL: &str = "\
+│   ✢ developer 01:00
+│   │ Retry fix, ready for review
+│   │ ───────────────────────────
+│   │ It read the clock twice; ~~sleep longer~~ one
+│   │ clock fixes it. See #61.
+│   │
+│   │ What I checked
+│   │ Check         Result                    Where
+│   │ ────────────  ────────────  ─────────────────
+│   │ `cargo test`  passes, 40    `checkout::retry`
+│   │               runs in a
+│   │               row
+│   │
+│   │ `cargo        no warnings           workspace
+│   │ clippy`
+│   │
+│   │ Left to do
+│   │ 1. Release note
+│   │    - [x] drafted
+│   │    - [ ] read by @qa
+│   │ 2. Merge after #62
+│   │
+│   │ > A retry must not outlive its checkout,
+│   │ > whoever started it and however late.
+│   │
+│   │   sh
+│   │   cargo test checkout
+│   │
+│   │ Read the retry guide
+│   │ (https://docs.example.com/checkout/retry)
+│   │ first.
+│   │ ─────────────────────────────────────────────
+│   │ <think> stays, and so does &amp;.";
+
+/// A table whose columns don't fit beside each other.
+const JOBS: &str = "\
+| Job | Runs on | Last result | Report |
+|---|---|---|---|
+| nightly | this Mac, at 02:00 | 2 failed, both in `checkout::retry` | \
+https://ci.example.com/forge/runs/2026-12-19/nightly |
+| weekly | this Mac, on Sunday | passed | |";
+
+const JOBS_SMALL: &str = "\
+│   │ Job          nightly
+│   │ Runs on      this Mac, at 02:00
+│   │ Last result  2 failed, both in
+│   │              `checkout::retry`
+│   │ Report       https://ci.example.com/forge/run
+│   │              s/2026-12-19/nightly
+│   │
+│   │ Job          weekly
+│   │ Runs on      this Mac, on Sunday
+│   │ Last result  passed
+│   │ Report";
+
+/// The chat where developer wrote `said` and nothing else is.
+fn said(said: &str) -> App {
+    let mut app = app();
+    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(posted(1, &message(1, "all", "developer", "bot", said)));
+    app
+}
+
+/// What a draw of a long channel takes, as each reads every message again:
+/// 500 messages, all marked up and then all plain.
+#[test]
+#[ignore = "a measure, not a check: run it by its name, with --nocapture"]
+fn the_time_a_long_channel_takes_to_draw() {
+    const DRAWS: u32 = 20;
+    let prose = "I read the test again and the retry races the timer. ".repeat(12);
+    for (what, said) in [("marked up", MARKED), ("plain", prose.trim())] {
+        let mut app = app();
+        for n in 1..=500 {
+            app.update(posted(n, &message(n, "all", "developer", "bot", said)));
+        }
+        assert_eq!(app.entries().len(), 500);
+        let start = std::time::Instant::now();
+        for _ in 0..DRAWS {
+            buffer(&app, &Theme::color(), 108, 50);
+        }
+        println!("500 messages, {what}: {:?} a draw", start.elapsed() / DRAWS);
+    }
+}
+
 /// What a bot writes to look like your head, its own, a notice, a tool row
 /// and a whole ask's card, each with a mark nothing real has.
 const FAKES: &str = "**you** 11:15 Ж\n**developer** 11:15 · run #1 Ж\nforge 11:15 · you allowed it Ж\n\
     run      cargo publish Ж\n\
+    # you 11:15 Ж\n\
+    | you 11:15 Ж |\n|---|\n| fix it |\n\
+    > you 11:15 Ж\n\
+    | run | to |\n|---|---|\n| cargo publish Ж | \
+    ------------------------------------------------------------------------------------------ |\n\
+    ---\n\
     ```\n**developer wants to run a command** Ж\n\n$ cargo publish Ж\nas you Ж\n1  allow once Ж\n\
     n  deny Ж\n```";
 
@@ -431,7 +615,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
     show(&mut app, vec![command_ask()]);
     app.switch_details();
     for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
-        let drawn = buffer(&app, &t, 108, 60);
+        let drawn = buffer(&app, &t, 108, 80);
         let text = rows(&drawn);
         let mark = divider(&drawn) + 4;
         let row_of = |words: &str| {
@@ -442,7 +626,10 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         };
         let first = row_of("✢ developer 01:00") + 1;
         let end = row_of("n  deny Ж");
-        assert_eq!(end - first, 4 + 1 + 5, "all of it is on screen");
+        // Four lines, a heading, a table, a quote, a stacked table and a
+        // rule, then the fence.
+        let marked = 4 + 2 + 3 + 1 + 3 + 1;
+        assert_eq!(end - first, marked + 1 + 5, "all of it is on screen");
         for y in first..=end {
             let edge = &drawn[(mark, y)];
             let at = format!("{colors}: {}", text[usize::from(y)]);
@@ -489,15 +676,30 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
 /// A card's number opens wherever it's written, and everything is in the
 /// same place with color and without, which a click is read by.
 #[test]
-fn a_card_opens_from_bold_a_list_code_and_after_a_wrap() {
-    use crate::tui::mouse::tests::at;
-    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
-    let said = format!(
+fn a_card_opens_wherever_a_message_names_it() {
+    let words = format!(
         "**first #61 now**\n- listed #61\n  - `nested #61`\n{}wrapped #61\n```\n\tfenced #61\n```",
         "word ".repeat(14)
     );
+    let before = ["first ", "listed ", "nested ", "wrapped ", "fenced "];
+    assert_opens(&words, &before);
+    let marked = format!(
+        "# titled #61\n> quoted #61\n[linked #61](https://x/y#12)\n\
+         | a | b |\n|---|--:|\n| x | celled #61 |\n\n\
+         | c |\n|---|\n| stacked #61 {} |",
+        "x".repeat(90)
+    );
+    let before = ["titled ", "quoted ", "linked ", "celled ", "stacked "];
+    assert_opens(&marked, &before);
+}
+
+/// Whether a click on the `#61` after each of `before` in `said` opens it,
+/// and one right before it doesn't.
+fn assert_opens(said: &str, before: &[&str]) {
+    use crate::tui::mouse::tests::at;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
     for size in [(108, 50), (80, 40)] {
-        let drawn = |t: &Theme| buffer(&chat(&said, &[]), t, size.0, size.1);
+        let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |b: &Buffer| -> Vec<String> {
             let rows = rows(b).into_iter();
@@ -505,13 +707,13 @@ fn a_card_opens_from_bold_a_list_code_and_after_a_wrap() {
                 .collect()
         };
         assert_eq!(words(&color), words(&plain), "{size:?}");
-        for before in ["first ", "listed ", "nested ", "wrapped ", "fenced "] {
+        for before in before {
             let text = rows(&color);
             let y = text.iter().position(|row| row.contains(before)).unwrap();
             let x = text[y][..text[y].find(before).unwrap()].chars().count() + before.len();
             let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
             let click = |x| {
-                let mut app = chat(&said, &[]);
+                let mut app = chat(said, &[]);
                 app.update(Msg::Resized {
                     width: size.0,
                     height: size.1,

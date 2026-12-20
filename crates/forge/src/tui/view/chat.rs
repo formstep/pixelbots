@@ -21,6 +21,7 @@ use super::text::{clock, tail, tail_cut, wrap};
 use crate::replies::Stream;
 use crate::tui::app::{App, Author, ComposerMode, Entry, Focus, Screen};
 use crate::tui::cards;
+use crate::tui::markup::Reply;
 use crate::tui::panes::sidebar_width;
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -28,7 +29,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use words::{Reply, Words};
+use words::Words;
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;

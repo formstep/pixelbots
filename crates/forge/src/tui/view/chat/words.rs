@@ -3,11 +3,13 @@
 //! marked up is [`markup`]'s to say, and which cards are links the chat's;
 //! a message's head and what its bot did aren't drawn here.
 
+mod table;
+
 use super::{HANG, Theme, link};
-use crate::tui::markup::{self, Block, Fence, Line, Look, Piece};
+use crate::tui::markup::{self, Block, Fence, Line, Look, Piece, Reply, Rule, Voice};
 use crate::tui::view::rows::Row;
 use forge::columns::drawn;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
 
@@ -21,15 +23,10 @@ const PAD: usize = 2;
 const TAB: usize = 4;
 /// What follows the last word of a reply being written.
 const CURSOR: &str = "▍";
-
-/// Whether a bot's message is all there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reply {
-    Whole,
-    /// More of it may come: a code block that isn't closed yet still may
-    /// be.
-    Writing,
-}
+/// What starts every row of a quote, once for each of its levels.
+const QUOTE: &str = "> ";
+/// What a rule is drawn with, a column each.
+const RULE: &str = "─";
 
 /// A message's words and what they're laid out on.
 pub(super) struct Words<'a> {
@@ -48,6 +45,13 @@ struct Cell<'a> {
     shown: &'a str,
     width: usize,
     style: Style,
+    /// Whether a card named here opens: not in a link's address.
+    opens: bool,
+}
+
+/// The columns `cells` take.
+fn columns(cells: &[Cell<'_>]) -> usize {
+    cells.iter().map(|cell| cell.width).sum()
 }
 
 impl Cell<'_> {
@@ -79,23 +83,27 @@ impl Words<'_> {
         // message starts or ends with the block.
         let mut blanks = 0;
         let mut after_fence = false;
-        for block in markup::read(self.text) {
-            match block {
-                Block::Line(line) if line.pieces.is_empty() => blanks += 1,
-                Block::Line(line) => {
-                    let above = if after_fence { 1 } else { blanks };
-                    rows.extend((0..above).map(|_| self.edged(Vec::new())));
-                    rows.extend(self.line(&line).into_iter().map(|spans| self.edged(spans)));
-                    (blanks, after_fence) = (0, false);
+        for block in markup::read(self.text, reply) {
+            let drawn = match block {
+                Block::Line(line) if line.is_blank() => {
+                    blanks += 1;
+                    continue;
                 }
+                Block::Line(line) => self.line(&line),
+                Block::Table(table) => self.table(&table),
                 Block::Fence(fence) => {
                     if !rows.is_empty() {
                         rows.push(self.edged(Vec::new()));
                     }
                     rows.extend(self.fence(&fence, reply));
                     (blanks, after_fence) = (0, true);
+                    continue;
                 }
-            }
+            };
+            let above = if after_fence { 1 } else { blanks };
+            rows.extend((0..above).map(|_| self.edged(Vec::new())));
+            rows.extend(drawn.into_iter().map(|spans| self.edged(spans)));
+            (blanks, after_fence) = (0, false);
         }
         if !after_fence {
             rows.extend((0..blanks).map(|_| self.edged(Vec::new())));
@@ -169,69 +177,82 @@ impl Words<'_> {
         rows.into_iter().map(|row| self.spans(row)).collect()
     }
 
-    /// A line in as many rows as it takes: wrapped at its spaces, a word
-    /// split only where it's longer than a row.
+    /// A line in as many rows as it takes, its quote's marks before each.
     fn line(&self, line: &Line) -> Vec<Vec<Span<'static>>> {
-        // However deep it's set in, half the width is for words.
-        let most = self.width / 2;
-        let (indent, hang) = (line.indent.min(most), line.hang.min(most));
-        let cells: Vec<Cell<'_>> = line
-            .pieces
-            .iter()
-            .flat_map(|Piece { at, look }| cells(self.text, at, self.style(*look)))
-            .map(|cell| match cell.shown {
-                "\t" => cell.blank(),
-                _ => cell,
-            })
-            .collect();
-        let mut rows: Vec<Vec<Cell<'_>>> = vec![Vec::new()];
-        let mut used = indent;
-        let mut gap: &[Cell<'_>] = &[];
-        for run in cells.chunk_by(|a, b| (a.shown == " ") == (b.shown == " ")) {
-            if run[0].shown == " " {
-                gap = run;
-                continue;
-            }
-            let columns = |cells: &[Cell<'_>]| cells.iter().map(|c| c.width).sum::<usize>();
-            let row = rows.last_mut().expect("a row");
-            if !row.is_empty() && used + columns(gap) + columns(run) > self.width {
-                rows.push(Vec::new());
-                used = hang;
-            } else if !row.is_empty() {
-                row.extend(gap);
-                used += columns(gap);
-            }
-            for cell in run {
-                let row = rows.last_mut().expect("a row");
-                if used + cell.width > self.width && !row.is_empty() {
-                    rows.push(vec![*cell]);
-                    used = hang;
-                } else {
-                    row.push(*cell);
-                }
-                used += cell.width;
-            }
-            gap = &[];
+        let Some(quote) = &line.quote else {
+            return self.words(line, self.width);
+        };
+        let marks = quote.indent + quote.levels * QUOTE.len();
+        if marks > self.width / 2 {
+            let written = markup::written(quote.line.clone(), quote.indent);
+            return self.words(&written, self.width);
         }
-        rows.into_iter()
+        let mut rows = self.words(line, self.width - marks);
+        for row in &mut rows {
+            let levels = Span::styled(QUOTE.repeat(quote.levels), self.t.muted);
+            row.splice(0..0, [Span::raw(" ".repeat(quote.indent)), levels]);
+        }
+        rows
+    }
+
+    /// A line's words in rows `width` wide, and its rule.
+    fn words(&self, line: &Line, width: usize) -> Vec<Vec<Span<'static>>> {
+        // However deep it's set in, half the width is for words.
+        let most = width / 2;
+        let (indent, hang) = (line.indent.min(most), line.hang.min(most));
+        let rule = |long: usize| after(indent, vec![self.rule(long)]);
+        if line.rule == Some(Rule::Across) {
+            return vec![rule(width - indent)];
+        }
+        let rows = flow(&self.cells(&line.pieces), width, indent, hang);
+        let widest = rows.iter().map(|row| columns(row)).max().unwrap_or(0);
+        let mut rows: Vec<Vec<Span<'static>>> = rows
+            .into_iter()
             .enumerate()
-            .map(|(i, row)| {
-                let before = if i == 0 { indent } else { hang };
-                let mut spans = self.spans(row);
-                if before > 0 {
-                    spans.insert(0, Span::raw(" ".repeat(before)));
+            .map(|(i, row)| after(if i == 0 { indent } else { hang }, self.spans(row)))
+            .collect();
+        if line.rule == Some(Rule::Under) {
+            rows.push(rule(widest));
+        }
+        rows
+    }
+
+    fn rule(&self, long: usize) -> Span<'static> {
+        Span::styled(RULE.repeat(long), self.t.muted)
+    }
+
+    /// The characters of `pieces`, as they're drawn in a line.
+    fn cells(&self, pieces: &[Piece]) -> Vec<Cell<'_>> {
+        let cells = pieces.iter().flat_map(|Piece { at, look }| {
+            cells(self.text, at, self.style(*look)).map(|cell| Cell {
+                opens: look.voice != Voice::Address,
+                ..if cell.shown == "\t" || look.voice == Voice::Blank {
+                    cell.blank()
+                } else {
+                    cell
                 }
-                spans
             })
-            .collect()
+        });
+        cells.collect()
     }
 
     fn style(&self, look: Look) -> Style {
-        match look {
-            Look::Text => self.t.text,
-            Look::Bold => self.t.strong,
-            Look::Mark => self.t.muted,
+        if look.voice != Voice::Words {
+            return self.t.muted;
         }
+        let mut style = match look {
+            Look { struck: true, .. } => self.t.struck,
+            Look { bold: true, .. } => self.t.strong,
+            Look { italic: true, .. } => self.t.slanted,
+            _ => self.t.text,
+        };
+        if look.bold {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if look.italic {
+            style = style.add_modifier(Modifier::ITALIC);
+        }
+        style
     }
 
     /// A row's cells as spans, a card's number in it a link if all of it
@@ -242,7 +263,8 @@ impl Words<'_> {
             let from = self.links.partition_point(|at| at.start < start);
             let here = self.links[from..].iter().take_while(|at| at.end <= end);
             for at in here {
-                for cell in row.iter_mut().filter(|cell| at.contains(&cell.at)) {
+                let named = |cell: &&mut Cell<'_>| cell.opens && at.contains(&cell.at);
+                for cell in row.iter_mut().filter(named) {
                     cell.style = link(self.t);
                 }
             }
@@ -254,6 +276,54 @@ impl Words<'_> {
             })
             .collect()
     }
+}
+
+/// `spans` after `indent` blank columns.
+fn after(indent: usize, mut spans: Vec<Span<'static>>) -> Vec<Span<'static>> {
+    if indent > 0 {
+        spans.insert(0, Span::raw(" ".repeat(indent)));
+    }
+    spans
+}
+
+/// `cells` in rows `width` wide, the first set in by `indent` and the rest
+/// by `hang`: wrapped at their spaces, a word split only where it's longer
+/// than a row.
+fn flow<'a>(cells: &[Cell<'a>], width: usize, indent: usize, hang: usize) -> Vec<Vec<Cell<'a>>> {
+    let mut rows: Vec<Vec<Cell<'a>>> = vec![Vec::new()];
+    let mut used = indent;
+    let mut gap: &[Cell<'a>] = &[];
+    for run in cells.chunk_by(|a, b| (a.shown == " ") == (b.shown == " ")) {
+        if run[0].shown == " " {
+            gap = run;
+            continue;
+        }
+        let row = rows.last_mut().expect("a row");
+        if !row.is_empty() && used + columns(gap) + columns(run) > width {
+            rows.push(Vec::new());
+            used = hang;
+        } else if !row.is_empty() {
+            row.extend(gap);
+            used += columns(gap);
+        }
+        for cell in run {
+            let row = rows.last_mut().expect("a row");
+            if used + cell.width > width && !row.is_empty() {
+                rows.push(vec![*cell]);
+                used = hang;
+            } else {
+                row.push(*cell);
+            }
+            used += cell.width;
+        }
+        gap = &[];
+    }
+    // A space a reply being written ends with stands before its cursor.
+    let row = rows.last_mut().expect("a row");
+    if !row.is_empty() && used + columns(gap) <= width {
+        row.extend(gap);
+    }
+    rows
 }
 
 /// The characters of `text` at `at`, as they're drawn.
@@ -271,6 +341,7 @@ fn cells<'a>(
             shown,
             width,
             style,
+            opens: true,
         }
     })
 }
@@ -278,8 +349,8 @@ fn cells<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::view::drawn::MARKED;
     use forge::columns::wide;
-    use ratatui::style::Modifier;
 
     fn words<'a>(text: &'a str, t: &'a Theme, width: usize) -> Words<'a> {
         let links = crate::tui::cards::named(text);
@@ -297,7 +368,7 @@ mod tests {
     }
 
     /// A bot's message without color, `width` columns wide.
-    fn bots(text: &str, width: usize, reply: Reply) -> Vec<String> {
+    pub(super) fn bots(text: &str, width: usize, reply: Reply) -> Vec<String> {
         shown(&words(text, &Theme::plain(), width).bots(reply))
     }
 
@@ -425,8 +496,179 @@ mod tests {
 
     #[test]
     fn your_message_has_no_edge_and_stays_as_written() {
-        let t = Theme::plain();
-        let rows = words("**a** `b`\n  - c", &t, 40).yours();
-        assert_eq!(shown(&rows), ["  **a** `b`", "    - c"]);
+        let t = Theme::color();
+        let rows = words(MARKED, &t, 100).yours();
+        let written: Vec<String> = MARKED
+            .lines()
+            .map(|line| format!("  {line}").trim_end().to_string())
+            .collect();
+        assert_eq!(shown(&rows), written);
+        let spans = rows.iter().flat_map(|row| &row.line.spans);
+        for span in spans.filter(|s| !s.content.trim().is_empty()) {
+            assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
+        }
+    }
+
+    /// What's drawn without what Forge adds: the edge, rules, a quote's
+    /// marks on each row and the blanks.
+    fn bare(text: &str) -> String {
+        let added = |c: char| c.is_whitespace() || "│─▍>".contains(c);
+        text.chars().filter(|c| !added(*c)).collect()
+    }
+
+    /// Each row starts with the edge and is no wider than it may be.
+    fn assert_fits(rows: &[String], width: usize) {
+        for row in rows {
+            assert!(wide(row) <= width + 2, "{width}: {row:?}");
+            assert!(row.starts_with('│'), "{width}: {row:?}");
+        }
+    }
+
+    /// Only the marks that became a style go, at any width.
+    #[test]
+    fn no_text_is_lost_whatever_marks_it_has() {
+        let text = "# Title `a`\n## *Two* **b**\n- [x] ~~no~~ *yes*\n  1. [ ] deep\n\
+                    > > quoted ***c***\n[words](https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
+                    [a][b] <b *f*> <!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
+                    [https://p/q](https://p/q)\n| r |\n---\n日本語です";
+        let drawn = "Title `a`\nTwo b\n- [x] ~~no~~ yes\n1. [ ] deep\nquoted c\n\
+                     words (https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
+                     [a][b] <b *f*> <!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
+                     https://p/q\n| r |\n日本語です";
+        for width in 10..=100 {
+            let rows = bots(text, width, Reply::Whole);
+            assert_eq!(bare(&rows.concat()), bare(drawn), "{width}");
+            assert_fits(&rows, width);
+        }
+    }
+
+    /// How often each letter and digit is in `text`.
+    fn letters(text: &str) -> std::collections::BTreeMap<char, usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        for c in text.chars().filter(|c| c.is_alphanumeric()) {
+            *counts.entry(c).or_default() += 1;
+        }
+        counts
+    }
+
+    /// Wrapped cells stand side by side, so letters are counted, not read in
+    /// order. A stacked table says its headings more than once.
+    fn assert_says(rows: &[String], text: &str, what: &str) {
+        let drawn = letters(&rows.concat());
+        for (c, count) in letters(text) {
+            let shown = drawn.get(&c).copied().unwrap_or(0);
+            assert!(shown >= count, "{what}: {c:?} is lost\n{}", rows.join("\n"));
+        }
+    }
+
+    #[test]
+    fn no_cell_is_lost_at_any_width() {
+        let tables = [
+            "| Job | 日本語です | [a](https://x.y/a-long-address) |\n|--|:-:|--:|\n\
+             | one two three four five | `x|y` ~~z~~ | ⚠️⚠️⚠️ #61 |\n| six | | 7 | extra | more |\n|",
+            "  | only headings | abcdefghijklmnopqrstuvwxyz0123456789 |\n  |--|--|",
+            "- in\n  - a list\n\n    | a | b |\n    |---|---|\n    | word word word | c |",
+            MARKED,
+        ];
+        for text in tables {
+            for width in 10..=100 {
+                let rows = bots(text, width, Reply::Whole);
+                assert_says(&rows, text, &width.to_string());
+                assert_fits(&rows, width);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_cut_at_any_character_loses_no_word() {
+        for width in [20, 45, 73] {
+            for (at, c) in MARKED.char_indices() {
+                let cut = &MARKED[..at + c.len_utf8()];
+                for reply in [Reply::Writing, Reply::Whole] {
+                    let rows = bots(cut, width, reply);
+                    assert_says(&rows, cut, &format!("{width}, {at}, {reply:?}"));
+                    assert_fits(&rows, width);
+                }
+            }
+            let mut ended = bots(&format!("{MARKED}\n"), width, Reply::Writing);
+            assert_eq!(ended.pop().as_deref(), Some("│ ▍"));
+            assert_eq!(ended, bots(MARKED, width, Reply::Whole));
+        }
+    }
+
+    #[test]
+    fn a_message_being_written_moves_as_little_as_it_can() {
+        let table = "| Check | Result |\n|---|---|\n";
+        for (text, rows) in [
+            ("The **", vec!["│ The ▍"]),
+            ("The **cause is", vec!["│ The cause is▍"]),
+            ("The **cause is clear**", vec!["│ The cause is clear▍"]),
+            ("| Check | Result |", vec!["│ | Check | Result |▍"]),
+            (
+                &format!("{table}| `cargo test` | pas"),
+                vec![
+                    "│ Check  Result",
+                    "│ ─────  ──────",
+                    "│ | `cargo test` | pas▍",
+                ],
+            ),
+            (
+                &format!("{table}| `cargo test` | passes |\n"),
+                vec![
+                    "│ Check         Result",
+                    "│ ────────────  ──────",
+                    "│ `cargo test`  passes",
+                    "│ ▍",
+                ],
+            ),
+            (
+                "see [the guide](https://do",
+                vec!["│ see [the guide](https://do▍"],
+            ),
+            ("# Title", vec!["│ Title▍"]),
+            ("# Title\nx", vec!["│ Title", "│ ─────", "│ x▍"]),
+            ("a\n---", vec!["│ a", "│ ---▍"]),
+        ] {
+            assert_eq!(bots(text, 45, Reply::Writing), rows, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_quote_past_half_the_width_stays_as_written() {
+        let text = format!("{}*a* b", "> ".repeat(6));
+        assert_eq!(
+            bots(&text, 24, Reply::Whole),
+            [format!("│ {}a b", "> ".repeat(6))]
+        );
+        assert_eq!(bots(&text, 23, Reply::Whole), [format!("│ {text}")]);
+        assert_eq!(
+            bots("- a\n  > one two three", 14, Reply::Whole),
+            ["│ - a", "│   > one two", "│   > three"]
+        );
+    }
+
+    #[test]
+    fn each_look_has_its_style_and_an_address_is_never_a_link() {
+        let t = Theme::color();
+        let text = "# one\n### three\n*slant* ~~gone~~ [words #61](https://x/y (#62))\n---\n> q";
+        let rows = words(text, &t, 60).bots(Reply::Whole);
+        let spans: Vec<Span<'_>> = rows.iter().flat_map(|r| r.line.spans.clone()).collect();
+        for (said, style) in [
+            ("one", t.strong),
+            ("───", t.muted),
+            ("three", t.strong.add_modifier(Modifier::ITALIC)),
+            ("slant", t.slanted),
+            ("gone", t.struck),
+            ("~~", t.muted),
+            (" words ", t.text),
+            ("#61", link(&t)),
+            (" (https://x/y (#62))", t.muted),
+            ("> ", t.muted),
+            ("q", t.text),
+        ] {
+            let span = spans.iter().find(|s| s.content == said);
+            let span = span.unwrap_or_else(|| panic!("no {said:?} in {spans:#?}"));
+            assert_eq!(span.style, style, "{said:?}");
+        }
     }
 }
