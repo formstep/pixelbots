@@ -639,7 +639,8 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
     );
 }
 
-/// A `goto` you allowed that runs out of time leaves its host closed.
+/// A `goto` you allowed that runs out of time says which call to Chrome
+/// got no reply, and leaves its host closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
     let site = Site::start().await;
@@ -653,7 +654,10 @@ async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
         )
         .await;
     assert!(
-        !stalled.ok && stalled.text.contains("didn't finish within 2s"),
+        !stalled.ok
+            && stalled.text.starts_with(
+                "The browser didn't finish within 2s. Chrome gave no reply to Page.navigate in "
+            ),
         "{}",
         stalled.text
     );

@@ -38,7 +38,7 @@ security-framework.workspace = true
 forge.workspace = true
 forge-testkit.workspace = true
 tokio-util.workspace = true
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["process", "test-util"] }
 
 [lints]
 workspace = true
