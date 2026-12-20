@@ -195,10 +195,12 @@ mod tests {
         }
     }
 
-    /// Every message is measured again for each draw. In time with the square
-    /// of their length, these would take minutes.
+    /// Every message is measured again for each draw. These take a quarter of a
+    /// second, and in time with the square of their length over two minutes, so
+    /// the limit tells the two apart on a busy Mac too.
     #[test]
     fn a_letter_with_thousands_of_marks_is_measured_in_time_with_its_length() {
+        let began = std::time::Instant::now();
         let sizes = |text: &str| -> Vec<(usize, usize)> {
             let size = |(part, width): (&str, usize)| (part.chars().count(), width);
             drawn(text).map(size).collect()
@@ -211,6 +213,8 @@ mod tests {
         // More columns than 16 bits count.
         let all_own = format!("a{}", "\u{FF9E}".repeat(32_768));
         assert_eq!(wide(&all_own), 65_537);
+        let took = began.elapsed();
+        assert!(took < std::time::Duration::from_secs(30), "{took:?}");
     }
 
     /// [`parted`] with each part measured from its start for each character:
