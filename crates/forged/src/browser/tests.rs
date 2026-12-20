@@ -811,9 +811,7 @@ async fn chrome_ends_when_its_pipe_closes() {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let chrome = chrome::find(None, home.as_deref()).expect("Chrome is installed");
     let profile = tempfile::tempdir().unwrap();
-    let proxy = proxy::Proxy::start(Arc::default(), Vec::new())
-        .await
-        .unwrap();
+    let proxy = proxy::Proxy::start(Arc::default(), Vec::new()).unwrap();
     let mut started = chrome::start(&chrome, profile.path(), proxy.own_port()).unwrap();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(started.child.try_wait().unwrap().is_none(), "Chrome runs");

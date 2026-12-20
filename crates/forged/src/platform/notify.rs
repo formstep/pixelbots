@@ -1,5 +1,6 @@
 //! Notifications of macOS, for when nobody sits in front of Forge.
 
+use super::process;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
@@ -51,8 +52,8 @@ impl Notices {
 }
 
 async fn in_macos(notice: &Notice) -> Result<(), String> {
-    let showing = command(notice).output();
-    let shown = tokio::time::timeout(LIMIT, showing).await;
+    let mut cmd = command(notice);
+    let shown = tokio::time::timeout(LIMIT, process::output(&mut cmd)).await;
     let out = shown
         .map_err(|_late| "osascript didn't answer".to_string())?
         .map_err(|e| format!("osascript didn't start: {e}"))?;

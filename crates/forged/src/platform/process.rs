@@ -1,11 +1,39 @@
-//! Stopping a command's processes as a whole (spec §8.2).
+//! Starting a program, and stopping a command's processes as a whole (spec
+//! §8.2).
+//!
+//! Every program forged starts is started here or under the same lock
+//! (`forge_core::descriptors`), so that it inherits nothing of forged's.
 //!
 //! Every command a bot runs is started in its own process group, so it and
 //! whatever it started can be stopped together: SIGTERM to the group first,
 //! SIGKILL if it's still there after a grace period.
 
+use forge_core::descriptors::unshared;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, getpgrp};
+use std::io;
+use std::process::{Output, Stdio};
+use tokio::process::{Child, Command};
+
+/// Start `cmd`.
+pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
+    unshared(|| cmd.spawn())
+}
+
+/// Start `cmd` and wait for its end; what it wrote to stdout and stderr.
+pub async fn output(cmd: &mut Command) -> io::Result<Output> {
+    let child = spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    child.wait_with_output().await
+}
+
+/// [`output`] where nothing is async: it blocks until `cmd`, which is given
+/// no stdin, ends.
+pub fn output_blocking(cmd: &mut std::process::Command) -> io::Result<Output> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    unshared(|| cmd.spawn())?.wait_with_output()
+}
 
 /// Why a group can't be signalled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -38,7 +66,6 @@ pub fn signal_group(pgid: u32, signal: Signal) -> Result<(), GroupError> {
 mod tests {
     use super::*;
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
 
     #[test]
     fn refuses_groups_that_arent_a_commands() {
@@ -63,7 +90,7 @@ mod tests {
 
     #[test]
     fn stops_a_whole_group() {
-        let mut child = Command::new("/bin/sleep")
+        let mut child = std::process::Command::new("/bin/sleep")
             .arg("30")
             .process_group(0)
             .spawn()

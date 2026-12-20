@@ -4,6 +4,7 @@
 
 use crate::McpError;
 use crate::stderr::{Clear, Stderr};
+use forge_core::descriptors::unshared;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use std::path::PathBuf;
@@ -55,8 +56,8 @@ impl Process {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(McpError::Start("its command is empty".into()));
         };
-        let mut child = Command::new(program)
-            .args(args)
+        let mut cmd = Command::new(program);
+        cmd.args(args)
             .env_clear()
             .envs(launch.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&launch.cwd)
@@ -64,8 +65,8 @@ impl Process {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
-            .spawn()
+            .kill_on_drop(true);
+        let mut child = unshared(|| cmd.spawn())
             .map_err(|e| McpError::Start(format!("`{program}` can't be started: {e}")))?;
         let group = child
             .id()

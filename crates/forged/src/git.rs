@@ -14,6 +14,7 @@
 //! refs were lost is read from the repository around each git command that
 //! may change it ([`state`]), not from the command's words.
 
+use crate::platform::process;
 use crate::platform::sandbox::{SANDBOX_EXEC, walled};
 use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
@@ -281,7 +282,7 @@ pub async fn repo_settings(
     ];
     let mut cmd = command(cwd, env, &args, Fed::Stdin);
     cmd.stdin(Stdio::null());
-    let out = timeout(GIT_TIMEOUT, cmd.output())
+    let out = timeout(GIT_TIMEOUT, process::output(&mut cmd))
         .await
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
         .map_err(|e| format!("git can't be started: {e}"))?;
@@ -462,7 +463,7 @@ async fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Stri
 async fn git_raw(cwd: &Path, env: &[(String, String)], args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = command(cwd, env, args, Fed::Stdin);
     cmd.stdin(Stdio::null());
-    let out = timeout(GIT_TIMEOUT, cmd.output())
+    let out = timeout(GIT_TIMEOUT, process::output(&mut cmd))
         .await
         .map_err(|_slow| format!("`git {}` took too long", args.join(" ")))?
         .map_err(|e| format!("git can't be started: {e}"))?;
@@ -483,7 +484,7 @@ async fn git_most(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let run = async {
-        let mut child = cmd.spawn()?;
+        let mut child = process::spawn(&mut cmd)?;
         let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take())
         else {
             return Err(io::Error::other("no stdout or stderr"));
@@ -567,7 +568,7 @@ async fn git_fed(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let run = async {
-        let mut child = cmd.spawn()?;
+        let mut child = process::spawn(&mut cmd)?;
         let stdin = child.stdin.take();
         let input = input.as_bytes().to_vec();
         // Written while the output is read: either can fill its pipe.
