@@ -326,7 +326,10 @@ impl App {
     /// `space`: change `setting`.
     fn switch_setting(&mut self, setting: Setting) -> Vec<Effect> {
         match setting {
-            Setting::Details(screen) => self.switch_details_of(screen),
+            Setting::Details(screen) => {
+                self.switch_details_of(screen);
+                Vec::new()
+            }
             Setting::Colors => {
                 self.settings.colors = !self.settings.colors;
                 Vec::new()
@@ -346,7 +349,7 @@ pub(crate) mod tests {
     /// A display unlike the defaults in every way.
     fn changed() -> Display {
         Display {
-            details: [Screen::Runs, Screen::Chat].into_iter().collect(),
+            details: [Screen::Files, Screen::Chat].into_iter().collect(),
             colors: false,
             mouse: false,
             sidebar: Some(34),
@@ -360,7 +363,7 @@ pub(crate) mod tests {
         changed().write(&path).unwrap();
         assert_eq!(Display::read(&path), changed());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("runs = true"), "screens by name: {text}");
+        assert!(text.contains("files = true"), "screens by name: {text}");
         assert!(text.contains("board = false"), "{text}");
 
         Display::default().write(&path).unwrap();
@@ -396,13 +399,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_that_still_names_waiting_is_read_and_waiting_is_no_longer_kept() {
+    fn a_file_that_still_names_waiting_or_runs_is_read_and_they_are_no_longer_kept() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
             "colors = false\nmouse = false\nsidebar = 34\n\
-             [details]\nchat = true\nwaiting = true\nruns = true\n",
+             [details]\nchat = true\nwaiting = true\nruns = false\nfiles = true\n",
         )
         .unwrap();
         let read = Display::read(&path);
@@ -412,6 +415,10 @@ pub(crate) mod tests {
         read.write(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("waiting"), "{text}");
+        assert!(
+            !text.contains("runs"),
+            "the runs always show theirs: {text}"
+        );
     }
 
     #[test]
@@ -440,16 +447,16 @@ pub(crate) mod tests {
         assert!(!path.exists(), "nothing changed, nothing written");
 
         let mut app = App::with_display(display, false, path.clone());
-        app.show(Screen::Runs, Focus::Within);
+        app.show(Screen::Files, Focus::Within);
         press(&mut app, KeyCode::Char('v'));
         assert!(kept.differs(&app.display()));
         kept.keep(app.display()).unwrap();
         let read = Display::read(&path);
-        assert!(read.details.shows(Screen::Runs), "the switch is kept");
+        assert!(read.details.shows(Screen::Files), "the switch is kept");
         assert!(!kept.differs(&app.display()));
 
         let again = App::with_display(read, false, path);
-        assert!(again.details.shows(Screen::Runs), "and comes back");
+        assert!(again.details.shows(Screen::Files), "and comes back");
     }
 
     #[test]
@@ -497,16 +504,6 @@ pub(crate) mod tests {
         select(&mut app, Setting::Details(Screen::Board));
         press(&mut app, KeyCode::Char(' '));
         assert!(app.details.shows(Screen::Board), "{:?}", app.details);
-        select(&mut app, Setting::Details(Screen::Runs));
-        press(&mut app, KeyCode::Char(' '));
-        app.runs_tab = crate::tui::app::RunsTab::Log;
-        press(&mut app, KeyCode::Char(' '));
-        assert_eq!(
-            app.runs_tab,
-            crate::tui::app::RunsTab::Runs,
-            "the runs' log tab goes with their details"
-        );
-
         select(&mut app, Setting::Colors);
         press(&mut app, KeyCode::Char(' '));
         assert!(!app.settings.colors);

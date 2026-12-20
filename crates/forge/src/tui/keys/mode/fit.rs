@@ -43,10 +43,6 @@ impl Details {
     }
 }
 
-/// Tall fixtures whose screen has what they hold only with details on: the
-/// log is a tab of its own then, and the runs' tab without.
-const ONLY_WITH_DETAILS: &[&str] = &["a log of 60 events"];
-
 /// What a screen hides at 80×24 without a word today, by fixture, and why
 /// in a few words. Each is for the person to decide on; none is to be
 /// fixed by changing this test.
@@ -86,7 +82,8 @@ const HIDDEN: &[(&str, Details, &str)] = &[
 /// What a screen says when it holds more than it shows, besides a count
 /// and `more` (`12 more`, `↓ 3 more rows`, `… 5 more lines · pgdn`).
 const SAYS_MORE: &[&str] = &[
-    "earlier steps",
+    "earlier step",
+    "later step",
     "line above",
     "lines above",
     "· pgdn",
@@ -249,9 +246,6 @@ fn at_80_by_24_no_screen_hides_something_without_saying_so() {
     // A fixture that fits proves nothing.
     for (name, fixture) in TALL_FIXTURES {
         for on in [false, true] {
-            if !on && ONLY_WITH_DETAILS.contains(name) {
-                continue;
-            }
             let (tall, _) = panes(&app(*fixture, on, TALL), TALL);
             let (short, _) = panes(&app(*fixture, on, SHORT), SHORT);
             let cut = tall.iter().zip(&short).any(|(t, s)| {

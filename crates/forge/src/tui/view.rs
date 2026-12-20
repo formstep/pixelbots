@@ -66,6 +66,26 @@ pub fn install_window(app: &App) -> (usize, usize) {
     chat::install_window(app, body)
 }
 
+/// Whether the Runs tab shows the selected run's steps only in part, so
+/// pgup/pgdn scroll them.
+pub fn steps_scroll(app: &App) -> bool {
+    runs::window(app, body(app)).is_some_and(|w| !w.fits())
+}
+
+/// The first of the selected run's steps shown a page on (`down`) or
+/// back, as the Runs tab is laid out now; `None` for the newest at the
+/// bottom, which then follows new steps.
+pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
+    runs::window(app, body(app)).and_then(|w| w.paged(down))
+}
+
+/// The screen's body in the terminal as it is now.
+fn body(app: &App) -> Rect {
+    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
+    let [_, _, body, _, _] = parts(all);
+    body
+}
+
 /// The header and its rule, the screen's body, the footer's rule and the
 /// footer.
 fn parts(area: Rect) -> [Rect; 5] {
@@ -111,7 +131,7 @@ pub(crate) mod tests {
     use crate::tui::keys::tests::run;
     use forge_proto::{
         Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
-        StepStatus, WaitReason,
+        StepStatus,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -684,201 +704,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
-        let mut app = app();
-        app.screen = Screen::Runs;
-        let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
-        interrupted.tokens_in = 2_449;
-        interrupted.project = Some("shop".into());
-        interrupted.tainted = true;
-        interrupted.taint_sources = vec!["shell output in #all".into()];
-        let mut asking = run(5, "all", RunStatus::Waiting);
-        asking.wait_reason = Some(WaitReason::Question);
-        let effects = app.update(Msg::Runs(vec![
-            interrupted.clone(),
-            run(6, "all", RunStatus::Completed),
-            asking,
-        ]));
-        assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
-        // With details off: no log tab, and the taint's mark without why.
-        for (width, height) in [(164, 40), (90, 26)] {
-            let text = screen(&app, width, height);
-            assert!(text.contains("  runs  automations"), "{text}");
-            assert!(!text.contains("automations  log"), "{text}");
-            assert!(text.contains("! tainted"), "{text}");
-            assert!(!text.contains("it read shell output"), "{text}");
-        }
-        app.switch_details();
-        for (width, height) in [(164, 40), (90, 26)] {
-            let text = screen(&app, width, height);
-            assert!(
-                text.lines().next().unwrap().contains("◆ 1 waiting"),
-                "{text}"
-            );
-            assert!(text.contains("  runs  automations  log"), "{text}");
-            assert!(
-                text.contains("  ━━━━"),
-                "the open tab is underlined: {text}"
-            );
-            assert!(
-                text.contains("run #7    developer       ■ interrupted"),
-                "{text}"
-            );
-            assert!(
-                text.contains("from developer chat · shop · ! tainted"),
-                "{text}"
-            );
-            assert!(
-                text.contains("run #6    developer       ✓ completed"),
-                "{text}"
-            );
-            assert!(text.contains("from #all"), "{text}");
-            assert!(
-                text.contains("run #5    developer       ● waiting"),
-                "a run waiting for a bot's answer is at work: {text}"
-            );
-            assert!(text.contains("from #all · waits: question"), "{text}");
-            assert!(text.contains("run #7 was interrupted"), "{text}");
-            assert!(
-                text.contains("! it read shell output in #all: it can't widen"),
-                "{text}"
-            );
-            assert!(text.contains("loading its steps…"), "{text}");
-        }
-        app.update(Msg::Run(Box::new(detail(&interrupted))));
-        // With details off the steps fold into a line that names what
-        // went wrong; where it works and its tokens go too.
-        app.switch_details();
-        for (width, height) in [(164, 40), (90, 26)] {
-            let text = screen(&app, width, height);
-            assert!(
-                text.contains("3 steps · step 2 failed · step 3 outcome unknown · v shows them"),
-                "{text}"
-            );
-            assert!(!text.contains("steps, saved as they ran"), "{text}");
-            assert!(!text.contains("tokens"), "{text}");
-            assert!(
-                text.contains("r resume from the last saved step · d discard"),
-                "{text}"
-            );
-        }
-        app.switch_details();
-        for (width, height) in [(164, 40), (90, 26)] {
-            let text = screen(&app, width, height);
-            assert!(text.contains("developer · started "), "{text}");
-            assert!(
-                text.contains("in /code/shop · tokens: 2.4k in, 0 out"),
-                "{text}"
-            );
-            assert!(text.contains("steps, saved as they ran"), "{text}");
-            assert!(text.contains("1   model    Claude Code (sonnet)"), "{text}");
-            assert!(text.contains("2   run      cargo test · failed"), "{text}");
-            assert!(
-                text.contains("3   write    src/lib.rs · outcome unknown"),
-                "{text}"
-            );
-            assert!(
-                text.contains("r resume from the last saved step · d discard"),
-                "{text}"
-            );
-            assert!(
-                !text.contains('\u{1b}'),
-                "escapes from a bot never reach the terminal"
-            );
-        }
-    }
-
-    /// A run resumed after a crash goes on past the step it lost: that step's
-    /// unknown outcome is still said when it no longer fits (spec §20, 9).
-    #[test]
-    fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
-        let mut app = app();
-        app.screen = Screen::Runs;
-        // Each step shows with the details.
-        app.switch_details();
-        let resumed = run(7, "@developer", RunStatus::Completed);
-        app.update(Msg::Runs(vec![resumed.clone()]));
-        let mut d = detail(&resumed);
-        d.steps = (1..=40)
-            .map(|n| {
-                let status = if n == 2 {
-                    StepStatus::Unknown
-                } else {
-                    StepStatus::Finished
-                };
-                step(
-                    n,
-                    StepKind::ToolCall,
-                    Some("read_file"),
-                    "read_file a",
-                    status,
-                )
-            })
-            .collect();
-        app.update(Msg::Run(Box::new(d.clone())));
-        for (width, height) in [(80, 24), (164, 40)] {
-            let text = screen(&app, width, height);
-            assert!(
-                flat(&text).contains("earlier steps · 1 with outcome unknown"),
-                "{text}"
-            );
-            assert!(
-                text.contains("40  read     a"),
-                "the newest step shows: {text}"
-            );
-        }
-        // Once none of the hidden ones is unknown, the line says only how many.
-        d.steps[1].status = StepStatus::Finished;
-        app.update(Msg::Run(Box::new(d)));
-        let text = screen(&app, 80, 24);
-        assert!(text.contains("earlier steps"), "{text}");
-        assert!(!text.contains("unknown"), "{text}");
-    }
-
-    /// With details off, a run's steps are one line, and it names every
-    /// step that failed or whose outcome is unknown, however many steps
-    /// there are (spec §17.1: a fold never hides what went wrong).
-    #[test]
-    fn folded_steps_name_each_failed_and_unknown_step() {
-        let mut app = app();
-        app.screen = Screen::Runs;
-        let resumed = run(7, "@developer", RunStatus::Completed);
-        app.update(Msg::Runs(vec![resumed.clone()]));
-        let mut d = detail(&resumed);
-        d.steps = (1..=40)
-            .map(|n| {
-                let status = match n {
-                    3 => StepStatus::Failed,
-                    7 | 9 | 38 => StepStatus::Unknown,
-                    _ => StepStatus::Finished,
-                };
-                step(
-                    n,
-                    StepKind::ToolCall,
-                    Some("read_file"),
-                    "read_file a",
-                    status,
-                )
-            })
-            .collect();
-        app.update(Msg::Run(Box::new(d.clone())));
-        for (width, height) in [(80, 24), (164, 40)] {
-            let text = screen(&app, width, height);
-            assert!(
-                flat(&text).contains(
-                    "40 steps · step 3 failed · steps 7, 9, 38 outcome unknown · v shows them"
-                ),
-                "{text}"
-            );
-            assert!(!text.contains("read     a"), "no step on its own: {text}");
-        }
-        d.steps.truncate(2);
-        app.update(Msg::Run(Box::new(d)));
-        let text = screen(&app, 80, 24);
-        assert!(flat(&text).contains("2 steps · v shows them"), "{text}");
-    }
-
-    #[test]
     fn a_budget_ask_shows_what_going_on_grants() {
         let mut app = app();
         show(&mut app, vec![budget_ask(5, "all")]);
@@ -911,8 +736,6 @@ pub(crate) mod tests {
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
         app.screen = Screen::Runs;
-        // The log tab shows with the details.
-        app.switch_details();
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {

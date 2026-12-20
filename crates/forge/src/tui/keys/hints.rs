@@ -311,13 +311,7 @@ fn automations(app: &App) -> Vec<Hint> {
         });
         keys.push(("r", "run now"));
     }
-    // The log tab shows only with details on.
-    let next = if app.details.shows(Screen::Runs) {
-        "log"
-    } else {
-        "runs"
-    };
-    keys.extend([("tab", next), ("esc", "screens")]);
+    keys.extend([("tab", "log"), ("esc", "screens")]);
     fixed(&keys)
 }
 
@@ -338,14 +332,21 @@ fn runs(app: &App) -> Vec<Hint> {
             ("esc", "clear search"),
             ("tab", "runs"),
         ],
-        RunsTab::Runs => &[
-            ("↑/↓", "run"),
-            ("r", "resume"),
-            ("d", "discard"),
-            ("^c", "stop"),
-            ("tab", "automations"),
-            ("esc", "screens"),
-        ],
+        RunsTab::Runs => {
+            let mut keys = vec![("↑/↓", "run")];
+            // Where the move keys stay in a narrow footer.
+            if crate::tui::view::steps_scroll(app) {
+                keys.push(("pgup/pgdn", "steps"));
+            }
+            keys.extend([
+                ("r", "resume"),
+                ("d", "discard"),
+                ("^c", "stop"),
+                ("tab", "automations"),
+                ("esc", "screens"),
+            ]);
+            return fixed(&keys);
+        }
     })
 }
 

@@ -315,6 +315,9 @@ pub struct App {
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
     pub detail: Option<RunDetail>,
+    /// The first of the selected run's steps shown, once pgup scrolled
+    /// them; `None` follows the newest.
+    pub steps_from: Option<usize>,
     /// What bots did with their tools, by run.
     pub activity: Activity,
     pub runs_tab: RunsTab,
@@ -380,6 +383,7 @@ impl Default for App {
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
+            steps_from: None,
             activity: Activity::default(),
             runs_tab: RunsTab::default(),
             automations: AutomationsTab::default(),
@@ -750,11 +754,13 @@ impl App {
     }
 
     /// Ask for the selected run's steps while the Runs screen shows them;
-    /// another run's are dropped at once, so they never show under its name.
+    /// another run's are dropped at once, so they never show under its name,
+    /// and its steps start at the newest.
     pub fn load_detail(&mut self) -> Vec<Effect> {
         let selected = self.selected_run().map(|r| r.number);
         if self.detail.as_ref().map(|d| d.run.number) != selected {
             self.detail = None;
+            self.steps_from = None;
         }
         match selected {
             Some(n) if self.screen == Screen::Runs => vec![Effect::Request(Request::LoadRun(n))],

@@ -1,17 +1,16 @@
 //! The automations tab of the Runs screen (spec §10.4, mockup
 //! `Automations`): every automation under what starts it, and the selected
-//! one's trigger and recent events. Its file, what its run may do, its
-//! guards and the lines of forge.toml that would make a Mac run them show
-//! with the Runs screen's details (spec §17.1).
+//! one's trigger and recent events, with its file, what its run may do,
+//! its guards and the lines of forge.toml that would make a Mac run them:
+//! the Runs screen always shows its details (spec §17.1).
 
 use super::Theme;
 use super::rows::Row;
 use super::runs::MARGIN;
 use super::text::{cell, tail_cut, wrap};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::automations::{KINDS, Said};
-use crate::tui::details::Level;
-use forge::automations::{came_of, near, none_start, none_start_briefly, starts, switch, times};
+use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge_proto::{AutomationAction, AutomationInfo, AutomationSwitch};
@@ -53,11 +52,7 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     if !rows.is_empty() {
         rows.push(Row::blank());
     }
-    let why = match app.details.level(Screen::Runs) {
-        Level::Details => none_start(list),
-        Level::Overview => none_start_briefly(list),
-    };
-    if let Some(why) = why {
+    if let Some(why) = none_start(list) {
         rows.extend(said(
             &format!("None starts anything here: {}.", clean(&why)),
             t.accent,
@@ -134,27 +129,24 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
     Row::new(MARGIN, spans)
 }
 
-/// The selected automation: when it starts its bot and to do what, what
-/// last happened to it, and with details on, its file, what its run may do
-/// and what holds it back.
+/// The selected automation: its file, when it starts its bot and to do
+/// what, what its run may do, what holds it back and what last happened
+/// to it.
 pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     let Some(a) = app.automations.current() else {
         return Vec::new();
     };
-    let details = app.details.level(Screen::Runs) == Level::Details;
     let width = usize::from(area.width).max(LABEL + 10);
     let mut rows = vec![Row::text(
         0,
         format!("{} · {}", a.name, switch(a)),
         t.strong,
     )];
-    if details {
-        rows.push(Row::text(
-            0,
-            tail_cut(&format!("defined in automations/{}.toml", a.name), width),
-            t.muted,
-        ));
-    }
+    rows.push(Row::text(
+        0,
+        tail_cut(&format!("defined in automations/{}.toml", a.name), width),
+        t.muted,
+    ));
     rows.push(Row::blank());
     let mut say = |label: &str, text: &str| {
         for (i, line) in wrap(&clean(text), width - LABEL).into_iter().enumerate() {
@@ -192,11 +184,9 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
             "what the workflow's file says each step does"
         }
     };
-    if details {
-        say("may", may);
-        for (i, guard) in a.guards.iter().enumerate() {
-            say(if i == 0 { "guards" } else { "" }, guard);
-        }
+    say("may", may);
+    for (i, guard) in a.guards.iter().enumerate() {
+        say(if i == 0 { "guards" } else { "" }, guard);
     }
     let recent = recent_rows(app, t, width);
     fitted(rows, recent, usize::from(area.height), t)
@@ -323,8 +313,6 @@ mod tests {
                 fired_at_ms: 0,
             }],
         )));
-        // Its file and guards show with the details.
-        app.switch_details();
         for (width, height) in [(164, 40), (90, 34)] {
             let text = screen(&app, width, height);
             for said in [
@@ -532,19 +520,17 @@ mod tests {
         let mut list = listed(None);
         for project in [None, Some("shop".to_string())] {
             list.automations[1].project = project;
-            let mut app = on_automations(list.clone());
-            // What it may do shows with the details.
-            app.switch_details();
+            let app = on_automations(list.clone());
             let text = screen(&app, 164, 40);
             assert!(text.contains("never edit, commit"), "{text}");
         }
     }
 
-    /// With details off an automation shows what it does and what came of
-    /// it; its file, what its run may do, its guards and the lines of
-    /// forge.toml that would make a Mac run them show with them.
+    /// An automation shows what it does and what came of it, and always
+    /// its file, what its run may do, its guards and the lines of
+    /// forge.toml that would make a Mac run them: `v` folds nothing here.
     #[test]
-    fn an_automations_file_rules_and_guards_show_with_the_details() {
+    fn an_automations_file_rules_and_guards_always_show() {
         let mut list = listed(None);
         list.here = false;
         list.host = None;
@@ -571,25 +557,18 @@ mod tests {
             "commit c41e7a2 · run #17 completed",
             "None starts anything here: no Mac runs them yet",
         ];
-        let folds = [
+        let machinery = [
             "defined in automations/review.toml",
             "never edit, commit",
             "once for each event",
             "`[automations]`",
         ];
         let text = screen(&app, 164, 40);
-        for said in stays {
+        for said in stays.iter().chain(&machinery) {
             assert!(text.contains(said), "{said}: {text}");
         }
-        for folded in folds {
-            assert!(!text.contains(folded), "{folded}: {text}");
-        }
-        assert!(text.contains("one in forge.toml."), "said briefly: {text}");
-        app.switch_details();
-        let text = screen(&app, 164, 40);
-        for said in stays.iter().chain(&folds) {
-            assert!(text.contains(said), "{said}: {text}");
-        }
+        press(&mut app, KeyCode::Char('v'));
+        assert_eq!(screen(&app, 164, 40), text, "v changes nothing");
     }
 
     #[test]
