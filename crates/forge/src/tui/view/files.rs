@@ -374,6 +374,25 @@ mod tests {
     }
 
     #[test]
+    fn the_last_file_stays_in_view_above_as_many_rows_as_the_list_has() {
+        let mut app = on_files();
+        let mut listed = knowledge();
+        for file in &mut listed {
+            file.pinned = true;
+        }
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        for _ in 0..4 {
+            press(&mut app, KeyCode::Down);
+        }
+        // The other groups are empty: nine rows, all the list has at 80×24.
+        let shot = screen(&app, 80, 24);
+        assert!(
+            shot.lines().any(|row| row.trim().starts_with("› ")),
+            "{shot}"
+        );
+    }
+
+    #[test]
     fn files_are_grouped_by_what_they_are_with_who_made_them() {
         let mut app = on_files();
         let shot = screen(&app, 164, 40);
