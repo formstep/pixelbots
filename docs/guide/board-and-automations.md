@@ -16,8 +16,9 @@ forge card show 41
 **A card in Ready starts its bot.** When a card assigned to a bot comes into Ready and every
 card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it once and moves it
 to In progress. Its run is told the card's title and description. When the run ends, the card
-stays in In progress and shows how the run ended; moving it on is yours. Only you put a card in
-Ready: a bot may make cards in Backlog and comment on them, if its rules let it.
+stays in In progress and shows how the run ended; moving it on is yours. A bot may make cards in
+Backlog and comment on them, if its rules let it. It puts one in Ready, which starts work, only
+if its `ready_card` rule says so or you answer its ask.
 
 Writing `#41` in a message gives each bot you ask that card to read. Commenting `@qa` on a card
 asks qa in its chat, like a message would.
