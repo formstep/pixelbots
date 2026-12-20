@@ -4,7 +4,8 @@
 //! forged reports, read only, each part with where to change it
 //! (`factory`, and `view::secrets` for the secrets and servers). What's
 //! said of the selected line stands under its part, and the screen scrolls
-//! to keep both in view.
+//! to keep both in view, and so that moving through the lines shows the
+//! text between them too.
 
 mod factory;
 
@@ -21,6 +22,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
+use std::ops::Range;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
@@ -35,15 +37,48 @@ pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) 
         width: area.width.saturating_sub(MARGIN * 2),
         ..area
     };
-    let line = app.settings_line();
-    let mut page = Page::new(usize::from(inner.width));
-    mac(&mut page, app, t, &line);
-    factory::projects(&mut page, app, t, &line);
-    factory::automations(&mut page, app, t, &line);
-    super::secrets::secrets(&mut page, app, t, &line);
-    super::secrets::servers(&mut page, app, t, &line);
-    factory::files(&mut page, app, t, &line);
-    paint(frame, inner, page.window(usize::from(inner.height)));
+    let size = (usize::from(inner.width), usize::from(inner.height));
+    let (page, top) = scrolled(app, t, &app.settings_line(), size);
+    paint(frame, inner, &page.rows[top..]);
+}
+
+/// The whole screen at `width`, with `line` selected.
+fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
+    let mut page = Page::new(width);
+    mac(&mut page, app, t, line);
+    factory::projects(&mut page, app, t, line);
+    factory::automations(&mut page, app, t, line);
+    super::secrets::secrets(&mut page, app, t, line);
+    super::secrets::servers(&mut page, app, t, line);
+    factory::files(&mut page, app, t, line);
+    page
+}
+
+/// The screen with `line` selected, and the row it's drawn from: the top,
+/// or as far down as the line and what's said of it need to fit. No key
+/// stops on the text between a part's last line and the next line, so
+/// where the next line's view would leave some of it out, this line's goes
+/// on to the text's end, as far as keeps the line in view.
+fn scrolled(app: &App, t: &Theme, line: &Line, (width, height): (usize, usize)) -> (Page, usize) {
+    let page = page(app, t, line, width);
+    let Some((start, end)) = page.picked else {
+        return (page, 0);
+    };
+    let top_for = |end: usize| end.saturating_sub(height).min(start);
+    let Some(text) = page.text_after(start, end) else {
+        return (page, top_for(end));
+    };
+    let mut after = app.settings_lines().into_iter().skip_while(|l| l != line);
+    let above_next = after.nth(1).map_or(0, |next| {
+        let (page, top) = scrolled(app, t, &next, (width, height));
+        page.picked.map_or(0, |(start, _)| start - top)
+    });
+    let end = if text.len() > above_next {
+        text.end
+    } else {
+        end
+    };
+    (page, top_for(end))
 }
 
 /// The screen's rows as its parts add them, and which of them hold the
@@ -51,7 +86,9 @@ pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) 
 pub(super) struct Page {
     rows: Vec<Row>,
     width: usize,
-    /// The first of those rows, and the one after the last.
+    /// The rows that are lines the keys can be on, from the top.
+    lines: Vec<usize>,
+    /// The first of the selected line's rows, and the one after the last.
     picked: Option<(usize, usize)>,
 }
 
@@ -60,6 +97,7 @@ impl Page {
         Self {
             rows: Vec::new(),
             width,
+            lines: Vec::new(),
             picked: None,
         }
     }
@@ -85,6 +123,7 @@ impl Page {
 
     /// One of a part's lines; the selected one starts the rows to show.
     pub(super) fn line(&mut self, row: Row, picked: bool) {
+        self.lines.push(self.rows.len());
         if picked {
             self.picked = Some((self.rows.len(), self.rows.len() + 1));
         }
@@ -104,13 +143,11 @@ impl Page {
         }
     }
 
-    /// The rows from the top, or from as far down as the selected line and
-    /// what's said of it need to fit in `height`.
-    fn window(&self, height: usize) -> &[Row] {
-        let top = self
-            .picked
-            .map_or(0, |(start, end)| end.saturating_sub(height).min(start));
-        &self.rows[top.min(self.rows.len())..]
+    /// The rows between the line at `start`, with what's said of it up to
+    /// `end`, and the next line, if it's a part's last and one follows.
+    fn text_after(&self, start: usize, end: usize) -> Option<Range<usize>> {
+        let next = self.lines.iter().copied().find(|at| *at > start)?;
+        (end < next).then_some(end..next)
     }
 }
 

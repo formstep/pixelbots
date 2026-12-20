@@ -11,6 +11,8 @@ use crate::tui::app::{App, Focus, Msg, RunsTab, Screen};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
 use crate::tui::keys::tests::{crowded, press, run, with_bots};
+use crate::tui::settings::lines::tests::on_factory;
+use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -57,26 +59,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the chat's older rows scroll out at its top unsaid; pgup scrolls back, unnamed",
     ),
     (
-        "navigating settings",
-        Details::Both,
-        "a section's text between the selectable lines is scrolled past, never drawn",
-    ),
-    (
-        "in the settings",
-        Details::Both,
-        "a section's text between the selectable lines is scrolled past, never drawn",
-    ),
-    (
-        "in the settings, on the sidebar's width",
-        Details::Both,
-        "a section's text between the selectable lines is scrolled past, never drawn",
-    ),
-    (
-        "in the settings, NO_COLOR set",
-        Details::Both,
-        "a section's text between the selectable lines is scrolled past, never drawn",
-    ),
-    (
         "typing a secret's value",
         Details::Both,
         "the settings above the secret scroll out unsaid while its value is typed",
@@ -90,11 +72,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "first launch, the bots",
         Details::Both,
         "the empty chat's hint gives way to the form",
-    ),
-    (
-        "40 files",
-        Details::Both,
-        "the empty groups below the last file never come into view, unsaid",
     ),
     (
         "waiting, 30 asks",
@@ -310,6 +287,88 @@ fn at_80_by_24_no_screen_hides_something_without_saying_so() {
         }
     }
     assert!(wrong.is_empty(), "at 80×24:\n{}", wrong.join("\n"));
+}
+
+/// Screens whose list has rows no key stops on, each with its keys on the
+/// first line.
+const WALKED: &[Fixture] = &[
+    ("settings, nothing listed yet", on_settings),
+    ("settings, a few of each part", on_factory),
+    ("settings with 12 of each part", full_settings),
+    // The first automation's view starts at it, below its part's text.
+    ("settings, 30 automations", || {
+        let mut app = on_factory();
+        let list = app.automations.list.as_mut().expect("automations listed");
+        let first = list.automations[0].clone();
+        let named = |n| forge_proto::AutomationInfo {
+            name: format!("review-{n}"),
+            ..first.clone()
+        };
+        list.automations = (1..=30).map(named).collect();
+        app
+    }),
+    // The project has text to bring into view above it and below it.
+    ("settings, one project listed and 12 bots", || {
+        let mut app = on_settings();
+        app.update(Msg::Projects(Ok(vec![forge_proto::ProjectInfo {
+            id: "shop".into(),
+            path: "/code/shop".into(),
+            default: true,
+        }])));
+        let first = app.bots[0].clone();
+        let named = |n| forge_proto::BotInfo {
+            id: format!("bot-{n}"),
+            ..first.clone()
+        };
+        app.bots = (1..=12).map(named).collect();
+        app
+    }),
+    ("40 files", many_files),
+];
+
+/// The test above is content with a row any of the footer's keys brings
+/// into view in either direction; here `↓` alone does, and `↑` alone.
+#[test]
+fn walking_settings_and_files_either_way_shows_every_row_of_the_list() {
+    for (name, fixture) in WALKED {
+        for on in [false, true] {
+            let (tall, _) = panes(&app(*fixture, on, TALL), TALL);
+            let mut walked = app(*fixture, on, SHORT);
+            for code in [KeyCode::Down, KeyCode::Up] {
+                let mut seen = Vec::new();
+                let mut last = String::new();
+                for _ in 0..PRESSES {
+                    let at = format!("{name}, {}, {code:?}", said(on));
+                    assert!(marks_a_line(&walked), "{at}: the selected line is cut");
+                    seen.extend(panes(&walked, SHORT).0.swap_remove(0));
+                    last = format!("{walked:?}");
+                    // Up from the first line leaves the list.
+                    walked.key(KeyEvent::from(code));
+                    if walked.focus != Focus::Within || format!("{walked:?}") == last {
+                        break;
+                    }
+                }
+                let ended = walked.focus != Focus::Within || format!("{walked:?}") == last;
+                assert!(ended, "{name}: more lines than {PRESSES}");
+                let missed: Vec<&String> = tall[0]
+                    .iter()
+                    .filter(|row| !seen.iter().any(|s: &String| s.contains(row.as_str())))
+                    .collect();
+                assert!(
+                    missed.is_empty(),
+                    "{name}, {}, {code:?}: never drawn: {missed:?}",
+                    said(on)
+                );
+            }
+        }
+    }
+}
+
+/// Whether the selected line's mark is drawn in the body at 80×24.
+fn marks_a_line(app: &App) -> bool {
+    let drawn = buffer(app, &Theme::plain(), WIDTH, SHORT);
+    let body = usize::from(WIDTH) * 2..usize::from(WIDTH) * usize::from(SHORT - 2);
+    drawn.content()[body].iter().any(|c| c.symbol() == "›")
 }
 
 /// Apps of this test's own, each with more than 24 rows hold.
@@ -530,7 +589,7 @@ fn full_settings() -> App {
     use crate::tui::automations::AutomationsMsg;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::lines::tests::{automation, on_factory};
+    use crate::tui::settings::lines::tests::automation;
     use forge_proto::{AutomationList, AutomationSwitch, McpConnect, ProjectInfo};
     let mut app = on_factory();
     let project = |n| ProjectInfo {
