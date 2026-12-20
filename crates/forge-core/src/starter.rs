@@ -9,12 +9,12 @@ pub const FILES: &[(&str, &str)] = &[
     ("template.toml", include_str!("../starter/template.toml")),
     ("channels.toml", include_str!("../starter/channels.toml")),
     (
-        "bots/product-owner/bot.toml",
-        include_str!("../starter/bots/product-owner/bot.toml"),
+        "bots/lead/bot.toml",
+        include_str!("../starter/bots/lead/bot.toml"),
     ),
     (
-        "bots/product-owner/system.md",
-        include_str!("../starter/bots/product-owner/system.md"),
+        "bots/lead/system.md",
+        include_str!("../starter/bots/lead/system.md"),
     ),
     (
         "bots/domain-expert/bot.toml",
@@ -84,7 +84,7 @@ pub const FILES: &[(&str, &str)] = &[
 
 /// The starter's bots, in the order first launch suggests them.
 pub const BOTS: &[&str] = &[
-    "product-owner",
+    "lead",
     "domain-expert",
     "designer",
     "developer",

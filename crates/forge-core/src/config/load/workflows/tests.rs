@@ -40,7 +40,7 @@ attempts = 2
 [[step]]
 key = "spec"
 kind = "bot"
-bot = "product-owner"
+bot = "lead"
 instruction = "Write the spec."
 
 [[step]]
@@ -108,7 +108,7 @@ fn a_workflow_loads_as_its_file_says() {
     assert_eq!(
         *step("spec"),
         Does::Bot {
-            bot: Slug::new("product-owner").unwrap(),
+            bot: Slug::new("lead").unwrap(),
             instruction: "Write the spec.".into(),
             attempts: 2,
         }
@@ -435,11 +435,7 @@ fn workflows_are_only_the_verified_versions() {
         .keys()
         .filter_map(|rel| Some((rel.clone(), std::fs::read(dir.path().join(rel)).ok()?)))
         .collect();
-    forge_testkit::write(
-        dir.path(),
-        "workflows/kept.toml",
-        &file("kept", "product-owner"),
-    );
+    forge_testkit::write(dir.path(), "workflows/kept.toml", &file("kept", "lead"));
     forge_testkit::write(
         dir.path(),
         "workflows/added.toml",

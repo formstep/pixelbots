@@ -552,10 +552,7 @@ mod tests {
                 "developer's model and permissions",
                 "bots/developer/bot.toml",
             ),
-            (
-                "product-owner's model and permissions",
-                "bots/product-owner/bot.toml",
-            ),
+            ("lead's model and permissions", "bots/lead/bot.toml"),
         ] {
             let row = text.lines().find(|r| r.contains(what));
             assert!(

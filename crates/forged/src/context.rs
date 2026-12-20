@@ -839,10 +839,7 @@ mod tests {
             "{system}"
         );
         assert!(system.contains("`forge project link <name> <folder>`"));
-        assert!(
-            system.contains("- @product-owner\n"),
-            "its teammates: {system}"
-        );
+        assert!(system.contains("- @lead\n"), "its teammates: {system}");
         assert!(
             system.contains("- @reviewer: Reviews changes\n"),
             "{system}"
@@ -913,7 +910,7 @@ mod tests {
         assert_eq!(told.matches("</channel-instructions>").count(), 1);
         for (bot, channel) in [
             // Asked there without being in it: it reads none of the channel.
-            ("product-owner", Some("friday-wins")),
+            ("lead", Some("friday-wins")),
             // Another channel, its own chat, a card's run.
             ("developer", Some("all")),
             ("developer", Some("@developer")),

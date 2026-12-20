@@ -69,7 +69,7 @@ Next, in order:
    its step), a worktree and branch per workflow run, forged committing each step's work (ADR
    14), `tests` checks in the sandbox, and `workflow.*` (start, list, runs, get_run, pause,
    resume, cancel), the worktree made by the engine's first look (so a card's transaction can
-   start a run), a card in Ready starting its workflow, `forge workflow`, and product-owner's
+   start a run), a card in Ready starting its workflow, `forge workflow`, and lead's
    cards in Ready (ADR 15, proposed; no bot has its rule until Onur accepts), automations
    that start a workflow (ADR 16, proposed; none on `pull_request` may start one whose check
    would run a pull request's code), and the board's workflows in the TUI (`space` pauses a
@@ -81,7 +81,7 @@ Next, in order:
    build-feature workflow runs from a card in Ready to its `pr` step with the fake model.
    PROGRESS.md's M5 entry says what each is tested by and what's left; what the spec leaves
    open is under "Needs you". What's left of M5 waits on Onur: pushing (ADR 14) for `open_pr`,
-   `merge` and `revert`, and with it `wait_checks` and the watch; giving product-owner its
+   `merge` and `revert`, and with it `wait_checks` and the watch; giving lead its
    `ready_card` and `propose_brief` rules (ADR 15, ADR 19); and the designer gate (ADR 17).
 3. M6 (first launch, setup, templates, retro), on `draft/m6`, which starts from `draft/m5`
    (stacked the same way). Started 2026-12-19 with templates, as ADR 21 (proposed) says: what a
@@ -131,7 +131,8 @@ What Onur should know:
   came instead; the card stays open), 2a753c2 (card #58: a shell lists interrupted runs and starts a
   workflow on its card's project) and 3943025 (the operator's test for it), edb2ca5 (card #59: an
   empty group of files says so on its heading's row), cbdd9fa (card #60: a run stopped before its
-  session said anything starts it afresh).
+  session said anything starts it afresh), 7be04d3 and 285a60c (card #65: `/new-channel`
+  shows an example to copy).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card
@@ -188,7 +189,7 @@ has 10 and 11, this 12).
 
 **Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
 (M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
-bot, commits a workflow step's work, and the token for its push); ADR 15 (product-owner's
+bot, commits a workflow step's work, and the token for its push); ADR 15 (lead's
 cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
 wording check), ADR 19 (a bot's brief as a proposal) and ADR 20 (the regression proof); ADR 21
 (installing a template, M6), ADR 22 (first launch), ADR 23 (setups), ADR 24 (a bot's glossary

@@ -19,13 +19,13 @@ pub fn workflow(factory: &Path, id: &str, rest: &str) {
     forge_testkit::write(factory, &format!("workflows/{id}.toml"), &text);
 }
 
-/// Two bot steps on a branch: product-owner plans, developer builds.
+/// Two bot steps on a branch: lead plans, developer builds.
 pub const TWO: &str = r#"workspace = "branch"
 
 [[step]]
 key = "plan"
 kind = "bot"
-bot = "product-owner"
+bot = "lead"
 instruction = "Plan it."
 
 [[step]]

@@ -609,7 +609,7 @@ mod tests {
         ];
         for change in into_ready {
             assert_eq!(check_change(&Who::You, change), Ok(()), "{change:?}");
-            for by in [bot("product-owner"), Who::Forge] {
+            for by in [bot("lead"), Who::Forge] {
                 assert_eq!(
                     check_change(&by, change),
                     Err(Refusal::OnlyYouStartCards),

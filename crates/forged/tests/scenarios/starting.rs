@@ -22,8 +22,7 @@ fn rpc(e: forge::ClientError) -> RpcError {
 async fn empty() -> Daemon {
     Daemon::start_with([], |dir| {
         std::fs::remove_dir_all(dir.join("bots")).expect("no bots");
-        let forge_toml =
-            forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"product-owner\"\n", "");
+        let forge_toml = forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"lead\"\n", "");
         forge_testkit::write(dir, "forge.toml", &forge_toml);
         forge_testkit::write(dir, "channels.toml", "[[channel]]\nname = \"all\"\n");
     })

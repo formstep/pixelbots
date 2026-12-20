@@ -1608,6 +1608,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
   the HTTP client's connections, over TLS.
 
+- **product-owner is now `lead`** (your call, 2026-12-20; nothing to decide): the starter's
+  bot, forge-dev's own, the spec (§2, §3, §9.3, §10.1, §15, §20), the tests, scripts and design
+  notes. Its job is unchanged: briefs and cards. A factory made before keeps its
+  `product-owner` until its folder and the names in `forge.toml` and `channels.toml` are
+  renamed; its past chat and memory stay under the old name. The entries below and the log
+  above keep the old name, as they were written.
+
 - **Card #60 against the real Claude Code** (one short run, on your subscription): whether it
   sends its first event before or after it saves a session. Forge now resumes a session once it
   heard from it and starts afresh otherwise; if the real one says something before it saves, a

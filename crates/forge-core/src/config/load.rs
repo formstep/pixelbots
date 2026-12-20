@@ -391,13 +391,13 @@ name = "ACME"
 schema_version = 2
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 "#;
 
     pub(super) const PO: &str = r#"
 [bot]
-id = "product-owner"
-name = "Product owner"
+id = "lead"
+name = "Lead"
 # Ignored now (bots get a spark), but a bot.toml that still says one loads.
 avatar = "(•_•)"
 
@@ -431,11 +431,8 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     fn loads_a_valid_factory() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -443,7 +440,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             ("channels.toml", "[[channel]]\nname = \"incidents\"\n"),
         ]);
         let f = load_factory(dir.path()).unwrap();
-        let po = Slug::new("product-owner").unwrap();
+        let po = Slug::new("lead").unwrap();
         assert_eq!(f.id().as_str(), "acme");
         assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
         assert_eq!(
@@ -451,7 +448,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             None,
             "chat.default_bot is still checked but answers nothing"
         );
-        assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
+        assert_eq!(f.default_bot_for("@lead"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
         assert_eq!(f.default_bot_for("incidents"), None);
         assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
@@ -506,10 +503,10 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             let dir = factory(&[
                 ("forge.toml", FORGE),
                 (
-                    "bots/product-owner/bot.toml",
-                    "[bot]\nid = \"product-owner\"\nname = \"PO\"\n",
+                    "bots/lead/bot.toml",
+                    "[bot]\nid = \"lead\"\nname = \"PO\"\n",
                 ),
-                ("bots/product-owner/system.md", "PO."),
+                ("bots/lead/system.md", "PO."),
                 ("bots/qa/bot.toml", &toml),
                 ("bots/qa/system.md", "QA."),
             ]);
@@ -715,8 +712,8 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn guarded_files_are_read_only_from_the_verified_versions() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "x"),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "x"),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -731,7 +728,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let older_po = PO.replace("mode = \"always\"", "mode = \"ask\"");
         let verified: Verified = [
             ("forge.toml", FORGE.to_string()),
-            ("bots/product-owner/bot.toml", older_po),
+            ("bots/lead/bot.toml", older_po),
             (
                 "policies/deleted.toml",
                 "commands = [{ rule = \"rm …\", mode = \"never\" }]\n".to_string(),
@@ -743,10 +740,10 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let f = load_factory_with(dir.path(), &verified).unwrap();
         assert_eq!(
             f.bots.keys().map(Slug::as_str).collect::<Vec<_>>(),
-            ["product-owner"],
+            ["lead"],
             "a bot.toml not verified isn't a bot"
         );
-        let po = &f.bots["product-owner"];
+        let po = &f.bots["lead"];
         assert_eq!(
             po.config.permissions.commands[0].mode,
             Mode::Ask,
@@ -768,7 +765,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let dir = factory(&[("forge.toml", FORGE)]);
         assert_eq!(
             messages(&dir),
-            vec!["forge.toml: chat.default_bot `product-owner` isn't a bot in bots/"]
+            vec!["forge.toml: chat.default_bot `lead` isn't a bot in bots/"]
         );
     }
 
@@ -789,7 +786,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let dir = factory(&[
             (
                 "forge.toml",
-                &FORGE.replace("[chat]\ndefault_bot = \"product-owner\"", ""),
+                &FORGE.replace("[chat]\ndefault_bot = \"lead\"", ""),
             ),
             ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
         ]);
@@ -808,8 +805,8 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn policies_cap_the_bots_they_name() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -842,7 +839,7 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
         let f = load_factory(dir.path()).unwrap();
         assert_eq!(f.policies.len(), 2);
         let qa = f.rules_for(&Slug::new("qa").unwrap()).unwrap();
-        let po = f.rules_for(&Slug::new("product-owner").unwrap()).unwrap();
+        let po = f.rules_for(&Slug::new("lead").unwrap()).unwrap();
         assert!(f.policies.contains_key("qa-only"));
         let from_policy = |set: &crate::permissions::RuleSet| {
             set.commands
@@ -894,8 +891,8 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
     fn policies_can_only_cap() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",

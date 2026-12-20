@@ -52,7 +52,7 @@ they talk in and what they know. It's kept apart from your code.
 
 **A bot** is a colleague with one job. It has a name, instructions in plain words, the skills it
 may use, its own memory, and rules for what it may do without asking. Forge comes with starters
-such as a developer, a reviewer, a product owner and a domain expert, who looks after the words
+such as a developer, a reviewer, a lead and a domain expert, who looks after the words
 your project uses. Change them, or write your own.
 
 **A channel** is a shared conversation, like in any chat app. `#all` is always there, with every

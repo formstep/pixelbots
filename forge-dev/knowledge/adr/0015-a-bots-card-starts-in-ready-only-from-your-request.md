@@ -5,20 +5,20 @@ accept
 
 ## Context
 
-Spec §9.3 step 1: product-owner interviews you, writes the spec and "creates the cards
+Spec §9.3 step 1: lead interviews you, writes the spec and "creates the cards
 directly in **Ready**. The workflows inherit the authorization of your request … Apart from
-product-owner's cards from your own request, only you can move a card to Ready, so bots
+lead's cards from your own request, only you can move a card to Ready, so bots
 can't start workflows for each other." Until M5, no bot's card lands in Ready (§10.1), and a
 bot's `create_card` makes a card in Backlog with nobody assigned.
 
 A card in Ready starts work: its workflow, or a run of its bot (§10.1). So the spec's
 exception lets one bot start work, and only on your behalf. It names no rule for it: a bot's
 board actions are `create_card` and `comment` (§8.1, §4.2), and nothing says how forged knows
-a bot is product-owner, or what "from your own request" is.
+a bot is lead, or what "from your own request" is.
 
 Three ways to know a bot may do it:
 
-- **By its id**, `product-owner`. A factory's bots are yours, but an id is a name, not a
+- **By its id**, `lead`. A factory's bots are yours, but an id is a name, not a
   permission: renaming a bot, or a team that calls its intake bot `pm`, would change what it
   may do without a rule saying so.
 - **By a rule of its own** in `[permissions.board]`, as `create_card` and `comment` are, so
@@ -32,7 +32,7 @@ A rule of its own, and forged's own checks that no rule can loosen.
 - A third board action, `ready_card`: `board = { create_card = "ask", ready_card = "ask" }`,
   in `[permissions.board]`, policies and grants like the other two. With no rule it's
   `never`, so a bot without one isn't offered the tool. Once this is accepted, the default
-  team's product-owner gets `ready_card = "ask"`; until then no bot has it.
+  team's lead gets `ready_card = "ask"`; until then no bot has it.
 - Its own tool, `create_ready_card` (the card's fields and `assignee`, a bot of the factory),
   not a flag on `create_card`: a tool is offered by one action's rule, and `create_card` keeps
   refusing a column. Its ask says it starts work: the column, the assignee, and what it would
@@ -59,7 +59,7 @@ A rule of its own, and forged's own checks that no rule can loosen.
 
 ## Consequences
 
-- product-owner's intake can end in cards that start work, as §9.3 says, and only from a
+- lead's intake can end in cards that start work, as §9.3 says, and only from a
   conversation you had with it; a bot another bot asked, an automation's run, a workflow's
   step, a run working on a card, a run your shell output started, or a run that read anything
   untrusted (a web page, shared output, a tainted bot's words) can't.

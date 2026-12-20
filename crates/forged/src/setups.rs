@@ -324,12 +324,12 @@ mod tests {
         let before = factory(|f| give_setup(f, "developer"));
         let after = factory(|f| {
             give_setup(f, "developer");
-            give_setup(f, "product-owner");
+            give_setup(f, "lead");
             forge_testkit::write(f, "bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n");
             forge_testkit::write(f, "bots/qa/system.md", "You test.");
             give_setup(f, "qa");
         });
-        // product-owner was there; it got a setup, but wasn't added.
+        // lead was there; it got a setup, but wasn't added.
         assert_eq!(added(&before, &after), ["qa"]);
         let without = factory(|_| {});
         assert_eq!(added(&without, &before), Vec::<String>::new());

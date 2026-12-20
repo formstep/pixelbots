@@ -160,7 +160,7 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         stale: false,
     };
     let brief = forge_proto::BriefAsk {
-        bot: "product-owner".into(),
+        bot: "lead".into(),
         name: "csv-export".into(),
         file: "knowledge/briefs/csv-export.md".into(),
         reason: "you asked for CSV export".into(),

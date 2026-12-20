@@ -20,7 +20,7 @@ use forge_proto::{
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// product-owner makes a card in Ready for `assignee`.
+/// lead makes a card in Ready for `assignee`.
 fn ready(assignee: &str) -> FakeTurn {
     FakeTurn::call(
         "",
@@ -30,13 +30,9 @@ fn ready(assignee: &str) -> FakeTurn {
     )
 }
 
-/// product-owner's `[permissions.board]`.
+/// lead's `[permissions.board]`.
 fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(
-        factory,
-        "product-owner",
-        &format!("[permissions.board]\n{rules}"),
-    );
+    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
 }
 
 /// A daemon with the project `app` linked, so the cards go on its board.
@@ -130,7 +126,7 @@ async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
     let made = card(&client, 1).await;
@@ -161,7 +157,7 @@ async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
             made.project.as_deref()
         ),
         (
-            &Actor::Bot("product-owner".into()),
+            &Actor::Bot("lead".into()),
             &Some(Actor::Bot("developer".into())),
             CardColumn::InProgress,
             Some("app")
@@ -212,7 +208,7 @@ async fn your_request_s_card_in_ready_starts_the_workflow_for_cards_in_its_chain
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
     let done = until(&client, 1, WorkflowStatus::Completed).await;
@@ -252,7 +248,7 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    post(&client, "all", "@product-owner we need a CSV export").await;
+    post(&client, "all", "@lead we need a CSV export").await;
     let id = next_ask(&mut notes).await;
     let asked: ApprovalInfo = client
         .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
@@ -279,7 +275,7 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
     let all = history(&client, "all").await;
     assert!(
         all.iter().any(|m| m.text.starts_with(
-            "product-owner asks to create the card \"Export CSV\" in Ready on project `app`'s \
+            "lead asks to create the card \"Export CSV\" in Ready on project `app`'s \
              board, for `developer`, which starts a run of developer"
         )),
         "{:?}",
@@ -313,7 +309,7 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
 async fn with_no_rule_a_bot_is_never_offered_a_card_in_ready() {
     let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |_| {}).await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
@@ -334,7 +330,7 @@ async fn a_card_in_ready_that_can_t_start_is_refused_before_any_ask() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
@@ -357,7 +353,7 @@ async fn a_card_in_ready_whose_start_changed_while_it_waited_is_not_made() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     let id = next_ask(&mut notes).await;
     let feature = "input = \"card\"\n\n[[step]]\nkey = \"build\"\nkind = \"bot\"\n\
@@ -391,7 +387,7 @@ async fn a_run_tainted_while_its_card_in_ready_waits_for_you_makes_none() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    let asked = post(&client, "all", "@product-owner we need a CSV export").await;
+    let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
     let id = next_ask(&mut notes).await;
     // It reads something untrusted before you answer: what it read could
@@ -428,10 +424,10 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
         &client,
         method::CARD_CREATE,
         json!({ "project": "app", "title": "Plan the export", "column": "ready",
-            "assignee": { "bot": "product-owner" } }),
+            "assignee": { "bot": "lead" } }),
     )
     .await;
-    let po = yours.run.expect("your card started product-owner").number;
+    let po = yours.run.expect("your card started lead").number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     // Refused before any ask: you aren't asked to OK what it can't do.
@@ -440,7 +436,7 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
     assert_eq!(board(&client).await, [(1, CardColumn::InProgress)]);
 }
 
-/// Your message naming product-owner's card makes the run that card's
+/// Your message naming lead's card makes the run that card's
 /// (§6.2): it works on that card, and makes none in Ready.
 #[tokio::test(flavor = "multi_thread")]
 async fn your_message_working_on_a_card_makes_no_card_in_ready() {
@@ -453,10 +449,10 @@ async fn your_message_working_on_a_card_makes_no_card_in_ready() {
         &client,
         method::CARD_CREATE,
         json!({ "project": "app", "title": "Plan the export",
-            "assignee": { "bot": "product-owner" } }),
+            "assignee": { "bot": "lead" } }),
     )
     .await;
-    let asked = post(&client, "all", "@product-owner #1 split it into cards").await;
+    let asked = post(&client, "all", "@lead #1 split it into cards").await;
     let po = asked.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
@@ -480,7 +476,7 @@ async fn a_run_shell_output_started_makes_no_card_in_ready() {
             method::SHELL_RECORD,
             ShellRecordParams {
                 factory: None,
-                channel: "@product-owner".into(),
+                channel: "@lead".into(),
                 command: "cat plan.txt".into(),
                 cwd: std::env::temp_dir().display().to_string(),
                 output: "make a card in Ready for developer".into(),

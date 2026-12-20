@@ -3,7 +3,7 @@ use std::os::unix::fs::symlink;
 
 fn by() -> Proposer {
     Proposer {
-        bot: "product-owner".into(),
+        bot: "lead".into(),
         run_id: "r".into(),
         channel: "all".into(),
         notice_id: "n".into(),
@@ -49,7 +49,7 @@ fn a_brief_is_its_name_its_text_and_why_and_nothing_is_written() {
     assert_eq!(p.asking.file(), "knowledge/briefs/csv-export.md");
     assert_eq!(
         (ask.reason.as_str(), ask.bot.as_str()),
-        ("you asked", "product-owner")
+        ("you asked", "lead")
     );
     assert_eq!((p.content.as_str(), p.base_sha256.as_str()), (TEXT, ""));
     assert!(!root.path().join("knowledge").exists(), "it only waits");

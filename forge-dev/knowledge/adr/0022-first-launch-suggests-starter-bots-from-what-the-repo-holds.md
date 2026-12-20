@@ -12,7 +12,7 @@ job and main permissions; bots you don't seem to need start unticked, with the r
 tick the ones you want, adjust permissions (`p`) and add them, or `/install` a template
 instead; then the new bots set themselves up one at a time (§6.3). §5 says the suggested bots
 are ordinary bots defined by files, shipped as the built-in `starter` template. The mockup
-(`docs/design/Launch.html`) shows nine: product-owner, domain-expert, designer, developer, qa,
+(`docs/design/Launch.html`) shows nine: lead, domain-expert, designer, developer, qa,
 reviewer, ops, retro-bot, and architect unticked ("add later if the codebase grows").
 
 The spec doesn't say who reads your answer and the repo to make the suggestions (Forge calls
@@ -60,7 +60,7 @@ uses yet.
 - **`forge factory init` writes no bots**, as §13.1 has it; `--bots <ids>` (or `--bots all`)
   writes those starter bots at once, for scripts, tests and a quick start without the TUI.
 - **What the starter grants.** developer edits files and commits on its own branch without
-  asking, and asks before pushing; product-owner makes cards without asking; designer and qa
+  asking, and asks before pushing; lead makes cards without asking; designer and qa
   ask before editing files or committing; reviewer, domain-expert and architect ask before
   editing files and never commit; ops and retro-bot only read. None has a command rule, so
   each asks before every command until you give it one.

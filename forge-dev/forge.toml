@@ -24,7 +24,7 @@ run_wall_time = "45m"
 daily_tokens = 1_000_000_000_000
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 
 [auto_merge]                      # spec §9.5 and §22.2
 enabled = false                   # waiting for your decision (spec §21)

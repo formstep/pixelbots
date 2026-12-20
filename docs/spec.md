@@ -77,7 +77,7 @@ my-factory/
 ├── workflows/<name>.toml       multi-bot pipelines
 ├── knowledge/GLOSSARY.md       shared glossary (maintained by domain-expert)
 ├── knowledge/adr/NNNN-*.md     decisions
-├── knowledge/briefs/           specs proposed by product-owner
+├── knowledge/briefs/           specs proposed by lead
 ├── templates/<name>/           installed templates (same layout, namespaced)
 ├── policies/                   factory-wide rules (deny lists, ceilings)
 ├── mcp/servers.toml            MCP servers, without secrets
@@ -192,7 +192,7 @@ Forge suggests these at first launch (§13). None are hard-coded: each is an ord
 
 | Bot | Job | Default permissions |
 |---|---|---|
-| **product-owner** | Answers in `#all` when you @mention it. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
+| **lead** | Answers in `#all` when you @mention it. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
 | **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
 | **developer** | Implements cards and fixes. | files, git, project build/test commands |
 | **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
@@ -432,7 +432,7 @@ A workflow is a file in `workflows/` with typed steps (example in Appendix B). A
 
 ### 9.3 `build-feature`
 
-1. product-owner interviews you, writes the spec to `knowledge/briefs/` and creates the cards directly in **Ready**. The workflows inherit the authorization of your request; you can pause any card with `space`. Apart from product-owner's cards from your own request, only you can move a card to Ready, so bots can't start workflows for each other.
+1. lead interviews you, writes the spec to `knowledge/briefs/` and creates the cards directly in **Ready**. The workflows inherit the authorization of your request; you can pause any card with `space`. Apart from lead's cards from your own request, only you can move a card to Ready, so bots can't start workflows for each other.
 2. A card in Ready starts the workflow for its assigned bot, in a worktree.
 3. (if the card needs design) designer makes an HTML mock; you or reviewer approve it (gate).
 4. developer implements it.
@@ -469,11 +469,11 @@ Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tel
 
 ### 10.1 Board
 
-Native Kanban: boards, columns, cards (title, description, priority, labels, assignee, due date, blocked-by, version), comments, activity. Columns: backlog · ready · in progress · review · done. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by product-owner for cards it creates from your request (§9.3). Every change is an event. In v1 the board lives on your daemon only. Search (`card.search`) finds the newest 50 cards on every board, or on one project's, whose title, description, a label or a comment contains the text, ignoring case and with no wildcards (a search is at most 200 characters); `board.list` lists the factory's own board and each project's, linked on this Mac or still holding cards, with how many cards each has per column.
+Native Kanban: boards, columns, cards (title, description, priority, labels, assignee, due date, blocked-by, version), comments, activity. Columns: backlog · ready · in progress · review · done. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by lead for cards it creates from your request (§9.3). Every change is an event. In v1 the board lives on your daemon only. Search (`card.search`) finds the newest 50 cards on every board, or on one project's, whose title, description, a label or a comment contains the text, ignoring case and with no wildcards (a search is at most 200 characters); `board.list` lists the factory's own board and each project's, linked on this Mac or still holding cards, with how many cards each has per column.
 
 A card starts when a change brings it into Ready (it's made there, moved there, or its assignee or blocked-by changes while it's there) or when the last card it's blocked by reaches Done, and only if its assignee is a bot, every card it's blocked by is done, and no run it started is still going; so moving it out and back while its run goes starts nothing, and a card left in Ready after its run ended stays put until you move it again. A card that can't start says why (`waits for #61`, `assign a bot to start it`). A card whose project isn't linked on this Mac, or whose bot left the factory, doesn't start: a change of yours that would start it is refused with the reason, and one released by the card it waited for stays in Ready while `#all` is told why. Starting is decided in the same transaction as the change, so two racing changes start it once; a change names the card's version and a stale one is refused. Until workflows (M5), starting is one run of the assignee in its own chat (`@bot`), under your confirmation (moving the card is it), in the card's project checkout; its task is the card's title and description, taken when it starts, and what a bot wrote there is marked untrusted (§16.1). Forge then moves the card to In progress. When the run ends, the card stays where it is and shows how the run ended; moving it on is yours. A card can also be worked from chat: `#62` in a message to its bot makes that run the card's (§6.2).
 
-A bot writes on the board as itself, only on its run's board (its project's, or the factory's own when the run has none, so its two board tools are offered even without a project folder). Its tool makes a card from a title, description, labels and priority only: the card lands in Backlog with no assignee, due date or blockers, and a bot can't move, assign or edit a card. Its comments are trusted as a bot's; only you write what is trusted as yours. What it writes is cleared of secrets and must fit the limits yours does, and what can't be written (an unknown card, another board's card, a title or comment too long) is refused before anything is asked. Until workflows (M5), no bot's card lands in Ready, product-owner's included (§9.3).
+A bot writes on the board as itself, only on its run's board (its project's, or the factory's own when the run has none, so its two board tools are offered even without a project folder). Its tool makes a card from a title, description, labels and priority only: the card lands in Backlog with no assignee, due date or blockers, and a bot can't move, assign or edit a card. Its comments are trusted as a bot's; only you write what is trusted as yours. What it writes is cleared of secrets and must fit the limits yours does, and what can't be written (an unknown card, another board's card, a title or comment too long) is refused before anything is asked. Until workflows (M5), no bot's card lands in Ready, lead's included (§9.3).
 
 ### 10.2 Files
 
@@ -806,7 +806,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 | **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
 | **M3** | MCP, the browser and secrets (4 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances; `forge browser` with a headless Chrome per run; secrets for bots' commands and the Secrets page | qa screenshots a page at two widths with `forge browser` and reads them, with `forge browser eval` asking. A remote OAuth server survives a daemon restart. qa's `npm test` gets a test key that the run's model, chat and journal know only by name. |
 | **M4** | Automations and worktrees (5 wk): automation files and all triggers, guards and breaker, automation host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
-| **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, product-owner intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
+| **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, lead intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
 | **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, automations off. A retro proposal opens the right form. |
 | **M7** | heal-incident with your merge (3 wk): Sentry error source, incidents, structured records, regression proof, PR with a human merge, wait for deploy, watch, revert as a proposal | In a staging drill, a seeded error produces INC-n and a PR whose new test fails on the base and passes on the head. After you merge, an injected error spike produces a revert proposal within 5 minutes. |
 | **M8** | Earned autonomy (2 wk): auto-merge with every §9.5 rule, auto-revert once per incident, power assertion during watch, caps and kill switch | The drill auto-merges a qualifying fix, sends a fix that touches a migration to you, and auto-reverts a bad deploy exactly once, fully audited. |
@@ -819,7 +819,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 1. A user installs Forge, runs `forge`, and forged starts under launchd and survives a reboot.
 2. First launch reads the repo with consent, suggests bots, and each added bot completes or postpones its setup.
 3. Bot definitions load from the factory repo and are validated; invalid files are reported, not half-applied.
-4. A message without a mention in `#all` reaches product-owner; `@bot` typed by you starts a run after Enter.
+4. A message without a mention in `#all` reaches lead; `@bot` typed by you starts a run after Enter.
 5. Every run records exactly one authorization (§7.5). No run starts from bot-written or external text without your approval, except as a workflow step or an answer-only question.
 6. Permission asks appear at the moment of need with all five answers; personal and team grants behave as specified; `never` always wins.
 7. The command runner refuses unparsable or unpermitted parts of chained commands.
@@ -841,7 +841,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 
 **Confirmed:** forged runs under launchd and starts at login, so schedules and self-healing work after a reboot.
 
-**Kept as you decided:** automation files apply on `git pull` like other team changes; product-owner's cards start as soon as it creates them.
+**Kept as you decided:** automation files apply on `git pull` like other team changes; lead's cards start as soon as it creates them.
 
 **Waiting for your decision** (the spec uses these defaults until you choose; each came from the architecture and research reviews):
 1. **Auto-merge is earned and limited** (§9.5): first 3 workflow PRs merged by you, at most 5 files and 200 lines, no factory files, CI, migrations or lock files, one per day. The alternative is your original decision: merge whenever all checks pass.

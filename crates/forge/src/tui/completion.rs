@@ -443,10 +443,7 @@ mod tests {
     fn an_at_lists_the_bots_to_ask_the_channels_first() {
         let mut app = with_channels();
         type_text(&mut app, "@");
-        assert_eq!(
-            labels(&app),
-            ["@product-owner", "@developer", "@all", "@you"]
-        );
+        assert_eq!(labels(&app), ["@lead", "@developer", "@all", "@you"]);
         type_text(&mut app, "d");
         assert_eq!(labels(&app), ["@developer"]);
         press(&mut app, KeyCode::Backspace);
@@ -458,7 +455,7 @@ mod tests {
         type_text(&mut app, "please look @");
         assert_eq!(
             labels(&app),
-            ["@developer", "@product-owner", "@all", "@you", "@onur"],
+            ["@developer", "@lead", "@all", "@you", "@onur"],
             "mid-text too, the channel's bots first, then you by both names"
         );
         let list = app.completion().unwrap();
@@ -469,7 +466,7 @@ mod tests {
         app.composer = "@".into();
         assert_eq!(
             labels(&app),
-            ["@developer", "@product-owner", "@you", "@onur"],
+            ["@developer", "@lead", "@you", "@onur"],
             "a bot's chat has no @all"
         );
         for text in ["mail me@", "a@b", "@dev!", "@developer ", "/add-bot @d"] {
@@ -494,16 +491,16 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "hi @developer and @developer ");
 
-        app.composer = "@pro".into();
+        app.composer = "@le".into();
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "closed");
         assert_eq!(
             (app.focus, app.composer.text()),
-            (Focus::Typing, "@pro"),
+            (Focus::Typing, "@le"),
             "and you keep writing"
         );
-        type_text(&mut app, "d");
-        assert_eq!(labels(&app), ["@product-owner"], "typing opens it again");
+        type_text(&mut app, "a");
+        assert_eq!(labels(&app), ["@lead"], "typing opens it again");
 
         app.composer = "@developer".into();
         assert_eq!(
@@ -624,7 +621,7 @@ mod tests {
         );
         app.open("ops");
         app.composer = "/add-bot ".into();
-        assert_eq!(labels(&app), ["product-owner"]);
+        assert_eq!(labels(&app), ["lead"]);
         app.composer = "/remove-bot @d".into();
         assert_eq!(labels(&app), ["developer"]);
         app.composer = "/new-channel ".into();
@@ -634,7 +631,7 @@ mod tests {
             "its name is yours to choose"
         );
         app.composer = "/new-channel launch developer ".into();
-        assert_eq!(labels(&app), ["product-owner"], "not a bot twice");
+        assert_eq!(labels(&app), ["lead"], "not a bot twice");
         app.composer = "/new-channel launch developer : for p".into();
         assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
     }

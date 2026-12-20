@@ -289,10 +289,10 @@ async fn grants_reach_only_where_they_were_given() {
         // Run 3, developer: your grant on this Mac applies.
         command("echo hello there d"),
         FakeTurn::text("3"),
-        // Run 4, product-owner: your grant was for developer only.
+        // Run 4, lead: your grant was for developer only.
         command("echo hello there e"),
         FakeTurn::text("4"),
-        // Run 5, product-owner: shared with the team, as a proposal.
+        // Run 5, lead: shared with the team, as a proposal.
         command("ls"),
         FakeTurn::text("5"),
     ])
@@ -340,7 +340,7 @@ async fn grants_reach_only_where_they_were_given() {
     run_answering(
         &client,
         &mut notes,
-        "@product-owner e",
+        "@lead e",
         &[(GrantScope::Deny, None)],
         "completed",
     )
@@ -350,7 +350,7 @@ async fn grants_reach_only_where_they_were_given() {
     run_answering(
         &client,
         &mut notes,
-        "@product-owner ls",
+        "@lead ls",
         &[(GrantScope::Team, None)],
         "completed",
     )
@@ -369,11 +369,11 @@ async fn grants_reach_only_where_they_were_given() {
         .unwrap();
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].ask.kind(), ApprovalKind::Proposal);
-    assert_eq!(open[0].requested_by, "product-owner");
+    assert_eq!(open[0].requested_by, "lead");
     let text =
         std::fs::read_to_string(d.home.path().join("factories/test-factory/local.toml")).unwrap();
     assert!(
-        !text.contains("product-owner"),
+        !text.contains("lead"),
         "a team answer isn't a Mac grant: {text}"
     );
 }

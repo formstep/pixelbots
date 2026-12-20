@@ -481,10 +481,10 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
         id: 7,
         status: ApprovalStatus::Pending,
         run: Some(3),
-        requested_by: "product-owner".into(),
+        requested_by: "lead".into(),
         channel: Some("all".into()),
         ask: Ask::Brief(BriefAsk {
-            bot: "product-owner".into(),
+            bot: "lead".into(),
             name: "csv-export".into(),
             file: "knowledge/briefs/csv-export.md".into(),
             reason: "you asked".into(),
@@ -503,7 +503,7 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
     assert_eq!(
         show(&brief),
         [
-            "   7  pending   product-owner (run #3): proposes the brief csv-export \
+            "   7  pending   lead (run #3): proposes the brief csv-export \
              (knowledge/briefs/csv-export.md)",
             "  file:    knowledge/briefs/csv-export.md",
             "  reason:  you asked",

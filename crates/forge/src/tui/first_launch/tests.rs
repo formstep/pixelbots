@@ -27,7 +27,7 @@ fn suggestions(folder: Option<&str>) -> StarterSuggestions {
         found: None,
         unread: None,
         bots: vec![
-            bot("product-owner", true),
+            bot("lead", true),
             bot("developer", true),
             bot("architect", false),
         ],
@@ -175,7 +175,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Char(' '));
 
-    // p opens product-owner's bot.toml; a narrowing is checked, and adds
+    // p opens lead's bot.toml; a narrowing is checked, and adds
     // wait for it.
     press(&mut app, KeyCode::Up);
     let opened = press(&mut app, KeyCode::Char('p'));
@@ -184,12 +184,12 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     };
     assert_eq!(
         (bot.as_str(), text.as_str()),
-        ("product-owner", "[bot]\nid = \"product-owner\"\n")
+        ("lead", "[bot]\nid = \"lead\"\n")
     );
     let mine = format!("{text}# mine\n");
     let check = app.starter_narrowed(bot, mine.clone());
     let want = StarterCall::Check {
-        bot: "product-owner".into(),
+        bot: "lead".into(),
         text: mine.clone(),
     };
     assert_eq!(check, Some(Request::Starter(want.clone())));
@@ -218,11 +218,11 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert!(form.picks[1].bot.refused.is_empty());
 
     let added = calls(&press(&mut app, KeyCode::Enter));
-    let narrowed = BTreeMap::from([("product-owner".to_string(), mine)]);
+    let narrowed = BTreeMap::from([("lead".to_string(), mine)]);
     assert_eq!(
         added,
         [StarterCall::Add {
-            bots: vec!["product-owner".into(), "architect".into()],
+            bots: vec!["lead".into(), "architect".into()],
             narrowed,
         }]
     );
@@ -233,7 +233,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert_eq!(step(&app), Step::Adding);
 
     let done = StarterAdded {
-        bots: vec!["product-owner".into(), "architect".into()],
+        bots: vec!["lead".into(), "architect".into()],
         files: Vec::new(),
         setups: vec!["architect".into()],
     };
@@ -241,10 +241,7 @@ fn the_ticked_bots_are_added_as_you_narrowed_them() {
     assert!(app.launch.is_none());
     assert!(after.contains(&Effect::Request(Request::LoadBots)));
     let said = &app.entries().last().expect("a note").text;
-    assert!(
-        said.starts_with("Added product-owner, architect."),
-        "{said}"
-    );
+    assert!(said.starts_with("Added lead, architect."), "{said}");
     // A setup that waits is named, and how to start it, never started.
     assert!(
         said.ends_with("`/setup architect` starts it when you're ready."),
@@ -291,7 +288,7 @@ fn a_narrowing_not_taken_holds_the_add_and_is_yours_to_edit() {
     assert_eq!(
         added,
         [StarterCall::Add {
-            bots: vec!["product-owner".into()],
+            bots: vec!["lead".into()],
             narrowed: BTreeMap::new(),
         }]
     );
@@ -358,7 +355,7 @@ fn a_bot_the_factory_has_cant_be_ticked() {
     press(&mut app, KeyCode::Char(' '));
     assert!(!app.launch.as_ref().unwrap().picks[0].ticked);
     assert!(press(&mut app, KeyCode::Char('p')).is_empty());
-    assert_eq!(app.starter_narrowed("product-owner", "x".into()), None);
+    assert_eq!(app.starter_narrowed("lead", "x".into()), None);
     // One it doesn't have is yours to tick.
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
@@ -376,7 +373,7 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
         "May I read the repo in /code/shop?",
         "you: features",
         "I suggest 2 bots.",
-        "› [x] product-owner  product-owner's job · asks before commands",
+        "› [x] lead  lead's job · asks before commands",
         "  [x] developer  developer's job · asks before commands",
         "  [ ] architect  add later if the codebase grows",
     ] {

@@ -347,7 +347,7 @@ pub(crate) mod tests {
 
     pub(crate) fn with_bots() -> App {
         let mut app = App::default();
-        let bots = ["product-owner", "developer"]
+        let bots = ["lead", "developer"]
             .iter()
             .map(|id| BotInfo {
                 id: (*id).into(),
@@ -552,9 +552,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         assert_eq!(
             ctrl(&mut app, 'j'),
-            [Effect::Request(Request::LoadHistory(
-                "@product-owner".into()
-            ))]
+            [Effect::Request(Request::LoadHistory("@lead".into()))]
         );
         ctrl(&mut app, 'j');
         assert_eq!(app.current, "@developer");
@@ -581,9 +579,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             press(&mut app, KeyCode::Down),
-            [Effect::Request(Request::LoadHistory(
-                "@product-owner".into()
-            ))],
+            [Effect::Request(Request::LoadHistory("@lead".into()))],
             "down opens the next chat"
         );
         press(&mut app, KeyCode::Down);
@@ -721,7 +717,7 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "@product-owner", "arrows still move");
+        assert_eq!(app.current, "@lead", "arrows still move");
         press(&mut app, KeyCode::Up);
         crate::tui::keys::asks::tests::settle(&mut app);
         assert!(app.live_card().is_some());

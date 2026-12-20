@@ -1,6 +1,6 @@
 [[channel]]
 name = "all"
-default_bot = "product-owner"
+default_bot = "lead"
 
 [[channel]]
 name = "reviews"
@@ -9,5 +9,5 @@ default_bot = "reviewer"
 
 [[channel]]
 name = "retro"
-members = ["retro-bot", "developer", "reviewer", "qa", "domain-expert", "product-owner"]
+members = ["retro-bot", "developer", "reviewer", "qa", "domain-expert", "lead"]
 default_bot = "retro-bot"

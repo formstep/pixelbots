@@ -23,5 +23,5 @@ there (§9.3).
 ## Consequences
 
 Custom columns would need a migration that adds the two tables and moves `column_key` into
-them. product-owner's cards created in Ready from your request (§9.3) come with workflow
+them. lead's cards created in Ready from your request (§9.3) come with workflow
 authorization in M5; until then only you put cards in Ready.

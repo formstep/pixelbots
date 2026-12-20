@@ -18,7 +18,7 @@ fn read(skill: &str, file: Option<&str>) -> FakeTurn {
 }
 
 /// A daemon whose developer uses the skill `test-design`, and whose
-/// product owner uses none.
+/// lead uses none.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
         forge_testkit::write(f, "skills/test-design/SKILL.md", SKILL);
@@ -64,7 +64,7 @@ async fn a_bot_is_told_its_skills_and_reads_one_without_asking() {
     );
 
     // A bot that lists no skill is told of none and offered no tool.
-    run_to_end(&client, &mut notes, "@product-owner hi", "completed").await;
+    run_to_end(&client, &mut notes, "@lead hi", "completed").await;
     let last = d.fake.requests().pop().unwrap();
     assert!(!last.messages[0].content.contains("Your skills"));
     assert!(!last.tools.iter().any(|t| t.name == "read_skill"));
