@@ -475,8 +475,18 @@ mod the_chat_screens_as_drawn {
         }
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("files, the last one", &app, size) {
-                let foot = ["› file 49", "Made by runs", "none yet", "Brought in"];
-                assert_in_order(&drawn, &[&foot[..], &["none yet"]].concat());
+                let empty = ["Made by runs  none yet", "Brought in  none yet"];
+                assert_in_order(&drawn, &[&["› file 49"], &empty[..]].concat());
+            }
+        }
+        // Card #59: with every file pinned, three groups are empty.
+        for file in app.files.list.as_mut().expect("files listed") {
+            file.pinned = true;
+        }
+        for size in [SMALL_SIZE, (80, 20), (60, 20)] {
+            for drawn in print_whole("files, every one pinned", &app, size) {
+                let words = ["› file 49", "Knowledge  none yet", "Brought in  none yet"];
+                assert_in_order(&drawn, &words);
             }
         }
     }

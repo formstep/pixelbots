@@ -166,9 +166,6 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             rows.push(Row::blank());
         }
         rows.push(collection_row(t, collection, &mine, width));
-        if mine.is_empty() {
-            rows.push(Row::text(4, "none yet", t.muted));
-        }
         for a in mine {
             item(&mut rows, a, &a.title, 0);
         }
@@ -177,7 +174,9 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
     (rows, at)
 }
 
-/// A collection's heading: its name, and how many of each kind it holds.
+/// A collection's heading: its name, and how many of each kind it holds, or
+/// that it's empty. That has no row of its own, so that at 80×24 the last
+/// file still shows with every empty group below it.
 fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize) -> Row {
     let mut kinds: Vec<String> = Vec::new();
     for kind in ArtifactKind::ALL {
@@ -187,8 +186,8 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
             kinds.push(format!("{n} {}", if n == 1 { one } else { many }));
         }
     }
-    let about = if kinds.is_empty() {
-        String::new()
+    let about = if mine.is_empty() {
+        "  none yet".to_string()
     } else {
         format!("  {}", kinds.join(" · "))
     };
@@ -374,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_file_stays_in_view_above_as_many_rows_as_the_list_has() {
+    fn the_last_file_shows_with_every_empty_group_below_it() {
         let mut app = on_files();
         let mut listed = knowledge();
         for file in &mut listed {
@@ -384,12 +383,17 @@ mod tests {
         for _ in 0..4 {
             press(&mut app, KeyCode::Down);
         }
-        // The other groups are empty: nine rows, all the list has at 80×24.
-        let shot = screen(&app, 80, 24);
-        assert!(
-            shot.lines().any(|row| row.trim().starts_with("› ")),
-            "{shot}"
-        );
+        // The other groups are empty: six rows below the file. 60×20 is the
+        // smallest terminal Forge is drawn for.
+        for (width, height) in [(80, 24), (80, 20), (60, 20)] {
+            let shot = screen(&app, width, height);
+            let rows: Vec<&str> = shot.lines().map(str::trim).collect();
+            assert!(rows.iter().any(|row| row.starts_with("› ")), "{shot}");
+            for group in ["Knowledge", "Made by runs", "Brought in"] {
+                let empty = format!("{group}  none yet");
+                assert!(rows.contains(&empty.as_str()), "{empty}:\n{shot}");
+            }
+        }
     }
 
     #[test]
@@ -413,9 +417,8 @@ mod tests {
             "Knowledge  1 glossary · 1 spec",
             "Glossary",
             "CSV export",
-            "Made by runs",
-            "Brought in",
-            "none yet",
+            "Made by runs  none yet",
+            "Brought in  none yet",
             "by Onur · dec 6 · pinned",
             "One writer thread.",
             "↓ files",

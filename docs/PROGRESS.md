@@ -2247,11 +2247,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the top). The settings above a secret while you type its value or confirm its delete
   (*recommended*: accept, `esc` brings them back). The empty chat's hint under first launch's
   form (accept). Waiting's heading under 30 rows, which says they're oldest first (accept; the
-  count is in the header). What can't be reached at all is a defect, not a choice, and has
-  cards on forge-dev: Files' last `none yet` with every file pinned is left, which the 80×24 test
-  has no case for (card #59). A bot below the sidebar's foot, the Settings text between lines you
-  can select and Files' other empty groups can be reached since cards #49 and #50. The spec could
-  add to criterion 17: "what doesn't fit says so, or a key the footer shows reaches it".
+  count is in the header). What can't be reached at all is a defect, not a choice, and none
+  is left that the 80×24 test finds: a bot below the sidebar's foot, the Settings text between
+  lines you can select and Files' empty groups can be reached since cards #49, #50 and #59. The
+  spec could add to criterion 17: "what doesn't fit says so, or a key the footer shows reaches it".
 - **What Forge is and how it looks, in two drafts** (read them, change what's wrong): you asked for
   a `designer` bot that works with impeccable as FormStep does, and that skill starts from a
   `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
