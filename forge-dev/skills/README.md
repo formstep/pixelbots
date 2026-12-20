@@ -6,7 +6,7 @@ Claude Code and other agents working in this repository use the same rules as Fo
 
 | Skill | Used by | Source | License |
 |---|---|---|---|
-| `forge-rust-style` | developer, designer, reviewer, qa | written for Forge | MIT |
+| `forge-rust-style` | developer, reviewer, qa | written for Forge | MIT |
 | `thermo-nuclear-code-quality-review` | reviewer | FormStep's own skill, copied 2026-12-14; `references/rust.md` and the closing "Rust" section added for Forge | FormStep |
 | `pragmatic-rust-guidelines` | developer, reviewer | [microsoft/rust-guidelines](https://github.com/microsoft/rust-guidelines) at `28f8306`; guideline files unchanged, `SKILL.md` written for Forge | MIT, see `LICENSE.md` |
 | `rust-best-practices` | developer, reviewer | [apollographql/skills](https://github.com/apollographql/skills) at `7bb6475`, unchanged | MIT, see `LICENSE` |

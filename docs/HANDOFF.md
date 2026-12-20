@@ -114,13 +114,18 @@ What Onur should know:
   be33502, 4e706f5, 1a45a2b (ADR 27's first card), d2b56fd, 0f43346, 19af458 (board tests moved
   out of a file past 1000 lines), 3a3b1c4, 9f314dd, 666ec15, 9cc978c, e830096 (ADR 27's last
   card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed),
-  f3e28ff (card #48: the user guide).
+  f3e28ff (card #48: the user guide), d76ba26 (the operator's correction to it; its body wrongly says
+  that a bot with no `ready_card` rule asks: it's refused, and the guide says it right).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks.
-- forge-dev has a `designer` (Onur, 2026-12-20): it designs and builds the TUI's screens with the
-  impeccable skill, from `PRODUCT.md` and `DESIGN.md` at the root, with the developer's
-  permissions. Cards about how a screen looks go to it.
+- forge-dev has a `designer` (Onur, 2026-12-20): it decides how the TUI's screens look and work,
+  with the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root. It never edits files
+  (`write = "never"`): it sketches, `developer` builds, it checks. A card about a screen goes as
+  two: the sketch to designer, then the build to developer, blocked by the first. A card's run
+  isn't given the card's comments, so the operator puts the sketch in the build card's text. The
+  two ask each other questions and leave notes with no ask; developer's `@designer` for the check
+  waits in Waiting.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
