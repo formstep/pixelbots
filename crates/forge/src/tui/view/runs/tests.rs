@@ -50,7 +50,11 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             text.contains("run #5    developer       ● waiting"),
             "a run waiting for a bot's answer is at work: {text}"
         );
-        assert!(text.contains("from #all · waits: question"), "{text}");
+        if height == 40 {
+            // Under 30 rows the list keeps a third: run #5's second line
+            // is below it there.
+            assert!(text.contains("from #all · waits: question"), "{text}");
+        }
         assert!(text.contains("run #7 was interrupted"), "{text}");
         assert!(
             text.contains("! it read shell output in #all: it can't widen"),
@@ -76,12 +80,8 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             text.contains("3   write    src/lib.rs · outcome unknown"),
             "the newest: {text}"
         );
-        if height == 40 {
-            assert!(text.contains("1   model    Claude Code (sonnet)"), "{text}");
-            assert!(text.contains("2   run      cargo test · failed"), "{text}");
-        } else {
-            assert!(text.contains("… 2 earlier steps · 1 failed"), "{text}");
-        }
+        assert!(text.contains("1   model    Claude Code (sonnet)"), "{text}");
+        assert!(text.contains("2   run      cargo test · failed"), "{text}");
         assert!(
             text.contains("r resume from the last saved step · d discard"),
             "{text}"
@@ -192,7 +192,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(first.contains("1   read     a"), "{first}");
     assert!(!first.contains("earlier steps"), "{first}");
     assert!(
-        first.contains("… 33 later steps · 2 outcome unknown"),
+        first.contains("… 32 later steps · 2 outcome unknown"),
         "what went wrong under the cut: {first}"
     );
 
@@ -234,8 +234,59 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(!hint_line(&app).contains("pgup"), "{}", hint_line(&app));
 }
 
+/// Under 30 rows, with the detail under the list, the list keeps a third
+/// of the body and no blank row stands over the steps' heading; from 30
+/// rows up the list keeps half, and the blank row is there.
 #[test]
-fn a_window_cuts_a_side_with_a_line_and_pages_with_one_step_carried_over() {
+fn a_short_terminal_gives_the_steps_more_rows() {
+    let mut app = app();
+    app.show(Screen::Runs, Focus::Within);
+    let selected = run(9, "all", RunStatus::Completed);
+    let mut runs = vec![selected.clone()];
+    runs.extend((1..=8).rev().map(|n| run(n, "all", RunStatus::Completed)));
+    app.update(Msg::Runs(runs));
+    let mut d = detail(&selected);
+    d.steps = steps(&[]);
+    app.update(Msg::Run(Box::new(d)));
+    let lines_of = |width, height| {
+        let text = screen(&app, width, height);
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        (text, lines)
+    };
+
+    let (text, lines) = lines_of(80, 24);
+    // The header and its rule, the tabs and their underline, then the list.
+    let rule = lines
+        .iter()
+        .skip(4)
+        .position(|l| l.starts_with('─'))
+        .unwrap();
+    assert_eq!(rule, 6, "a third of the body's 18 rows: {text}");
+    let heading = lines
+        .iter()
+        .position(|l| l.contains("40 steps, saved as they ran"))
+        .unwrap();
+    assert!(!lines[heading - 1].trim().is_empty(), "no blank: {text}");
+    let shown = lines.iter().filter(|l| l.contains("read     a")).count();
+    // 11 rows: the run's 3 lines, the heading, a cut line and 6 steps.
+    assert_eq!(shown, 6, "{text}");
+
+    let (text, lines) = lines_of(80, 40);
+    let rule = lines
+        .iter()
+        .skip(5)
+        .position(|l| l.starts_with('─'))
+        .unwrap();
+    assert_eq!(rule, 16, "half of the body's 33 rows: {text}");
+    let heading = lines
+        .iter()
+        .position(|l| l.contains("40 steps, saved as they ran"))
+        .unwrap();
+    assert!(lines[heading - 1].trim().is_empty(), "a blank: {text}");
+}
+
+#[test]
+fn a_window_cuts_a_side_with_a_line() {
     let all = Window::new(5, 5, None);
     assert_eq!((all.from, all.to), (0, 5), "they fit");
     assert!(all.fits());
@@ -244,29 +295,101 @@ fn a_window_cuts_a_side_with_a_line_and_pages_with_one_step_carried_over() {
     // 10 steps in 5 rows: the newest 4 under the line for the earlier.
     let newest = Window::new(10, 5, None);
     assert_eq!((newest.from, newest.to), (6, 10));
-    assert_eq!(newest.paged(true), None, "already at the newest");
-    let back = newest.paged(false);
-    assert_eq!(back, Some(3), "a page is the steps shown but one");
     // Both sides cut: 3 steps between two lines.
-    let middle = Window::new(10, 5, back);
-    assert_eq!((middle.from, middle.to), (3, 6));
-    assert_eq!(middle.paged(false), Some(1));
-    assert_eq!(Window::new(10, 5, Some(1)).paged(false), Some(0));
+    let middle = Window::new(10, 5, Some(4));
+    assert_eq!((middle.from, middle.to), (4, 7));
     // The first: 4 steps over the line for the later.
     let first = Window::new(10, 5, Some(0));
     assert_eq!((first.from, first.to), (0, 4));
-    assert_eq!(first.paged(false), Some(0), "pgup stops there");
-    assert_eq!(first.paged(true), Some(3));
-    assert_eq!(middle.paged(true), Some(5));
-    let near = Window::new(10, 5, Some(5));
-    assert_eq!(near.paged(true), None, "the newest again, followed");
-    assert_eq!(
-        Window::new(10, 5, Some(9)),
-        newest,
-        "past the newest is the newest"
-    );
+    // From the newest's first step, a page back is cut below.
+    let back = Window::new(10, 5, Some(9));
+    assert_eq!((back.from, back.to), (6, 9), "past it starts there");
 
     // No room: a step shows anyway.
     let tight = Window::new(10, 0, None);
     assert_eq!((tight.from, tight.to), (9, 10));
+}
+
+/// The window a page back (`down` false) or on from `w`.
+fn paged(w: Window, down: bool) -> Option<Window> {
+    w.paged(down).map(|at| Window::new(w.len, w.room, Some(at)))
+}
+
+/// pgup makes the top step the bottom one and pgdn the bottom step the top
+/// one, from the newest, the middle and the first, though the windows on
+/// either side show a different number of steps.
+#[test]
+fn a_page_keeps_the_step_at_its_edge() {
+    let newest = Window::new(10, 5, None);
+    assert_eq!(newest.paged(true), None, "already at the newest");
+    let middle = paged(newest, false).unwrap();
+    assert_eq!((middle.from, middle.to), (4, 7), "step 7 carried over");
+    let lower = paged(middle, false).unwrap();
+    assert_eq!((lower.from, lower.to), (2, 5), "step 5 carried over");
+    let first = paged(lower, false).unwrap();
+    assert_eq!((first.from, first.to), (0, 4), "the first page, whole");
+    assert_eq!(first.paged(false), Some(0), "pgup stops there");
+
+    let on = paged(first, true).unwrap();
+    assert_eq!((on.from, on.to), (3, 6), "step 4 carried over");
+    let on = paged(on, true).unwrap();
+    assert_eq!((on.from, on.to), (5, 8), "step 6 carried over");
+    assert_eq!(on.paged(true), None, "the newest again, followed");
+    assert_eq!(middle.paged(true), None, "step 7 shows at the newest");
+
+    // 107 steps in 38 rows, as at 130×50: 71–107, then 36–71.
+    let newest = Window::new(107, 38, None);
+    assert_eq!((newest.from, newest.to), (70, 107));
+    let back = paged(newest, false).unwrap();
+    assert_eq!((back.from, back.to), (35, 71));
+    // In 5 rows, as at 80×24: 104–107, then 102–104.
+    let newest = Window::new(107, 5, None);
+    assert_eq!((newest.from, newest.to), (103, 107));
+    let back = paged(newest, false).unwrap();
+    assert_eq!((back.from, back.to), (101, 104));
+
+    // Room for one step between the lines: from the newest 106–107, step
+    // 106 alone; then a page is a step.
+    let newest = Window::new(107, 3, None);
+    assert_eq!((newest.from, newest.to), (105, 107));
+    let back = paged(newest, false).unwrap();
+    assert_eq!((back.from, back.to), (105, 106), "step 106 carried over");
+    let back = paged(back, false).unwrap();
+    assert_eq!((back.from, back.to), (104, 105));
+    assert_eq!(back.paged(true), None, "the newest again: 106–107");
+    let on = Window::new(107, 3, Some(105)).paged(true);
+    assert_eq!(on, None, "the newest again");
+    // Room for one step under the line: pgup still moves.
+    let newest = Window::new(10, 2, None);
+    assert_eq!((newest.from, newest.to), (9, 10));
+    let back = paged(newest, false).unwrap();
+    assert_eq!((back.from, back.to), (8, 9));
+}
+
+#[test]
+fn the_number_column_fits_the_largest_step_number() {
+    let t = super::Theme::plain();
+    let numbered = |n| {
+        step(
+            n,
+            StepKind::ToolCall,
+            Some("read_file"),
+            "read_file a",
+            StepStatus::Finished,
+        )
+    };
+    let few: Vec<_> = (1..=40).map(numbered).collect();
+    assert_eq!(super::number_width(&few), 4, "at least 4");
+    let many = vec![numbered(999), numbered(1000)];
+    assert_eq!(super::number_width(&many), 5);
+    let text = |s, number| {
+        super::step(s, &t, number, 40)
+            .line
+            .spans
+            .iter()
+            .map(|s| s.content.to_string())
+            .collect::<String>()
+    };
+    assert_eq!(text(&many[0], 5), "999  read     a");
+    assert_eq!(text(&many[1], 5), "1000 read     a");
 }
