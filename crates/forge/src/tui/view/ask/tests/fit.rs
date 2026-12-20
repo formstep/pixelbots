@@ -280,6 +280,112 @@ fn a_cut_card_counts_the_lines_it_leaves_out() {
     }
 }
 
+/// Every kind of ask has one rhythm: with room, one blank row between its
+/// parts and at its ends, never two; without, none. The words are the same.
+#[test]
+fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt() {
+    let app = app();
+    let theme = Theme::plain();
+    let mut asks = asks_saying("some words");
+    asks.push(("command", ask(9, "all", "cargo test", &["cargo test"])));
+    asks.push(("a capped command", ask(9, "all", "cargo test", &[])));
+    let long_rule = "./deploy.sh --to production --region eu-north-1";
+    asks.push(("a long rule", ask(9, "all", "ls", &[long_rule])));
+    asks.push((
+        "budget",
+        crate::tui::keys::asks::tests::budget_ask(9, "all"),
+    ));
+    asks.push(("proposal", crate::tui::keys::asks::tests::proposal_ask(9)));
+    asks.push(("trust", trust_ask(9, forge_proto::TrustChange::Deleted)));
+    for (kind, asked) in asks {
+        let drawn = |room| {
+            let rows = super::super::card(&app, &asked, &theme, 70, room, usize::MAX);
+            let words = rows
+                .iter()
+                .map(|r| r.line.to_string().trim_end().to_string());
+            words.collect::<Vec<String>>()
+        };
+        let (roomy, tight) = (drawn(Room::Roomy), drawn(Room::Tight));
+        let at = format!("{kind}:\n{}", roomy.join("\n"));
+        assert!(!tight.iter().any(String::is_empty), "{kind}: {tight:?}");
+        assert!(
+            !roomy.windows(2).any(|w| w[0].is_empty() && w[1].is_empty()),
+            "two blank rows, {at}"
+        );
+        assert!(
+            roomy[0].is_empty() && roomy[roomy.len() - 1].is_empty(),
+            "{at}"
+        );
+        assert!(!roomy[1].is_empty(), "{at}");
+        // Below the head, and above the answers.
+        assert!(
+            roomy.iter().filter(|row| row.is_empty()).count() >= 3,
+            "{at}"
+        );
+        let said = |rows: &[String]| -> Vec<String> {
+            let blank = |row: &&String| row.is_empty() || *row == "│";
+            rows.iter().filter(|row| !blank(row)).cloned().collect()
+        };
+        assert_eq!(
+            said(&roomy),
+            said(&tight),
+            "{kind}: the same words in order"
+        );
+        // The box ends where Forge's words go on: a blank row between.
+        for pair in roomy.windows(2) {
+            let boxed = |row: &String| row.starts_with('│');
+            let forges = |row: &String| !boxed(row) && !row.is_empty();
+            let about_the_box = pair[1].contains('⋯') || pair[0].contains('⋯');
+            let unsaid = pair.iter().any(|row| row.contains("Forge can't show"));
+            let touch =
+                (boxed(&pair[0]) && forges(&pair[1])) || (forges(&pair[0]) && boxed(&pair[1]));
+            assert!(!touch || about_the_box || unsaid, "{pair:?}, {at}");
+        }
+    }
+}
+
+/// How many more lines a change has is Forge's to say: it stands on the
+/// panel, right under the change, and no blank row goes with it.
+#[test]
+fn what_forge_says_of_a_diff_stands_outside_the_box() {
+    let app = app();
+    let theme = Theme::plain();
+    let asked = |more| {
+        let mut asked = board_ask(AskTarget::File {
+            op: forge_proto::FileOp::Write,
+            path: "Makefile".into(),
+            write: Some(forge_proto::AskedWrite {
+                more,
+                ..write(&["all:"])
+            }),
+        });
+        if let Ask::Permission(p) = &mut asked.ask {
+            p.reason = Some("a target".into());
+        }
+        let rows = super::super::card(&app, &asked, &theme, 90, Room::Roomy, usize::MAX);
+        let words = rows
+            .iter()
+            .map(|r| r.line.to_string().trim_end().to_string());
+        words.skip(3).take(5).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        asked(0)[..4],
+        ["│ write Makefile", "│", "│    1 + all:", "│"],
+        "a blank row in the box on each side of the change"
+    );
+    let more = "  ⋯ 12 more changed lines: `forge approval text 9` prints the text whole";
+    assert_eq!(
+        asked(12),
+        [
+            "│ write Makefile",
+            "│",
+            "│    1 + all:",
+            more,
+            "│ reason: a target"
+        ]
+    );
+}
+
 /// Where not all of it fits, the hint that a command can be edited goes
 /// before any answer does.
 #[test]
@@ -298,7 +404,7 @@ fn a_card_fits_any_height_and_drops_its_hint_before_an_answer() {
             assert!(rows.len() <= most, "{kind} in {width}x{most}");
             let says = |words: &str| rows.iter().any(|r| r.line.to_string().contains(words));
             assert!(
-                !says("you can edit the command") || says("allow once"),
+                !says("edit the command first") || says("allow once"),
                 "{kind} in {width}x{most}"
             );
             // The line that says so takes the place of one.
@@ -373,10 +479,9 @@ fn a_bots_words_never_stand_as_a_line_of_forges() {
                     .filter(|row| row.line.to_string().contains('Ж'))
                     .peekable();
                 assert!(shown.peek().is_some(), "{kind}: it's on the card");
-                let boxed = format!("{}{}", " ".repeat(super::super::PAD.into()), theme.edge);
                 for row in shown {
                     let in_box =
-                        row.filled(theme.inset) && row.line.to_string().starts_with(&boxed);
+                        row.filled(theme.inset) && row.line.to_string().starts_with(theme.edge);
                     assert!(in_box, "{kind}: {:?}", row.line.to_string());
                 }
             }

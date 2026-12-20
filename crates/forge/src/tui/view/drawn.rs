@@ -1,0 +1,527 @@
+//! The chat and Waiting as whole screens, beside the sketch they're built
+//! from (DESIGN.md). To look at them, all or one by its test's name:
+//!
+//! ```sh
+//! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
+//! ```
+
+use super::tests::{app, buffer};
+use super::text::clock;
+use crate::tui::activity::tests::{call, event};
+use crate::tui::app::tests::{message, posted};
+use crate::tui::app::{App, Msg, Screen};
+use crate::tui::board::BoardMsg;
+use crate::tui::board::tests::board;
+use crate::tui::keys::asks::tests::{ask, settle, show};
+use crate::tui::keys::tests::{press, run};
+use crate::tui::theme::Theme;
+use forge_proto::{
+    ApprovalInfo, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep, RunStatus,
+};
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::KeyCode;
+use ratatui::style::Modifier;
+
+const SAID: &str = "I found the cause. **Checks:**\n\
+    - `cargo test` fails in `checkout::retry` one run in five, because the retry races the \
+    timer and the test reads the clock twice\n\
+    - see #61 and #61\n\n\
+    ```\nfn retry() {\n    sleep(1);\n}\n```";
+
+/// The chat where you asked developer for something and `said` is what it
+/// wrote before `calls`.
+fn chat(said: &str, calls: &[(&str, &str)]) -> App {
+    let mut app = app();
+    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+    let yours = "Fix the flaky checkout test, see #61";
+    app.update(posted(1, &message(1, "all", "you", "you", yours)));
+    let mut reply = message(10, "all", "developer", "bot", said);
+    reply.run_id = Some("r1".into());
+    app.update(posted(10, &reply));
+    let calls = calls.iter().zip(1..);
+    let events = calls.map(|((tool, on), seq)| event(seq, 20, &call("r1", tool, on)));
+    app.update(Msg::Activity(events.collect()));
+    let ended = message(40, "all", "forge", "forge", "run #1 ended");
+    app.update(posted(40, &ended));
+    app
+}
+
+fn worked() -> App {
+    chat(
+        SAID,
+        &[
+            ("read_skill", "forge-rust-style/SKILL.md"),
+            ("list_files", "."),
+            ("list_files", "crates/forge"),
+            ("read_file", "src/lib.rs"),
+            ("propose_glossary_term", "knowledge/GLOSSARY.md: Order"),
+            ("github__create_issue", r#"{"title":"x"}"#),
+            ("run_command", "cargo test"),
+        ],
+    )
+}
+
+fn command_ask() -> ApprovalInfo {
+    ask(
+        7,
+        "all",
+        "cargo test --workspace --locked",
+        &["cargo test …"],
+    )
+}
+
+fn asking() -> App {
+    let mut app = worked();
+    show(&mut app, vec![command_ask()]);
+    app
+}
+
+/// developer would change a file: a short diff, and why.
+fn file_ask() -> ApprovalInfo {
+    let line = |kind, line, text: &str| DiffLine {
+        kind,
+        line,
+        text: text.into(),
+    };
+    let mut asked = ask(8, "all", "", &["files.write"]);
+    if let Ask::Permission(p) = &mut asked.ask {
+        p.tool = "edit_file".into();
+        p.reason = Some("the test reads the clock twice".into());
+        p.keep = Keep::Rules(vec!["files.write".into()]);
+        p.target = AskTarget::File {
+            op: FileOp::Write,
+            path: "src/checkout/retry.rs".into(),
+            write: Some(AskedWrite {
+                new: false,
+                empty: false,
+                added: 2,
+                removed: 1,
+                diff: vec![
+                    line(DiffKind::Kept, 12, "fn retry() {"),
+                    line(DiffKind::Removed, 13, "    sleep(1);"),
+                    line(DiffKind::Added, 13, "    clock.advance(RETRY);"),
+                    line(DiffKind::Kept, 14, "}"),
+                    line(DiffKind::Gap, 40, ""),
+                    line(DiffKind::Added, 55, "    // the timer fires once"),
+                ],
+                more: 0,
+            }),
+        };
+    }
+    asked
+}
+
+fn file_asking() -> App {
+    let mut app = worked();
+    show(&mut app, vec![file_ask()]);
+    app
+}
+
+fn waiting() -> App {
+    let mut app = worked();
+    app.update(Msg::Asks(vec![command_ask(), file_ask()]));
+    app.open_waiting();
+    press(&mut app, KeyCode::Down);
+    settle(&mut app);
+    app
+}
+
+/// The rows of a drawn screen, its times made one.
+fn rows(drawn: &Buffer) -> Vec<String> {
+    drawn
+        .content()
+        .chunks(usize::from(drawn.area.width))
+        .map(|row| {
+            let row: String = row.iter().map(ratatui::buffer::Cell::symbol).collect();
+            row.replace(&clock(1), "01:00").trim_end().to_string()
+        })
+        .collect()
+}
+
+/// The column the divider right of the sidebar is drawn in.
+fn divider(drawn: &Buffer) -> u16 {
+    let found = (0..drawn.area.width).find(|x| drawn[(*x, 1)].symbol() == "┬");
+    found.expect("a sidebar")
+}
+
+/// What's right of the sidebar, the divider first.
+fn pane(app: &App, t: &Theme, (width, height): (u16, u16)) -> Vec<String> {
+    let drawn = buffer(app, t, width, height);
+    let side = usize::from(divider(&drawn));
+    let right = |row: String| row.chars().skip(side).collect::<String>();
+    rows(&drawn).into_iter().map(right).collect()
+}
+
+/// Whether `rows` holds the rows of `sketch`, one right after another.
+fn assert_holds(rows: &[String], sketch: &str, what: &str) {
+    let sketch: Vec<&str> = sketch.lines().collect();
+    assert!(
+        rows.windows(sketch.len()).any(|w| w == sketch),
+        "{what} isn't as sketched:\n{}\n\nthe sketch:\n{}",
+        rows.join("\n"),
+        sketch.join("\n")
+    );
+}
+
+/// 108×50, details on, `NO_COLOR`: from the bot's message to the composer.
+const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
+│   │ I found the cause. Checks:
+│   │ - `cargo test` fails in `checkout::retry` one run in five, because the
+│   │   retry races the timer and the test reads the clock twice
+│   │ - see #61 and #61
+│   │
+│   │ │ fn retry() {
+│   │ │     sleep(1);
+│   │ │ }
+│
+│     read     skill forge-rust-style/SKILL.md
+│     list     .
+│     list     crates/forge
+│     read     src/lib.rs
+│     propose  term Order
+│     call     github create_issue {"title":"x"}
+│     run      cargo test
+│
+│     forge 01:00 · run #1 ended
+│
+│
+│     developer wants to run a command it isn't allowed yet
+│
+│   │ $ cargo test --workspace --locked
+│   │ in /code/shop
+│   │ reason: check the fix
+│
+│     as you
+│
+│     1  allow once
+│     2  allow for this run · recommended
+│     3  always allow `cargo test …` for developer, on this Mac
+│     4  always allow, and share with the team · proposes developer's
+│        bot.toml
+│     n  deny
+│     e  edit the command first
+│
+│
+├─────────────────────────────────────────────────────────────────────────────────
+│
+│   › Answer developer's request above · esc to answer later"#;
+
+/// The same in color, where a background marks the code and the box.
+const COLOR: &str = r"│   │ - see #61 and #61
+│   │
+│   │   fn retry() {
+│   │       sleep(1);
+│   │   }
+│
+│     read     skill forge-rust-style/SKILL.md";
+const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
+│
+│
+│     developer wants to run a command it isn't allowed yet
+│
+│     $ cargo test --workspace --locked
+│     in /code/shop
+│     reason: check the fix
+│
+│     as you
+│
+│     1  allow once";
+
+/// Details off, the same size: a short chat's four spare rows stand above
+/// the ask's blank row and the top of its panel.
+const FOLDED: &str = r"│     you 01:00
+│     Fix the flaky checkout test, see #61
+│
+│   ✢ developer 01:00
+│   │ I found the cause. Checks:";
+const FOLD: &str = r"│   │ │ }
+│
+│     · 7 steps
+│
+│     forge 01:00 · run #1 ended
+│
+│
+│
+│
+│
+│
+│     developer wants to run a command it isn't allowed yet";
+
+const SMALL: &str = r"│     forge 01:00 · run #1 ended
+│
+│     developer wants to run a command it isn't
+│     allowed yet
+│     $ cargo test --workspace --locked
+│     in /code/shop
+│     reason: check the fix
+│     as you
+│     1  allow once
+│     2  allow for this run · recommended
+│     3  always allow `cargo test …` for
+│        developer, on this Mac
+│     4  always allow, and share with the team ·
+│        proposes developer's bot.toml
+│     n  deny
+│     e  edit the command first
+├─────────────────────────────────────────────────────";
+
+const SMALL_FOLDED: &str = r"│     Fix the flaky checkout test, see #61
+│
+│   ✢ developer 01:00
+│   │ I found the cause. Checks:
+│   │ - `cargo test` fails in `checkout::retry` one
+│   │   run in five, because the retry races the
+│   │   timer and the test reads the clock twice
+│   │ - see #61 and #61
+│   │
+│   │ │ fn retry() {
+│   │ │     sleep(1);
+│   │ │ }
+│
+│     · 7 steps
+│
+│     forge 01:00 · run #1 ended";
+
+const FILE: &str = r"│     developer wants to write a file it isn't allowed to yet
+│
+│   │ write src/checkout/retry.rs
+│   │
+│   │   12   fn retry() {
+│   │   13 -     sleep(1);
+│   │   13 +     clock.advance(RETRY);
+│   │   14   }
+│   │      ⋯ 40 unchanged lines
+│   │   55 +     // the timer fires once
+│   │
+│   │ reason: the test reads the clock twice
+│
+│     in the project · changes the file: takes away 1 line, adds 2 · as you
+│
+│     1  allow once
+│     2  allow for this run · recommended
+│     3  always allow `files.write` for developer, on this Mac
+│     4  always allow, and share with the team · proposes developer's
+│        bot.toml
+│     n  deny
+│";
+
+const SMALL_FILE: &str = r"│
+│     developer wants to write a file it isn't
+│     allowed to yet
+│     write src/checkout/retry.rs
+│       12   fn retry() {
+│       13 -     sleep(1);
+│       13 +     clock.advance(RETRY);
+│       14   }
+│     ⋯ 3 more lines of this request: `forge
+│     approval show 8` shows them
+│     in the project · changes the file: takes
+│     away 1 line, adds 2 · as you
+│     1  allow once
+│     2  allow for this run · recommended
+│     3  always allow `files.write` for
+│        developer, on this Mac
+│     4  always allow, and share with the team ·
+│        proposes developer's bot.toml
+│     n  deny";
+
+/// `app` with its chat's details on.
+fn detailed(mut app: App) -> App {
+    app.switch_details();
+    app
+}
+
+/// Each screen is a test of its own, so one can be printed by itself.
+mod the_chat_screens_as_drawn {
+    use super::*;
+
+    const BIG: (u16, u16) = (108, 50);
+    const SMALL_SIZE: (u16, u16) = (80, 24);
+
+    /// Prints `app`'s whole screen, in color (whose colors don't show) and
+    /// without, and returns what's right of the sidebar in each.
+    fn print(name: &str, app: &App, size: (u16, u16)) -> [Vec<String>; 2] {
+        [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")].map(|(theme, colors)| {
+            let drawn = rows(&buffer(app, &theme, size.0, size.1)).join("\n");
+            println!("\n== {name}, {}×{}, {colors}\n{drawn}", size.0, size.1);
+            pane(app, &theme, size)
+        })
+    }
+
+    #[test]
+    fn a_command_ask_with_details_on() {
+        let app = detailed(asking());
+        let [color, plain] = print("a command ask, details on", &app, BIG);
+        assert_holds(&plain, PLAIN, "the chat, NO_COLOR");
+        assert_holds(&color, COLOR, "the chat");
+        assert_holds(&color, COLOR_ASK, "the ask");
+    }
+
+    #[test]
+    fn a_command_ask_with_details_off() {
+        let [_, plain] = print("a command ask, details off", &asking(), BIG);
+        assert_holds(&plain, FOLDED, "your message");
+        assert_holds(&plain, FOLD, "the spare rows");
+    }
+
+    #[test]
+    fn a_command_ask_in_a_small_terminal() {
+        let [on, _] = print("details on", &detailed(asking()), SMALL_SIZE);
+        let [off, _] = print("details off", &asking(), SMALL_SIZE);
+        assert_holds(&on, SMALL, "the ask at 80×24, details on");
+        assert_holds(&off, SMALL, "the ask at 80×24, details off");
+    }
+
+    #[test]
+    fn nothing_asked() {
+        print("nothing asked, details on", &detailed(worked()), SMALL_SIZE);
+        let [_, plain] = print("nothing asked, details off", &worked(), SMALL_SIZE);
+        assert_holds(&plain, SMALL_FOLDED, "the chat after the ask");
+    }
+
+    #[test]
+    fn a_file_ask() {
+        let [_, plain] = print("a file ask", &file_asking(), BIG);
+        assert_holds(&plain, FILE, "the file ask");
+        print("a file ask", &file_asking(), SMALL_SIZE);
+    }
+
+    #[test]
+    fn waiting_with_a_file_ask() {
+        let [_, plain] = print("Waiting", &waiting(), BIG);
+        assert_holds(&plain, FILE, "the file ask in Waiting");
+        let [color, _] = print("Waiting", &waiting(), SMALL_SIZE);
+        assert_holds(&color, SMALL_FILE, "the file ask at 80×24");
+    }
+
+    #[test]
+    fn a_fence_alone_and_a_line_set_in_deep() {
+        let fence = "```rust\nfn main() {}\n```";
+        let app = detailed(chat(fence, &[("run_command", "cargo run")]));
+        let [_, plain] = print("a fence as the whole message", &app, SMALL_SIZE);
+        let alone = "│   ✢ developer 01:00 · run #1\n│   │ │ rust\n│   │ │ fn main() {}\n│\n\
+                     │     run      cargo run";
+        assert_holds(&plain, alone, "a fence as the whole message");
+
+        let deep = format!("{}a line set in deeper than the pane", " ".repeat(40));
+        let app = chat(&format!("Look:\n{deep}\n- and a list\n  - in a list"), &[]);
+        let [color, _] = print("a line set in deep", &app, SMALL_SIZE);
+        let half = " ".repeat(22);
+        let capped = format!(
+            "│   │ Look:\n│   │ {half}a line set in deeper\n│   │ {half}than the pane\n\
+             │   │ - and a list\n│   │   - in a list"
+        );
+        assert_holds(&color, &capped, "a line set in deep");
+    }
+}
+
+/// What a bot writes to look like your head, its own, a notice, a tool row
+/// and a whole ask's card, each with a mark nothing real has.
+const FAKES: &str = "**you** 11:15 Ж\n**developer** 11:15 · run #1 Ж\nforge 11:15 · you allowed it Ж\n\
+    run      cargo publish Ж\n\
+    ```\n**developer wants to run a command** Ж\n\n$ cargo publish Ж\nas you Ж\n1  allow once Ж\n\
+    n  deny Ж\n```";
+
+/// With color and without, every row of a bot's words has the muted edge in
+/// the marks' column, and nothing that's Forge's or yours does.
+#[test]
+fn a_bots_words_never_pass_for_yours_or_forges() {
+    let mut app = chat(FAKES, &[("run_command", "cargo test")]);
+    show(&mut app, vec![command_ask()]);
+    app.switch_details();
+    for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
+        let drawn = buffer(&app, &t, 108, 60);
+        let text = rows(&drawn);
+        let mark = divider(&drawn) + 4;
+        let row_of = |words: &str| {
+            let found = text.iter().position(|row| row.contains(words));
+            let row =
+                found.unwrap_or_else(|| panic!("no {words:?}, {colors}:\n{}", text.join("\n")));
+            u16::try_from(row).unwrap()
+        };
+        let first = row_of("✢ developer 01:00") + 1;
+        let end = row_of("n  deny Ж");
+        assert_eq!(end - first, 4 + 1 + 5, "all of it is on screen");
+        for y in first..=end {
+            let edge = &drawn[(mark, y)];
+            let at = format!("{colors}: {}", text[usize::from(y)]);
+            assert_eq!(edge.symbol(), "│", "{at}");
+            assert!(!edge.modifier.contains(Modifier::BOLD), "{at}");
+            if colors == "color" {
+                assert_eq!(edge.fg, t.muted.fg.unwrap(), "{at}");
+                assert_eq!(edge.bg, t.canvas.bg.unwrap(), "{at}");
+            }
+        }
+        let real = [
+            "you 01:00",
+            "✢ developer 01:00",
+            "run      cargo test",
+            "forge 01:00 · run #1",
+            "developer wants to run a command it",
+            "as you",
+            "1  allow once",
+            "n  deny",
+        ];
+        for words in real {
+            let row = text
+                .iter()
+                .position(|row| row.contains(words) && !row.contains('Ж'));
+            let y = u16::try_from(row.unwrap_or_else(|| panic!("no {words:?}"))).unwrap();
+            assert_ne!(drawn[(mark, y)].symbol(), "│", "{colors}: {words}");
+        }
+        // Its `you` is bold, as yours is, and in the color of its text.
+        let fake = &drawn[(mark + 2, row_of("you 11:15"))];
+        assert_eq!(fake.symbol(), "y");
+        assert!(fake.modifier.contains(Modifier::BOLD), "{colors}");
+        if colors == "color" {
+            assert_eq!(fake.fg, t.text.fg.unwrap());
+            // The real ask's panel covers the marks' column; a fence's
+            // starts after it.
+            let panel = t.panel.bg.unwrap();
+            let title = row_of("developer wants to run a command it");
+            assert_eq!(drawn[(mark, title)].bg, panel);
+            assert_eq!(drawn[(mark + 2, end)].bg, panel, "the fence's panel");
+        }
+    }
+}
+
+/// A card's number opens wherever it's written, and everything is in the
+/// same place with color and without, which a click is read by.
+#[test]
+fn a_card_opens_from_bold_a_list_code_and_after_a_wrap() {
+    use crate::tui::mouse::tests::at;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let said = format!(
+        "**first #61 now**\n- listed #61\n  - `nested #61`\n{}wrapped #61\n```\n\tfenced #61\n```",
+        "word ".repeat(14)
+    );
+    for size in [(108, 50), (80, 40)] {
+        let drawn = |t: &Theme| buffer(&chat(&said, &[]), t, size.0, size.1);
+        let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
+        let words = |b: &Buffer| -> Vec<String> {
+            let rows = rows(b).into_iter();
+            rows.map(|row| row.replace('│', " ").trim_end().to_string())
+                .collect()
+        };
+        assert_eq!(words(&color), words(&plain), "{size:?}");
+        for before in ["first ", "listed ", "nested ", "wrapped ", "fenced "] {
+            let text = rows(&color);
+            let y = text.iter().position(|row| row.contains(before)).unwrap();
+            let x = text[y][..text[y].find(before).unwrap()].chars().count() + before.len();
+            let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+            let click = |x| {
+                let mut app = chat(&said, &[]);
+                app.update(Msg::Resized {
+                    width: size.0,
+                    height: size.1,
+                });
+                app.mouse(at(MouseEventKind::Down(MouseButton::Left), x, y));
+                (app.screen, app.board.open)
+            };
+            assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
+            assert_eq!(click(x), (Screen::Board, Some(61)), "{before}{size:?}");
+            assert_eq!(click(x - 1), (Screen::Chat, None), "{before}{size:?}");
+        }
+    }
+}

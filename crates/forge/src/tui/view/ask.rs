@@ -23,6 +23,9 @@ use ratatui::text::Span;
 
 /// Blank columns inside the card's edge.
 const PAD: u16 = 2;
+/// The widest a card gets, so it reads in one sweep on a wide terminal: a
+/// message's widest line and the marks' columns before it.
+const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
 
@@ -41,6 +44,20 @@ enum Rule {
     LeftOut,
 }
 
+/// What the last row put on a card is: it decides whether a blank one goes
+/// before the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Last {
+    /// Forge's words, on the panel.
+    Forges,
+    /// The blank row between two parts.
+    Gap,
+    /// Words in the box.
+    Boxed,
+    /// A file's change in the box.
+    Diff,
+}
+
 /// Where a card too tall for the screen is cut.
 struct Cut {
     /// The rows kept before it's cut: those after the extra part go.
@@ -54,11 +71,15 @@ struct Cut {
 }
 
 /// A card being put together: a panel `width` wide, its text inside `PAD`.
+/// Its parts are the head, the box with words that aren't Forge's, the
+/// facts and the answers, with one blank row between two where there's
+/// room. A part that's missing takes its blank row with it.
 struct Card<'t> {
     t: &'t Theme,
     width: u16,
     room: Room,
     rows: Vec<Row>,
+    last: Last,
     /// The first row of the part that stays on screen: what an answer
     /// does, and the answers.
     stays: usize,
@@ -78,6 +99,7 @@ impl<'t> Card<'t> {
             width,
             room,
             rows: Vec::new(),
+            last: Last::Forges,
             stays: 0,
             extra: None,
             answers: None,
@@ -91,12 +113,14 @@ impl<'t> Card<'t> {
 
     fn push(&mut self, row: Row) {
         self.rows.push(row.fill(0, self.width, self.t.panel));
+        self.last = Last::Forges;
     }
 
-    /// A blank line, where there's room for one.
+    /// Ends a part: a blank row, where there's room for one, and never two.
     fn gap(&mut self) {
-        if self.room == Room::Roomy {
+        if self.room == Room::Roomy && self.last != Last::Gap {
             self.push(Row::blank());
+            self.last = Last::Gap;
         }
     }
 
@@ -104,7 +128,7 @@ impl<'t> Card<'t> {
     /// from a bot: it's cleaned of terminal escapes (spec §16.8), and of
     /// blanks that would set a line of its own (see [`closed_up`]).
     fn text(&mut self, parts: &[(&str, Style)]) {
-        self.keyed("", self.t.muted, parts);
+        self.wrapped(None, parts);
     }
 
     /// The answers `ask` takes (see [`answers`]), each by its key, the
@@ -119,21 +143,24 @@ impl<'t> Card<'t> {
     }
 
     /// An answer: its key, then what it does, wrapped beside the key.
+    /// Without a key, what's said of the answer above, under its words.
     fn keyed(&mut self, key: &str, key_style: Style, parts: &[(&str, Style)]) {
-        let indent = if key.is_empty() { 0 } else { KEY };
+        let key = Span::styled(format!("{key:<KEY$}"), key_style);
+        self.wrapped(Some(key), parts);
+    }
+
+    /// Forge's words wrapped, beside `lead` if there's one.
+    fn wrapped(&mut self, mut lead: Option<Span<'static>>, parts: &[(&str, Style)]) {
+        let indent = if lead.is_some() { KEY } else { 0 };
         let cleaned: Vec<(String, Style)> = parts
             .iter()
             .map(|(text, style)| (closed_up(&clean(text)), *style))
             .collect();
         let parts: Vec<(&str, Style)> = cleaned.iter().map(|(s, st)| (s.as_str(), *st)).collect();
         let lines = wrap_styled(&parts, self.inner().saturating_sub(indent));
-        for (i, line) in lines.into_iter().enumerate() {
-            let lead = if i == 0 && !key.is_empty() {
-                Span::styled(format!("{key:<KEY$}"), key_style)
-            } else {
-                Span::raw(" ".repeat(indent))
-            };
-            let mut spans = vec![lead];
+        for line in lines {
+            let beside = Span::raw(" ".repeat(indent));
+            let mut spans = vec![lead.take().unwrap_or(beside)];
             spans.extend(line.spans);
             self.push(Row::new(PAD, spans));
         }
@@ -144,7 +171,8 @@ impl<'t> Card<'t> {
     /// indented under the first ([`GOES_ON`]).
     fn inset(&mut self, lead: &str, what: &str) {
         let t = self.t;
-        let inner = self.inner().saturating_sub(2 + GOES_ON.len());
+        self.apart(Last::Boxed);
+        let inner = self.inner().saturating_sub(GOES_ON.len());
         let what = clean(what).replace(['\n', '\t'], " ");
         let lines = wrap_styled(&[(lead, t.muted), (&what, t.text)], inner);
         for (i, line) in lines.into_iter().enumerate() {
@@ -153,6 +181,19 @@ impl<'t> Card<'t> {
                 spans.insert(0, Span::raw(GOES_ON));
             }
             self.inset_row(spans);
+        }
+        self.last = Last::Boxed;
+    }
+
+    /// A blank row in the box between a file's change and other words in
+    /// it, where there's room, before `next` goes in.
+    fn apart(&mut self, next: Last) {
+        let beside = matches!(
+            (self.last, next),
+            (Last::Boxed, Last::Diff) | (Last::Diff, Last::Boxed)
+        );
+        if beside && self.room == Room::Roomy {
+            self.inset_row(Vec::new());
         }
     }
 
@@ -164,16 +205,14 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// One row of the box [`Card::inset`] draws.
+    /// One row of the box [`Card::inset`] draws: a column inside the panel
+    /// on each side, its text on the card's edge of text.
     fn inset_row(&mut self, mut spans: Vec<Span<'static>>) {
         let (t, width) = (self.t, self.width);
         spans.insert(0, Span::styled(t.edge, t.muted));
-        let row = Row::new(PAD, spans);
-        self.rows.push(row.fill(0, width, t.panel).fill(
-            PAD,
-            width.saturating_sub(PAD * 2),
-            t.inset,
-        ));
+        let row = Row::new(0, spans).fill(0, width, t.panel);
+        self.rows
+            .push(row.fill(1, width.saturating_sub(2), t.inset));
     }
 
     /// A line of a diff, in the box: its number, `+`, `-` or a space, then
@@ -193,7 +232,7 @@ impl<'t> Card<'t> {
         };
         let lead = format!("{:>4} {sign} ", line.line);
         let text = clean(&line.text).replace('\t', "    ");
-        let room = self.inner().saturating_sub(2 + lead.len()).max(2);
+        let room = self.inner().saturating_sub(lead.len()).max(2);
         for (i, piece) in cut(&text, room).into_iter().enumerate() {
             let lead = if i == 0 {
                 lead.clone()
@@ -207,11 +246,16 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// What changes in a file, then how many more changed lines there are,
-    /// if it's long, and `where_` they are.
+    /// What changes in a file, then, on the panel since Forge says it, how
+    /// many more changed lines there are, if it's long, and `where_` they
+    /// are.
     fn diff(&mut self, lines: &[DiffLine], more: u32, where_: &str) {
-        for line in lines {
-            self.diff_line(line);
+        if !lines.is_empty() {
+            self.apart(Last::Diff);
+            for line in lines {
+                self.diff_line(line);
+            }
+            self.last = Last::Diff;
         }
         if more > 0 {
             let s = if more == 1 { "" } else { "s" };
@@ -286,7 +330,8 @@ impl<'t> Card<'t> {
     }
 }
 
-/// The card for an ask, `width` columns wide and at most `most` rows tall.
+/// The card for an ask in a pane with room for `width` columns, at most
+/// `most` rows tall.
 pub(super) fn card(
     app: &App,
     a: &ApprovalInfo,
@@ -295,6 +340,7 @@ pub(super) fn card(
     room: Room,
     most: usize,
 ) -> Vec<Row> {
+    let width = width.min(WIDEST);
     let card = built(app, a, t, width, room, most, Rule::InSight);
     if card.cut(a.id, most).before_answers {
         let card = built(app, a, t, width, card.room, most, Rule::LeftOut);
@@ -414,29 +460,31 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsA
         "Bots are also given each tool's input schema, in the server's words: \
          `forge approval show {id}` shows them, and every description whole."
     );
+    card.gap();
     card.text(&[(&schemas, card.t.muted)]);
     let what = "Bots are offered only these versions; each call is still ruled by their \
                 permissions.";
-    yes_no(card, &[what], ask);
+    card.stay();
+    decided(card, &[what], ask);
 }
 
 /// A factory file that changed outside Forge (spec §8.6): what changed,
 /// since your OK puts it in force.
 fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
     let (title, _, _) = trust_words(trust);
-    about(card, &title, None);
+    let unsaid = "Forge can't show what changed: read the file before you answer.";
+    let unsaid = (trust.diff.is_empty() && !trust.stale).then_some(unsaid);
+    about(card, &title, unsaid);
     card.diff(&trust.diff, trust.more, "read them in the file");
-    if trust.diff.is_empty() && !trust.stale {
-        let unsaid = "Forge can't show what changed: read the file before you answer.";
-        card.text(&[(unsaid, card.t.bad)]);
-    }
+    card.gap();
     if trust.stale {
         let stale = "It changed again since you were asked: trusting it is refused, and Forge \
                      asks about it as it is now.";
         card.text(&[(stale, card.t.bad)]);
     }
     let why = "It decides what bots may do; the change isn't in the factory's last commit.";
-    yes_no(card, &[why], ask);
+    card.stay();
+    decided(card, &[why], ask);
 }
 
 /// A text a bot proposes for a factory file, a change to one of its skills
@@ -485,17 +533,15 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     } else {
         card.text(&[(p.file, t.muted)]);
     }
-    card.inset("why: ", p.reason);
     card.gap();
+    card.inset("why: ", p.reason);
     card.diff(p.diff, p.more, &whole_text(a.id));
     card.stay();
     card.gap();
     if p.stale {
         card.text(&[(&stale, t.bad)]);
     }
-    card.text(&[(what, t.muted)]);
-    card.gap();
-    card.answers(&a.ask);
+    decided(card, &[what], &a.ask);
 }
 
 /// What a permission ask is about, in a line, and where it acts.
@@ -562,6 +608,7 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         .collect::<Vec<_>>()
         .join(" · ");
     card.text(&[(&title, t.strong)]);
+    card.gap();
     match &p.target {
         // The folder may be one a bot named, and a secret's command is in
         // its words: they're in the box too.
@@ -615,6 +662,7 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         card.inset("reason: ", reason.trim());
     }
     card.stay();
+    card.gap();
     if !context.is_empty() {
         card.text(&[(&context, t.muted)]);
     }
@@ -656,6 +704,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
         }),
         Keep::OnlyOnce(_) => String::new(),
     };
+    card.gap();
     card.answers = Some(card.rows.len());
     for answer in answers(&a.ask).into_iter().filter(Answer::offered) {
         let key = answer.key().to_string();
@@ -690,19 +739,15 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
             Act::Edit if app.screen == Screen::Waiting => {}
             Act::Edit => {
                 card.extra = Some(card.rows.len());
-                card.gap();
-                card.text(&[
-                    ("you can edit the command first · ", t.muted),
-                    (&key, t.strong),
-                    (" edit", t.muted),
-                ]);
+                card.keyed(&key, t.muted, &[("edit the command first", t.text)]);
             }
             Act::Answer(_) => card.keyed(&key, t.muted, &[(label, t.text)]),
         }
         if answer.act == Act::Answer(GrantScope::Once)
             && let Keep::OnlyOnce(why) = &p.keep
         {
-            card.text(&[(&format!("only once or deny: {why}"), t.muted)]);
+            let why = format!("only once or deny: {why}");
+            card.keyed("", t.muted, &[(&why, t.muted)]);
         }
     }
 }
@@ -714,6 +759,7 @@ fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
     let title = format!("{} proposes a rule for the team", p.bot);
     card.text(&[(&title, t.strong)]);
     card.text(&[(&p.file, t.muted)]);
+    card.gap();
     for rule in &p.rules {
         card.inset("+ ", &format!("{rule} = always"));
     }
@@ -730,19 +776,26 @@ fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     yes_no(card, &[], &a.ask);
 }
 
-/// What an ask answered `y` or `n` asks: its title, and a warning under it
-/// if there's one.
+/// The head of an ask answered `y` or `n`: its title, and a warning under
+/// it if there's one.
 fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
     card.text(&[(title, card.t.strong)]);
     if let Some(warn) = warn {
         card.text(&[(warn, card.t.bad)]);
     }
+    card.gap();
 }
 
 /// The part of a yes-or-no ask that stays on screen: what a yes does, then
 /// the answers.
 fn yes_no(card: &mut Card<'_>, what: &[&str], ask: &Ask) {
     card.stay();
+    card.gap();
+    decided(card, what, ask);
+}
+
+/// What a yes does, going on from the facts before it, then the answers.
+fn decided(card: &mut Card<'_>, what: &[&str], ask: &Ask) {
     for part in what {
         card.text(&[(part, card.t.muted)]);
     }

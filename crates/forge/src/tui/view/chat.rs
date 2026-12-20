@@ -7,6 +7,7 @@
 mod confirm;
 mod shell;
 mod steps;
+mod words;
 
 use super::Theme;
 use super::ask::{Room, card};
@@ -27,6 +28,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use words::{Reply, Words};
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;
@@ -172,16 +174,28 @@ impl Parts {
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
             (None, None) => app
                 .card()
-                .map(|a| card(app, a, t, body.width, room, most))
+                .map(|a| card(app, a, t, inner.width, room, most))
                 .unwrap_or_default(),
         };
-        // The card is never cut short for messages: they give way.
+        // The card is never cut short for messages: they give way, and so
+        // do the blank rows above and below it.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
+        let spare = match card_height {
+            0 => 0,
+            _ => u16::try_from(most - asked.len().min(most)).unwrap_or(u16::MAX),
+        };
+        let above = spare.min(1);
+        let below = pad.min(spare - above);
+        // A form's text stands on the messages' edge; an ask's does inside
+        // its panel.
+        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let column = if form { body } else { inner };
         let [
             title,
             purpose_area,
             _,
             messages,
+            _,
             card_area,
             _,
             confirm_area,
@@ -194,8 +208,9 @@ impl Parts {
             Constraint::Length(purpose_height),
             Constraint::Length(1),
             Constraint::Min(0),
+            Constraint::Length(above),
             Constraint::Length(card_height),
-            Constraint::Length(u16::from(card_height > 0) * pad),
+            Constraint::Length(below),
             Constraint::Length(confirm),
             Constraint::Length(1),
             Constraint::Length(pad),
@@ -209,7 +224,11 @@ impl Parts {
             title,
             purpose_area,
             messages,
-            card_area,
+            card_area: Rect {
+                x: column.x,
+                width: column.width,
+                ..card_area
+            },
             confirm_area,
             over,
             composer,
@@ -237,12 +256,6 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         asked,
         ..
     } = Parts::of(app, t, main);
-    let in_body = |area: Rect| Rect {
-        x: body.x,
-        width: body.width,
-        ..area
-    };
-
     let title_line = Rect {
         y: title.bottom().saturating_sub(1),
         height: 1,
@@ -253,19 +266,23 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     let rows = message_rows(app, t, body.width);
     let shown = window(&rows, usize::from(messages.height), app.scroll);
     paint(frame, messages, shown);
-    paint(frame, in_body(card_area), &asked);
+    paint(frame, card_area, &asked);
     if let Some(list) = app.completion() {
         // The panel reaches two columns past the text on each side, so
         // what it lists stands on the messages' own edges.
         let over_chat = Rect {
             x: messages.x.saturating_sub(2),
             width: (messages.width + 4).min(main.right() - messages.x.saturating_sub(2)),
-            height: messages.height + card_area.height,
+            height: card_area.bottom() - messages.y,
             ..messages
         };
         super::palette::palette(frame, app, &list, t, over_chat);
     }
-    let confirm_area = in_body(confirm_area);
+    let confirm_area = Rect {
+        x: body.x,
+        width: body.width,
+        ..confirm_area
+    };
     if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
         frame.render_widget(line, confirm_area);
     }
@@ -411,32 +428,19 @@ struct Page<'a> {
 impl Page<'_> {
     /// What a message says, each card it names that the board has drawn
     /// as a link (spec §6.2).
-    fn body(&self, text: &str, rows: &mut Vec<Row>) {
+    fn words<'a>(&'a self, text: &'a str) -> Words<'a> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
-        let named = cards::named(text);
-        let mut at = 0;
-        for line in wrap(text, self.width) {
-            // A line is a stretch of the message, after the space or
-            // line end the wrap dropped.
-            let start = text[at..]
-                .find(line.as_str())
-                .map_or(at, |found| at + found);
-            at = start + line.len();
-            let mut spans = Vec::new();
-            let mut done = 0;
-            for (range, number) in &named {
-                let inside = start <= range.start && range.end <= at;
-                if !inside || self.app.board.card(*number).is_none() {
-                    continue;
-                }
-                let (from, to) = (range.start - start, range.end - start);
-                spans.push(Span::styled(line[done..from].to_string(), self.t.text));
-                spans.push(Span::styled(line[from..to].to_string(), link(self.t)));
-                done = to;
-            }
-            spans.push(Span::styled(line[done..].to_string(), self.t.text));
-            rows.push(Row::new(HANG, spans));
+        let links = cards::named(text)
+            .into_iter()
+            .filter(|(_, number)| self.app.board.card(*number).is_some())
+            .map(|(at, _)| at)
+            .collect();
+        Words {
+            text,
+            links,
+            t: self.t,
+            width: self.width,
         }
     }
 
@@ -466,12 +470,12 @@ impl Page<'_> {
             ));
         }
         let mut rows = vec![Row::new(HANG, head)];
-        self.body(&e.text, &mut rows);
+        rows.extend(self.words(&e.text).yours());
         rows
     }
 
     /// A bot's message: its spark and its name, when and in which run,
-    /// what it wrote, then what it did with its tools.
+    /// what it wrote, then, a blank row below, what it did with its tools.
     fn reply(&self, index: usize, e: &Entry) -> Vec<Row> {
         let t = self.t;
         let run = e.run_id.as_deref();
@@ -486,10 +490,16 @@ impl Page<'_> {
             head.push(Span::styled(format!(" · run #{n}"), t.muted));
         }
         let mut rows = vec![Row::new(0, head)];
-        self.body(&e.text, &mut rows);
+        let says = !e.text.trim().is_empty();
+        if says {
+            rows.extend(self.words(&e.text).bots(Reply::Whole));
+        }
         if let Some(run) = run {
             let (from, until) = span_of(self.app.entries(), index, run);
             let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
+            if says && !calls.is_empty() {
+                rows.push(Row::blank());
+            }
             if self.details() {
                 rows.extend(steps::each(&calls, t, self.width));
             } else {
@@ -511,7 +521,7 @@ impl Page<'_> {
             head.push(Span::styled(format!(" · run #{}", s.run), self.t.muted));
         }
         let mut rows = vec![Row::new(0, head)];
-        self.body(&format!("{}▍", s.text()), &mut rows);
+        rows.extend(self.words(s.text()).bots(Reply::Writing));
         rows
     }
 
@@ -579,9 +589,9 @@ mod tests {
             assert!(text.contains(row), "nothing beside {row:?}:\n{text}");
         }
         assert!(text.contains("│   ✢ developer "), "{text}");
-        assert!(text.contains("│     Done."), "under its name: {text}");
+        assert!(text.contains("│   │ Done."), "under its name: {text}");
         assert!(text.contains("│   ❋ qa "), "each bot its spark: {text}");
-        assert!(text.contains("│     Checked."), "{text}");
+        assert!(text.contains("│   │ Checked."), "{text}");
         assert!(
             text.contains("│     forge "),
             "no mark for a notice: {text}"
@@ -703,6 +713,46 @@ mod tests {
         );
         assert!(!app.mouse(at(down, x + 2, y)).is_empty());
         assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+    }
+
+    /// An ask's card, however tall it is for its room, is drawn whole, and
+    /// so are the parts around it.
+    #[test]
+    fn a_card_as_tall_as_its_room_loses_no_row() {
+        use super::{Parts, Rect};
+        use crate::tui::keys::asks::tests::{ask, show};
+        let t = Theme::plain();
+        let mut filled = 0;
+        for height in [20, 29, 30, 46] {
+            for lines in 1..60 {
+                let mut app = app();
+                let command = "cargo-test-all ".repeat(lines * 4);
+                show(&mut app, vec![ask(7, "all", &command, &["cargo test"])]);
+                let parts = Parts::of(&app, &t, Rect::new(0, 0, 80, height));
+                let at = format!("{lines} lines in {height} rows");
+                assert!(parts.asked.len() <= parts.room, "{at}");
+                filled += usize::from(parts.asked.len() == parts.room);
+                assert_eq!(
+                    usize::from(parts.card_area.height),
+                    parts.asked.len(),
+                    "{at}"
+                );
+                let pad = u16::from(height >= 30);
+                assert_eq!(parts.title.height, 1 + pad, "{at}");
+                assert_eq!(parts.over.height, 1, "{at}");
+                assert_eq!(parts.composer.height, 1, "{at}");
+                assert_eq!(parts.composer.bottom() + pad, height, "{at}");
+                assert_eq!(parts.composer.y, parts.over.bottom() + pad, "{at}");
+                assert_eq!(parts.messages.y, parts.title.bottom() + 1, "{at}");
+                // Only the blank rows around the card give way to it.
+                let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
+                let above = spare.min(1);
+                assert_eq!(parts.card_area.y, parts.messages.bottom() + above, "{at}");
+                let below = parts.over.y - parts.card_area.bottom();
+                assert_eq!(below, pad.min(spare - above), "{at}");
+            }
+        }
+        assert!(filled > 0, "no card was as tall as its room");
     }
 
     /// The column the divider between the sidebar and the chat is drawn in.

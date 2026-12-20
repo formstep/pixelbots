@@ -45,7 +45,8 @@ pub struct Theme {
     pub panel: Style,
     /// A box inside a panel, back on the canvas's color.
     pub inset: Style,
-    /// What starts each row of that box, so it's told apart without color.
+    /// The two columns that start each row of that box and of a code block,
+    /// so it's told apart without color too.
     pub edge: &'static str,
     /// The background of the row a list is on.
     pub selected: Style,
@@ -80,7 +81,7 @@ impl Theme {
             rule: Style::new().fg(RULE),
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
-            edge: " ",
+            edge: "  ",
             selected: Style::new().bg(PANEL),
             picked: Style::new().bg(RULE),
             bots: HUES.map(|hue| Style::new().fg(hue)),
@@ -111,7 +112,7 @@ impl Theme {
             rule: none,
             panel: none,
             inset: none,
-            edge: "│",
+            edge: "│ ",
             selected: none.add_modifier(Modifier::REVERSED),
             picked: none.add_modifier(Modifier::REVERSED),
             bots: [none; Self::BOT_HUES],

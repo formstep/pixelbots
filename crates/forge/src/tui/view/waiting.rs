@@ -9,17 +9,21 @@ use super::chat::panes;
 use super::chrome::vrule;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
-use super::text::{cell, clock, tail_cut};
+use super::text::{cell, clock, tail_cut, wrap};
 use crate::tui::app::App;
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{clean, place};
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
+/// The columns the selection's mark hangs in, before the edge all text
+/// starts on, an ask's too.
+const HANG: u16 = 2;
 /// The column of an item's kind, as the mockup's.
 const KIND: usize = 17;
 
@@ -42,17 +46,17 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let items = app.waiting_items();
     let mut rows = vec![Row::blank(); usize::from(room == Room::Roomy)];
     if items.is_empty() {
-        rows.push(Row::text(0, "Nothing waits on you.", t.strong));
-        rows.push(Row::text(
-            0,
+        rows.extend(said("Nothing waits on you.", t.strong, inner.width));
+        rows.extend(said(
             "Asks, bots' requests for work and interrupted runs come here as they arise.",
             t.muted,
+            inner.width,
         ));
         paint(frame, inner, &rows);
         return;
     }
     let title = Row::new(
-        0,
+        HANG,
         vec![
             Span::styled("Waiting for you", t.strong),
             Span::styled(
@@ -88,6 +92,14 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.extend(full);
     rows.truncate(height);
     paint(frame, inner, &rows);
+}
+
+/// A sentence of Forge's on the edge of text, wrapped in `width` columns.
+fn said(text: &str, style: Style, width: u16) -> Vec<Row> {
+    wrap(text, usize::from(width.saturating_sub(HANG)).max(10))
+        .into_iter()
+        .map(|line| Row::text(HANG, line, style))
+        .collect()
 }
 
 /// One item of the list: a mark if it's selected, its kind, what it is,
@@ -164,23 +176,16 @@ fn detail(
             let Some(run) = app.runs.iter().find(|r| r.number == n) else {
                 return Vec::new();
             };
-            vec![
-                Row::text(
-                    0,
-                    format!(
-                        "{}'s run #{n} in {} stopped when Forge did.",
-                        clean(&run.bot),
-                        place(&run.channel)
-                    ),
-                    t.strong,
-                ),
-                Row::text(
-                    0,
-                    "Resuming goes on from its last finished step; a step that may have run \
-                     shows as unknown on the runs screen. Discarding ends it.",
-                    t.muted,
-                ),
-            ]
+            let stopped = format!(
+                "{}'s run #{n} in {} stopped when Forge did.",
+                clean(&run.bot),
+                place(&run.channel)
+            );
+            let resuming = "Resuming goes on from its last finished step; a step that may have \
+                            run shows as unknown on the runs screen. Discarding ends it.";
+            let mut rows = said(&stopped, t.strong, width);
+            rows.extend(said(resuming, t.muted, width));
+            rows
         }
         None => Vec::new(),
     }

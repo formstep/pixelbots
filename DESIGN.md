@@ -29,6 +29,8 @@ spacing:
   card-pad: "2 cells"
   answer-key: "3 cells"
   measure: "100 cells"
+  verb: "9 cells"
+  block-gap: "1 row"
 ---
 
 # Design System: Forge
@@ -57,8 +59,11 @@ or "this is output".
 - **Canvas, panel, rule** are the three backgrounds and lines: the screen, a card or the selected
   row, the thin dividers.
 
-With `NO_COLOR` there is no color at all, backgrounds included. Every difference must survive that:
-bold, a glyph, a word, a `│` edge or reversed video carries it.
+Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
+nothing of Forge's or the person's has one there. With `NO_COLOR` there is no color at all,
+backgrounds included. Every difference must survive that: bold, a glyph, a word, a `│` edge or
+reversed video carries it. There, a code block and an ask's box, which a background marks in color,
+get a `│` edge of their own.
 
 ## Typography
 
@@ -67,6 +72,11 @@ One font and one size, the terminal's. Two weights:
 - **Bold** for a name, a title, and what the person must not miss in a sentence.
 - **Regular** for the rest. Underline marks only what can be opened.
 
+In a bot's message, `**bold**` is bold in the text color, a list item's rows hang under its first
+word, and a fenced block is a panel with its spaces kept. Code keeps its backticks, muted, as in
+Forge's own sentences. Anything else, and any mark that doesn't close, stays as written. An ask is
+never read for markup.
+
 A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
 keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
 
@@ -74,14 +84,16 @@ keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` 
 
 Space is counted in cells across and rows down.
 
-- **One left edge.** Text in a pane starts on one column. Marks (a bot's spark, `#`, `›`) hang in the
-  2 cells before it.
-- **The chat** has a margin of 3 cells on each side. One blank row stands between messages; Forge's
-  notices are a row each and stand together.
-- **A card** has 2 cells inside each side. An answer's key has a column of 3 cells, and what the
-  answer does wraps beside it, not under the key.
-- **Blank rows around a screen's parts** appear from 30 rows up. Below that, words come before
-  space.
+- **One left edge.** Text in a pane starts on one column, an ask's text too. Marks (a bot's spark,
+  `#`, `›`) hang in the 2 cells before it.
+- **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message,
+  what was done, Forge's notices, the ask. Nothing inside a block is spaced but a fenced block and
+  what a bot spaced itself.
+- **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
+  wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
+  3 cells, and what the answer does wraps beside it, not under the key.
+- **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. Below that,
+  words come before space.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
 
@@ -89,16 +101,18 @@ Space is counted in cells across and rows down.
 
 Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
 color. The box holds words that aren't Forge's: the exact command, the folder, a bot's reason.
+The box starts 1 cell inside the panel, and its text is on the card's text edge. What Forge says
+about the box stands outside it.
 
 ## Components
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
-- **Tool call:** a muted verb in a column of its own, then what it acted on. Folded, one line:
-  `· 4 steps · 1 failed`.
-- **Ask card:** what the bot wants, in bold; the box with the exact command and folder; what's
-  true of it (`as you`); the answers, each by its key.
+- **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
+  `call     github create_issue`. Folded, one line: `· 4 steps · 1 failed`.
+- **Ask card:** the head, in bold; the box with the exact command and folder; the facts (`as you`);
+  the answers, each by its key, `e` too.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
@@ -115,5 +129,6 @@ color. The box holds words that aren't Forge's: the exact command, the folder, a
 
 - Don't draw a border where a blank row will do.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
-- Don't show a tool's internal name, an id or a path where a word says it; those are details.
+- Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it; those
+  are details.
 - Don't add a color, a glyph or a key for one screen.

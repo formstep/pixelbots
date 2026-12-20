@@ -21,6 +21,7 @@ mod first_launch;
 mod install;
 mod keys;
 mod log;
+mod markup;
 mod memory;
 mod mouse;
 mod notices;
