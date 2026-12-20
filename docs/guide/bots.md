@@ -2,8 +2,8 @@
 
 ## What your factory's folder holds
 
-`forge factory init ~/factories/acme --bots all` makes a folder like this. It's yours: commit it
-to Git and share it with your team.
+A factory is a folder like this. `forge factory init ~/factories/acme --bots all` makes
+`forge.toml`, `channels.toml`, the bots and the glossary; you add the rest as you need it.
 
 ```text
 forge.toml              the factory: its id, the default model, budgets
@@ -16,6 +16,14 @@ policies/*.toml         limits for every bot (see asks.md)
 automations/*.toml      what starts bots without you typing
 workflows/*.toml        steps a card or an automation runs through
 mcp/servers.toml        MCP servers bots may use
+```
+
+It's yours to keep in Git and share with your team. `factory init` makes no repository, so make
+one, once:
+
+```sh
+git init ~/factories/acme
+git -C ~/factories/acme add -A && git -C ~/factories/acme commit -m "Start the factory"
 ```
 
 Bots never change these files themselves: a bot proposes a skill change, a glossary term or

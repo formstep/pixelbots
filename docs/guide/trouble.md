@@ -56,7 +56,8 @@ the run goes on by itself.
 card back into Ready.
 
 **A run was cut off.** If forged was killed or your Mac lost power while a run was going, the
-run is `interrupted` and waits for you in Waiting:
+run is `interrupted` and waits for you in the TUI's Waiting (`forge runs` shows it too, `forge
+approval list` doesn't):
 
 ```sh
 forge run resume 12

@@ -937,8 +937,15 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     CLI's own clap definition (`every_forge_command_in_the_guide_parses` in
     `crates/forge/src/main.rs`).
   - Left: whether these are the docs 1.0 needs (yours to say); templates and setups have no
-    page yet; the guide was written from the code and `--help`, since a bot can't run forged,
-    so nobody has followed it end to end; the README again once M4 to M6 are merged.
+    page yet; the README again once M4 to M6 are merged.
+  - Followed end to end on 2026-12-20 with the fake `claude`, in a throwaway home: its files
+    and shell commands in order, a card's run, a commit and a card into Done starting bots, a
+    workflow through its gate, a run cut off by `kill -9` and resumed. It left out what a new
+    user trips on, now in it: `factory init` makes no Git repository, no automation starts until
+    `forge.toml` names a host, a workflow's card needs a bot and its start the project. Two
+    faults in Forge have cards (forge-dev's board). Not walked: the TUI's keys and
+    commands, GitHub, MCP servers and their sign-ins, the login item (`forge daemon install`), the browser, restoring a git snapshot,
+    and the answers besides `once` (their own tests cover them).
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
   - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
     reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
