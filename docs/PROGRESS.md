@@ -942,10 +942,10 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     and shell commands in order, a card's run, a commit and a card into Done starting bots, a
     workflow through its gate, a run cut off by `kill -9` and resumed. It left out what a new
     user trips on, now in it: `factory init` makes no Git repository, no automation starts until
-    `forge.toml` names a host, a workflow's card needs a bot and its start the project. Three
-    faults in Forge have cards on forge-dev: `forge approval list` hides interrupted runs, and a
-    workflow start ignores its card's project (#58), and a run suspended before its session was
-    saved fails on resume (#60). Not walked: the TUI's keys and commands, GitHub, MCP servers and
+    `forge.toml` names a host, a workflow's card needs a bot. It also found three faults in
+    Forge. Fixed on card #58 (2a753c2): `forge approval list` hid interrupted runs, and a
+    workflow start ignored its card's project. Open, card #60: a run suspended before its
+    session was saved fails on resume. Not walked: the TUI's keys and commands, GitHub, MCP servers and
     their sign-ins, the login item (`forge daemon install`), the browser, restoring a git
     snapshot, and the answers besides `once` (their own tests cover them).
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
@@ -1032,6 +1032,26 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   reaches a daemon that today listens only on this Mac.
 
 ## Follow-ups found along the way
+
+- A connection Forge has just accepted can reach a program it starts (2026-12-20): macOS has no
+  `accept4`, so mio accepts and then marks the connection close-on-exec in a second call. A
+  program started by another thread in between keeps a copy for as long as it lives, so closing
+  it in forged doesn't hang up, and a bot's command could hold a connection that isn't its own
+  (one from the `forge` client, or from its browser to the proxy). Seen once in some 140 full
+  runs: `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waited
+  5 s for a hang-up in `check.sh`'s first run on `main`, then passed 25 times alone, 15 times with
+  its neighbours and in the next full run. A probe points the same way: of 4,000 closes beside
+  some 11,000 programs a round that live 50 ms, one took 54 ms; of 4,000 without programs, none
+  took 20. That the failed run had this cause is likely, not shown. Pipes and sockets std or mio
+  makes on macOS are marked the same way, after they're made. The workspace forbids `unsafe`, so
+  starting programs with `POSIX_SPAWN_CLOEXEC_DEFAULT` needs a crate that wraps it; the other way
+  out is a lock that keeps forged from accepting while it starts a program. Either changes the
+  command runner, which is never merged without Onur (AGENTS.md).
+
+- `browser::a_clean_answer_leaves_the_askers_browser_open` failed once (2026-12-20, card #57) and
+  then passed 1,078 times; its cause isn't known. Since b43b061 a wait that runs out lists the
+  events that came instead, which will show where it stopped. Calls to Chrome have no time limit
+  of their own (card #63).
 
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits

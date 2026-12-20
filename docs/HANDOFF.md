@@ -127,7 +127,9 @@ What Onur should know:
   folder hides no row) and 4b7fb2e (the operator's tests for card #50), 5f3886c (card #55: scrolling
   up loads a chat's older messages) and e533759 (the operator's
   tests for it), 064b985 (card #56: a letter with thousands of marks is measured in time with its
-  length) and 9b47880 (its time limit).
+  length) and 9b47880 (its time limit), b43b061 (card #57: a test's wait that runs out lists what
+  came instead; the card stays open), 2a753c2 (card #58: a shell lists interrupted runs and starts a
+  workflow on its card's project) and 3943025 (the operator's test for it).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks. In a card
@@ -215,6 +217,8 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    cargo clippy --workspace --all-targets --locked -- -D warnings
    cargo test --workspace --locked
    ```
+   `bash scripts/check.sh` runs these and the rest (file size, the oldest Rust, cargo-deny), sets the
+   two variables itself, and is what a commit for `main` has to pass.
    The workspace takes several minutes. Run it in the background, and don't edit crates while
    it builds.
 4. **Toggle every refusal:**
@@ -408,9 +412,10 @@ Don't decide these; ask, and until answered build the spec's defaults behind a s
 
 Also ask before:
 
-- pushing anywhere. The repo is github.com/formstep/forge, private: Onur chose the account and had only
-  `main` uploaded on 2026-12-20; the drafts stay here. GitHub Actions are off there, as `ci.yml` runs on
-  every push to `main`, on macOS machines too, and those minutes cost: turning them on is his;
+- pushing anywhere. The repo is github.com/formstep/forge, private, with only `main` (Onur's choice,
+  2026-12-20); the drafts stay here. He wants GitHub Actions off and Formstep's way instead:
+  `scripts/check.sh` by hand on the exact commit, which `ci.yml` only calls. `main` went up twice
+  on his yes, last as 495f76c;
 - spending on model APIs;
 - adding a dependency with a non-permissive license;
 - changing the spec's behavior.

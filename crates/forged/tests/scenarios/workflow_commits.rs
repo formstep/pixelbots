@@ -3,6 +3,7 @@
 //! that run's (ADR 13), and the branch takes the commit before the run
 //! goes on. What can't be committed or put on the branch asks you.
 
+use crate::automation_lineage::lineage;
 use crate::automations::{self, project};
 use crate::harness::{self, Daemon, git};
 use crate::workflows::{ONE, begin, start, tried, until, workflow};
@@ -114,7 +115,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
         .iter()
         .find(|r| r.bot == "developer")
         .expect("the step's");
-    let (depth, parent) = automations::lineage(&d, review.number).await;
+    let (depth, parent) = lineage(&d, review.number).await;
     assert_eq!((depth, parent.as_deref()), (1, Some(step.id.as_str())));
 }
 

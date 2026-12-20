@@ -8,10 +8,14 @@ mod agent;
 mod ask_names;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/automation_lineage.rs"]
+mod automation_lineage;
 #[path = "scenarios/automation_workflows.rs"]
 mod automation_workflows;
 #[path = "scenarios/automations.rs"]
 mod automations;
+#[path = "scenarios/automations_by_hand.rs"]
+mod automations_by_hand;
 #[path = "scenarios/backstop.rs"]
 mod backstop;
 #[path = "scenarios/board.rs"]

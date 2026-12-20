@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Every check Forge has, in one place (.github/workflows/ci.yml calls this
+# script), so what goes into `main` is checked the same way here and there.
+#
+# Run it from a clean checkout of the commit, not the shared working tree:
+#   git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh
+# In the shared tree it would also check other sessions' uncommitted work.
+# Not in a temporary folder: it says why and stops there.
+# Leave the worktree its own target/: in a shared one, what's built remembers
+# the folder of a worktree that's gone.
+#
+# Every step runs even after one fails, and the tests run with
+# --no-fail-fast, so one failure doesn't hide the next. The script ends with
+# the list of failed steps and exits 1 if there is any.
+
+cd "$(dirname "$0")/.." || exit 1
+
+# Forge starts no program from a temporary folder, where a sandboxed bot may
+# have put it. Tests that keep a stand-in `git` under target/ would then run
+# the real one, which goes to the network.
+temp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+case "$(pwd -P)/" in
+  "$temp"/* | /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*)
+    echo "check.sh: $(pwd -P) is in a temporary folder, where some tests can't pass."
+    echo "Make the worktree somewhere else."
+    exit 1
+    ;;
+esac
+
+# Homebrew keeps rustup off the PATH, and `cargo +<version>` needs it.
+command -v rustup >/dev/null || PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+export PATH="$PATH:$HOME/.cargo/bin"
+
+# Never the Forge you use every day, nor its login item, nor the real Claude Code.
+unset FORGE_CLAUDE FORGE_FACTORY FORGE_LIVE_CLAUDE
+FORGE_HOME="$(mktemp -d)" || exit 1
+export FORGE_HOME FORGE_NO_LAUNCHD=1
+
+failed=""
+
+step() {
+  local name="$1"
+  shift
+  echo
+  echo "==> $name"
+  local start=$SECONDS
+  if "$@"; then
+    echo "<== $name passed ($((SECONDS - start))s)"
+  else
+    echo "<== $name FAILED ($((SECONDS - start))s)"
+    failed="$failed
+  - $name"
+  fi
+}
+
+# forge-rust-style: a file past 1000 lines is split first.
+file_size() {
+  local big
+  big="$(find crates -name '*.rs' -exec wc -l {} + | awk '$2 != "total" && $1 > 1000')"
+  [ -z "$big" ] && return 0
+  echo "Rust files over 1000 lines:"
+  echo "$big"
+  return 1
+}
+
+oldest_rust() {
+  local version
+  version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+  [ -n "$version" ] || { echo "Cargo.toml names no rust-version"; return 1; }
+  rustup toolchain install "$version" --profile minimal || return 1
+  RUSTFLAGS="-D warnings" cargo "+$version" check --workspace --locked
+}
+
+dependencies() {
+  if ! command -v cargo-deny >/dev/null; then
+    echo "cargo-deny isn't installed: cargo install --locked cargo-deny"
+    return 1
+  fi
+  cargo deny check
+}
+
+step "format" cargo fmt --all --check
+step "file size" file_size
+step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+step "test" cargo test --workspace --locked --no-fail-fast
+step "oldest Rust" oldest_rust
+step "dependencies (cargo-deny)" dependencies
+
+echo
+if [ -n "$failed" ]; then
+  echo "check.sh: failed steps:$failed"
+  exit 1
+fi
+echo "check.sh: all steps passed (${SECONDS}s)"
