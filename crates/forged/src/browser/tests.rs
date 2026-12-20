@@ -681,10 +681,10 @@ async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
 async fn a_service_workers_requests_taint_the_run() {
     let site = Site::start().await;
     let runs = Runs::new();
-    runs.ok("r1", &format!("goto {}", site.at("/sw")), false)
-        .await;
-    let ready = "eval 'navigator.serviceWorker.ready.then(() => \"ready\")'";
-    assert_eq!(runs.outside_after("r1", ready).await, outside_test());
+    // The worker may fetch before the page has loaded, and `goto` tells of
+    // it then: a run is told of a host once.
+    let goto = format!("goto {}", site.at("/sw"));
+    assert_eq!(runs.outside_after("r1", &goto).await, outside_test());
     until("the service worker's fetch", || {
         site.reached_outside()
             .iter()
