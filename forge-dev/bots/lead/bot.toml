@@ -1,6 +1,6 @@
 [bot]
-id = "product-owner"
-name = "Product owner"
+id = "lead"
+name = "Lead"
 description = "Turns requests into briefs and cards"
 
 [context]

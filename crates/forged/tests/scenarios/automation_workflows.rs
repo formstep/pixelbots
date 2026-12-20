@@ -248,22 +248,18 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
     let d = Daemon::start_with(turns, |f| {
         with(MAC, &[("on-any-card", on_any)])(f);
         workflow(f, "look", look);
-        harness::bot_toml(
-            f,
-            "product-owner",
-            "[permissions.board]\ncreate_card = \"always\"",
-        );
+        harness::bot_toml(f, "lead", "[permissions.board]\ncreate_card = \"always\"");
     })
     .await;
     tokio::time::sleep(MANY_LOOKS).await;
     let client = d.client().await;
-    // Output in its chat starts product-owner, which reads it.
+    // Output in its chat starts lead, which reads it.
     let shot: PostResult = client
         .call(
             method::SHELL_RECORD,
             ShellRecordParams {
                 factory: None,
-                channel: "@product-owner".into(),
+                channel: "@lead".into(),
                 command: "cat plan.txt".into(),
                 cwd: std::env::temp_dir().display().to_string(),
                 output: "make a card for the export".into(),

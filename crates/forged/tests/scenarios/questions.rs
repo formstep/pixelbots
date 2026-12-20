@@ -438,7 +438,7 @@ async fn an_answer_from_untrusted_content_taints_the_asker_and_no_note_is_given(
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    post(&client, "all", "@product-owner hi").await;
+    post(&client, "all", "@lead hi").await;
     event(&mut notes, "run.completed", "run:1").await;
     // A note from that run waits for qa's next run of its own.
     let one = run(&d, 1).await.id;
@@ -447,7 +447,7 @@ async fn an_answer_from_untrusted_content_taints_the_asker_and_no_note_is_given(
             forge_store::notes::send(
                 tx,
                 forge_store::notes::NewNote {
-                    from_bot: "product-owner",
+                    from_bot: "lead",
                     to_bot: "qa",
                     body: "The glossary moved.",
                     run_id: &one,
@@ -495,7 +495,7 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
     let (d, _dir) = daemon(
         vec![
             ask("qa", TERM),
-            ask("product-owner", "Who pays for an order?"),
+            ask("lead", "Who pays for an order?"),
             FakeTurn::text("The account: a paying customer."),
             FakeTurn::text("Account means a paying customer."),
             FakeTurn::text("Thanks."),
@@ -514,7 +514,7 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
         ],
         [
             ("qa", 1, Some(one.id.as_str())),
-            ("product-owner", 2, Some(two.id.as_str())),
+            ("lead", 2, Some(two.id.as_str())),
         ]
     );
     assert_eq!(three.mode, RunMode::Question);

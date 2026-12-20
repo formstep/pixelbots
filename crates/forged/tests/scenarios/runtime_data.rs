@@ -141,16 +141,12 @@ fn system_prompt(d: &Daemon) -> String {
     d.fake.requests()[0].messages[0].content.clone()
 }
 
-/// The model saves a memory, leaves product-owner a note, makes a card and
+/// The model saves a memory, leaves lead a note, makes a card and
 /// comments on it.
 fn one_of_each() -> Vec<FakeTurn> {
     vec![
         save_memory(),
-        FakeTurn::call(
-            "",
-            "leave_note",
-            &json!({ "bot": "product-owner", "text": NOTE }),
-        ),
+        FakeTurn::call("", "leave_note", &json!({ "bot": "lead", "text": NOTE })),
         FakeTurn::call(
             "",
             "create_card",
@@ -207,7 +203,7 @@ async fn nothing_kept_at_runtime_is_written_in_the_factorys_folder() {
     let run = run_answering(
         &client,
         &mut notes,
-        "@developer remember it, tell the product owner and file it",
+        "@developer remember it, tell the lead and file it",
         &[(GrantScope::Once, None)],
         "completed",
     )
@@ -215,7 +211,7 @@ async fn nothing_kept_at_runtime_is_written_in_the_factorys_folder() {
     let said = last_results(&d);
     let expected = [
         "Saved as memory 1",
-        "Left note 1 for product-owner",
+        "Left note 1 for lead",
         "Made card #1",
         "Commented on card #1",
     ];

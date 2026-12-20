@@ -365,7 +365,7 @@ fn channels_say_which_bot_gets_messages_without_a_mention() {
         instructions: None,
     };
     app.update(Msg::Channels(vec![
-        channel("all", Some("product-owner")),
+        channel("all", Some("lead")),
         channel("@developer", None),
     ]));
     assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");

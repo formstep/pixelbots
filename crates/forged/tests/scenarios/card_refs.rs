@@ -144,7 +144,7 @@ async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
     )
     .await;
     let text = format!(
-        "@developer @product-owner take #{}, and see #{} first",
+        "@developer @lead take #{}, and see #{} first",
         export.number, yours.number
     );
 
@@ -153,7 +153,7 @@ async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
         planned(&client, &text).await,
         [
             ("developer".to_string(), Some(export.number)),
-            ("product-owner".to_string(), None)
+            ("lead".to_string(), None)
         ]
     );
 
@@ -169,7 +169,7 @@ async fn naming_a_card_gives_bots_its_context_and_its_own_bot_works_it() {
         worked,
         [
             ("developer".to_string(), Some(export.number)),
-            ("product-owner".to_string(), None)
+            ("lead".to_string(), None)
         ],
         "only the card's own bot works it"
     );

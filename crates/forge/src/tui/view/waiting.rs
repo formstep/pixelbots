@@ -208,11 +208,11 @@ mod tests {
             channel: Some("all".into()),
             ask: Ask::RunStart(RunStartAsk {
                 tainted: false,
-                bot: "product-owner".into(),
+                bot: "lead".into(),
                 by: "developer".into(),
                 channel: "all".into(),
                 run: 1,
-                text: "@product-owner is CSV what customers want?".into(),
+                text: "@lead is CSV what customers want?".into(),
                 trust: Trust::Bot,
                 model: Some("sonnet".into()),
                 project: Some("shop".into()),
@@ -292,12 +292,12 @@ mod tests {
         app.drawn(std::time::Instant::now());
         let shown = super::super::tests::flat(&screen(&app, 120, 40));
         assert!(
-            shown.contains("developer asks product-owner for work in #all"),
+            shown.contains("developer asks lead for work in #all"),
             "{shown}"
         );
         assert!(shown.contains("y start it"), "{shown}");
         assert!(
-            shown.contains("would start product-owner on sonnet in #all, in your checkout of shop"),
+            shown.contains("would start lead on sonnet in #all, in your checkout of shop"),
             "{shown}"
         );
     }
@@ -317,13 +317,13 @@ mod tests {
         let shown = super::super::tests::flat(&screen(&app, 120, 40));
         assert!(
             shown.contains(
-                "! developer had read content from outside: product-owner would count as having \
+                "! developer had read content from outside: lead would count as having \
                  read it too"
             ),
             "{shown}"
         );
         assert!(
-            shown.contains("! asks product-owner for work in #all"),
+            shown.contains("! asks lead for work in #all"),
             "the list marks it:\n{shown}"
         );
         crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
@@ -410,7 +410,7 @@ mod tests {
     fn a_selected_brief_shows_its_text_and_what_accepting_does() {
         let mut brief = crate::tui::keys::asks::tests::skill_change_ask(4);
         brief.ask = Ask::Brief(forge_proto::BriefAsk {
-            bot: "product-owner".into(),
+            bot: "lead".into(),
             name: "csv-export".into(),
             file: "knowledge/briefs/csv-export.md".into(),
             reason: "you asked for CSV export".into(),
@@ -429,7 +429,7 @@ mod tests {
         let shown = super::super::tests::flat(&text);
         for said in [
             "› proposal",
-            "product-owner proposes the brief csv-export",
+            "lead proposes the brief csv-export",
             "knowledge/briefs/csv-export.md · from a run that read content from outside",
             "why: you asked for CSV export",
             "1 + # CSV export",

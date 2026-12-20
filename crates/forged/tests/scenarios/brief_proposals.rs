@@ -32,16 +32,12 @@ fn propose(name: &str, content: &str) -> FakeTurn {
     )
 }
 
-/// product-owner's `[permissions.board]`.
+/// lead's `[permissions.board]`.
 fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(
-        factory,
-        "product-owner",
-        &format!("[permissions.board]\n{rules}"),
-    );
+    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
 }
 
-/// A daemon whose product-owner may propose briefs, in a factory that's a
+/// A daemon whose lead may propose briefs, in a factory that's a
 /// Git repository with everything committed.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
@@ -205,7 +201,7 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
         )
         .await;
         let (client, mut notes) = d.watcher().await;
-        let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        let run = run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
         assert!(!offered(&d, 0), "{rules:?}");
         assert_eq!(told(&d), [why], "called anyway, {rules:?}");
         assert_eq!(
@@ -245,7 +241,7 @@ async fn a_brief_that_cant_be_proposed_is_refused_before_its_rule_decides() {
         })
         .await;
         let (client, mut notes) = d.watcher().await;
-        let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        let run = run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
         assert_eq!(
             told(&d),
             [
@@ -271,7 +267,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
 
     // The run goes on: proposing waits for nothing. Its `ask` rule let it
     // propose, journaled so: the proposal itself is the ask.
-    let run = run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+    let run = run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
     assert!(offered(&d, 0));
     assert_eq!(
         journal(&d, run.run.number).await,
@@ -300,7 +296,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
             brief.stale
         ),
         (
-            "product-owner",
+            "lead",
             "csv-export",
             FILE,
             "You asked for CSV export.",
@@ -317,7 +313,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
             .await
             .contains(&ApprovalNotice::Asks {
                 id,
-                what: "product-owner proposes the brief csv-export".into(),
+                what: "lead proposes the brief csv-export".into(),
             })
     );
     assert_eq!(text_of(&client, id).await.content, TEXT);
@@ -350,7 +346,7 @@ async fn a_brief_is_accepted_or_rejected_and_your_edit_is_what_is_written() {
     ])
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+    run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
     let (id, _) = the_brief(&client).await;
 
     // Only yes or no: a brief keeps no rule and has no command.
@@ -386,7 +382,7 @@ async fn a_brief_is_accepted_or_rejected_and_your_edit_is_what_is_written() {
     assert_eq!(std::fs::read_to_string(brief_md(&d)).unwrap(), MINE);
 
     // Rejected, nothing is written.
-    run_to_end(&client, &mut notes, "@product-owner another", "completed").await;
+    run_to_end(&client, &mut notes, "@lead another", "completed").await;
     let (other, _) = the_brief(&client).await;
     let answered = resolve(&client, other, GrantScope::Deny, None)
         .await
@@ -412,8 +408,8 @@ async fn a_brief_never_writes_over_a_file() {
     ])
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner one", "completed").await;
-    run_to_end(&client, &mut notes, "@product-owner two", "completed").await;
+    run_to_end(&client, &mut notes, "@lead one", "completed").await;
+    run_to_end(&client, &mut notes, "@lead two", "completed").await;
     let (id, _) = the_brief(&client).await;
     assert!(told(&d).contains(
         &"Nothing was proposed: a brief `csv-export` already waits for the person; propose this \
@@ -477,7 +473,7 @@ async fn a_brief_is_written_only_in_folders_of_the_factory() {
     ])
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+    run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
     let (id, _) = the_brief(&client).await;
     let away = tempfile::tempdir().unwrap();
     let knowledge = d.factory_path().join("knowledge");
@@ -511,7 +507,7 @@ async fn a_brief_from_a_tainted_run_is_marked() {
     ])
     .await;
     let (client, mut notes) = d.watcher().await;
-    let number = post(&client, "all", "@product-owner look").await.runs[0].number;
+    let number = post(&client, "all", "@lead look").await.runs[0].number;
     let asked = next_ask(&mut notes).await;
     // The run read content from outside before it proposed.
     d.store()
@@ -541,7 +537,7 @@ async fn a_brief_from_a_tainted_run_is_marked() {
     assert_eq!(stored.target_path, FILE);
 }
 
-/// Intake (spec §9.3): from your message, product-owner proposes the brief
+/// Intake (spec §9.3): from your message, lead proposes the brief
 /// and makes its card in Ready, which starts work while the brief waits.
 #[tokio::test(flavor = "multi_thread")]
 async fn your_request_s_bot_proposes_a_brief_and_readies_its_card() {
@@ -563,7 +559,7 @@ async fn your_request_s_bot_proposes_a_brief_and_readies_its_card() {
     let dir = tempfile::tempdir().expect("a project");
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    let po = post(&client, "all", "@product-owner we need a CSV export")
+    let po = post(&client, "all", "@lead we need a CSV export")
         .await
         .runs[0]
         .number;
@@ -577,7 +573,7 @@ async fn your_request_s_bot_proposes_a_brief_and_readies_its_card() {
     assert_eq!(
         (&made.card.created_by, &made.card.assignee),
         (
-            &Actor::Bot("product-owner".into()),
+            &Actor::Bot("lead".into()),
             &Some(Actor::Bot("developer".into()))
         )
     );
@@ -604,7 +600,7 @@ async fn a_secret_known_by_then_is_never_written() {
     let project = tempfile::tempdir().expect("a project");
     d.link(project.path()).await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+    run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
     let (id, _) = the_brief(&client).await;
     std::fs::write(project.path().join(".env"), format!("API_TOKEN={VALUE}\n")).unwrap();
     let e = resolve(&client, id, GrantScope::Once, None)
@@ -630,7 +626,7 @@ async fn accepting_and_rejecting_at_once_leave_the_file_as_the_winner_says() {
     // The rejection comes a little later each time, so one lands while
     // the acceptance is writing.
     for (later, name) in (0u64..).zip(NAMES) {
-        run_to_end(&client, &mut notes, "@product-owner a brief", "completed").await;
+        run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
         let (id, _) = the_brief(&client).await;
         let (accepted, rejected) =
             tokio::join!(resolve(&client, id, GrantScope::Once, None), async {

@@ -25,7 +25,7 @@ async fn daemon() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
 /// A brief `export` waiting for an answer.
 async fn asked(daemon: &Daemon, host: &FactoryHost) -> i64 {
     let name = Slug::new("export").expect("a slug");
-    let ask = Ask::Brief(BriefAsk::new("product-owner", &name, "a spec", false));
+    let ask = Ask::Brief(BriefAsk::new("lead", &name, "a spec", false));
     asked_for(daemon, host, ask).await
 }
 
@@ -36,7 +36,7 @@ async fn asked_for(daemon: &Daemon, host: &FactoryHost, ask: Ask) -> i64 {
             ask: &ask,
             run_id: None,
             call_key: None,
-            requested_by: "product-owner",
+            requested_by: "lead",
             channel: None,
         };
         approvals::ask(tx, new).map(|a| a.id)

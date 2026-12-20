@@ -5,7 +5,7 @@ Date: 2026-12-20 · Status: proposed; Onur's to accept
 ## Context
 
 On the same voice call as ADR 28 Onur asked whether a person needs to move cards and mark them
-done at all: the bots should own the board, you ask a bot (product-owner) for a change, and
+done at all: the bots should own the board, you ask a bot (lead) for a change, and
 what stays yours is keeping the board readable. He also asked for a way to keep Done from
 growing without end, with a key that archives a card by hand.
 
@@ -15,7 +15,7 @@ This turns around what the spec says now:
   edit a card".
 - §7.5: a card in Ready starts a run under *your* confirmation, "moving the card is it", and
   bots can never create an authorization. §9.3: "only you can move a card to Ready, so bots
-  can't start workflows for each other". The exception it names is product-owner's cards made
+  can't start workflows for each other". The exception it names is lead's cards made
   from your own request.
 - The database has no archived state, and Done shows every card.
 

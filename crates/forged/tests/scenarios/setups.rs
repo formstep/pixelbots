@@ -295,7 +295,7 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
     let echo = FakeTurn::call("", "run_command", &json!({ "command": "echo hi" }));
     let d = Daemon::start_with(vec![echo], |f| {
         by_hand(f, "developer");
-        by_hand(f, "product-owner");
+        by_hand(f, "lead");
     })
     .await;
     let project = tempfile::tempdir().expect("a project folder");
@@ -305,14 +305,14 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
         list(&client).await,
         [
             ("developer".into(), SetupState::Never, None),
-            ("product-owner".into(), SetupState::Never, None),
+            ("lead".into(), SetupState::Never, None),
         ],
         "written by hand, none waits"
     );
 
     // Two at once: one starts.
     let other = d.client().await;
-    let (a, b) = tokio::join!(start(&client, "developer"), start(&other, "product-owner"));
+    let (a, b) = tokio::join!(start(&client, "developer"), start(&other, "lead"));
     let (run, refused) = match (a, b) {
         (Ok(run), Err(e)) | (Err(e), Ok(run)) => (run, e),
         both => panic!("one starts, the other is refused: {both:?}"),
@@ -320,7 +320,7 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
     assert_eq!(refused.code, code::CONFLICT, "{refused:?}");
     let first = run.bot.clone();
     let second = if first == "developer" {
-        "product-owner"
+        "lead"
     } else {
         "developer"
     };
@@ -405,7 +405,7 @@ async fn finish_setup_changes_nothing_outside_its_setup() {
     };
     let d = Daemon::start_with(vec![FakeTurn::text("What first?")], |f| {
         by_hand(f, "developer");
-        by_hand(f, "product-owner");
+        by_hand(f, "lead");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -416,7 +416,7 @@ async fn finish_setup_changes_nothing_outside_its_setup() {
     // Each says done where it isn't part of an open setup; each request
     // after its first is the call's result.
     let tries = [
-        ("@product-owner", "Are you done?"),
+        ("@lead", "Are you done?"),
         ("all", "@developer are you done?"),
     ];
     let mut n = 1;

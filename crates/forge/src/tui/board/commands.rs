@@ -444,10 +444,7 @@ mod tests {
         app.composer = "/assign #6".into();
         assert_eq!(labels(&app), ["#64", "#65", "#63", "#61"]);
         app.composer = "/assign 64 ".into();
-        assert_eq!(
-            labels(&app),
-            ["product-owner", "developer", "you", "nobody"]
-        );
+        assert_eq!(labels(&app), ["lead", "developer", "you", "nobody"]);
         app.composer = "/assign 64 @d".into();
         assert_eq!(labels(&app), ["developer"]);
         app.composer = "/assign 64 you ".into();

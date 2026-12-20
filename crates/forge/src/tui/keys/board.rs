@@ -513,7 +513,7 @@ pub(crate) mod tests {
         assert_eq!(
             choices,
             &[
-                Choice::Bot("product-owner".into()),
+                Choice::Bot("lead".into()),
                 Choice::Bot("developer".into()),
                 Choice::You,
                 Choice::Nobody

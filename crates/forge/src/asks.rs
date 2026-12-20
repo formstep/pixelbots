@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn a_brief_is_said_by_its_file_and_may_be_edited_first() {
         let mut brief = forge_proto::BriefAsk {
-            bot: "product-owner".into(),
+            bot: "lead".into(),
             name: "csv-export".into(),
             file: "knowledge/briefs/csv-export.md".into(),
             reason: "you asked".into(),
@@ -529,7 +529,7 @@ mod tests {
             stale: false,
         };
         let shown = |b: &forge_proto::BriefAsk| ApprovalInfo {
-            requested_by: "product-owner".into(),
+            requested_by: "lead".into(),
             ask: Ask::Brief(b.clone()),
             ..asked(AskTarget::Comment {
                 card: 1,

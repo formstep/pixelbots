@@ -37,14 +37,10 @@ fn adr(name: &str, content: &str) -> FakeTurn {
 }
 
 fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(
-        factory,
-        "product-owner",
-        &format!("[permissions.board]\n{rules}"),
-    );
+    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
 }
 
-/// A daemon whose product-owner may propose terms and decisions, in a
+/// A daemon whose lead may propose terms and decisions, in a
 /// factory that's a Git repository with everything committed.
 async fn daemon(turns: Vec<FakeTurn>, files: &[(&str, &str)]) -> Daemon {
     let files: Vec<(String, String)> = files
@@ -212,13 +208,7 @@ async fn a_bot_proposes_terms_and_decisions_only_by_its_own_rules() {
         })
         .await;
         let (client, mut notes) = d.watcher().await;
-        run_to_end(
-            &client,
-            &mut notes,
-            "@product-owner write it down",
-            "completed",
-        )
-        .await;
+        run_to_end(&client, &mut notes, "@lead write it down", "completed").await;
         assert!(!offered(&d, "propose_glossary_term"), "{rules:?}");
         assert!(!offered(&d, "propose_adr"), "{rules:?}");
         assert_eq!(told(&d), said, "{rules:?}");
@@ -245,7 +235,7 @@ async fn terms_proposed_together_are_each_written_into_the_glossary_as_it_is() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner the words", "completed").await;
+    run_to_end(&client, &mut notes, "@lead the words", "completed").await;
     let waiting = terms(&client).await;
     let [(order, o), (refund, r)] = waiting.as_slice() else {
         panic!("two terms: {waiting:?}");
@@ -316,7 +306,7 @@ async fn a_term_is_edited_and_checked_again_as_it_is_written() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner the words", "completed").await;
+    run_to_end(&client, &mut notes, "@lead the words", "completed").await;
     let [(id, _)] = terms(&client).await.try_into().expect("one term");
 
     for (bad, says) in [
@@ -380,7 +370,7 @@ async fn a_term_is_written_only_into_the_factory_s_own_glossary() {
     let project = tempfile::tempdir().expect("a project");
     d.link(project.path()).await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner the words", "completed").await;
+    run_to_end(&client, &mut notes, "@lead the words", "completed").await;
     let [(token, _), (order, _)] = terms(&client).await.try_into().expect("two terms");
     std::fs::write(project.path().join(".env"), format!("API_TOKEN={VALUE}\n")).unwrap();
     let e = resolve(&client, token, GrantScope::Once, None)
@@ -425,7 +415,7 @@ async fn decisions_are_numbered_as_they_are_accepted() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+    run_to_end(&client, &mut notes, "@lead decide", "completed").await;
     assert!(told(&d).iter().any(|t| t
         == "Nothing was proposed: a decision `first` is there already \
             (knowledge/adr/0001-first.md); propose it under another name."));
@@ -493,7 +483,7 @@ async fn a_decision_is_never_made_twice() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+    run_to_end(&client, &mut notes, "@lead decide", "completed").await;
     let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
     let theirs = d.factory_path().join("knowledge/adr/0007-store-events.md");
     forge_testkit::write(
@@ -525,7 +515,7 @@ async fn a_decision_is_made_only_in_folders_of_the_factory() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+    run_to_end(&client, &mut notes, "@lead decide", "completed").await;
     let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
     let away = tempfile::tempdir().unwrap();
     let knowledge = d.factory_path().join("knowledge");
@@ -561,7 +551,7 @@ async fn accepting_and_rejecting_a_term_at_once_leave_the_glossary_as_the_winner
     let (client, mut notes) = d.watcher().await;
     let other = d.client().await;
     for (later, name) in (0u64..).zip(TERMS) {
-        run_to_end(&client, &mut notes, "@product-owner a word", "completed").await;
+        run_to_end(&client, &mut notes, "@lead a word", "completed").await;
         let waiting = terms(&client).await;
         let [(id, _)] = waiting.as_slice() else {
             panic!("one term: {waiting:?}");
@@ -591,7 +581,7 @@ async fn a_bot_answering_a_question_proposes_nothing() {
             FakeTurn::call(
                 "",
                 "ask_bot",
-                &json!({ "bot": "product-owner", "question": "What's an order?" }),
+                &json!({ "bot": "lead", "question": "What's an order?" }),
             ),
             term("Order", "What a customer buys.", &[]),
             adr("orders", ADR),
@@ -633,7 +623,7 @@ async fn a_decision_s_text_is_checked_when_edited_and_written() {
     let project = tempfile::tempdir().expect("a project");
     d.link(project.path()).await;
     let (client, mut notes) = d.watcher().await;
-    run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+    run_to_end(&client, &mut notes, "@lead decide", "completed").await;
     let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
     for (bad, says) in [("", "the text is empty"), ("a\u{202E}b", "U+202E")] {
         refused(
@@ -668,7 +658,7 @@ async fn accepting_and_rejecting_a_decision_at_once_make_it_only_for_the_accept(
     let (client, mut notes) = d.watcher().await;
     let other = d.client().await;
     for (later, name) in (0u64..).zip(NAMES) {
-        run_to_end(&client, &mut notes, "@product-owner decide", "completed").await;
+        run_to_end(&client, &mut notes, "@lead decide", "completed").await;
         let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
         let (accepted, rejected) =
             tokio::join!(resolve(&client, id, GrantScope::Once, None), async {

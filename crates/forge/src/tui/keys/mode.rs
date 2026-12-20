@@ -281,7 +281,7 @@ mod tests {
             notes: 0,
         };
         app.update(Msg::Bots(vec![
-            bot("product-owner", BotStatus::Queued, 2),
+            bot("lead", BotStatus::Queued, 2),
             bot("developer", BotStatus::Running, 1),
         ]));
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
@@ -364,10 +364,10 @@ mod tests {
         }),
         ("confirming the runs a message starts", || {
             let mut app = worked();
-            type_text(&mut app, "@developer @product-owner look");
+            type_text(&mut app, "@developer @lead look");
             app.composer.confirm(vec![
                 crate::tui::keys::tests::planned("developer"),
-                crate::tui::keys::tests::planned("product-owner"),
+                crate::tui::keys::tests::planned("lead"),
             ]);
             app
         }),

@@ -78,7 +78,7 @@ git -C "$work/demo" init -q
 git -C "$work/demo" add .
 git -C "$work/demo" -c user.name=shots -c user.email=shots@example.invalid commit -qm "a failing test"
 
-"$forge" factory init "$work/acme" --bots product-owner,domain-expert,developer,reviewer >/dev/null
+"$forge" factory init "$work/acme" --bots lead,domain-expert,developer,reviewer >/dev/null
 # The story's developer asks before it reads or writes a file, which the
 # starter's doesn't: narrow it, and commit the factory so forged trusts it.
 perl -pi -e 's/^files = .*/files = { read = "ask", write = "ask", delete = "ask" }/' \
@@ -146,9 +146,9 @@ FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.p
 # The palette narrowed as you type, and a channel made with /new-channel.
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "/new" "wait:1" "show:14-palette-narrowed" \
-  "-channel launch developer product-owner : Launch week only: what ships, what blocks it." "\r" \
+  "-channel launch developer lead : Launch week only: what ships, what blocks it." "\r" \
   "until:you made #launch" "wait:1" "show:15-new-channel" \
-  "/remove-bot product-owner" "\r" "until:left #launch" "wait:1" "show:18-channel-bots" \
+  "/remove-bot lead" "\r" "until:left #launch" "wait:1" "show:18-channel-bots" \
   >>"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "/" "wait:1" "show:0-palette-90x26" >>"$out/screens.txt"

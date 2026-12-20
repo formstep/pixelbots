@@ -90,19 +90,10 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
     let incidents = "incidents";
     let note = post(&client, incidents, "the db password rotates at noon").await;
     assert!(note.runs.is_empty(), "{note:?}");
-    // The product owner isn't in it: asked there, it reads what asked it.
-    asked(
-        &client,
-        &mut notes,
-        incidents,
-        "@product-owner who is on call?",
-    )
-    .await;
+    // The lead isn't in it: asked there, it reads what asked it.
+    asked(&client, &mut notes, incidents, "@lead who is on call?").await;
     let seen = chat_seen(&d);
-    assert!(
-        seen.contains("you: @product-owner who is on call?"),
-        "{seen}"
-    );
+    assert!(seen.contains("you: @lead who is on call?"), "{seen}");
     assert!(
         !seen.contains("password"),
         "a stranger read #incidents:\n{seen}"
@@ -111,17 +102,11 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
     asked(&client, &mut notes, incidents, "@developer anything new?").await;
     let seen = chat_seen(&d);
     assert!(seen.contains("the db password rotates at noon"), "{seen}");
-    assert!(seen.contains("product-owner: Ask the developer."), "{seen}");
+    assert!(seen.contains("lead: Ask the developer."), "{seen}");
 
     // A bot's chat is its bot's alone.
     asked(&client, &mut notes, "@developer", "my plan: ship friday").await;
-    asked(
-        &client,
-        &mut notes,
-        "@developer",
-        "@product-owner any thoughts?",
-    )
-    .await;
+    asked(&client, &mut notes, "@developer", "@lead any thoughts?").await;
     let seen = chat_seen(&d);
     assert!(seen.contains("any thoughts?"), "{seen}");
     assert!(
@@ -160,7 +145,7 @@ async fn at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none() {
     assert!(preview.mentioned, "there's something to confirm");
     assert_eq!(preview.runs.len(), 2, "{preview:?}");
     let everyone = post(&client, "all", "@all @developer roll call").await;
-    assert_eq!(ran(&everyone), ["developer", "product-owner"]);
+    assert_eq!(ran(&everyone), ["developer", "lead"]);
     assert!(everyone.unknown_mentions.is_empty(), "all isn't a stranger");
     // They run side by side and end in either order: wait for each end.
     let mut open: Vec<String> = everyone
@@ -198,14 +183,14 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
     let (client, mut notes) = d.watcher().await;
     let before = channels_toml(d.factory_path());
 
-    let made = create(&client, "launch", &["developer", "product-owner"])
+    let made = create(&client, "launch", &["developer", "lead"])
         .await
         .expect("made");
     assert_eq!(
         made,
         ChannelInfo {
             name: "launch".into(),
-            members: vec!["developer".into(), "product-owner".into()],
+            members: vec!["developer".into(), "lead".into()],
             default_bot: None,
             instructions: None,
         }
@@ -216,7 +201,7 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
         after,
         format!(
             "{before}\n[[channel]]\nname = \"launch\"\n\
-             members = [\"developer\", \"product-owner\"]\n"
+             members = [\"developer\", \"lead\"]\n"
         )
     );
     assert_eq!(channel(&client, "launch").await, Some(made));

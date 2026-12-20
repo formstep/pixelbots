@@ -253,7 +253,7 @@ pub(crate) mod tests {
                 Line::Server("github".into()),
                 Line::Server("files".into()),
                 Line::Defaults,
-                Line::Bot("product-owner".into()),
+                Line::Bot("lead".into()),
                 Line::Bot("developer".into()),
             ]
         );

@@ -627,7 +627,7 @@ mod tests {
             tainted: false,
         })
         .expect("your request");
-        let po = Slug::new("product-owner").unwrap();
+        let po = Slug::new("lead").unwrap();
         let making = po.clone();
         let ((made, other), _) = store
             .write(1, move |tx| {
@@ -644,7 +644,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (made.column, made.created_by.to_text(), made.tainted),
-            (Column::Ready, "bot:product-owner".to_string(), false)
+            (Column::Ready, "bot:lead".to_string(), false)
         );
         let refused = [
             (

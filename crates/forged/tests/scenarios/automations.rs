@@ -317,8 +317,8 @@ async fn automations_that_start_each_other_come_to_an_end() {
         )
     };
     let files = [
-        ("to-dev", after("developer", "product-owner")),
-        ("to-po", after("product-owner", "developer")),
+        ("to-dev", after("developer", "lead")),
+        ("to-po", after("lead", "developer")),
     ];
     let files: Vec<(&str, &str)> = files.iter().map(|(n, f)| (*n, f.as_str())).collect();
     let d = Daemon::start_with(
@@ -349,10 +349,7 @@ async fn automations_that_make_cards_for_each_other_come_to_an_end() {
              instruction = \"Split it.\"\n"
         )
     };
-    let files = [
-        ("to-dev", on_card("developer")),
-        ("to-po", on_card("product-owner")),
-    ];
+    let files = [("to-dev", on_card("developer")), ("to-po", on_card("lead"))];
     let files: Vec<(&str, &str)> = files.iter().map(|(n, f)| (*n, f.as_str())).collect();
     let make = || {
         FakeTurn::call(
@@ -366,7 +363,7 @@ async fn automations_that_make_cards_for_each_other_come_to_an_end() {
     let turns = std::iter::repeat_with(|| [make(), FakeTurn::text("Split.")]).take(16);
     let d = Daemon::start_with(turns.flatten(), |factory| {
         with(MAC, &files)(factory);
-        for bot in ["developer", "product-owner"] {
+        for bot in ["developer", "lead"] {
             harness::bot_toml(
                 factory,
                 bot,

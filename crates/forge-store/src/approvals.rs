@@ -523,7 +523,7 @@ mod tests {
                     },
                 )?;
                 let name = forge_core::Slug::new("csv-export").unwrap();
-                let brief = Ask::Brief(BriefAsk::new("product-owner", &name, "Asked.", false));
+                let brief = Ask::Brief(BriefAsk::new("lead", &name, "Asked.", false));
                 ask(
                     tx,
                     NewApproval {

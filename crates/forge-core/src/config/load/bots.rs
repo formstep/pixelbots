@@ -316,14 +316,11 @@ mod tests {
 
     #[test]
     fn a_bots_skills_are_read_from_their_front_matter_and_refused_when_unusable() {
-        let po = Slug::new("product-owner").unwrap();
+        let po = Slug::new("lead").unwrap();
         let ok = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: >\n  Ask hard questions\n  about a plan.\n---\n# Grill me\n",
@@ -363,11 +360,8 @@ mod tests {
         ] {
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/product-owner/bot.toml", PO),
-                (
-                    "bots/product-owner/system.md",
-                    "You turn requests into cards.",
-                ),
+                ("bots/lead/bot.toml", PO),
+                ("bots/lead/system.md", "You turn requests into cards."),
                 ("skills/grill-me/SKILL.md", text),
             ]);
             let msgs = messages(&dir).join("\n");
@@ -379,11 +373,8 @@ mod tests {
         for fifo in [false, true] {
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/product-owner/bot.toml", PO),
-                (
-                    "bots/product-owner/system.md",
-                    "You turn requests into cards.",
-                ),
+                ("bots/lead/bot.toml", PO),
+                ("bots/lead/system.md", "You turn requests into cards."),
             ]);
             let skill = dir.path().join("skills/grill-me/SKILL.md");
             if fifo {
@@ -407,11 +398,8 @@ mod tests {
         .unwrap();
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
         ]);
         fs::create_dir_all(dir.path().join("skills")).unwrap();
         std::os::unix::fs::symlink(outside.path(), dir.path().join("skills/grill-me")).unwrap();
@@ -429,15 +417,11 @@ mod tests {
     fn a_setup_skill_is_one_of_the_bots_skills() {
         let skill = "---\nname: qa-setup\ndescription: Interview them.\n---\n# Setup\n";
         let without = || {
-            let toml =
-                "[bot]\nid = \"product-owner\"\nname = \"PO\"\n[setup]\nskill = \"qa-setup\"\n";
+            let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[setup]\nskill = \"qa-setup\"\n";
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/product-owner/bot.toml", toml),
-                (
-                    "bots/product-owner/system.md",
-                    "You turn requests into cards.",
-                ),
+                ("bots/lead/bot.toml", toml),
+                ("bots/lead/system.md", "You turn requests into cards."),
                 ("skills/qa-setup/SKILL.md", skill),
             ]);
             messages(&dir).join("\n")
@@ -447,15 +431,12 @@ mod tests {
             msgs.contains("setup.skill `qa-setup` must be one of its context.skills"),
             "{msgs}"
         );
-        let toml = "[bot]\nid = \"product-owner\"\nname = \"PO\"\n[context]\n\
+        let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[context]\n\
                     skills = [\"qa-setup\"]\n[setup]\nskill = \"qa-setup\"\n";
         let ok = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", toml),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", toml),
+            ("bots/lead/system.md", "You turn requests into cards."),
             ("skills/qa-setup/SKILL.md", skill),
         ]);
         load_factory(ok.path()).expect("it loads");
@@ -469,10 +450,10 @@ mod tests {
                 &format!("{FORGE}\n[budgets]\ntool_timeout = \"soon\"\nrun_tool_calls = 0\n"),
             ),
             (
-                "bots/product-owner/bot.toml",
+                "bots/lead/bot.toml",
                 &format!("{PO}\n[budgets]\nwall_time = \"0s\"\ntokens = 0\n"),
             ),
-            ("bots/product-owner/system.md", "x"),
+            ("bots/lead/system.md", "x"),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -483,10 +464,10 @@ mod tests {
             [
                 "forge.toml: budgets.tool_timeout must look like \"45m\", \"90s\" or \"2h\"",
                 "forge.toml: budgets.run_tokens and budgets.run_tool_calls must be at least 1",
-                "bots/product-owner/bot.toml: budgets.wall_time must look like \"45m\", \"90s\" or \"2h\"",
-                "bots/product-owner/bot.toml: budgets.tokens and budgets.tool_calls must be at least 1",
+                "bots/lead/bot.toml: budgets.wall_time must look like \"45m\", \"90s\" or \"2h\"",
+                "bots/lead/bot.toml: budgets.tokens and budgets.tool_calls must be at least 1",
                 // A bot with problems isn't loaded.
-                "forge.toml: chat.default_bot `product-owner` isn't a bot in bots/",
+                "forge.toml: chat.default_bot `lead` isn't a bot in bots/",
             ]
         );
     }

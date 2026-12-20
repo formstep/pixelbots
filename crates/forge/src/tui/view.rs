@@ -180,7 +180,7 @@ pub(crate) mod tests {
         app.update(Msg::Channels(vec![ChannelInfo {
             name: "all".into(),
             members: Vec::new(),
-            default_bot: Some("product-owner".into()),
+            default_bot: Some("lead".into()),
             instructions: None,
         }]));
         app.update(Msg::Bots(vec![

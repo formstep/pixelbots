@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn every_bot_of_a_team_has_a_center_of_its_own_and_keeps_it() {
         let ids = [
-            "product-owner",
+            "lead",
             "domain-expert",
             "designer",
             "developer",

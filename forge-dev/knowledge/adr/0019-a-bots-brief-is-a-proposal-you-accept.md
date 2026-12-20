@@ -5,8 +5,8 @@ Onur's to accept
 
 ## Context
 
-Spec §9.3 step 1: product-owner interviews you and "writes the spec to `knowledge/briefs/`".
-The factory layout (§2) calls that folder "specs proposed by product-owner", and §5 has
+Spec §9.3 step 1: lead interviews you and "writes the spec to `knowledge/briefs/`".
+The factory layout (§2) calls that folder "specs proposed by lead", and §5 has
 domain-expert "propose to `knowledge/`". Bots don't write the factory folder: it's a privilege
 boundary (`workspace.rs`), and a bot changes a factory file only by a proposal you accept, as
 with a skill (§5.2) or rules for the team (§8.4). Appendix A's proposal kinds name no brief.
@@ -40,7 +40,7 @@ Nothing says which bots may propose one, or what happens to a brief that's there
   proposed (a name that's no file's name, a text or reason that can't be shown) is refused
   before it's decided; then a `never` refuses it, and `ask` or `always` lets it through,
   journaled `allow`, as the proposal is the ask. No bot has the rule until this is accepted;
-  then the default team's product-owner gets it.
+  then the default team's lead gets it.
 - A brief accepted is made at most once: a plain file there with its very text is that brief,
   written before forged stopped or its answer failed, and accepting answers it.
 - `run`, `mac` and `team` answers are refused: a proposal is accepted (`once`) or rejected
@@ -48,7 +48,7 @@ Nothing says which bots may propose one, or what happens to a brief that's there
 
 ## Consequences
 
-- §9.3's intake is: you ask product-owner for a feature; it interviews you, proposes the brief
+- §9.3's intake is: you ask lead for a feature; it interviews you, proposes the brief
   and makes the cards in Ready (ADR 15). The cards don't wait for the brief: you accept it in
   Waiting while the work goes on, and a rejected brief takes no card back.
 - A brief of a name that's taken needs a new name; rewriting one by proposal would be a

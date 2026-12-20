@@ -403,7 +403,7 @@ fn a_gate_asks_in_forges_facts_only() {
 /// added, nothing it may not say.
 #[test]
 fn a_brief_says_its_file_and_text() {
-    let wire = json!({ "kind": "brief", "bot": "product-owner", "name": "csv-export",
+    let wire = json!({ "kind": "brief", "bot": "lead", "name": "csv-export",
         "file": "knowledge/briefs/csv-export.md", "reason": "you asked", "tainted": false,
         "diff": [{ "kind": "added", "line": 1, "text": "# CSV export" }], "more": 0,
         "stale": false });

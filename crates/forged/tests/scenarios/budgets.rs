@@ -230,7 +230,7 @@ async fn going_on_without_a_kept_budget_needs_the_bot() {
     forge_testkit::write(
         f,
         "channels.toml",
-        "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n",
+        "[[channel]]\nname = \"all\"\ndefault_bot = \"lead\"\n",
     );
     // Both changes wait for you (channels.toml is guarded too), and until
     // you trust the new channels.toml the one in force names a bot that's
@@ -264,7 +264,7 @@ async fn going_on_without_a_kept_budget_needs_the_bot() {
     );
 
     // Then the factory can't be loaded at all.
-    bot_toml(d.factory_path(), "product-owner", "[[[");
+    bot_toml(d.factory_path(), "lead", "[[[");
     reload(&client).await;
     let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
     resolve(&client, trust.id, GrantScope::Once, None)

@@ -490,7 +490,7 @@ pub(crate) mod tests {
         let brief = |id| {
             let mut a = skill_change_ask(id);
             a.ask = Ask::Brief(forge_proto::BriefAsk {
-                bot: "product-owner".into(),
+                bot: "lead".into(),
                 name: "csv-export".into(),
                 file: "knowledge/briefs/csv-export.md".into(),
                 reason: "you asked".into(),

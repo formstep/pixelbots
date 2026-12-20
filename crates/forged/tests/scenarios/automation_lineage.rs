@@ -16,7 +16,7 @@ async fn two_reviewers(line: &str) -> Daemon {
     };
     let files = [
         ("dev-review", on_commit("developer")),
-        ("po-review", on_commit("product-owner")),
+        ("po-review", on_commit("lead")),
     ];
     let commits = format!(
         "{}\ncommands = [{{ rule = \"sleep …\", mode = \"always\" }}]",
@@ -229,7 +229,7 @@ async fn a_commit_is_its_runs_seen_from_another_project_of_its_repository() {
     };
     let files = [
         ("dev-review", on_commit("developer")),
-        ("po-review", on_commit("product-owner")),
+        ("po-review", on_commit("lead")),
     ];
     let turns = std::iter::once(command("git commit -q --allow-empty -m mine"))
         .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(8));

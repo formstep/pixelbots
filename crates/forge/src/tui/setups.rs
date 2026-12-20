@@ -123,9 +123,9 @@ mod tests {
         assert!(said.contains("`/setup developer` starts it"), "{said}");
 
         app.update(Msg::Setup(SetupMsg::Failed(
-            "product-owner's setup is under way".into(),
+            "lead's setup is under way".into(),
         )));
         let said = &app.entries().last().unwrap().text;
-        assert_eq!(said, "product-owner's setup is under way");
+        assert_eq!(said, "lead's setup is under way");
     }
 }

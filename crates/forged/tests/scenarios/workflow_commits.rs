@@ -88,7 +88,7 @@ async fn forged_commits_a_step_s_work_on_its_branch() {
 /// automations starting each other counts a workflow's commits too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_s_commit_leads_on_from_its_run() {
-    let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"product-owner\"\n\
+    let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"lead\"\n\
                      instruction = \"Review it.\"\n";
     let turns = [
         writes_csv(),
@@ -156,7 +156,7 @@ async fn a_step_s_work_that_can_t_be_committed_asks_you() {
     assert_eq!(tried(&paused), [("build", 1, AttemptStatus::Failed)]);
 }
 
-/// Two steps: the developer's work is committed, then the product owner,
+/// Two steps: the developer's work is committed, then the lead,
 /// who runs its commands unsandboxed, can't start, so the run asks you.
 const HELD: &str = r#"workspace = "branch"
 
@@ -168,7 +168,7 @@ bot = "developer"
 [[step]]
 key = "plan"
 kind = "bot"
-bot = "product-owner"
+bot = "lead"
 needs = ["build"]
 "#;
 
@@ -207,7 +207,7 @@ async fn held() -> (Daemon, tempfile::TempDir, String) {
     let d = Daemon::start_with(turns, |f| {
         workflow(f, "held", HELD);
         may_write(f);
-        harness::bot_toml(f, "product-owner", "[permissions]\nsandbox = \"never\"");
+        harness::bot_toml(f, "lead", "[permissions]\nsandbox = \"never\"");
     })
     .await;
     let dir = project();

@@ -21,12 +21,12 @@ schema_version = 2
 model = "fake"
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 "#;
 
 pub const CHANNELS_TOML: &str = r#"[[channel]]
 name = "all"
-default_bot = "product-owner"
+default_bot = "lead"
 
 [[channel]]
 name = "incidents"
@@ -36,11 +36,7 @@ default_bot = "developer"
 
 /// The bots in [`write_factory`]: id, name, instructions.
 pub const BOTS: &[(&str, &str, &str)] = &[
-    (
-        "product-owner",
-        "Product owner",
-        "Turn requests into clear cards.",
-    ),
+    ("lead", "Lead", "Turn requests into clear cards."),
     ("developer", "Developer", "Write and fix code."),
 ];
 

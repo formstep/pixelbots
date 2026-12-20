@@ -583,7 +583,7 @@ mod tests {
             [guards]
             once_per = "commit"
             daily_tokens = 200_000
-            skip_if_author = ["product-owner"]
+            skip_if_author = ["lead"]
             "#,
         )
         .expect("it loads");
@@ -592,7 +592,7 @@ mod tests {
             Action::Bot(Slug::new("developer").expect("an id"))
         );
         assert_eq!(review.guards.daily_tokens, Some(200_000));
-        assert_eq!(review.guards.skip_if_author[0].as_str(), "product-owner");
+        assert_eq!(review.guards.skip_if_author[0].as_str(), "lead");
         assert!(matches!(review.trigger, Trigger::Commit { .. }));
     }
 
@@ -898,8 +898,8 @@ mod tests {
         for (rest, why) in [
             (to("developer", "retro"), "there's no channel `retro`"),
             (
-                to("product-owner", "incidents"),
-                "`product-owner` isn't in the channel `incidents`",
+                to("lead", "incidents"),
+                "`lead` isn't in the channel `incidents`",
             ),
             (
                 "[action]\nworkflow = \"build\"\nchannel = \"all\"".into(),
