@@ -10,7 +10,7 @@ use super::tests::{FIXTURES, Fixture, keys, on, runs};
 use crate::tui::app::{App, Focus, Msg, RunsTab, Screen};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
-use crate::tui::keys::tests::{press, run, with_bots};
+use crate::tui::keys::tests::{crowded, press, run, with_bots};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -55,16 +55,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "a chat of 40 messages",
         Details::Both,
         "the chat's older rows scroll out at its top unsaid; pgup scrolls back, unnamed",
-    ),
-    (
-        "a sidebar of 12 channels and 30 bots",
-        Details::Both,
-        "the sidebar neither scrolls nor says it's cut: bots below its foot aren't drawn",
-    ),
-    (
-        "moving in a sidebar of 12 channels and 30 bots",
-        Details::Both,
-        "↑/↓ selects the bots below the sidebar's foot without drawing them",
     ),
     (
         "navigating settings",
@@ -356,30 +346,6 @@ fn long_chat() -> App {
         let said = message(seq, "all", "developer", "bot", &format!("message {seq}"));
         app.update(posted(seq, &said));
     }
-    app
-}
-
-fn crowded() -> App {
-    use forge_proto::{BotInfo, BotStatus, ChannelInfo};
-    let mut app = with_bots();
-    let channel = |name: String| ChannelInfo {
-        name,
-        members: Vec::new(),
-        default_bot: None,
-        instructions: None,
-    };
-    let names = ["all".to_string()].into_iter();
-    let channels = names.chain((1..=11).map(|n| format!("team-{n}")));
-    app.update(Msg::Channels(channels.map(channel).collect()));
-    let bot = |n| BotInfo {
-        id: format!("bot-{n}"),
-        name: format!("bot-{n}"),
-        description: String::new(),
-        status: BotStatus::Idle,
-        run: None,
-        notes: 0,
-    };
-    app.update(Msg::Bots((1..=30).map(bot).collect()));
     app
 }
 

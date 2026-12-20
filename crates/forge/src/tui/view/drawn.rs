@@ -9,11 +9,11 @@ use super::tests::{app, buffer};
 use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
-use crate::tui::app::{App, Msg, Screen};
+use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::board;
 use crate::tui::keys::asks::tests::{ask, settle, show};
-use crate::tui::keys::tests::{press, run};
+use crate::tui::keys::tests::{crowded, press, run};
 use crate::tui::theme::Theme;
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep, RunStatus,
@@ -342,11 +342,38 @@ mod the_chat_screens_as_drawn {
     /// Prints `app`'s whole screen, in color (whose colors don't show) and
     /// without, and returns what's right of the sidebar in each.
     fn print(name: &str, app: &App, size: (u16, u16)) -> [Vec<String>; 2] {
+        print_whole(name, app, size);
+        [Theme::color(), Theme::plain()].map(|theme| pane(app, &theme, size))
+    }
+
+    /// Prints `app`'s whole screen, in color and without, and returns it.
+    fn print_whole(name: &str, app: &App, size: (u16, u16)) -> [Vec<String>; 2] {
         [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")].map(|(theme, colors)| {
-            let drawn = rows(&buffer(app, &theme, size.0, size.1)).join("\n");
-            println!("\n== {name}, {}×{}, {colors}\n{drawn}", size.0, size.1);
-            pane(app, &theme, size)
+            let drawn = rows(&buffer(app, &theme, size.0, size.1));
+            let text = drawn.join("\n");
+            println!("\n== {name}, {}×{}, {colors}\n{text}", size.0, size.1);
+            drawn
         })
+    }
+
+    /// 12 channels and 30 bots (card #49), with bot-14 open; a terminal of
+    /// 60 columns has no sidebar.
+    #[test]
+    fn a_sidebar_that_is_cut() {
+        let mut app = crowded();
+        app.focus = Focus::Navigating;
+        app.current = "@bot-14".into();
+        for size in [SMALL_SIZE, (164, 40)] {
+            for drawn in print_whole("a cut sidebar", &app, size) {
+                let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
+                assert!(said("  ◆ waiting"), "{size:?}");
+                assert!(said("›  ✶  bot-14 "), "{size:?}");
+                assert!(said("  ↓ "), "{size:?}");
+            }
+        }
+        for drawn in print_whole("no sidebar", &app, (60, 20)) {
+            assert!(!drawn.iter().any(|row| row.contains(" more")));
+        }
     }
 
     #[test]

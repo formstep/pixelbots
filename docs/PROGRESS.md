@@ -987,7 +987,7 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     `at_80_by_24_no_screen_hides_something_without_saying_so` lets a row only the tall one
     has be said (`12 more`, `· pgdn`, `⋯`) or reached with a movement key the footer shows,
     and lists what's hidden unsaid today, failing once an entry no longer holds: the chat's
-    older rows, the sidebar's foot, settings' text between selectable lines and above a secret
+    older rows, settings' text between selectable lines and above a secret
     being set, files' empty groups, Waiting's heading under 30 rows, and the empty chat's
     hint under first launch; a `more` line covers its whole pane, and no count is checked;
     the width check catches only a character wider than counted, the buffer being 80 wide; at
@@ -2216,9 +2216,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (*recommended*: accept, `esc` brings them back). The empty chat's hint under first launch's
   form (accept). Waiting's heading under 30 rows, which says they're oldest first (accept; the
   count is in the header). What can't be reached at all is a defect, not a choice, and has
-  cards on forge-dev: a bot below the sidebar's foot, the Settings text between lines you can
-  select, and Files' empty groups. The spec could add to criterion 17: "what doesn't fit says
-  so, or a key the footer shows reaches it".
+  cards on forge-dev: the Settings text between lines you can select, and Files' empty groups
+  (a bot below the sidebar's foot was one until card #49). The spec could add to criterion 17:
+  "what doesn't fit says so, or a key the footer shows reaches it".
 - **What Forge is and how it looks, in two drafts** (read them, change what's wrong): you asked for
   a `designer` bot that works with impeccable as FormStep does, and that skill starts from a
   `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
