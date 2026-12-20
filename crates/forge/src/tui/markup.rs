@@ -132,7 +132,8 @@ pub fn read(text: &str, reply: Reply) -> Vec<Block> {
     let lines: Vec<Range<usize>> = lines(text).collect();
     let mut reader = Reader {
         text,
-        comments: text.rfind("-->").map_or(0, |at| at + "-->".len()),
+        comments: last_comment(text, &(0..text.len())),
+        paragraph: Paragraph::default(),
         written_to: 0,
         items: Items::default(),
         quoted: None,
@@ -227,6 +228,49 @@ impl Items {
     }
 }
 
+/// Where the last `-->` in `at` ends; 0 if there's none.
+fn last_comment(text: &str, at: &Range<usize>) -> usize {
+    let found = text[at.clone()].rfind("-->");
+    found.map_or(0, |end| at.start + end + "-->".len())
+}
+
+/// Lines that go on from one another: up to a blank one, or one that
+/// starts a block of its own.
+#[derive(Debug, Default)]
+struct Paragraph {
+    /// Where the line after it starts.
+    end: usize,
+    /// Where its last `-->` ends; 0 if it has none.
+    comments: usize,
+}
+
+impl Paragraph {
+    /// The one the first of `lines` starts.
+    fn read(text: &str, lines: &[Range<usize>]) -> Self {
+        let alone = heading(text[lines[0].clone()].trim_start()).is_some();
+        let more = lines[1..]
+            .iter()
+            .take_while(|at| !alone && !starts_block(&text[(*at).clone()]));
+        let last = more.last().unwrap_or(&lines[0]);
+        Self {
+            end: last.end + 1,
+            comments: last_comment(text, &(lines[0].start..last.end)),
+        }
+    }
+}
+
+/// Whether `line` can't go on from the line above it.
+fn starts_block(line: &str) -> bool {
+    let words = line.trim();
+    words.is_empty()
+        || fence::Marks::opening(words).is_some()
+        || quotes(words).is_some()
+        || heading(words).is_some()
+        || marker(words).is_some()
+        || is_rule(words)
+        || table::is_row(words)
+}
+
 /// The quote the line above was in, for what goes on in the next.
 #[derive(Debug)]
 struct Quoted {
@@ -241,6 +285,8 @@ struct Reader<'a> {
     text: &'a str,
     /// Where the message's last `-->` ends; 0 if it has none.
     comments: usize,
+    /// The one the line being read is in.
+    paragraph: Paragraph,
     /// Nothing is read before this: a comment goes on to here, or a table
     /// that's kept as written.
     written_to: usize,
@@ -260,6 +306,9 @@ impl Reader<'_> {
             if let Some((table, taken)) = self.table(lines, reply) {
                 return (Block::Table(table), taken);
             }
+        }
+        if at.start >= self.paragraph.end {
+            self.paragraph = Paragraph::read(self.text, lines);
         }
         let end = match reply {
             Reply::Writing if lines.len() == 1 => End::Open,
@@ -391,25 +440,9 @@ impl Reader<'_> {
             return line;
         }
         if let Some(marker) = marker(words) {
-            let mut add = |at, look| line.pieces.push(Piece { at, look });
-            let mut from = marker;
-            add(at.start..at.start + marker, Look::MARK);
-            if let Some((before, after)) = task(&words[marker..]) {
-                add(at.start + marker..at.start + marker + before, Look::TEXT);
-                add(
-                    at.start + marker + before..at.start + marker + after,
-                    Look::MARK,
-                );
-                from += after;
-            }
-            let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
-            line.indent = indent;
-            line.hang = indent + from + spaces;
-            items.0.push(Item {
-                indent,
-                hang: line.hang,
-            });
-            self.inline(at.start + from..at.end, Look::TEXT, end, &mut line.pieces);
+            let line = self.item(&at, indent, marker, end);
+            let hang = line.hang;
+            items.0.push(Item { indent, hang });
             return line;
         }
         // A table's columns line up only as it's written.
@@ -420,15 +453,50 @@ impl Reader<'_> {
         line
     }
 
+    /// The list item at `at`, set in by `indent`, whose marker is `marker`
+    /// long: its words hang after that, and after its box if it's a task.
+    fn item(&mut self, at: &Range<usize>, indent: usize, marker: usize, end: End) -> Line {
+        let words = &self.text[at.clone()];
+        let mut pieces = Vec::new();
+        let mut add = |part: Range<usize>, look| {
+            let at = at.start + part.start..at.start + part.end;
+            pieces.push(Piece { at, look });
+        };
+        let mut from = marker;
+        add(0..marker, Look::MARK);
+        if let Some((before, after)) = task(&words[marker..]) {
+            add(marker..marker + before, Look::TEXT);
+            add(marker + before..marker + after, Look::MARK);
+            from += after;
+        }
+        let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
+        self.inline(at.start + from..at.end, Look::TEXT, end, &mut pieces);
+        Line {
+            indent,
+            hang: indent + from + spaces,
+            pieces,
+            ..Line::default()
+        }
+    }
+
     /// Adds the pieces of the words at `at`, and remembers a comment that
     /// goes on below them.
     fn inline(&mut self, at: Range<usize>, look: Look, end: End, pieces: &mut Vec<Piece>) {
+        let line = self.text[..at.start].rfind('\n').map_or(0, |n| n + 1);
+        // A comment that starts its line may go on over anything; another
+        // ends in its paragraph, or a `<!--` would pair with any arrow.
+        let first_comment = if self.text[line..at.start].trim().is_empty() {
+            self.comments
+        } else {
+            self.paragraph.comments
+        };
         let words = Words {
             text: self.text,
             at,
             look,
             end,
-            comments: self.comments,
+            comments: self.paragraph.comments,
+            first_comment,
         };
         self.written_to = self.written_to.max(words.read(pieces));
     }
@@ -734,6 +802,11 @@ mod tests {
             "<a> ",
         ] {
             read(&mark.repeat(100_000), Reply::Whole);
+        }
+        for lines in ["a <!--\n", "a <!--\n\n", "<!--\n", "- a <!--\n"] {
+            let text = lines.repeat(100_000);
+            read(&text, Reply::Whole);
+            read(&format!("{text}\n-->"), Reply::Whole);
         }
         let nested = "[a](".repeat(100_000) + &")".repeat(100_000);
         assert!(look(&nested) == nested, "nested parentheses");

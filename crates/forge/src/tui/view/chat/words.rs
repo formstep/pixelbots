@@ -529,11 +529,11 @@ mod tests {
     fn no_text_is_lost_whatever_marks_it_has() {
         let text = "# Title `a`\n## *Two* **b**\n- [x] ~~no~~ *yes*\n  1. [ ] deep\n\
                     > > quoted ***c***\n[words](https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
-                    [a][b] <b *f*> <!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
+                    [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
                     [https://p/q](https://p/q)\n| r |\n---\n日本語です";
         let drawn = "Title `a`\nTwo b\n- [x] ~~no~~ yes\n1. [ ] deep\nquoted c\n\
                      words (https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
-                     [a][b] <b *f*> <!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
+                     [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
                      https://p/q\n| r |\n日本語です";
         for width in 10..=100 {
             let rows = bots(text, width, Reply::Whole);

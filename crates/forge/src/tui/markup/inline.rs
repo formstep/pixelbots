@@ -30,8 +30,11 @@ pub(super) struct Words<'a> {
     /// How they look where nothing in them says otherwise.
     pub look: Look,
     pub end: End,
-    /// Where in `text` the last `-->` a comment here may end with ends.
+    /// Where in `text` the last `-->` a comment here may end with ends; 0
+    /// if there's none.
     pub comments: usize,
+    /// The same for a comment these words start with.
+    pub first_comment: usize,
 }
 
 /// A mark in a line that may mean something.
@@ -226,11 +229,16 @@ impl Words<'_> {
     /// Where the comment that starts at `pos` ends, if one does.
     fn comment(&self, pos: usize) -> Option<usize> {
         let from = pos + "<!--".len();
+        let last = if pos == self.at.start {
+            self.first_comment
+        } else {
+            self.comments
+        };
         // Never looked for where there's none: each search finds its end.
-        if from + "-->".len() > self.comments || !self.text[pos..].starts_with("<!--") {
+        if from + "-->".len() > last || !self.text[pos..].starts_with("<!--") {
             return None;
         }
-        let end = self.text[from..self.comments].find("-->")?;
+        let end = self.text[from..last].find("-->")?;
         Some(from + end + "-->".len())
     }
 
@@ -255,7 +263,6 @@ impl Words<'_> {
             }
             _ => (None, runs.as_slice()),
         };
-        acts.extend(waits.map(|last| (last.at..last.end(), Act::Hidden)));
         let mut open: Vec<(&Token, Emphasis)> = Vec::new();
         for (token, leads) in runs {
             let Some(emphasis) = Emphasis::of(token) else {
@@ -286,6 +293,10 @@ impl Words<'_> {
                 open.push((token, emphasis));
             }
         }
+        // Stars that can neither open nor close anything are only stars.
+        let closable = open.iter().any(|(token, _)| token.kind == Kind::Stars);
+        let waits = waits.filter(|last| Emphasis::of(last).is_some() && (last.clear || closable));
+        acts.extend(waits.map(|last| (last.at..last.end(), Act::Hidden)));
         if self.end == End::Open {
             let still = open.into_iter();
             acts.extend(still.map(|(t, e)| (t.at..t.end(), Act::Start(e))));
@@ -587,6 +598,29 @@ mod tests {
         }
     }
 
+    /// An arrow further down, as in a diagram, doesn't end a comment that
+    /// starts in the middle of a line.
+    #[test]
+    fn a_comment_in_a_line_ends_in_its_paragraph() {
+        for (text, shown) in [
+            ("a <!-- *b*\n*c* --> *d*", "a <!-- *b*\n*c* --> /d/"),
+            ("a <!-- *b*\n\n*c* -->", "a <!-- /b/\n\n/c/ -->"),
+            ("a <!-- *b*\n```mermaid\nA --> B\n```\n*c*", {
+                "a <!-- /b/\na fence\n/c/"
+            }),
+            ("a <!-- *b*\n- c -->", "a <!-- /b/\n{-} c -->"),
+            ("a <!-- *b*\n> c -->", "a <!-- /b/\n> c -->"),
+            ("a <!-- *b*\n## c -->", "a <!-- /b/\n<c -->>"),
+            ("a <!-- *b*\n---\n-->", "a <!-- /b/\na rule\n-->"),
+            ("## a <!-- *b*\nc -->", "<a <!-- ></b/>\nc -->"),
+            ("- a <!-- *b*\n  *c* -->", "{-} a <!-- *b*\n*c* -->"),
+            // One that starts its line goes over them all.
+            ("<!-- *a*\n\n```\n*b*\n--> c", "<!-- *a*\n\n```\n*b*\n--> c"),
+        ] {
+            assert_eq!(look(text), shown, "{text:?}");
+        }
+    }
+
     /// On the line being written, what's open is drawn as if it closed at
     /// the end, so nothing moves when it does.
     #[test]
@@ -606,6 +640,11 @@ mod tests {
             ("see [the guide](https://do", "see [the guide](https://do"),
             ("**a\nb **c", "**a\nb <c>"),
             ("a *\nb", "a *\nb"),
+            // These can't become a mark, whatever comes next.
+            ("see src/*", "see src/*"),
+            ("src/**", "src/**"),
+            ("key: ****", "key: ****"),
+            ("~~src/*", "{~~}-src/*-"),
         ] {
             assert_eq!(writing(text), shown, "{text:?}");
         }

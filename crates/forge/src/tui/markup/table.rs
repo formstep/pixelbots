@@ -2,7 +2,7 @@
 //! below that start with `|`. How wide its columns are is the view's.
 
 use super::inline::{End, Words, code_spans};
-use super::{Look, Piece};
+use super::{Look, Piece, last_comment};
 use std::ops::Range;
 
 /// Where a column's words stand in it.
@@ -149,10 +149,11 @@ fn cells(text: &str, all: Vec<Range<usize>>, look: Look) -> Vec<Cell> {
         .map(|at| {
             let mut pieces = Vec::new();
             // A comment ends in its cell, or it isn't one.
-            let comments = text[at.clone()].rfind("-->");
+            let comments = last_comment(text, &at);
             let words = Words {
                 text,
-                comments: comments.map_or(0, |end| at.start + end + "-->".len()),
+                comments,
+                first_comment: comments,
                 at,
                 look,
                 end: End::Ended,
