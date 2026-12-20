@@ -24,6 +24,30 @@ pub fn line(r: &RunSummary) -> String {
     )
 }
 
+/// The interrupted runs, which wait on you to resume or discard them, in
+/// the order Waiting lists them: by number.
+pub fn interrupted(runs: &[RunSummary]) -> Vec<&RunSummary> {
+    let mut found: Vec<_> = runs
+        .iter()
+        .filter(|r| r.status == RunStatus::Interrupted)
+        .collect();
+    found.sort_unstable_by_key(|r| r.number);
+    found
+}
+
+/// An interrupted run among the asks `forge approval list` prints, with the
+/// commands that answer it. The asks' id column stays blank: a run's number
+/// there would read as an approval's.
+pub fn waiting_line(r: &RunSummary) -> String {
+    format!(
+        "      {}  {} (run #{n}) in {}: forge run resume {n} · forge run discard {n}",
+        r.status,
+        clean(&r.bot),
+        place(&r.channel),
+        n = r.number
+    )
+}
+
 fn status(r: &RunSummary) -> String {
     // A glyph and a word, never color alone (spec §17.1).
     format!("{} {}", crate::glyphs::run(r.status).glyph, r.status)
@@ -148,6 +172,20 @@ mod tests {
         );
         let none = shown(&detail(&[Finished, Finished]));
         assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
+    }
+
+    #[test]
+    fn a_waiting_runs_names_are_cleaned() {
+        let r = RunSummary {
+            status: RunStatus::Interrupted,
+            bot: "dev\u{1b}[2J".into(),
+            channel: "al\u{7}l".into(),
+            ..summary()
+        };
+        assert_eq!(
+            waiting_line(&r),
+            "      interrupted  dev (run #4) in #all: forge run resume 4 · forge run discard 4"
+        );
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

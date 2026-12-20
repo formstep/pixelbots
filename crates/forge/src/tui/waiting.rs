@@ -11,7 +11,7 @@
 //! a key (spec §17.3).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use forge_proto::{ApprovalInfo, Ask, RunStatus};
+use forge_proto::{ApprovalInfo, Ask};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// One thing waiting on you.
@@ -87,14 +87,8 @@ impl App {
             .into_iter()
             .map(|(g, a)| (g, Item::Ask(a.id)))
             .collect();
-        let mut runs: Vec<_> = self
-            .runs
-            .iter()
-            .filter(|r| r.status == RunStatus::Interrupted)
-            .map(|r| r.number)
-            .collect();
-        runs.sort_unstable();
-        items.extend(runs.into_iter().map(|n| (Group::Interrupted, Item::Run(n))));
+        let runs = forge::runs::interrupted(&self.runs).into_iter();
+        items.extend(runs.map(|r| (Group::Interrupted, Item::Run(r.number))));
         items
     }
 
@@ -193,7 +187,9 @@ mod tests {
     use crate::tui::app::{Editing, Msg};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
-    use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, Trust};
+    use forge_proto::{
+        ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
+    };
 
     fn request(id: u64, at: i64) -> ApprovalInfo {
         ApprovalInfo {
