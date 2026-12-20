@@ -1623,8 +1623,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     "or set it on Settings with `⏎` and `←`/`→`".
   - §17.3's table: "toggle, pin, pause | `space` (`⏎` on Settings)".
   Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
-  in Forge (card #72, needs a new forged request), and changing the default project from Forge
-  (today the first project you link stays the default unless `local.toml` is edited).
+  in Forge (card #72, needs a new forged request). Changing the default project from Forge: you
+  said yes (2026-12-20), card #74, on Settings and as `forge project default <id>`.
 
 - **product-owner is now `lead`** (your call, 2026-12-20; nothing to decide): the starter's
   bot, forge-dev's own, the spec (§2, §3, §9.3, §10.1, §15, §20), the tests, scripts and design
