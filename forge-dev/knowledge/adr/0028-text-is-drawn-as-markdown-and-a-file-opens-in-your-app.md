@@ -1,6 +1,7 @@
 # 28. Text is drawn as Markdown, and a file opens in your own app
 
-Date: 2026-12-20 · Status: proposed; Onur's to accept
+Date: 2026-12-20 · Status: proposed; Onur's to accept, but for Markdown in the chat's messages, which
+he asked for on 2026-12-20 and is being built (cards #51, #53 and #54)
 
 ## Context
 
@@ -31,8 +32,15 @@ at who a card is for. Cards have labels, and a bot may set them on a card it mak
 - **`f` on the board searches** what's on it by title, label, number and who it's for, as you
   type. A label picker at the top shows only the cards with one label.
 
-The parser would be a new dependency of the `forge` crate (`pulldown-cmark` is the usual one);
-its licence and what it brings along get checked before it goes in.
+The parser is a new dependency of the `forge` crate: `pulldown-cmark` (0.13, MIT, with its default
+features off; it brings `bitflags`, `memchr` and `unicase`). It says where in the source each piece
+came from, so what isn't drawn as a style can be shown as written, and card links keep their place.
+
+Onur asked about `streamdown-parser` (0.1.4, MIT), which is made for text that's still being
+written. From its source it isn't used: each `*` and `**` switches a style on or off wherever it
+stands, so `**/*.rs` would show as `/.rs`; a line that starts with `</think` is dropped, text and
+all; and it gives no positions in the source. A message being written is read again from its start
+each time it grows, which needs nothing from the parser.
 
 ## Consequences
 

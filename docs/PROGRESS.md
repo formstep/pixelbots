@@ -1554,7 +1554,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #44).
   - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
     a file in your own app; search on the board and a label picker. *Recommended:* yes; the
-    bots can build it from cards as soon as you say so.
+    bots can build it from cards as soon as you say so. The chat's messages are under way, since
+    you asked for those on 2026-12-20.
   - **ADR 29, the board is the bots':** you ask a bot for changes, and archive. It turns around
     §10.1 (only you move cards) and touches §7.5 (moving a card to Ready is your OK to start a
     run), so it keeps starting work yours. *Recommended:* yes, with Done staying yours at first.
