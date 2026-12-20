@@ -119,11 +119,15 @@ What Onur should know:
   (card #51: the chat and the approval card, sketched and checked by
   designer; the reviewer bot didn't review it, the operator read it whole), 57f31de (the operator's
   test for it: an ask is never drawn as markup), af268b1 and 4667ba0 (card #54: the rest of Markdown
-  in the chat, sketched by designer, and what reviewer found in it), 10104e3 (the operator's test for it:
-  a line set in on purpose is no heading).
+  in the chat, sketched by designer, and what reviewer found in it), 10104e3 and 1aa43ab (the operator's
+  tests for it: a line set in on purpose is no heading, and a table ends a stray comment), 943ce1d
+  (card #49: the sidebar keeps the open chat in view), 548c092 (the operator's test for it: a
+  sidebar too low for the counts still draws the open chat).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
-  developer asks (one re-review per card); the operator approves those asks.
+  developer asks (one re-review per card); the operator approves those asks. In a card
+  comment the operator writes a bot's name without `@`: a mention from you starts that bot at once
+  (spec §6.2), beside whatever runs in the same checkout.
 - forge-dev has a `designer` (Onur, 2026-12-20): it decides how the TUI's screens look and work,
   with the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root. It never edits files
   (`write = "never"`): it sketches, `developer` builds, it checks. A card about a screen goes as

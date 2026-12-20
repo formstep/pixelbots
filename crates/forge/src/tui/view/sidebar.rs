@@ -321,6 +321,26 @@ mod tests {
     }
 
     #[test]
+    fn a_sidebar_too_low_for_the_counts_still_draws_the_open_chat() {
+        // One and two lines of list, under ◆ waiting and its blank.
+        for height in [7, 8] {
+            let mut app = crowded();
+            for open in ["all", "@bot-14", "@bot-30"] {
+                app.current = open.into();
+                let rows = side(&app, height);
+                let drawn = rows.join("\n");
+                assert_eq!(rows[0], "  ◆ waiting", "{height}, {open}:\n{drawn}");
+                assert!(counts(&rows).is_empty(), "{height}, {open}:\n{drawn}");
+                let name = format!(" {}", open.trim_start_matches('@'));
+                assert!(
+                    rows[2..].iter().any(|row| row.ends_with(&name)),
+                    "{height}, {open}:\n{drawn}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn moving_through_every_row_always_draws_the_selected_one() {
         let mut app = crowded();
         app.focus = Focus::Navigating;
