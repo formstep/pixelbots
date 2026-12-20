@@ -169,7 +169,7 @@ pub(crate) mod tests {
     };
     use ratatui::crossterm::event::KeyCode;
 
-    fn automation(name: &str, switch: AutomationSwitch) -> AutomationInfo {
+    pub(crate) fn automation(name: &str, switch: AutomationSwitch) -> AutomationInfo {
         AutomationInfo {
             name: name.into(),
             on: TriggerKind::Commit,
