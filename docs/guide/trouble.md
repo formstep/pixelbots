@@ -1,0 +1,94 @@
+# When something goes wrong
+
+## Start with `forge doctor`
+
+```sh
+forge doctor
+forge status
+```
+
+`doctor` checks what Forge needs and says what to fix: that its data folder and socket are
+yours alone, that forged runs as a login item, what your login environment gives commands, that
+each factory loads, that Claude Code is installed and logged in, and that Google Chrome is
+there for the browser. It exits non-zero when a check fails. `/doctor` in the TUI shows the same.
+`status` shows forged's version, its factories and how many runs are going.
+
+A factory that doesn't load says why in both. Check its folder for every problem at once, fix
+them, then load it again:
+
+```sh
+forge factory validate ~/factories/acme
+forge factory reload
+```
+
+## The daemon
+
+forged starts by itself: `forge` starts it when it isn't running, and on macOS it's a login
+item, started each time you log in.
+
+```sh
+forge daemon restart
+forge daemon stop
+forge daemon install
+```
+
+`restart` suspends running runs, and they go on by themselves when forged is back. After
+`stop`, the next `forge` command starts it again. `install` sets up the login item if
+`forge doctor` says forged wasn't started by launchd; `uninstall` removes it.
+
+## Runs
+
+```sh
+forge runs
+forge run show 12
+```
+
+`show` prints a run's journal: every model turn and tool call, with how each ended. In the TUI,
+the Runs tab lists them; its `log` tab shows every event, and `f` searches it. `forge watch`
+prints events as they happen.
+
+**A run waits.** It's `waiting` for your answer to an ask (`permission`), for more budget
+(`budget`), for another bot's answer (`question`), or until your Claude subscription's usage
+limit resets. Answer what's in Waiting (`forge approval list`); a usage limit needs nothing,
+the run goes on by itself.
+
+**A run failed.** `forge run show 12` says why. Ask the bot again, in its chat or by moving its
+card back into Ready.
+
+**A run was cut off.** If forged was killed or your Mac lost power while a run was going, the
+run is `interrupted` and waits for you in Waiting:
+
+```sh
+forge run resume 12
+forge run discard 12
+```
+
+`resume` goes on from the last saved step; Claude Code is told what became of the calls it had
+made. A tool call that had started when forged stopped is marked "outcome unknown" and is never
+run again by itself: `forge run show` says which, so check what it did before asking for it
+again. A run stopped by a clean shutdown (`suspended`) goes on without you.
+
+Stop a run that's going wrong:
+
+```sh
+forge run cancel 12
+```
+
+A command a bot started isn't stopped if forged itself is killed (not built yet): after a
+crash, look for a stray `cargo` or `npm` before you start again.
+
+## Where Forge keeps things
+
+| What | Where |
+|---|---|
+| forged's data | `~/Library/Application Support/forge/` |
+| one factory's runs, messages, cards and memories | `factories/<id>/forge.db` there |
+| this Mac's project paths and personal grants | `factories/<id>/local.toml` there |
+| workflow runs' worktrees | `factories/<id>/worktrees/` there |
+| the TUI's display settings | `tui.toml` there |
+| forged's log | `~/Library/Logs/forge/forged.log` |
+| secrets and MCP connections | the Keychain |
+
+Your factory's own files stay in its folder, in Git. With `FORGE_HOME` set, everything above
+is under that folder instead, the log in its `logs/` and secrets in files there, which is how
+to try Forge apart from the one you use every day.

@@ -223,4 +223,100 @@ mod tests {
         let no_bots = Cli::try_parse_from(["forge", "channel", "create", "ops"]);
         assert!(no_bots.is_err(), "a channel needs one bot at least");
     }
+
+    /// Every `forge …` command a `sh` block of the user guide shows is one
+    /// this program has, with options it knows: clap parses its words, and
+    /// nothing runs (docs/guide).
+    #[test]
+    fn every_forge_command_in_the_guide_parses() {
+        use super::Cli;
+        use clap::Parser;
+        use clap::error::ErrorKind;
+        let mut seen = 0;
+        for block in forge_testkit::guide::blocks() {
+            if block.lang() != "sh" {
+                continue;
+            }
+            for (n, line) in block.text.lines().enumerate() {
+                for words in commands(line) {
+                    if words.first().map(String::as_str) != Some("forge") {
+                        continue;
+                    }
+                    seen += 1;
+                    if let Err(e) = Cli::try_parse_from(&words)
+                        && !matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
+                    {
+                        let at = format!("docs/guide/{}:{}", block.page, block.line + n + 1);
+                        panic!("{at}: `{}` isn't a command forge takes:\n{e}", line.trim());
+                    }
+                }
+            }
+        }
+        assert!(seen > 0, "the guide's forge commands weren't found");
+    }
+
+    /// The commands of a shell line, each as its words: split at `|`, `&&`,
+    /// `||` and `;`, quotes taken off, a `#` comment and leading `NAME=value`
+    /// words left out.
+    fn commands(line: &str) -> Vec<Vec<String>> {
+        fn end(word: &mut Option<String>, all: &mut [Vec<String>]) {
+            if let Some(w) = word.take() {
+                all.last_mut().expect("one at least").push(w);
+            }
+        }
+        let mut all = vec![Vec::new()];
+        let mut word: Option<String> = None;
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' | '"' => {
+                    let quoted = word.get_or_insert_with(String::new);
+                    for q in chars.by_ref() {
+                        if q == c {
+                            break;
+                        }
+                        quoted.push(q);
+                    }
+                }
+                '#' if word.is_none() => break,
+                ' ' | '\t' => end(&mut word, &mut all),
+                '|' | '&' | ';' => {
+                    end(&mut word, &mut all);
+                    if chars.peek() == Some(&c) {
+                        chars.next();
+                    }
+                    all.push(Vec::new());
+                }
+                _ => word.get_or_insert_with(String::new).push(c),
+            }
+        }
+        end(&mut word, &mut all);
+        for words in &mut all {
+            let set = words
+                .iter()
+                .take_while(|w| w.split_once('=').is_some_and(|(name, _)| is_name(name)))
+                .count();
+            words.drain(..set);
+        }
+        all.retain(|words| !words.is_empty());
+        all
+    }
+
+    fn is_name(word: &str) -> bool {
+        !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+
+    #[test]
+    fn a_shell_line_is_read_as_its_commands() {
+        let line = r#"FORGE_NO_LAUNCHD=1 forge say -c all "@qa run it" && op read x | forge secret set K   # a comment"#;
+        assert_eq!(
+            commands(line),
+            [
+                vec!["forge", "say", "-c", "all", "@qa run it"],
+                vec!["op", "read", "x"],
+                vec!["forge", "secret", "set", "K"],
+            ]
+        );
+        assert_eq!(commands("# only a comment"), Vec::<Vec<String>>::new());
+    }
 }

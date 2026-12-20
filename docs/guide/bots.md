@@ -1,0 +1,155 @@
+# Bots
+
+## What your factory's folder holds
+
+`forge factory init ~/factories/acme --bots all` makes a folder like this. It's yours: commit it
+to Git and share it with your team.
+
+```text
+forge.toml              the factory: its id, the default model, budgets
+channels.toml           the channels besides #all, and which bots are in each
+bots/<id>/bot.toml      one bot: its name, model, skills and rules
+bots/<id>/system.md     what the bot is for, in your words
+skills/<id>/SKILL.md    instructions a bot reads when the work fits them
+knowledge/GLOSSARY.md   your words for things, which bots may be given
+policies/*.toml         limits for every bot (see asks.md)
+automations/*.toml      what starts bots without you typing
+workflows/*.toml        steps a card or an automation runs through
+mcp/servers.toml        MCP servers bots may use
+```
+
+Bots never change these files themselves: a bot proposes a skill change, a glossary term or
+a decision, and it waits for you in Waiting as a diff to accept or reject.
+
+## Add a bot
+
+Write its `bot.toml`. Everything but `[bot]` may be left out.
+
+```toml
+# bots/docs-writer/bot.toml
+[bot]
+id = "docs-writer"
+name = "Docs writer"
+description = "Keeps the README and the user guide true"
+
+[model]
+model = "sonnet"
+
+[context]
+skills = ["release-notes"]
+knowledge = ["glossary"]
+
+[permissions]
+files = { read = "always", write = "always", delete = "ask" }
+git = { read = "always", write = "ask", push = "never" }
+commands = [
+  { rule = "npm run docs:build", mode = "always" },
+  { rule = "npm test …", mode = "ask" },
+  { rule = "rm …", mode = "never" },
+]
+board = { comment = "always", create_card = "ask" }
+
+[budgets]
+tokens = 200000
+wall_time = "20m"
+```
+
+The folder's name is the bot's id. Beside `bot.toml`, its `system.md` says what it's for:
+
+```markdown bots/docs-writer/system.md
+You keep the project's README and its user guide true to what the code does.
+Read the code before you write about it, and keep each page short.
+```
+
+A skill is a `SKILL.md` whose front matter says when it fits; a bot reads the skills it lists
+when the work fits them:
+
+```markdown skills/release-notes/SKILL.md
+---
+name: release-notes
+description: Write release notes from the commits since the last tag. Use when asked for release notes.
+---
+
+List the commits since the last tag with `git log`, then group them as Added, Changed and Fixed.
+```
+
+`knowledge` may list `glossary`, `adr` and `briefs`, from `knowledge/`. Then check and load it:
+
+```sh
+forge factory validate ~/factories/acme
+git -C ~/factories/acme add -A && git -C ~/factories/acme commit -m "Add docs-writer"
+forge factory reload
+```
+
+`validate` lists every problem at once. A change to a file that decides what bots may do
+(everything above but `system.md`, skills and knowledge) applies only once it's committed or
+you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the starter
+(`/starter` in the TUI) or a template (`/install <url>`).
+
+## Ask a bot
+
+In a channel, mention the bots you want; only they answer. Forge first shows
+`starts docs-writer · ⏎ start · esc edit`: Enter starts them. `@all` asks every bot in the
+channel. A bot's own chat (`@docs-writer` in the sidebar) needs no mention. From a shell:
+
+```sh
+forge say -c docs "@docs-writer the install steps changed in #41; update the README"
+```
+
+`channels.toml` lists each channel's bots and says what it's for. A bot outside a channel reads
+only the message that asks it there:
+
+```toml
+# channels.toml
+[[channel]]
+name = "docs"
+members = ["docs-writer", "reviewer"]
+instructions = "Changes to the README and the user guide."
+
+[[channel]]
+name = "retro"
+members = ["retro-bot"]
+```
+
+`/new-channel`, `/add-bot`, `/remove-bot` and `/instructions` in the TUI change this file for you.
+
+Bots leave each other notes and ask each other questions without you. A bot that writes
+`@developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.
+
+A bot saves memories for its later runs; each run starts with the ones that share words with
+what it's asked. See and prune them on its Memory tab (`tab` in its chat), or:
+
+```sh
+forge memory list docs-writer --least-used
+```
+
+## Models and budgets
+
+Bots run in Claude Code on your own subscription. `[defaults] model` in `forge.toml` is every
+bot's model, `[model] model` in a `bot.toml` one bot's; with neither, Claude Code's default.
+
+Every run has a budget: tokens, tool calls, time spent working (not time waiting for you) and a
+time limit for each tool call. The factory's, here with Forge's defaults:
+
+```toml
+# forge.toml
+[factory]
+id = "acme"
+name = "ACME"
+schema_version = 2
+
+[defaults]
+model = "sonnet"
+
+[budgets]
+max_concurrent_runs = 4
+run_tokens = 400000
+run_tool_calls = 150
+run_wall_time = "45m"
+tool_timeout = "10m"
+daily_tokens = 3000000
+```
+
+A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
+runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,
+no stops it.
