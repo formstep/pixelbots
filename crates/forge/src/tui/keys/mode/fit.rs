@@ -8,6 +8,8 @@
 
 use super::tests::{FIXTURES, Fixture, keys, on, runs};
 use crate::tui::app::{App, Focus, Msg, RunsTab, Screen};
+use crate::tui::files::FilesMsg;
+use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
 use crate::tui::keys::mode::KeyMode;
 use crate::tui::keys::tests::{crowded, press, run, with_bots};
@@ -15,6 +17,7 @@ use crate::tui::settings::lines::tests::on_factory;
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
+use forge_proto::ArtifactInfo;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 const WIDTH: u16 = 80;
@@ -324,6 +327,37 @@ const WALKED: &[Fixture] = &[
         app
     }),
     ("40 files", many_files),
+    ("40 files, every one pinned", || {
+        let mut app = many_files();
+        for file in app.files.list.as_mut().expect("files listed") {
+            file.pinned = true;
+        }
+        app
+    }),
+    ("3 files, every one pinned", || {
+        let mut listed = knowledge();
+        for file in &mut listed {
+            file.pinned = true;
+        }
+        files(listed)
+    }),
+    ("one file, by folder", || {
+        let mut app = files(knowledge());
+        app.files.list.as_mut().expect("files listed").truncate(1);
+        app.files.folders = true;
+        app
+    }),
+    ("3 files, by folder", || {
+        let mut app = files(knowledge());
+        app.files.folders = true;
+        app
+    }),
+    ("3 files and one brought in", || {
+        let mut listed = knowledge();
+        let kind = forge_proto::ArtifactKind::Image;
+        listed.push(file(4, kind, "The checkout", "knowledge/checkout.png"));
+        files(listed)
+    }),
 ];
 
 /// The test above is content with a row any of the footer's keys brings
@@ -544,11 +578,16 @@ fn long_log() -> App {
     app
 }
 
+/// The Files screen with `listed`, its keys in the list.
+fn files(listed: Vec<ArtifactInfo>) -> App {
+    let mut app = on(Screen::Files, Focus::Within);
+    app.update(Msg::Files(FilesMsg::Listed(listed)));
+    app
+}
+
 /// 40 files, the selected one's text longer than the screen.
 fn many_files() -> App {
-    use crate::tui::files::FilesMsg;
-    use forge_proto::{ArtifactInfo, ArtifactKind};
-    let mut app = on(Screen::Files, Focus::Within);
+    use forge_proto::ArtifactKind;
     let file = |id| ArtifactInfo {
         id,
         kind: if id % 2 == 0 {
@@ -563,7 +602,7 @@ fn many_files() -> App {
         run: Some(id),
         at_ms: Some(1_765_022_400_000),
     };
-    app.update(Msg::Files(FilesMsg::Listed((1..=40).map(file).collect())));
+    let mut app = files((1..=40).map(file).collect());
     let text: Vec<String> = (1..=60).map(long).collect();
     let id = app.files.current().expect("a file selected").id;
     app.update(Msg::Files(FilesMsg::Shown {
