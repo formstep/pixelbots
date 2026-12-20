@@ -32,14 +32,14 @@ pub enum Level {
 
 impl Details {
     /// The screens that have details to show, in the header's order: the
-    /// ones the Settings screen lists and `tui.toml` keeps.
-    pub const SCREENS: [Screen; 7] = [
+    /// ones the Settings screen lists and `tui.toml` keeps. Waiting isn't
+    /// one: what waits on you never folds.
+    pub const SCREENS: [Screen; 6] = [
         Screen::Chat,
         Screen::Board,
         Screen::Files,
         Screen::Runs,
         Screen::Settings,
-        Screen::Waiting,
         Screen::Memory,
     ];
 
@@ -65,17 +65,12 @@ impl Details {
 }
 
 /// Whether `v` in `screen`'s list switches its details: the screens whose
-/// list takes letters (spec §17.3). The chat's composer types `v`, so
-/// `/details` does it there.
+/// list takes letters (spec §17.3) and that have details. The chat's
+/// composer types `v`, so `/details` does it there; Waiting has none.
 pub fn switched_by_v(screen: Screen) -> bool {
     match screen {
-        Screen::Board
-        | Screen::Runs
-        | Screen::Settings
-        | Screen::Waiting
-        | Screen::Files
-        | Screen::Memory => true,
-        Screen::Chat => false,
+        Screen::Board | Screen::Runs | Screen::Settings | Screen::Files | Screen::Memory => true,
+        Screen::Chat | Screen::Waiting => false,
     }
 }
 
@@ -123,6 +118,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
 
 #[cfg(test)]
 mod tests {
+    use super::Details;
     use crate::tui::app::{Effect, Focus, Msg, Request, RunsTab, Screen};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::RunStatus;
@@ -144,10 +140,32 @@ mod tests {
         press(&mut app, KeyCode::Char('v'));
         assert!(!app.details.shows(Screen::Runs), "again hides them");
 
-        for screen in [Screen::Board, Screen::Files, Screen::Waiting] {
+        for screen in [Screen::Board, Screen::Files] {
             app.show(screen, Focus::Within);
             press(&mut app, KeyCode::Char('v'));
             assert!(app.details.shows(screen), "{screen:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_screens_with_details_have_a_switch() {
+        assert!(
+            !Details::SCREENS.contains(&Screen::Waiting),
+            "what waits on you never folds"
+        );
+        let mut app = with_bots();
+        app.show(Screen::Waiting, Focus::Within);
+        press(&mut app, KeyCode::Char('v'));
+        assert!(!app.details.shows(Screen::Waiting), "v does nothing there");
+        for screen in Screen::ALL
+            .into_iter()
+            .chain([Screen::Waiting, Screen::Memory])
+        {
+            assert_eq!(
+                super::switched_by_v(screen),
+                screen != Screen::Chat && Details::SCREENS.contains(&screen),
+                "v switches the details a list has, {screen:?}"
+            );
         }
     }
 
