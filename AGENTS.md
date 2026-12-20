@@ -69,9 +69,9 @@ Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` sa
 
 ## Before a merge into main
 
-Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree
-(`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and say whether it
-passed. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
+Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree outside the
+temporary folders (`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and
+say whether it passed. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
 script, but nothing on GitHub checks a commit. A check that's added goes in the script, not in
 `ci.yml`.
 

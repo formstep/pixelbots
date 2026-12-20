@@ -5,6 +5,7 @@
 # Run it from a clean checkout of the commit, not the shared working tree:
 #   git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh
 # In the shared tree it would also check other sessions' uncommitted work.
+# Not in a temporary folder: it says why and stops there.
 # Leave the worktree its own target/: in a shared one, what's built remembers
 # the folder of a worktree that's gone.
 #
@@ -13,6 +14,18 @@
 # the list of failed steps and exits 1 if there is any.
 
 cd "$(dirname "$0")/.." || exit 1
+
+# Forge starts no program from a temporary folder, where a sandboxed bot may
+# have put it. Tests that keep a stand-in `git` under target/ would then run
+# the real one, which goes to the network.
+temp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+case "$(pwd -P)/" in
+  "$temp"/* | /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*)
+    echo "check.sh: $(pwd -P) is in a temporary folder, where some tests can't pass."
+    echo "Make the worktree somewhere else."
+    exit 1
+    ;;
+esac
 
 # Homebrew keeps rustup off the PATH, and `cargo +<version>` needs it.
 command -v rustup >/dev/null || PATH="/opt/homebrew/opt/rustup/bin:$PATH"

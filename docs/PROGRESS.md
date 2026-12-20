@@ -942,10 +942,10 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
     and shell commands in order, a card's run, a commit and a card into Done starting bots, a
     workflow through its gate, a run cut off by `kill -9` and resumed. It left out what a new
     user trips on, now in it: `factory init` makes no Git repository, no automation starts until
-    `forge.toml` names a host, a workflow's card needs a bot and its start the project. Three
-    faults in Forge have cards on forge-dev: `forge approval list` hides interrupted runs, and a
-    workflow start ignores its card's project (#58), and a run suspended before its session was
-    saved fails on resume (#60). Not walked: the TUI's keys and commands, GitHub, MCP servers and
+    `forge.toml` names a host, a workflow's card needs a bot. It also found three faults in
+    Forge. Fixed on card #58 (2a753c2): `forge approval list` hid interrupted runs, and a
+    workflow start ignored its card's project. Open, card #60: a run suspended before its
+    session was saved fails on resume. Not walked: the TUI's keys and commands, GitHub, MCP servers and
     their sign-ins, the login item (`forge daemon install`), the browser, restoring a git
     snapshot, and the answers besides `once` (their own tests cover them).
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
