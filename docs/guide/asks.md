@@ -73,7 +73,9 @@ Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, automation, work
 file only in a version it trusts: the one in your last commit, one Forge wrote for you, or one
 you confirmed. Edit one by hand and it waits in Waiting as a trust ask; until you say yes, the
 version before stays in force. Commit the change and run `forge factory reload` instead, and
-nothing asks. A bot never changes them without you.
+nothing asks, unless bots can commit there too: a factory folder inside a project, or in the
+same repository as one. Then no commit is trusted by itself, and each change asks. A bot never
+changes them without you.
 
 ## Undo a bot's git command
 

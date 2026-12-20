@@ -114,7 +114,8 @@ What Onur should know:
   be33502, 4e706f5, 1a45a2b (ADR 27's first card), d2b56fd, 0f43346, 19af458 (board tests moved
   out of a file past 1000 lines), 3a3b1c4, 9f314dd, 666ec15, 9cc978c, e830096 (ADR 27's last
   card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed),
-  f3e28ff (card #48: the user guide).
+  f3e28ff (card #48: the user guide), d76ba26 (the operator's correction to it; its body wrongly says
+  that a bot with no `ready_card` rule asks: it's refused, and the guide says it right).
   The bots run the `draft/m6` line plus the unmerged
   `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
   developer asks (one re-review per card); the operator approves those asks.
