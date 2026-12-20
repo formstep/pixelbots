@@ -537,6 +537,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_servers_address_stands_above_its_token_with_details_off() {
+        let mut app = crate::tui::settings::lines::tests::on_factory();
+        assert!(!app.details.shows(Screen::Settings));
+        crate::tui::settings::lines::tests::select(&mut app, &Line::Server("github".into()));
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("https://github.example/mcp"), "{shown}");
+        press(&mut app, KeyCode::Char('s'));
+        assert!(app.secrets.entering(), "s takes its token");
+        typed(&mut app, "ghp_1");
+        let shown = screen(&app, 80, 24);
+        let address = shown.find("https://github.example/mcp");
+        let prompt = shown.find("•••••");
+        assert!(
+            address.is_some_and(|a| prompt.is_some_and(|p| a < p)),
+            "the address stands above the token being typed: {shown}"
+        );
+        assert!(!shown.contains("ghp_1"), "{shown}");
+    }
+
+    #[test]
     fn connect_signs_in_in_your_browser_and_waits() {
         let mut app = with_bots();
         let effects = app.connect_server("docs");
