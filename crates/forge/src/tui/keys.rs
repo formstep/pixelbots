@@ -323,7 +323,7 @@ pub use hints::{Hint, SAID_BY_COMPOSER, hints};
 pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
-    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
     pub(crate) fn hint_line(app: &App) -> String {
@@ -359,6 +359,30 @@ pub(crate) mod tests {
             })
             .collect();
         app.update(Msg::Bots(bots));
+        app
+    }
+
+    /// A chat with 12 channels and 30 idle bots, more than 24 rows hold.
+    pub(crate) fn crowded() -> App {
+        let mut app = with_bots();
+        let channel = |name: String| ChannelInfo {
+            name,
+            members: Vec::new(),
+            default_bot: None,
+            instructions: None,
+        };
+        let names = ["all".to_string()].into_iter();
+        let channels = names.chain((1..=11).map(|n| format!("team-{n}")));
+        app.update(Msg::Channels(channels.map(channel).collect()));
+        let bot = |n| BotInfo {
+            id: format!("bot-{n}"),
+            name: format!("bot-{n}"),
+            description: String::new(),
+            status: BotStatus::Idle,
+            run: None,
+            notes: 0,
+        };
+        app.update(Msg::Bots((1..=30).map(bot).collect()));
         app
     }
 
