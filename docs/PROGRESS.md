@@ -1517,6 +1517,27 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **What you asked for on the call, 2026-12-20** (the pages; accept, change or refuse each ADR on
+  its own). The call was written down by speech recognition, so check that each says what you
+  meant. Nothing below is built or in the spec until you say so.
+  - *Built already, from ADR 27:* one line for a bot's tool calls in place of the list, with
+    what failed still named; run numbers off the board and the chat; details kept behind `v`
+    (`/details` in the chat); a Settings page that keeps your choices (cards #38 to #43).
+  - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
+    a file in your own app; search on the board and a label picker. *Recommended:* yes; the
+    bots can build it from cards as soon as you say so.
+  - **ADR 29, the board is the bots':** you ask a bot for changes, and archive. It turns around
+    §10.1 (only you move cards) and touches §7.5 (moving a card to Ready is your OK to start a
+    run), so it keeps starting work yours. *Recommended:* yes, with Done staying yours at first.
+  - **ADR 30, files:** what a file is for and which bots are given it, and a folder in
+    `knowledge/` as a group of its own. It needs a `forge-proto` change. *Recommended:* yes,
+    with the folder alone deciding the group.
+  - **ADR 31, automations:** in the header in place of runs; shown on their channel; one switch
+    that makes an automation wait for your OK. A bot as the one who approves is left out, since
+    §7.5 says bots never can, and so is email, which the spec has in 1.1. *Recommended:* the
+    header now, the rest after M6 is merged.
+  - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
+
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The gate is clean (see "The M4 review" for the commit), and the review's fixes
   are in (see "The M4 review" under follow-ups). With it, say whether what M4 leaves goes where
