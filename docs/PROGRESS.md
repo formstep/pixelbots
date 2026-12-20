@@ -1033,6 +1033,26 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- A connection Forge has just accepted can reach a program it starts (2026-12-20): macOS has no
+  `accept4`, so mio accepts and then marks the connection close-on-exec in a second call. A
+  program started by another thread in between keeps a copy for as long as it lives, so closing
+  it in forged doesn't hang up, and a bot's command could hold a connection that isn't its own
+  (one from the `forge` client, or from its browser to the proxy). Seen once in some 140 full
+  runs: `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waited
+  5 s for a hang-up in `check.sh`'s first run on `main`, then passed 25 times alone, 15 times with
+  its neighbours and in the next full run. A probe points the same way: of 4,000 closes beside
+  some 11,000 programs a round that live 50 ms, one took 54 ms; of 4,000 without programs, none
+  took 20. That the failed run had this cause is likely, not shown. Pipes and sockets std or mio
+  makes on macOS are marked the same way, after they're made. The workspace forbids `unsafe`, so
+  starting programs with `POSIX_SPAWN_CLOEXEC_DEFAULT` needs a crate that wraps it; the other way
+  out is a lock that keeps forged from accepting while it starts a program. Either changes the
+  command runner, which is never merged without Onur (AGENTS.md).
+
+- `browser::a_clean_answer_leaves_the_askers_browser_open` failed once (2026-12-20, card #57) and
+  then passed 1,078 times; its cause isn't known. Since b43b061 a wait that runs out lists the
+  events that came instead, which will show where it stopped. Calls to Chrome have no time limit
+  of their own (card #63).
+
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
