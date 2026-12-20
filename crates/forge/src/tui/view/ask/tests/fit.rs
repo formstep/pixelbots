@@ -535,7 +535,7 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
 /// its messages, a card never does, whoever's words they are.
 #[test]
 fn a_card_shows_marks_as_written_and_never_in_bold() {
-    let marked = "**all** `x` - [a](b) __y__ src/**/*.rs";
+    let marked = "# **all** `x` [a](/b) *i* ~~s~~ > q | t | --- src/**/*.rs";
     let mut asks = asks_saying(marked);
     asks.push(("a command, its folder and its secrets", saying(marked)));
     for (kind, asked) in asks {

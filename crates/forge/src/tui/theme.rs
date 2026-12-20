@@ -39,6 +39,10 @@ pub struct Theme {
     pub good: Style,
     pub bad: Style,
     pub strong: Style,
+    /// Words a bot set in italics.
+    pub slanted: Style,
+    /// Words a bot struck out.
+    pub struck: Style,
     /// The thin lines between the parts of a screen.
     pub rule: Style,
     /// The background of a card or a block of output.
@@ -78,6 +82,8 @@ impl Theme {
             good: Style::new().fg(GREEN),
             bad: Style::new().fg(CORAL),
             strong: Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
+            slanted: Style::new().fg(TEXT).add_modifier(Modifier::ITALIC),
+            struck: Style::new().fg(MUTED).add_modifier(Modifier::CROSSED_OUT),
             rule: Style::new().fg(RULE),
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
@@ -109,6 +115,8 @@ impl Theme {
             good: none,
             bad: none,
             strong: none.add_modifier(Modifier::BOLD),
+            slanted: none.add_modifier(Modifier::ITALIC),
+            struck: none.add_modifier(Modifier::CROSSED_OUT),
             rule: none,
             panel: none,
             inset: none,
