@@ -168,16 +168,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             item(&mut rows, a, &a.title, 0);
         }
     }
-    rows.push(Row::blank());
-    rows.push(Row::text(0, "Code", t.strong));
-    rows.push(Row::text(
-        4,
-        tail_cut(
-            "today's changes: the Git screen, not in this version",
-            width - 4,
-        ),
-        t.muted,
-    ));
+    // No Code group until Git is built: its tab is hidden till then.
     (rows, at)
 }
 
@@ -381,8 +372,6 @@ mod tests {
             "Made by runs",
             "Brought in",
             "none yet",
-            "Code",
-            "today's changes: the Git screen",
             "by Onur · dec 6 · pinned",
             "One writer thread.",
             "↓ files",
@@ -390,6 +379,10 @@ mod tests {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         assert!(!shot.contains("isn't in this version yet"), "{shot}");
+        assert!(
+            !shot.contains("Git screen"),
+            "no Code group till Git: {shot}"
+        );
         // A file's path and its run show with the details.
         for folded in ["run #12", "knowledge/adr/0001-sqlite.md"] {
             assert!(!shot.contains(folded), "{folded}:\n{shot}");

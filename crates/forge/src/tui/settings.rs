@@ -183,19 +183,22 @@ pub enum Setting {
 }
 
 impl Setting {
-    /// The lines in the order they stand.
-    pub const ALL: [Self; 10] = [
-        Self::Details(Details::SCREENS[0]),
-        Self::Details(Details::SCREENS[1]),
-        Self::Details(Details::SCREENS[2]),
-        Self::Details(Details::SCREENS[3]),
-        Self::Details(Details::SCREENS[4]),
-        Self::Details(Details::SCREENS[5]),
-        Self::Details(Details::SCREENS[6]),
-        Self::Colors,
-        Self::Mouse,
-        Self::Sidebar,
-    ];
+    /// The lines in the order they stand: one for each screen in
+    /// [`Details::SCREENS`], so a screen added there is listed too, then
+    /// the rest.
+    pub const ALL: [Self; Details::SCREENS.len() + 3] = {
+        const N: usize = Details::SCREENS.len();
+        let mut all = [Self::Colors; N + 3];
+        let mut i = 0;
+        while i < N {
+            all[i] = Self::Details(Details::SCREENS[i]);
+            i += 1;
+        }
+        all[N] = Self::Colors;
+        all[N + 1] = Self::Mouse;
+        all[N + 2] = Self::Sidebar;
+        all
+    };
 
     /// Whether `space` changes it.
     pub fn switches(self) -> bool {
@@ -390,6 +393,41 @@ pub(crate) mod tests {
         let read = Display::read(&path);
         assert_eq!(read.sidebar, Some(SIDEBAR_MIN), "brought within its ends");
         assert_eq!(read.details, [Screen::Board].into_iter().collect());
+    }
+
+    #[test]
+    fn a_file_that_still_names_waiting_is_read_and_waiting_is_no_longer_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            "colors = false\nmouse = false\nsidebar = 34\n\
+             [details]\nchat = true\nwaiting = true\nruns = true\n",
+        )
+        .unwrap();
+        let read = Display::read(&path);
+        assert_eq!(read, changed(), "its other settings kept");
+        assert!(!read.details.shows(Screen::Waiting));
+
+        read.write(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("waiting"), "{text}");
+    }
+
+    #[test]
+    fn settings_lists_a_details_switch_for_each_screen_that_has_details() {
+        let switches: Vec<Screen> = Setting::ALL
+            .iter()
+            .filter_map(|s| match s {
+                Setting::Details(screen) => Some(*screen),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(switches, Details::SCREENS);
+        assert_eq!(
+            Setting::ALL[Details::SCREENS.len()..],
+            [Setting::Colors, Setting::Mouse, Setting::Sidebar]
+        );
     }
 
     #[test]
