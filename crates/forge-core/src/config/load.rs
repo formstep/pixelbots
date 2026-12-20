@@ -381,6 +381,7 @@ pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::permissions::Verdict;
     use std::fs;
 
     pub(super) const FORGE: &str = r#"
@@ -632,6 +633,33 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             "{}",
             rust.description
         );
+    }
+
+    /// Impeccable's launcher downloads a program and runs it, so no bot
+    /// that has the skill in its checkout may start it without your answer.
+    #[test]
+    fn no_forge_dev_bot_runs_impeccables_scripts_without_asking() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev");
+        let scripts = "forge-dev/skills/impeccable/scripts";
+        assert!(root.join("skills/impeccable/scripts/impeccable").is_file());
+        let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
+        for bot in f.bots.keys() {
+            let rules = f.rules_for(bot).unwrap();
+            for command in [
+                format!("{scripts}/impeccable context"),
+                format!("./{scripts}/impeccable context"),
+                format!("/Users/you/forge/{scripts}/impeccable detect docs/design"),
+                format!("sh {scripts}/impeccable context"),
+                format!("bash {scripts}/impeccable context"),
+                format!("env IMPECCABLE_HOME=/tmp/x {scripts}/impeccable context"),
+                format!("git status && {scripts}/impeccable context"),
+                format!("node {scripts}/live-browser.js"),
+            ] {
+                let line = crate::command::parse(&command).unwrap();
+                let verdict = rules.decide_command(&line).verdict;
+                assert_eq!(verdict, Verdict::Ask, "{bot}: {command}");
+            }
+        }
     }
 
     #[test]

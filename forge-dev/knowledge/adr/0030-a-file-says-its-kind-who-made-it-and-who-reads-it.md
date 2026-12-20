@@ -25,6 +25,13 @@ bot is given the knowledge documents its config lists (spec §5.2).
   `adr/` and `briefs/` stay as they are. A group needs no list to keep and no change to Forge.
 - **A file may name its kind and what it's for** in a short head at its top (`kind`, `about`),
   which wins over its folder. Without one, the folder and the first paragraph do.
+- **The product and design documents are in Files; skills aren't.** Onur agreed to this split on
+  a call on 2026-12-20 (transcribed by software). A project's `PRODUCT.md` and `DESIGN.md`, at
+  its root, are listed as a group of their own, to read and to open and edit like any document:
+  designer decides what they say, developer builds from them, and a person looks them up. A
+  skill is how a bot works, not something the project says, so it stays with the bot's setup, on
+  the `skills` tab spec §17.2 gives a bot's own page, where you see which bot has which. Forge
+  shows a skill as it is and changes nothing in it.
 
 ## Consequences
 
@@ -34,6 +41,10 @@ bot is given the knowledge documents its config lists (spec §5.2).
   build. The listing limit (500 files) and the rule that links out of the factory aren't
   followed stay.
 - Spec §10.2 changes.
+- Files lists only the factory's own files today. These two are the project's, so `artifact.list`
+  has to read them from the project's checkout on this Mac, by those two names and nothing else
+  there. Opening one to edit is ADR 28's `o`. A bot's own page isn't built yet beyond its chat and
+  its memory.
 
 ## To settle
 

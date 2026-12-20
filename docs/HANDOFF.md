@@ -125,7 +125,9 @@ What Onur should know:
   two: the sketch to designer, then the build to developer, blocked by the first. A card's run
   isn't given the card's comments, so the operator puts the sketch in the build card's text. The
   two ask each other questions and leave notes with no ask; developer's `@designer` for the check
-  waits in Waiting.
+  waits in Waiting. Impeccable is in whole, with its launcher, which downloads a program into
+  `~/.impeccable` and runs it: an ask for a command that names `impeccable` is only Onur's to
+  allow, never the operator's. Deny it, and the run goes on without.
 - The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
   its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
   or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
