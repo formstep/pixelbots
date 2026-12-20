@@ -488,10 +488,26 @@ mod the_chat_screens_as_drawn {
 
     /// Card #70: a run of 107 steps, six of them failed, at its newest,
     /// paged back once, and at its first step; always with its details.
-    #[test]
-    fn runs_a_run_of_107_steps() {
+    /// `failed`'s 107 steps, six of them failed.
+    fn of_107_steps(failed: &forge_proto::RunSummary) -> forge_proto::RunDetail {
         use crate::tui::view::tests::{detail, step};
         use forge_proto::{StepKind, StepStatus};
+        let mut d = detail(failed);
+        d.steps = (1..=107)
+            .map(|n| {
+                let status = match n {
+                    58 | 83 | 85 | 86 | 87 | 97 => StepStatus::Failed,
+                    _ => StepStatus::Finished,
+                };
+                let what = format!("run_command cargo test --test t{n}");
+                step(n, StepKind::ToolCall, Some("run_command"), &what, status)
+            })
+            .collect();
+        d
+    }
+
+    #[test]
+    fn runs_a_run_of_107_steps() {
         let mut app = app();
         let mut failed = run(41, "all", RunStatus::Failed);
         failed.tokens_in = 1_200_000;
@@ -503,18 +519,7 @@ mod the_chat_screens_as_drawn {
             run(39, "@developer", RunStatus::Completed),
         ]));
         app.show(Screen::Runs, Focus::Within);
-        let mut d = detail(&failed);
-        d.steps = (1..=107)
-            .map(|n| {
-                let status = match n {
-                    58 | 83 | 85 | 86 | 87 | 97 => StepStatus::Failed,
-                    _ => StepStatus::Finished,
-                };
-                let what = format!("run_command cargo test --test t{n}");
-                step(n, StepKind::ToolCall, Some("run_command"), &what, status)
-            })
-            .collect();
-        app.update(Msg::Run(Box::new(d)));
+        app.update(Msg::Run(Box::new(of_107_steps(&failed))));
         let summary = "steps 58, 83, 85, 86, 87, 97 failed";
         for size in [SMALL_SIZE, (130, 50)] {
             app.update(Msg::Resized {
@@ -538,6 +543,36 @@ mod the_chat_screens_as_drawn {
                 assert_in_order(&drawn, &[summary, "1   run", "later steps · 6 failed"]);
                 assert!(!drawn.iter().any(|row| row.contains("earlier steps")));
             }
+        }
+    }
+
+    /// Card #70: with 8 runs, the selected one tainted, the list under
+    /// 30 rows keeps a third of the body, so the steps keep their rows.
+    #[test]
+    fn runs_eight_runs_and_a_tainted_one() {
+        let mut app = app();
+        let mut tainted = run(41, "all", RunStatus::Failed);
+        tainted.tainted = true;
+        tainted.taint_sources = vec!["a web page".into()];
+        tainted.error = Some("cargo test exited 101".into());
+        let mut runs = vec![tainted.clone()];
+        runs.extend((34..=40).rev().map(|n| run(n, "all", RunStatus::Completed)));
+        app.update(Msg::Runs(runs));
+        app.show(Screen::Runs, Focus::Within);
+        app.update(Msg::Run(Box::new(of_107_steps(&tainted))));
+        let size = SMALL_SIZE;
+        app.update(Msg::Resized {
+            width: size.0,
+            height: size.1,
+        });
+        for drawn in print_whole("runs, 8 runs, a tainted one at its newest", &app, size) {
+            let words = ["! it read a web page", "107 steps", "earlier steps", "107 "];
+            assert_in_order(&drawn, &words);
+        }
+        press(&mut app, KeyCode::PageUp);
+        for drawn in print_whole("runs, 8 runs, a tainted one a page back", &app, size) {
+            let words = ["earlier steps", "106 run", "… 1 later step"];
+            assert_in_order(&drawn, &words);
         }
     }
 

@@ -33,11 +33,11 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     tab_row(frame, app, t, inside(head));
     match app.runs_tab {
         RunsTab::Log => super::log::log(frame, app, t, inside(panes.body)),
-        RunsTab::Runs => panes.draw(
+        RunsTab::Runs => panes.for_steps().draw(
             frame,
             t,
             |width| list_rows(app, t, width),
-            |area| detail_rows(app, t, area),
+            |area| detail_rows(app, t, area, panes.pad),
         ),
         RunsTab::Automations => panes.draw(
             frame,
@@ -49,15 +49,19 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 }
 
 /// Where a tab draws its list and the detail of what's selected in it.
+#[derive(Clone, Copy)]
 struct Panes {
     /// All of the screen, and what's under the tabs.
     area: Rect,
     body: Rect,
     pad: u16,
+    /// The most rows the list keeps when the detail is under it.
+    most: u16,
 }
 
 impl Panes {
-    /// The screen's `area` as the tabs' row and the panes under it.
+    /// The screen's `area` as the tabs' row and the panes under it, the
+    /// list keeping up to half of them when the detail is under it.
     fn new(area: Rect) -> (Rect, Self) {
         let pad = u16::from(area.height >= super::ROOMY);
         let [_, head, body] = Layout::vertical([
@@ -66,7 +70,28 @@ impl Panes {
             Constraint::Min(0),
         ])
         .areas(area);
-        (head, Self { area, body, pad })
+        let most = body.height / 2;
+        (
+            head,
+            Self {
+                area,
+                body,
+                pad,
+                most,
+            },
+        )
+    }
+
+    /// The panes for a run and its steps: on a short terminal the list
+    /// keeps up to a third, so a step and its cut line still fit under
+    /// many runs and a taint line.
+    fn for_steps(self) -> Self {
+        let most = if self.pad > 0 {
+            self.most
+        } else {
+            self.body.height / 3
+        };
+        Self { most, ..self }
     }
 
     /// Whether the detail stands beside the list, not under it.
@@ -76,9 +101,14 @@ impl Panes {
 
     /// Where the list goes, the rule between, and the detail, without its
     /// margins: beside the list, or under it where the terminal is narrow,
-    /// the list keeping the rows it `wanted`, up to half.
+    /// the list keeping the rows it `wanted`, up to `most`.
     fn areas(&self, wanted: impl Fn(u16) -> usize) -> [Rect; 3] {
-        let Self { area, body, pad } = *self;
+        let Self {
+            area,
+            body,
+            pad,
+            most,
+        } = *self;
         let [list, rule, detail] = if self.side_by_side() {
             let [list, rule, detail] = Layout::horizontal([
                 Constraint::Length(LIST),
@@ -100,7 +130,7 @@ impl Panes {
         } else {
             let wanted = u16::try_from(wanted(body.width)).unwrap_or(u16::MAX);
             Layout::vertical([
-                Constraint::Length(wanted.min(body.height / 2)),
+                Constraint::Length(wanted.min(most)),
                 Constraint::Length(1),
                 Constraint::Min(0),
             ])
@@ -275,8 +305,8 @@ fn place(channel: &str) -> String {
 
 /// The selected run: what became of it, who and when, its steps, and what
 /// you can do with it.
-fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
-    Detail::of(app, t, area).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
+fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16) -> Vec<Row> {
+    Detail::of(app, t, area, pad).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
 }
 
 /// Which of the selected run's steps the Runs tab shows in a screen body
@@ -287,8 +317,9 @@ pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
     }
     let t = Theme::plain();
     let (_, panes) = Panes::new(area);
+    let panes = panes.for_steps();
     let [_, _, detail] = panes.areas(|width| list_rows(app, &t, width).0.len());
-    Detail::of(app, &t, detail).map(|d| d.window(app.steps_from))
+    Detail::of(app, &t, detail, panes.pad).map(|d| d.window(app.steps_from))
 }
 
 /// The selected run's detail, before its steps are fitted in.
@@ -304,8 +335,10 @@ struct Detail<'a> {
 }
 
 impl<'a> Detail<'a> {
-    /// The selected run's detail in `area`, if a run is selected.
-    fn of(app: &'a App, t: &Theme, area: Rect) -> Option<Self> {
+    /// The selected run's detail in `area`, if a run is selected, with
+    /// `pad` blank rows between the run's facts and its steps: none on a
+    /// short terminal, where words come before space.
+    fn of(app: &'a App, t: &Theme, area: Rect, pad: u16) -> Option<Self> {
         let r = app.selected_run()?;
         let width = usize::from(area.width).max(10);
         let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
@@ -331,7 +364,7 @@ impl<'a> Detail<'a> {
         if r.tainted {
             said(&mut top, &tainted(r), t.accent);
         }
-        top.push(Row::blank());
+        top.extend((0..pad).map(|_| Row::blank()));
         let steps = detail.map_or(&[][..], |d| &d.steps);
         match detail {
             None => said(&mut top, "loading its steps…", t.muted),
@@ -381,7 +414,12 @@ impl<'a> Detail<'a> {
             rows.push(cut(&self.steps[..from], "earlier", t));
         }
         let width = self.width;
-        rows.extend(self.steps[from..to].iter().map(|s| step(s, t, width)));
+        let number = number_width(self.steps);
+        rows.extend(
+            self.steps[from..to]
+                .iter()
+                .map(|s| step(s, t, number, width)),
+        );
         if to < self.steps.len() {
             rows.push(cut(&self.steps[to..], "later", t));
         }
@@ -398,12 +436,16 @@ pub(super) struct Window {
     to: usize,
     /// The first step shown when the newest is at the bottom.
     last: usize,
+    len: usize,
+    room: usize,
 }
 
 impl Window {
     /// `len` steps in `room` rows from step index `at`, or the newest at
     /// the bottom. Each side that's cut takes a row for its line; one step
-    /// shows however little room there is.
+    /// shows however little room there is. From `at` the steps are cut
+    /// below even where it's the first step the newest shows, as a page
+    /// back from the newest can be.
     fn new(len: usize, room: usize, at: Option<usize>) -> Self {
         let last = if len <= room {
             0
@@ -411,13 +453,19 @@ impl Window {
             len - room.saturating_sub(1).clamp(1, len)
         };
         let from = at.map_or(last, |at| at.min(last));
-        let to = if from == last {
+        let to = if at.is_none() || last == 0 {
             len
         } else {
             let lines = if from == 0 { 1 } else { 2 };
             (from + room.saturating_sub(lines).max(1)).min(len)
         };
-        Self { from, to, last }
+        Self {
+            from,
+            to,
+            last,
+            len,
+            room,
+        }
     }
 
     /// Whether every step shows.
@@ -425,19 +473,38 @@ impl Window {
         self.last == 0
     }
 
-    /// The first step shown a page on (`down`) or back: the steps shown
-    /// but one, so one carries over. `None` is the newest at the bottom,
-    /// which then follows new steps.
+    /// The first step shown a page on (`down`) or back. A page keeps the
+    /// step at its edge: pgdn makes the bottom step the top one, pgup the
+    /// top step the bottom one, so one carries over whichever side is cut.
+    /// `None` is the newest at the bottom, which then follows new steps.
     pub(super) fn paged(&self, down: bool) -> Option<usize> {
         if self.fits() {
             return None;
         }
-        let page = (self.to - self.from).saturating_sub(1).max(1);
+        // With room for one step only, the next one is a page.
         if down {
-            Some(self.from + page).filter(|from| *from < self.last)
+            let from = (self.to - 1).max(self.from + 1);
+            Some(from).filter(|from| *from < self.last)
         } else {
-            Some(self.from.saturating_sub(page))
+            let from = self.ending_at(self.from + 1);
+            let back = Self::new(self.len, self.room, Some(from));
+            if (back.from, back.to) == (self.from, self.to) {
+                Some(self.from.saturating_sub(1))
+            } else {
+                Some(from)
+            }
         }
+    }
+
+    /// The first step of the window whose steps end at `to`, with both
+    /// sides cut; or the first step of all, when the window from it
+    /// reaches `to`.
+    fn ending_at(&self, to: usize) -> usize {
+        if Self::new(self.len, self.room, Some(0)).to >= to {
+            return 0;
+        }
+        let shown = self.room.saturating_sub(2).max(1);
+        to.saturating_sub(shown)
     }
 }
 
@@ -564,8 +631,16 @@ fn cut(steps: &[StepInfo], which: &str, t: &Theme) -> Row {
     Row::text(0, parts.join(" · "), style)
 }
 
-/// A step: its number, what kind of thing it did, and to what.
-fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
+/// The step number column: the largest number and a blank, at least 4
+/// cells, so the verbs line up and step 1000 doesn't run into its verb.
+fn number_width(steps: &[StepInfo]) -> usize {
+    let largest = steps.iter().map(|s| s.n).max().unwrap_or_default();
+    (largest.to_string().len() + 1).max(4)
+}
+
+/// A step: its number in a column `number` wide, what kind of thing it
+/// did, and to what.
+fn step(s: &StepInfo, t: &Theme, number: usize, width: usize) -> Row {
     let summary = s.summary.as_deref().unwrap_or_default();
     let (verb, target, style) = match s.kind {
         StepKind::ToolCall => {
@@ -580,11 +655,11 @@ fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
         StepStatus::Failed => (" · failed", t.bad),
         StepStatus::Unknown => (" · outcome unknown", t.bad),
     };
-    let room = width.saturating_sub(4 + 9 + wide(status));
+    let room = width.saturating_sub(number + 9 + wide(status));
     Row::new(
         0,
         vec![
-            Span::styled(format!("{:<4}", s.n), t.muted),
+            Span::styled(format!("{:<number$}", s.n), t.muted),
             Span::styled(format!("{:<9}", tail_cut(&verb, 8)), t.muted),
             Span::styled(tail_cut(&target, room), style),
             Span::styled(status, status_style),
