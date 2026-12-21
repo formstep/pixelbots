@@ -787,7 +787,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.1: after "You can drag the line between the sidebar and the chat with the mouse", add
     "or set it on Settings with `⏎` and `←`/`→`".
   - §17.3's table: "toggle, pin, pause | `space` (`⏎` on Settings)".
-  Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
+  - §17.2 too (developer's, from building it): "where rows no line stands on would be skipped,
+    ↑/↓ scroll by a screen less 2 rows, and nothing acts on a line scrolled out of view."
+  Built on card #71 (a69456d, 1b723da; designer checked it: "looks right"). One more for you: the 80×24
+  test's list of what a screen hides unsaid gained an entry: while the sidebar's width is
+  changed, the rest of the page stays out of view until `⏎` or `esc`, as when you type a
+  secret's value. Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
   in Forge (card #72, needs a new forged request). Changing the default project
   (you said yes) is card #74.
 

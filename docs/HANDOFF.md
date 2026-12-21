@@ -67,9 +67,9 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-Now: card #71 (Settings, built from designer's #73 sketch) is run #105, developer, live; its
-changes are uncommitted in the clone. Next by themselves: #69, #74, #68 (#68 changes the
-protocol, so it waits for Onur's review). #19 and #20 in Backlog are Onur's.
+Now: card #71 (Settings, built from designer's #73 sketch) is in (a69456d, 1b723da). Next by
+themselves: #69, #74, #68 (#68 changes the protocol, so it waits for Onur's review). #19 and #20
+in Backlog are Onur's.
 
 Traps:
 
