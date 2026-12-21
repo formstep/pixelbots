@@ -66,7 +66,7 @@ What holds today:
 
 - Spec §6.1, §7.1, §7.5, §9.3, §10.1 and §17.2 change. Card channels, lead's proposal and worktrees for
   cards change `forge-proto` and what bots may do (§22.2), so those parts wait for Onur's review.
-- More runs at once ask you more often. On 2026-12-21 two bots at work asked about 60 times, nearly
+- More runs at once ask you more often. On 2026-12-21 two bots at work asked about 50 times, nearly
   all to read a file or search with a command. Rules for reading have to come first, or you become
   what everything waits for.
 - Two runs at once use up the Claude limit about twice as fast. They finish sooner, not cheaper.
