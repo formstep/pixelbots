@@ -316,7 +316,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   Chrome not starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it`
   under gate 27's load (3 of 3 alone; the last browser "flake" was a real bug), and
   `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s
-  for a hang-up on `main`, most likely the accept race ADR 34's lock closes.
+  for a hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
+  `sessions::a_session_token_reaches_its_own_tools_and_nothing_else` calls a tool just after
+  `run.completed`, before forged drops the session, and gets one of two "session has ended"
+  refusals worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so
+  nothing gets through; the test should wait for the session to be gone, or the two be one.
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
@@ -795,6 +799,25 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   secret's value. Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
   in Forge (card #72, needs a new forged request). Changing the default project
   (you said yes) is card #74.
+
+- **`/remove-channel`, built on card #69, for your review** (`90e390c` on `draft/m6`; it changes
+  `forge-proto`, so it isn't merged on its own). You asked for it on 2026-12-20. `channel.update`
+  takes a new change, `remove`, which forged answers by cutting the channel's own table from the
+  `channels.toml` it's in, uncommitted and asking no trust; `forge channel remove <name>` does
+  the same from the shell. Refused, each saying why: `#all`, a bot's chat, a channel that isn't
+  there, one an automation posts in (naming its file), and a bot's session. A forged from before
+  refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
+  failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
+  Two things for you:
+  - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
+    and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
+    uncommitted until `/commit`, and only you can; `#all` and a bot's chat can't be removed, nor
+    a channel an automation posts to, which Forge names. Its messages stay in Forge's data, and
+    a channel made later under that name shows them again." Say yes or reword.
+  - A channel made again under a removed one's name shows its old messages to whoever is in it
+    then, a bot never in the old channel included. The developer asked; I kept it, since §4.1
+    says every bot in a channel reads what's written there, as a bot added with `/add-bot` does.
+    If you'd rather not, a channel made again starts empty.
 
 - **Card #60 against the real Claude Code** (one short run, on your subscription): whether it
   sends its first event before or after it saves a session. Forge now resumes a session once it
