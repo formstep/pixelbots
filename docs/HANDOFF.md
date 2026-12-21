@@ -241,6 +241,10 @@ Patterns to keep:
   (`tui/spots.rs`), and a click finds its target there. No click, wheel turn or drag answers an
   ask, runs a command, changes a setting or starts a bot; `view/drawn/pointer.rs` tries every spot
   on every screen.
+- **What's asked over the page is `App::dialog`** (`tui/dialog.rs`): a warning, or the form of a
+  command that lacks words (`tui/dialog/form.rs`). A new command gets its form by naming what it
+  takes in `commands.rs` (`Args::Needs`) and what can be picked (`offers`); a test runs every such
+  command from its form.
 - **Time and ids are injected** (`Clock`, `IdGen` in forge-core) in core logic.
 - **What you OK is what the model reads:** an ask shows every field an OK covers
   (`McpServer::settings` names each field, so a new one doesn't compile until it's shown).

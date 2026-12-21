@@ -780,6 +780,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
     for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
     worktree the run had, with changes it hadn't committed) ask now; a memory and a secret already did.
+  - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
+    page, with what you typed filled in: a field for each word that's yours, a list to pick from for
+    each the command offers. `⏎` acts on the line you're on, and on the last one sends; `space` ticks,
+    `tab` goes on, `esc` closes. A refusal is said in the form, which keeps what you wrote. Typed in
+    full, a command runs without one." You asked for it for `/new-channel` on 2026-12-21; the others
+    that need words have it too.
+  - §17.3, "The TUI has four focus states" → "five", the fifth: "**a box over the page** (a warning or
+    a command's form has every key but `^q`, and an ask that comes meanwhile waits behind it)". `^c`
+    doesn't stop a run while one is open; `esc` closes it first.
+  - §17.3, on lists, after "letters act on what is selected" → add "(a letter held with `^` or `alt`
+    isn't one)". `^d` in Waiting discarded a run before.
   - §17.3, new: "Scrolled up, the chat says `↓ newer messages` on the rule above the composer; a click
     on it goes to the newest, and so does `end` while nothing is written."
   - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code

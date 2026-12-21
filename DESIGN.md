@@ -155,6 +155,12 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
+- **Box over the page:** a panel 3 cells inside the page, at most 72 wide, near the top, for a warning
+  or a command's form. A warning is its question in bold, what goes and what stays, and `y` in coral.
+  A form is the command's name in bold, a part for each thing it takes (its name in bold, then a field
+  or a list), and `do it`. The line the keys are on is marked `›` and lit across the box; why it wasn't
+  sent stands under that line in coral. Longer than the page, it scrolls and says `↓ 4 more`.
+- **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
