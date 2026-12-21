@@ -115,11 +115,17 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
                     for _ in 0..200 {
                         seen(&app, &mut rows);
                         let before = (app.settings_line(), app.settings.read, app.focus);
+                        let (_, was) = page_text(&app);
                         press(&mut app, code);
                         if (app.settings_line(), app.settings.read, app.focus) == before
                             || app.focus != Focus::Within
                         {
                             break;
+                        }
+                        if app.settings.read.is_some() && app.settings.read != before.1 {
+                            let (page, now) = page_text(&app);
+                            read_on_by_a_screen_less_two(&was, &now, page.len(), code)
+                                .unwrap_or_else(|why| panic!("{at}: {why}"));
                         }
                         if app.settings.read.is_none() {
                             assert!(
@@ -133,6 +139,28 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
                 }
             }
         }
+    }
+}
+
+/// Whether reading on from the rows `was` on screen to `now` with `code`
+/// kept the old view's last 2 rows as the new one's first (`↑`: its first
+/// 2 as the new one's last), or stopped at the page's end of `len` rows
+/// with at least those 2 still in sight.
+fn read_on_by_a_screen_less_two(
+    was: &std::ops::Range<usize>,
+    now: &std::ops::Range<usize>,
+    len: usize,
+    code: KeyCode,
+) -> Result<(), String> {
+    let kept = if code == KeyCode::Down {
+        now.start == was.end - 2 || (now.end == len && now.start <= was.end - 2)
+    } else {
+        now.end == was.start + 2 || (now.start == 0 && now.end >= was.start + 2)
+    };
+    if kept {
+        Ok(())
+    } else {
+        Err(format!("{code:?} read from {was:?} to {now:?} of {len}"))
     }
 }
 
@@ -504,6 +532,13 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "where a server that needs nothing is, is a detail: {text}"
     );
     assert!(has_row(&text, "  In the factory's files"), "{text}");
+    assert!(
+        words.contains(
+            "The rest of the factory's settings, and the file that holds each. Edit them in \
+             the factory's folder; a change to permissions waits for your yes."
+        ),
+        "where they're changed: {text}"
+    );
     for (name, file) in [
         ("the factory", "forge.toml · default model, budgets"),
         ("lead", "bots/lead/bot.toml · model, permissions"),
