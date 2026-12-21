@@ -23,7 +23,7 @@ automations and workflows are files in a Git repository called a *factory*.
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
 
-## 2. Pick up here (2026-12-21)
+## 2. Pick up here (2026-12-22)
 
 **Branches.** Each is stacked on the one before it. Nothing past `main` is merged, and every
 merge into `main` is Onur's.
@@ -76,8 +76,19 @@ ask 256 waits for Onur. After #113: make a card so bots search with `search_file
 
 The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
 OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
-the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). The release
-build in `bin/` doesn't have it until the next one.
+the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Last built:
+designer's sketch for the warnings and forms over the page (card #79, run #117; 6aa6495), with the
+fixes from a review of 8143187..3a800f1 (6aa6495, e3a4b8f). Left to do there, in order:
+
+1. `scripts/check.sh` on `draft/m6`: it last passed on 8143187. The later commits passed the
+   client's own tests and clippy, not the oldest Rust or the other crates' tests.
+2. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
+3. Merge `draft/m6` into `dogfood-run` and put a release build in `bin/`: what runs there has none
+   of the look, the mouse, copying or the forms. The mouse is also off in that `home/tui.toml`;
+   `/mouse` turns it on.
+4. Not started: the box for the other questions designer named (deleting a memory or a secret,
+   disconnecting an MCP server, the board's new card, edit and assign). `/link-project` shows the
+   system's raw error for a wrong folder.
 
 Traps:
 
