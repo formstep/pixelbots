@@ -808,10 +808,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   there, one an automation posts in (naming its file), and a bot's session. A forged from before
   refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
   failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
-  The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, to send
-  back: a channel removed from another client (`forge channel remove`, or a hand edit) while
-  the TUI has it open leaves you in it, off the sidebar, where a post is refused ("there's no
-  channel `ops`"), rather than moving you to `#all`. A run still working in a removed channel
+  The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, fixed in
+  `8571454`: a channel removed from another client (`forge channel remove`, or a hand edit) while
+  the TUI had it open left you in it, where a post is refused; now the chat goes to `#all` and
+  says why. A run still working in a removed channel
   answers into it, shown again if the channel is made again. Two things for you:
   - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
     and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
