@@ -26,51 +26,21 @@ automations and workflows are files in a Git repository called a *factory*.
    [design/concept.md](design/concept.md) (how cards, channels, runs and bots fit; awaiting
    Onur's decision, see PROGRESS "Needs you"). The spec decides behavior where they differ.
 
-## 2. Pick up here (2026-12-18)
+## 2. Pick up here
 
-**Done:** M0, M0-verify, M1, M2 and M3 are ticked in PROGRESS.md. M3 was ticked once the
-re-reads of its asks and secrets had no blockers (2e51db5 squashes `m3-fix`); what they left
-is under "Follow-ups" in PROGRESS.md.
+**This copy is old.** Work goes on in branches stacked on `main`, and their HANDOFF.md and
+PROGRESS.md are the current ones. Read them on the live branch, `draft/m6` (worktree
+`.claude/worktrees/m4`): `git show draft/m6:docs/HANDOFF.md`, section 2.
 
-**In progress: M4 (automations and worktrees)**, on the branch `draft/m4-3`, in the worktree
-`.claude/worktrees/m4`. Not merged. On it, besides the automations:
+The stack, oldest first: `draft/m4-3` (M4, waiting for Onur's squash into `main`), `draft/m5`,
+`draft/m6`, and `draft/m7` (worktree `.claude/worktrees/m7`), which merges `draft/m6` now and
+then. Apart from it: `feat/bot-search-edit` (ADR 12, worktree `.claude/worktrees/bot-tools`),
+for Onur to accept and merge.
 
-- GitHub: forged fetches a pull request's commits with the factory's token, which goes to git
-  on file 3 through a credential helper of forged's own, never in the environment or the
-  arguments; a project whose own config could send it elsewhere isn't given it (ADR 10).
-- The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
-  What a command moves in whole, past the names, forged moves to a quarantine folder after it,
-  before its own git or the next command runs, and what it can't read or move stops the folder
-  (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
-  choice) by running it walled: a Seatbelt profile of its own lets it write only the run's
-  folder and what git writes as it works in its repository, start only git and reach no
-  network (`platform/sandbox/walled.rs`). Its git at a project's own path (fetches, trust
-  checks, `worktree add`) isn't walled yet; ADR 11 lists each. For git you run in a run's folder
-  the scan is best-effort; two ways past it are known and left for later.
-  Forge removes a run's worktree itself, not by git: a folder at a time from `/`, none a
-  link (`platform/beneath.rs`), with the data folder's real path found as forged starts, and
-  only the project's own record of it. Four re-reads in a row found a way for the old
-  removal to delete outside the sandbox; the M4 branch has each fixed and a test for it.
-
-Next, in order:
-
-1. Fix what the re-read of the wall around forged's own git finds, then a
-   fresh re-read of the whole branch against `main` before it's merged (`git merge --squash`,
-   never auto-merged: it changes the sandbox and the git safety net). Don't patch the scan
-   for your git again: ADR 11 says why.
-2. Merge `main` into `draft/m4-3` first: `main` has M3's squash and the build settings
-   (`debug = false`, see `Cargo.toml`), and `runner.rs`'s tests moved to `runner/tests.rs` on
-   both sides, so that file conflicts.
-3. The rest of M4 in PROGRESS.md.
-
-**Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
-`.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
-the first two dogfooding gaps. It's for Onur to accept and merge: it changes what bots may do.
-Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, and how it merges
-with M4.
-
-**Waiting for Onur** (PROGRESS.md "Needs you"): a planted rebase's `exec` lines (M4); a kept secret that is a
-program's name (§16.2); and the earlier ones listed there.
+What waits for Onur is under "Needs you" in `draft/m6`'s PROGRESS.md. The rest of this file
+(how to work here, the architecture, what Onur decides) was written for `main` and still
+holds, but `draft/m6`'s copy is newer. When a branch of the stack is squashed into `main`,
+its HANDOFF.md and PROGRESS.md replace these.
 
 ## 3. How to work here
 
