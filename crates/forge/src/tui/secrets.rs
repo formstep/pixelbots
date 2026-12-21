@@ -481,10 +481,10 @@ pub(crate) mod tests {
         assert!(app.secrets.deleting.is_none() && app.secrets.entering.is_none());
         assert_eq!(app.screen, Screen::Settings);
         assert!(app.composer.is_empty());
-        // In the composer it's text, on one line, sent only on ⏎.
+        // In the composer it's text, sent only on ⏎.
         let mut app = with_bots();
         assert!(app.paste("hi\nthere\u{1b}[2J").is_empty());
-        assert_eq!(app.composer.text(), "hi there");
+        assert_eq!(app.composer.text(), "hi\nthere");
         assert!(!press(&mut app, KeyCode::Enter).is_empty());
     }
 

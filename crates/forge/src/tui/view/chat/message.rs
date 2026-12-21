@@ -331,9 +331,10 @@ mod tests {
     /// The chat's own rows, from under the channel's name to the composer.
     fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
-        let rows = text.lines().filter_map(|row| row.split_once('│'));
-        let rows = rows.map(|(_, chat)| chat.trim_end().to_string()).skip(2);
-        let mut rows: Vec<String> = rows.take_while(|row| !row.contains('›')).collect();
+        let above = text.lines().take_while(|row| !row.contains('├'));
+        let rows = above.filter_map(|row| row.split_once('│'));
+        let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
+        let mut rows: Vec<String> = rows.skip(2).collect();
         while rows.last().is_some_and(String::is_empty) {
             rows.pop();
         }

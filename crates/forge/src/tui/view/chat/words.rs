@@ -19,7 +19,7 @@ use std::ops::Range;
 const EDGE: &str = "│ ";
 /// What starts every row of what you wrote, in the same column: thick, so
 /// it's never taken for a bot's edge, with color or without.
-const MINE: &str = "▌ ";
+pub(super) const MINE: &str = "▌ ";
 /// Blank columns inside a code block, left and right.
 const PAD: usize = 2;
 /// The columns a tab in a code block takes.

@@ -4,7 +4,7 @@
 use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request, Screen};
 use forge::asks::{Act, Answer, answers};
 use forge_proto::{Ask, AskTarget, PermissionAsk};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// An ask's card has the keys of its answers (see
@@ -81,7 +81,7 @@ impl App {
                 target: AskTarget::Command { line, .. },
                 ..
             }) => {
-                let text = self.edit_for(id).unwrap_or(line).to_string();
+                let text = self.edit_for(id).unwrap_or(line).into();
                 self.composer = Composer::AskEdit { id, text };
                 self.focus = Focus::Typing;
                 Vec::new()
@@ -97,21 +97,16 @@ impl App {
     /// the answer you pick next; esc drops it.
     pub(super) fn editing_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         match key.code {
-            KeyCode::Enter => {
+            KeyCode::Enter if key.modifiers.is_empty() => {
                 let command = self.composer.take().trim().to_string();
                 self.asks.edited(id, command);
             }
             KeyCode::Esc => self.composer = Composer::default(),
-            KeyCode::Backspace => {
-                self.composer.pop();
+            KeyCode::Up | KeyCode::Down => {
+                let by = if key.code == KeyCode::Up { -1 } else { 1 };
+                self.step_row(by);
             }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.clear();
-            }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.push(c);
-            }
-            _ => {}
+            _ => self.write(key),
         }
         Vec::new()
     }

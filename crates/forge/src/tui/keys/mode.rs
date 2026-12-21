@@ -138,6 +138,8 @@ mod tests {
             "⏎" => (vec![plain(KeyCode::Enter)], true),
             "esc" => (vec![plain(KeyCode::Esc)], true),
             "tab" => (vec![plain(KeyCode::Tab)], true),
+            "alt+⏎" => (vec![KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)], true),
+            "↑" => (vec![plain(KeyCode::Up)], true),
             "⇧tab" => (vec![plain(KeyCode::BackTab)], true),
             "space" => (vec![plain(KeyCode::Char(' '))], true),
             "any other key" => (vec![plain(KeyCode::Char('x'))], true),

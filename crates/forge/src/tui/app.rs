@@ -326,6 +326,9 @@ pub struct App {
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// The message of yours `↑` brought back into the composer, by its
+    /// number; it counts while the composer holds it unchanged.
+    pub(super) recalled: Option<i64>,
     /// Where the open chat is scrolled to.
     pub place: Place,
     /// Newest event seen; resubscribing starts after it.
@@ -389,6 +392,7 @@ impl Default for App {
             automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            recalled: None,
             place: Place::default(),
             last_seq: 0,
             asks: Asks::default(),

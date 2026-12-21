@@ -74,6 +74,12 @@ pub fn steps_scroll(app: &App) -> bool {
     runs::window(app, body(app)).is_some_and(|w| !w.fits())
 }
 
+/// The columns your text has in the composer, as the chat is laid out now:
+/// `↑` and `↓` move by the rows it makes there.
+pub fn composer_width(app: &App) -> usize {
+    chat::composer_width(app, body(app))
+}
+
 /// The first of the selected run's steps shown a page on (`down`) or
 /// back, as the Runs tab is laid out now; `None` for the newest at the
 /// bottom, which then follows new steps.
@@ -274,7 +280,7 @@ pub(crate) mod tests {
                 "{text}"
             );
             assert!(
-                flat.contains("› Answer developer's request above"),
+                flat.contains("▌ Answer developer's request above"),
                 "{text}"
             );
         }
@@ -335,7 +341,7 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("› Ask for something · @ a bot · / commands"),
+            text.contains("▌ Ask for something · @ a bot · / commands"),
             "{text}"
         );
         assert!(
@@ -343,9 +349,9 @@ pub(crate) mod tests {
             "a narrow footer keeps the keys the composer doesn't name: {}",
             rows[23]
         );
-        let wide = screen(&app, 164, 40);
+        let wide = screen(&app, 180, 40);
         let all = "  ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
-                   ^c stop run";
+                   ^c stop run   ↑ your last message";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(

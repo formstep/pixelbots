@@ -213,8 +213,8 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │
 │
 ├─────────────────────────────────────────────────────────────────────────────────
-│
-│   › Answer developer's request above · esc to answer later"#;
+│   ▌
+│   ▌ Answer developer's request above · esc to answer later"#;
 
 /// The same in color, where a background marks the code and the box.
 const COLOR: &str = r"│   │ • see #61 and #61

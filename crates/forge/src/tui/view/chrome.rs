@@ -4,7 +4,7 @@
 
 use super::Theme;
 use crate::tui::app::{App, Connection, Focus, Screen};
-use crate::tui::keys::{Hint, SAID_BY_COMPOSER, hints};
+use crate::tui::keys::{FIRST_TO_GO, Hint, hints};
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -162,11 +162,10 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         let state: usize = state.iter().map(Span::width).sum();
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
-    // The keys the composer's own line names can go before the state
-    // shrinks to a word; the rest can't.
+    // Some keys can go before the state shrinks to a word; the rest can't.
     let unsaid: Vec<&Hint> = hints
         .iter()
-        .filter(|(key, _)| !SAID_BY_COMPOSER.contains(&key.as_ref()))
+        .filter(|(key, _)| !FIRST_TO_GO.contains(&key.as_ref()))
         .collect();
     let needed = [(Words::Full, all), (Words::Short, hints_width(&unsaid))];
     let state = needed
@@ -267,7 +266,7 @@ fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     while hints_width(&kept) > room {
         let Some(spare) = kept
             .iter()
-            .rposition(|(key, _)| SAID_BY_COMPOSER.contains(&key.as_ref()))
+            .rposition(|(key, _)| FIRST_TO_GO.contains(&key.as_ref()))
         else {
             break;
         };

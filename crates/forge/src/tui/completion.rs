@@ -96,11 +96,16 @@ impl App {
         if self.screen != Screen::Chat || self.focus != Focus::Typing {
             return None;
         }
-        let Composer::Draft(text) = &self.composer else {
+        let Composer::Draft(writing) = &self.composer else {
             return None;
         };
+        // It completes the last word: elsewhere you're changing one.
+        if !writing.at_end() {
+            return None;
+        }
+        let text = writing.text();
         let (what, word, items) = self.offered(text)?;
-        let closed = self.completing.closed.as_deref() == Some(text.as_str());
+        let closed = self.completing.closed.as_deref() == Some(text);
         if what != What::Commands && (items.is_empty() || closed) {
             return None;
         }
@@ -265,8 +270,9 @@ impl App {
     /// asked for yet; asking is the runtime's, off the key path.
     pub(super) fn shell_line_to_complete(&mut self) -> Option<String> {
         let line = match &self.composer {
-            Composer::Draft(text) if self.focus == Focus::Typing => {
-                text.trim_start().strip_prefix('!').map(str::to_string)
+            Composer::Draft(writing) if self.focus == Focus::Typing => {
+                let line = writing.text().trim_start();
+                line.strip_prefix('!').map(str::to_string)
             }
             _ => None,
         };

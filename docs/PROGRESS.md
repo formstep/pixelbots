@@ -752,6 +752,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.3, "a question, permission ask or approval takes the keys until answered or dismissed" → add
     "`↑`/`↓` pick one of its answers (`tab` in Waiting, whose arrows move its list) and `⏎` gives the
     one picked; none is picked at first; each answer's own key works as before".
+  - §17.3, "letters type text; only `⏎`, `esc`, `^` combinations act" → "letters type text where the
+    cursor is; the arrows, `home`/`end` and `alt` with an arrow move it; `alt+⏎`, or `\` then `⏎`,
+    starts a new line in a message; `↑` with nothing written brings back the message you sent here
+    before". A message may then have several lines, and a paste into one keeps its lines.
   - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
     instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
     mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).

@@ -425,15 +425,14 @@ fn the_picked_answer_is_marked_and_alone() {
     let marked = |app: &App| -> Vec<String> {
         let text = screen(app, 100, 40);
         let rows = text.lines().filter(|row| row.contains("› "));
-        rows.filter(|row| !row.contains("Answer developer's"))
-            .map(|row| {
-                row.split("› ")
-                    .nth(1)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
-            })
-            .collect()
+        rows.map(|row| {
+            row.split("› ")
+                .nth(1)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+        .collect()
     };
     assert!(marked(&app).is_empty(), "nothing is picked for you");
     press(&mut app, KeyCode::Down);

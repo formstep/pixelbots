@@ -23,7 +23,7 @@ impl App {
             }
             KeyCode::Tab => self.fill_in(&list),
             KeyCode::Esc => self.close(list.what),
-            KeyCode::Enter => return self.enter(&list),
+            KeyCode::Enter if !self.starts_a_line(key) => return self.enter(&list),
             _ => return None,
         }
         Some(Vec::new())
@@ -74,7 +74,7 @@ impl App {
             What::Commands => format!("/{} {}", item.insert, self.typed_args()),
             What::Arguments | What::Mentions | What::References | What::Shell => self.with(item),
         };
-        self.composer = Composer::Draft(text);
+        self.composer = Composer::Draft(text.into());
         self.completing.picked = None;
     }
 

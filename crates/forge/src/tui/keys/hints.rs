@@ -13,9 +13,10 @@ use forge::asks::{Act, Answer};
 use forge_proto::{Ask, AutomationSwitch, GrantScope};
 use std::borrow::Cow;
 
-/// Keys the composer's placeholder names too: the first hints a narrow
-/// footer leaves out, so the keys said nowhere else stay.
-pub const SAID_BY_COMPOSER: [&str; 3] = ["@", "/", "!"];
+/// The first hints a narrow footer leaves out, so how to move and what the
+/// service does stay: the keys the composer's placeholder names too, and
+/// those that only save you some typing.
+pub const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
 
 /// A key and what it does, as the footer shows them.
 pub type Hint = (Cow<'static, str>, Cow<'static, str>);
@@ -112,6 +113,12 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
             // Only while there is a run here for it to stop.
             if app.run_to_stop().is_some() {
                 keys.extend(fixed(&[("^c", "stop run")]));
+            }
+            if app.composer.takes_lines() {
+                keys.extend(fixed(&[("alt+⏎", "new line")]));
+            }
+            if app.recalls() {
+                keys.extend(fixed(&[("↑", "your last message")]));
             }
             keys
         }

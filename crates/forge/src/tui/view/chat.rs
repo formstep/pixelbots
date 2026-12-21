@@ -4,6 +4,7 @@
 //! off (spec §17.1) a message's run number and its calls fold away, and a
 //! `!` command's long output folds to its end.
 
+mod compose;
 mod confirm;
 mod flow;
 mod message;
@@ -18,14 +19,14 @@ use super::first_launch;
 use super::install;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
-use super::text::{tail, tail_cut, wrap};
-use crate::tui::app::{App, ComposerMode, Focus};
+use super::text::{tail_cut, wrap};
+use crate::tui::app::App;
 use crate::tui::messages::Place;
 use crate::tui::panes::sidebar_width;
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
-use forge::text::{clean, one_line};
+use forge::text::clean;
 use message::message_rows;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -117,6 +118,22 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     (install::count(form, parts.body.width), parts.room)
 }
 
+/// The columns your text has in the composer of a chat screen whose body
+/// is `area`.
+pub(in crate::tui) fn composer_width(app: &App, area: Rect) -> usize {
+    let [_, _, main] = panes(app, area);
+    compose::columns(inside(main).width)
+}
+
+/// The channel between its margins.
+fn inside(main: Rect) -> Rect {
+    Rect {
+        x: main.x + MARGIN.min(main.width),
+        width: main.width.saturating_sub(MARGIN * 2),
+        ..main
+    }
+}
+
 /// How a card's number is drawn where it can be opened.
 fn link(t: &Theme) -> Style {
     t.accent.add_modifier(Modifier::UNDERLINED)
@@ -164,6 +181,8 @@ struct Parts {
     composer: Rect,
     purpose: Vec<Row>,
     asked: Vec<Row>,
+    /// Whether there's room for blank rows around the parts.
+    blanks: Room,
     /// The rows a card or a form may take.
     room: usize,
 }
@@ -177,11 +196,7 @@ impl Parts {
             Room::Tight
         };
         let pad = u16::from(room == Room::Roomy);
-        let inner = Rect {
-            x: main.x + MARGIN.min(main.width),
-            width: main.width.saturating_sub(MARGIN * 2),
-            ..main
-        };
+        let inner = inside(main);
         let hang = HANG.min(inner.width);
         let body = Rect {
             x: inner.x + hang,
@@ -191,7 +206,8 @@ impl Parts {
         let confirm = u16::from(app.composer.runs().is_some());
         let purpose = purpose_of(app, t, usize::from(inner.width));
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
-        let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
+        let writing = compose::height(app, inner.width, main.height, room);
+        let fixed = 2 + pad + purpose_height + confirm + 1 + writing;
         let most = usize::from(inner.height.saturating_sub(fixed));
         let asked = match (app.install_form(), app.launch_form()) {
             (Some(form), _) => install::window(form, body.width, most, t),
@@ -224,9 +240,7 @@ impl Parts {
             _,
             confirm_area,
             over,
-            _,
             composer,
-            _,
         ] = Layout::vertical([
             Constraint::Length(1 + pad),
             Constraint::Length(purpose_height),
@@ -237,9 +251,7 @@ impl Parts {
             Constraint::Length(below),
             Constraint::Length(confirm),
             Constraint::Length(1),
-            Constraint::Length(pad),
-            Constraint::Length(1),
-            Constraint::Length(pad),
+            Constraint::Length(writing),
         ])
         .areas(inner);
         Self {
@@ -258,6 +270,7 @@ impl Parts {
             composer,
             purpose,
             asked,
+            blanks: room,
             room: most,
         }
     }
@@ -278,6 +291,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         composer,
         purpose,
         asked,
+        blanks,
         ..
     } = Parts::of(app, t, main);
     let title_line = Rect {
@@ -310,7 +324,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
         frame.render_widget(line, confirm_area);
     }
-    compose(frame, app, t, composer);
+    compose::compose(frame, app, t, composer, blanks);
     over
 }
 
@@ -364,33 +378,6 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         .into_iter()
         .map(|line| Row::text(0, line, t.text))
         .collect()
-}
-
-/// The composer: what you're writing, or what you could write.
-fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let typing = app.focus == Focus::Typing;
-    let room = usize::from(area.width).saturating_sub(3);
-    let typed = tail(&one_line(app.composer.text()), room);
-    let shown = if !app.composer.is_empty() {
-        Span::styled(typed.clone(), t.text)
-    } else if let Some(form) = app.launch_form() {
-        Span::styled(tail_cut(first_launch::placeholder(form), room), t.muted)
-    } else if let Some(ask) = app.card() {
-        let whose = clean(&ask.requested_by);
-        let text = format!("Answer {whose}'s request above · esc to answer later");
-        Span::styled(tail_cut(&text, room), t.muted)
-    } else {
-        let text = "Ask for something · @ a bot · / commands · ! shell";
-        Span::styled(tail_cut(text, room), t.muted)
-    };
-    let prompt = Span::styled("› ", if typing { t.accent } else { t.muted });
-    frame.render_widget(Line::from(vec![prompt, shown]), area);
-    let form = app.card().is_some() || app.launch_form().is_some();
-    let writing = typing && (!form || app.composer_mode() != ComposerMode::Empty);
-    if writing {
-        let x = area.x + 2 + u16::try_from(wide(&typed)).unwrap_or(u16::MAX);
-        frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
-    }
 }
 
 #[cfg(test)]
@@ -581,9 +568,9 @@ mod tests {
                 let pad = u16::from(height >= 30);
                 assert_eq!(parts.title.height, 1 + pad, "{at}");
                 assert_eq!(parts.over.height, 1, "{at}");
-                assert_eq!(parts.composer.height, 1, "{at}");
-                assert_eq!(parts.composer.bottom() + pad, height, "{at}");
-                assert_eq!(parts.composer.y, parts.over.bottom() + pad, "{at}");
+                assert_eq!(parts.composer.height, 1 + 2 * pad, "{at}");
+                assert_eq!(parts.composer.bottom(), height, "{at}");
+                assert_eq!(parts.composer.y, parts.over.bottom(), "{at}");
                 assert_eq!(parts.messages.y, parts.title.bottom() + 1, "{at}");
                 // Only the blank rows around the card give way to it.
                 let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
@@ -642,7 +629,7 @@ mod tests {
             assert!(text.contains("# all"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("› Ask for something"), "{text}");
+            assert!(text.contains("▌ Ask for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

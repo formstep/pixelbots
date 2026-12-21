@@ -8,6 +8,7 @@ mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
+mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
@@ -18,18 +19,18 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 impl App {
     /// Text pasted in one go: it's text where you're writing, and never
     /// keys, which could answer an ask, delete something or run a command.
-    /// A secret's value being typed takes it whole, newlines too; the
-    /// composer and a screen's prompt take it on one line, and nothing is
-    /// sent until you press ⏎. Anywhere else it's dropped.
+    /// A secret's value being typed takes it whole, newlines too, and so
+    /// does a message; a command, an ask's edit and a screen's prompt take
+    /// it on one line. Nothing is sent until you press ⏎. Anywhere else
+    /// it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
         if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
         }
-        let line: String = forge::text::clean(text)
-            .chars()
-            .map(|c| if c.is_whitespace() { ' ' } else { c })
-            .collect();
+        let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
+        let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
+        let line: String = text.chars().map(blanked).collect();
         if self.launch_pasted(&line) {
             return Vec::new();
         }
@@ -44,8 +45,11 @@ impl App {
         match mode {
             KeyMode::AskEdit(_) => line.chars().for_each(|c| self.composer.push(c)),
             KeyMode::Typing(_) | KeyMode::Completing(_) => {
-                for c in line.chars() {
-                    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                for c in text.trim_end_matches('\n').chars() {
+                    if c == '\n' && self.composer.new_line() {
+                        continue;
+                    }
+                    let key = KeyEvent::new(KeyCode::Char(blanked(c)), KeyModifiers::NONE);
                     effects.extend(self.typing(key));
                 }
             }
@@ -191,16 +195,12 @@ impl App {
                 self.composer.unconfirm();
             }
             KeyCode::Esc => self.focus = Focus::Navigating,
+            KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
-            KeyCode::Backspace => self.composer.pop(),
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.clear();
-            }
+            KeyCode::Up => self.up(),
+            KeyCode::Down => self.down(),
             KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.push(c);
-            }
-            _ => {}
+            _ => self.write(key),
         }
         Vec::new()
     }
@@ -318,7 +318,7 @@ impl App {
     }
 }
 
-pub use hints::{Hint, SAID_BY_COMPOSER, hints};
+pub use hints::{FIRST_TO_GO, Hint, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {
