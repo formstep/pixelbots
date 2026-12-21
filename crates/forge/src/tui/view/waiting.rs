@@ -10,6 +10,7 @@ use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
+use crate::tui::spots::List;
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{clean, place};
@@ -81,7 +82,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let height = usize::from(inner.height);
     let left = height.saturating_sub(rows.len() + 1 + full.len()).max(1);
     let shown = list.len().min(left);
-    let from = (at + 1).saturating_sub(shown).min(list.len() - shown);
+    let from = app.spots.top(List::Waiting, at..at + 1, list.len(), shown);
     if rows.len() + 2 + list.len() + 1 + full.len() <= height {
         rows.extend([title, Row::blank()]);
     }

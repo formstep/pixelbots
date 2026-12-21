@@ -6,6 +6,7 @@ use super::rows::{Row, paint};
 use super::text::{cell, clock_seconds, tail_cut};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
+use crate::tui::spots::List;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -30,9 +31,9 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
     let height = usize::from(area.height).max(1);
     let selected = app.log.selected().unwrap_or(events.len() - 1);
-    // The window ends at the selection, or at the newest when it fits.
-    let end = (selected + 1).max(height.min(events.len()));
-    let start = end.saturating_sub(height);
+    let keep = selected..selected + 1;
+    let start = app.spots.top(List::Log, keep, events.len(), height);
+    let end = (start + height).min(events.len());
     let width = usize::from(area.width);
     // On a narrow terminal the kind's column gives way to the words.
     let kind = if width >= 80 { KIND } else { 0 };

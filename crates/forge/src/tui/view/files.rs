@@ -12,7 +12,7 @@ use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
-use crate::tui::spots::Pane;
+use crate::tui::spots::{List, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
@@ -45,7 +45,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        paint(frame, list, &shown_rows(tab, t, list, level));
+        paint(frame, list, &shown_rows(app, t, list, level));
         paint(frame, detail, &detail_rows(tab, t, detail, level));
         app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);
@@ -158,13 +158,20 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
 
 /// The list's rows that fit `area`, keeping the selected file in sight,
 /// and after the last file the empty groups below it, which no key stops on.
-fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+fn shown_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+    let tab = &app.files;
     let (rows, at) = list_rows(tab, t, area.width, level);
     let height = usize::from(area.height);
     let last = tab.ordered().last().map(|a| a.id) == tab.current().map(|a| a.id);
     let start = at.map_or(0, |at| {
-        let end = if last { rows.len() } else { at + 2 };
-        end.saturating_sub(height).min(at)
+        // With the row under it and, for the first in a group, the
+        // group's name.
+        let keep = if last {
+            at..rows.len()
+        } else {
+            at.saturating_sub(usize::from(height > 2))..at + 2
+        };
+        app.spots.top(List::Files, keep, rows.len(), height)
     });
     rows.into_iter().skip(start).take(height).collect()
 }

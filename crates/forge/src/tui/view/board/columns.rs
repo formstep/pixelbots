@@ -7,7 +7,7 @@
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
 use crate::tui::board::COLUMNS;
-use crate::tui::spots::Pane;
+use crate::tui::spots::{List, Pane};
 use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::{tail_cut, wrap};
@@ -121,7 +121,11 @@ fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
     if place.pad == 0 && heights(&drawn).iter().sum::<usize>() > room {
         drawn = draw(1);
     }
-    let shown = window(&heights(&drawn), at.unwrap_or(0), room);
+    let list = List::Cards(col);
+    let was = app.spots.last_top(list);
+    // A column the keys aren't on stays where it was.
+    let shown = window(&heights(&drawn), at.unwrap_or(was), was, room);
+    app.spots.scrolled(list, shown.start);
     let more = cards.len() - shown.len();
     for (i, card) in drawn
         .into_iter()
@@ -141,15 +145,20 @@ fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
 }
 
 /// Which cards show in `room` rows, by their `heights`: all, or those from
-/// the top that fit with a row for how many more there are, moved down as
+/// card `was` that fit with a row for how many more there are, moved as
 /// far as keeps card `at` in view. Always card `at`, however little fits.
-fn window(heights: &[usize], at: usize, room: usize) -> Range<usize> {
+fn window(heights: &[usize], at: usize, was: usize, room: usize) -> Range<usize> {
     if heights.iter().sum::<usize>() <= room {
         return 0..heights.len();
     }
     let room = room.saturating_sub(1);
     let fits = |shown: Range<usize>| heights[shown].iter().sum::<usize>() <= room;
-    let from = (0..=at).find(|from| fits(*from..at + 1)).unwrap_or(at);
+    let at = at.min(heights.len() - 1);
+    // The first card from which `card` is still in view.
+    let showing = |card: usize| (0..=card).find(|from| fits(*from..card + 1));
+    let least = showing(at).unwrap_or(at);
+    let most = showing(heights.len() - 1).map_or(at, |end| end.clamp(least, at));
+    let from = was.clamp(least, most);
     let to = (at + 1..=heights.len())
         .rev()
         .find(|to| fits(from..*to))
@@ -327,16 +336,24 @@ mod tests {
     #[test]
     fn the_chosen_card_stays_in_view_with_a_row_for_the_rest() {
         let heights = [3, 4, 3, 3, 4];
-        assert_eq!(window(&heights, 4, 17), 0..5, "all fit");
+        assert_eq!(window(&heights, 4, 0, 17), 0..5, "all fit");
         assert_eq!(
-            window(&heights, 0, 11),
+            window(&heights, 0, 0, 11),
             0..3,
             "10 rows and one for the rest"
         );
-        assert_eq!(window(&heights, 2, 11), 0..3);
-        assert_eq!(window(&heights, 3, 11), 1..4, "moved as little as needed");
-        assert_eq!(window(&heights, 4, 11), 2..5);
-        assert_eq!(window(&heights, 1, 2), 1..2, "the chosen one at least");
+        assert_eq!(window(&heights, 2, 0, 11), 0..3);
+        assert_eq!(
+            window(&heights, 3, 0, 11),
+            1..4,
+            "moved as little as needed"
+        );
+        assert_eq!(window(&heights, 4, 0, 11), 2..5);
+        assert_eq!(window(&heights, 1, 0, 2), 1..2, "the chosen one at least");
+        assert_eq!(window(&heights, 3, 2, 11), 2..5, "in view, nothing moves");
+        assert_eq!(window(&heights, 2, 2, 11), 2..5);
+        assert_eq!(window(&heights, 1, 2, 11), 1..4, "back up past the first");
+        assert_eq!(window(&heights, 9, 9, 11), 2..5, "cards that have gone");
     }
 
     #[test]

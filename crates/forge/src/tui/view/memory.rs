@@ -12,6 +12,7 @@ use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
+use crate::tui::spots::List;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::MemoryInfo;
@@ -98,7 +99,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let all = &list.memories;
     let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
     let shown = all.len().min(left);
-    let start = (at + 1).saturating_sub(shown).min(all.len() - shown);
+    let start = app.spots.top(List::Memories, at..at + 1, all.len(), shown);
     rows.extend(
         all.iter()
             .skip(start)

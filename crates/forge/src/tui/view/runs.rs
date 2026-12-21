@@ -11,7 +11,7 @@ use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
-use crate::tui::spots::Pane;
+use crate::tui::spots::{List, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -36,6 +36,7 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             frame,
             app,
             t,
+            List::Runs,
             |t, width| list_rows(app, t, width),
             |area| detail_rows(app, t, area, panes.pad),
         ),
@@ -43,6 +44,7 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             frame,
             app,
             t,
+            List::Automations,
             |t, width| super::automations::list_rows(app, t, width),
             |area| super::automations::detail_rows(app, t, area),
         ),
@@ -147,17 +149,17 @@ impl Panes {
         frame: &mut Frame<'_>,
         app: &App,
         t: &Theme,
+        kind: List,
         list: impl Fn(&Theme, u16) -> (Vec<Row>, usize),
         detail: impl Fn(Rect) -> Vec<Row>,
     ) {
         let [list_area, rule, detail_area] = self.areas(|width| list(t, width).0.len());
         let (rows, selected) = list(t, list_area.width);
-        // The line selected and the one under it stay in view; no row
-        // goes above while there's room below.
+        // The line selected stays in view, with the one under it and, for
+        // the first under a heading, the heading.
         let height = usize::from(list_area.height);
-        let start = (selected + 2)
-            .saturating_sub(height)
-            .min(rows.len().saturating_sub(height));
+        let keep = selected.saturating_sub(usize::from(height > 2))..selected + 2;
+        let start = app.spots.top(kind, keep, rows.len(), height);
         paint(frame, list_area, &rows[start..]);
         if self.side_by_side() {
             edge(frame, t, rule, Grip::Free);
