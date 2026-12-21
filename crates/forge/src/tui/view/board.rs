@@ -7,11 +7,11 @@
 
 mod columns;
 
-use super::Theme;
 use super::avatar;
 use super::chrome::hrule;
 use super::rows::{Row, paint};
 use super::text::{tail, tail_cut};
+use super::{MARGIN, Theme};
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::{Board, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state, workflow_state};
@@ -24,8 +24,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// Blank columns left and right of the screen's text.
-const MARGIN: u16 = 2;
 /// The labels' column in the selected card's rows and the edit form.
 const LABEL: usize = 12;
 /// The height from which the selected card shows under the columns.
@@ -41,8 +39,8 @@ fn blank(area: Rect) -> u16 {
 fn parts(app: &App, area: Rect) -> [Rect; 5] {
     let (b, pad) = (&app.board, blank(area));
     let bottom = match &b.prompt {
-        Some(prompt) => prompt_height(prompt) + pad,
-        None if area.height >= STRIP && b.open.is_none() => 5 + pad,
+        Some(prompt) => prompt_height(prompt) + pad * 2,
+        None if area.height >= STRIP && b.open.is_none() => 5 + pad * 2,
         None => 0,
     };
     Layout::vertical([

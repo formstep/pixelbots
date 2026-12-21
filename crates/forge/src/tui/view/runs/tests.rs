@@ -277,7 +277,7 @@ fn a_short_terminal_gives_the_steps_more_rows() {
         .skip(5)
         .position(|l| l.starts_with('─'))
         .unwrap();
-    assert_eq!(rule, 16, "half of the body's 33 rows: {text}");
+    assert_eq!(rule, 17, "half of the body's 32 rows: {text}");
     let heading = lines
         .iter()
         .position(|l| l.contains("40 steps, saved as they ran"))

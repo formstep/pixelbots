@@ -6,7 +6,6 @@
 use super::Theme;
 use super::ask::{Room, card};
 use super::chat::panes;
-use super::chrome::vrule;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
@@ -21,17 +20,18 @@ use ratatui::text::Span;
 
 /// Blank columns left and right of the list.
 const MARGIN: u16 = 3;
-/// The columns the selection's mark hangs in, before the edge all text
-/// starts on, an ask's too.
-const HANG: u16 = 2;
-/// The column of an item's kind, as the mockup's.
-const KIND: usize = 17;
+/// Blank columns before the page's text, an ask's too, and after it: the
+/// selected item is lit and an ask's card starts at the first of them.
+const PAD: u16 = 2;
+/// The column of an item's mark, on the edge of text: its words follow.
+const MARK: usize = 2;
+/// The column of an item's kind: the longest and the space after it.
+const KIND: usize = 13;
 
 pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let [side, rule, main] = panes(app, area);
     if side.width > 0 {
-        sidebar(frame, app, t, side);
-        vrule(frame, t, rule);
+        sidebar(frame, app, t, [side, rule]);
     }
     let inner = Rect {
         x: main.x + MARGIN.min(main.width),
@@ -56,7 +56,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         return;
     }
     let title = Row::new(
-        HANG,
+        PAD,
         vec![
             Span::styled("Waiting for you", t.strong),
             Span::styled(
@@ -96,18 +96,18 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 
 /// A sentence of Forge's on the edge of text, wrapped in `width` columns.
 fn said(text: &str, style: Style, width: u16) -> Vec<Row> {
-    wrap(text, usize::from(width.saturating_sub(HANG)).max(10))
+    wrap(text, usize::from(width.saturating_sub(PAD * 2)).max(10))
         .into_iter()
-        .map(|line| Row::text(HANG, line, style))
+        .map(|line| Row::text(PAD, line, style))
         .collect()
 }
 
-/// One item of the list: a mark if it's selected, its kind, what it is,
-/// and who, where and when at the right edge.
+/// One item of the list: its kind, what it is, and who, where and when at
+/// the right edge; marked and lit across if it's selected.
 fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16) -> Row {
     let (what, source) = match item {
         Item::Ask(id) => app.asks.get(id).map_or_else(
-            || (String::new(), String::new()),
+            || (String::new(), Vec::new()),
             |a| {
                 let what = if app.asks.answering(id) {
                     "answering…".to_string()
@@ -117,28 +117,33 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
                 let mut source = vec![clean(&a.requested_by)];
                 source.extend(a.channel.as_deref().map(place));
                 source.push(clock(a.created_at_ms));
-                (what, source.join(" · "))
+                (what, source)
             },
         ),
         Item::Run(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
-            || (String::new(), String::new()),
+            || (String::new(), Vec::new()),
             |r| {
                 (
                     format!("run #{n} was interrupted"),
-                    format!(
-                        "{} · {} · {}",
-                        clean(&r.bot),
-                        place(&r.channel),
-                        clock(r.updated_at_ms)
-                    ),
+                    vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)],
                 )
             },
         ),
     };
+    let across = width;
     let width = usize::from(width);
-    let room = width.saturating_sub(2 + KIND);
-    // What it is goes before who and where, which the card says again.
-    let source = tail_cut(&source, room / 3);
+    let room = width.saturating_sub(usize::from(PAD * 2) + MARK + KIND);
+    // What it is goes before when, where and who, which the card says
+    // again: as many of them go as it takes to say it whole. One that's too
+    // long for the row alone still says who.
+    let kept = |n: usize| source[..n].join(" · ");
+    let least = usize::from(wide(&what) > room);
+    let fits = |n: &usize| {
+        let source = wide(&kept(*n));
+        source <= room / 3 && (*n == least || wide(&what) + 2 + source <= room)
+    };
+    let n = (least..=source.len()).rev().find(fits).unwrap_or(least);
+    let source = tail_cut(&kept(n.min(source.len())), room / 3);
     let what = tail_cut(&what, room.saturating_sub(wide(&source) + 2));
     let gap = room.saturating_sub(wide(&what) + wide(&source));
     let (mark, kind, text) = if picked {
@@ -146,8 +151,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     } else {
         ("  ", t.muted, t.text)
     };
-    Row::new(
-        0,
+    let row = Row::new(
+        PAD,
         vec![
             Span::styled(mark, t.accent),
             Span::styled(cell(group.name(), KIND), kind),
@@ -155,7 +160,12 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
             Span::raw(" ".repeat(gap)),
             Span::styled(source, t.muted),
         ],
-    )
+    );
+    if picked {
+        row.fill(0, across, t.selected)
+    } else {
+        row
+    }
 }
 
 /// The selected item in full: an ask's card, or an interrupted run.
@@ -254,7 +264,7 @@ mod tests {
             assert!(shown.contains("n  deny"), "{width}×{height}:\n{shown}");
             assert!(shown.contains("run start"), "{width}×{height}:\n{shown}");
             assert!(
-                shown.contains("interrupted run"),
+                shown.contains("interrupted  run #5"),
                 "{width}×{height}:\n{shown}"
             );
             // The selected ask's card, with its answers.
@@ -279,7 +289,7 @@ mod tests {
         }
         let shown = screen(&app, 60, 20);
         assert!(
-            shown.contains("› permission       run `cargo test 6`"),
+            shown.contains("› permission   run `cargo test 6`"),
             "{shown}"
         );
         assert!(shown.contains("$ cargo test 6"), "its card:\n{shown}");
@@ -448,5 +458,22 @@ mod tests {
         let app = waiting(Vec::new(), &[]);
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("Nothing waits on you."), "{shown}");
+    }
+
+    /// What an item wants shows whole as long as it can: when, then where
+    /// it was asked give way, never cut in the middle.
+    #[test]
+    fn what_an_item_wants_goes_before_when_and_where() {
+        let line = "cargo test --workspace --locked";
+        let app = waiting(vec![ask(3, "all", line, &["cargo test"])], &[]);
+        for (width, source) in [(164, "developer · #all · "), (108, "developer")] {
+            let shown = screen(&app, width, 40);
+            let row = shown.lines().find(|l| l.contains("› permission")).unwrap();
+            assert!(
+                row.contains("run `cargo test --workspace --locked`"),
+                "{row}"
+            );
+            assert!(row.contains(source) && !row.contains('…'), "{width}: {row}");
+        }
     }
 }

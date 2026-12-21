@@ -30,6 +30,10 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     let entries = app.entries();
     let width = usize::from(width).max(10);
     if entries.is_empty() && app.streams_here().next().is_none() {
+        // The form says what to do here, in the messages' place.
+        if app.launch_form().is_some() {
+            return Flow::of(Vec::new());
+        }
         let empty = "Nothing here yet. Write a message; @bot asks a bot, @all asks every bot.";
         let lines = wrap(empty, width).into_iter();
         return Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect());

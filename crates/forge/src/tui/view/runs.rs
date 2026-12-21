@@ -5,10 +5,10 @@
 //! scroll under a line that names each one that went wrong. The log tab is
 //! drawn by `log`, the automations tab by `automations`.
 
-use super::Theme;
-use super::chrome::{hrule, tabs, vrule};
+use super::chrome::{Grip, aside, edge, hrule, tabs};
 use super::rows::{Row, paint};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
 use forge::columns::wide;
@@ -19,8 +19,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
 
-/// Blank columns left and right of each pane.
-pub(super) const MARGIN: u16 = 2;
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
 /// The columns of a run's line: `run #153`, the bot, its status.
@@ -36,13 +34,13 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         RunsTab::Runs => panes.for_steps().draw(
             frame,
             t,
-            |width| list_rows(app, t, width),
+            |t, width| list_rows(app, t, width),
             |area| detail_rows(app, t, area, panes.pad),
         ),
         RunsTab::Automations => panes.draw(
             frame,
             t,
-            |width| super::automations::list_rows(app, t, width),
+            |t, width| super::automations::list_rows(app, t, width),
             |area| super::automations::detail_rows(app, t, area),
         ),
     }
@@ -66,7 +64,7 @@ impl Panes {
         let pad = u16::from(area.height >= super::ROOMY);
         let [_, head, body] = Layout::vertical([
             Constraint::Length(pad),
-            Constraint::Length(2),
+            Constraint::Length(2 + pad),
             Constraint::Min(0),
         ])
         .areas(area);
@@ -140,21 +138,26 @@ impl Panes {
     }
 
     /// The list, with its selected line in view, and the detail. `list`
-    /// gives its rows and the one selected.
+    /// gives its rows and the one selected, in the theme of where it is.
     fn draw(
         &self,
         frame: &mut Frame<'_>,
         t: &Theme,
-        list: impl Fn(u16) -> (Vec<Row>, usize),
+        list: impl Fn(&Theme, u16) -> (Vec<Row>, usize),
         detail: impl Fn(Rect) -> Vec<Row>,
     ) {
-        let [list_area, rule, detail_area] = self.areas(|width| list(width).0.len());
-        if self.side_by_side() {
-            vrule(frame, t, rule);
+        let [list_area, rule, detail_area] = self.areas(|width| list(t, width).0.len());
+        let theme = if self.side_by_side() {
+            // The tabs stand on the list's panel too.
+            let panel = Rect {
+                width: list_area.width,
+                ..self.area
+            };
+            aside(frame, t, panel)
         } else {
-            hrule(frame, t, rule);
-        }
-        let (rows, selected) = list(list_area.width);
+            *t
+        };
+        let (rows, selected) = list(&theme, list_area.width);
         // The line selected and the one under it stay in view; no row
         // goes above while there's room below.
         let height = usize::from(list_area.height);
@@ -162,6 +165,11 @@ impl Panes {
             .saturating_sub(height)
             .min(rows.len().saturating_sub(height));
         paint(frame, list_area, &rows[start..]);
+        if self.side_by_side() {
+            edge(frame, t, rule, Grip::Free);
+        } else {
+            hrule(frame, t, rule);
+        }
         paint(frame, detail_area, &detail(detail_area));
     }
 }
@@ -236,12 +244,13 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         if picked {
             selected = rows.len();
         }
-        for row in [
-            run_line(r, picked, t, inner),
-            Row::text(MARGIN, about(r, inner), t.muted),
-        ] {
+        let mut line = run_line(r, picked, t, inner);
+        if picked {
+            line = line.marked(PICKED, t.accent);
+        }
+        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
             rows.push(if picked {
-                row.fill(1, width.saturating_sub(2), t.selected)
+                row.fill(0, width, t.selected)
             } else {
                 row
             });
@@ -357,7 +366,9 @@ impl<'a> Detail<'a> {
             );
         };
         said(&mut top, &who(r), t.muted);
-        said(&mut top, &spent(r, detail), t.muted);
+        if let Some(spent) = spent(r, detail) {
+            said(&mut top, &spent, t.muted);
+        }
         if let Some(error) = &r.error {
             said(&mut top, &clean(error), t.bad);
         }
@@ -565,18 +576,20 @@ fn who(r: &RunSummary) -> String {
     line
 }
 
-/// Where the run works and what it has used.
-fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
+/// Where the run works and what it has used, once it has used any.
+fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
         parts.push(format!("in {}", tilde_home(folder)));
     }
-    parts.push(format!(
-        "tokens: {} in, {} out",
-        short_count(r.tokens_in),
-        short_count(r.tokens_out)
-    ));
-    parts.join(" · ")
+    if r.tokens_in + r.tokens_out > 0 {
+        parts.push(format!(
+            "tokens: {} in, {} out",
+            short_count(r.tokens_in),
+            short_count(r.tokens_out)
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// What went wrong in a step, in the words the detail names it with.

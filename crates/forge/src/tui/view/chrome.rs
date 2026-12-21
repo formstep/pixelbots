@@ -7,11 +7,12 @@ use crate::tui::app::{App, Connection, Focus, Screen};
 use crate::tui::keys::{FIRST_TO_GO, Hint, hints};
 use forge::columns::wide;
 use ratatui::Frame;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 /// Blank columns at the left and right edge of the header and footer.
-const MARGIN: usize = 2;
+const MARGIN: usize = super::MARGIN as usize;
 
 /// The header, and the rule under it with the current screen underlined.
 /// While you navigate, the current screen stands between `‹` and `›`:
@@ -146,7 +147,7 @@ fn place(app: &App) -> String {
 }
 
 /// Blank columns kept between the footer's keys and its state.
-const BETWEEN: usize = 3;
+const BETWEEN: usize = 2;
 
 /// The rule above the footer, and the footer: keys on the left and, on the
 /// right, always, how Forge's background service is doing: in full where
@@ -167,7 +168,12 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         .iter()
         .filter(|(key, _)| !FIRST_TO_GO.contains(&key.as_ref()))
         .collect();
-    let needed = [(Words::Full, all), (Words::Short, hints_width(&unsaid))];
+    let unsaid = hints_width(&unsaid);
+    let needed = [
+        (Words::Full, all),
+        (Words::Short, unsaid),
+        (Words::Only, unsaid),
+    ];
     let state = needed
         .into_iter()
         .map(|(words, keys)| (service(app, t, words), keys))
@@ -186,10 +192,12 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
 /// How much the footer's state says.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Words {
-    /// `● Forge's background service is running · 1 bot working · …`
+    /// `● Forge is on · 1 bot working · ◆ 2 waiting on you`
     Full,
     /// `● Forge is on · 1 bot working`
     Short,
+    /// `● Forge is on`
+    Only,
     /// `● on`: a glyph and a word, where the keys need the room.
     Least,
 }
@@ -202,7 +210,7 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
         one(
             match words {
                 Words::Full => full,
-                Words::Short => short,
+                Words::Short | Words::Only => short,
                 Words::Least => least,
             },
             style,
@@ -210,13 +218,8 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
     };
     match &app.connection {
         Connection::Connected { .. } => {
-            let mut spans = by(
-                "● Forge's background service is running",
-                "● Forge is on",
-                "● on",
-                t.good,
-            );
-            if words == Words::Least {
+            let mut spans = by("● Forge is on", "● Forge is on", "● on", t.good);
+            if matches!(words, Words::Only | Words::Least) {
                 return spans;
             }
             let work = match app.running() {
@@ -236,13 +239,13 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
             spans
         }
         Connection::Connecting => by(
-            "○ starting Forge's background service…",
+            "○ starting Forge…",
             "○ starting Forge…",
             "○ starting…",
             t.muted,
         ),
         Connection::Lost => by(
-            "× Forge's background service isn't running · starting it again…",
+            "× Forge stopped · starting it again…",
             "× Forge is off · starting it…",
             "× off",
             t.bad,
@@ -300,17 +303,42 @@ pub(super) fn hrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
     );
 }
 
-/// A thin rule down `area`'s first column, joined to the rules it meets
-/// above and below.
-pub(super) fn vrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
+/// Set `pane` apart as a panel beside the page, and give the theme for
+/// what's drawn on it.
+pub(super) fn aside(frame: &mut Frame<'_>, t: &Theme, pane: Rect) -> Theme {
+    frame.buffer_mut().set_style(pane, t.panel);
+    t.on_panel()
+}
+
+/// Whether the edge of a pane is held with the mouse, to drag it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Grip {
+    Free,
+    Held,
+}
+
+/// The edge of a pane drawn by [`aside`], in `area`'s first column: each
+/// row goes on in the pane's background, so the edge is where that ends.
+/// Without color it's a line, joined to the rules it meets above and below.
+/// It's lit while it's held.
+pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
     let buffer = frame.buffer_mut();
+    let mut line = false;
     for y in area.y..area.bottom() {
+        let beside = area.x.checked_sub(1).map(|x| Position::new(x, y));
+        let beside = beside.and_then(|at| buffer.cell(at)).map(|cell| cell.bg);
+        let background = beside.unwrap_or(Color::Reset);
+        line |= background == Color::Reset;
         if let Some(cell) = buffer.cell_mut(Position::new(area.x, y)) {
-            cell.set_symbol("│").set_style(t.rule);
+            let style = match grip {
+                Grip::Free => Style::new().fg(background).bg(background),
+                Grip::Held => Theme::solid(t.accent),
+            };
+            cell.set_symbol("│").set_style(style);
         }
     }
     let ends = [(area.y.checked_sub(1), "┬"), (Some(area.bottom()), "┴")];
-    for (y, joint) in ends {
+    for (y, joint) in ends.into_iter().filter(|_| line) {
         let cell = y.and_then(|y| buffer.cell_mut(Position::new(area.x, y)));
         if let Some(cell) = cell.filter(|c| c.symbol() == "─") {
             cell.set_symbol(joint);
@@ -318,10 +346,12 @@ pub(super) fn vrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
     }
 }
 
-/// A rule from a vertical rule at `area`'s first column to its right edge.
+/// A rule from a pane's edge, in `area`'s first column, to its right edge.
 pub(super) fn branch(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
-    hrule(frame, t, area);
-    if let Some(cell) = frame.buffer_mut().cell_mut(Position::new(area.x, area.y)) {
+    let [joint, along] =
+        Layout::horizontal([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    hrule(frame, t, along);
+    if let Some(cell) = frame.buffer_mut().cell_mut(joint.as_position()) {
         cell.set_symbol("├");
     }
 }

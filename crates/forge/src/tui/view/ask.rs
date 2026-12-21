@@ -28,10 +28,11 @@ const PAD: u16 = 2;
 const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
-/// Before the answer you've picked, in the columns inside the card's edge.
+/// Before an answer's key: the mark of the one you've picked, or the room
+/// for it. On the edge of text, so the card's own edge stays clear.
 const PICKED: &str = "› ";
-/// Before what an ask wants, in the same columns: what waits on you has
-/// this sign everywhere.
+const UNPICKED: &str = "  ";
+/// Before what an ask wants: what waits on you has this sign everywhere.
 const WAITS: &str = "◆ ";
 
 /// How much room the card has: with blank lines around its parts, or none.
@@ -136,7 +137,7 @@ impl<'t> Card<'t> {
     /// from a bot: it's cleaned of terminal escapes (spec §16.8), and of
     /// blanks that would set a line of its own (see [`closed_up`]).
     fn text(&mut self, parts: &[(&str, Style)]) {
-        self.wrapped(None, parts);
+        self.wrapped(Vec::new(), parts);
     }
 
     /// The answers `ask` takes (see [`answers`]), each by its key, the
@@ -154,39 +155,33 @@ impl<'t> Card<'t> {
     /// one you've picked is lit across the card.
     fn answer(&mut self, answer: &Answer, key_style: Style, parts: &[(&str, Style)]) {
         let from = self.rows.len();
-        self.keyed(&answer.key().to_string(), key_style, parts);
-        if self.picked != Some(answer.act) {
-            return;
-        }
-        let (t, width) = (self.t, self.width);
-        for (i, row) in self.rows[from..].iter_mut().enumerate() {
-            let mut lit = std::mem::take(row).fill(0, width, t.picked);
-            if i == 0 {
-                lit = lit.marked(PICKED, t.accent);
+        let picked = self.picked == Some(answer.act);
+        let mark = if picked { PICKED } else { UNPICKED };
+        let mark = Span::styled(mark, self.t.accent);
+        let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
+        self.wrapped(vec![mark, key], parts);
+        if picked {
+            for row in &mut self.rows[from..] {
+                *row = std::mem::take(row).fill(0, self.width, self.t.picked);
             }
-            *row = lit;
         }
+    }
+
+    /// What's said of the answer above, under its words.
+    fn beside(&mut self, parts: &[(&str, Style)]) {
+        let under = " ".repeat(UNPICKED.len() + KEY);
+        self.wrapped(vec![Span::raw(under)], parts);
     }
 
     /// What an ask wants, in bold, after the sign that it waits on you.
     fn title(&mut self, title: &str) {
-        let from = self.rows.len();
-        self.text(&[(title, self.t.strong)]);
-        if let Some(row) = self.rows.get_mut(from) {
-            *row = std::mem::take(row).marked(WAITS, self.t.accent);
-        }
+        let waits = Span::styled(WAITS, self.t.accent);
+        self.wrapped(vec![waits], &[(title, self.t.strong)]);
     }
 
-    /// `key`, then what it does, wrapped beside it. Without a key, what's
-    /// said of the answer above, under its words.
-    fn keyed(&mut self, key: &str, key_style: Style, parts: &[(&str, Style)]) {
-        let key = Span::styled(format!("{key:<KEY$}"), key_style);
-        self.wrapped(Some(key), parts);
-    }
-
-    /// Forge's words wrapped, beside `lead` if there's one.
-    fn wrapped(&mut self, mut lead: Option<Span<'static>>, parts: &[(&str, Style)]) {
-        let indent = if lead.is_some() { KEY } else { 0 };
+    /// Forge's words wrapped, beside `lead`.
+    fn wrapped(&mut self, mut lead: Vec<Span<'static>>, parts: &[(&str, Style)]) {
+        let indent = lead.iter().map(Span::width).sum();
         let cleaned: Vec<(String, Style)> = parts
             .iter()
             .map(|(text, style)| (closed_up(&clean(text)), *style))
@@ -194,8 +189,8 @@ impl<'t> Card<'t> {
         let parts: Vec<(&str, Style)> = cleaned.iter().map(|(s, st)| (s.as_str(), *st)).collect();
         let lines = wrap_styled(&parts, self.inner().saturating_sub(indent));
         for line in lines {
-            let beside = Span::raw(" ".repeat(indent));
-            let mut spans = vec![lead.take().unwrap_or(beside)];
+            let beside = vec![Span::raw(" ".repeat(indent))];
+            let mut spans = std::mem::replace(&mut lead, beside);
             spans.extend(line.spans);
             self.push(Row::new(PAD, spans));
         }
@@ -785,7 +780,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
             && let Keep::OnlyOnce(why) = &p.keep
         {
             let why = format!("only once or deny: {why}");
-            card.keyed("", t.muted, &[(&why, t.muted)]);
+            card.beside(&[(&why, t.muted)]);
         }
     }
 }

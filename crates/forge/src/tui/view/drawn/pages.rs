@@ -182,7 +182,8 @@ fn write_every_screen() {
         for (width, height) in SIZES {
             app.update(Msg::Resized { width, height });
             for (theme, colors) in [(Theme::color(), ""), (Theme::plain(), "-plain")] {
-                let drawn = buffer(&app, &theme, width, height);
+                let mut drawn = buffer(&app, &theme, width, height);
+                crate::tui::view::solid(&mut drawn);
                 let file = format!("{name}-{width}x{height}{colors}.html");
                 std::fs::write(Path::new(&folder).join(file), page(&drawn)).expect("written");
             }

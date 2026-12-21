@@ -369,7 +369,7 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
     let app = picking();
     let screen = crate::tui::view::tests::screen(&app, 120, 40);
     for want in [
-        "Welcome. This factory has no bots yet.",
+        "Welcome to Forge",
         "May I read the repo in /code/shop?",
         "you: features",
         "I suggest 2 bots.",

@@ -75,7 +75,7 @@ fn written(who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
         Actor::Bot(_) => words.bots(Reply::Whole),
         // Forge's own words, with no mark before them.
         Actor::Forge => {
-            let unmarked = |row: Row| row.after(Span::raw(" ".repeat(usize::from(HANG))));
+            let unmarked = |row: Row| row.after([Span::raw(" "), Span::raw(" ")]);
             words.page().into_iter().map(unmarked).collect()
         }
     }

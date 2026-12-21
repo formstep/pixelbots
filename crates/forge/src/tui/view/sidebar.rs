@@ -5,10 +5,11 @@
 //! repeat one. When the channels and bots don't all fit, the open one
 //! stays in view and a line above and below says how many are left out.
 
-use super::Theme;
 use super::avatar;
+use super::chrome::{Grip, aside, edge};
 use super::rows::{Row, paint};
 use super::text::tail_cut;
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
@@ -18,13 +19,25 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// Blank columns left of the sidebar's text; the first holds the cursor.
-const MARGIN: u16 = 2;
 /// The fewest lines a cut list says its counts in: one for each end and
 /// one for the current chat.
 const COUNTED: usize = 3;
 
-pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+///
+/// `rule` is the column of its edge, which you can drag.
+pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]: [Rect; 2]) {
+    let on_panel = &aside(frame, t, area);
+    listed(frame, app, on_panel, area);
+    let grip = if app.panes.dragging {
+        Grip::Held
+    } else {
+        Grip::Free
+    };
+    edge(frame, t, rule, grip);
+}
+
+/// Its rows: Waiting, the channels and the bots.
+fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = area.width.saturating_sub(MARGIN * 2);
     let top = usize::from(area.height >= super::ROOMY);
     let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
@@ -124,15 +137,13 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
             ]],
         };
         for (n, spans) in lines.into_iter().enumerate() {
-            let mut all = vec![
-                // The row ↑/↓ move from, while you navigate.
-                Span::styled(if cursor && n == 0 { "›" } else { " " }, t.accent),
-                Span::raw(" "),
-            ];
-            all.extend(spans);
-            let mut row = Row::new(0, all);
+            let mut row = Row::new(MARGIN, spans);
+            // The row ↑/↓ move from, while you navigate.
+            if cursor && n == 0 {
+                row = row.marked(PICKED, t.accent);
+            }
             if open {
-                row = row.fill(1, across.saturating_sub(2), t.selected);
+                row = row.fill(0, across, t.selected);
             }
             rows.push(row);
         }
@@ -145,26 +156,23 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
 fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     let open = app.screen == Screen::Waiting;
     let count = app.waiting();
-    let mut spans = vec![
-        Span::styled(if open { "›" } else { " " }, t.accent),
-        Span::raw(" "),
-    ];
-    if count == 0 {
-        spans.push(Span::styled("◆ waiting", t.muted));
+    let spans = if count == 0 {
+        vec![Span::styled("◆ waiting", t.muted)]
     } else {
         let count = count.to_string();
         let label = "◆ waiting";
         let gap = usize::from(width).saturating_sub(wide(label) + wide(&count));
-        spans.extend([
+        vec![
             Span::styled("◆", t.accent),
             Span::styled(" waiting", t.strong),
             Span::raw(" ".repeat(gap.max(1))),
             Span::styled(count, t.accent),
-        ]);
-    }
-    let row = Row::new(0, spans);
+        ]
+    };
+    let row = Row::new(MARGIN, spans);
     if open {
-        row.fill(1, width.saturating_add(MARGIN), t.selected)
+        let across = width.saturating_add(MARGIN * 2);
+        row.marked(PICKED, t.accent).fill(0, across, t.selected)
     } else {
         row
     }
@@ -244,7 +252,7 @@ fn doing(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{buffer, screen};
+    use super::super::tests::{buffer, screen, sidebars_edge};
     use super::*;
     use crate::tui::keys::tests::{crowded, press};
     use ratatui::crossterm::event::KeyCode;
@@ -254,7 +262,7 @@ mod tests {
     fn side(app: &App, height: u16) -> Vec<String> {
         let text = screen(app, 80, height);
         let rows: Vec<&str> = text.lines().collect();
-        let divider = rows[1].chars().position(|c| c == '┬').expect("a sidebar");
+        let divider = sidebars_edge(&text).expect("a sidebar");
         rows[2..rows.len() - 2]
             .iter()
             .map(|row| row.chars().take(divider).collect::<String>())
@@ -285,7 +293,7 @@ mod tests {
             app.current = open.into();
             let rows = side(&app, 24);
             assert_eq!(rows.len(), 20);
-            assert_eq!(rows[0], "  ◆ waiting", "{open}");
+            assert_eq!(rows[0], "   ◆ waiting", "{open}");
             assert_eq!(counts(&rows), said, "{open}:\n{}", rows.join("\n"));
             let mut bots = rows.iter().filter(|row| row.contains("bot-"));
             let bottom = bots.next_back().expect("a bot");
@@ -300,7 +308,7 @@ mod tests {
         let before = side(&app, 24);
         app.open_waiting();
         let rows = side(&app, 24);
-        assert_eq!(rows[0], "› ◆ waiting");
+        assert_eq!(rows[0], " › ◆ waiting");
         assert_eq!(rows[1..], before[1..]);
     }
 
@@ -312,7 +320,7 @@ mod tests {
             app.current = open.into();
             let fits = side(&app, 52);
             assert!(counts(&fits).is_empty(), "{}", fits.join("\n"));
-            assert_eq!(fits[3], "  channels");
+            assert_eq!(fits[3], "   channels");
             assert!(fits[47].ends_with(" bot-30"), "{}", fits.join("\n"));
             assert_eq!(counts(&side(&app, 51)).len(), 1, "a row fewer, {open}");
         }
@@ -327,7 +335,7 @@ mod tests {
                 app.current = open.into();
                 let rows = side(&app, height);
                 let drawn = rows.join("\n");
-                assert_eq!(rows[0], "  ◆ waiting", "{height}, {open}:\n{drawn}");
+                assert_eq!(rows[0], "   ◆ waiting", "{height}, {open}:\n{drawn}");
                 assert!(counts(&rows).is_empty(), "{height}, {open}:\n{drawn}");
                 let name = format!(" {}", open.trim_start_matches('@'));
                 assert!(
@@ -355,7 +363,7 @@ mod tests {
             let name = row.trim_start_matches('@');
             for t in [Theme::color(), Theme::plain()] {
                 let drawn = buffer(&app, &t, 80, 24);
-                let marked: Vec<u16> = (2..22).filter(|y| drawn[(0, *y)].symbol() == "›").collect();
+                let marked: Vec<u16> = (2..22).filter(|y| drawn[(1, *y)].symbol() == "›").collect();
                 assert_eq!(marked.len(), 1, "{key:?} to {row}");
                 let y = marked[0];
                 let words: String = (0..80)

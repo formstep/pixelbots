@@ -13,9 +13,9 @@ mod factory;
 #[cfg(test)]
 pub(super) mod tests;
 
-use super::Theme;
 use super::rows::{Row, paint};
 use super::text::wrap;
+use super::{PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::panes::{SIDEBAR_FROM, SIDEBAR_MIN, widest};
 use crate::tui::settings::Setting;
@@ -28,11 +28,10 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// Blank columns left and right of the page.
-const MARGIN: u16 = 3;
 /// The text edge: where headings, sentences, names and what's said of a
-/// line start, after the two columns of the selected line's mark.
-pub(super) const EDGE: u16 = 2;
+/// line start, after the selected line's mark; as many columns stay blank
+/// on the right.
+pub(super) const EDGE: u16 = super::MARGIN;
 /// Where values start, from the text edge.
 const VALUE: usize = 28;
 /// The widest name that stands beside its value; a longer one takes rows
@@ -42,22 +41,12 @@ const NAME: usize = VALUE - 2;
 const MOST: usize = 100;
 
 pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let inner = inner(area);
-    let (page, top) = shown(app, t, size(inner));
-    paint(frame, inner, &page.rows[top..]);
+    let (page, top) = shown(app, t, size(area));
+    paint(frame, area, &page.rows[top..]);
 }
 
-/// The page's room in the screen's body `area`: all of it but the margins.
-fn inner(area: Rect) -> Rect {
-    Rect {
-        x: area.x + MARGIN.min(area.width),
-        width: area.width.saturating_sub(MARGIN * 2),
-        ..area
-    }
-}
-
-fn size(inner: Rect) -> (usize, usize) {
-    (usize::from(inner.width), usize::from(inner.height))
+fn size(area: Rect) -> (usize, usize) {
+    (usize::from(area.width), usize::from(area.height))
 }
 
 /// The page as it's shown in a room `size` big, and its row on top: the
@@ -94,7 +83,7 @@ pub enum Walk {
 /// or from the first line until the page's top shows. Else it moves.
 pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     let t = Theme::plain();
-    let (width, height) = size(inner(area));
+    let (width, height) = size(area);
     let (page, top) = shown(app, &t, (width, height));
     let Some((start, _)) = page.picked else {
         return if down { Walk::Stay } else { Walk::Out };
@@ -140,8 +129,8 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
 /// Whether the selected line is on screen in the body `area`: the keys
 /// act on it only then.
 pub fn picked_shown(app: &App, area: Rect) -> bool {
-    let (_, height) = size(inner(area));
-    let (page, top) = shown(app, &Theme::plain(), size(inner(area)));
+    let (_, height) = size(area);
+    let (page, top) = shown(app, &Theme::plain(), size(area));
     page.picked
         .is_some_and(|(start, _)| (top..top + height).contains(&start))
 }
@@ -212,7 +201,7 @@ impl Page {
 
     /// The columns text has from the text edge.
     fn text_width(&self) -> usize {
-        self.width.saturating_sub(usize::from(EDGE)).min(MOST)
+        self.width.saturating_sub(usize::from(EDGE * 2)).min(MOST)
     }
 
     /// `text` wrapped from the text edge, in `style`.
@@ -241,14 +230,18 @@ impl Page {
     }
 
     /// A line the keys can be on: `name` and its `value`; the selected one
-    /// starts the rows to show.
+    /// is lit across the page and starts the rows to show.
     pub(super) fn line(&mut self, t: &Theme, name: &str, value: &[Value], picked: bool) {
         let at = self.rows.len();
         self.lines.push(at);
         let rows = self.laid(t, name, value, picked);
-        self.rows.extend(rows);
         if picked {
+            let across = u16::try_from(self.width).unwrap_or(u16::MAX);
+            let lit = |row: Row| row.fill(0, across, t.selected);
+            self.rows.extend(rows.into_iter().map(lit));
             self.picked = Some((at, self.rows.len()));
+        } else {
+            self.rows.extend(rows);
         }
     }
 
@@ -276,11 +269,7 @@ impl Page {
             .iter()
             .filter(|(text, _)| !text.is_empty())
             .flat_map(|(text, style)| fitted(text).into_iter().map(|l| (l, *style)));
-        let (mark, style) = if picked {
-            ("› ", t.strong)
-        } else {
-            ("  ", t.text)
-        };
+        let style = if picked { t.strong } else { t.text };
         let name = clean(name);
         let beside = wide(&name) <= NAME;
         let names = if beside {
@@ -290,14 +279,18 @@ impl Page {
         };
         let mut rows = Vec::new();
         for (n, name) in names.into_iter().enumerate() {
-            let mark = if n == 0 { mark } else { "  " };
             let gap = VALUE - wide(&name).min(VALUE);
-            let mut spans = vec![Span::styled(mark, t.accent), Span::styled(name, style)];
+            let mut spans = vec![Span::styled(name, style)];
             if let Some((text, style)) = beside.then(|| values.next()).flatten() {
                 spans.push(Span::raw(" ".repeat(gap)));
                 spans.push(Span::styled(text, style));
             }
-            rows.push(Row::new(0, spans));
+            let row = Row::new(EDGE, spans);
+            rows.push(if picked && n == 0 {
+                row.marked(PICKED, t.accent)
+            } else {
+                row
+            });
         }
         let column = EDGE + u16::try_from(VALUE).unwrap_or(u16::MAX);
         rows.extend(values.map(|(text, style)| Row::text(column, text, style)));

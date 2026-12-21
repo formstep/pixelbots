@@ -13,7 +13,7 @@ mod steps;
 
 use super::Theme;
 use super::ask::{Room, card};
-use super::chrome::{branch, hrule, vrule};
+use super::chrome::{branch, hrule};
 use super::first_launch;
 use super::install;
 use super::rows::{Row, paint};
@@ -132,13 +132,7 @@ fn inside(main: Rect) -> Rect {
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let [side, rule, main] = panes(app, area);
     if side.width > 0 {
-        sidebar(frame, app, t, side);
-        // The divider is lit while you hold it.
-        let held = Theme {
-            rule: t.accent,
-            ..*t
-        };
-        vrule(frame, if app.panes.dragging { &held } else { t }, rule);
+        sidebar(frame, app, t, [side, rule]);
     }
     let over = channel(frame, app, t, main);
     // The rule above the composer runs from the sidebar's to the edge.
@@ -208,14 +202,19 @@ impl Parts {
                 .unwrap_or_default(),
         };
         // The card is never cut short for messages: they give way, and so
-        // do the blank rows above and below it.
+        // do the blank rows above and below it. Without one, a blank row
+        // keeps the newest message off the composer's rule.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
         let spare = match card_height {
             0 => 0,
             _ => u16::try_from(most - asked.len().min(most)).unwrap_or(u16::MAX),
         };
         let above = spare.min(1);
-        let below = pad.min(spare - above);
+        let below = if card_height == 0 {
+            pad
+        } else {
+            pad.min(spare - above)
+        };
         // A form's text stands on the messages' edge; an ask's does inside
         // its panel.
         let form = app.install_form().is_some() || app.launch_form().is_some();
@@ -244,6 +243,9 @@ impl Parts {
             Constraint::Length(writing),
         ])
         .areas(inner);
+        // With nothing said yet, a form starts where the messages would.
+        let first = app.launch_form().is_some() && app.entries().is_empty();
+        let top = if first { messages.y } else { card_area.y };
         Self {
             inner,
             body,
@@ -252,6 +254,7 @@ impl Parts {
             messages,
             card_area: Rect {
                 x: column.x,
+                y: top,
                 width: column.width,
                 ..card_area
             },
@@ -296,11 +299,8 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     paint(frame, part, shown);
     paint(frame, card_area, &asked);
     if let Some(list) = app.completion() {
-        // The panel reaches two columns past the text on each side, so
-        // what it lists stands on the messages' own edges.
+        // As wide as the composer it completes, on the same text edge.
         let over_chat = Rect {
-            x: messages.x.saturating_sub(2),
-            width: (messages.width + 4).min(main.right() - messages.x.saturating_sub(2)),
             height: card_area.bottom() - messages.y,
             ..messages
         };
@@ -375,7 +375,7 @@ mod tests {
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, screen};
+    use crate::tui::view::tests::{app, buffer, screen, sidebars_edge};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -573,11 +573,6 @@ mod tests {
         assert!(filled > 0, "no card was as tall as its room");
     }
 
-    /// The column the divider between the sidebar and the chat is drawn in.
-    fn divider(text: &str) -> Option<usize> {
-        text.lines().nth(1)?.chars().position(|c| c == '┬')
-    }
-
     #[test]
     fn the_divider_is_drawn_where_you_dragged_it_and_lit_while_held() {
         use crate::tui::mouse::tests::at;
@@ -587,19 +582,27 @@ mod tests {
             width: 120,
             height: 32,
         });
-        assert_eq!(divider(&screen(&app, 120, 32)), Some(30));
+        assert_eq!(sidebars_edge(&screen(&app, 120, 32)), Some(30));
         app.mouse(at(MouseEventKind::Down(MouseButton::Left), 30, 9));
         app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 41, 9));
         let text = screen(&app, 120, 32);
-        assert_eq!(divider(&text), Some(41), "{text}");
+        assert_eq!(sidebars_edge(&text), Some(41), "{text}");
         let t = Theme::color();
         let held = buffer(&app, &t, 120, 32);
-        assert_eq!(held[(41, 9)].fg, t.accent.fg.unwrap(), "lit while held");
+        assert_eq!(held[(41, 9)].bg, t.accent.fg.unwrap(), "lit while held");
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 41, 9));
         let let_go = buffer(&app, &t, 120, 32);
-        assert_eq!(let_go[(41, 9)].fg, t.rule.fg.unwrap());
-        assert_eq!(divider(&screen(&app, 80, 24)), Some(35), "less in less");
-        assert_eq!(divider(&screen(&app, 60, 20)), None, "none when narrow");
+        assert_eq!(let_go[(41, 9)].bg, t.panel.bg.unwrap());
+        assert_eq!(
+            sidebars_edge(&screen(&app, 80, 24)),
+            Some(35),
+            "less in less"
+        );
+        assert_eq!(
+            sidebars_edge(&screen(&app, 60, 20)),
+            None,
+            "none when narrow"
+        );
     }
 
     #[test]
@@ -624,7 +627,7 @@ mod tests {
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"
             );
-            let side = divider(&text);
+            let side = sidebars_edge(&text);
             assert_eq!(side.is_some(), width >= 64, "{width}: {text}");
             // No message line is wider than the measure, however wide.
             let widest = rows

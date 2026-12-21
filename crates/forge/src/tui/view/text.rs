@@ -13,6 +13,19 @@ pub(super) fn cell(text: &str, width: usize) -> String {
     format!("{shown}{}", " ".repeat(pad))
 }
 
+/// The parts of `text`, with ` · ` between them, that fit in `width`
+/// columns: a part goes whole, and only the first is ever cut.
+pub(super) fn whole_parts(text: &str, width: usize) -> String {
+    let mut shown = text;
+    while wide(shown) > width {
+        let Some((before, _)) = shown.rsplit_once(" · ") else {
+            break;
+        };
+        shown = before;
+    }
+    tail_cut(shown, width)
+}
+
 /// The start of `text` that fits in `width` columns, with `…` if cut.
 pub(super) fn tail_cut(text: &str, width: usize) -> String {
     if wide(text) <= width {

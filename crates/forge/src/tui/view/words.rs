@@ -9,7 +9,7 @@ mod table;
 use super::Theme;
 use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
 use crate::tui::view::rows::Row;
-use forge::columns::{drawn, wide};
+use forge::columns::drawn;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
@@ -21,10 +21,10 @@ pub(super) const HANG: u16 = 2;
 /// What starts every row of a bot's words, in the marks' column, with
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
-const EDGE: &str = "│ ";
+const EDGE: &str = "│";
 /// What starts every row of what you wrote, in the same column: thick, so
 /// it's never taken for a bot's edge, with color or without.
-pub(super) const MINE: &str = "▌ ";
+pub(super) const MINE: &str = "▌";
 /// Blank columns inside a code block, left and right.
 const PAD: usize = 2;
 /// The columns a tab in a code block takes.
@@ -32,7 +32,7 @@ const TAB: usize = 4;
 /// What follows the last word of a reply being written.
 const CURSOR: &str = "▍";
 /// What starts every row of a quote, once for each of its levels.
-const QUOTE: &str = "▎ ";
+const QUOTE: &str = "▎";
 /// What a list item's marker is drawn as, unless it's a number.
 const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
@@ -79,9 +79,15 @@ impl Cell<'_> {
     }
 }
 
+/// A bar down the side of words, `mark` its character on each row, and the
+/// blank column before them.
+pub(super) fn bar(mark: &'static str, style: Style) -> [Span<'static>; 2] {
+    [Span::styled(mark, Theme::solid(style)), Span::raw(" ")]
+}
+
 /// A row of what's yours: a panel as wide as the text, [`MINE`] at its left.
 pub(super) fn mine(t: &Theme, width: usize, mut spans: Vec<Span<'static>>) -> Row {
-    spans.insert(0, Span::styled(MINE, t.accent));
+    spans.splice(0..0, bar(MINE, t.accent));
     let panel = u16::try_from(width).unwrap_or(u16::MAX);
     Row::new(0, spans).fill(0, HANG.saturating_add(panel), t.panel)
 }
@@ -102,7 +108,7 @@ impl Words<'_> {
         if reply == Reply::Writing {
             self.cursor(&mut rows);
         }
-        let edged = |row: Row| row.after(Span::styled(EDGE, self.t.muted));
+        let edged = |row: Row| row.after(bar(EDGE, self.t.theirs));
         rows.into_iter().map(edged).collect()
     }
 
@@ -240,15 +246,16 @@ impl Words<'_> {
         let Some(quote) = &line.quote else {
             return self.words(line, self.width);
         };
-        let marks = quote.indent + quote.levels * wide(QUOTE);
+        let marks = quote.indent + quote.levels * usize::from(HANG);
         if marks > self.width / 2 {
             let written = markup::written(quote.line.clone(), quote.indent);
             return self.words(&written, self.width);
         }
         let mut rows = self.words(line, self.width - marks);
         for row in &mut rows {
-            let levels = Span::styled(QUOTE.repeat(quote.levels), self.t.muted);
-            row.splice(0..0, [Span::raw(" ".repeat(quote.indent)), levels]);
+            let levels = (0..quote.levels).flat_map(|_| bar(QUOTE, self.t.theirs));
+            let indent = Span::raw(" ".repeat(quote.indent));
+            row.splice(0..0, [indent].into_iter().chain(levels));
         }
         rows
     }
@@ -424,6 +431,7 @@ fn cells<'a>(
 mod tests {
     use super::*;
     use crate::tui::view::drawn::MARKED;
+    use forge::columns::wide;
 
     fn words<'a>(text: &'a str, t: &'a Theme, width: usize) -> Words<'a> {
         let links = crate::tui::cards::named(text);
@@ -582,7 +590,11 @@ mod tests {
             assert!(row.filled(t.panel), "{row:?}");
             // The first span is the row's empty indent.
             let mut spans = row.line.spans[1..].iter();
-            assert_eq!(spans.next().unwrap().style, t.accent, "the bar");
+            assert_eq!(
+                spans.next().unwrap().style,
+                Theme::solid(t.accent),
+                "the bar"
+            );
             for span in spans.filter(|s| !s.content.trim().is_empty()) {
                 assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
             }
@@ -746,7 +758,7 @@ mod tests {
             ("words ", t.marks.link),
             ("#61", link(&t)),
             (" (https://x/y (#62))", t.muted),
-            ("▎ ", t.muted),
+            ("▎", Theme::solid(t.theirs)),
             ("q", t.text),
         ] {
             let span = spans.iter().find(|s| s.content == said);

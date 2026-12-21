@@ -150,7 +150,7 @@ fn rows(drawn: &Buffer) -> Vec<String> {
 
 /// The column the divider right of the sidebar is drawn in.
 fn divider(drawn: &Buffer) -> u16 {
-    let found = (0..drawn.area.width).find(|x| drawn[(*x, 1)].symbol() == "┬");
+    let found = (0..drawn.area.width).find(|x| drawn[(*x, 2)].symbol() == "│");
     found.expect("a sidebar")
 }
 
@@ -195,7 +195,7 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │     forge 01:00 · run #1 ended
 │
 │
-│   ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command it isn't allowed yet
 │
 │   │ $ cargo test --workspace --locked
 │   │ in /code/shop
@@ -203,13 +203,13 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │
 │     runs as you on this Mac
 │
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `cargo test …` for developer, on this Mac
-│     4  always allow, and share with the team · proposes developer's
-│        bot.toml
-│     n  deny
-│     e  edit the command first
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `cargo test …` for developer, on this Mac
+│       4  always allow, and share with the team · proposes developer's
+│          bot.toml
+│       n  deny
+│       e  edit the command first
 │
 │
 ├─────────────────────────────────────────────────────────────────────────────────
@@ -227,7 +227,7 @@ const COLOR: &str = r"│   │ • see #61 and #61
 const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │
-│   ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command it isn't allowed yet
 │
 │     $ cargo test --workspace --locked
 │     in /code/shop
@@ -235,7 +235,7 @@ const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │     runs as you on this Mac
 │
-│     1  allow once";
+│       1  allow once";
 
 /// Details off, the same size: a short chat's five spare rows stand above
 /// the ask's blank row and the top of its panel.
@@ -255,24 +255,24 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│   ◆ developer wants to run a command it isn't allowed yet";
+│     ◆ developer wants to run a command it isn't allowed yet";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │
-│   ◆ developer wants to run a command it isn't
-│     allowed yet
+│     ◆ developer wants to run a command it isn't
+│       allowed yet
 │     $ cargo test --workspace --locked
 │     in /code/shop
 │     reason: check the fix
 │     runs as you on this Mac
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `cargo test …` for
-│        developer, on this Mac
-│     4  always allow, and share with the team ·
-│        proposes developer's bot.toml
-│     n  deny
-│     e  edit the command first
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `cargo test …` for
+│          developer, on this Mac
+│       4  always allow, and share with the team
+│          · proposes developer's bot.toml
+│       n  deny
+│       e  edit the command first
 ├─────────────────────────────────────────────────────";
 
 const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
@@ -291,7 +291,7 @@ const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │     forge 01:00 · run #1 ended";
 
-const FILE: &str = r"│   ◆ developer wants to write a file it isn't allowed to yet
+const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowed to yet
 │
 │   │ write src/checkout/retry.rs
 │   │
@@ -306,17 +306,17 @@ const FILE: &str = r"│   ◆ developer wants to write a file it isn't allowed 
 │
 │     in the project · changes the file: takes away 1 line, adds 2 · as you
 │
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `files.write` for developer, on this Mac
-│     4  always allow, and share with the team · proposes developer's
-│        bot.toml
-│     n  deny
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `files.write` for developer, on this Mac
+│       4  always allow, and share with the team · proposes developer's
+│          bot.toml
+│       n  deny
 │";
 
 const SMALL_FILE: &str = r"│
-│   ◆ developer wants to write a file it isn't
-│     allowed to yet
+│     ◆ developer wants to write a file it isn't
+│       allowed to yet
 │     write src/checkout/retry.rs
 │       12   fn retry() {
 │       13 -     sleep(1);
@@ -326,13 +326,13 @@ const SMALL_FILE: &str = r"│
 │     approval show 8` shows them
 │     in the project · changes the file: takes
 │     away 1 line, adds 2 · as you
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `files.write` for
-│        developer, on this Mac
-│     4  always allow, and share with the team ·
-│        proposes developer's bot.toml
-│     n  deny";
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `files.write` for
+│          developer, on this Mac
+│       4  always allow, and share with the team
+│          · proposes developer's bot.toml
+│       n  deny";
 
 /// `app` with its chat's details on.
 fn detailed(mut app: App) -> App {
@@ -374,9 +374,9 @@ mod the_chat_screens_as_drawn {
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("a cut sidebar", &app, size) {
                 let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
-                assert!(said("  ◆ waiting"), "{size:?}");
-                assert!(said("›  ✶  bot-14 "), "{size:?}");
-                assert!(said("  ↓ "), "{size:?}");
+                assert!(said("   ◆ waiting"), "{size:?}");
+                assert!(said(" ›  ✶  bot-14 "), "{size:?}");
+                assert!(said("   ↓ "), "{size:?}");
             }
         }
         for drawn in print_whole("no sidebar", &app, (60, 20)) {

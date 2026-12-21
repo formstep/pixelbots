@@ -9,6 +9,7 @@ use crate::tui::board::COLUMNS;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::{tail_cut, wrap};
+use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::text::clean;
@@ -21,8 +22,6 @@ use std::ops::Range;
 
 /// The width from which all five columns show side by side.
 const ALL_FIVE: u16 = 120;
-/// The columns the chosen card's mark hangs in, left of the text.
-const HANG: u16 = 2;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
 
@@ -81,14 +80,15 @@ struct Place {
 }
 
 impl Place {
-    /// The columns a card's text has, a blank one before the next column.
+    /// The columns a card's text has: the next column's margin keeps them
+    /// apart.
     fn text(&self) -> usize {
-        usize::from(self.width.saturating_sub(HANG + 1))
+        usize::from(self.width.saturating_sub(MARGIN))
     }
 
     /// `row` lit as the chosen one, across the column.
     fn lit(&self, row: Row, t: &Theme) -> Row {
-        row.fill(1, self.width.saturating_sub(HANG), t.selected)
+        row.fill(0, self.width, t.selected)
     }
 }
 
@@ -132,7 +132,7 @@ fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
         rows.extend(card);
     }
     if more > 0 {
-        rows.push(Row::text(HANG, format!("{more} more"), t.muted));
+        rows.push(Row::text(MARGIN, format!("{more} more"), t.muted));
     }
     rows
 }
@@ -170,7 +170,7 @@ fn heading(col: CardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> 
         CardColumn::Ready => tail_cut("starts the assigned bot", place.text()),
         _ => String::new(),
     };
-    let mut rows = vec![Row::new(HANG, head), Row::text(HANG, under, t.muted)];
+    let mut rows = vec![Row::new(MARGIN, head), Row::text(MARGIN, under, t.muted)];
     rows.extend(vec![Row::blank(); place.pad]);
     rows
 }
@@ -180,13 +180,13 @@ fn heading(col: CardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> 
 fn empty(col: CardColumn, t: &Theme, place: &Place) -> Vec<Row> {
     let text = place.text();
     let nothing = tail_cut(&format!("nothing in {}", column_name(col)), text);
-    let nothing = Row::text(HANG, nothing, t.muted);
+    let nothing = Row::text(MARGIN, nothing, t.muted);
     if !place.here {
         return vec![nothing];
     }
     let adds = tail_cut(" adds a card here", text.saturating_sub(1));
     let adds = vec![Span::styled("a", t.strong), Span::styled(adds, t.muted)];
-    vec![place.lit(nothing, t), Row::new(HANG, adds)]
+    vec![place.lit(nothing, t), Row::new(MARGIN, adds)]
 }
 
 /// A card: its number and title, on up to `most` rows, then who it's for
@@ -219,11 +219,11 @@ fn card_rows(
             under.clone()
         };
         let before = Span::styled(before, number_style(card, t));
-        rows.push(Row::new(HANG, vec![before, Span::styled(line, style)]));
+        rows.push(Row::new(MARGIN, vec![before, Span::styled(line, style)]));
     }
-    rows.push(Row::new(HANG, who_and_state(app, card, t, text)));
+    rows.push(Row::new(MARGIN, who_and_state(app, card, t, text)));
     if chosen {
-        rows[0] = std::mem::take(&mut rows[0]).marked("›", t.accent);
+        rows[0] = std::mem::take(&mut rows[0]).marked(PICKED, t.accent);
         rows = rows.into_iter().map(|row| place.lit(row, t)).collect();
     }
     rows

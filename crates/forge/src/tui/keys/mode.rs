@@ -617,7 +617,7 @@ mod tests {
         let Some(first) = hints.first() else {
             return Ok(());
         };
-        let mut rest = row.strip_prefix("  ").ok_or("no margin before the keys")?;
+        let mut rest = row.strip_prefix("   ").ok_or("no margin before the keys")?;
         rest = rest
             .strip_prefix(first.as_str())
             .ok_or_else(|| format!("doesn't start with {first}"))?;

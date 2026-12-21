@@ -80,8 +80,9 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
             assert_eq!(edge.symbol(), "│", "{at}");
             assert!(!edge.modifier.contains(Modifier::BOLD), "{at}");
             if colors == "color" {
-                assert_eq!(edge.fg, t.muted.fg.unwrap(), "{at}");
-                assert_eq!(edge.bg, t.canvas.bg.unwrap(), "{at}");
+                let bar = Theme::solid(t.theirs);
+                assert_eq!((Some(edge.fg), Some(edge.bg)), (bar.fg, bar.bg), "{at}");
+                assert_ne!(edge.bg, t.accent.fg.unwrap(), "not yours: {at}");
             }
         }
         let real = [
@@ -147,7 +148,9 @@ fn assert_opens(said: &str, before: &[&str]) {
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |b: &Buffer| -> Vec<String> {
             let rows = rows(b).into_iter();
-            rows.map(|row| row.replace(['│', '`'], " ").trim_end().to_string())
+            // Without color, the sidebar's edge joins the rules it meets.
+            rows.map(|row| row.replace(['│', '`'], " ").replace(['┬', '┴'], "─"))
+                .map(|row| row.trim_end().to_string())
                 .collect()
         };
         assert_eq!(words(&color), words(&plain), "{size:?}");

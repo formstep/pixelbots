@@ -74,11 +74,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
          gives ↑/↓ back",
     ),
     (
-        "first launch, the bots",
-        Details::Both,
-        "the empty chat's hint gives way to the form",
-    ),
-    (
         "waiting, 30 asks",
         Details::Both,
         "under 30 rows Waiting drops its heading: the count, and that it's oldest first",

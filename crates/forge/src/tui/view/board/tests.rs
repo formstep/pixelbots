@@ -99,7 +99,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
     let selected = Theme::color().selected.bg.unwrap();
     assert_eq!(
-        (row(1), row(30), row(33)),
+        (row(0), row(31), row(33)),
         (selected, selected, Theme::color().canvas.bg.unwrap())
     );
 
@@ -112,7 +112,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
         "in full over two rows: {shown}"
     );
     assert!(
-        shown.contains("\n  #61 Export endpoint GET /orders.csv\n"),
+        shown.contains("\n   #61 Export endpoint GET /orders.csv\n"),
         "in full under the columns: {shown}"
     );
     assert!(
@@ -403,12 +403,12 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
 fn a_cards_words_are_drawn_as_the_chats_are() {
     let shown = screen(&opened(1), 164, 40);
     for row in [
-        "  │ Why",
-        "  │ Shops need it.",
-        "  │ • a line",
-        "  │ Needs a header row.",
-        "  ▌ you ",
-        "  ▌ **Add** one.",
+        "   │ Why",
+        "   │ Shops need it.",
+        "   │ • a line",
+        "   │ Needs a header row.",
+        "   ▌ you ",
+        "   ▌ **Add** one.",
     ] {
         assert!(
             shown.lines().any(|l| l.starts_with(row)),

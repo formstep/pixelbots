@@ -154,7 +154,7 @@ pub const COMMANDS: &[Command] = &[
         name: "workflow",
         also: &[],
         args: Args::Needs("card workflow"),
-        about: "name the workflow a card starts in Ready; `none` for the factory's",
+        about: "set its workflow, or `none` for the factory's",
         group: Group::Board,
         offers: Some(crate::tui::board::workflow_words),
         run: App::name_workflow,
@@ -172,7 +172,7 @@ pub const COMMANDS: &[Command] = &[
         name: "asks",
         also: &["waiting"],
         args: Args::None,
-        about: "open Waiting, and bring back the asks you put off",
+        about: "open Waiting, with the asks you put off",
         group: Group::Runs,
         offers: None,
         run: |app, _| Some(asks(app)),
@@ -211,7 +211,7 @@ pub const COMMANDS: &[Command] = &[
         name: "automations",
         also: &[],
         args: Args::None,
-        about: "what starts bots without you: switch it on or off",
+        about: "what starts bots without you; on or off",
         group: Group::Runs,
         offers: None,
         run: |app, _| Some(app.open_automations()),
@@ -275,7 +275,7 @@ pub const COMMANDS: &[Command] = &[
         name: "instructions",
         also: &[],
         args: Args::Text("what it's for"),
-        about: "say what this channel is for; `clear` takes it away",
+        about: "what this channel is for; `clear` removes it",
         group: Group::Forge,
         offers: Some(completion::instruction_words),
         run: channels::instructions,
@@ -321,7 +321,7 @@ pub const COMMANDS: &[Command] = &[
         name: "secrets",
         also: &[],
         args: Args::None,
-        about: "Settings, on the secrets bots' commands are given: set or delete this Mac's values",
+        about: "the secrets bots' commands are given",
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(app.open_secrets()),
@@ -330,7 +330,7 @@ pub const COMMANDS: &[Command] = &[
         name: "starter",
         also: &[],
         args: Args::None,
-        about: "Forge's suggested bots, read from your project: tick and add them",
+        about: "bots suggested for your project",
         group: Group::Forge,
         offers: None,
         run: |app, _| {
@@ -343,7 +343,7 @@ pub const COMMANDS: &[Command] = &[
         name: "setup",
         also: &[],
         args: Args::May("bot [later]"),
-        about: "bots' setups: where each is, start one bot's, which interviews you, or put it off",
+        about: "start a bot's setup interview, or put it off",
         group: Group::Forge,
         offers: Some(completion::a_bot),
         run: super::setups::command,
@@ -352,7 +352,7 @@ pub const COMMANDS: &[Command] = &[
         name: "install",
         also: &[],
         args: Args::Needs("url [folder] [--at ref]"),
-        about: "add bots from a template: see all it would write first",
+        about: "add bots from a template, after a look",
         group: Group::Forge,
         offers: None,
         run: |app, args| Some(app.install(super::install::asked(args)?)),
@@ -361,7 +361,7 @@ pub const COMMANDS: &[Command] = &[
         name: "connect",
         also: &[],
         args: Args::Needs("server"),
-        about: "connect an MCP server on this Mac: sign in, or give its token or keys",
+        about: "connect an MCP server on this Mac",
         group: Group::Forge,
         offers: None,
         run: |app, args| match args {
@@ -373,7 +373,7 @@ pub const COMMANDS: &[Command] = &[
         name: "mouse",
         also: &[],
         args: Args::None,
-        about: "let the terminal have the mouse, to select text; again takes it back",
+        about: "give the terminal the mouse, to select text",
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(mouse(app)),
@@ -391,7 +391,7 @@ pub const COMMANDS: &[Command] = &[
         name: "settings",
         also: &[],
         args: Args::None,
-        about: "this Mac's display, and the factory's settings and where to change them",
+        about: "this Mac's settings, and the factory's",
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(app.show(Screen::Settings, Focus::Within)),
@@ -528,6 +528,15 @@ mod tests {
         assert_eq!(names.len(), count, "a name is used twice");
         let groups: Vec<Group> = COMMANDS.iter().map(|c| c.group).collect();
         assert!(groups.is_sorted(), "the palette shows groups in order");
+    }
+
+    /// The columns the palette has for it in a terminal 108 wide.
+    #[test]
+    fn no_command_says_more_than_the_palette_shows() {
+        for c in COMMANDS {
+            let wide = forge::columns::wide(c.about);
+            assert!(wide <= 46, "/{}: {wide} columns: {}", c.name, c.about);
+        }
     }
 
     #[test]

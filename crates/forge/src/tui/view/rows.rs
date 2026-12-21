@@ -34,9 +34,10 @@ impl Row {
 
     /// The row after `edge`, what's painted behind it moved with it.
     #[must_use]
-    pub fn after(mut self, edge: Span<'static>) -> Self {
-        let by = u16::try_from(edge.width()).unwrap_or(u16::MAX);
-        self.line.spans.insert(0, edge);
+    pub fn after(mut self, edge: [Span<'static>; 2]) -> Self {
+        let wide = edge.iter().map(Span::width).sum::<usize>();
+        let by = u16::try_from(wide).unwrap_or(u16::MAX);
+        self.line.spans.splice(0..0, edge);
         for (from, _, _) in &mut self.fills {
             *from = from.saturating_add(by);
         }

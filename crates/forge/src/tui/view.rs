@@ -32,11 +32,21 @@ use super::app::{App, Screen};
 use super::messages::Place;
 use super::theme::Theme;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Color;
 
 /// The height from which a screen's parts get blank lines around them, as
 /// on the design canvas; a shorter terminal gets every line for content.
 const ROOMY: u16 = 30;
+
+/// Blank columns left and right of a screen's text, the header's and the
+/// footer's too, so every screen has one left edge. The row a list is on is
+/// lit from the first of them, and its mark stands in the second: never
+/// against the edge of what's lit.
+const MARGIN: u16 = 3;
+/// The mark of the row a list is on, in the [`MARGIN`].
+const PICKED: &str = " ›";
 
 /// The card named by the link drawn at `column`, `row` of the chat
 /// screen, if one is there.
@@ -133,6 +143,18 @@ fn parts(area: Rect) -> [Rect; 5] {
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_in(frame, app, &Theme::shown(app.settings.colored()));
+    solid(frame.buffer_mut());
+}
+
+/// Leave out the characters drawn in the color they stand on, as those of
+/// a [`Theme::solid`] bar are: all that could show of one is where the font
+/// draws it past its cell, a notch in the bar.
+fn solid(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if cell.fg == cell.bg && cell.fg != Color::Reset {
+            cell.set_symbol(" ");
+        }
+    }
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
@@ -167,8 +189,6 @@ pub(crate) mod tests {
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use ratatui::buffer::Buffer;
-    use ratatui::style::Color;
 
     pub(crate) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -191,12 +211,15 @@ pub(crate) mod tests {
             .join("\n")
     }
 
+    /// The column of the sidebar's edge in a drawn screen, if it has one:
+    /// on the first row under the header, before anything a bot said.
+    pub(crate) fn sidebars_edge(text: &str) -> Option<usize> {
+        text.lines().nth(2)?.chars().position(|c| c == '│')
+    }
+
     /// The words right of the sidebar on one line, however they wrapped.
     pub(crate) fn flat(text: &str) -> String {
-        let side = text
-            .lines()
-            .nth(1)
-            .and_then(|rule| rule.chars().position(|c| c == '┬'));
+        let side = sidebars_edge(text);
         let words: Vec<&str> = text
             .lines()
             .map(
@@ -325,7 +348,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("  forge   chat  board  files  runs  settings"),
+            rows[0].starts_with("   forge   chat  board  files  runs  settings"),
             "{}",
             rows[0]
         );
@@ -335,7 +358,7 @@ pub(crate) mod tests {
             rows[0]
         );
         assert!(
-            rows[1].starts_with("──────────━━━━──"),
+            rows[1].starts_with("───────────━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
@@ -357,22 +380,18 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(
-            rows[23].starts_with("  ⏎ send   esc screens, channels   ^c stop run  "),
-            "a narrow footer keeps the keys the composer doesn't name: {}",
+            rows[23].starts_with("   ⏎ send   esc screens, channels   @ ask a bot   ^c stop run  "),
+            "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "  ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
+        let all = "   ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
                    ^c stop run   ↑ your last message";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
+        assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
         assert!(
-            rows[23].ends_with("● Forge is on · 1 bot working"),
-            "{}",
-            rows[23]
-        );
-        assert!(
-            wide_footer.ends_with("● Forge's background service is running · 1 bot working"),
+            wide_footer.ends_with("● Forge is on · 1 bot working"),
             "said in full where there's room: {wide_footer}"
         );
         app.switch_details();
@@ -416,7 +435,7 @@ pub(crate) mod tests {
         app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
         let text = screen(&app, 60, 20);
         assert!(
-            !text.contains('┬') && !text.contains("\n  channels"),
+            sidebars_edge(&text).is_none() && !text.contains("\n   channels"),
             "{text}"
         );
         assert!(text.contains("# all"), "{text}");
@@ -424,12 +443,12 @@ pub(crate) mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("  ⏎ send   esc screens, channels"),
+                .starts_with("   ⏎ send   esc screens, channels"),
             "how to send and to move stay: {text}"
         );
         assert!(
-            text.trim_end().ends_with("● on"),
-            "the state in a word: {text}"
+            text.trim_end().ends_with("● Forge is on"),
+            "the state, without the bots: {text}"
         );
         assert!(text.contains("developer"), "{text}");
         assert!(text.contains("Done."), "{text}");
@@ -593,13 +612,13 @@ pub(crate) mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("  forge   chat  board  files  runs"),
+            typing.starts_with("   forge   chat  board  files  runs"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge  ‹chat› board  files  runs"),
+            text.starts_with("   forge  ‹chat› board  files  runs"),
             "{text}"
         );
         assert!(text.contains("› # all"), "the open chat is marked: {text}");
@@ -607,19 +626,19 @@ pub(crate) mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("  ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
+                .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
         app.screen = Screen::Runs;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge   chat  board  files ‹runs›"),
+            text.starts_with("   forge   chat  board  files ‹runs›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(30, 0)]
+            plain[(31, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
@@ -659,6 +678,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_bar_is_a_background_with_no_character_on_it() {
+        let mut app = app();
+        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
+        app.update(posted(2, &message(2, "all", "you", "you", "Thanks.")));
+        let marked = buffer(&app, &Theme::color(), 120, 32);
+        let mut shown = marked.clone();
+        solid(&mut shown);
+        let mut bars = 0;
+        for (before, after) in marked.content().iter().zip(shown.content()) {
+            assert_eq!((before.fg, before.bg), (after.fg, after.bg));
+            if "│├▌".contains(before.symbol()) {
+                bars += 1;
+                assert_eq!(after.symbol(), " ", "a line of its own background");
+            } else {
+                assert_eq!(after.symbol(), before.symbol(), "nothing else goes");
+            }
+        }
+        assert!(bars > 28, "the sidebar's edge, a bot's bar and yours");
+        let plain = buffer(&app, &Theme::plain(), 120, 32);
+        let mut kept = plain.clone();
+        solid(&mut kept);
+        assert_eq!(plain, kept, "without color the characters are all there is");
+    }
+
+    #[test]
     fn a_lost_daemon_is_shown_in_the_footer() {
         let mut app = app();
         app.update(Msg::Disconnected);
@@ -669,13 +713,13 @@ pub(crate) mod tests {
             "{footer}"
         );
         assert!(
-            footer.starts_with("  ⏎ send   esc screens, channels"),
+            footer.starts_with("   ⏎ send   esc screens, channels"),
             "{footer}"
         );
         let wide = screen(&app, 164, 40);
         let footer = wide.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge's background service isn't running · starting it again…"),
+            footer.ends_with("× Forge stopped · starting it again…"),
             "{footer}"
         );
     }

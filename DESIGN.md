@@ -104,8 +104,16 @@ keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` 
 
 Space is counted in cells across and rows down.
 
-- **One left edge.** Text in a pane starts on one column, an ask's text too. Marks (a bot's spark,
-  `#`, `›`, the person's `▌`) hang in the 2 cells before it.
+- **One left edge.** Every screen has 3 blank cells at its left and right, the header and the footer
+  too, and a pane's text starts on that column (`view::MARGIN`).
+- **A list's selected row** is lit from edge to edge of its pane. Its mark `›` stands in the margin, 1
+  cell in, never against the lit edge. In a panel (the ask card, Waiting's list) the marks stand on
+  the text's edge instead, and what isn't marked keeps their 2 cells blank.
+- **Lines are solid.** A line down the side of something is a background, never a character: a
+  terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
+  Without color the characters are all there is, and they stay.
+- **Two panes side by side:** the sidebar, or a list with what's selected in it beside it, stands on
+  a panel as tall as the screen. Where the panel ends is the edge between them.
 - **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
   name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
@@ -117,21 +125,24 @@ Space is counted in cells across and rows down.
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
   3 cells, and what the answer does wraps beside it, not under the key.
 - **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. Below that,
-  words come before space.
+  words come before space. The composer's rule has a blank row above it, the board's detail one on
+  each side of its rule, and the tabs on Runs one under them.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
 
 ## Elevation & Depth
 
 Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
-color. The box holds words that aren't Forge's: the exact command, the folder, a bot's reason.
+color. What's picked on a panel is lit one step lighter than the panel. The box holds words that
+aren't Forge's: the exact command, the folder, a bot's reason.
 The box starts 1 cell inside the panel, and its text is on the card's text edge. What Forge says
 about the box stands outside it.
 
 ## Components
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
-- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing.
+- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
+  on · 1 bot working`, and less of it before a key has to go.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
@@ -139,6 +150,7 @@ about the box stands outside it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the words, edits first:
   `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
+- **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
 - **Composer:** your bar in the accent and the panel your messages have, muted while the keys are
   elsewhere. It grows with what you write, up to a third of the pane, then shows the rows around the
   cursor.

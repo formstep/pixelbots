@@ -7,8 +7,8 @@ use super::{HANG, Room, first_launch};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint};
-use crate::tui::view::text::tail_cut;
-use crate::tui::view::words::MINE;
+use crate::tui::view::text::whole_parts;
+use crate::tui::view::words::{MINE, bar};
 use forge::text::{clean, one_line};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -40,10 +40,10 @@ fn blank(room: Room) -> u16 {
 pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, room: Room) {
     let blank = blank(room);
     let typing = app.focus == Focus::Typing;
-    let bar = if typing { t.accent } else { t.muted };
+    let yours = if typing { t.accent } else { t.muted };
     let on_panel = |spans: Vec<Span<'static>>| {
-        let bar = Span::styled(MINE, bar);
-        Row::new(0, [vec![bar], spans].concat()).fill(0, area.width, t.panel)
+        let bar = bar(MINE, yours).to_vec();
+        Row::new(0, [bar, spans].concat()).fill(0, area.width, t.panel)
     };
     let shown = usize::from(area.height.saturating_sub(2 * blank));
     let width = columns(area.width);
@@ -54,7 +54,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     let mut rows: Vec<Row> = Vec::new();
     rows.extend((0..blank).map(|_| on_panel(Vec::new())));
     if app.composer.is_empty() {
-        let says = tail_cut(&placeholder(app), width);
+        let says = whole_parts(&placeholder(app), width);
         rows.push(on_panel(vec![Span::styled(says, t.muted)]));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
@@ -97,6 +97,15 @@ mod tests {
         let rule = rows.iter().rposition(|r| r.contains('├')).expect("a rule");
         let bars = rows[rule..].iter().filter_map(|r| r.split('▌').nth(1));
         bars.map(str::trim).collect()
+    }
+
+    #[test]
+    fn what_you_could_write_loses_whole_parts_in_a_narrow_terminal() {
+        let app = with_bots();
+        let all = "Ask for something · @ a bot · / commands · ! shell";
+        assert_eq!(composer(&screen(&app, 100, 24)), [all]);
+        let some = "Ask for something · @ a bot · / commands";
+        assert_eq!(composer(&screen(&app, 80, 24)), [some]);
     }
 
     #[test]

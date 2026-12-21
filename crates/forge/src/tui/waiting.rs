@@ -47,7 +47,7 @@ impl Group {
             Self::Mention => "mention",
             Self::Trust => "trust",
             Self::Proposal => "proposal",
-            Self::Interrupted => "interrupted run",
+            Self::Interrupted => "interrupted",
         }
     }
 

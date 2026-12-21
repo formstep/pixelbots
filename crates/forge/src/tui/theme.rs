@@ -86,6 +86,9 @@ pub struct Theme {
     pub code: Code,
     /// The thin lines between the parts of a screen.
     pub rule: Style,
+    /// The bar before a bot's words, and before what it quotes. Drawn
+    /// [`solid`](Self::solid), as every bar is.
+    pub theirs: Style,
     /// The background of a card or a block of output.
     pub panel: Style,
     /// A box inside a panel, back on the canvas's color.
@@ -141,12 +144,33 @@ impl Theme {
                 comment: Style::new().fg(MUTED).add_modifier(Modifier::ITALIC),
             },
             rule: Style::new().fg(RULE),
+            theirs: Style::new().fg(RULE),
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
             edge: "  ",
             selected: Style::new().bg(PANEL),
             picked: Style::new().bg(RULE),
             bots: HUES.map(|hue| Style::new().fg(hue)),
+        }
+    }
+
+    /// This theme for what's drawn on a panel: what's lit there has to
+    /// stand out against the panel.
+    pub fn on_panel(&self) -> Self {
+        Self {
+            selected: self.picked,
+            ..*self
+        }
+    }
+
+    /// `style` for a line that runs down over rows. A character for one
+    /// leaves a gap between rows wherever the terminal spaces its lines, so
+    /// the line looks dashed; its background fills the whole row. Without
+    /// color the character is all there is.
+    pub fn solid(style: Style) -> Style {
+        match style.fg {
+            Some(color) => style.bg(color),
+            None => style,
         }
     }
 
@@ -189,6 +213,7 @@ impl Theme {
                 comment: none,
             },
             rule: none,
+            theirs: none,
             panel: none,
             inset: none,
             edge: "│ ",

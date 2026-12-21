@@ -4,10 +4,9 @@
 //! its guards and the lines of forge.toml that would make a Mac run them:
 //! the Runs screen always shows its details (spec §17.1).
 
-use super::Theme;
 use super::rows::Row;
-use super::runs::MARGIN;
 use super::text::{cell, tail_cut, wrap};
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::App;
 use crate::tui::automations::{KINDS, Said};
 use forge::automations::{came_of, near, none_start, starts, switch, times};
@@ -81,7 +80,8 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
             let row = line(a, t, inner, now);
             if current.is_some_and(|c| c.name == a.name) {
                 selected = rows.len();
-                rows.push(row.fill(1, width.saturating_sub(2), t.selected));
+                let row = row.marked(PICKED, t.accent);
+                rows.push(row.fill(0, width, t.selected));
             } else {
                 rows.push(row);
             }

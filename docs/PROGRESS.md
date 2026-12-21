@@ -744,8 +744,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     code have cool colors of their own, none near those".
   - §17.1, "(a bot's spark, `#`, `›`)" → "(a bot's spark, `#`, `›`, your `▌`)".
   - §17.4, "your messages are headed "you" in the accent and nothing beside them" → "your messages
-    are headed "you" in the accent, on a panel, with a thick `▌` in the accent before every row; a
-    bot's rows have a thin `│`, and nothing else has either there".
+    are headed "you" in the accent, on a panel, with a bar in the accent down their side; a bot's
+    have a faint bar, and nothing else has either there (`▌` and `│` without color)".
+  - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge", as the
+    sidebar is a panel now; every line down a screen is solid, as you asked.
+  - §17.2, "Each card is two lines" → "Each card is its title, over two lines when it's long, and a
+    line for its bot and state".
+  - §17.1, "and as `● on` before how to send" → "then as `● Forge is on`, and as `● on` before how to
+    send". While it isn't on, the footer says "○ starting Forge…" or "× Forge stopped · starting it
+    again…".
+  - Waiting's group of runs that stopped halfway is named "interrupted", and a new factory opens with
+    "Welcome to Forge".
   - §17.4, after "the message's text starts under the name", add "Messages one bot writes in one run,
     with nothing between them, stand under one name until 5 minutes have passed; with details on,
     each has its own."
