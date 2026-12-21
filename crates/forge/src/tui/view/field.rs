@@ -1,7 +1,7 @@
 //! A field of a form in the chat, and where the cursor is in the form.
 //!
-//! What you write in one is on the composer's panel with your bar, which
-//! has the accent while the keys are in it.
+//! What you write in one has your bar at its left, as the composer has, in
+//! the accent while the keys are in it.
 
 use super::Theme;
 use super::rows::Row;
@@ -63,14 +63,13 @@ pub(super) fn field(
         Keys::Here => t.accent,
         Keys::Elsewhere => t.muted,
     };
-    let across = u16::try_from(width).unwrap_or(u16::MAX);
     let rows = laid.into_iter().map(|bytes| {
         let written = match writing.text() {
             "" => Span::styled(empty.to_string(), t.muted),
             text => Span::styled(one_line(&text[bytes]), t.text),
         };
         let spans = [bar(MINE, yours).to_vec(), vec![written]].concat();
-        Row::new(0, spans).fill(0, across, t.panel)
+        Row::new(0, spans)
     });
     let cursor = At {
         column: hang + column,

@@ -746,10 +746,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     code have cool colors of their own, none near those".
   - §17.1, "(a bot's spark, `#`, `›`)" → "(a bot's spark, `#`, `›`, your `▌`)".
   - §17.4, "your messages are headed "you" in the accent and nothing beside them" → "your messages
-    are headed "you" in the accent, on a panel, with a bar in the accent down their side; a bot's
-    have a faint bar, and nothing else has either there (`▌` and `│` without color)".
-  - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge", as the
-    sidebar is a panel now; every line down a screen is solid, as you asked.
+    are headed "you" in the accent, with a bar in the accent down their side; a bot's have a faint
+    bar, and nothing else has either there (`▌` and `│` without color)".
+  - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge": space
+    is between them, not a line; every line down a screen is solid, as you asked.
+  - §17.1, new: "A gray background is only behind what needs you: what's picked, an ask, and a list
+    open over the page", as you asked.
   - §17.2, "Each card is two lines" → "Each card is its title, over two lines when it's long, and a
     line for its bot and state".
   - §17.1, "and as `● on` before how to send" → "then as `● Forge is on`, and as `● on` before how to

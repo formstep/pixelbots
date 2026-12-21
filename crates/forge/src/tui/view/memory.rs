@@ -142,7 +142,7 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, width: usize, level: Level) -> 
     );
     if picked {
         let across = u16::try_from(width).unwrap_or(u16::MAX) + PAD * 2;
-        row.fill(0, across, t.selected)
+        row.fill(0, across, t.picked)
     } else {
         row
     }

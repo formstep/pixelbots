@@ -44,9 +44,9 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     let typing =
         app.focus == Focus::Typing && (!form || app.composer_mode() != ComposerMode::Empty);
     let yours = if typing { t.accent } else { t.muted };
-    let on_panel = |spans: Vec<Span<'static>>| {
+    let barred = |spans: Vec<Span<'static>>| {
         let bar = bar(MINE, yours).to_vec();
-        Row::new(0, [bar, spans].concat()).fill(0, area.width, t.panel)
+        Row::new(0, [bar, spans].concat())
     };
     let shown = usize::from(area.height.saturating_sub(2 * blank));
     let width = columns(area.width);
@@ -55,17 +55,17 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     let first = (row + 1).saturating_sub(shown);
     let text = app.composer.text();
     let mut rows: Vec<Row> = Vec::new();
-    rows.extend((0..blank).map(|_| on_panel(Vec::new())));
+    rows.extend((0..blank).map(|_| barred(Vec::new())));
     if app.composer.is_empty() {
         let says = whole_parts(&placeholder(app), width);
-        rows.push(on_panel(vec![Span::styled(says, t.muted)]));
+        rows.push(barred(vec![Span::styled(says, t.muted)]));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
             let written = one_line(&text[bytes.clone()]);
-            on_panel(vec![Span::styled(written, t.text)])
+            barred(vec![Span::styled(written, t.text)])
         }));
     }
-    rows.extend((0..blank).map(|_| on_panel(Vec::new())));
+    rows.extend((0..blank).map(|_| barred(Vec::new())));
     paint(frame, area, &rows);
 
     if typing {

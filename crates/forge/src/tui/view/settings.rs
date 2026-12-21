@@ -237,7 +237,7 @@ impl Page {
         let rows = self.laid(t, name, value, picked);
         if picked {
             let across = u16::try_from(self.width).unwrap_or(u16::MAX);
-            let lit = |row: Row| row.fill(0, across, t.selected);
+            let lit = |row: Row| row.fill(0, across, t.picked);
             self.rows.extend(rows.into_iter().map(lit));
             self.picked = Some((at, self.rows.len()));
         } else {

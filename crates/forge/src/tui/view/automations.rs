@@ -81,7 +81,7 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
             if current.is_some_and(|c| c.name == a.name) {
                 selected = rows.len();
                 let row = row.marked(PICKED, t.accent);
-                rows.push(row.fill(0, width, t.selected));
+                rows.push(row.fill(0, width, t.picked));
             } else {
                 rows.push(row);
             }

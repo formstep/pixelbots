@@ -26,7 +26,7 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
         Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
         Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
     ];
-    let mut rows = vec![mine(t, width, head)];
+    let mut rows = vec![mine(t, head)];
     let (text, ending) = match e.text.rsplit_once('\n') {
         Some((text, last)) if last.starts_with('[') && last.ends_with(']') => {
             (text, last.trim_matches(['[', ']']))
@@ -39,14 +39,13 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
         _ => (None, text),
     };
     let room = width.saturating_sub(4);
-    let panel = HANG.saturating_add(u16::try_from(width).unwrap_or(u16::MAX));
-    // What it printed isn't your words: on your panel, without your bar.
+    // What it printed isn't your words: under them, without your bar.
     let line = |text: String, style| {
         let spans = vec![Span::styled(t.edge, t.muted), Span::styled(text, style)];
-        Row::new(HANG, spans).fill(0, panel, t.panel)
+        Row::new(HANG, spans)
     };
     for part in command.map(|c| wrap(c, width)).unwrap_or_default() {
-        rows.push(mine(t, width, vec![Span::styled(part, t.strong)]));
+        rows.push(mine(t, vec![Span::styled(part, t.strong)]));
     }
     let (above, shown) = folded(printed, level);
     if above > 0 {
@@ -65,7 +64,7 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
     foot.retain(|part| !part.is_empty());
     if !foot.is_empty() {
         let foot = wrap(&foot.join(" · "), width).into_iter();
-        rows.extend(foot.map(|l| Row::text(HANG, l, t.muted).fill(0, panel, t.panel)));
+        rows.extend(foot.map(|l| Row::text(HANG, l, t.muted)));
     }
     rows.into()
 }

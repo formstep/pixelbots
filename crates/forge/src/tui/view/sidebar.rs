@@ -6,7 +6,7 @@
 //! stays in view and a line above and below says how many are left out.
 
 use super::avatar;
-use super::chrome::{Grip, aside, edge};
+use super::chrome::{Grip, edge};
 use super::rows::{Row, paint};
 use super::text::tail_cut;
 use super::{MARGIN, PICKED, Theme};
@@ -26,8 +26,7 @@ const COUNTED: usize = 3;
 ///
 /// `rule` is the column of its edge, which you can drag.
 pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]: [Rect; 2]) {
-    let on_panel = &aside(frame, t, area);
-    listed(frame, app, on_panel, area);
+    listed(frame, app, t, area);
     let grip = if app.panes.dragging {
         Grip::Held
     } else {
@@ -143,7 +142,7 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
                 row = row.marked(PICKED, t.accent);
             }
             if open {
-                row = row.fill(0, across, t.selected);
+                row = row.fill(0, across, t.picked);
             }
             rows.push(row);
         }
@@ -172,7 +171,7 @@ fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     let row = Row::new(MARGIN, spans);
     if open {
         let across = width.saturating_add(MARGIN * 2);
-        row.marked(PICKED, t.accent).fill(0, across, t.selected)
+        row.marked(PICKED, t.accent).fill(0, across, t.picked)
     } else {
         row
     }

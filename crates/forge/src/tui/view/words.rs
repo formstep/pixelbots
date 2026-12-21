@@ -85,11 +85,10 @@ pub(super) fn bar(mark: &'static str, style: Style) -> [Span<'static>; 2] {
     [Span::styled(mark, Theme::solid(style)), Span::raw(" ")]
 }
 
-/// A row of what's yours: a panel as wide as the text, [`MINE`] at its left.
-pub(super) fn mine(t: &Theme, width: usize, mut spans: Vec<Span<'static>>) -> Row {
+/// A row of what's yours: [`MINE`] at its left.
+pub(super) fn mine(t: &Theme, mut spans: Vec<Span<'static>>) -> Row {
     spans.splice(0..0, bar(MINE, t.accent));
-    let panel = u16::try_from(width).unwrap_or(u16::MAX);
-    Row::new(0, spans).fill(0, HANG.saturating_add(panel), t.panel)
+    Row::new(0, spans)
 }
 
 impl Words<'_> {
@@ -98,7 +97,7 @@ impl Words<'_> {
         markup::as_written(self.text)
             .iter()
             .flat_map(|line| self.line(line))
-            .map(|spans| mine(self.t, self.width, spans))
+            .map(|spans| mine(self.t, spans))
             .collect()
     }
 
@@ -165,8 +164,8 @@ impl Words<'_> {
         }
     }
 
-    /// A code block: a panel as wide as the text, its spaces kept and its
-    /// parts colored by the language it names.
+    /// A code block: set in, its spaces kept and its parts colored by the
+    /// language it names, or all of it as code if Forge doesn't know that.
     fn fence(&self, fence: &Fence, reply: Reply) -> Vec<Row> {
         let t = self.t;
         let first = if fence.closing.is_none() && reply == Reply::Whole {
@@ -179,21 +178,24 @@ impl Words<'_> {
             rows.extend(self.code(first, |_| t.muted));
         }
         let mut syntax = Syntax::of(&self.text[fence.language.clone()]);
+        let plain = if syntax.knows() { t.text } else { t.marks.code };
         for at in &fence.code {
             let parts = syntax.line(&self.text[at.clone()]);
             rows.extend(self.code(at, |byte| {
                 let part = parts.partition_point(|(part, _)| part.end <= byte - at.start);
-                parts.get(part).map_or(t.text, |(_, part)| self.part(*part))
+                match parts.get(part) {
+                    Some((_, Part::Plain)) | None => plain,
+                    Some((_, part)) => self.part(*part),
+                }
             }));
         }
         if rows.is_empty() {
             rows.push(Vec::new());
         }
-        let panel = u16::try_from(self.width).unwrap_or(u16::MAX);
         rows.into_iter()
             .map(|mut spans| {
                 spans.insert(0, Span::styled(t.edge, t.muted));
-                Row::new(0, spans).fill(0, panel, t.panel)
+                Row::new(0, spans)
             })
             .collect()
     }
@@ -310,7 +312,8 @@ impl Words<'_> {
             (Voice::Mark | Voice::Address | Voice::Blank, _) => return t.muted,
             (Voice::Marker, _) => return marks.marker,
             (_, Look { struck: true, .. }) => t.struck,
-            (Voice::Code | Voice::Ticks, _) => return marks.code,
+            (Voice::Code, _) => return marks.code,
+            (Voice::Ticks, _) => return marks.tick,
             (Voice::Link, _) => marks.link,
             (Voice::Heading, _) => marks.heading,
             (Voice::Words, Look { bold: true, .. }) => t.strong,
@@ -324,15 +327,6 @@ impl Words<'_> {
             style = style.add_modifier(Modifier::ITALIC);
         }
         style
-    }
-
-    /// What's drawn for `cell`: a tick's stand-in only once the rows are
-    /// wrapped, so they're the same with color and without.
-    fn glyph<'c>(&self, cell: &Cell<'c>) -> &'c str {
-        match cell.voice {
-            Voice::Ticks => self.t.marks.tick,
-            _ => cell.shown,
-        }
     }
 
     /// A row's cells as spans, a card's number in it a link if all of it
@@ -352,7 +346,7 @@ impl Words<'_> {
         }
         row.chunk_by(|a, b| a.style == b.style)
             .map(|same| {
-                let shown: String = same.iter().map(|cell| self.glyph(cell)).collect();
+                let shown: String = same.iter().map(|cell| cell.shown).collect();
                 Span::styled(shown, same[0].style)
             })
             .collect()
@@ -473,7 +467,7 @@ mod tests {
         };
         assert_eq!(style(0, "Checks:"), t.strong);
         assert_eq!(style(1, "•"), t.marks.marker);
-        assert_eq!(style(1, " cargo test "), t.marks.code);
+        assert_eq!(style(1, "cargo test"), t.marks.code);
     }
 
     #[test]
@@ -587,7 +581,6 @@ mod tests {
             .collect();
         assert_eq!(shown(&rows), written);
         for row in &rows {
-            assert!(row.filled(t.panel), "{row:?}");
             // The first span is the row's empty indent.
             let mut spans = row.line.spans[1..].iter();
             assert_eq!(

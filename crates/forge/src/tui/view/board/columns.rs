@@ -88,7 +88,7 @@ impl Place {
 
     /// `row` lit as the chosen one, across the column.
     fn lit(&self, row: Row, t: &Theme) -> Row {
-        row.fill(0, self.width, t.selected)
+        row.fill(0, self.width, t.picked)
     }
 }
 
@@ -249,9 +249,11 @@ fn number_style(card: &CardInfo, t: &Theme) -> Style {
         )
     };
     match state(card) {
-        Some(s @ State::NoBot) => state_style(&s, t),
-        Some(s @ (State::Run { status, .. } | State::Workflow { status, .. })) if stuck(status) => {
-            state_style(&s, t)
+        Some(ref s @ State::NoBot) => state_style(s, t),
+        Some(ref s @ (State::Run { status, .. } | State::Workflow { status, .. }))
+            if stuck(status) =>
+        {
+            state_style(s, t)
         }
         _ => t.muted,
     }

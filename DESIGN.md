@@ -51,8 +51,8 @@ then here.
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
-lines do elsewhere: a panel behind a block is rare, and means "this is one thing, and it needs you"
-or "this is output".
+lines do elsewhere. A gray background is rare, and means "this needs you": what's picked, an ask,
+and a list open over the page. Nothing else has one: not a side pane, a message, code or a field.
 
 ## Colors
 
@@ -64,20 +64,20 @@ or "this is output".
 - **Bots' hues** color a bot's spark and its name, nothing else. None is near the accent, green or
   coral.
 - **Marks** color what a bot marks up in its words: a heading and a list's bullets, code between
-  backticks (on a panel's background, which stands for the backticks), a link's words, and the
-  parts of a code block that names its language. They're cool colors, none near the accent, green
-  or coral, so nothing a bot writes looks like a status or like yours. An added or removed line of
-  a `diff` block is green or coral: it's a diff.
-- **Canvas, panel, rule** are the three backgrounds and lines: the screen, a card or the selected
-  row, the thin dividers.
+  backticks (the backticks themselves are hardly there), a link's words, and the parts of a code
+  block that names its language; a block that names none is in the color of code. They're cool
+  colors, none near the accent, green or coral, so nothing a bot writes looks like a status or like
+  yours. An added or removed line of a `diff` block is green or coral: it's a diff.
+- **Canvas, panel, rule** are the screen, an ask or an open list, and what's picked. The thin
+  dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
 nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent, on a panel; nothing else has that. What a `!` command printed is on
-the same panel without the bar: they didn't write it. With `NO_COLOR` there is no color at all,
-backgrounds included. Every difference must survive that: bold, a glyph, a word, a `│` edge or
-reversed video carries it. There, a code block and an ask's box, which a background marks in color,
-get a `│` edge of their own.
+thick `▌` there, in the accent; nothing else has that. What a `!` command printed stands under it
+without the bar: they didn't write it. With `NO_COLOR` there is no color at all, backgrounds
+included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
+carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
+their own.
 
 ## Typography
 
@@ -89,13 +89,12 @@ One font and one size, the terminal's. Two weights:
 In a bot's message, marks are drawn as what they mean. `**bold**` is bold in the text color and
 `*italic*` is italic. Headings are bold in their color: a first has a muted rule under it, as wide
 as its words, and those below a second are italic too. A list's bullets are `•`, a list item's rows
-hang under its first word, and a fenced block is a panel with its spaces kept. Code is in its color
-on a panel, with a blank cell where each backtick stood; with `NO_COLOR` it keeps them, so every
-word is in the same cell either way. Struck words keep their `~~` and a task its box, muted, and
-each row of a quote starts with a muted `▎`. A link is its words, in their color, then its address in
-parentheses, muted and whole, never underlined: only a card's number opens. Each line the bot wrote
-stays a line. Anything else, and any mark that doesn't close, stays as written. An ask is never read
-for markup.
+hang under its first word, and a fenced block is set in by 2 cells with its spaces kept. Code is in
+its color between backticks as dim as a divider; with `NO_COLOR` they're plain, so every word is in
+the same cell either way. Struck words keep their `~~` and a task its box, muted, and each row of a
+quote starts with a muted `▎`. A link is its words, in their color, then its address in parentheses,
+muted and whole, never underlined: only a card's number opens. Each line the bot wrote stays a line.
+Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup.
 
 A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
 keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
@@ -112,8 +111,9 @@ Space is counted in cells across and rows down.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
-- **Two panes side by side:** the sidebar, or a list with what's selected in it beside it, stands on
-  a panel as tall as the screen. Where the panel ends is the edge between them.
+- **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
+  the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
+  a line in the accent. Without color it's a line always.
 - **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message
   with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
   name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
@@ -133,10 +133,9 @@ Space is counted in cells across and rows down.
 ## Elevation & Depth
 
 Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
-color. What's picked on a panel is lit one step lighter than the panel. The box holds words that
-aren't Forge's: the exact command, the folder, a bot's reason.
-The box starts 1 cell inside the panel, and its text is on the card's text edge. What Forge says
-about the box stands outside it.
+color. What's picked is lit one step lighter than a panel, on a panel or not. The box holds words
+that aren't Forge's: the exact command, the folder, a bot's reason. The box starts 1 cell inside the
+panel, and its text is on the card's text edge. What Forge says about the box stands outside it.
 
 ## Components
 
@@ -151,9 +150,8 @@ about the box stands outside it.
   `call     github create_issue`. Folded, one muted line under the words, edits first:
   `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Composer:** your bar in the accent and the panel your messages have, muted while the keys are
-  elsewhere. It grows with what you write, up to a third of the pane, then shows the rows around the
-  cursor.
+- **Composer:** your bar in the accent, as your messages have, muted while the keys are elsewhere.
+  It grows with what you write, up to a third of the pane, then shows the rows around the cursor.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits; the box with the exact command
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so

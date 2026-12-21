@@ -604,7 +604,7 @@ mod tests {
         assert_eq!(held[(41, 9)].bg, t.accent.fg.unwrap(), "lit while held");
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 41, 9));
         let let_go = buffer(&app, &t, 120, 32);
-        assert_eq!(let_go[(41, 9)].bg, t.panel.bg.unwrap());
+        assert_eq!(let_go[(41, 9)].bg, t.canvas.bg.unwrap());
         assert_eq!(
             sidebars_edge(&screen(&app, 80, 24)),
             Some(35),

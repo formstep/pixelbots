@@ -50,7 +50,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             let row = Row::new(0, spans);
             if start + i == selected {
                 // One column wider on each side, like a list's row.
-                row.fill(0, area.width, t.selected)
+                row.fill(0, area.width, t.picked)
             } else {
                 row
             }

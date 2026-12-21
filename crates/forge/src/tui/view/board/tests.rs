@@ -97,7 +97,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     let painted = buffer(&app, &Theme::color(), 164, 40);
     let y = shown.lines().position(|l| l.contains("› #64")).unwrap();
     let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
-    let selected = Theme::color().selected.bg.unwrap();
+    let selected = Theme::color().picked.bg.unwrap();
     assert_eq!(
         (row(0), row(31), row(33)),
         (selected, selected, Theme::color().canvas.bg.unwrap())

@@ -333,7 +333,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
                     ],
                 );
                 rows.push(if at {
-                    row.fill(0, area.width, t.selected)
+                    row.fill(0, area.width, t.picked)
                 } else {
                     row
                 });
@@ -449,7 +449,7 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
         spans.push(Span::styled(clean(choice.name()), t.text));
         let row = Row::new(0, spans);
         rows.push(if i == at {
-            row.fill(0, 40, t.selected)
+            row.fill(0, 40, t.picked)
         } else {
             row
         });

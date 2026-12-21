@@ -1,5 +1,5 @@
-//! The open channel's messages as rows (spec §17.4): yours on a panel with a
-//! thick bar down its left, a bot's under its spark and its name, Forge's
+//! The open channel's messages as rows (spec §17.4): yours with a thick
+//! bar down its left, a bot's under its spark and its name, Forge's
 //! notices in one muted line each, and what each running bot is doing. A
 //! bot that writes several messages in a row says who it is once. What a
 //! message's own words look like is [`words`](super::words)'s to say, and
@@ -202,7 +202,7 @@ impl Page<'_> {
                 self.t.muted,
             ));
         }
-        let mut rows = vec![mine(self.t, self.width, head)];
+        let mut rows = vec![mine(self.t, head)];
         rows.extend(self.words(&e.text).yours());
         rows.into()
     }

@@ -47,10 +47,10 @@ const NUMBER: Color = Color::Rgb(0xDF, 0xA8, 0xCC);
 #[derive(Debug, Clone, Copy)]
 pub struct Marks {
     pub heading: Style,
-    /// Words between backticks.
+    /// Words between backticks, and code in no language Forge knows.
     pub code: Style,
-    /// What's drawn for each of their backticks.
-    pub tick: &'static str,
+    /// Their backticks, hardly there: the color says it's code.
+    pub tick: Style,
     /// A list item's marker.
     pub marker: Style,
     /// Words that point somewhere.
@@ -89,16 +89,15 @@ pub struct Theme {
     /// The bar before a bot's words, and before what it quotes. Drawn
     /// [`solid`](Self::solid), as every bar is.
     pub theirs: Style,
-    /// The background of a card or a block of output.
+    /// The background of an ask, and of a list open over the page. Gray
+    /// says "this needs you", so nothing else has it but what's picked.
     pub panel: Style,
     /// A box inside a panel, back on the canvas's color.
     pub inset: Style,
-    /// The two columns that start each row of that box and of a code block,
-    /// so it's told apart without color too.
+    /// The two columns that start each row of that box, of a code block and
+    /// of what a command printed, so they're told apart without color too.
     pub edge: &'static str,
-    /// The background of the row a list is on.
-    pub selected: Style,
-    /// The row picked inside a panel, lit against the panel.
+    /// The background of what's picked: a list's row, an ask's answer.
     pub picked: Style,
     /// What tells bots apart: a hue each, for a bot's spark and its name.
     pub bots: [Style; Self::BOT_HUES],
@@ -130,8 +129,8 @@ impl Theme {
             struck: Style::new().fg(MUTED).add_modifier(Modifier::CROSSED_OUT),
             marks: Marks {
                 heading: Style::new().fg(HEADING).add_modifier(Modifier::BOLD),
-                code: Style::new().fg(CODE).bg(PANEL),
-                tick: " ",
+                code: Style::new().fg(CODE),
+                tick: Style::new().fg(RULE),
                 marker: Style::new().fg(HEADING),
                 link: Style::new().fg(LINK),
             },
@@ -148,18 +147,8 @@ impl Theme {
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
             edge: "  ",
-            selected: Style::new().bg(PANEL),
             picked: Style::new().bg(RULE),
             bots: HUES.map(|hue| Style::new().fg(hue)),
-        }
-    }
-
-    /// This theme for what's drawn on a panel: what's lit there has to
-    /// stand out against the panel.
-    pub fn on_panel(&self) -> Self {
-        Self {
-            selected: self.picked,
-            ..*self
         }
     }
 
@@ -200,7 +189,7 @@ impl Theme {
             marks: Marks {
                 heading: none.add_modifier(Modifier::BOLD),
                 code: none,
-                tick: "`",
+                tick: none,
                 marker: none,
                 link: none,
             },
@@ -217,7 +206,6 @@ impl Theme {
             panel: none,
             inset: none,
             edge: "│ ",
-            selected: none.add_modifier(Modifier::REVERSED),
             picked: none.add_modifier(Modifier::REVERSED),
             bots: [none; Self::BOT_HUES],
         }
@@ -259,11 +247,5 @@ mod tests {
                 assert!(apart(color, status) >= 60, "{color:?} is near {status:?}");
             }
         }
-    }
-
-    #[test]
-    fn a_tick_takes_as_many_columns_with_color_as_without() {
-        let ticks = [Theme::color(), Theme::plain()].map(|t| forge::columns::wide(t.marks.tick));
-        assert_eq!(ticks, [1, 1]);
     }
 }

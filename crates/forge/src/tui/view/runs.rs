@@ -5,7 +5,7 @@
 //! scroll under a line that names each one that went wrong. The log tab is
 //! drawn by `log`, the automations tab by `automations`.
 
-use super::chrome::{Grip, aside, edge, hrule, tabs};
+use super::chrome::{Grip, edge, hrule, tabs};
 use super::rows::{Row, paint};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use super::{MARGIN, PICKED, Theme};
@@ -138,7 +138,7 @@ impl Panes {
     }
 
     /// The list, with its selected line in view, and the detail. `list`
-    /// gives its rows and the one selected, in the theme of where it is.
+    /// gives its rows and the one selected.
     fn draw(
         &self,
         frame: &mut Frame<'_>,
@@ -147,17 +147,7 @@ impl Panes {
         detail: impl Fn(Rect) -> Vec<Row>,
     ) {
         let [list_area, rule, detail_area] = self.areas(|width| list(t, width).0.len());
-        let theme = if self.side_by_side() {
-            // The tabs stand on the list's panel too.
-            let panel = Rect {
-                width: list_area.width,
-                ..self.area
-            };
-            aside(frame, t, panel)
-        } else {
-            *t
-        };
-        let (rows, selected) = list(&theme, list_area.width);
+        let (rows, selected) = list(t, list_area.width);
         // The line selected and the one under it stay in view; no row
         // goes above while there's room below.
         let height = usize::from(list_area.height);
@@ -250,7 +240,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         }
         for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
             rows.push(if picked {
-                row.fill(0, width, t.selected)
+                row.fill(0, width, t.picked)
             } else {
                 row
             });

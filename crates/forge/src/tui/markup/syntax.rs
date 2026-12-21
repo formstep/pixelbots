@@ -458,6 +458,11 @@ impl Reader {
         }
     }
 
+    /// Whether it's a language whose parts are told apart.
+    pub fn knows(&self) -> bool {
+        self.language.is_some()
+    }
+
     /// The parts of `line`, in order, from its first byte to its last.
     pub fn line(&mut self, line: &str) -> Vec<(Range<usize>, Part)> {
         let mut parts: Vec<(Range<usize>, Part)> = Vec::new();

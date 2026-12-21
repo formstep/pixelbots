@@ -108,12 +108,13 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         assert!(fake.modifier.contains(Modifier::BOLD), "{colors}");
         if colors == "color" {
             assert_eq!(fake.fg, t.text.fg.unwrap());
-            // The real ask's panel covers the marks' column; a fence's
-            // starts after it.
+            // The gray is a real ask's only: nothing a bot writes has it.
             let panel = t.panel.bg.unwrap();
             let title = row_of("developer wants to run a command it");
             assert_eq!(drawn[(mark, title)].bg, panel);
-            assert_eq!(drawn[(mark + 2, end)].bg, panel, "the fence's panel");
+            for y in first..=end {
+                assert_ne!(drawn[(mark + 2, y)].bg, panel, "{}", text[usize::from(y)]);
+            }
         }
     }
 }

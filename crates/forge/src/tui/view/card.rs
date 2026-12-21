@@ -88,7 +88,7 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
     let head = match &c.author {
         Actor::You => {
             let you = Span::styled(name, t.accent.add_modifier(Modifier::BOLD));
-            mine(t, wide.saturating_sub(usize::from(HANG)), vec![you, at])
+            mine(t, vec![you, at])
         }
         Actor::Forge => Row::new(HANG, vec![Span::styled(name, t.muted), at]),
         Actor::Bot(_) => {

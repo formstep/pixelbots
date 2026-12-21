@@ -303,13 +303,6 @@ pub(super) fn hrule(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
     );
 }
 
-/// Set `pane` apart as a panel beside the page, and give the theme for
-/// what's drawn on it.
-pub(super) fn aside(frame: &mut Frame<'_>, t: &Theme, pane: Rect) -> Theme {
-    frame.buffer_mut().set_style(pane, t.panel);
-    t.on_panel()
-}
-
 /// Whether the edge of a pane is held with the mouse, to drag it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Grip {
@@ -317,10 +310,9 @@ pub(super) enum Grip {
     Held,
 }
 
-/// The edge of a pane drawn by [`aside`], in `area`'s first column: each
-/// row goes on in the pane's background, so the edge is where that ends.
-/// Without color it's a line, joined to the rules it meets above and below.
-/// It's lit while it's held.
+/// The edge of a list beside the page, in `area`'s first column: only space,
+/// with the row picked lit up to it. Without color it's a line, joined to
+/// the rules it meets above and below. It's lit while it's held.
 pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
     let buffer = frame.buffer_mut();
     let mut line = false;

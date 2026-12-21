@@ -4,7 +4,7 @@
 //! A file's path, its run and that it isn't committed yet show with the
 //! Files screen's details (spec §17.1).
 
-use super::chrome::{Grip, aside, edge, hrule};
+use super::chrome::{Grip, edge, hrule};
 use super::rows::{Row, paint};
 use super::text::{day, day_label, tail_cut, wrap};
 use super::words::Words;
@@ -33,28 +33,18 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.files;
     let level = app.details.level(Screen::Files);
     let beside = area.width >= WIDE;
-    let theme = if beside {
-        // The screen's name stands on the list's panel too.
-        let panel = Rect {
-            width: LIST,
-            ..area
-        };
-        aside(frame, t, panel)
-    } else {
-        *t
-    };
     let [list, rule, detail] = panes(tab, t, area, level);
     let [_, head, _] = parts(area);
     let head = Rect {
         width: list.width,
         ..head
     };
-    paint(frame, inside(head), &[heading(tab, &theme, head.width)]);
+    paint(frame, inside(head), &[heading(tab, t, head.width)]);
     if tab.list.is_none() {
-        let loading = Row::text(0, "Loading the files…", theme.muted);
+        let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        paint(frame, list, &shown_rows(tab, &theme, list, level));
+        paint(frame, list, &shown_rows(tab, t, list, level));
         paint(frame, detail, &detail_rows(tab, t, detail, level));
     }
     if beside {
@@ -189,7 +179,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             at = Some(rows.len());
             let row = line(name, &made, t.strong, t.muted, width);
             let row = row.marked(PICKED, t.accent);
-            rows.push(row.fill(0, across, t.selected));
+            rows.push(row.fill(0, across, t.picked));
         } else {
             rows.push(line(name, &made, t.text, t.muted, width));
         }
@@ -627,7 +617,7 @@ mod tests {
             text: Ok(text.into()),
         }));
         let shown = screen(&app, 164, 40);
-        assert!(shown.contains("An order is  paid ."), "{shown}");
+        assert!(shown.contains("An order is `paid`."), "{shown}");
         assert!(!shown.contains("# Orders"), "{shown}");
         for a in app.files.list.iter_mut().flatten() {
             a.path = Some("knowledge/orders.toml".into());

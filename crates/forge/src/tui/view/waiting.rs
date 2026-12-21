@@ -162,7 +162,7 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
         ],
     );
     if picked {
-        row.fill(0, across, t.selected)
+        row.fill(0, across, t.picked)
     } else {
         row
     }
