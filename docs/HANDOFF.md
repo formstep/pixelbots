@@ -69,7 +69,10 @@ The loop, per card:
 
 Now: cards #71 (Settings; a69456d, 1b723da) and #69 (`/remove-channel`; 90e390c, which changes
 the protocol, so it waits for Onur's review) are in. Next by themselves: #74, then #68 (the
-protocol too). #19 and #20 in Backlog are Onur's; #77 is a flaky test.
+protocol too). #19 and #20 in Backlog are Onur's; #77 is a flaky test. #74 is run #113, waiting
+on ask 207 (a `sed -i` into `forge-proto`, Onur's to answer). After it: send developer #69's
+gap (PROGRESS, its entry), and make a card so bots search with `search_files`, not `grep` (#113
+asked 20 times to grep).
 
 Traps:
 
