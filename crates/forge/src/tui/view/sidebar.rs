@@ -20,8 +20,6 @@ use std::ops::Range;
 
 /// Blank columns left of the sidebar's text; the first holds the cursor.
 const MARGIN: u16 = 2;
-/// A bot's avatar and the space after it.
-const AVATAR: usize = 4;
 /// The fewest lines a cut list says its counts in: one for each end and
 /// one for the current chat.
 const COUNTED: usize = 3;
@@ -182,7 +180,7 @@ fn avatar(app: &App, bot: &BotInfo, t: &Theme) -> Vec<Span<'static>> {
 /// A bot with room: its avatar and name, then what it's doing on a line
 /// of its own. An idle bot is its name alone; its still spark says so.
 fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'static>>> {
-    let room = usize::from(width).saturating_sub(AVATAR);
+    let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let mut first = avatar(app, bot, t);
     first.push(Span::styled(tail_cut(&bot.id, room), t.strong));
     let Some((status, style)) = status(app, bot, t) else {
@@ -191,7 +189,7 @@ fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'s
     vec![
         first,
         vec![
-            Span::raw(" ".repeat(AVATAR)),
+            Span::raw(" ".repeat(avatar::WIDTH)),
             Span::styled(tail_cut(&status, room), style),
         ],
     ]
@@ -199,7 +197,7 @@ fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'s
 
 /// A bot on one line: its avatar, its name, and its status unless idle.
 fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static>> {
-    let room = usize::from(width).saturating_sub(AVATAR);
+    let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let name = tail_cut(&bot.id, room);
     let left = room.saturating_sub(wide(&name) + 1);
     let mut spans = avatar(app, bot, t);

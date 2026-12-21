@@ -6,12 +6,12 @@
 //! are the shell's and forged's, not this module's.
 
 use super::message::Block;
-use super::words::mine;
 use super::{HANG, Theme};
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::words::mine;
 use ratatui::style::Modifier;
 use ratatui::text::Span;
 

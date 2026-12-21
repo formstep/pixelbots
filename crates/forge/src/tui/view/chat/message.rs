@@ -6,7 +6,6 @@
 //! which rows a pane shows [`flow`](super::flow)'s.
 
 use super::flow::Flow;
-use super::words::{Words, mine};
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
 use crate::tui::app::{App, Screen};
@@ -16,6 +15,7 @@ use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::words::{Words, mine};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;

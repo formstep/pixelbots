@@ -3,12 +3,12 @@
 //! in it, up to a third of the pane, and then shows the rows around the
 //! cursor.
 
-use super::words::MINE;
 use super::{HANG, Room, first_launch};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::tail_cut;
+use crate::tui::view::words::MINE;
 use forge::text::{clean, one_line};
 use ratatui::Frame;
 use ratatui::layout::Rect;

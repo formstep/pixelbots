@@ -1,11 +1,12 @@
-//! What a message says, as rows: a bot's with what it marks up drawn and
-//! Forge's edge before every row, yours as you wrote it. What counts as
-//! marked up is [`markup`]'s to say, and which cards are links the chat's;
-//! a message's head and what its bot did aren't drawn here.
+//! Words someone wrote, as rows: a bot's with what it marks up drawn and
+//! Forge's edge before every row, yours as you wrote it, and a file's on a
+//! page of its own. What counts as marked up is [`markup`]'s to say, and
+//! which cards are links the chat's; who wrote it, and what a bot did,
+//! aren't drawn here.
 
 mod table;
 
-use super::{HANG, Theme, link};
+use super::Theme;
 use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
 use crate::tui::view::rows::Row;
 use forge::columns::{drawn, wide};
@@ -13,6 +14,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
 
+/// The columns a mark hangs in, left of the text: a bot's spark before its
+/// name, as `#` before a channel's and the bar before what you write.
+/// Every line of text starts on the one edge after it.
+pub(super) const HANG: u16 = 2;
 /// What starts every row of a bot's words, in the marks' column, with
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
@@ -33,7 +38,12 @@ const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
 const RULE: &str = "─";
 
-/// A message's words and what they're laid out on.
+/// How a card's number is drawn where it can be opened.
+pub(super) fn link(t: &Theme) -> Style {
+    t.accent.add_modifier(Modifier::UNDERLINED)
+}
+
+/// Words and what they're laid out on.
 pub(super) struct Words<'a> {
     pub text: &'a str,
     /// Where a card that opens is named, in order.
@@ -88,6 +98,22 @@ impl Words<'_> {
 
     /// A bot's message: every row starts with [`EDGE`].
     pub(super) fn bots(&self, reply: Reply) -> Vec<Row> {
+        let mut rows = self.blocks(reply);
+        if reply == Reply::Writing {
+            self.cursor(&mut rows);
+        }
+        let edged = |row: Row| row.after(Span::styled(EDGE, self.t.muted));
+        rows.into_iter().map(edged).collect()
+    }
+
+    /// A text that has its pane to itself, as a file does: nothing is
+    /// before its rows, since nothing of Forge's stands among them.
+    pub(super) fn page(&self) -> Vec<Row> {
+        self.blocks(Reply::Whole)
+    }
+
+    /// What it says, its marks drawn, block by block.
+    fn blocks(&self, reply: Reply) -> Vec<Row> {
         let mut rows = Vec::new();
         // One blank row stands wherever the bot left some, however many it
         // left, and around a code block and above a heading if it left
@@ -103,42 +129,33 @@ impl Words<'_> {
                 Block::Line(line) => {
                     apart |= line.is_heading();
                     let lines = self.line(&line).into_iter();
-                    lines.map(|spans| self.edged(spans)).collect()
+                    lines.map(|spans| Row::new(0, spans)).collect()
                 }
                 Block::Table(table) => {
                     let lines = self.table(&table).into_iter();
-                    lines.map(|spans| self.edged(spans)).collect()
+                    lines.map(|spans| Row::new(0, spans)).collect()
                 }
                 Block::Fence(fence) => self.fence(&fence, reply),
             };
             if (apart || code || after_code) && !rows.is_empty() {
-                rows.push(self.edged(Vec::new()));
+                rows.push(Row::blank());
             }
             rows.extend(drawn);
             (apart, after_code) = (false, code);
         }
         if apart && reply == Reply::Writing {
-            rows.push(self.edged(Vec::new()));
-        }
-        if reply == Reply::Writing {
-            self.cursor(&mut rows);
+            rows.push(Row::blank());
         }
         rows
-    }
-
-    fn edged(&self, mut spans: Vec<Span<'static>>) -> Row {
-        spans.insert(0, Span::styled(EDGE, self.t.muted));
-        Row::new(0, spans)
     }
 
     /// Puts the cursor after the last word, on a row of its own if that
     /// one is full.
     fn cursor(&self, rows: &mut Vec<Row>) {
         let cursor = Span::styled(CURSOR, self.t.text);
-        let full = usize::from(HANG) + self.width;
         match rows.last_mut() {
-            Some(last) if last.line.width() < full => last.line.push_span(cursor),
-            _ => rows.push(self.edged(vec![cursor])),
+            Some(last) if last.line.width() < self.width => last.line.push_span(cursor),
+            _ => rows.push(Row::new(0, vec![cursor])),
         }
     }
 
@@ -170,7 +187,7 @@ impl Words<'_> {
         rows.into_iter()
             .map(|mut spans| {
                 spans.insert(0, Span::styled(t.edge, t.muted));
-                self.edged(spans).fill(HANG, panel, t.panel)
+                Row::new(0, spans).fill(0, panel, t.panel)
             })
             .collect()
     }

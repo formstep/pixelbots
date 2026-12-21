@@ -206,7 +206,10 @@ impl App {
 
     /// `pgup`/`pgdn` on the Files screen: read the shown file on.
     pub(super) fn read_on(&mut self, by: isize) {
-        self.files.scroll = self.files.scroll.saturating_add_signed(by);
+        let most = crate::tui::view::file_read_most(self);
+        // Read past its end in a taller terminal, it's at its end now.
+        let from = self.files.scroll.min(most);
+        self.files.scroll = from.saturating_add_signed(by).min(most);
     }
 
     fn files_at(&self) -> usize {

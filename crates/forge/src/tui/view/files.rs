@@ -8,6 +8,7 @@ use super::Theme;
 use super::chrome::{hrule, vrule};
 use super::rows::{Row, paint};
 use super::text::{day, day_label, tail_cut, wrap};
+use super::words::Words;
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
@@ -17,6 +18,7 @@ use forge_proto::{ArtifactInfo, ArtifactKind};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Span;
+use std::path::Path;
 
 /// Blank columns left and right of each pane.
 const MARGIN: u16 = 2;
@@ -24,54 +26,82 @@ const MARGIN: u16 = 2;
 const LIST: u16 = 64;
 /// Where the file stands beside the list, not under it.
 const WIDE: u16 = 110;
+/// The widest a file's text runs, so it reads in one sweep on a wide
+/// terminal.
+const READABLE: usize = 100;
 
 pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let pad = u16::from(area.height >= super::ROOMY);
-    let [_, head, body] = Layout::vertical([
-        Constraint::Length(pad),
-        Constraint::Length(2),
-        Constraint::Min(0),
-    ])
-    .areas(area);
+    let [_, head, body] = parts(area);
     let tab = &app.files;
     let level = app.details.level(Screen::Files);
     paint(frame, inside(head), &[heading(tab, t, head.width)]);
-    let Some(_) = &tab.list else {
-        paint(
-            frame,
-            inside(body),
-            &[Row::text(0, "Loading the files…", t.muted)],
-        );
+    if tab.list.is_none() {
+        let loading = Row::text(0, "Loading the files…", t.muted);
+        paint(frame, inside(body), &[loading]);
         return;
-    };
-    if area.width >= WIDE {
-        let [list, rule, detail] = Layout::horizontal([
+    }
+    let [list, rule, detail] = panes(tab, t, body, level);
+    paint(frame, list, &shown_rows(tab, t, list, level));
+    if body.width >= WIDE {
+        vrule(frame, t, rule);
+    } else {
+        hrule(frame, t, rule);
+    }
+    paint(frame, detail, &detail_rows(tab, t, detail, level));
+}
+
+/// The list, the line beside or under it, and the selected file, in the
+/// screen's `body`.
+fn panes(tab: &FilesTab, t: &Theme, body: Rect, level: Level) -> [Rect; 3] {
+    let [list, rule, detail] = if body.width >= WIDE {
+        Layout::horizontal([
             Constraint::Length(LIST),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
-        .areas(body);
-        let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list, level));
-        vrule(frame, t, rule);
-        let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail, level));
+        .areas(body)
     } else {
         // The list keeps what it needs, up to half; the file goes below.
         let listed = list_rows(tab, t, body.width, level).0.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
-        let [list, rule, detail] = Layout::vertical([
+        Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
-        .areas(body);
-        let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list, level));
-        hrule(frame, t, rule);
-        let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail, level));
-    }
+        .areas(body)
+    };
+    [inside(list), rule, inside(detail)]
+}
+
+/// The most rows of the selected file you can have read past in a Files
+/// screen `area` large: its last row is then in sight.
+pub(super) fn read_most(app: &App, area: Rect) -> usize {
+    let tab = &app.files;
+    let (Some(a), Some(Ok(text))) = (tab.current(), tab.text()) else {
+        return 0;
+    };
+    // Where things are doesn't depend on their colours.
+    let t = Theme::plain();
+    let level = app.details.level(Screen::Files);
+    let [_, _, body] = parts(area);
+    let [_, _, detail] = panes(tab, &t, body, level);
+    let head = head_rows(a, &t, usize::from(detail.width), level).len();
+    // One row says what's above.
+    let room = usize::from(detail.height).saturating_sub(head + 1);
+    let all = text_rows(a, text, &t, usize::from(detail.width)).len();
+    if all <= room + 1 { 0 } else { all - room }
+}
+
+/// The blank row on top, the screen's name and the rest.
+fn parts(area: Rect) -> [Rect; 3] {
+    let pad = u16::from(area.height >= super::ROOMY);
+    Layout::vertical([
+        Constraint::Length(pad),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .areas(area)
 }
 
 /// `area` without its side margins.
@@ -277,6 +307,58 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
             ),
         ];
     };
+    let mut rows = head_rows(a, t, width, level);
+    match tab.text() {
+        None => rows.push(Row::text(0, "Loading…", t.muted)),
+        Some(Err(why)) => rows.extend(
+            wrap(&clean(why), width)
+                .into_iter()
+                .map(|l| Row::text(0, l, t.muted)),
+        ),
+        Some(Ok(text)) => {
+            let lines = text_rows(a, text, t, width);
+            let room = height.saturating_sub(rows.len()).max(1);
+            let from = tab.scroll.min(lines.len().saturating_sub(1));
+            let more = lines.len().saturating_sub(from + room);
+            let take = if more > 0 { room - 1 } else { room };
+            if from > 0 {
+                let above = format!("… {from} lines above · pgup");
+                rows.push(Row::text(0, above, t.muted));
+            }
+            let take = take.saturating_sub(usize::from(from > 0));
+            let more = lines.len().saturating_sub(from + take);
+            rows.extend(lines.into_iter().skip(from).take(take));
+            if more > 0 {
+                rows.push(Row::text(0, format!("… {more} more lines · pgdn"), t.muted));
+            }
+        }
+    }
+    rows.truncate(height);
+    rows
+}
+
+/// A file's text in rows: what it marks up drawn as in the chat, or as it
+/// is when it isn't Markdown.
+fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> {
+    let text = clean(text);
+    let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
+    // What a run made and Forge keeps has no file: it's a bot's text.
+    if !a.path.as_deref().is_none_or(marked) {
+        let lines = text.lines().flat_map(|l| wrap(l, width));
+        return lines.map(|l| Row::text(0, l, t.text)).collect();
+    }
+    let words = Words {
+        text: &text,
+        links: Vec::new(),
+        t,
+        width: width.clamp(1, READABLE),
+    };
+    words.page()
+}
+
+/// What the selected file is, over its text: its title, its kind and who
+/// made it.
+fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
@@ -299,41 +381,6 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
         rows.push(Row::text(0, tail_cut(&made, width), t.muted));
     }
     rows.push(Row::blank());
-    match tab.text() {
-        None => rows.push(Row::text(0, "Loading…", t.muted)),
-        Some(Err(why)) => rows.extend(
-            wrap(&clean(why), width)
-                .into_iter()
-                .map(|l| Row::text(0, l, t.muted)),
-        ),
-        Some(Ok(text)) => {
-            let lines: Vec<String> = text.lines().flat_map(|l| wrap(&clean(l), width)).collect();
-            let room = height.saturating_sub(rows.len()).max(1);
-            let from = tab.scroll.min(lines.len().saturating_sub(1));
-            let more = lines.len().saturating_sub(from + room);
-            let take = if more > 0 { room - 1 } else { room };
-            if from > 0 {
-                rows.push(Row::text(
-                    0,
-                    format!("… {from} lines above · pgup"),
-                    t.muted,
-                ));
-            }
-            let take = take.saturating_sub(usize::from(from > 0));
-            let more = lines.len().saturating_sub(from + take);
-            rows.extend(
-                lines
-                    .into_iter()
-                    .skip(from)
-                    .take(take)
-                    .map(|l| Row::text(0, l, t.text)),
-            );
-            if more > 0 {
-                rows.push(Row::text(0, format!("… {more} more lines · pgdn"), t.muted));
-            }
-        }
-    }
-    rows.truncate(height);
     rows
 }
 
@@ -538,5 +585,26 @@ mod tests {
         app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
         assert!(shot.contains("There's nothing to read yet."), "{shot}");
+    }
+
+    /// What a Markdown file marks up is drawn; any other file is as it is.
+    #[test]
+    fn a_markdown_file_is_drawn_and_another_is_as_written() {
+        let mut app = on_files();
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        let text = "# Orders\n\nAn **order** is `paid`.\n";
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok(text.into()),
+        }));
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("An order is  paid ."), "{shown}");
+        assert!(!shown.contains("# Orders"), "{shown}");
+        for a in app.files.list.iter_mut().flatten() {
+            a.path = Some("knowledge/orders.toml".into());
+        }
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("# Orders"), "{shown}");
+        assert!(shown.contains("An **order** is `paid`."), "{shown}");
     }
 }

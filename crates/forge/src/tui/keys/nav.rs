@@ -73,7 +73,8 @@ impl App {
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): the file on the Files screen, the selected
-    /// run's steps a page at a time on the Runs tab, else the chat.
+    /// run's steps a page at a time on the Runs tab, the card open on the
+    /// board, else the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
             self.page_install(by.signum());
@@ -81,6 +82,7 @@ impl App {
         }
         match self.screen {
             Screen::Files => self.read_on(by),
+            Screen::Board if self.board.open.is_some() => self.scroll_card(by),
             Screen::Runs if crate::tui::view::steps_scroll(self) => {
                 self.steps_from = crate::tui::view::steps_paged(self, by > 0);
             }
@@ -138,7 +140,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::Screen;
+    use crate::tui::app::{Msg, Screen};
+    use crate::tui::files::FilesMsg;
+    use crate::tui::files::tests::knowledge;
     use crate::tui::keys::tests::press;
     use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
@@ -165,9 +169,21 @@ mod tests {
         );
 
         app.screen = Screen::Files;
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok("a line\n".repeat(60)),
+        }));
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageUp);
-        assert_eq!((app.files.scroll, app.place), (10, up));
+        assert_eq!((app.files.scroll, &app.place), (10, &up));
+        for _ in 0..20 {
+            press(&mut app, KeyCode::PageDown);
+        }
+        let end = app.files.scroll;
+        assert!(end < 60, "never past its end, so pgup moves at once: {end}");
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(app.files.scroll, end - 10);
     }
 }

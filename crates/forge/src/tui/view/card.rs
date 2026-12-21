@@ -1,19 +1,25 @@
 //! A card open on the Board screen (⏎, spec §10.1): its fields, its run and
 //! what waits for it, its description, then its comments and its activity
-//! in words. With the board's details off (§17.1) its version folds away
-//! and its activity folds to the newest line. Everything a card holds is
+//! in words. The description and the comments are drawn as messages in the
+//! chat are, so what a bot wrote never passes for what Forge says of the
+//! card. With the board's details off (§17.1) its version folds away and
+//! its activity folds to the newest line. Everything a card holds is
 //! cleaned before it's drawn (§16.8).
 
 use super::Theme;
+use super::avatar;
 use super::board::{facts, labeled};
 use super::rows::{Row, paint};
-use super::text::{clock, tail_cut, wrap};
+use super::text::{clock, tail_cut};
+use super::words::{HANG, Words, mine};
 use crate::tui::app::{App, Screen};
+use crate::tui::markup::Reply;
 use forge::cards::{activity, assignee, column};
 use forge::text::clean;
-use forge_proto::{CardInfo, EventRecord};
+use forge_proto::{Actor, CardInfo, CommentInfo, EventRecord};
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use ratatui::text::Span;
 
 /// The widest the card's text runs, however wide the terminal.
@@ -33,7 +39,67 @@ pub(super) fn card(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let height = usize::from(area.height);
     let last = rows.len().saturating_sub(height);
     let from = b.scroll.min(last);
-    paint(frame, area, &rows[from..]);
+    let mut shown: Vec<Row> = rows.into_iter().skip(from).take(height).collect();
+    // The last row says there's more, so a cut never reads as the end.
+    if from < last
+        && let Some(end) = shown.last_mut()
+    {
+        let below = last - from + 1;
+        *end = Row::text(0, format!("… {below} more lines · ↓"), t.muted);
+    }
+    paint(frame, area, &shown);
+}
+
+/// The most rows the open card can be scrolled in `area`.
+pub(super) fn scroll_most(app: &App, area: Rect) -> usize {
+    let Some(card) = app.board.current() else {
+        return 0;
+    };
+    // Where things are doesn't depend on their colours.
+    let rows = rows(app, card, &Theme::plain(), area.width.min(READABLE));
+    rows.len().saturating_sub(usize::from(area.height))
+}
+
+/// What `who` wrote in a card, as it is in the chat: yours on your panel
+/// and as you wrote it, a bot's with what it marks up.
+fn written(who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
+    let text = clean(text.trim_end());
+    let words = Words {
+        text: &text,
+        links: Vec::new(),
+        t,
+        width: wide.saturating_sub(usize::from(HANG)).max(1),
+    };
+    match who {
+        Actor::You => words.yours(),
+        Actor::Bot(_) => words.bots(Reply::Whole),
+        // Forge's own words, with no mark before them.
+        Actor::Forge => {
+            let unmarked = |row: Row| row.after(Span::raw(" ".repeat(usize::from(HANG))));
+            words.page().into_iter().map(unmarked).collect()
+        }
+    }
+}
+
+/// A comment: who wrote it and when, then what it says.
+fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
+    let at = Span::styled(format!(" {}", clock(c.created_at_ms)), t.muted);
+    let name = clean(c.author.name());
+    let head = match &c.author {
+        Actor::You => {
+            let you = Span::styled(name, t.accent.add_modifier(Modifier::BOLD));
+            mine(t, wide.saturating_sub(usize::from(HANG)), vec![you, at])
+        }
+        Actor::Forge => Row::new(HANG, vec![Span::styled(name, t.muted), at]),
+        Actor::Bot(_) => {
+            let hue = avatar::hue(app, t, &name).add_modifier(Modifier::BOLD);
+            let spark = avatar::mark(app, t, &name);
+            Row::new(0, vec![spark, Span::raw(" "), Span::styled(name, hue), at])
+        }
+    };
+    let mut rows = vec![head];
+    rows.extend(written(&c.author, &c.text, t, wide));
+    rows
 }
 
 fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
@@ -73,11 +139,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     if card.description.trim().is_empty() {
         rows.push(Row::text(0, "no description; e edits it", t.muted));
     } else {
-        rows.extend(
-            wrap(&clean(&card.description), wide)
-                .into_iter()
-                .map(|l| Row::text(0, l, t.text)),
-        );
+        rows.extend(written(&card.created_by, &card.description, t, wide));
     }
     let detail = app
         .board
@@ -102,18 +164,8 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         rows.push(Row::text(0, "none yet; c adds one", t.muted));
     }
     for c in &detail.comments {
-        rows.push(Row::new(
-            0,
-            vec![
-                Span::styled(clean(c.author.name()), t.text),
-                Span::styled(format!(" · {}", clock(c.created_at_ms)), t.muted),
-            ],
-        ));
-        rows.extend(
-            wrap(&clean(&c.text), wide.saturating_sub(2))
-                .into_iter()
-                .map(|l| Row::text(2, l, t.text)),
-        );
+        rows.push(Row::blank());
+        rows.extend(comment(app, c, t, wide));
     }
     rows.push(Row::blank());
     rows.extend(activity_rows(app, &detail.activity, t, wide));

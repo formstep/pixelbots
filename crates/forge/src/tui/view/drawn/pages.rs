@@ -111,6 +111,9 @@ fn screens() -> Vec<(&'static str, App)> {
     }));
     let mut on_board = on(Screen::Board);
     on_board.board.column = 2;
+    let mut card = on(Screen::Board);
+    card.board.column = 2;
+    crate::tui::view::board::tests::open_with(&mut card, REPORT);
     vec![
         ("chat", talked()),
         ("chat-details", detailed(talked())),
@@ -122,6 +125,7 @@ fn screens() -> Vec<(&'static str, App)> {
         ("ask-file", file_asking()),
         ("waiting", waiting()),
         ("board", on_board),
+        ("card", card),
         ("files", files),
         ("runs", on(Screen::Runs)),
         ("settings", on_factory()),

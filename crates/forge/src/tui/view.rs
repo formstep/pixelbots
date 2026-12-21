@@ -24,6 +24,7 @@ mod settings;
 mod sidebar;
 mod text;
 mod waiting;
+mod words;
 
 pub use settings::Walk as SettingsWalk;
 
@@ -72,6 +73,17 @@ pub fn install_window(app: &App) -> (usize, usize) {
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
     runs::window(app, body(app)).is_some_and(|w| !w.fits())
+}
+
+/// The most rows of the selected file you can have read past on the Files
+/// screen, as it's laid out now.
+pub fn file_read_most(app: &App) -> usize {
+    files::read_most(app, body(app))
+}
+
+/// The most rows an open card can be scrolled, as it's laid out now.
+pub fn card_scroll_most(app: &App) -> usize {
+    board::card_scroll_most(app, body(app))
 }
 
 /// The columns your text has in the composer, as the chat is laid out now:

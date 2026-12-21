@@ -10,7 +10,6 @@ mod flow;
 mod message;
 mod shell;
 mod steps;
-mod words;
 
 use super::Theme;
 use super::ask::{Room, card};
@@ -20,6 +19,7 @@ use super::install;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
+use super::words::{HANG, link};
 use crate::tui::app::App;
 use crate::tui::messages::Place;
 use crate::tui::panes::sidebar_width;
@@ -30,15 +30,10 @@ use forge::text::clean;
 use message::message_rows;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;
-/// The columns a mark hangs in, left of the text: a bot's spark before its
-/// name, as `#` before a channel's and `›` before what you write. Every
-/// line of text starts on the one edge after it.
-const HANG: u16 = 2;
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
 const MEASURE: u16 = 100;
@@ -132,11 +127,6 @@ fn inside(main: Rect) -> Rect {
         width: main.width.saturating_sub(MARGIN * 2),
         ..main
     }
-}
-
-/// How a card's number is drawn where it can be opened.
-fn link(t: &Theme) -> Style {
-    t.accent.add_modifier(Modifier::UNDERLINED)
 }
 
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
