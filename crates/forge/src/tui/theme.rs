@@ -1,7 +1,9 @@
 //! The TUI's few styles (spec §17.1, the design canvas in docs/design): one
 //! text color, a muted one, one accent, green and coral for status only, on
 //! the canvas's own background so it looks the same in any terminal theme.
-//! Bots have a hue each, for their sparks and names only.
+//! Bots have a hue each, for their sparks and names only, and what a bot
+//! marks up in its words has colors of its own ([`Marks`], [`Code`]): none
+//! is yours or a status's.
 //! With colors off, or `NO_COLOR` set (`settings` decides which wins),
 //! there is no color at all, the background included; status always has a
 //! glyph and a word as well.
@@ -29,6 +31,43 @@ const HUES: [Color; Theme::BOT_HUES] = [
     Color::Rgb(0xD9, 0x7F, 0xD9),
 ];
 
+/// What a bot marks up: cool, so it's never taken for the accent, the green
+/// or the coral.
+const HEADING: Color = Color::Rgb(0xA4, 0xB4, 0xF4);
+const CODE: Color = Color::Rgb(0x8C, 0xCB, 0xDA);
+const LINK: Color = Color::Rgb(0x7F, 0xB4, 0xE0);
+/// The parts of a code block that aren't plain.
+const KEYWORD: Color = Color::Rgb(0xBE, 0x9C, 0xEC);
+const NAME: Color = Color::Rgb(0x8F, 0xB8, 0xF0);
+const QUOTED: Color = Color::Rgb(0xC6, 0xCF, 0x92);
+const NUMBER: Color = Color::Rgb(0xDF, 0xA8, 0xCC);
+
+/// How what a bot marks up in its words is drawn. Each has as many columns
+/// with color as without: where things are never depends on it.
+#[derive(Debug, Clone, Copy)]
+pub struct Marks {
+    pub heading: Style,
+    /// Words between backticks.
+    pub code: Style,
+    /// What's drawn for each of their backticks.
+    pub tick: &'static str,
+    /// A list item's marker.
+    pub marker: Style,
+    /// Words that point somewhere.
+    pub link: Style,
+}
+
+/// How the parts of a code block are drawn; plain ones are the text's.
+#[derive(Debug, Clone, Copy)]
+pub struct Code {
+    pub keyword: Style,
+    pub kind: Style,
+    pub name: Style,
+    pub text: Style,
+    pub number: Style,
+    pub comment: Style,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     /// What the whole screen is painted with before anything is drawn.
@@ -43,6 +82,8 @@ pub struct Theme {
     pub slanted: Style,
     /// Words a bot struck out.
     pub struck: Style,
+    pub marks: Marks,
+    pub code: Code,
     /// The thin lines between the parts of a screen.
     pub rule: Style,
     /// The background of a card or a block of output.
@@ -84,6 +125,21 @@ impl Theme {
             strong: Style::new().fg(TEXT).add_modifier(Modifier::BOLD),
             slanted: Style::new().fg(TEXT).add_modifier(Modifier::ITALIC),
             struck: Style::new().fg(MUTED).add_modifier(Modifier::CROSSED_OUT),
+            marks: Marks {
+                heading: Style::new().fg(HEADING).add_modifier(Modifier::BOLD),
+                code: Style::new().fg(CODE).bg(PANEL),
+                tick: " ",
+                marker: Style::new().fg(HEADING),
+                link: Style::new().fg(LINK),
+            },
+            code: Code {
+                keyword: Style::new().fg(KEYWORD),
+                kind: Style::new().fg(CODE),
+                name: Style::new().fg(NAME),
+                text: Style::new().fg(QUOTED),
+                number: Style::new().fg(NUMBER),
+                comment: Style::new().fg(MUTED).add_modifier(Modifier::ITALIC),
+            },
             rule: Style::new().fg(RULE),
             panel: Style::new().bg(PANEL),
             inset: Style::new().bg(CANVAS),
@@ -117,6 +173,21 @@ impl Theme {
             strong: none.add_modifier(Modifier::BOLD),
             slanted: none.add_modifier(Modifier::ITALIC),
             struck: none.add_modifier(Modifier::CROSSED_OUT),
+            marks: Marks {
+                heading: none.add_modifier(Modifier::BOLD),
+                code: none,
+                tick: "`",
+                marker: none,
+                link: none,
+            },
+            code: Code {
+                keyword: none,
+                kind: none,
+                name: none,
+                text: none,
+                number: none,
+                comment: none,
+            },
             rule: none,
             panel: none,
             inset: none,
@@ -154,5 +225,20 @@ mod tests {
                 assert!(apart(hue, *other) >= 60, "{hue:?} is near {other:?}");
             }
         }
+    }
+    #[test]
+    fn nothing_a_bot_marks_up_passes_for_yours_or_a_status() {
+        for color in [HEADING, CODE, LINK, KEYWORD, NAME, QUOTED, NUMBER] {
+            assert!(apart(color, ACCENT) >= 80, "{color:?} is near your accent");
+            for status in [GREEN, CORAL] {
+                assert!(apart(color, status) >= 60, "{color:?} is near {status:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tick_takes_as_many_columns_with_color_as_without() {
+        let ticks = [Theme::color(), Theme::plain()].map(|t| forge::columns::wide(t.marks.tick));
+        assert_eq!(ticks, [1, 1]);
     }
 }

@@ -99,8 +99,12 @@ enum Act {
     Code(Code),
     /// Nothing in it is read.
     Written,
+    /// The bracket before a link's words.
+    Opens,
     Hidden,
-    /// One blank column.
+    /// What follows a link's words, when they say their address.
+    Closes,
+    /// One blank column, between a link's words and its address.
     Blank,
     Address,
     Start(Emphasis),
@@ -138,10 +142,10 @@ impl Words<'_> {
         self.emphasis(&tokens, &found, &mut acts);
         for link in found.links {
             let (open, close) = (link.open(), link.words.end);
-            acts.push((open..open + 1, Act::Hidden));
+            acts.push((open..open + 1, Act::Opens));
             if link.says_its_address(self.text) {
                 acts.push((link.words, Act::Written));
-                acts.push((close..link.address.end, Act::Hidden));
+                acts.push((close..link.address.end, Act::Closes));
             } else {
                 acts.push((close..close + 1, Act::Blank));
                 acts.push((link.address, Act::Address));
@@ -376,17 +380,22 @@ impl Words<'_> {
                 Act::Code(code) => {
                     let words = Look {
                         struck: look.struck,
-                        ..Look::TEXT
+                        ..Look::of(Voice::Code)
                     };
                     let start = at.start + code.ticks;
                     let end = at.end - if code.closed { code.ticks } else { 0 };
-                    add(at.start..start, Look::MARK);
+                    add(at.start..start, Look::of(Voice::Ticks));
                     add(start..end, words);
-                    add(end..at.end, Look::MARK);
+                    add(end..at.end, Look::of(Voice::Ticks));
                 }
                 Act::Written => add(at, look),
+                Act::Opens => look.voice = Voice::Link,
                 Act::Hidden => {}
-                Act::Blank => add(at, Look::of(Voice::Blank)),
+                Act::Closes => look.voice = self.look.voice,
+                Act::Blank => {
+                    look.voice = self.look.voice;
+                    add(at, Look::of(Voice::Blank));
+                }
                 Act::Address => add(at, Look::of(Voice::Address)),
                 Act::Start(emphasis) | Act::Stop(emphasis) => {
                     let on = matches!(act, Act::Start(_));

@@ -1,6 +1,6 @@
 ---
 name: Forge
-description: A calm terminal interface. One monospace size, two weights, one accent; green and coral for status and diffs only.
+description: A calm terminal interface. One monospace size, two weights, one accent; green and coral for status and diffs only; cool colors for what a bot marks up.
 colors:
   canvas: "#101114"
   panel: "#1B1D22"
@@ -16,6 +16,13 @@ colors:
   bot-rose: "#E59BC0"
   bot-lime: "#B5C86A"
   bot-orchid: "#D97FD9"
+  mark-heading: "#A4B4F4"
+  mark-code: "#8CCBDA"
+  mark-link: "#7FB4E0"
+  code-keyword: "#BE9CEC"
+  code-name: "#8FB8F0"
+  code-string: "#C6CF92"
+  code-number: "#DFA8CC"
 typography:
   body:
     fontFamily: "the terminal's own monospace font"
@@ -56,6 +63,11 @@ or "this is output".
 - **Good** and **bad** are for status and diffs only, always with a glyph or a word.
 - **Bots' hues** color a bot's spark and its name, nothing else. None is near the accent, green or
   coral.
+- **Marks** color what a bot marks up in its words: a heading and a list's bullets, code between
+  backticks (on a panel's background, which stands for the backticks), a link's words, and the
+  parts of a code block that names its language. They're cool colors, none near the accent, green
+  or coral, so nothing a bot writes looks like a status or like yours. An added or removed line of
+  a `diff` block is green or coral: it's a diff.
 - **Canvas, panel, rule** are the three backgrounds and lines: the screen, a card or the selected
   row, the thin dividers.
 
@@ -73,10 +85,12 @@ One font and one size, the terminal's. Two weights:
 - **Regular** for the rest. Underline marks only what can be opened.
 
 In a bot's message, marks are drawn as what they mean. `**bold**` is bold in the text color and
-`*italic*` is italic. A first heading is bold with a muted rule under it, as wide as its words; a
-second is bold; the rest are bold italic. A list item's rows hang under its first word, and a fenced
-block is a panel with its spaces kept. Code keeps its backticks, struck words their `~~`, a quote
-its `>` on every row and a task its box, all muted. A link is its words, then its address in
+`*italic*` is italic. Headings are bold in their color: a first has a muted rule under it, as wide
+as its words, and those below a second are italic too. A list's bullets are `•`, a list item's rows
+hang under its first word, and a fenced block is a panel with its spaces kept. Code is in its color
+on a panel, with a blank cell where each backtick stood; with `NO_COLOR` it keeps them, so every
+word is in the same cell either way. Struck words keep their `~~` and a task its box, muted, and
+each row of a quote starts with a muted `▎`. A link is its words, in their color, then its address in
 parentheses, muted and whole, never underlined: only a card's number opens. Each line the bot wrote
 stays a line. Anything else, and any mark that doesn't close, stays as written. An ask is never read
 for markup.
@@ -141,3 +155,4 @@ about the box stands outside it.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it; those
   are details.
 - Don't add a color, a glyph or a key for one screen.
+- Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

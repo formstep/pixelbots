@@ -176,9 +176,9 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
 /// 108×50, details on, `NO_COLOR`: from the bot's message to the composer.
 const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │   │ I found the cause. Checks:
-│   │ - `cargo test` fails in `checkout::retry` one run in five, because the
+│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
 │   │   retry races the timer and the test reads the clock twice
-│   │ - see #61 and #61
+│   │ • see #61 and #61
 │   │
 │   │ │ fn retry() {
 │   │ │     sleep(1);
@@ -217,7 +217,7 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │   › Answer developer's request above · esc to answer later"#;
 
 /// The same in color, where a background marks the code and the box.
-const COLOR: &str = r"│   │ - see #61 and #61
+const COLOR: &str = r"│   │ • see #61 and #61
 │   │
 │   │   fn retry() {
 │   │       sleep(1);
@@ -279,10 +279,10 @@ const SMALL_FOLDED: &str = r"│     Fix the flaky checkout test, see #61
 │
 │   ✢ developer 01:00
 │   │ I found the cause. Checks:
-│   │ - `cargo test` fails in `checkout::retry` one
+│   │ • `cargo test` fails in `checkout::retry` one
 │   │   run in five, because the retry races the
 │   │   timer and the test reads the clock twice
-│   │ - see #61 and #61
+│   │ • see #61 and #61
 │   │
 │   │ │ fn retry() {
 │   │ │     sleep(1);
@@ -678,11 +678,18 @@ mod the_chat_screens_as_drawn {
             .replace("│   │   cargo", "│   │ │ cargo")
     }
 
+    /// The same rows in color, where a background stands for backticks.
+    fn color_of(sketch: &str) -> String {
+        let rows = sketch.lines().map(|row| row.replace('`', " "));
+        let rows: Vec<String> = rows.map(|row| row.trim_end().to_string()).collect();
+        rows.join("\n")
+    }
+
     #[test]
     fn a_message_with_everything_marked_up() {
         let app = said(MARKED);
         let [color, plain] = print("everything marked up", &app, BIG);
-        assert_holds(&color, MARKED_BIG, "the message");
+        assert_holds(&color, &color_of(MARKED_BIG), "the message");
         assert_holds(&plain, &plain_of(MARKED_BIG), "the message, NO_COLOR");
     }
 
@@ -693,10 +700,10 @@ mod the_chat_screens_as_drawn {
         let last = MARKED_SMALL.find("│   │ 1. Release").unwrap();
         let end = &MARKED_SMALL[last..];
         assert_eq!(end.lines().count(), 16);
-        assert_holds(&color, end, "the message's end");
+        assert_holds(&color, &color_of(end), "the message's end");
         assert_holds(&plain, &plain_of(end), "its end, NO_COLOR");
         let [color, plain] = print("the same, all of it", &app, (80, 48));
-        assert_holds(&color, MARKED_SMALL, "the message");
+        assert_holds(&color, &color_of(MARKED_SMALL), "the message");
         assert_holds(&plain, &plain_of(MARKED_SMALL), "the message, NO_COLOR");
     }
 
@@ -704,7 +711,7 @@ mod the_chat_screens_as_drawn {
     fn a_table_too_wide_for_the_pane() {
         let app = said(JOBS);
         let [color, plain] = print("a table too wide", &app, SMALL_SIZE);
-        assert_holds(&color, JOBS_SMALL, "the table");
+        assert_holds(&color, &color_of(JOBS_SMALL), "the table");
         assert_holds(&plain, JOBS_SMALL, "the table, NO_COLOR");
         print("a table too wide", &app, BIG);
     }
@@ -724,7 +731,7 @@ mod the_chat_screens_as_drawn {
         let half = " ".repeat(22);
         let capped = format!(
             "│   │ Look:\n│   │ {half}a line set in deeper\n│   │ {half}than the pane\n\
-             │   │ - and a list\n│   │   - in a list"
+             │   │ • and a list\n│   │   • in a list"
         );
         assert_holds(&color, &capped, "a line set in deep");
     }
@@ -771,12 +778,12 @@ const MARKED_BIG: &str = "\
 │   │
 │   │ Left to do
 │   │ 1. Release note
-│   │    - [x] drafted
-│   │    - [ ] read by @qa
+│   │    • [x] drafted
+│   │    • [ ] read by @qa
 │   │ 2. Merge after #62
 │   │
-│   │ > A retry must not outlive its checkout, whoever started it and however
-│   │ > late.
+│   │ ▎ A retry must not outlive its checkout, whoever started it and however
+│   │ ▎ late.
 │   │
 │   │   sh
 │   │   cargo test checkout
@@ -804,12 +811,12 @@ const MARKED_SMALL: &str = "\
 │   │
 │   │ Left to do
 │   │ 1. Release note
-│   │    - [x] drafted
-│   │    - [ ] read by @qa
+│   │    • [x] drafted
+│   │    • [ ] read by @qa
 │   │ 2. Merge after #62
 │   │
-│   │ > A retry must not outlive its checkout,
-│   │ > whoever started it and however late.
+│   │ ▎ A retry must not outlive its checkout,
+│   │ ▎ whoever started it and however late.
 │   │
 │   │   sh
 │   │   cargo test checkout

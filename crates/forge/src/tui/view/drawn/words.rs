@@ -147,7 +147,7 @@ fn assert_opens(said: &str, before: &[&str]) {
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |b: &Buffer| -> Vec<String> {
             let rows = rows(b).into_iter();
-            rows.map(|row| row.replace('│', " ").trim_end().to_string())
+            rows.map(|row| row.replace(['│', '`'], " ").trim_end().to_string())
                 .collect()
         };
         assert_eq!(words(&color), words(&plain), "{size:?}");

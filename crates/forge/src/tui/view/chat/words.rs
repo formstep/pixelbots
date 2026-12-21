@@ -6,9 +6,9 @@
 mod table;
 
 use super::{HANG, Theme, link};
-use crate::tui::markup::{self, Block, Fence, Line, Look, Piece, Reply, Rule, Voice};
+use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
 use crate::tui::view::rows::Row;
-use forge::columns::drawn;
+use forge::columns::{drawn, wide};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
@@ -24,7 +24,9 @@ const TAB: usize = 4;
 /// What follows the last word of a reply being written.
 const CURSOR: &str = "▍";
 /// What starts every row of a quote, once for each of its levels.
-const QUOTE: &str = "> ";
+const QUOTE: &str = "▎ ";
+/// What a list item's marker is drawn as, unless it's a number.
+const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
 const RULE: &str = "─";
 
@@ -45,8 +47,7 @@ struct Cell<'a> {
     shown: &'a str,
     width: usize,
     style: Style,
-    /// Whether a card named here opens: not in a link's address.
-    opens: bool,
+    voice: Voice,
 }
 
 /// The columns `cells` take.
@@ -130,7 +131,8 @@ impl Words<'_> {
         }
     }
 
-    /// A code block: a panel as wide as the text, its spaces kept.
+    /// A code block: a panel as wide as the text, its spaces kept and its
+    /// parts colored by the language it names.
     fn fence(&self, fence: &Fence, reply: Reply) -> Vec<Row> {
         let t = self.t;
         let first = if fence.closing.is_none() && reply == Reply::Whole {
@@ -138,13 +140,18 @@ impl Words<'_> {
         } else {
             &fence.language
         };
-        let head = (!first.is_empty()).then_some((first, t.muted));
-        let code = fence.code.iter().map(|at| (at, t.text));
-        let mut rows: Vec<Vec<Span<'static>>> = head
-            .into_iter()
-            .chain(code)
-            .flat_map(|(at, style)| self.code(at, style))
-            .collect();
+        let mut rows = Vec::new();
+        if !first.is_empty() {
+            rows.extend(self.code(first, |_| t.muted));
+        }
+        let mut syntax = Syntax::of(&self.text[fence.language.clone()]);
+        for at in &fence.code {
+            let parts = syntax.line(&self.text[at.clone()]);
+            rows.extend(self.code(at, |byte| {
+                let part = parts.partition_point(|(part, _)| part.end <= byte - at.start);
+                parts.get(part).map_or(t.text, |(_, part)| self.part(*part))
+            }));
+        }
         if rows.is_empty() {
             rows.push(Vec::new());
         }
@@ -157,14 +164,37 @@ impl Words<'_> {
             .collect()
     }
 
-    /// A line of code, cut where the block's width ends.
-    fn code(&self, at: &Range<usize>, style: Style) -> Vec<Vec<Span<'static>>> {
+    /// How a part of a code block looks.
+    fn part(&self, part: Part) -> Style {
+        let code = &self.t.code;
+        match part {
+            Part::Plain => self.t.text,
+            Part::Keyword => code.keyword,
+            Part::Type => code.kind,
+            Part::Name => code.name,
+            Part::Text => code.text,
+            Part::Number => code.number,
+            Part::Comment => code.comment,
+            Part::Added => self.t.good,
+            Part::Removed => self.t.bad,
+        }
+    }
+
+    /// A line of code, cut where the block's width ends, each character as
+    /// `style` says for where it is.
+    fn code(&self, at: &Range<usize>, style: impl Fn(usize) -> Style) -> Vec<Vec<Span<'static>>> {
         let room = self.width.saturating_sub(PAD * 2);
         let mut rows = vec![Vec::new()];
         let mut used = 0;
-        let cells = cells(self.text, at, style).flat_map(|cell| match cell.shown {
-            "\t" => std::iter::repeat_n(cell.blank(), TAB),
-            _ => std::iter::repeat_n(cell, 1),
+        let cells = cells(self.text, at, self.t.text).flat_map(|cell| {
+            let cell = Cell {
+                style: style(cell.at),
+                ..cell
+            };
+            match cell.shown {
+                "\t" => std::iter::repeat_n(cell.blank(), TAB),
+                _ => std::iter::repeat_n(cell, 1),
+            }
         });
         for cell in cells {
             if used + cell.width > room && used > 0 {
@@ -182,7 +212,7 @@ impl Words<'_> {
         let Some(quote) = &line.quote else {
             return self.words(line, self.width);
         };
-        let marks = quote.indent + quote.levels * QUOTE.len();
+        let marks = quote.indent + quote.levels * wide(QUOTE);
         if marks > self.width / 2 {
             let written = markup::written(quote.line.clone(), quote.indent);
             return self.words(&written, self.width);
@@ -225,11 +255,14 @@ impl Words<'_> {
     fn cells(&self, pieces: &[Piece]) -> Vec<Cell<'_>> {
         let cells = pieces.iter().flat_map(|Piece { at, look }| {
             cells(self.text, at, self.style(*look)).map(|cell| Cell {
-                opens: look.voice != Voice::Address,
-                ..if cell.shown == "\t" || look.voice == Voice::Blank {
-                    cell.blank()
-                } else {
-                    cell
+                voice: look.voice,
+                ..match (look.voice, cell.shown) {
+                    (_, "\t") | (Voice::Blank, _) => cell.blank(),
+                    (Voice::Marker, "-" | "*" | "+") => Cell {
+                        shown: BULLET,
+                        ..cell
+                    },
+                    _ => cell,
                 }
             })
         });
@@ -237,14 +270,17 @@ impl Words<'_> {
     }
 
     fn style(&self, look: Look) -> Style {
-        if look.voice != Voice::Words {
-            return self.t.muted;
-        }
-        let mut style = match look {
-            Look { struck: true, .. } => self.t.struck,
-            Look { bold: true, .. } => self.t.strong,
-            Look { italic: true, .. } => self.t.slanted,
-            _ => self.t.text,
+        let (t, marks) = (self.t, &self.t.marks);
+        let mut style = match (look.voice, look) {
+            (Voice::Mark | Voice::Address | Voice::Blank, _) => return t.muted,
+            (Voice::Marker, _) => return marks.marker,
+            (_, Look { struck: true, .. }) => t.struck,
+            (Voice::Code | Voice::Ticks, _) => return marks.code,
+            (Voice::Link, _) => marks.link,
+            (Voice::Heading, _) => marks.heading,
+            (Voice::Words, Look { bold: true, .. }) => t.strong,
+            (Voice::Words, Look { italic: true, .. }) => t.slanted,
+            (Voice::Words, _) => t.text,
         };
         if look.bold {
             style = style.add_modifier(Modifier::BOLD);
@@ -255,6 +291,15 @@ impl Words<'_> {
         style
     }
 
+    /// What's drawn for `cell`: a tick's stand-in only once the rows are
+    /// wrapped, so they're the same with color and without.
+    fn glyph<'c>(&self, cell: &Cell<'c>) -> &'c str {
+        match cell.voice {
+            Voice::Ticks => self.t.marks.tick,
+            _ => cell.shown,
+        }
+    }
+
     /// A row's cells as spans, a card's number in it a link if all of it
     /// is in this row.
     fn spans(&self, mut row: Vec<Cell<'_>>) -> Vec<Span<'static>> {
@@ -263,7 +308,8 @@ impl Words<'_> {
             let from = self.links.partition_point(|at| at.start < start);
             let here = self.links[from..].iter().take_while(|at| at.end <= end);
             for at in here {
-                let named = |cell: &&mut Cell<'_>| cell.opens && at.contains(&cell.at);
+                let named =
+                    |cell: &&mut Cell<'_>| cell.voice != Voice::Address && at.contains(&cell.at);
                 for cell in row.iter_mut().filter(named) {
                     cell.style = link(self.t);
                 }
@@ -271,7 +317,7 @@ impl Words<'_> {
         }
         row.chunk_by(|a, b| a.style == b.style)
             .map(|same| {
-                let shown: String = same.iter().map(|cell| cell.shown).collect();
+                let shown: String = same.iter().map(|cell| self.glyph(cell)).collect();
                 Span::styled(shown, same[0].style)
             })
             .collect()
@@ -341,7 +387,7 @@ fn cells<'a>(
             shown,
             width,
             style,
-            opens: true,
+            voice: Voice::Words,
         }
     })
 }
@@ -350,7 +396,6 @@ fn cells<'a>(
 mod tests {
     use super::*;
     use crate::tui::view::drawn::MARKED;
-    use forge::columns::wide;
 
     fn words<'a>(text: &'a str, t: &'a Theme, width: usize) -> Words<'a> {
         let links = crate::tui::cards::named(text);
@@ -379,9 +424,9 @@ mod tests {
             bots(text, 20, Reply::Whole),
             [
                 "│ Checks:",
-                "│ - `cargo test` fails",
+                "│ • `cargo test` fails",
                 "│   one run in five",
-                "│   - see this one too",
+                "│   • see this one too",
             ]
         );
         let t = Theme::color();
@@ -391,9 +436,8 @@ mod tests {
             spans.iter().find(|s| s.content == said).unwrap().style
         };
         assert_eq!(style(0, "Checks:"), t.strong);
-        assert_eq!(style(1, "-"), t.muted);
-        assert_eq!(style(1, "`"), t.muted);
-        assert_eq!(style(1, "cargo test"), t.text);
+        assert_eq!(style(1, "•"), t.marks.marker);
+        assert_eq!(style(1, " cargo test "), t.marks.code);
     }
 
     #[test]
@@ -483,7 +527,10 @@ mod tests {
     fn no_word_is_lost_and_no_row_too_wide() {
         let text = "- 日本語です ⚠️⚠️ and a_word_longer_than_a_row_is\n      deep\n\
                     | a | b |\n```\n\tcode  👨‍👩‍👧 end\n```\n12) x";
-        let squeezed = |s: &str| s.replace(['`', ' ', '\t', '\n', '│'], "");
+        let squeezed = |s: &str| {
+            let bulleted = s.replace("- 日", "• 日");
+            bulleted.replace(['`', ' ', '\t', '\n', '│'], "")
+        };
         for width in 10..60 {
             let rows = bots(text, width, Reply::Whole);
             assert_eq!(squeezed(&rows.concat()), squeezed(text), "{width}");
@@ -512,7 +559,7 @@ mod tests {
     /// What's drawn without what Forge adds: the edge, rules, a quote's
     /// marks on each row and the blanks.
     fn bare(text: &str) -> String {
-        let added = |c: char| c.is_whitespace() || "│─▍>".contains(c);
+        let added = |c: char| c.is_whitespace() || "│─▍▎>".contains(c);
         text.chars().filter(|c| !added(*c)).collect()
     }
 
@@ -531,7 +578,7 @@ mod tests {
                     > > quoted ***c***\n[words](https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
                     [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
                     [https://p/q](https://p/q)\n| r |\n---\n日本語です";
-        let drawn = "Title `a`\nTwo b\n- [x] ~~no~~ yes\n1. [ ] deep\nquoted c\n\
+        let drawn = "Title `a`\nTwo b\n• [x] ~~no~~ yes\n1. [ ] deep\nquoted c\n\
                      words (https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
                      [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
                      https://p/q\n| r |\n日本語です";
@@ -638,12 +685,12 @@ mod tests {
         let text = format!("{}*a* b", "> ".repeat(6));
         assert_eq!(
             bots(&text, 24, Reply::Whole),
-            [format!("│ {}a b", "> ".repeat(6))]
+            [format!("│ {}a b", "▎ ".repeat(6))]
         );
         assert_eq!(bots(&text, 23, Reply::Whole), [format!("│ {text}")]);
         assert_eq!(
             bots("- a\n  > one two three", 14, Reply::Whole),
-            ["│ - a", "│   > one two", "│   > three"]
+            ["│ • a", "│   ▎ one two", "│   ▎ three"]
         );
     }
 
@@ -654,16 +701,16 @@ mod tests {
         let rows = words(text, &t, 60).bots(Reply::Whole);
         let spans: Vec<Span<'_>> = rows.iter().flat_map(|r| r.line.spans.clone()).collect();
         for (said, style) in [
-            ("one", t.strong),
+            ("one", t.marks.heading),
             ("───", t.muted),
-            ("three", t.strong.add_modifier(Modifier::ITALIC)),
+            ("three", t.marks.heading.add_modifier(Modifier::ITALIC)),
             ("slant", t.slanted),
             ("gone", t.struck),
             ("~~", t.muted),
-            (" words ", t.text),
+            ("words ", t.marks.link),
             ("#61", link(&t)),
             (" (https://x/y (#62))", t.muted),
-            ("> ", t.muted),
+            ("▎ ", t.muted),
             ("q", t.text),
         ] {
             let span = spans.iter().find(|s| s.content == said);
