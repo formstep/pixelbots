@@ -17,7 +17,7 @@ use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
@@ -64,20 +64,20 @@ fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
 /// Where scrolling `by` rows ends up in a chat screen whose body is `area`.
 pub(in crate::tui) fn scrolled(app: &App, area: Rect, by: isize) -> Scrolled {
     let (flow, height) = flow_in(app, area);
-    flow.scrolled(&app.place, height, by)
+    flow.scrolled(app.chat_place(), height, by)
 }
 
 /// The chat's place now, by the message on top even at the newest, so that
 /// it stays there while more comes.
 pub(in crate::tui) fn held(app: &App, area: Rect) -> Place {
     let (flow, height) = flow_in(app, area);
-    flow.held(&app.place, height)
+    flow.held(app.chat_place(), height)
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
 pub(in crate::tui) fn without_blanks(app: &App, area: Rect) -> Option<Place> {
     let (flow, height) = flow_in(app, area);
-    flow.without_blanks(&app.place, height)
+    flow.without_blanks(app.chat_place(), height)
 }
 
 /// `/install`'s form in a chat screen whose body is `area`: all its rows,
@@ -126,8 +126,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         hrule(frame, t, across);
     }
     // Held still to select text in, the chat goes on after by itself.
-    let held = app.selection.as_ref().is_some_and(|s| s.held);
-    if more_below && !held {
+    if more_below && !app.chat_is_held() {
         newer(frame, app, t, over);
     }
 }
@@ -153,8 +152,7 @@ fn newer(frame: &mut Frame<'_>, app: &App, t: &Theme, over: Rect) {
 }
 
 /// Where each part of the open channel goes, and the parts whose height
-/// decides it. The view draws from it and a click is read against it, so
-/// what you click is what is drawn there.
+/// decides it.
 struct Parts {
     /// The channel between its margins; the text's own columns in it.
     inner: Rect,
@@ -316,8 +314,8 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     app.spots.pane(main, Pane::Text);
     paint(frame, purpose_area, &purpose);
     let flow = message_rows(app, t, body.width);
-    let (part, shown) = flow.shown(&app.place, messages);
-    paint(frame, part, shown);
+    let (part, shown) = flow.shown(app.chat_place(), messages);
+    paint_targets(frame, &app.spots, part, shown);
     note_links(app, t, part, shown);
     paint(frame, card_area, &asked);
     if let Some(at) = cursor {
@@ -342,7 +340,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     compose::compose(frame, app, t, composer, blanks);
     Channel {
         over,
-        more_below: flow.more_below(&app.place, usize::from(messages.height)),
+        more_below: flow.more_below(app.chat_place(), usize::from(messages.height)),
     }
 }
 

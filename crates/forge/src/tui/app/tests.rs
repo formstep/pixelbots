@@ -453,3 +453,25 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     assert_eq!(heard(&mut app, "memory.saved"), [app.memory.load()]);
     assert_eq!(heard(&mut app, "artifact.pinned"), []);
 }
+
+/// `d` and `r` act on the run you chose, also once a newer one comes above.
+#[test]
+fn the_selected_run_stays_selected_when_another_starts() {
+    use crate::tui::keys::tests::run;
+    let list = |numbers: &[u64]| {
+        let runs = numbers
+            .iter()
+            .map(|n| run(*n, "all", RunStatus::Interrupted));
+        Msg::Runs(runs.collect())
+    };
+    let mut app = App::default();
+    app.show(Screen::Runs, Focus::Navigating);
+    app.update(list(&[2, 1]));
+    app.update(list(&[3, 2, 1]));
+    assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");
+    app.focus = Focus::Within;
+    app.update(list(&[4, 3, 2, 1]));
+    assert_eq!(app.runs[app.run_cursor].number, 3);
+    app.update(list(&[4]));
+    assert_eq!(app.run_cursor, 0, "it's gone");
+}

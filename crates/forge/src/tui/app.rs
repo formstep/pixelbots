@@ -471,11 +471,7 @@ impl App {
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => self.bots_loaded(bots),
-            Msg::Runs(runs) => {
-                self.runs = runs;
-                self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
-                self.load_detail()
-            }
+            Msg::Runs(runs) => self.runs_listed(runs),
             Msg::Run(detail) => {
                 // You may have moved on while it loaded.
                 if self

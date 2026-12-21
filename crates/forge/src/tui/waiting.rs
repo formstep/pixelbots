@@ -129,9 +129,7 @@ impl App {
             (KeyCode::Esc, _) => self.show(Screen::Chat, Focus::Navigating),
             (KeyCode::Char('o'), Some(item)) => self.open_source(item),
             (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
-            (KeyCode::Char('d'), Some(Item::Run(n))) => {
-                vec![Effect::Request(Request::Discard(n))]
-            }
+            (KeyCode::Char('d'), Some(Item::Run(n))) => self.warn_of_discard(n),
             // A command is edited where it was asked; any other edit is
             // the card's.
             (KeyCode::Char('e'), Some(Item::Ask(_)))
@@ -391,10 +389,9 @@ mod tests {
             press(&mut app, KeyCode::Char('r')),
             [Effect::Request(Request::Resume(7))]
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('d')),
-            [Effect::Request(Request::Discard(7))]
-        );
+        assert_eq!(press(&mut app, KeyCode::Char('d')), [], "it asks first");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Warning);
+        press(&mut app, KeyCode::Esc);
         assert!(
             press(&mut app, KeyCode::Char('y')).is_empty(),
             "y doesn't answer a run"

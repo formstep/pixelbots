@@ -9,7 +9,7 @@
 use super::Theme;
 use super::avatar;
 use super::board::{facts, labeled};
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, tail_cut};
 use super::words::{HANG, Words, mine};
 use crate::tui::app::{App, Screen};
@@ -47,7 +47,7 @@ pub(super) fn card(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let below = last - from + 1;
         *end = Row::text(0, format!("… {below} more lines · ↓"), t.muted);
     }
-    paint(frame, area, &shown);
+    paint_targets(frame, &app.spots, area, &shown);
 }
 
 /// The most rows the open card can be scrolled in `area`.

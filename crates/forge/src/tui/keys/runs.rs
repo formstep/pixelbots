@@ -1,6 +1,7 @@
 //! The keys of the Runs screen: its runs tab and its log tab (spec §10.4).
 
-use crate::tui::app::{App, Effect, Request, RunsTab};
+use crate::tui::app::{App, Effect, Focus, Request, RunsTab};
+use forge_proto::RunSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -39,6 +40,19 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// The runs, listed anew. The selection is a run, not a row, as newer
+    /// ones come above it; it's the newest until you go to the list.
+    pub(in crate::tui) fn runs_listed(&mut self, runs: Vec<RunSummary>) -> Vec<Effect> {
+        let chosen = self.run_cursor > 0 || self.focus == Focus::Within;
+        let selected = self.runs.get(self.run_cursor).filter(|_| chosen);
+        let selected = selected.map(|r| r.number);
+        self.runs = runs;
+        let at = self.runs.iter().position(|r| Some(r.number) == selected);
+        let last = self.runs.len().saturating_sub(1);
+        self.run_cursor = at.unwrap_or(self.run_cursor.min(last));
+        self.load_detail()
     }
 
     /// Move `by` runs in the list, stopping at its ends.

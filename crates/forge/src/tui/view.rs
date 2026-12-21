@@ -35,6 +35,7 @@ pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
 use super::messages::Place;
+use super::selection::Taken;
 use super::settings::lines::Line;
 use super::theme::Theme;
 use ratatui::Frame;
@@ -163,7 +164,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_in(frame, app, &t);
     solid(frame.buffer_mut());
     if let Some(selection) = app.selection.as_ref().filter(|s| !s.is_click()) {
-        for (y, columns) in selection.rows() {
+        // What's lit is what's copied.
+        for Taken { y, columns, .. } in selection.cells(frame.buffer_mut(), &app.spots) {
             let row = Rect::new(columns.start, y, columns.len().try_into().unwrap_or(0), 1);
             let row = row.intersection(frame.area());
             frame.buffer_mut().set_style(row, t.picked);

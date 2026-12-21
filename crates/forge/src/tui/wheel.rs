@@ -47,7 +47,7 @@ impl Turn {
 impl App {
     pub fn wheel(&mut self, turn: Turn) -> Vec<Effect> {
         let by = turn.notches;
-        self.selection_over();
+        self.selection = None;
         match self.key_mode() {
             KeyMode::Warning | KeyMode::NewFactory | KeyMode::Entering(_) => return Vec::new(),
             KeyMode::Install { .. } => {

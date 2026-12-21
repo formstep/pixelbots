@@ -5,7 +5,9 @@
 
 use super::app::{App, Msg, Screen};
 use super::messages::Place;
+use super::spots::{Broken, Spots, Target};
 use super::view;
+use forge::text::seen;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
@@ -18,10 +20,12 @@ pub struct Selection {
     to: Position,
     /// The part of the screen it's in.
     within: Rect,
+    /// What the button went down on: a click goes there, whatever is drawn
+    /// in its place meanwhile.
+    on: Option<Target>,
+    /// Where the chat stays while this lasts, if it followed what comes.
+    still: Option<Place>,
     pub stage: Stage,
-    /// Whether the chat followed what comes before it was held still for
-    /// this.
-    pub held: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,23 +38,27 @@ pub enum Stage {
     Copied,
 }
 
+/// A press and what it was on, let go where it went down.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Click {
+    pub at: Position,
+    pub on: Target,
+}
+
 impl Selection {
-    pub fn new(from: Position, within: Rect) -> Self {
+    fn new(from: Position, within: Rect, on: Option<Target>) -> Self {
         Self {
             from,
             to: from,
             within,
+            on,
+            still: None,
             stage: Stage::Held,
-            held: false,
         }
     }
 
-    pub fn from(&self) -> Position {
-        self.from
-    }
-
     /// Take the pointer to `to`, no further than the edges.
-    pub fn drag(&mut self, to: Position) {
+    fn drag(&mut self, to: Position) {
         let Rect { x, y, .. } = self.within;
         self.to = Position::new(
             to.x.clamp(x, self.within.right().saturating_sub(1).max(x)),
@@ -64,7 +72,7 @@ impl Selection {
     }
 
     /// Its columns in each row of the screen it's on, from the top.
-    pub fn rows(&self) -> impl Iterator<Item = (u16, Range<u16>)> {
+    fn rows(&self) -> impl Iterator<Item = (u16, Range<u16>)> {
         let key = |at: Position| (at.y, at.x);
         let (first, last) = if key(self.from) <= key(self.to) {
             (self.from, self.to)
@@ -83,51 +91,105 @@ impl Selection {
         })
     }
 
-    /// The text it covers on a drawn screen, without the blanks at the ends
-    /// of its rows and those every row but the first starts with.
-    pub fn text(&self, drawn: &Buffer) -> String {
-        let rows: Vec<String> = self
-            .rows()
-            .map(|(y, columns)| {
-                let mut row = String::new();
-                let mut next = columns.start;
-                for x in columns {
-                    let Some(cell) = drawn.cell(Position::new(x, y)).filter(|_| x >= next) else {
-                        continue;
-                    };
-                    row.push_str(cell.symbol());
-                    // The cells a wide character covers hold nothing.
-                    let wide = forge::columns::wide(cell.symbol());
-                    next = x.saturating_add(u16::try_from(wide).unwrap_or(1).max(1));
+    /// The cells it takes in each row of `drawn`: all of a wide character
+    /// if any of it, and no mark at the side of a text that `spots` has.
+    pub fn cells(&self, drawn: &Buffer, spots: &Spots) -> Vec<Taken> {
+        let within = self.within.x..self.within.right();
+        self.rows()
+            .map(|(y, mut columns)| {
+                let wide_before = columns.start > within.start
+                    && drawn
+                        .cell(Position::new(columns.start - 1, y))
+                        .is_some_and(|cell| forge::columns::wide(cell.symbol()) > 1);
+                if wide_before {
+                    columns.start -= 1;
                 }
-                row.truncate(row.trim_end().len());
-                row
+                let text = spots.text_in(y, &within);
+                if let Some(text) = &text {
+                    columns.start = columns.start.max(text.columns.start);
+                    columns.end = columns.end.min(text.columns.end).max(columns.start);
+                }
+                Taken {
+                    y,
+                    columns,
+                    broken: text.as_ref().and_then(|text| text.broken),
+                    noted: text.is_some(),
+                }
             })
-            .collect();
-        let indent = |row: &String| row.len() - row.trim_start_matches(' ').len();
-        let rest = rows.iter().skip(1).filter(|row| !row.is_empty());
-        let margin = rest.map(indent).min().unwrap_or(0);
-        let rows = rows.iter().enumerate().map(|(n, row)| match n {
-            0 => row.as_str(),
-            _ => row.get(margin..).unwrap_or_default(),
-        });
-        rows.collect::<Vec<_>>().join("\n")
+            .collect()
+    }
+
+    /// Its text on a drawn screen: a line broken to fit its width in one
+    /// piece again, without the blanks at the ends of rows, the marks at
+    /// their sides, and characters you can't see.
+    fn text(&self, drawn: &Buffer, spots: &Spots) -> String {
+        let taken = self.cells(drawn, spots);
+        let rows: Vec<String> = taken.iter().map(|row| row.text(drawn)).collect();
+        // Rows no view told us the text of: what they're all set in by.
+        let indent = |row: &str| row.len() - row.trim_start_matches(' ').len();
+        let margin = std::iter::zip(&taken, &rows)
+            .skip(1)
+            .filter(|(taken, row)| !taken.noted && !row.is_empty())
+            .map(|(_, row)| indent(row))
+            .min()
+            .unwrap_or(0);
+        let mut out = String::new();
+        for (n, (taken, row)) in std::iter::zip(&taken, &rows).enumerate() {
+            let from = if n == 0 || taken.noted { 0 } else { margin };
+            match taken.broken {
+                _ if n == 0 => {}
+                Some(Broken::Word) => {}
+                Some(Broken::Space) => out.push(' '),
+                None => out.push('\n'),
+            }
+            out.push_str(row.get(from..).unwrap_or_default());
+        }
+        seen(&out)
+    }
+}
+
+/// What a selection takes of one row.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Taken {
+    pub y: u16,
+    pub columns: Range<u16>,
+    broken: Option<Broken>,
+    /// Whether the row's own text is known, so its blanks are part of it.
+    noted: bool,
+}
+
+impl Taken {
+    /// Its text on `drawn`, without the blanks at the end.
+    fn text(&self, drawn: &Buffer) -> String {
+        let mut row = String::new();
+        let mut next = self.columns.start;
+        for x in self.columns.clone() {
+            let Some(cell) = drawn.cell(Position::new(x, self.y)).filter(|_| x >= next) else {
+                continue;
+            };
+            row.push_str(cell.symbol());
+            // The cells a wide character covers hold nothing.
+            let wide = forge::columns::wide(cell.symbol());
+            next = x.saturating_add(u16::try_from(wide).unwrap_or(1).max(1));
+        }
+        row.truncate(row.trim_end().len());
+        row
     }
 }
 
 impl App {
     /// The button went down at `at`: a click, or where a selection starts.
     pub(super) fn press(&mut self, at: Position) {
-        self.selection_over();
+        self.selection = None;
         let screen = Rect::new(0, 0, self.panes.width, self.panes.height);
         let within = self.spots.pane_at(at).map_or(screen, |(area, _)| area);
-        self.selection = Some(Selection::new(at, within));
+        self.selection = Some(Selection::new(at, within, self.spots.at(at)));
     }
 
     /// The pointer went to `at` with the button down. The chat stays still
     /// until you let go, however much is said meanwhile.
     pub(super) fn select_to(&mut self, at: Position) {
-        let follows = self.screen == Screen::Chat && self.place == Place::Newest;
+        let follows = self.screen == Screen::Chat && *self.chat_place() == Place::Newest;
         let Some(selection) = &mut self.selection else {
             return;
         };
@@ -136,25 +198,26 @@ impl App {
         }
         selection.drag(at);
         if follows && !selection.is_click() {
-            selection.held = true;
-            self.place = view::held_place(self);
+            let place = view::held_place(self);
+            if let Some(selection) = &mut self.selection {
+                selection.still = Some(place);
+            }
         }
     }
 
-    /// The button is up. Where it went down if that was a click; else the
+    /// The button is up. What it went down on if that was a click; else the
     /// selection's text is ready to copy.
-    pub(super) fn let_go(&mut self) -> Option<Position> {
+    pub(super) fn let_go(&mut self) -> Option<Click> {
         let selection = self.selection.as_mut()?;
         if selection.stage != Stage::Held {
             return None;
         }
-        if selection.is_click() {
-            let at = selection.from();
-            self.selection = None;
-            return Some(at);
+        if !selection.is_click() {
+            selection.stage = Stage::LetGo;
+            return None;
         }
-        selection.stage = Stage::LetGo;
-        None
+        let Selection { from: at, on, .. } = self.selection.take()?;
+        on.map(|on| Click { at, on })
     }
 
     /// The text you've just let go of, from the screen it's `drawn` on:
@@ -164,8 +227,13 @@ impl App {
         if selection.stage != Stage::LetGo {
             return None;
         }
+        let text = selection.text(drawn, &self.spots);
+        if text.trim().is_empty() {
+            self.selection = None;
+            return None;
+        }
         selection.stage = Stage::Copied;
-        Some(selection.text(drawn)).filter(|text| !text.trim().is_empty())
+        Some(text)
     }
 
     /// `msg` may change what's on the screen: text that's copied isn't lit
@@ -178,7 +246,7 @@ impl App {
             _ => matches!(&self.selection, Some(s) if s.stage == Stage::Copied),
         };
         if over {
-            self.selection_over();
+            self.selection = None;
         }
     }
 
@@ -191,11 +259,18 @@ impl App {
             .map(|s| s.rows().count())
     }
 
-    /// Nothing is selected any more: you went on.
-    pub(super) fn selection_over(&mut self) {
-        if self.selection.take().is_some_and(|s| s.held) {
-            self.place = Place::Newest;
-        }
+    /// Where the open chat is: still while you select in it.
+    pub fn chat_place(&self) -> &Place {
+        self.still().unwrap_or(&self.place)
+    }
+
+    /// Whether the chat would go on with what comes, but for a selection.
+    pub fn chat_is_held(&self) -> bool {
+        self.still().is_some()
+    }
+
+    fn still(&self) -> Option<&Place> {
+        self.selection.as_ref()?.still.as_ref()
     }
 }
 
@@ -216,9 +291,66 @@ mod tests {
     fn selected(rows: &[&str], from: (u16, u16), to: (u16, u16)) -> String {
         // A sidebar's 10 columns, then the text.
         let within = Rect::new(10, 0, 20, 5);
-        let mut selection = Selection::new(from.into(), within);
+        let mut selection = Selection::new(from.into(), within, None);
         selection.drag(to.into());
-        selection.text(&drawn(rows))
+        selection.text(&drawn(rows), &Spots::default())
+    }
+
+    /// `said` by a bot, dragged over from its first row to its last in a
+    /// terminal `width` columns wide.
+    fn copied(said: &str, width: u16) -> String {
+        use crate::tui::app::tests::{message, posted};
+        use crate::tui::mouse::tests::at;
+        use crate::tui::view::tests::buffer;
+        use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+        let mut app = App::default();
+        app.update(Msg::Resized { width, height: 40 });
+        app.update(posted(1, &message(1, "all", "qa", "bot", said)));
+        let theme = crate::tui::theme::Theme::plain();
+        let shown = buffer(&app, &theme, width, 40);
+        // Beside the divider, which the mouse takes hold of.
+        let left = app.panes.sidebar() + 2;
+        let said = |y: &u16| (left..width).any(|x| shown[(x, *y)].symbol() == "│");
+        let rows: Vec<u16> = (0..40).filter(said).collect();
+        let (first, last) = (rows[0], rows[rows.len() - 1]);
+        let button = MouseButton::Left;
+        app.mouse(at(MouseEventKind::Down(button), left, first));
+        app.mouse(at(MouseEventKind::Drag(button), width - 1, last));
+        app.mouse(at(MouseEventKind::Up(button), width - 1, last));
+        app.selected_text(&buffer(&app, &theme, width, 40))
+            .expect("the text")
+    }
+
+    /// A command broken in two would run its first half when it's pasted.
+    #[test]
+    fn a_line_too_long_for_its_width_is_copied_in_one_piece() {
+        let path = "/a/long/path/to/some/folder/".repeat(6);
+        let code = format!("```sh\nrm -rf {path}target\n    echo done\n```");
+        for width in [60, 80, 200] {
+            let text = copied(&code, width);
+            assert_eq!(
+                text,
+                format!("sh\nrm -rf {path}target\n    echo done"),
+                "{width} columns"
+            );
+        }
+        let said = "It waits for the retry that the queue sends, ".repeat(5);
+        let list = format!("{said}then stops.\n- {said}and a second\n- short");
+        for width in [60, 80, 200] {
+            assert_eq!(
+                copied(&list, width),
+                list.replace("- ", "• "),
+                "{width} columns"
+            );
+        }
+    }
+
+    #[test]
+    fn what_you_could_not_see_is_not_copied() {
+        assert_eq!(
+            copied("run\u{200B} make\u{E0041}\u{E0042} test", 80),
+            "run make test"
+        );
     }
 
     #[test]
@@ -239,18 +371,18 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_character_is_taken_once() {
-        assert_eq!(
-            selected(&["          日本 ok"], (10, 0), (29, 0)),
-            "日本 ok"
-        );
+    fn a_wide_character_is_taken_once_and_whole() {
+        let rows = ["          日本 ok"];
+        assert_eq!(selected(&rows, (10, 0), (29, 0)), "日本 ok");
+        assert_eq!(selected(&rows, (11, 0), (29, 0)), "日本 ok", "by its half");
+        assert_eq!(selected(&rows, (13, 0), (10, 0)), "日本", "backward too");
     }
 
     #[test]
     fn a_hand_that_shakes_still_clicks() {
         let within = Rect::new(0, 0, 80, 24);
         let dragged = |to: (u16, u16)| {
-            let mut selection = Selection::new(Position::new(5, 5), within);
+            let mut selection = Selection::new(Position::new(5, 5), within, None);
             selection.drag(to.into());
             selection.is_click()
         };

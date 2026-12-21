@@ -2,7 +2,7 @@
 //! or the row a list is on gets its background. A paragraph can't do it,
 //! because a background must reach past the text to the block's edge.
 
-use crate::tui::spots::{Spots, Target};
+use crate::tui::spots::{Broken, Spots, Target};
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -18,6 +18,10 @@ pub(super) struct Row {
     fills: Vec<(u16, u16, Style)>,
     /// What a click on it goes to, where it's drawn with [`paint_targets`].
     target: Option<Target>,
+    /// The columns before its own text: marks, and what it's set in by.
+    edge: u16,
+    /// How it came of the row above, if that one was too long.
+    broken: Option<Broken>,
 }
 
 impl Row {
@@ -44,6 +48,16 @@ impl Row {
         for (from, _, _) in &mut self.fills {
             *from = from.saturating_add(by);
         }
+        self.edge = self.edge.saturating_add(by);
+        self
+    }
+
+    /// The row with its own text from column `edge` on, going on from the
+    /// row above it as `broken` says: what's copied of it is that.
+    #[must_use]
+    pub fn worded(mut self, edge: usize, broken: Option<Broken>) -> Self {
+        self.edge = u16::try_from(edge).unwrap_or(u16::MAX);
+        self.broken = broken;
         self
     }
 
@@ -92,13 +106,20 @@ impl Row {
     }
 }
 
-/// [`paint`], and note in `spots` what a click on each row goes to.
+/// [`paint`], and note in `spots` what a click on each row goes to and
+/// which of its columns are its own text.
 pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
     paint(frame, area, rows);
     for (y, row) in (area.y..area.bottom()).zip(rows) {
         if let Some(target) = &row.target {
             spots.note(Rect::new(area.x, y, area.width, 1), target.clone());
         }
+        let column = |cells: usize| {
+            let cells = u16::try_from(cells).unwrap_or(u16::MAX);
+            area.x.saturating_add(cells).min(area.right())
+        };
+        let own = column(usize::from(row.edge))..column(row.line.width());
+        spots.note_text(y, own, row.broken);
     }
 }
 

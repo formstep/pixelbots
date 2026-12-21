@@ -218,18 +218,15 @@ impl App {
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         // What forged said stays until you do something next.
         self.automations.said = None;
-        let (at, last) = (
-            self.automations.at(),
-            self.automations.shown().len().saturating_sub(1),
-        );
+        let at = self.automations.at();
         let current = self.automations.current().map(|a| a.name.clone());
         match (key.code, current) {
             (KeyCode::Esc, _) => self.step_out(),
             // Up from the first one is the header again.
             (KeyCode::Char('k') | KeyCode::Up, _) if at == 0 => self.step_out(),
-            (KeyCode::Char('k') | KeyCode::Up, _) => return self.automations.select(at - 1),
+            (KeyCode::Char('k') | KeyCode::Up, _) => return self.automations.step(-1),
             (KeyCode::Char('j') | KeyCode::Down, _) => {
-                return self.automations.select((at + 1).min(last));
+                return self.automations.step(1);
             }
             (KeyCode::Char(' '), Some(name)) => return self.automations.switch(&name),
             (KeyCode::Char('r'), Some(name)) => {

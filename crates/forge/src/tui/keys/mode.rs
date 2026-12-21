@@ -106,6 +106,8 @@ impl App {
 
 #[cfg(test)]
 mod fit;
+#[cfg(test)]
+mod held;
 
 #[cfg(test)]
 mod tests {
@@ -180,7 +182,7 @@ mod tests {
     }
 
     /// Whether `key` does something to the app `fixture` makes.
-    fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
+    pub(super) fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
         let mut app = fixture();
         let before = format!("{app:?}");
         let effects = app.key(key);

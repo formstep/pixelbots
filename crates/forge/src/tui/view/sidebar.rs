@@ -11,7 +11,7 @@ use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
-use crate::tui::spots::Target;
+use crate::tui::spots::{Pane, Target};
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
@@ -58,6 +58,7 @@ fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let room = usize::from(area.height).saturating_sub(rows.len());
     rows.extend(list(app, t, area.width, roomy).fitted(room, t));
     paint_targets(frame, &app.spots, area, &rows);
+    app.spots.pane(area, Pane::Sidebar);
 }
 
 /// The channels and the bots under their headings, however many rows

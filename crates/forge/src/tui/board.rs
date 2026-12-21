@@ -123,6 +123,17 @@ pub enum Prompt {
     },
 }
 
+impl Prompt {
+    /// Whether you've written something in it, or may have.
+    pub fn is_written_in(&self) -> bool {
+        match self {
+            Self::New { title: text, .. } | Self::Comment { text, .. } => !text.trim().is_empty(),
+            Self::Edit(_) => true,
+            Self::Assign { .. } => false,
+        }
+    }
+}
+
 /// Who a card can be assigned to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {

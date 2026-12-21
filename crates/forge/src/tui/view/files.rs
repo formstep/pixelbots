@@ -46,7 +46,12 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         paint(frame, inside(list), &[loading]);
     } else {
         paint_targets(frame, &app.spots, list, &shown_rows(app, t, list, level));
-        paint(frame, detail, &detail_rows(tab, t, detail, level));
+        paint_targets(
+            frame,
+            &app.spots,
+            detail,
+            &detail_rows(tab, t, detail, level),
+        );
         app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);
     }

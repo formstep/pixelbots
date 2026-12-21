@@ -32,7 +32,7 @@ impl App {
     /// it on one line. Nothing is sent until you press ⏎. Anywhere else
     /// it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
-        self.selection_over();
+        self.selection = None;
         if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
@@ -78,7 +78,7 @@ impl App {
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        self.selection_over();
+        self.selection = None;
         let effects = self.handle(key);
         self.after_keys(effects)
     }
@@ -136,6 +136,10 @@ impl App {
                 KeyCode::Char('!') if !ctrl => return self.shell_here(),
                 _ => {}
             }
+        }
+        // A list's keys are plain ones: `^d`, meant to scroll, isn't `d`.
+        if matches!(mode, KeyMode::Within(_)) && held(key) {
+            return Vec::new();
         }
         // `v` is the same key in every list that takes letters (spec
         // §17.3), never while writing or answering.

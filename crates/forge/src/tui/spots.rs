@@ -62,9 +62,12 @@ impl From<Listed> for Target {
     }
 }
 
-/// A part of a screen the wheel turns on its own.
+/// A part of a screen the wheel turns on its own, and text dragged over
+/// stays in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
+    /// The channels and the bots, beside the chat.
+    Sidebar,
     /// A screen's list, where it stands beside or above [`Pane::Text`].
     List,
     /// What the list's selected line is, in full.
@@ -87,11 +90,29 @@ pub enum List {
     Waiting,
 }
 
+/// How a row of words came of the one above it, too long for its width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Broken {
+    /// In a word or a line of code: nothing is between the two.
+    Word,
+    /// At a space, which neither row has.
+    Space,
+}
+
+/// The columns of row `y` that are words: no mark at its side is in them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    y: u16,
+    pub columns: Range<u16>,
+    pub broken: Option<Broken>,
+}
+
 /// The parts of the screen, the last one drawn on top.
 #[derive(Debug, Default)]
 pub struct Spots {
     clicks: RefCell<Vec<(Rect, Target)>>,
     panes: RefCell<Vec<(Rect, Pane)>>,
+    texts: RefCell<Vec<Text>>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
 }
@@ -101,10 +122,16 @@ impl Spots {
     pub fn clear(&self) {
         self.clicks.borrow_mut().clear();
         self.panes.borrow_mut().clear();
+        self.texts.borrow_mut().clear();
     }
 
     pub fn note(&self, area: Rect, target: impl Into<Target>) {
-        self.clicks.borrow_mut().push((area, target.into()));
+        let target = target.into();
+        if target == Target::Covered {
+            let covered = |text: &Text| area.contains(Position::new(text.columns.start, text.y));
+            self.texts.borrow_mut().retain(|text| !covered(text));
+        }
+        self.clicks.borrow_mut().push((area, target));
     }
 
     /// What a click at `at` is on, if anything.
@@ -112,6 +139,19 @@ impl Spots {
         let clicks = self.clicks.borrow();
         let on_top = clicks.iter().rev().find(|(area, _)| area.contains(at));
         on_top.map(|(_, target)| target.clone())
+    }
+
+    /// Row `y`'s own text is in `columns`.
+    pub fn note_text(&self, y: u16, columns: Range<u16>, broken: Option<Broken>) {
+        self.texts.borrow_mut().push(Text { y, columns, broken });
+    }
+
+    /// The text of row `y` that starts in `within`, if a view noted it.
+    pub fn text_in(&self, y: u16, within: &Range<u16>) -> Option<Text> {
+        let texts = self.texts.borrow();
+        let mut on_top = texts.iter().rev();
+        let here = |text: &&Text| text.y == y && within.contains(&text.columns.start);
+        on_top.find(here).cloned()
     }
 
     pub fn pane(&self, area: Rect, pane: Pane) {

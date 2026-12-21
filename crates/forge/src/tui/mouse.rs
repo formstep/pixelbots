@@ -10,6 +10,7 @@ use super::app::{App, Effect, Focus, Screen};
 use super::keys::KeyMode;
 use super::messages::Place;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
+use super::selection::Click;
 use super::spots::{Listed, Target};
 use super::view;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -20,6 +21,7 @@ impl App {
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                self.selection = None;
                 self.panes.dragging = self.spots.at(at) == Some(Target::Edge);
                 if !self.panes.dragging {
                     self.press(at);
@@ -33,8 +35,8 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left) => self.select_to(at),
             MouseEventKind::Up(_) => {
                 self.panes.dragging = false;
-                if let Some(at) = self.let_go() {
-                    return self.click(at);
+                if let Some(click) = self.let_go() {
+                    return self.click(click);
                 }
             }
             _ => {}
@@ -42,7 +44,7 @@ impl App {
         Vec::new()
     }
 
-    fn click(&mut self, at: Position) -> Vec<Effect> {
+    fn click(&mut self, Click { at, on }: Click) -> Vec<Effect> {
         let mode = self.key_mode();
         // What you're writing or confirming on a page stays before you
         // until a key ends it.
@@ -52,10 +54,7 @@ impl App {
         ) {
             return Vec::new();
         }
-        let Some(target) = self.spots.at(at) else {
-            return Vec::new();
-        };
-        match target {
+        match on {
             Target::Link(card) => return self.open_card(card),
             Target::Newest => self.place = Place::Newest,
             Target::Edge | Target::Covered => {}
@@ -404,8 +403,64 @@ pub(crate) mod tests {
         );
         assert_eq!(app.selected_text(&drawn), None, "once");
         assert!(screen(&app, 120, 40).contains("copied 1 line"));
+        assert_eq!(app.place, Place::Newest);
         app.key(KeyCode::Esc.into());
-        assert_eq!((app.copied(), &app.place), (None, &Place::Newest));
+        assert_eq!((app.copied(), app.chat_place()), (None, &Place::Newest));
+    }
+
+    /// Dragged out and back, it was a click after all: the chat goes on
+    /// with what comes.
+    #[test]
+    fn the_chat_follows_again_after_a_drag_that_came_back() {
+        use crate::tui::messages::{Place, tests::opened};
+        let mut app = opened(60, (120, 40));
+        screen(&app, 120, 40);
+        app.mouse(at(DOWN, 60, 10));
+        app.mouse(at(DRAG, 70, 10));
+        assert!(app.chat_is_held());
+        app.mouse(at(DRAG, 60, 10));
+        app.mouse(at(UP, 60, 10));
+        assert_eq!(
+            (app.chat_is_held(), app.chat_place()),
+            (false, &Place::Newest)
+        );
+    }
+
+    #[test]
+    fn nothing_dragged_over_is_not_said_to_be_copied() {
+        let mut app = sized(120, 40);
+        app.mouse(at(DOWN, 60, 20));
+        app.mouse(at(DRAG, 90, 22));
+        app.mouse(at(UP, 90, 22));
+        let theme = crate::tui::theme::Theme::color();
+        let drawn = crate::tui::view::tests::buffer(&app, &theme, 120, 40);
+        assert_eq!((app.selected_text(&drawn), app.copied()), (None, None));
+    }
+
+    #[test]
+    fn a_press_on_the_divider_ends_a_selection_too() {
+        let mut app = sized(120, 40);
+        app.mouse(at(DOWN, 34, 2));
+        app.mouse(at(DRAG, 60, 2));
+        app.mouse(at(UP, 60, 2));
+        assert!(app.selection.is_some());
+        app.mouse(at(DOWN, 30, 10));
+        assert!(app.panes.dragging && app.selection.is_none());
+    }
+
+    /// Whatever comes between the press and the button up, and moves it.
+    #[test]
+    fn a_click_goes_to_what_was_pressed() {
+        let mut app = drawn(with_bots(), 120, 40);
+        let bot = Some(Target::Channel("@developer".into()));
+        let y = (0..40).find(|y| app.spots.at(Position::new(5, *y)) == bot);
+        let y = y.expect("developer in the sidebar");
+        app.mouse(at(DOWN, 5, y));
+        app.bots.reverse();
+        screen(&app, 120, 40);
+        assert_ne!(app.spots.at(Position::new(5, y)), bot, "another is there");
+        app.mouse(at(UP, 5, y));
+        assert_eq!(app.current, "@developer");
     }
 
     /// The line you click stays under the pointer, whatever is said of the

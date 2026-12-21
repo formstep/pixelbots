@@ -8,6 +8,7 @@ mod table;
 
 use super::Theme;
 use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
+use crate::tui::spots::Broken;
 use crate::tui::view::rows::Row;
 use forge::columns::drawn;
 use ratatui::style::{Modifier, Style};
@@ -63,6 +64,20 @@ struct Cell<'a> {
     voice: Voice,
 }
 
+/// A row of a line of words, and how it came of the row above it.
+struct Laid {
+    spans: Vec<Span<'static>>,
+    /// The columns before its words.
+    edge: usize,
+    broken: Option<Broken>,
+}
+
+impl From<Laid> for Row {
+    fn from(laid: Laid) -> Self {
+        Self::new(0, laid.spans).worded(laid.edge, laid.broken)
+    }
+}
+
 /// The columns `cells` take.
 fn columns(cells: &[Cell<'_>]) -> usize {
     cells.iter().map(|cell| cell.width).sum()
@@ -97,7 +112,7 @@ impl Words<'_> {
         markup::as_written(self.text)
             .iter()
             .flat_map(|line| self.line(line))
-            .map(|spans| mine(self.t, spans))
+            .map(|laid| Row::from(laid).after(bar(MINE, self.t.accent)))
             .collect()
     }
 
@@ -133,8 +148,7 @@ impl Words<'_> {
                 }
                 Block::Line(line) => {
                     apart |= line.is_heading();
-                    let lines = self.line(&line).into_iter();
-                    lines.map(|spans| Row::new(0, spans)).collect()
+                    self.line(&line).into_iter().map(Row::from).collect()
                 }
                 Block::Table(table) => {
                     let lines = self.table(&table).into_iter();
@@ -190,12 +204,17 @@ impl Words<'_> {
             }));
         }
         if rows.is_empty() {
-            rows.push(Vec::new());
+            rows.push(Laid {
+                spans: Vec::new(),
+                edge: 0,
+                broken: None,
+            });
         }
         rows.into_iter()
-            .map(|mut spans| {
-                spans.insert(0, Span::styled(t.edge, t.muted));
-                Row::new(0, spans)
+            .map(|mut laid| {
+                laid.spans.insert(0, Span::styled(t.edge, t.muted));
+                laid.edge = PAD;
+                Row::from(laid)
             })
             .collect()
     }
@@ -218,7 +237,7 @@ impl Words<'_> {
 
     /// A line of code, cut where the block's width ends, each character as
     /// `style` says for where it is.
-    fn code(&self, at: &Range<usize>, style: impl Fn(usize) -> Style) -> Vec<Vec<Span<'static>>> {
+    fn code(&self, at: &Range<usize>, style: impl Fn(usize) -> Style) -> Vec<Laid> {
         let room = self.width.saturating_sub(PAD * 2);
         let mut rows = vec![Vec::new()];
         let mut used = 0;
@@ -240,11 +259,17 @@ impl Words<'_> {
             rows.last_mut().expect("a row").push(cell);
             used += cell.width;
         }
-        rows.into_iter().map(|row| self.spans(row)).collect()
+        let rows = rows.into_iter().enumerate();
+        rows.map(|(i, row)| Laid {
+            spans: self.spans(row),
+            edge: 0,
+            broken: (i > 0).then_some(Broken::Word),
+        })
+        .collect()
     }
 
     /// A line in as many rows as it takes, its quote's marks before each.
-    fn line(&self, line: &Line) -> Vec<Vec<Span<'static>>> {
+    fn line(&self, line: &Line) -> Vec<Laid> {
         let Some(quote) = &line.quote else {
             return self.words(line, self.width);
         };
@@ -257,31 +282,61 @@ impl Words<'_> {
         for row in &mut rows {
             let levels = (0..quote.levels).flat_map(|_| bar(QUOTE, self.t.theirs));
             let indent = Span::raw(" ".repeat(quote.indent));
-            row.splice(0..0, [indent].into_iter().chain(levels));
+            row.spans.splice(0..0, [indent].into_iter().chain(levels));
+            row.edge += marks;
         }
         rows
     }
 
     /// A line's words in rows `width` wide, and its rule.
-    fn words(&self, line: &Line, width: usize) -> Vec<Vec<Span<'static>>> {
+    fn words(&self, line: &Line, width: usize) -> Vec<Laid> {
         // However deep it's set in, half the width is for words.
         let most = width / 2;
         let (indent, hang) = (line.indent.min(most), line.hang.min(most));
-        let rule = |long: usize| after(indent, vec![self.rule(long)]);
+        let rule = |long: usize| Laid {
+            spans: after(indent, vec![self.rule(long)]),
+            edge: 0,
+            broken: None,
+        };
         if line.rule == Some(Rule::Across) {
             return vec![rule(width - indent)];
         }
         let rows = flow(&self.cells(&line.pieces), width, indent, hang);
         let widest = rows.iter().map(|row| columns(row)).max().unwrap_or(0);
-        let mut rows: Vec<Vec<Span<'static>>> = rows
+        let breaks = rows
+            .windows(2)
+            .map(|two| Some(self.broken(&two[0], &two[1])));
+        let breaks: Vec<Option<Broken>> = std::iter::once(None).chain(breaks).collect();
+        let mut rows: Vec<Laid> = rows
             .into_iter()
-            .enumerate()
-            .map(|(i, row)| after(if i == 0 { indent } else { hang }, self.spans(row)))
+            .zip(breaks)
+            .map(|(row, broken)| {
+                // The first row's indent is the line's own, as in a list.
+                let (blanks, edge) = match broken {
+                    None => (indent, 0),
+                    Some(_) => (hang, hang),
+                };
+                Laid {
+                    spans: after(blanks, self.spans(row)),
+                    edge,
+                    broken,
+                }
+            })
             .collect();
         if line.rule == Some(Rule::Under) {
             rows.push(rule(widest));
         }
         rows
+    }
+
+    /// How a line was broken between a row and the one `below` it.
+    fn broken(&self, row: &[Cell<'_>], below: &[Cell<'_>]) -> Broken {
+        let end = row.last().map_or(0, |cell| cell.at + cell.shown.len());
+        let next = below.first().map_or(end, |cell| cell.at);
+        match self.text.get(end..next) {
+            Some(between) if !between.contains(char::is_whitespace) => Broken::Word,
+            _ => Broken::Space,
+        }
     }
 
     fn rule(&self, long: usize) -> Span<'static> {
@@ -580,8 +635,7 @@ mod tests {
             .collect();
         assert_eq!(shown(&rows), written);
         for row in &rows {
-            // The first span is the row's empty indent.
-            let mut spans = row.line.spans[1..].iter();
+            let mut spans = row.line.spans.iter().filter(|s| !s.content.is_empty());
             assert_eq!(
                 spans.next().unwrap().style,
                 Theme::solid(t.accent),
