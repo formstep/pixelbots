@@ -284,19 +284,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
-- A connection Forge has just accepted can reach a program it starts (2026-12-20): macOS marks it
-  close-on-exec in a second call, and a program started in between keeps a copy. Shown with a
-  probe: 54 of 6,000 programs got one while connections came as fast as they could, 0 of 6,000
-  with a lock around accepting and starting. Rare in real use. It's the likely cause of the one
-  time `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waited 5 s
-  for a hang-up, in `check.sh`'s first run on `main` (then 25 passes alone and 15 with its
-  neighbours). The fix is ADR 34 (proposed, under "Needs you"), as it changes the command runner.
-
-- `browser::a_clean_answer_leaves_the_askers_browser_open` failed once (2026-12-20, card #57) and
-  then passed 1,078 times; its cause isn't known. Since b43b061 a wait that runs out lists the
-  events that came instead, which will show where it stopped. Since card #63 (4939e00) a call to
-  Chrome ends at its time and names the call that got no reply.
-
+- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
+  (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
+  `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
+  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at
+  its time and names the call that got no reply: read those if either fails again.
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
@@ -305,13 +297,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   reliably hit that window: taken out, the check isn't missed by them. For a brief it's now
   tested deterministically (`factory_edit/tests.rs` calls `make_brief` on an answered
   approval); `rewrite_skill` and the team's rules have no such test yet.
-
-- A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
-  calls before `listen` set `gone`, so a command could keep a dead browser and the next one
-  waited its whole tool time (10 minutes) for a reply. Seen as a flaky
-  `a_browser_that_ends_in_a_command_still_tells_what_it_reached` (its "to start again" line;
-  what the page reached was still reported, so taint was never lost). Fixed in b60ebd6.
-
 - From the M3 re-reads (2026-12-18): a card for a line a secret runs across says why it can't
   run (`OnlyOnce`), and the server refuses `once`, but the TUI still shows the `once` key: give
   `Keep` a deny-only kind (proto, store, TUI); the resume note quotes a call's name and arguments
@@ -321,27 +306,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   while `all` hides it whole; an unreadable asked line can't be denied (INTERNAL before the
   deny); `refusing_rule` clears the rule it names only literally; the test that a line of many
   settings is read at once is timed (3 s).
-
 - From review 12 (the board): decide why a card can't start once, on the server, as a typed
   `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
   linked"); the store could return a change's before and after instead of the caller reading
   `before`.
-
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
-  Runs screens have their own keys); a mention of a bot that isn't in the channel isn't marked
-  on the confirm line (done, d8f451d and the cards after it: the line names every bot it starts
-  and marks one not in the channel, at any width); there's no `forge channel create` for the
-  CLI (done, ca9e31d); the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't
-  commands yet (done, card #27: they run from the chat through the board's own requests and
-  say forged's answer there). From its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs`
-  each turn a `ChannelToml` into a `ChannelInfo` (done, card #25: both call
-  `rpc::channels::info`, which gives a shared channel no default bot, §6.2); `read_channels`
-  and `check_channels` belong in `config/channels.rs` (done, card #24); `submit`'s `/` branch
-  is reachable only around the palette (fold it in, with a test that a command is never
-  posted); `channel_made` asks for the channel list that `channel.created` brings anyway (done,
-  card #28: `factory.loaded` alone asks); the ELOOP check copies `workspace.rs`'s; the new
-  `channels.toml` gets the default mode, not the old file's.
-
+  Runs screens have their own keys). From its review (not blocking): `submit`'s `/` branch is
+  reachable only around the palette (fold it in, with a test that a command is never posted);
+  the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode, not
+  the old file's.
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
 - `FactorySummary` carries `state` and `problem`, one fact twice; fold the problem into the
@@ -354,10 +327,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   run (`workflow_chaos::a_killed_forgeds_check_command_is_stopped_when_forged_starts`, ignored
   until this is built). The fix is in `runner.rs` and `platform/process.rs`: Onur reviews it.
 - Cost per run: a price table per provider and model to fill `cost_micros` (spec §7.6, §12).
-- Replay provider and `forge run replay <run>` (spec §12, §18).
 - Blob store for large outputs, with a tool to page through them; today the model sees the
   first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
-- Share one provider per name across runs so the rate-limit gate is shared (spec §12).
 - Git reads and writes inside the project without the file permissions: the files git opens
   itself (`commit -F`, `apply`, `init <dir>`, a repository's folder) are checked on disk, but
   a checkout or a merge writes any tracked file (spec §8.6). Git run through a wrapper
@@ -370,12 +341,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction reads the `.env` files at the top of the project only; a nested `config/.env`
   isn't redacted unless its values match a known key shape (spec §16.2).
 - The fake provider's echo quotes the whole transcript line, `you: …`, in its reply.
-- From the M1 reviews, structure: `runs/agent.rs` (900 lines) should move the permission gate
-  to `runs/gate.rs`; `rpc/methods.rs` and `tui/view.rs` should be split (ask cards to
-  `view/card.rs`); `asks::answered()` returns a tuple that wants a struct; one card model in
-  the client instead of one per ask kind; a `KeyGate` type for the card's settle time; the
-  file memory as an enum; the scenario helpers `read`, `trust_ask`, `FACTORY_RELOAD` and
-  `APPROVAL_LIST` calls are repeated across files, and so are a few small helpers in forged.
+- From the M1 reviews, structure: `rpc/methods.rs` should be split; `asks::answered()` returns a
+  tuple that wants a struct; one card model in the client instead of one per ask kind; a
+  `KeyGate` type for the card's settle time; the file memory as an enum; the scenario helpers
+  `read`, `trust_ask`, `FACTORY_RELOAD` and `APPROVAL_LIST` calls are repeated across files, and
+  so are a few small helpers in forged.
 - From the M1 reviews, types: wire answers should be typed per ask kind instead of
   `GrantScope` doubling as yes/no; `author_kind`, message trust and "bot" are strings on the
   wire; `MessageInfo.visibility` has a default; some wire structs lack
@@ -407,25 +377,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   fake `claude`s save one session at once. Real Claude Code appends to the session's transcript;
   whether a late write from the old process can spoil the resumed one isn't known. Keeping each
   session's `claude` pid and waiting for it to end before resuming would rule it out.
-- A project's `.env` value could uncover a kept secret (fixed 2026-12-19, found on
-  `feat/bot-search-edit`): values were hidden one after another, longest first, so a `.env`
-  value a bot wrote, made of the text before a kept secret plus its first letter, was hidden
-  first and left the rest of the secret in clear. Hiding where each value is in the text as it
-  is (5be082f) closed that but left a yes or no: with a right guess what stood before the
-  secret was hidden too, with a wrong one it wasn't, so a bot could still learn the secret a
-  letter at a time. Now (`Redactor::redact`, `words`) a found value's place is hidden only if
-  it misses every place of a kept value, a private key or a key-shaped token, or covers each
-  one it touches whole, so what's shown is the same whatever a bot guessed. How a command line
-  is shown (`command::shown`, `Redactor::across`) still hides whole words by every value, found
-  ones too: a line holding a secret the bot didn't type (one you edited in at an ask) isn't
-  covered by this. Before, a found
-  value could also cut a key-shaped token so the rest no longer had the shape and was shown;
-  the token's place is now found in the text as it is.
-  `a_found_value_overlapping_a_secret_tells_nothing_of_it` checks both sides of a secret, a
-  key-shaped token and a command's words, each shown to fail without its part. Left from the
-  same finding: the work is the number of values times the text (a `.env` of thousands of
-  values is slow), only the top `.env` files are read, and a found value can still probe
-  another found value (under Needs you).
+- Redaction's work is the number of values times the text, so a `.env` of thousands of values
+  is slow. How a command line is shown (`command::shown`, `Redactor::across`) hides whole words
+  by every value, found ones too, so a line holding a secret the bot didn't type (one you edited
+  in at an ask) isn't covered by the guarantee that what's shown is the same whatever a bot
+  guessed. A found value can still probe another (under "Needs you").
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 - Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
@@ -471,15 +427,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   disarms are read once per command line. Test helpers are duplicated between `held.rs` and
   `survives_kill.rs`, and the fake `claude`'s `FORGE_FAKE_*` switches keep growing.
 - Claude Code sessions (ADR 0006): each held ask keeps an idle `claude` process, with no cap;
-  many at once could be stopped and resumed instead (the fallback path exists). A run whose
-  `claude` never started is resumed with `--resume`, which then fails; resume only once a
-  session started. `waiting: provider` is lost on a restart (the run is interrupted, for you
-  to resume); it could go on by itself. An answer handed to a held session that dies before
-  taking it goes on in a new session (`Ended::Again`), untested because it's a race; an
-  answer in the microseconds before `close()` asks the same budget question again. A session
-  that dies while a call runs fails the run, where it could be interrupted and resumed.
-  `forge run replay` and a replay of recorded runs through the fake `claude` aren't built yet
-  (spec §18).
+  many at once could be stopped and resumed instead (the fallback path exists). `waiting:
+  provider` is lost on a restart (the run is interrupted, for you to resume); it could go on by
+  itself. An answer handed to a held session that dies before taking it goes on in a new session
+  (`Ended::Again`), untested because it's a race; an answer in the microseconds before `close()`
+  asks the same budget question again. A session that dies while a call runs fails the run,
+  where it could be interrupted and resumed. `forge run replay` and a replay of recorded runs
+  through the fake `claude` aren't built yet (spec §18).
 - From the fourth M1 review, sessions: answers reach a run two ways (the `Answers` states with
   `deliver`, and `go_on` with `Ended::Again`); one inbox per run (spec §14.1) and one function
   that gives results either as replies or in the resume note would replace both. `Held` and
@@ -495,7 +449,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   side calls isn't counted; reconcile with the `result` event. `sessions/<run>/` is never
   removed, and each run makes a project under `~/.claude/projects/`. A `kill -9` right after
   the `result` event can cut Claude Code's last transcript writes.
-
 - From the seventh M1 review (the state backstop): every git write
   pays two `git log -g` reads of every branch's reflog: about 185–250 ms per write in a small
   repository against about 50 ms before, and 2.1 s with 3000 branches; read only reflogs that
@@ -515,14 +468,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
   changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
   and verbs for tools besides run, read, write and delete.
-- From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
-  have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
-  rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
-  budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
-  "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
-  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask (see "Needs you"). (A card
-  line's empty field, `developer · · run #1`, is fixed in 0301892, and a card list that long
-  titles pushed out of line in 7f3ea68.) The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
   (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
   production rule; `scenarios/review7.rs` copies three helpers, is named after a review
@@ -536,34 +481,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   row's first span is its indent; three `place` functions mean different things. Still read
   by key or from prose after the fixes: the CLI's run events (`cmd/chat.rs`, could use
   `RunChanged`), a shell message's exit code (`view/chat.rs::shell`), a card's activity in
-  words (display only, like the log). (`tui/app.rs` is split: its tests are in
-  `tui/app/tests.rs`, fb8aaab.)
-- Streamed replies (review 10 of 03d78ca/05b01f5 found the text matching unfixable): pieces and
-  stored messages carry a reply number (e4c2155–5e38c11), and a reply whose start or middle
-  didn't stream is printed whole (06ea609). Review 11 (of fb8aaab..2788050) found one blocker,
-  a piece that arrives after its run stopped reopening its stream, fixed in 8ceb6ba; its
-  suggestions are in be904ec. Left: with a daemon from before reply numbers a reply's late
-  pieces show again; each piece cleans the whole reply so far again (a resumable `clean` would
-  fix it); a piece's trailing whitespace shows only with the next piece; `session_ended()` in
-  `runs/session.rs` has no test that fails without it; the rule for which events touch
-  replies is checked in both `tui/app.rs` and `render.rs`.
-- From the newcomer trial (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`; real Claude Code,
-  someone who has never seen a software factory asks for a bakery website): they got a working
-  page in 11 runs and 87k tokens, but only with three rescues from outside what Forge showed.
-  Fixed: `project link` took the factory's own folder as the project, so every file tool
-  refused (6e1f278); a bot with no project didn't know it had no tools and didn't know its
-  teammates, so the developer pasted a whole website into chat and product-owner promised
-  that "the builders" would get in touch (e13becc); `factory init` didn't say what a factory
-  is or what comes next (384b807); `forge say` hid permission asks, since it stopped at
-  `run.waiting`, just before forged stores the ask's notice (2788050); with no factory the TUI
-  repeated an error five times and said "forged down" (26ba9a4); `factory init .` in a folder
-  of code locked bots out of it (04d8cb6). A second trial from an empty home
-  (`newcomer2/LOG.md`) went from first launch to a reviewed working site with no rescues in 5
-  runs and 85k tokens; `approval resolve` now prints the run it lets go on (79c17e3). Open: a
-  command ask can be a one-liner a newcomer can't judge (only its reason helps); product-owner
-  can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
-  first `list_files` each ask.
-
+  words (display only, like the log).
+- Streamed replies, left from reviews 10 and 11: with a daemon from before reply numbers a
+  reply's late pieces show again; each piece cleans the whole reply so far again (a resumable
+  `clean` would fix it); a piece's trailing whitespace shows only with the next piece;
+  `session_ended()` in `runs/session.rs` has no test that fails without it; the rule for which
+  events touch replies is checked in both `tui/app.rs` and `render.rs`.
+- From the newcomer trials (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`, `newcomer2/LOG.md`;
+  real Claude Code): a command ask can be a one-liner a newcomer can't judge (only its reason
+  helps), and the first `list_files` asks.
 - From the M2 review (thermo-nuclear, four reviewers, of 80603a1..244afff). Its blockers and
   the structural findings it held as blockers are fixed (f5f5889..bd1d1e9). Left, as structure
   rather than behavior, each in code a later milestone changes anyway:
@@ -619,15 +545,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     - `notes::leave` and `questions::checked` repeat the same recipient checks.
     - `card.created` doesn't carry `tainted`.
   - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
-
 - From the M3 review (not blocking):
-  - S8 (open, see the M3 section): a tainted run's ask for a command given secrets names the
-    grants read when its drive started. A grant added while the ask waits, then a restart,
-    then your "once" may give a secret the ask didn't name: the reviewer traced it through
-    `prepare` (runs.rs) and the `(Ask, Approved)` arm (runs/agent/gate.rs), and
-    `asks::an_ask_outlives_a_restart_and_a_cancel_closes_it` shows an answer after a restart
-    runs the call. Settle it with a scenario; if it gives the secret, close the ask and ask
-    again when the names re-derived aren't among the ones it showed.
   - A secret could be refused names Forge or the shell set: `PATH`, `HOME`, `USER`,
     `LOGNAME`, `LANG`, `TMPDIR`, as `CI` and `GIT_*` are.
   - What an MCP server writes to stderr is logged and told as it is; redact it first.
@@ -690,97 +608,38 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   quarantine folder is made with default permissions, not `create_private_dir`; `/git restore`
   (rpc/git.rs) runs git in the run's folder with no check first; a copy (`cp -c`) of a file
   with `uchg` keeps the flag, which stops the folder (only the bot's own).
-- **Decided 2026-12-18 (ADR 11, option a):** Forge guarantees its own git in a sandboxed run,
-  by running it walled (`platform/sandbox/walled.rs`); the plant scan is best-effort for
-  yours. Open (ADR 11 lists them): forged's git at a project's own path isn't walled; a
-  `*_AUTOSTASH` a bot writes in `.git` makes a restore's checkout store that stash entry;
-  after `brew upgrade git` walled git fails until forged restarts. The wall's re-reads were
-  clean at `833c09f`; worktree removal, rewritten after the re-reads of `3eeff73` and
-  `1503569` found it could be led to delete a folder outside, was re-read clean at `84e9908`
-  and, with its limits on time, memory and open files, at `fe97919` (its one should-fix, a
-  removal's time starting before its turn, is in since). The code-quality review's must-fixes are open: the git
-  rules built twice (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in
-  the env (a caller that forgets it runs unwalled), four checks of what git reads as a
-  repository (they differ only in characters APFS doesn't ignore: `.g\u200cit` is no
-  `.git` to it or to git), and the plant scan on the async runtime. Known limits, each
-  failing closed: a tracked file named `head` (any case) stops a restore partway, as it
-  stops a sandboxed bot; a repository in the `reftable` format gets no snapshot or restore;
-  a worktree whose folder something else deleted, or whose project is itself a linked
-  worktree, leaves its record in `.git/worktrees`;
-  the wall's tests with a fake `git` live under `target/` and fail in a checkout under a
-  temporary folder. Not tested: a project outside the temporary folders (the reviewer's
-  sandbox couldn't make one). Hardening left for later, each closing one of the
-  three ways past the scan (ADR 11): bots' commands as a macOS user of their own, so forged
-  stops every process of a run before it scans and when the run ends (closes a process left
-  running); refusing sandboxed runs where the folder holds a `HEAD` outside `.git` (closes a
-  folder that already holds one); moving out new links that lead outside the folder, dangling
-  ones too (closes a link to a repository made in a temporary folder).
+- ADR 11 (Forge's own git runs walled; the plant scan is best-effort for yours), open: forged's
+  git at a project's own path isn't walled; a `*_AUTOSTASH` a bot writes in `.git` makes a
+  restore's checkout store that stash entry; after `brew upgrade git` walled git fails until
+  forged restarts. The code-quality review's must-fixes: the git rules built twice
+  (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in the env (a caller that
+  forgets it runs unwalled), four checks of what git reads as a repository (they differ only in
+  characters APFS doesn't ignore: `.g\u200cit` is no `.git` to it or to git), and the plant scan
+  on the async runtime. Known limits, each failing closed: a tracked file named `head` (any
+  case) stops a restore partway, as it stops a sandboxed bot; a repository in the `reftable`
+  format gets no snapshot or restore; a worktree whose folder something else deleted, or whose
+  project is itself a linked worktree, leaves its record in `.git/worktrees`. Not tested: a
+  project outside the temporary folders. Hardening left, each closing one of the three ways
+  past the scan: bots' commands as a macOS user of their own, so forged stops every process of a
+  run before it scans and when the run ends; refusing sandboxed runs where the folder holds a
+  `HEAD` outside `.git`; moving out new links that lead outside the folder, dangling ones too.
 - **A test's fake `git` refused, the real one runs** (`github::fetch` tests): a fake `git` in a
   folder under `target/` is refused when the checkout itself is in a temporary folder
   (`git::absolute_path`), and the tests then run the real `git`, which fetches from github.com
   with the test's made-up token, and fail. Found running the gate in a worktree under
   `/private/tmp`. The tests should refuse to go on when the fake isn't the `git` that runs.
-- **The M4 review (2026-12-19)**, four reviewers on `git diff main...draft/m4-3` at `8282f9b`.
-  Fixed, each with a test toggled: a sandboxed command could rename a folder above Forge's
-  data, a linked project or its own (`da23802`); refusals without a test, of launchd jobs, the
-  wall's network, a pipe named `HEAD` and each kind of setting `STEERS` keeps the token from
-  (`88c4329`); a commit's `Forge-Run` trailer, anyone's to write, decided the own-bot skip,
-  `skip_if_author` and a run's parent (`aab55a1`, which reverts `8282f9b`); a card a run made
-  started its automation as a new root, past the depth cap (`e359550`); reviews missed of the
-  same commit, of a pull request known before, or given out of GitHub's numbering, and a change
-  in the same second as a look (`82f8ac7`, migration 29); a default branch with a C1 control
-  printed raw (`049338d`); a fast-forwarded branch never counted as moved (`aab55a1`); a switch
-  on a Mac that isn't the host set its catch-up point (`497527e`); an automated run's ask kept
-  on this Mac (`5ea23c3`); a worktree left unwritable never removed, and one half made reused
-  (`844e85b`); the notifier a batch a look behind (`9b7c035`); the automations tab: a late
-  answer for another, "may" wrong for one in a project, "recent" off screen at 80x24, times cut,
-  refusals said only in the chat (`31a0738`, `c161787`, `8d6fe5e`); `FiredRun` (`847b90a`).
-  A re-read of those fixes found no blocker; fixed from it: the temporary folder itself could
-  move, to another (`e9480e2`); a read-only folder 16 deep kept a worktree for good
-  (`3c8900e`); the tab said a run watching every project might edit (`df32d83`); the notifier
-  read the whole log in one read (`b3f7add`). Two fixes had no test that failed without them
-  (remaking a half-made snapshot, the notifier catching up): `b3f7add` adds both, and the card
-  chain's test now checks the depth (`f45d553`). A re-read of `8576362..f45d553` found no
-  blocker; fixed from it: a bot taking the names Forge moves deep folders up under stopped a
-  removal (`764c5b4`); the folders that must stay were denied having their times set (`touch
-  .`, a `tar` with `./`), now only moving, removing, remaking or remoding (`0582edb`); a failed
-  listing stayed above a good one (`2546a23`). A third re-read (`f45d553..db8e651`) found one
-  blocker: `0582edb`'s narrowing let `setattrlist` through, which is checked only as
-  `file-write*`, so a command could lock a folder above a project and then write in it; those
-  folders are denied every write again, so `touch .` and a `tar` with `./` fail in a sandboxed
-  run's folder (`b4fa3e8`), and a project that can't be read refuses the sandbox (`ca8d10e`).
-  Also fixed from it: one nonce a listing for the names deep folders move up under
-  (`c6c6bc9`); a failed listing cleared by a key (`6f3b5bf`). Left, from before this branch:
-  `(deny file-write-flags file-write-acl)` doesn't stop `setattrlist` setting an ACL
-  (`ATTR_CMN_EXTENDED_SECURITY`) on a folder a command may write: a deny ACL there leaves the
-  scan unable to read it (it stops the folder, failing closed) and the worktree unremovable,
-  as `to_empty` fixes the mode, not ACLs. Clear ACLs where `to_empty` fixes the mode, and say
-  so in `planted.rs`'s header, which claims no command can set one. By the same premise,
-  `setattrlist` with `ATTR_CMN_FLAGS` likely sets `uchg` past `(deny file-write-flags …)`
-  (not tried): an immutable planted file fails its removal and its move out (closed, but it
-  stalls the clean-up); clear flags with the ACLs. A fourth re-read (`db8e651..6f3b5bf`)
-  found no blocker; fixed from it: what you did on the tab took the place of why it can't be
-  listed, and a failed read of one automation's history was said as the list's
-  (`AutomationsTab::unlisted`, the history's error under "recent"); the unreadable-project
-  test wasn't kept to macOS. Two of its fixes had no test that failed without them (`430f0da`).
-  Found while building M5 (`37cfbb4`): a linked project that is part of a larger repository,
-  or whose `.git` names a git folder elsewhere, kept only its own folder from a sandboxed
-  command; the rest of the repository was safe only by lying outside every folder the sandbox
-  writes. In a temporary folder (`/tmp`, your `TMPDIR`) it wasn't: a command wrote a hook into
-  the repository's `.git/hooks`, which your next git there runs, and moved its branches, from
-  a worktree Forge made of it. The sandbox now keeps each linked project's whole repository,
-  and the one a run's worktree names.
-  The gate is clean at `37cfbb4` (1401 tests). Nits left from all four: a test of `beneath` claims a
-  link's own mode is changed without following it, which only a race reaches; the long-log
+- From the M4 review (2026-12-19, four reviewers on `draft/m4-3`), not fixed. Left, from before
+  this branch: `(deny file-write-flags file-write-acl)` doesn't stop `setattrlist` setting an
+  ACL (`ATTR_CMN_EXTENDED_SECURITY`) on a folder a command may write: a deny ACL there leaves
+  the scan unable to read it (it stops the folder, failing closed) and the worktree unremovable,
+  as `to_empty` fixes the mode, not ACLs. Clear ACLs where `to_empty` fixes the mode, and say so
+  in `planted.rs`'s header, which claims no command can set one. By the same premise,
+  `setattrlist` with `ATTR_CMN_FLAGS` likely sets `uchg` past `(deny file-write-flags …)` (not
+  tried): an immutable planted file fails its removal and its move out (closed, but it stalls
+  the clean-up); clear flags with the ACLs. Nits left from all four: a test of `beneath` claims
+  a link's own mode is changed without following it, which only a race reaches; the long-log
   notifier test shows catching up in one look, not that only asks are read; the launchd,
   wall-network and long-log tests wait a fixed time.
-  Not fixed:
-  - *Who made a commit:* nothing in Forge records which run made a commit or a push, so commit
-    and pull-request events have no author: the own-bot skip and `skip_if_author` don't hold
-    for them (`skip_if_author` for pull requests is partial), and a chain of them is bounded
-    only because an automated run may not commit or push. A bot pushing through an MCP tool
-    is outside that bound. Forge writing `Forge-Run`/`Forge-Bot` itself, or keeping what each
-    run's commands made, is M5's, where workflows commit and push.
   - *The ask still offers "always on this Mac"* to an automated run (it's refused when given):
     a `Keep` that leaves one answer out is a protocol change.
   - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
@@ -816,13 +675,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
   file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
-- A run suspended just as its first Claude Code session starts failed after the restart instead
-  of going on (seen on 2026-12-20, following the guide with the fake `claude`). Fixed on card #60
-  (cbdd9fa): the first event Forge reads from a session journals it (`runs.session`, schema 37);
-  a run with none starts a new session with its first message, under an id of its own. Not shown
-  with the real Claude Code: if it sends its first event before it saves the session, a stop
-  in between still fails as before. M7's migration 37 (incidents) becomes 38 when M6 is merged
-  into it.
 
 ## Needs you
 
