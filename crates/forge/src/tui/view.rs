@@ -11,6 +11,7 @@ mod chat;
 mod chrome;
 #[cfg(test)]
 mod drawn;
+mod field;
 mod files;
 mod first_launch;
 mod install;

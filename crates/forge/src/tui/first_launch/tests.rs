@@ -6,6 +6,8 @@ use super::*;
 use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
 use crate::tui::install::TemplateCall;
 use crate::tui::keys::tests::{press, type_text, with_bots};
+use crate::tui::view::tests::screen;
+use ratatui::crossterm::event::KeyModifiers;
 use std::time::Duration;
 
 fn bot(id: &str, ticked: bool) -> StarterBot {
@@ -109,12 +111,51 @@ pub(crate) fn picking() -> App {
     app
 }
 
+/// As in an ask: `⏎` answers nothing until the arrows have picked, and
+/// then gives what's lit.
+#[test]
+fn the_arrows_pick_an_answer_and_enter_gives_it() {
+    let mut app = asking();
+    assert_eq!(press(&mut app, KeyCode::Enter), [], "nothing picked");
+    assert_eq!(step(&app), Step::Asking);
+    press(&mut app, KeyCode::Down);
+    let text = screen(&app, 108, 40);
+    assert!(text.contains("› y  yes, read it"), "{text}");
+    assert!(text.contains("⏎ give it"), "{text}");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert!(screen(&app, 108, 40).contains("› n  no, go on without it"));
+    press(&mut app, KeyCode::Up);
+    let asked = calls(&press(&mut app, KeyCode::Enter));
+    assert_eq!(asked, [suggest(true, "")]);
+
+    let mut app = asking();
+    press(&mut app, KeyCode::Up);
+    assert_eq!(calls(&press(&mut app, KeyCode::Enter)), [], "not read");
+    assert_eq!(step(&app), Step::Answering);
+}
+
+#[test]
+fn your_answer_is_edited_where_the_cursor_is() {
+    let mut app = answering();
+    type_text(&mut app, "ests");
+    press(&mut app, KeyCode::Home);
+    type_text(&mut app, "t");
+    press(&mut app, KeyCode::End);
+    type_text(&mut app, "!");
+    let asked = calls(&press(&mut app, KeyCode::Enter));
+    assert_eq!(asked, [suggest(false, "tests!")]);
+}
+
 #[test]
 fn nothing_is_read_before_your_yes_nor_after_a_no() {
     // No: nothing asks for a read, then or with your answer.
     let mut app = answering();
     type_text(&mut app, "tests/and !more");
-    assert_eq!(app.launch.as_ref().unwrap().answer, "tests/and !more");
+    assert_eq!(
+        app.launch.as_ref().unwrap().answer.text(),
+        "tests/and !more"
+    );
     let asked = calls(&press(&mut app, KeyCode::Enter));
     assert_eq!(asked, [suggest(false, "tests/and !more")]);
 
@@ -277,10 +318,10 @@ fn a_narrowing_not_taken_holds_the_add_and_is_yours_to_edit() {
     assert!(
         matches!(reopened.as_slice(), [Effect::Edit(Editing::Starter { text, .. })] if *text == mine)
     );
-    let screen = crate::tui::view::tests::screen(&app, 120, 40);
-    assert!(screen.contains("your change isn't taken"), "{screen}");
+    let shown = screen(&app, 120, 40);
+    assert!(shown.contains("your change isn't taken"), "{shown}");
     let held = "Nothing to add yet: developer's permissions aren't taken: p.";
-    assert!(screen.contains(held), "{screen}");
+    assert!(shown.contains(held), "{shown}");
 
     // Unticked, it isn't added, nor its narrowing sent.
     press(&mut app, KeyCode::Char(' '));
@@ -342,16 +383,16 @@ fn a_bot_the_factory_has_cant_be_ticked() {
     let form = app.launch.as_ref().unwrap();
     assert_eq!(form.step, Step::Picking);
     assert!(!form.picks[0].ticked);
-    let screen = crate::tui::view::tests::screen(&app, 120, 40);
+    let shown = screen(&app, 120, 40);
     assert!(
-        screen.contains("Forge's starter bots, for this factory."),
-        "{screen}"
+        shown.contains("Forge's starter bots, for this factory."),
+        "{shown}"
     );
-    assert!(screen.contains("I suggest no more bots."), "{screen}");
+    assert!(shown.contains("I suggest no more bots."), "{shown}");
     // Its bots loading again leave it be: it was opened with them.
     app.update(Msg::Bots(with_bots().bots));
     assert!(app.launch.is_some());
-    assert!(!screen.contains("no bots yet"), "{screen}");
+    assert!(!shown.contains("no bots yet"), "{shown}");
     press(&mut app, KeyCode::Char(' '));
     assert!(!app.launch.as_ref().unwrap().picks[0].ticked);
     assert!(press(&mut app, KeyCode::Char('p')).is_empty());
@@ -367,7 +408,7 @@ fn a_bot_the_factory_has_cant_be_ticked() {
 #[test]
 fn the_list_shows_each_bot_ticked_or_why_not() {
     let app = picking();
-    let screen = crate::tui::view::tests::screen(&app, 120, 40);
+    let shown = screen(&app, 120, 40);
     for want in [
         "Welcome to Forge",
         "May I read the repo in /code/shop?",
@@ -377,7 +418,7 @@ fn the_list_shows_each_bot_ticked_or_why_not() {
         "  [x] developer  developer's job · asks before commands",
         "  [ ] architect  add later if the codebase grows",
     ] {
-        assert!(screen.contains(want), "{want}:\n{screen}");
+        assert!(shown.contains(want), "{want}:\n{shown}");
     }
 }
 
@@ -440,9 +481,9 @@ fn a_form_too_short_to_settle_takes_no_keys() {
 fn a_paste_is_the_answers_and_never_keys() {
     let mut app = answering();
     assert!(app.paste("csv\nexport").is_empty());
-    let ctrl = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    let ctrl = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL);
     app.key(ctrl);
-    assert_eq!(app.launch.as_ref().unwrap().answer, "csv export");
+    assert_eq!(app.launch.as_ref().unwrap().answer.text(), "csv export");
 
     let mut app = asking();
     assert!(app.paste("y").is_empty());
@@ -505,26 +546,26 @@ fn why_nothing_is_added_stays_in_sight() {
         call,
         "bot-1: wider".into(),
     )));
-    let screen = crate::tui::view::tests::screen(&app, 80, 24);
-    let flat = crate::tui::view::tests::flat(&screen);
+    let shown = screen(&app, 80, 24);
+    let flat = crate::tui::view::tests::flat(&shown);
     for want in [
         "Nothing to add yet: bot-1's permissions aren't taken: p.",
         "› [x] bot-2",
         "more rows",
     ] {
-        assert!(flat.contains(want), "{want}:\n{screen}");
+        assert!(flat.contains(want), "{want}:\n{shown}");
     }
-    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{screen}");
+    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{shown}");
 
     let mut app = nine_at(2);
     let call = calls(&press(&mut app, KeyCode::Enter)).remove(0);
     let why = "the factory wouldn't load with them; nothing was written";
     app.update(Msg::Starter(StarterMsg::Failed(call, why.into())));
-    let screen = crate::tui::view::tests::screen(&app, 80, 24);
-    let flat = crate::tui::view::tests::flat(&screen);
-    assert!(flat.contains(why), "{screen}");
-    assert!(screen.contains("› [x] bot-2"), "{screen}");
-    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{screen}");
+    let shown = screen(&app, 80, 24);
+    let flat = crate::tui::view::tests::flat(&shown);
+    assert!(flat.contains(why), "{shown}");
+    assert!(shown.contains("› [x] bot-2"), "{shown}");
+    assert!(!flat.contains("[x] bot-8"), "it scrolled:\n{shown}");
 }
 
 /// The composer says the form has the keys, and no second prompt waits.
@@ -535,9 +576,9 @@ fn the_composer_points_at_the_form() {
         (answering(), "Write your answer above"),
         (picking(), "Pick the bots above"),
     ] {
-        let screen = crate::tui::view::tests::screen(&app, 120, 40);
-        assert!(screen.contains(want), "{want}:\n{screen}");
-        assert!(!screen.contains("Ask for something"), "{screen}");
+        let shown = screen(&app, 120, 40);
+        assert!(shown.contains(want), "{want}:\n{shown}");
+        assert!(!shown.contains("Ask for something"), "{shown}");
     }
 }
 
@@ -555,7 +596,7 @@ fn a_folder_forge_wont_read_isnt_asked_about() {
     s.unread = Some("/Users/you isn't a project's folder, so I read nothing".into());
     reply(&mut app, suggest(false, ""), s);
     assert_eq!(step(&app), Step::Answering);
-    let screen = crate::tui::view::tests::flat(&crate::tui::view::tests::screen(&app, 120, 40));
+    let screen = crate::tui::view::tests::flat(&screen(&app, 120, 40));
     assert!(!screen.contains("May I read"), "{screen}");
     assert!(
         screen.contains("isn't a project's folder, so I read nothing."),

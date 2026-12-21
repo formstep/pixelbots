@@ -30,8 +30,8 @@ const WIDEST: u16 = 102;
 const KEY: usize = 3;
 /// Before an answer's key: the mark of the one you've picked, or the room
 /// for it. On the edge of text, so the card's own edge stays clear.
-const PICKED: &str = "› ";
-const UNPICKED: &str = "  ";
+pub(super) const PICKED: &str = "› ";
+pub(super) const UNPICKED: &str = "  ";
 /// Before what an ask wants: what waits on you has this sign everywhere.
 const WAITS: &str = "◆ ";
 

@@ -473,7 +473,8 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     );
     assert!(
         words.contains(
-            "`forge project link <id> <folder>` in a terminal links one, or moves its folder."
+            "/link-project <folder> links one, named after its folder; `forge project link <id> \
+             <folder>` in a terminal moves it."
         ),
         "{text}"
     );

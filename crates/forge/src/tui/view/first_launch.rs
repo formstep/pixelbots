@@ -6,10 +6,11 @@
 //! of its own each, closed up; a row it wraps onto hangs a column in.
 
 use super::Theme;
-use super::ask::Room;
+use super::ask::{PICKED, Room, UNPICKED};
+use super::field::{At, Keys, Shown, field};
 use super::rows::Row;
 use super::text::wrap;
-use crate::tui::first_launch::{LaunchForm, Pick, Step};
+use crate::tui::first_launch::{LaunchForm, Pick, Reply, Step};
 use forge::text::{closed_up, one_line};
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -25,6 +26,8 @@ struct Page {
     width: usize,
     /// Whether a blank row goes between its parts.
     room: Room,
+    /// Where the cursor is, while you write in it.
+    cursor: Option<At>,
 }
 
 impl Page {
@@ -33,6 +36,7 @@ impl Page {
             rows: Vec::new(),
             width,
             room,
+            cursor: None,
         }
     }
 
@@ -51,14 +55,18 @@ impl Page {
         }
     }
 
-    /// A key and what it answers.
-    fn key(&mut self, key: &'static str, what: &'static str, t: &Theme) {
+    /// An answer: its key and what it does, marked and lit if picked.
+    fn reply(&mut self, key: char, what: &'static str, picked: bool, t: &Theme) {
+        let mark = if picked { PICKED } else { UNPICKED };
         let spans = vec![
-            Span::styled(key, t.accent),
+            Span::styled(mark, t.accent),
+            Span::styled(key.to_string(), t.accent),
             Span::raw("  "),
             Span::styled(what, t.text),
         ];
-        self.rows.push(Row::new(0, spans));
+        let row = vec![Row::new(0, spans)];
+        self.rows
+            .extend(if picked { lit(row, self.width, t) } else { row });
     }
 
     /// A line of Forge's: a row it wraps onto hangs a column in.
@@ -79,6 +87,7 @@ struct Laid {
     rows: Vec<Row>,
     selected: Option<usize>,
     pinned: Vec<Row>,
+    cursor: Option<At>,
 }
 
 fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
@@ -89,6 +98,7 @@ fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
             rows: out.rows,
             selected: None,
             pinned: Vec::new(),
+            cursor: out.cursor,
         };
     }
     out.gap();
@@ -110,6 +120,7 @@ fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
         rows: out.rows,
         selected,
         pinned: pinned.rows,
+        cursor: None,
     }
 }
 
@@ -144,8 +155,13 @@ fn asked(form: &LaunchForm, out: &mut Page, t: &Theme) {
     }
     if form.step == Step::Asking {
         out.gap();
-        out.key("y", "yes, read it", t);
-        out.key("n", "no, go on without it", t);
+        for reply in Reply::ALL {
+            let what = match reply {
+                Reply::Read => "yes, read it",
+                Reply::GoOn => "no, go on without it",
+            };
+            out.reply(reply.key(), what, form.picked == Some(reply), t);
+        }
         return;
     }
     if form.step == Step::Reading {
@@ -166,12 +182,17 @@ fn asked(form: &LaunchForm, out: &mut Page, t: &Theme) {
             t.muted,
         );
         out.gap();
-        out.say(&format!("› {}▍", form.answer), t.accent);
+        let (rows, cursor) = field(&form.answer, "", Keys::Here, out.width, t);
+        out.cursor = Some(At {
+            row: out.rows.len() + cursor.row,
+            ..cursor
+        });
+        out.rows.extend(rows);
         for line in form.refused.iter().flat_map(|why| why.lines()) {
             out.say(&said(line), t.bad);
         }
-    } else if !form.answer.trim().is_empty() {
-        out.say(&format!("you: {}", form.answer.trim()), t.text);
+    } else if !form.answer.text().trim().is_empty() {
+        out.say(&format!("you: {}", form.answer.text().trim()), t.text);
     }
     if form.step == Step::Suggesting {
         out.gap();
@@ -221,18 +242,17 @@ fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
         _ => "",
     };
     let text = format!("{tick} {}  {what}{narrowed}", pick.bot.id);
-    let style = if selected { t.accent } else { t.text };
     // `›` marks the bot selected; a row it wraps onto hangs under its job.
     let hang = (7 + pick.bot.id.chars().count()).min(width / 2);
     let mut pieces = wrap(&text, width.saturating_sub(2).max(1)).into_iter();
     let first = pieces.next().unwrap_or_default();
     let rest = pieces.collect::<Vec<_>>().join(" ");
-    let mark = if selected { "› " } else { "  " };
-    let spans = vec![Span::styled(mark, t.accent), Span::styled(first, style)];
+    let mark = if selected { PICKED } else { UNPICKED };
+    let spans = vec![Span::styled(mark, t.accent), Span::styled(first, t.text)];
     let mut rows = vec![Row::new(0, spans)];
     for piece in wrap(&rest, width.saturating_sub(hang).max(1)) {
         if !piece.is_empty() {
-            rows.push(Row::text(u16::try_from(hang).unwrap_or(0), piece, style));
+            rows.push(Row::text(u16::try_from(hang).unwrap_or(0), piece, t.text));
         }
     }
     if !pick.bot.refused.is_empty() {
@@ -244,30 +264,44 @@ fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
             }
         }
     }
-    rows
+    if selected { lit(rows, width, t) } else { rows }
+}
+
+/// What the arrows are on, lit across the form.
+fn lit(rows: Vec<Row>, width: usize, t: &Theme) -> Vec<Row> {
+    let across = u16::try_from(width).unwrap_or(u16::MAX);
+    let rows = rows.into_iter();
+    rows.map(|row| row.fill(0, across, t.picked)).collect()
 }
 
 /// The rows the chat shows of the form at `width` columns, in `room` rows:
 /// its end, or the window around the bot selected with a row saying how
 /// many more are above and below; what's pinned is always at its foot.
-pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> Vec<Row> {
+pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> Shown {
     // Blank rows go before words do.
     let roomy = lay_out(form, usize::from(width), t, Room::Roomy);
     let Laid {
         rows,
         selected,
         mut pinned,
+        cursor,
     } = if roomy.rows.len() + roomy.pinned.len() <= room {
         roomy
     } else {
         lay_out(form, usize::from(width), t, Room::Tight)
     };
     if pinned.len() >= room {
-        return pinned.split_off(pinned.len() - room);
+        return Shown {
+            rows: pinned.split_off(pinned.len() - room),
+            cursor: None,
+        };
     }
     let left = room - pinned.len();
     if rows.len() <= left {
-        return rows.into_iter().chain(pinned).collect();
+        return Shown {
+            rows: rows.into_iter().chain(pinned).collect(),
+            cursor,
+        };
     }
     // A row each to say what's above and below.
     let shown = left.saturating_sub(2).max(1);
@@ -282,12 +316,18 @@ pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> V
     if start > 0 {
         out.push(more(start, "↑"));
     }
+    let cursor = cursor
+        .filter(|at| (start..end).contains(&at.row))
+        .map(|at| At {
+            row: at.row - start + out.len(),
+            ..at
+        });
     out.extend(rows.into_iter().skip(start).take(shown));
     if end < total {
         out.push(more(total - end, "↓"));
     }
     out.extend(pinned);
-    out
+    Shown { rows: out, cursor }
 }
 
 /// What the composer says while the form is open, which takes the keys.

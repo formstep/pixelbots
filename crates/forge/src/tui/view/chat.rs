@@ -14,6 +14,7 @@ mod steps;
 use super::Theme;
 use super::ask::{Room, card};
 use super::chrome::{branch, hrule};
+use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::rows::{Row, paint};
@@ -165,6 +166,8 @@ struct Parts {
     composer: Rect,
     purpose: Vec<Row>,
     asked: Vec<Row>,
+    /// Where the cursor is in it, while you write there.
+    cursor: Option<At>,
     /// Whether there's room for blank rows around the parts.
     blanks: Room,
     /// The rows a card or a form may take.
@@ -193,13 +196,17 @@ impl Parts {
         let writing = compose::height(app, inner.width, main.height, room);
         let fixed = 2 + pad + purpose_height + confirm + 1 + writing;
         let most = usize::from(inner.height.saturating_sub(fixed));
-        let asked = match (app.install_form(), app.launch_form()) {
-            (Some(form), _) => install::window(form, body.width, most, t),
+        let Shown {
+            rows: asked,
+            cursor,
+        } = match (app.install_form(), app.launch_form()) {
+            (Some(form), _) => install::window(form, body.width, most, t).into(),
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
             (None, None) => app
                 .card()
                 .map(|a| card(app, a, t, inner.width, room, most))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into(),
         };
         // The card is never cut short for messages: they give way, and so
         // do the blank rows above and below it. Without one, a blank row
@@ -263,6 +270,7 @@ impl Parts {
             composer,
             purpose,
             asked,
+            cursor,
             blanks: room,
             room: most,
         }
@@ -284,6 +292,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         composer,
         purpose,
         asked,
+        cursor,
         blanks,
         ..
     } = Parts::of(app, t, main);
@@ -298,6 +307,9 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     let (part, shown) = flow.shown(&app.place, messages);
     paint(frame, part, shown);
     paint(frame, card_area, &asked);
+    if let Some(at) = cursor {
+        at.put(frame, card_area);
+    }
     if let Some(list) = app.completion() {
         // As wide as the composer it completes, on the same text edge.
         let over_chat = Rect {

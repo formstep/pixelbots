@@ -315,12 +315,17 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
         Step::Adding => return Vec::new(),
         Step::Answering => vec![("⏎", "send".into()), ("esc", "later".into())],
         _ if !settled => vec![("esc", "later".into())],
-        Step::Asking => vec![
-            ("y", "read it".into()),
-            ("n", "don't".into()),
-            ("/install", "use a template".into()),
-            ("esc", "later".into()),
-        ],
+        Step::Asking => {
+            let mut keys = vec![("↑/↓", "pick".into())];
+            keys.extend(form.picked.map(|_| ("⏎", "give it".into())));
+            keys.extend([
+                ("y", "read it".into()),
+                ("n", "don't".into()),
+                ("/install", "use a template".into()),
+                ("esc", "later".into()),
+            ]);
+            keys
+        }
         Step::Picking => {
             let mut keys = vec![
                 ("↑/↓", "bots".into()),

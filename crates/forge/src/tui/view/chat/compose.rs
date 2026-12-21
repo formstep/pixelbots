@@ -39,7 +39,10 @@ fn blank(room: Room) -> u16 {
 /// Draw it in `area`, [`height`] rows tall.
 pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, room: Room) {
     let blank = blank(room);
-    let typing = app.focus == Focus::Typing;
+    // Nothing written, the keys are a card's or a form's while one is open.
+    let form = app.card().is_some() || app.launch_form().is_some();
+    let typing =
+        app.focus == Focus::Typing && (!form || app.composer_mode() != ComposerMode::Empty);
     let yours = if typing { t.accent } else { t.muted };
     let on_panel = |spans: Vec<Span<'static>>| {
         let bar = bar(MINE, yours).to_vec();
@@ -65,8 +68,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     rows.extend((0..blank).map(|_| on_panel(Vec::new())));
     paint(frame, area, &rows);
 
-    let form = app.card().is_some() || app.launch_form().is_some();
-    if typing && (!form || app.composer_mode() != ComposerMode::Empty) {
+    if typing {
         let right = |columns: usize| area.x + HANG + u16::try_from(columns).unwrap_or(u16::MAX / 2);
         let down = area.y + blank + u16::try_from(row - first).unwrap_or(0);
         frame.set_cursor_position((right(column.min(width)), down));

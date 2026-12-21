@@ -116,6 +116,10 @@ fn screens() -> Vec<(&'static str, App)> {
     let mut card = on(Screen::Board);
     card.board.column = 2;
     crate::tui::view::board::tests::open_with(&mut card, REPORT);
+    let mut picked = launch::asking();
+    crate::tui::keys::tests::press(&mut picked, KeyCode::Down);
+    let mut answer = launch::answering();
+    crate::tui::keys::tests::type_text(&mut answer, "reviews, and keeping CI green");
     let mut refused = new_factory::naming();
     refused.update(Msg::FactoryMade(Made::Refused(
         Field::Factory,
@@ -140,7 +144,9 @@ fn screens() -> Vec<(&'static str, App)> {
         ("settings", on_factory()),
         ("new-factory", new_factory::asked()),
         ("new-factory-refused", refused),
-        ("first-launch", launch::asking()),
+        ("first-launch", picked),
+        ("first-launch-answer", answer),
+        ("first-launch-bots", launch::picking()),
     ]
 }
 

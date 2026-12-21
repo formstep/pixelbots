@@ -73,8 +73,8 @@ const AUTOMATION: &str = "   Projects
    The code the bots work on, each in its folder on this Mac. When a message
    or a card names no project, bots work in the default: the first one you
    linked.
-   `forge project link <id> <folder>` in a terminal links one, or moves its
-   folder.
+   /link-project <folder> links one, named after its folder; `forge project
+   link <id> <folder>` in a terminal moves it.
 
    shop                        default
    docs
